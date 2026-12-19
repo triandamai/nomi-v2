@@ -1003,7 +1003,7 @@ export class Workspace {
 		}
 	};
 	readonly buildingOrPublished = $derived(Boolean(this.liveUrl || (this.deploy?.publishes && this.deploy.publishes.length > 0) || this.project.status === 'building' || this.sandboxPhase === 'running'));
-	readonly paneViews = $derived<PaneView[]>(['preview', 'design', 'code', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
+	readonly paneViews = $derived<PaneView[]>(['preview', 'code', 'design', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
 	readonly myName = $derived(this.data.person?.name ?? '');
 	/** Faces are told apart by their initials: yours and everyone else's, made distinct together. */
 	readonly faces = $derived(distinctInitials([this.myName, ...(this.live?.people ?? []).map((person) => person.name)]));

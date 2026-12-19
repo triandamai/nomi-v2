@@ -917,4 +917,46 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 	});
+
+	it('adopts $lib/ui PreviewBar in Preview|Code|Design order, hides v3/history during inline rename without overlap, and uses mobile 2-row bar at 768px', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+
+		const pb = container.querySelector('.ws-topbar-right .pb-shell[data-surface="flush"]') as HTMLElement | null;
+		expect(pb).not.toBeNull();
+		const radios = Array.from(pb!.querySelectorAll('[role="radio"]')) as HTMLElement[];
+		expect(radios.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
+
+		const titleBtn = container.querySelector('.ws-title-btn') as HTMLButtonElement;
+		expect(titleBtn).not.toBeNull();
+		await userEvent.click(titleBtn);
+		await tick();
+
+		const leftCell = container.querySelector('.ws-topbar-left') as HTMLElement;
+		expect(leftCell.querySelector('.ws-builder-ver')).toBeNull();
+		expect(leftCell.querySelector('.ws-history-btn')).toBeNull();
+		const renameInput = leftCell.querySelector('.ws-rename-input') as HTMLInputElement;
+		const saveBtn = leftCell.querySelector('.ws-rename-form button[type="submit"]') as HTMLButtonElement;
+		expect(renameInput).not.toBeNull();
+		expect(saveBtn).not.toBeNull();
+		expect(renameInput.getBoundingClientRect().right).toBeLessThanOrEqual(saveBtn.getBoundingClientRect().left + 1);
+		expect(saveBtn.getBoundingClientRect().right).toBeLessThanOrEqual(leftCell.getBoundingClientRect().right + 1);
+
+		await page.viewport(768, 1024);
+		await new Promise((r) => setTimeout(r, 60));
+		const rootAt768 = container.querySelector('[data-nv-root]') as HTMLElement;
+		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
+		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(768);
+	});
 });

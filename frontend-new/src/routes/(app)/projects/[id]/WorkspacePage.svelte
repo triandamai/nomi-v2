@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
 	import { tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		Activity,
 		AlertTriangle,
@@ -10,7 +11,6 @@
 		ChevronLeft,
 		ChevronRight,
 		Code,
-		Code2,
 		Coins,
 		Copy,
 		Database,
@@ -30,7 +30,6 @@
 		LayoutGrid,
 		Link,
 		MessageSquare,
-		Monitor,
 		Moon,
 		Palette,
 		PanelLeft,
@@ -39,7 +38,6 @@
 		Search,
 		Settings,
 		Share2,
-		Smartphone,
 		SquareKanban,
 		SquareTerminal,
 		Sun,
@@ -57,7 +55,6 @@
 	import { initials as initialsOf, whereLabel } from '$lib/projects/peers';
 	import { requestMeta } from '$lib/projects/asks';
 	import { ago } from '$lib/adapters/time';
-	import { phoneView } from '$lib/phone.svelte';
 	import ChatView from '$lib/chat/ChatView.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -75,6 +72,7 @@
 		type PresenceMember,
 		type PresenceTone,
 	} from '$lib/ui/blocks/PresenceStrip.svelte';
+	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewStage, {
@@ -182,7 +180,7 @@
 	});
 
 	const ws = new Workspace(() => data);
-	const phone = phoneView(untrack(() => Boolean(data.phone)));
+	const phone = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
 	let lastPhone = untrack(() => phone.current);
 	if (lastPhone) {
 		ws.device = 'phone';
@@ -199,13 +197,15 @@
 	let isTablet = $state(
 		typeof window !== 'undefined' && window.innerWidth <= 1023 && window.innerWidth > 768,
 	);
+	let isSinglePaneTablet = $state(
+		typeof window !== 'undefined' && window.innerWidth <= 840 && window.innerWidth > 768,
+	);
 	let compactPlaceholder = $state(typeof window !== 'undefined' && window.innerWidth <= 380);
 	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 320 : 350);
 	let tabletPane = $state<'leading' | 'trailing'>('leading');
 	let dropping = $state(false);
 	let consoleOpen = $state(false);
 	let consoleClearedAt = $state(0);
-	let versionsOpen = $state(false);
 	let appSwitcherOpen = $state(false);
 	let splitAvailWidth = $state(0);
 	let renameDraft = $state('');
@@ -220,12 +220,14 @@
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		const mqTablet = window.matchMedia('(max-width: 1023px)');
+		const mqSinglePane = window.matchMedia('(max-width: 840px)');
 		const mqMobile = window.matchMedia('(max-width: 768px)');
 		const mqCompact = window.matchMedia('(max-width: 380px)');
 		const sync = () => {
 			const narrow = mqTablet.matches;
 			const mobile = mqMobile.matches;
 			isTablet = narrow && !mobile;
+			isSinglePaneTablet = mqSinglePane.matches && !mobile;
 			compactPlaceholder = mqCompact.matches;
 			if (narrow) {
 				railOpen = false;
@@ -237,10 +239,12 @@
 		};
 		sync();
 		mqTablet.addEventListener('change', sync);
+		mqSinglePane.addEventListener('change', sync);
 		mqMobile.addEventListener('change', sync);
 		mqCompact.addEventListener('change', sync);
 		return () => {
 			mqTablet.removeEventListener('change', sync);
+			mqSinglePane.removeEventListener('change', sync);
 			mqMobile.removeEventListener('change', sync);
 			mqCompact.removeEventListener('change', sync);
 		};
@@ -518,22 +522,21 @@
 
 	const railBuildViews = $derived([
 		{ id: 'preview' as PaneView, label: m.workspace_preview(), icon: Eye },
-		{ id: 'design' as PaneView, label: m.workspace_design(), icon: Palette },
 		{ id: 'code' as PaneView, label: m.workspace_code(), icon: Code },
+		{ id: 'design' as PaneView, label: m.workspace_design(), icon: Palette },
 	]);
 
-	const stageViewOptions = $derived(
-		ws.paneViews.map((id) => ({
-			value: id,
-			label:
-				id === 'preview'
-					? m.workspace_preview()
-					: id === 'code'
-						? m.workspace_code()
-						: id === 'design'
-							? m.workspace_design()
-							: m.workspace_terminal(),
-			icon: id === 'preview' ? Eye : id === 'code' ? Code2 : id === 'design' ? Palette : SquareTerminal,
+	const previewBarTab = $derived<PreviewViewTab>(
+		ws.view === 'code' ? 'code' : ws.view === 'design' ? 'design' : 'preview',
+	);
+
+	const previewBarVersions = $derived<PreviewVersion[]>(
+		ws.rows.slice(0, 6).map((row) => ({
+			id: row.id,
+			label: row.number,
+			summary: row.title,
+			time: row.meta,
+			current: row.state === 'live',
 		})),
 	);
 
@@ -862,7 +865,7 @@
 			}
 			return;
 		}
-		if (appSwitcherOpen || versionsOpen) return;
+		if (appSwitcherOpen) return;
 		if (isTablet && railOpen) {
 			event.preventDefault();
 			railOpen = false;
@@ -2935,11 +2938,11 @@
 								>
 									<span class="ws-project-name">{ws.project.name}</span>
 								</button>
+								<span class="ws-builder-ver">{appVersionLabel}</span>
 							{/if}
-							<span class="ws-builder-ver">{appVersionLabel}</span>
 						</div>
 
-						{#if ws.deploy}
+						{#if ws.deploy && !ws.projectRenaming}
 							<button
 								type="button"
 								class="ws-icon-mini ws-history-btn"
@@ -2956,181 +2959,113 @@
 					</div>
 
 					<div class="ws-topbar-right">
-						<div class="ws-stage-left">
-							<div class="ws-view-tabs">
-								<div class="ws-seg" role="radiogroup" aria-label={m.workspace_views()}>
-									{#each stageViewOptions as opt (opt.value)}
-										<button
-											type="button"
-											role="radio"
-											aria-checked={ws.view === opt.value}
-											class="ws-seg-opt"
-											data-active={ws.view === opt.value ? 'true' : undefined}
-											onclick={() => selectStageView(opt.value)}
-										>
-											<Icon icon={opt.icon} size={13} />
-											<span>{opt.label}</span>
-										</button>
-									{/each}
-								</div>
-							</div>
-
-							{#if !ws.sheet && ws.view === 'preview' && ws.frame}
-								<div class="ws-device-group">
-									<button
-										type="button"
-										class="ws-dev-btn"
-										data-active={ws.device === 'desktop' ? 'true' : undefined}
-										aria-label="Desktop preview"
-										aria-pressed={ws.device === 'desktop'}
-										onclick={() => (ws.device = 'desktop')}
-									>
-										<Icon icon={Monitor} size={14} />
-									</button>
-									<button
-										type="button"
-										class="ws-dev-btn"
-										data-active={ws.device === 'phone' ? 'true' : undefined}
-										aria-label="Mobile preview"
-										aria-pressed={ws.device === 'phone'}
-										onclick={() => (ws.device = 'phone')}
-									>
-										<Icon icon={Smartphone} size={14} />
-									</button>
-								</div>
-							{/if}
-						</div>
-
-						<div class="ws-bar-trail">
-							<div class="ws-tablet-pane-switch">
-								<Segmented
-									ariaLabel="Workspace pane"
-									size="sm"
-									options={[
-										{ value: 'leading', label: m.ws_chat() },
-										{ value: 'trailing', label: 'Stage' },
-									]}
-									value={tabletPane}
-									onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
-								/>
-							</div>
-
-							{#if ws.peers.length > 0}
-								<PresenceStrip
-									display="avatars"
-									members={presenceMembers}
-									followingId={ws.following}
-									ariaLabel={presenceAriaLabel}
-									menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
-									followLabel={m.presence_follow()}
-									stopFollowingLabel="Stop following"
-									youLabel={m.workspace_you()}
-									onFollow={(id) => (ws.following = id)}
-									onStopFollow={() => (ws.following = null)}
-								/>
-							{/if}
-
-							{#if ws.rows.length > 0}
-								<Popover bind:open={versionsOpen} align="end" ariaLabel={m.workspace_deployments()}>
-									{#snippet trigger()}
-										<button
-											type="button"
-											class="ws-ver-btn"
-											aria-haspopup="dialog"
-											aria-expanded={versionsOpen}
-											onclick={() => (versionsOpen = !versionsOpen)}
-										>
-											<span>v{ws.liveNumber ?? ws.rows[0].version}</span>
-											<Icon icon={ChevronDown} size={12} />
-										</button>
-									{/snippet}
-									{#snippet content()}
-										<div class="ws-ver-list">
-											{#each ws.rows.slice(0, 6) as row (row.id)}
-												<button
-													type="button"
-													class="ws-ver-item"
-													data-current={row.state === 'live' ? 'true' : undefined}
-													onclick={() => {
-														versionsOpen = false;
-														ws.sheet = 'deployments';
-													}}
-												>
-													<span class="ws-ver-num">{row.number}</span>
-													<span class="ws-ver-copy">
-														<span class="ws-ver-title">{row.title}</span>
-														<span class="ws-ver-meta">{row.meta}</span>
-													</span>
-													{#if row.state === 'live'}
-														<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
-													{:else if row.state === 'failed'}
-														<Badge tone="danger">{m.deploy_state_failed()}</Badge>
-													{/if}
-												</button>
-											{/each}
-										</div>
-									{/snippet}
-								</Popover>
-							{/if}
-
-							{#if ws.liveUrl}
-								<Button variant="secondary" size="sm" iconOnly ariaLabel={m.workspace_share()} onclick={() => (ws.sharing = true)}>
-									<Icon icon={Share2} size={14} />
-								</Button>
-							{/if}
-
-							<Button
-								variant="secondary"
-								size="sm"
-								iconOnly
-								ariaLabel={m.workspace_export()}
-								onclick={() => void ws.openExport()}
-							>
-								<Icon icon={Download} size={14} />
-							</Button>
-
-							{#if ws.role === 'viewer'}
-								{#if ws.button.state === 'publishing'}
-									<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-								{:else if ws.button.state === 'idle'}
-									<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+						<PreviewBar
+							surface="flush"
+							tabRole="radio"
+							tabsAriaLabel={m.workspace_views()}
+							tabLabels={{
+								preview: m.workspace_preview(),
+								code: m.workspace_code(),
+								design: m.workspace_design(),
+							}}
+							tabs={['preview', 'code', 'design']}
+							activeTab={previewBarTab}
+							device={ws.device}
+							showDeviceToggle={!ws.sheet && ws.view === 'preview' && Boolean(ws.frame)}
+							version={`v${ws.liveNumber ?? ws.rows[0]?.version ?? ws.project.version}`}
+							versions={previewBarVersions}
+							showVersion={ws.rows.length > 0}
+							showShare={Boolean(ws.liveUrl)}
+							showExport={true}
+							shareLabel={m.workspace_share()}
+							exportLabel={m.workspace_export()}
+							onTabChange={(next) => selectStageView(next)}
+							onDeviceChange={(next) => (ws.device = next)}
+							onVersion={() => {
+								ws.sheet = 'deployments';
+								tabletPane = 'trailing';
+							}}
+							onShare={() => (ws.sharing = true)}
+							onExport={() => void ws.openExport()}
+						>
+							{#snippet trailLead()}
+								{#if isSinglePaneTablet}
+									<div class="ws-tablet-pane-switch">
+										<Segmented
+											ariaLabel="Workspace pane"
+											size="sm"
+											options={[
+												{ value: 'leading', label: m.ws_chat() },
+												{ value: 'trailing', label: 'Stage' },
+											]}
+											value={tabletPane}
+											onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
+										/>
+									</div>
 								{/if}
-							{:else if ws.role === 'member'}
-								{#if ws.button.state === 'publishing'}
-									<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-								{:else if ws.mine}
-									<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
-										<Icon icon={Hourglass} size={13} />
-										<span>{m.publish_asked()}</span>
-									</Button>
-								{:else if ws.button.state === 'idle'}
-									<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
-								{:else}
-									<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
+							{/snippet}
+							{#snippet presence()}
+								{#if ws.peers.length > 0}
+									<div class="ws-bar-trail">
+										<PresenceStrip
+											display="avatars"
+											members={presenceMembers}
+											followingId={ws.following}
+											ariaLabel={presenceAriaLabel}
+											menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
+											followLabel={m.presence_follow()}
+											stopFollowingLabel="Stop following"
+											youLabel={m.workspace_you()}
+											onFollow={(id) => (ws.following = id)}
+											onStopFollow={() => (ws.following = null)}
+										/>
+									</div>
+								{/if}
+							{/snippet}
+							{#snippet publishAction()}
+								{#if ws.role === 'viewer'}
+									{#if ws.button.state === 'publishing'}
+										<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+									{:else if ws.button.state === 'idle'}
+										<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+									{/if}
+								{:else if ws.role === 'member'}
+									{#if ws.button.state === 'publishing'}
+										<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+									{:else if ws.mine}
+										<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
+											<Icon icon={Hourglass} size={13} />
+											<span>{m.publish_asked()}</span>
+										</Button>
+									{:else if ws.button.state === 'idle'}
+										<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+									{:else}
+										<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
+											<Icon icon={Rocket} size={13} />
+											<span>{m.publish_ask()}</span>
+										</Button>
+									{/if}
+								{:else if ws.button.state === 'ready'}
+									<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
 										<Icon icon={Rocket} size={13} />
-										<span>{m.publish_ask()}</span>
+										<span>{m.ws_publish()}</span>
+										<span class="ws-pub-badge">{ws.button.count}</span>
 									</Button>
+								{:else if ws.button.state === 'publishing'}
+									<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
+										<span class="ws-spin" aria-hidden="true"></span>
+										<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
+									</Button>
+								{:else if ws.button.state === 'failed'}
+									<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
+										<Icon icon={AlertTriangle} size={13} />
+										<span>{m.ws_publish_failed()}</span>
+									</Button>
+								{:else if ws.button.state === 'idle'}
+									<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
 								{/if}
-							{:else if ws.button.state === 'ready'}
-								<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
-									<Icon icon={Rocket} size={13} />
-									<span>{m.ws_publish()}</span>
-									<span class="ws-pub-badge">{ws.button.count}</span>
-								</Button>
-							{:else if ws.button.state === 'publishing'}
-								<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
-									<span class="ws-spin" aria-hidden="true"></span>
-									<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
-								</Button>
-							{:else if ws.button.state === 'failed'}
-								<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
-									<Icon icon={AlertTriangle} size={13} />
-									<span>{m.ws_publish_failed()}</span>
-								</Button>
-							{:else if ws.button.state === 'idle'}
-								<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
-							{/if}
-						</div>
+							{/snippet}
+						</PreviewBar>
 					</div>
 				</header>
 			{/snippet}
@@ -4241,46 +4176,20 @@
 
 	.ws-topbar-right {
 		box-sizing: border-box;
-		container-type: inline-size;
 		display: flex;
 		height: 100%;
 		min-width: 0;
 		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
-		padding: 0 10px;
+		padding: 0;
 		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
 		backdrop-filter: blur(12px);
 	}
 
-	@container (max-width: 660px) {
-		.ws-ver-btn {
-			display: none;
-		}
-		.ws-seg-opt {
-			padding: 0 6px;
-			gap: 3px;
-			font-size: 11.5px;
-		}
-		.ws-dev-btn {
-			width: 26px;
-			height: 26px;
-		}
-	}
-
-	.ws-stage-left,
 	.ws-bar-trail {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
 		gap: 4px;
 		min-width: 0;
-	}
-
-	.ws-stage-left {
-		flex-shrink: 0;
-	}
-
-	.ws-bar-trail {
 		flex-shrink: 0;
 	}
 
@@ -4313,87 +4222,6 @@
 
 	.ws-tools-trigger[data-rail-open='false'] {
 		display: inline-flex;
-	}
-
-	.ws-view-tabs {
-		flex-shrink: 0;
-	}
-
-	.ws-seg {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		padding: 3px;
-		border-radius: 9px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.ws-seg-opt {
-		display: inline-flex;
-		height: 26px;
-		align-items: center;
-		justify-content: center;
-		gap: 5px;
-		padding: 0 8px;
-		border-radius: var(--nv-r-xs);
-		border: 1px solid transparent;
-		background: transparent;
-		color: var(--nv-text-3);
-		font-size: 12px;
-		font-weight: 500;
-		white-space: nowrap;
-		cursor: pointer;
-		touch-action: manipulation;
-		-webkit-tap-highlight-color: transparent;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-seg-opt:hover {
-			color: var(--nv-text);
-		}
-	}
-
-	.ws-seg-opt[data-active='true'] {
-		border-color: var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-weight: 600;
-		box-shadow: var(--nv-specular);
-	}
-
-	.ws-device-group {
-		display: inline-flex;
-		align-items: center;
-		gap: 2px;
-		flex-shrink: 0;
-	}
-
-	.ws-dev-btn {
-		display: inline-flex;
-		width: 28px;
-		height: 28px;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid transparent;
-		background: transparent;
-		color: var(--nv-text-3);
-		cursor: pointer;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
-	}
-
-	.ws-dev-btn[data-active='true'] {
-		border-color: var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
 	}
 
 	.ws-split-wrap {
@@ -4439,7 +4267,8 @@
 	}
 
 	.ws-rename-form {
-		display: inline-flex;
+		display: flex;
+		flex: 1;
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
@@ -4447,8 +4276,9 @@
 
 	.ws-rename-input {
 		height: 30px;
-		width: 180px;
-		max-width: 100%;
+		flex: 1;
+		min-width: 0;
+		width: auto;
 		padding: 0 8px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border-strong);
@@ -4456,110 +4286,6 @@
 		color: var(--nv-text);
 		font-size: var(--nv-text-control);
 		font-weight: 500;
-	}
-
-	.ws-ver-btn {
-		display: inline-flex;
-		height: 30px;
-		align-items: center;
-		justify-content: center;
-		gap: 5px;
-		padding: 0 9px;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text-2);
-		font-size: 12px;
-		font-weight: 500;
-		font-variant-numeric: tabular-nums;
-		cursor: pointer;
-		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.ws-ver-btn:active {
-		transform: scale(0.97);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-ver-btn:hover {
-			background: var(--nv-surface-hover);
-			border-color: var(--nv-border-strong);
-			color: var(--nv-text);
-		}
-	}
-
-	.ws-ver-list {
-		display: flex;
-		min-width: 240px;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.ws-ver-item {
-		display: flex;
-		min-height: 44px;
-		width: 100%;
-		align-items: center;
-		gap: 10px;
-		padding: 8px 10px;
-		border: 0;
-		border-radius: var(--nv-r-sm);
-		background: transparent;
-		color: var(--nv-text);
-		text-align: start;
-		cursor: pointer;
-		touch-action: manipulation;
-		transition: background var(--nv-dur-fast) ease;
-	}
-
-	.ws-ver-item[data-current='true'] {
-		background: var(--nv-accent-soft);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-ver-item:hover {
-			background: var(--nv-surface-hover);
-		}
-	}
-
-	.ws-ver-num {
-		padding: 2px 6px;
-		border-radius: var(--nv-r-xs);
-		background: var(--nv-surface-2);
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		flex-shrink: 0;
-	}
-
-	.ws-ver-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.ws-ver-title {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--nv-text-control);
-		font-weight: 500;
-	}
-
-	.ws-ver-meta {
-		font-size: var(--nv-text-meta);
-		color: var(--nv-text-3);
-		font-variant-numeric: tabular-nums;
 	}
 
 	.ws-pub-badge {
@@ -5830,30 +5556,12 @@
 		.ws-title-btn {
 			max-width: 130px;
 		}
-
-		.ws-device-group {
-			display: none;
-		}
 	}
 
 	@media (max-width: 900px) {
 		.ws-topbar-left {
 			padding: 0 8px;
 			gap: 6px;
-		}
-
-		.ws-topbar-right {
-			padding: 0 8px;
-			gap: 6px;
-		}
-
-		.ws-stage-left,
-		.ws-bar-trail {
-			gap: 5px;
-		}
-
-		.ws-seg-opt {
-			padding: 0 7px;
 		}
 
 		.ws-title-btn,

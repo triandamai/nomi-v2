@@ -208,4 +208,45 @@ describe('PreviewBar', () => {
 			desk.getBoundingClientRect().bottom - 1,
 		);
 	});
+
+	it('supports flush surface, radio tabRole in Preview|Code|Design order, borderless device group, and zero clip on tight Indonesian tablet widths', async () => {
+		await page.viewport(1280, 800);
+		const host = inRoot(520, 'light');
+		await render(PreviewBar, {
+			target: host,
+			props: {
+				surface: 'flush',
+				tabRole: 'radio',
+				tabsAriaLabel: 'Tampilan',
+				tabLabels: { preview: 'Pratinjau', code: 'Kode', design: 'Desain' },
+				tabs: ['preview', 'code', 'design'],
+				activeTab: 'preview',
+				device: 'desktop',
+				showDeviceToggle: true,
+				shareLabel: 'Bagikan',
+				exportLabel: 'Ekspor repo',
+				onShare: vi.fn(),
+				onExport: vi.fn(),
+				onPublish: vi.fn(),
+			},
+		});
+
+		const shell = host.querySelector('.pb-shell[data-surface="flush"]') as HTMLElement;
+		expect(shell).not.toBeNull();
+		expect(getComputedStyle(shell).borderTopWidth).toBe('0px');
+
+		const radios = Array.from(shell.querySelectorAll('[role="radio"]')) as HTMLElement[];
+		expect(radios.map((el) => el.textContent?.trim())).toEqual(['Pratinjau', 'Kode', 'Desain']);
+
+		const deviceGroup = shell.querySelector('.pb-device') as HTMLElement;
+		expect(getComputedStyle(deviceGroup).borderTopWidth).toBe('0px');
+
+		const desk = shell.querySelector('.pb-desk') as HTMLElement;
+		expect(getComputedStyle(desk).display).not.toBe('none');
+		expect(desk.scrollWidth).toBeLessThanOrEqual(shell.clientWidth + 1);
+		for (const btn of Array.from(desk.querySelectorAll('button')) as HTMLElement[]) {
+			const r = btn.getBoundingClientRect();
+			if (r.width > 0) expect(r.right).toBeLessThanOrEqual(shell.getBoundingClientRect().right + 1);
+		}
+	});
 });

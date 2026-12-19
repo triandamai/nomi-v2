@@ -142,11 +142,7 @@
 		data-dragging={dragging ? 'true' : undefined}
 		use:separatorControl
 	>
-		<span class="sp-grip" aria-hidden="true">
-			<span class="sp-dot"></span>
-			<span class="sp-dot"></span>
-			<span class="sp-dot"></span>
-		</span>
+		<span class="sp-rail" aria-hidden="true"></span>
 	</div>
 
 	<section
@@ -198,25 +194,36 @@
 	.sp-divider {
 		position: relative;
 		display: flex;
-		width: 10px;
+		width: 5px;
 		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
+		align-items: stretch;
+		justify-content: flex-start;
 		border-inline-start: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		background: transparent;
 		cursor: col-resize;
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease;
+		transition: border-color var(--nv-dur-fast) ease;
+	}
+
+	.sp-rail {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: -1px;
+		width: 2px;
+		background: transparent;
+		pointer-events: none;
+		transition: background var(--nv-dur-fast) ease;
 	}
 
 	.sp-divider[data-dragging='true'] {
 		border-inline-start-color: var(--nv-accent);
-		background: var(--nv-accent-soft);
+	}
+
+	.sp-divider[data-dragging='true'] .sp-rail {
+		background: var(--nv-accent);
 	}
 
 	.sp-divider:focus-visible {
@@ -225,34 +232,9 @@
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.sp-divider:hover {
-			background: var(--nv-surface);
+		.sp-divider:hover .sp-rail {
+			background: var(--nv-accent);
 		}
-	}
-
-	.sp-grip {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		padding: 6px 2px;
-		border-radius: var(--nv-r-xs);
-		background: var(--nv-surface-2);
-		transition: background var(--nv-dur-fast) ease;
-	}
-
-	.sp-divider[data-dragging='true'] .sp-grip {
-		background: var(--nv-accent);
-	}
-
-	.sp-dot {
-		width: 3px;
-		height: 3px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-text-3);
-	}
-
-	.sp-divider[data-dragging='true'] .sp-dot {
-		background: var(--nv-accent-ink);
 	}
 
 	@container (max-width: 680px) {
