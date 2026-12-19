@@ -322,7 +322,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		await page.getByRole('radio', { name: /^All/ }).click();
 		expect(document.querySelectorAll('article').length).toBe(4);
 
-		const searchbox = page.getByRole('searchbox');
+		const searchbox = page.getByRole('searchbox', { name: 'Search projects' });
 		await searchbox.fill('nothing like it');
 		await expect.element(page.getByText('No projects match “nothing like it”')).toBeVisible();
 		await page.getByRole('button', { name: 'Clear search' }).last().click();
@@ -469,6 +469,89 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		await expect.element(screen).not.toBeInTheDocument();
 
 		await page.viewport(320, 568);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+	});
+
+	it('aligns desktop rail, modal creation, neutral filters, and card anatomy with /redesign', async () => {
+		await page.viewport(1280, 800);
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData() as never },
+		});
+
+		await expect.element(page.getByRole('article', { name: 'warung-kopi' })).toBeVisible();
+		expect(document.querySelector('.as-rail')).not.toBeNull();
+		expect(document.querySelector('aside[aria-label="warung-kopi"]')).toBeNull();
+		expect(document.querySelector('form[data-nv-composer]')).toBeNull();
+		expect(document.querySelector('.pj-tile')).toBeNull();
+		expect(document.querySelector('.pj-status')).toBeNull();
+
+		const createBtn = page.getByRole('button', { name: 'Create new app' });
+		await expect.element(createBtn).toBeVisible();
+		const activeFilter = page.getByRole('radio', { name: /^All/ }).element() as HTMLButtonElement;
+		expect(getComputedStyle(activeFilter).borderTopColor).not.toBe(getComputedStyle(createBtn.element()).backgroundColor);
+
+		const liveCard = page.getByRole('article', { name: 'warung-kopi' });
+		await expect.element(liveCard.getByText('Live · v3')).toBeVisible();
+		await expect.element(liveCard.getByRole('link', { name: 'Export' })).toHaveAttribute('href', '/projects/p-live?open=export');
+
+		await createBtn.click();
+		const dlg = page.getByRole('dialog', { name: 'Create a new project' });
+		await expect.element(dlg).toBeVisible();
+		await expect.element(dlg.getByRole('radio', { name: /Web app/i })).toHaveAttribute('aria-checked', 'true');
+		await expect.element(dlg.getByRole('radio', { name: /Presentation/i })).toBeVisible();
+		await expect.element(dlg.getByRole('radio', { name: /Video/i })).toBeVisible();
+		await expect.element(dlg.getByRole('button', { name: /SEO/i })).toBeVisible();
+		await dlg.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(dlg).not.toBeInTheDocument();
+
+		await createBtn.click();
+		const dlgAgain = page.getByRole('dialog', { name: 'Create a new project' });
+		await dlgAgain.getByRole('textbox', { name: 'Describe an app to build' }).fill('Kasir Kedai Bakmi');
+		await dlgAgain.getByRole('button', { name: 'Start building' }).click();
+		expect(pageAction).toHaveBeenCalledWith(
+			'/projects',
+			'start',
+			expect.objectContaining({ description: 'Kasir Kedai Bakmi', org: 'org-1', kind: 'web' }),
+		);
+
+		mockState.url = new URL('http://localhost/projects?new=1');
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData() as never },
+		});
+		await expect.element(page.getByRole('dialog', { name: 'Create a new project' })).toBeVisible();
+	});
+
+	it('collapses rail on tablet and renders unified mobile sticky header, bottom clearance, and adaptive cards at 390 and 320', async () => {
+		mockState.phone = false;
+		await page.viewport(820, 1180);
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData({ phone: false }) as never },
+		});
+		await expect.element(page.getByRole('article', { name: 'warung-kopi' })).toBeVisible();
+		expect(document.querySelector('.as-rail')).toBeNull();
+
+		mockState.phone = true;
+		await page.viewport(390, 844);
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData({ phone: true, theme: 'light' }) as never },
+		});
+		await expect.element(page.getByRole('article', { name: 'warung-kopi' })).toBeVisible();
+		expect(document.querySelector('.as-rail')).toBeNull();
+		const heading = page.getByRole('heading', { level: 1, name: 'Projects' }).element() as HTMLElement;
+		expect(heading.closest('.apps-head')).not.toBeNull();
+		expect(heading.classList.contains('sr-only')).toBe(false);
+		await expect.element(page.getByRole('button', { name: 'Create new app' })).toBeVisible();
+		const body = document.querySelector('.apps-body') as HTMLElement;
+		expect(parseFloat(getComputedStyle(body).paddingBottom)).toBeGreaterThanOrEqual(76);
+		const card = page.getByRole('article', { name: 'warung-kopi' }).element() as HTMLElement;
+		expect(getComputedStyle(card).containerType).toBe('inline-size');
+
+		await page.viewport(320, 844);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
 	});
