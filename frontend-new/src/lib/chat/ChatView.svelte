@@ -2526,6 +2526,7 @@
 			<MobileChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
 			<AuraChatComposer
 				phone
+				layout={pane ? 'stacked' : 'pill'}
 				bind:value={draft}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
@@ -2553,6 +2554,7 @@
 		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
 			{@render v4CodeQuote()}
 			<AuraChatComposer
+				layout={pane ? 'stacked' : 'pill'}
 				bind:value={draft}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
@@ -3815,7 +3817,9 @@
 		filter: blur(6px);
 	}
 
-	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]) {
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]:not([data-composer-layout='stacked'])),
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked']:focus-within),
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked'][data-active='true']) {
 		box-shadow: var(--nv-shadow-card);
 	}
 
@@ -3842,7 +3846,7 @@
 			gap: 8px;
 		}
 
-		.cv-root :global(.ac-input) {
+		.cv-root :global(.ac-pill .ac-input) {
 			padding-inline-end: 10px;
 		}
 	}

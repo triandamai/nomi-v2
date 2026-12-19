@@ -3172,7 +3172,7 @@
 							<ChatView
 								{data}
 								pane
-								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
+								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : 'Ask Koda to add a feature, fix a bug, or adjust layout…'}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								onactivity={() => void ws.loadQueue()}

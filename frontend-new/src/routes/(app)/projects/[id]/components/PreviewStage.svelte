@@ -860,7 +860,7 @@
 		min-height: 0;
 		min-width: 0;
 		flex: 1;
-		padding: 20px;
+		padding: 0;
 	}
 
 	.pvs-desk-frame {
@@ -871,11 +871,11 @@
 		min-height: 0;
 		flex: 1;
 		overflow: hidden;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border-strong);
+		border-radius: 0;
+		border: 0;
 		outline: none;
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-float);
+		background: var(--nv-bg);
+		box-shadow: none;
 	}
 
 	.pvs-tablet-stage {
@@ -1241,14 +1241,9 @@
 			gap: 6px;
 		}
 
-		.pvs-desk-stage,
 		.pvs-tablet-stage,
 		.pvs-phone-stage {
 			padding: 12px;
-		}
-
-		.pvs-desk-frame {
-			border-radius: 12px;
 		}
 
 		.pvs-tablet-shell {
@@ -1263,7 +1258,6 @@
 	}
 
 	@container (max-width: 440px) {
-		.pvs-desk-stage,
 		.pvs-tablet-stage,
 		.pvs-phone-stage {
 			padding: 10px;

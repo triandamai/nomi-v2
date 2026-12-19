@@ -38,6 +38,7 @@
 		placeholder?: string;
 		busy?: boolean;
 		phone?: boolean;
+		layout?: 'pill' | 'stacked';
 		noticeText?: string;
 		targetCrew?: CrewId;
 		targetAgentName?: string;
@@ -70,6 +71,7 @@
 		placeholder,
 		busy = false,
 		phone = false,
+		layout = 'pill',
 		noticeText,
 		targetCrew = $bindable<CrewId>('nomi'),
 		targetAgentName,
@@ -289,7 +291,7 @@
 	function grow(element: HTMLTextAreaElement) {
 		$effect(() => {
 			if (!value) {
-				element.style.height = '36px';
+				element.style.height = layout === 'stacked' ? 'auto' : '36px';
 				multiline = false;
 				return;
 			}
@@ -301,7 +303,150 @@
 	}
 </script>
 
-<div class="ac-wrap" data-composer data-phone={phone ? 'true' : undefined} data-idle={phoneIdle ? 'true' : undefined}>
+{#snippet attachBtn()}
+	{#if phone && onOpenToolsSheet}
+		<button
+			type="button"
+			class="ac-icon-btn"
+			aria-label="Add file, model, or crew"
+			title="Add file, model, or crew"
+			onclick={onOpenToolsSheet}
+		>
+			<Icon icon={Plus} size={layout === 'stacked' ? 16 : 18} />
+		</button>
+	{:else if onattach}
+		<button
+			type="button"
+			class="ac-icon-btn"
+			aria-label={m.composer_attach()}
+			title={m.composer_attach()}
+			onclick={onattach}
+		>
+			<Icon icon={Plus} size={layout === 'stacked' ? 16 : 18} />
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet promptField()}
+	<textarea
+		bind:this={field}
+		bind:value
+		placeholder={effectivePlaceholder}
+		aria-label={m.composer_field()}
+		aria-autocomplete="list"
+		aria-controls={picking ? `${id}-mentions` : undefined}
+		aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
+		rows={layout === 'stacked' ? 2 : 1}
+		enterkeyhint="send"
+		{onkeydown}
+		oninput={findMention}
+		onclick={findMention}
+		onfocus={() => (focused = true)}
+		onblur={() => {
+			focused = false;
+			setTimeout(() => (mention = null), 120);
+		}}
+		use:grow
+		class="ac-input outline-none"
+	></textarea>
+{/snippet}
+
+{#snippet modelPickerSlot()}
+	{#if !phone && hasModelPicker}
+		<div class="ac-picker-wrap">
+			<ModelPicker
+				models={pickerModels}
+				selectedModel={selectedPickerModel}
+				selectedThinking={selectedPickerThinking}
+				align={layout === 'stacked' ? 'start' : 'end'}
+				onSelectModel={(key) => onmodel?.(key)}
+				onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+				onManageKeys={() => void goto('/settings/models')}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet summonSlot()}
+	{#if !phone && crewOnly.length > 1}
+		<div bind:this={summonAnchor} class="ac-pop-anchor">
+			<button
+				type="button"
+				class="ac-icon-btn"
+				aria-label="Bring another crew member into this chat"
+				title="Add crew (@)"
+				aria-haspopup="menu"
+				aria-expanded={summonOpen}
+				onclick={() => {
+					summonOpen = !summonOpen;
+				}}
+			>
+				<Icon icon={AtSign} size={layout === 'stacked' ? 15 : 16} />
+			</button>
+			{#if summonOpen}
+				<div class="ac-pop-menu ac-summon-menu" role="menu" aria-label="Add crew to chat">
+					<span class="ac-pop-head">Bring into this chat</span>
+					{#each crewOnly as opt (opt.name)}
+						<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
+							<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+							<span class="ac-mention-name">{opt.name}</span>
+							<span class="ac-mention-role">{opt.role}</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet micBtn()}
+	<button
+		type="button"
+		class="ac-icon-btn ac-mic-btn"
+		data-listening={listening ? 'true' : undefined}
+		aria-label={listening ? 'Stop voice input' : m.composer_record()}
+		aria-pressed={listening}
+		title={listening ? 'Listening… click to stop' : m.composer_record()}
+		onclick={toggleVoice}
+	>
+		<Icon icon={Mic} size={layout === 'stacked' ? 15 : 16} />
+	</button>
+{/snippet}
+
+{#snippet sendOrStopBtn()}
+	{#if busy && onstop}
+		<button
+			type="button"
+			class="ac-send-btn ac-stop-btn"
+			aria-label={m.reply_stop()}
+			title={m.reply_stop()}
+			onclick={stopClicked}
+		>
+			<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
+		</button>
+	{:else}
+		<button
+			type="button"
+			class="ac-send-btn"
+			data-ready={canSend ? 'true' : undefined}
+			aria-label={m.composer_send()}
+			aria-describedby={hintId}
+			aria-disabled={!canSend ? 'true' : undefined}
+			disabled={!canSend}
+			onclick={send}
+		>
+			<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
+		</button>
+	{/if}
+{/snippet}
+
+<div
+	class="ac-wrap"
+	data-composer
+	data-layout={layout}
+	data-phone={phone ? 'true' : undefined}
+	data-idle={phoneIdle ? 'true' : undefined}
+>
 	{#if files || notice || noticeText}
 		<div class="ac-above">
 			{@render files?.()}
@@ -315,135 +460,41 @@
 		</div>
 	{/if}
 
-	<div class="ac-pill-shell" data-nv-composer data-active={busy} data-multiline={multiline ? 'true' : undefined}>
-		<div class="ac-pill" data-nv-composer-inner>
-			{#if phone && onOpenToolsSheet}
-				<button
-					type="button"
-					class="ac-icon-btn"
-					aria-label="Add file, model, or crew"
-					title="Add file, model, or crew"
-					onclick={onOpenToolsSheet}
-				>
-					<Icon icon={Plus} size={18} />
-				</button>
-			{:else if onattach}
-				<button
-					type="button"
-					class="ac-icon-btn"
-					aria-label={m.composer_attach()}
-					title={m.composer_attach()}
-					onclick={onattach}
-				>
-					<Icon icon={Plus} size={18} />
-				</button>
-			{/if}
-
-			<textarea
-				bind:this={field}
-				bind:value
-				placeholder={effectivePlaceholder}
-				aria-label={m.composer_field()}
-				aria-autocomplete="list"
-				aria-controls={picking ? `${id}-mentions` : undefined}
-				aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
-				rows="1"
-				enterkeyhint="send"
-				{onkeydown}
-				oninput={findMention}
-				onclick={findMention}
-				onfocus={() => (focused = true)}
-				onblur={() => {
-					focused = false;
-					setTimeout(() => (mention = null), 120);
-				}}
-				use:grow
-				class="ac-input outline-none"
-			></textarea>
-
-			<div class="ac-actions">
-				{#if !phone && hasModelPicker}
-					<div class="ac-picker-wrap">
-						<ModelPicker
-							models={pickerModels}
-							selectedModel={selectedPickerModel}
-							selectedThinking={selectedPickerThinking}
-							align="end"
-							onSelectModel={(key) => onmodel?.(key)}
-							onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
-							onManageKeys={() => void goto('/settings/models')}
-						/>
+	<div
+		class="ac-pill-shell"
+		data-nv-composer
+		data-composer-layout={layout}
+		data-active={busy}
+		data-multiline={multiline ? 'true' : undefined}
+	>
+		{#if layout === 'stacked'}
+			<div class="ac-stacked" data-nv-composer-inner>
+				{@render promptField()}
+				<div class="ac-stacked-bar">
+					<div class="ac-stacked-left">
+						{@render attachBtn()}
+						{@render modelPickerSlot()}
+						{@render summonSlot()}
 					</div>
-				{/if}
-
-				{#if !phone && crewOnly.length > 1}
-					<div bind:this={summonAnchor} class="ac-pop-anchor">
-						<button
-							type="button"
-							class="ac-icon-btn"
-							aria-label="Bring another crew member into this chat"
-							title="Add crew (@)"
-							aria-haspopup="menu"
-							aria-expanded={summonOpen}
-							onclick={() => {
-								summonOpen = !summonOpen;
-							}}
-						>
-							<Icon icon={AtSign} size={16} />
-						</button>
-						{#if summonOpen}
-							<div class="ac-pop-menu ac-summon-menu" role="menu" aria-label="Add crew to chat">
-								<span class="ac-pop-head">Bring into this chat</span>
-								{#each crewOnly as opt (opt.name)}
-									<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
-										<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
-										<span class="ac-mention-name">{opt.name}</span>
-										<span class="ac-mention-role">{opt.role}</span>
-									</button>
-								{/each}
-							</div>
-						{/if}
+					<span class="ac-spacer"></span>
+					<div class="ac-stacked-right">
+						{@render micBtn()}
+						{@render sendOrStopBtn()}
 					</div>
-				{/if}
-
-				<button
-					type="button"
-					class="ac-icon-btn ac-mic-btn"
-					data-listening={listening ? 'true' : undefined}
-					aria-label={listening ? 'Stop voice input' : m.composer_record()}
-					aria-pressed={listening}
-					title={listening ? 'Listening… click to stop' : m.composer_record()}
-					onclick={toggleVoice}
-				>
-					<Icon icon={Mic} size={16} />
-				</button>
-
-				{#if busy && onstop}
-					<button
-						type="button"
-						class="ac-send-btn ac-stop-btn"
-						aria-label={m.reply_stop()}
-						title={m.reply_stop()}
-						onclick={stopClicked}
-					>
-						<Icon icon={Square} size={13} />
-					</button>
-				{:else}
-					<button
-						type="button"
-						class="ac-send-btn"
-						data-ready={canSend ? 'true' : undefined}
-						aria-label={m.composer_send()}
-						aria-describedby={hintId}
-						aria-disabled={!canSend ? 'true' : undefined}
-						disabled={!canSend}
-						onclick={send}
-					>
-						<Icon icon={ArrowUp} size={16} />
-					</button>
-				{/if}
+				</div>
 			</div>
-		</div>
+		{:else}
+			<div class="ac-pill" data-nv-composer-inner>
+				{@render attachBtn()}
+				{@render promptField()}
+				<div class="ac-actions">
+					{@render modelPickerSlot()}
+					{@render summonSlot()}
+					{@render micBtn()}
+					{@render sendOrStopBtn()}
+				</div>
+			</div>
+		{/if}
 	</div>
 
 	{#if typeof blocked === 'string'}
@@ -500,7 +551,7 @@
 		transition: box-shadow var(--nv-dur-base) var(--nv-ease-out), border-radius var(--nv-dur-fast) ease;
 	}
 
-	.ac-pill-shell[data-multiline='true'] {
+	.ac-pill-shell[data-multiline='true']:not([data-composer-layout='stacked']) {
 		border-radius: 22px;
 	}
 
@@ -514,8 +565,94 @@
 		background: var(--nv-surface);
 	}
 
-	.ac-pill-shell[data-multiline='true'] .ac-pill {
+	.ac-pill-shell[data-multiline='true']:not([data-composer-layout='stacked']) .ac-pill {
 		border-radius: 20.5px;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked'] {
+		border-radius: var(--nv-r-lg);
+		padding: 1px;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked']:not(:focus-within):not([data-active='true']) {
+		background: var(--nv-border-strong);
+		box-shadow: none;
+	}
+
+	.ac-stacked {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px 12px;
+		border-radius: calc(var(--nv-r-lg) - 1px);
+		background: var(--nv-surface);
+	}
+
+	.ac-stacked .ac-input {
+		width: 100%;
+		min-height: 44px;
+		padding: 0;
+		font-size: 13.5px;
+		line-height: 1.45;
+		white-space: normal;
+		overflow-y: auto;
+	}
+
+	.ac-stacked .ac-input::placeholder {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+	}
+
+	.ac-stacked .ac-input:placeholder-shown {
+		white-space: normal;
+		overflow: hidden;
+		text-overflow: clip;
+	}
+
+	.ac-stacked-bar {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.ac-stacked-left,
+	.ac-stacked-right {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.ac-stacked-left {
+		margin-inline-start: -4px;
+	}
+
+	.ac-stacked-right {
+		flex-shrink: 0;
+	}
+
+	.ac-spacer {
+		flex: 1;
+		min-width: 4px;
+	}
+
+	.ac-stacked .ac-icon-btn {
+		width: 28px;
+		height: 28px;
+		border-radius: var(--nv-r-sm);
+	}
+
+	.ac-stacked .ac-send-btn {
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+	}
+
+	.ac-stacked .ac-pop-menu {
+		left: 0;
+		right: auto;
 	}
 
 	.ac-input {
@@ -787,6 +924,26 @@
 		height: 36px;
 	}
 
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-icon-btn,
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-send-btn {
+		width: 34px;
+		height: 34px;
+		border-radius: 8px;
+	}
+
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-input {
+		font-size: 16px;
+		padding: 0;
+	}
+
+	@media (max-width: 640px), (pointer: coarse) {
+		.ac-stacked .ac-icon-btn,
+		.ac-stacked .ac-send-btn {
+			width: 34px;
+			height: 34px;
+		}
+	}
+
 	.ac-notice-line {
 		margin: 0;
 		display: flex;
@@ -817,6 +974,11 @@
 			padding: 7px 2px 7px 4px;
 		}
 
+		.ac-stacked .ac-input {
+			font-size: 16px;
+			padding: 0;
+		}
+
 		.ac-actions {
 			gap: 2px;
 		}
@@ -842,8 +1004,8 @@
 			padding: 7px 2px 7px 3px;
 		}
 
-		.ac-wrap:not([data-phone='true']) .ac-icon-btn,
-		.ac-wrap:not([data-phone='true']) .ac-send-btn {
+		.ac-wrap:not([data-phone='true']) .ac-pill .ac-icon-btn,
+		.ac-wrap:not([data-phone='true']) .ac-pill .ac-send-btn {
 			width: 30px;
 			height: 30px;
 		}

@@ -1008,4 +1008,83 @@ describe('Code Chat & Queue polish regressions', () => {
 		expect(parseFloat(getComputedStyle(input).fontSize)).toBeGreaterThanOrEqual(16);
 		host.remove();
 	});
+
+	it('renders ChatView pane={true} composer with /redesign 2-row stacked layout, quiet idle border, and rounded-square send button', async () => {
+		const baseData = {
+			title: 'Kopi Kita',
+			meta: 'Kopi Kita',
+			theme: 'dark',
+			chat: {
+				id: 'chat-pane-stacked',
+				title: 'Kopi Kita',
+				meta: 'Kopi Kita',
+				pinned: false,
+				inProjectId: 'proj-1',
+				chatType: null,
+				parentSessionId: null,
+				parentTitle: null,
+				externalRefId: null,
+				subSessionCount: 0,
+			},
+			subSessions: [],
+			messages: [],
+			hasOlder: false,
+			projects: [],
+			thinking: 'medium',
+			models: { groups: [], selected: null },
+			model: null,
+			agentStatus: null,
+			genUiEnabled: false,
+			fromSupport: false,
+			crew: { rows: [] },
+			usage: null,
+		} as unknown as ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+
+		for (const [vw, hostW, theme] of [
+			[1280, 420, 'dark'],
+			[1280, 350, 'light'],
+			[390, 390, 'dark'],
+		] as const) {
+			await page.viewport(vw, 800);
+			const host = inRoot(hostW, 760, theme);
+			await render(ChatView, {
+				target: host,
+				props: {
+					data: { ...baseData, theme } as unknown as ChatPageData & Pick<Shell, 'crew' | 'usage'>,
+					pane: true,
+				},
+			});
+
+			const shell = host.querySelector('[data-nv-composer][data-composer-layout="stacked"]') as HTMLElement | null;
+			expect(shell).not.toBeNull();
+			const inner = shell!.querySelector('[data-nv-composer-inner]') as HTMLElement;
+			const textarea = shell!.querySelector('.ac-input') as HTMLTextAreaElement;
+			const bar = shell!.querySelector('.ac-stacked-bar') as HTMLElement | null;
+			const sendBtn = shell!.querySelector('.ac-send-btn') as HTMLButtonElement;
+			expect(inner).not.toBeNull();
+			expect(textarea).not.toBeNull();
+			expect(bar).not.toBeNull();
+			expect(sendBtn).not.toBeNull();
+
+			const innerRect = inner.getBoundingClientRect();
+			const textareaRect = textarea.getBoundingClientRect();
+			const barRect = bar!.getBoundingClientRect();
+			expect(textareaRect.width).toBeGreaterThanOrEqual(innerRect.width - 32);
+			expect(barRect.top).toBeGreaterThanOrEqual(textareaRect.bottom - 2);
+
+			const shellStyle = getComputedStyle(shell!);
+			expect(parseFloat(shellStyle.borderRadius)).toBeLessThanOrEqual(18);
+			expect(getComputedStyle(sendBtn).borderRadius).toBe('8px');
+
+			textarea.blur();
+			await new Promise((r) => setTimeout(r, 220));
+			expect(document.activeElement).not.toBe(textarea);
+			expect(getComputedStyle(shell!).boxShadow).toBe('none');
+
+			textarea.focus();
+			await new Promise((r) => setTimeout(r, 220));
+			expect(getComputedStyle(shell!).boxShadow).not.toBe('none');
+			host.remove();
+		}
+	});
 });

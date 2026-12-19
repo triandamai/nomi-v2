@@ -269,4 +269,47 @@ describe('PreviewStage polish & device frames', () => {
 		expect(sbStatus.textContent?.trim()).toBe('Sandbox running');
 		sbHost.remove();
 	});
+
+	it('renders Desktop preview 100% full-bleed edge-to-edge with zero card frame at desktop and narrow container widths', async () => {
+		for (const [vw, hostW] of [
+			[1280, 920],
+			[820, 450],
+		] as const) {
+			await page.viewport(vw, 800);
+			const host = inRoot(hostW, 700, 'dark');
+			await render(PreviewStage, {
+				target: host,
+				props: {
+					title: 'Warung Kopi Menu',
+					frameUrl: 'about:blank',
+					showDeviceSwitch: true,
+				},
+			});
+
+			const stage = host.querySelector('.pvs-stage') as HTMLElement;
+			const deskStage = host.querySelector('.pvs-desk-stage') as HTMLElement;
+			const deskFrame = host.querySelector('.pvs-desk-frame') as HTMLElement;
+			expect(stage).not.toBeNull();
+			expect(deskStage).not.toBeNull();
+			expect(deskFrame).not.toBeNull();
+
+			const deskStageStyle = getComputedStyle(deskStage);
+			expect(deskStageStyle.paddingTop).toBe('0px');
+			expect(deskStageStyle.paddingRight).toBe('0px');
+			expect(deskStageStyle.paddingBottom).toBe('0px');
+			expect(deskStageStyle.paddingLeft).toBe('0px');
+
+			const deskFrameStyle = getComputedStyle(deskFrame);
+			expect(deskFrameStyle.borderRadius).toBe('0px');
+			expect(deskFrameStyle.borderTopWidth).toBe('0px');
+			expect(deskFrameStyle.boxShadow).toBe('none');
+
+			const stageRect = stage.getBoundingClientRect();
+			const frameRect = deskFrame.getBoundingClientRect();
+			expect(Math.round(frameRect.width)).toBe(Math.round(stageRect.width));
+			expect(Math.round(frameRect.left)).toBe(Math.round(stageRect.left));
+			expect(Math.round(frameRect.right)).toBe(Math.round(stageRect.right));
+			host.remove();
+		}
+	});
 });
