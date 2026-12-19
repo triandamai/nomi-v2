@@ -55,10 +55,19 @@ fn envelope(data: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({ "data": data, "error": null }))
 }
 
-async fn mock_shipyard(relay_url: &str, outcome: Value) -> MockServer {
+async fn mock_shipyard_with_secrets(relay_url: &str, outcome: Value, existing_secrets: &[&str]) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("PUT")).and(path(format!("/orgs/{SHARED_DEV_ORG}"))).respond_with(envelope(json!({}))).mount(&server).await;
     Mock::given(method("PUT")).and(path(format!("/orgs/{SHARED_DEV_ORG}/apps/{SHARED_DEV_APP}"))).respond_with(envelope(json!({}))).mount(&server).await;
+    let listed: Vec<Value> = existing_secrets
+        .iter()
+        .map(|name| json!({ "ref": "sec", "name": name, "kind": "secret", "environment": Value::Null }))
+        .collect();
+    Mock::given(method("GET"))
+        .and(path(format!("/orgs/{SHARED_DEV_ORG}/apps/{SHARED_DEV_APP}/secrets")))
+        .respond_with(envelope(Value::Array(listed)))
+        .mount(&server)
+        .await;
     Mock::given(method("PUT"))
         .and(path_regex(format!(r"^/orgs/{SHARED_DEV_ORG}/apps/{SHARED_DEV_APP}/secrets/[A-Z_]+$")))
         .respond_with(envelope(json!({ "ref": "sec" })))
@@ -75,6 +84,10 @@ async fn mock_shipyard(relay_url: &str, outcome: Value) -> MockServer {
         .mount(&server)
         .await;
     server
+}
+
+async fn mock_shipyard(relay_url: &str, outcome: Value) -> MockServer {
+    mock_shipyard_with_secrets(relay_url, outcome, &[]).await
 }
 
 async fn mock_shared_relay() -> MockServer {
@@ -117,7 +130,12 @@ async fn provisioning_shared_dev_relay_deploys_one_path_routed_stack_and_keeps_s
     assert_eq!(calls(&broken, "PUT", "/secrets/DEV_RELAY_CONTROL_KEY").await, vec![json!({ "value": control, "environment": null })]);
 
     // Retry succeeds without regenerating secrets and deploys with path routing & no RELAY_PROJECT.
-    let working = mock_shipyard(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] })).await;
+    let working = mock_shipyard_with_secrets(
+        &relay.uri(),
+        json!({ "status": "succeeded", "urls": [relay.uri()] }),
+        &["DEV_RELAY_CONTROL_KEY", "DEV_RELAY_ENCRYPTION_KEY", "DEV_RELAY_PGRST_PASSWORD", "DEV_RELAY_FUNCTIONS_SECRET"],
+    )
+    .await;
     let working_cfg = shipyard_cfg(&working);
     assert!(shared_dev_relay::run(&Deps { pool: &pool, http: &http, shipyard: &working_cfg, settings_key: &TEST_SETTINGS_KEY }, None).await);
 
@@ -132,6 +150,63 @@ async fn provisioning_shared_dev_relay_deploys_one_path_routed_stack_and_keeps_s
     assert!(!body.contains("RELAY_PROJECT"), "shared dev Relay must not pin one project");
     assert!(body.contains("\"RELAY_ROUTING\":\"path\""), "{body}");
     assert!(body.contains("\"RELAY_ENV\":\"dev\""), "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn retrying_shared_dev_relay_recreates_missing_secrets_when_shipyard_app_was_reset(pool: PgPool) {
+    set_images(&pool).await;
+    shared_dev_relay::begin(&pool, &TEST_SETTINGS_KEY, SHARED_DEV_ORG, SHARED_DEV_APP, "preserved-control-key", "0.1.5", None).await.unwrap();
+    shared_dev_relay::mark_secrets_made(&pool).await.unwrap();
+
+    let relay = mock_shared_relay().await;
+    let shipyard = mock_shipyard_with_secrets(
+        &relay.uri(),
+        json!({ "status": "succeeded", "urls": [relay.uri()] }),
+        &["DEV_RELAY_ENCRYPTION_KEY"],
+    )
+    .await;
+    let cfg = shipyard_cfg(&shipyard);
+    let http = reqwest::Client::new();
+
+    assert!(shared_dev_relay::run(&Deps { pool: &pool, http: &http, shipyard: &cfg, settings_key: &TEST_SETTINGS_KEY }, None).await);
+
+    let ready = shared_dev_relay::stack(&pool).await.unwrap().unwrap();
+    assert_eq!(ready.state, READY);
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_CONTROL_KEY").await,
+        vec![json!({ "value": "preserved-control-key", "environment": null })]
+    );
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_PGRST_PASSWORD").await,
+        vec![json!({ "generate": "hex32", "environment": null })]
+    );
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_FUNCTIONS_SECRET").await,
+        vec![json!({ "generate": "hex32", "environment": null })]
+    );
+    assert!(calls(&shipyard, "PUT", "/secrets/DEV_RELAY_ENCRYPTION_KEY").await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn shared_dev_relay_records_human_readable_shipyard_errors(pool: PgPool) {
+    set_images(&pool).await;
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(format!("/orgs/{SHARED_DEV_ORG}")))
+        .respond_with(ResponseTemplate::new(404).set_body_string("<html>404</html>"))
+        .mount(&server)
+        .await;
+    let cfg = shipyard_cfg(&server);
+    let http = reqwest::Client::new();
+
+    assert!(!shared_dev_relay::run(&Deps { pool: &pool, http: &http, shipyard: &cfg, settings_key: &TEST_SETTINGS_KEY }, None).await);
+
+    let failed = shared_dev_relay::stack(&pool).await.unwrap().unwrap();
+    assert_eq!(failed.state, FAILED);
+    assert_eq!(failed.step.as_deref(), Some("preparing the backend app"));
+    let err = failed.error.as_deref().unwrap_or_default();
+    assert!(err.contains("Shipyard has no such thing"), "{err}");
+    assert!(!err.contains("NotFound("), "{err}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -247,20 +247,16 @@ async fn set_up(deps: &Deps<'_>, project_id: Uuid, env: &str, has_functions: boo
         .await
         .map_err(fail(STEP_APP))?
         .ok_or_else(|| Failed { step: STEP_APP, message: "the project no longer exists".to_string() })?;
-    let app = crate::shipyard::ensure_app(deps.pool, &client, &target).await.map_err(|e| Failed { step: STEP_APP, message: format!("{e:?}") })?;
+    let app = crate::shipyard::ensure_app(deps.pool, &client, &target).await.map_err(fail(STEP_APP))?;
     let org = target.org_key();
 
     at(deps, project_id, env, STEP_SECRETS).await?;
+    let control_key = project_relays::control_key(deps.pool, deps.settings_key, project_id, env)
+        .await
+        .map_err(fail(STEP_SECRETS))?
+        .ok_or_else(|| Failed { step: STEP_SECRETS, message: "the backend's key is missing".to_string() })?;
+    ensure_relay_secrets(&client, &org, &app, env, &control_key).await.map_err(fail(STEP_SECRETS))?;
     if !project_relays::secrets_made(deps.pool, project_id, env).await.map_err(fail(STEP_SECRETS))? {
-        let control_key = project_relays::control_key(deps.pool, deps.settings_key, project_id, env)
-            .await
-            .map_err(fail(STEP_SECRETS))?
-            .ok_or_else(|| Failed { step: STEP_SECRETS, message: "the backend's key is missing".to_string() })?;
-        client.set_secret(&org, &app, &secret_name(SECRET_CONTROL_KEY, env), Some(&control_key), None).await.map_err(fail(STEP_SECRETS))?;
-        // Made by Shipyard, once: Nomi never reads these back.
-        for name in [SECRET_ENCRYPTION_KEY, SECRET_PGRST_PASSWORD, SECRET_FUNCTIONS_SECRET] {
-            client.generate_secret(&org, &app, &secret_name(name, env), "hex32", None).await.map_err(fail(STEP_SECRETS))?;
-        }
         project_relays::mark_secrets_made(deps.pool, project_id, env).await.map_err(fail(STEP_SECRETS))?;
     }
 
@@ -317,6 +313,45 @@ async fn configure_deployed_relay(
             .execute(deps.pool)
             .await
             .map_err(fail(STEP_SETUP))?;
+        }
+    }
+    Ok(())
+}
+
+fn existing_secret_names(value: &Value, env: &str) -> std::collections::HashSet<String> {
+    value
+        .as_array()
+        .or_else(|| value.get("secrets").and_then(Value::as_array))
+        .into_iter()
+        .flatten()
+        .filter(|entry| match entry.get("environment") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s == env,
+            _ => false,
+        })
+        .filter_map(|entry| entry.get("name").and_then(Value::as_str).map(str::to_string))
+        .collect()
+}
+
+/// Ensures the Relay secrets exist on Shipyard for `env`, creating only missing ones so existing
+/// generated keys (like the encryption key) are never rotated.
+pub(crate) async fn ensure_relay_secrets(
+    client: &Shipyard<'_>,
+    org: &str,
+    app: &str,
+    env: &str,
+    control_key: &str,
+) -> Result<(), nomi_shipyard::ShipyardError> {
+    let listed = client.list_secrets(org, app).await?;
+    let existing = existing_secret_names(&listed, env);
+    let control_name = secret_name(SECRET_CONTROL_KEY, env);
+    if !existing.contains(&control_name) {
+        client.set_secret(org, app, &control_name, Some(control_key), None).await?;
+    }
+    for name in [SECRET_ENCRYPTION_KEY, SECRET_PGRST_PASSWORD, SECRET_FUNCTIONS_SECRET] {
+        let full = secret_name(name, env);
+        if !existing.contains(&full) {
+            client.generate_secret(org, app, &full, "hex32", None).await?;
         }
     }
     Ok(())
@@ -499,7 +534,7 @@ async fn wait_for_publish(
             Err(nomi_shipyard::ShipyardError::NotFound(_) | nomi_shipyard::ShipyardError::Unavailable(_)) => {
                 tracing::debug!(%project_id, app, env, publish_id, "publish not visible yet on Shipyard; waiting");
             }
-            Err(e) => return Err(format!("{e:?}")),
+            Err(e) => return Err(e.to_string()),
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("it took longer than ten minutes to start".to_string());
@@ -903,7 +938,7 @@ async fn wake_env(deps: &Deps<'_>, project_id: Uuid, env: &str) {
     let started = async {
         let (org, backend) = backend_target(deps.pool, project_id).await?;
         let client = Shipyard::new(deps.http, deps.shipyard);
-        client.scale_env(&org, &backend, env, 1).await.map_err(|e| format!("{e:?}"))?;
+        client.scale_env(&org, &backend, env, 1).await.map_err(|e| e.to_string())?;
         let stack = project_relays::stack(deps.pool, project_id, env).await?.ok_or("the backend is gone")?;
         let control_key = project_relays::control_key(deps.pool, deps.settings_key, project_id, env).await?.ok_or("the backend's key is missing")?;
         let config = RelayConfig::from_values(stack.url.as_deref(), Some(&control_key)).ok_or("the backend has no address")?;
@@ -1102,5 +1137,34 @@ mod tests {
         let client = Shipyard::new(&http, &cfg);
         let resolved = resolve_env_url(&client, "org-1", "todo-backend", "dev").await;
         assert_eq!(resolved.as_deref(), Some("https://todo-backend-dev.apps.test"));
+    }
+
+    #[test]
+    fn existing_secret_names_handles_array_object_and_env_scoping() {
+        let array_shape = json!([
+            { "name": "DEV_RELAY_CONTROL_KEY", "environment": null },
+            { "name": "DEV_RELAY_ENCRYPTION_KEY", "environment": "dev" },
+            { "name": "DEV_RELAY_PGRST_PASSWORD" },
+            { "name": "RELAY_FUNCTIONS_SECRET", "environment": "production" },
+            { "name": "IGNORED_NON_STRING_ENV", "environment": 42 }
+        ]);
+        let found = existing_secret_names(&array_shape, DEV);
+        assert!(found.contains("DEV_RELAY_CONTROL_KEY"));
+        assert!(found.contains("DEV_RELAY_ENCRYPTION_KEY"));
+        assert!(found.contains("DEV_RELAY_PGRST_PASSWORD"));
+        assert!(!found.contains("RELAY_FUNCTIONS_SECRET"));
+        assert!(!found.contains("IGNORED_NON_STRING_ENV"));
+
+        let object_shape = json!({
+            "secrets": [
+                { "name": "RELAY_CONTROL_KEY", "environment": null },
+                { "name": "RELAY_ENCRYPTION_KEY", "environment": "production" },
+                { "name": "DEV_ONLY", "environment": "dev" }
+            ]
+        });
+        let prod = existing_secret_names(&object_shape, PRODUCTION);
+        assert!(prod.contains("RELAY_CONTROL_KEY"));
+        assert!(prod.contains("RELAY_ENCRYPTION_KEY"));
+        assert!(!prod.contains("DEV_ONLY"));
     }
 }
