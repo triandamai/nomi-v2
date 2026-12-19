@@ -2409,7 +2409,9 @@
 						<Mascot agent={sideId} size={20} live mood="thinking" />
 						<span class="cv-v4-speaker">{stream.agent ?? 'Nomi'}</span>
 						<span class="cv-v4-role">{v4RoleFor(sideId)}</span>
-						<span class="cv-v4-rmeta">{workingMeta(stream)}</span>
+						{#if stream.model}
+							<span class="cv-v4-rmeta">{stream.model}</span>
+						{/if}
 					</div>
 					<div class="cv-v4-rbody">
 						<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
@@ -2419,7 +2421,8 @@
 			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
 				{@const liveId = mascotForName(turn.agent)}
 				{@const liveName = turn.agent ?? 'Nomi'}
-				{@const liveMeta = working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
+				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !turn.reply.text)}
+				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
 					{#if retrying && phone}
 						<RunStateCard

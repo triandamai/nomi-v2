@@ -265,6 +265,67 @@ function createWebProjectFiles() {
 	]);
 }
 
+const STUB_MODEL_GROUPS = [
+	{
+		id: 'nomi-credits',
+		source: 'nomi',
+		provider_id: 'nomi',
+		has_logo: false,
+		label: 'Nomi Credits',
+		connection_id: null,
+		error: null,
+		models: [
+			{
+				key: 'admin:deepseek-v4',
+				label: 'DeepSeek V4 Flash',
+				model_id: 'deepseek-v4-flash',
+				free: true,
+				enabled: true,
+				capabilities: ['vision', 'tools'],
+				context: 128000,
+			},
+			{
+				key: 'admin:claude-sonnet',
+				label: 'Claude Sonnet 4.5',
+				model_id: 'claude-sonnet-4-5',
+				free: false,
+				enabled: true,
+				capabilities: ['vision', 'tools'],
+				context: 200000,
+			},
+		],
+	},
+];
+
+const STUB_MODEL_CHOICES = new Map([
+	[
+		'admin:deepseek-v4',
+		{
+			key: 'admin:deepseek-v4',
+			label: 'DeepSeek V4 Flash',
+			model_id: 'deepseek-v4-flash',
+			provider_id: 'nomi',
+			provider_label: 'Nomi Credits',
+			has_logo: false,
+			chat_only: false,
+		},
+	],
+	[
+		'admin:claude-sonnet',
+		{
+			key: 'admin:claude-sonnet',
+			label: 'Claude Sonnet 4.5',
+			model_id: 'claude-sonnet-4-5',
+			provider_id: 'nomi',
+			provider_label: 'Nomi Credits',
+			has_logo: false,
+			chat_only: false,
+		},
+	],
+]);
+
+const DEFAULT_STUB_MODEL = STUB_MODEL_CHOICES.get('admin:deepseek-v4');
+
 const buildSessions = new Map([
 	[
 		WEB_SESSION_ID,
@@ -1328,6 +1389,10 @@ const server = createServer((req, res) => {
 			]);
 		}
 
+		if (req.method === 'GET' && pathname === '/api/llm/model-options') {
+			return sendJson(res, 200, { groups: STUB_MODEL_GROUPS, current: DEFAULT_STUB_MODEL });
+		}
+
 		if ((req.method === 'GET' && pathname === '/api/sessions') || (req.method === 'GET' && pathname === '/api/chats')) {
 			return sendJson(res, 200, { sessions: Array.from(buildSessions.values()).map(sessionSummary) });
 		}
@@ -1416,12 +1481,23 @@ const server = createServer((req, res) => {
 				return sendJson(res, 200, project.design);
 			}
 			if (section === 'thinking') {
-				if (req.method === 'PUT') return res.writeHead(204).end();
-				return sendJson(res, 200, { level: 'medium' });
+				if (req.method === 'PUT') {
+					return readJsonBody(req, (payload) => {
+						if (typeof payload?.level === 'string') session.thinking = payload.level;
+						res.writeHead(204).end();
+					});
+				}
+				return sendJson(res, 200, { level: session.thinking ?? 'high' });
 			}
 			if (section === 'model') {
-				if (req.method === 'PUT') return sendJson(res, 200, { model: null });
-				return sendJson(res, 200, { model: null });
+				if (req.method === 'PUT') {
+					return readJsonBody(req, (payload) => {
+						const next = typeof payload?.key === 'string' ? STUB_MODEL_CHOICES.get(payload.key) ?? null : null;
+						session.model = next ?? DEFAULT_STUB_MODEL;
+						sendJson(res, 200, { model: session.model });
+					});
+				}
+				return sendJson(res, 200, { model: session.model ?? DEFAULT_STUB_MODEL });
 			}
 			if (section === 'agent-status') {
 				return sendJson(res, 200, null);

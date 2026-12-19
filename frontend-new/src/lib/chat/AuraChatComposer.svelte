@@ -24,7 +24,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, AtSign, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -89,7 +89,7 @@
 		onmodel,
 		onthinking,
 		onOpenToolsSheet,
-		onOpenModelSheet: _onOpenModelSheet,
+		onOpenModelSheet,
 		onOpenCrewSheet: _onOpenCrewSheet,
 		onSummonCrew,
 		files,
@@ -113,7 +113,7 @@
 
 	const activeCrewName = $derived(targetAgentName?.trim() || crewOnly.find((c) => c.agent === targetCrew)?.name || 'Nomi');
 	const effectivePlaceholder = $derived(placeholder ?? `Message ${activeCrewName}…`);
-	const hasModelPicker = $derived(Boolean(model && models.length > 0 && onmodel));
+	const hasModelPicker = $derived(Boolean(model && models.length > 0 && (onmodel || onOpenModelSheet)));
 
 	const pickerModels = $derived<PickerModelOption[]>(
 		models.flatMap((group) => {
@@ -131,6 +131,9 @@
 
 	const selectedPickerModel = $derived(
 		models.flatMap((g) => g.models).find((o) => o.chosen)?.key ?? pickerModels[0]?.id ?? '',
+	);
+	const currentModelLabel = $derived(
+		pickerModels.find((o) => o.id === selectedPickerModel)?.label ?? model ?? pickerModels[0]?.label ?? '',
 	);
 
 	const selectedPickerThinking = $derived.by<PickerThinkingLevel>(() => {
@@ -352,18 +355,45 @@
 {/snippet}
 
 {#snippet modelPickerSlot()}
-	{#if !phone && hasModelPicker}
-		<div class="ac-picker-wrap">
-			<ModelPicker
-				models={pickerModels}
-				selectedModel={selectedPickerModel}
-				selectedThinking={selectedPickerThinking}
-				align={layout === 'stacked' ? 'start' : 'end'}
-				onSelectModel={(key) => onmodel?.(key)}
-				onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
-				onManageKeys={() => void goto('/settings/models')}
-			/>
-		</div>
+	{#if hasModelPicker}
+		{#if phone && layout === 'stacked'}
+			{#if onOpenModelSheet}
+				<button
+					type="button"
+					class="ac-model-pill"
+					aria-label={currentModelLabel || m.models_tip()}
+					onclick={onOpenModelSheet}
+				>
+					<Icon icon={Cpu} size={13} />
+					<span class="ac-model-pill-name">{currentModelLabel}</span>
+					<Icon icon={ChevronDown} size={12} />
+				</button>
+			{:else}
+				<div class="ac-picker-wrap">
+					<ModelPicker
+						models={pickerModels}
+						selectedModel={selectedPickerModel}
+						selectedThinking={selectedPickerThinking}
+						align="start"
+						onSelectModel={(key) => onmodel?.(key)}
+						onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+						onManageKeys={() => void goto('/settings/models')}
+					/>
+				</div>
+			{/if}
+		{:else if !phone}
+			<div class="ac-picker-wrap">
+				<ModelPicker
+					models={pickerModels}
+					selectedModel={selectedPickerModel}
+					selectedThinking={selectedPickerThinking}
+					align={layout === 'stacked' ? 'start' : 'end'}
+					onSelectModel={(key) => onmodel?.(key)}
+					onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+					onManageKeys={() => void goto('/settings/models')}
+				/>
+			</div>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -745,6 +775,50 @@
 		flex-shrink: 1;
 	}
 
+	.ac-model-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 32px;
+		max-width: 196px;
+		padding: 0 10px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		flex-shrink: 1;
+		min-width: 0;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ac-model-pill:active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-model-pill:hover {
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	.ac-model-pill-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.ac-send-btn {
 		display: inline-flex;
 		align-items: center;
@@ -902,8 +976,12 @@
 		transition: padding-inline var(--nv-dur-base) var(--nv-ease-out);
 	}
 
-	.ac-wrap[data-phone='true'][data-idle='true'] {
+	.ac-wrap[data-phone='true'][data-idle='true']:not([data-layout='stacked']) {
 		padding-inline: 18px;
+	}
+
+	.ac-wrap[data-phone='true'][data-layout='stacked'] {
+		padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
 	}
 
 	.ac-wrap[data-phone='true'] .ac-pill {
@@ -983,14 +1061,20 @@
 			gap: 2px;
 		}
 
-		.ac-picker-wrap :global(.mp-trigger-name),
-		.ac-picker-wrap :global(.mp-trigger-think) {
+		.ac-pill .ac-picker-wrap :global(.mp-trigger-name),
+		.ac-pill .ac-picker-wrap :global(.mp-trigger-think) {
 			display: none;
 		}
 
-		.ac-picker-wrap :global(.mp-trigger) {
+		.ac-pill .ac-picker-wrap :global(.mp-trigger) {
 			padding-inline: 6px;
 			gap: 2px;
+		}
+	}
+
+	@container (max-width: 310px) {
+		.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
+			display: none;
 		}
 	}
 

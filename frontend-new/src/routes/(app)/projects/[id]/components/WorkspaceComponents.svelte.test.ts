@@ -1087,4 +1087,95 @@ describe('Code Chat & Queue polish regressions', () => {
 			host.remove();
 		}
 	});
+
+	it('shows model selector in stacked Build Composer on 350px desktop and 390px mobile, and omits duplicate Working status in live reply header', async () => {
+		const modelGroups = [
+			{
+				id: 'nomi-credits',
+				source: 'nomi',
+				provider_id: 'nomi',
+				has_logo: false,
+				label: 'Nomi Credits',
+				connection_id: null,
+				error: null,
+				models: [
+					{ key: 'admin:deepseek-v4', label: 'DeepSeek V4 Flash', model_id: 'deepseek-v4-flash', free: true, enabled: true },
+					{ key: 'admin:claude-sonnet', label: 'Claude Sonnet 4.5', model_id: 'claude-sonnet-4-5', free: false, enabled: true },
+				],
+			},
+		];
+		const chosenModel = {
+			key: 'admin:deepseek-v4',
+			label: 'DeepSeek V4 Flash',
+			model_id: 'deepseek-v4-flash',
+			provider_id: 'nomi',
+			provider_label: 'Nomi Credits',
+			has_logo: false,
+			chat_only: false,
+		};
+		const liveData = {
+			theme: 'light',
+			chat: {
+				id: 'chat-build-live',
+				title: 'Warung Kopi',
+				meta: 'Warung Kopi',
+				pinned: false,
+				inProjectId: 'proj-1',
+				chatType: 'project',
+				parentSessionId: null,
+				parentTitle: null,
+				externalRefId: null,
+				subSessionCount: 0,
+			},
+			subSessions: [],
+			messages: [],
+			hasOlder: false,
+			projects: [],
+			thinking: 'high',
+			models: { groups: modelGroups, current: chosenModel },
+			model: chosenModel,
+			agentStatus: {
+				agent_session_id: 'as-1',
+				agent_type: 'nomi',
+				current_phase: 'working',
+				current_phase_detail: null,
+			},
+			genUiEnabled: false,
+			fromSupport: false,
+			crew: { rows: [] },
+			usage: null,
+		} as unknown as ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+
+		await page.viewport(1280, 800);
+		const deskHost = inRoot(350, 760, 'light');
+		await render(ChatView, {
+			target: deskHost,
+			props: { data: liveData, pane: true },
+		});
+
+		const modelName = deskHost.querySelector('.ac-stacked .mp-trigger-name') as HTMLElement | null;
+		expect(modelName).not.toBeNull();
+		expect(getComputedStyle(modelName!).display).not.toBe('none');
+		expect(modelName!.textContent?.trim()).toBe('DeepSeek V4 Flash');
+
+		const liveReply = deskHost.querySelector('article.cv-v4-reply') as HTMLElement | null;
+		expect(liveReply).not.toBeNull();
+		expect(liveReply!.querySelector('.cv-v4-live-step')).not.toBeNull();
+		const rmeta = liveReply!.querySelector('.cv-v4-rmeta') as HTMLElement | null;
+		expect(rmeta?.textContent?.trim() ?? '').not.toMatch(/Working|Bekerja/i);
+		deskHost.remove();
+
+		await page.viewport(390, 844);
+		const mobHost = inRoot(390, 760, 'light');
+		await render(ChatView, {
+			target: mobHost,
+			props: { data: liveData, pane: true },
+		});
+
+		const mobModelBtn = mobHost.querySelector('.ac-stacked-bar .ac-model-pill') as HTMLButtonElement | null;
+		expect(mobModelBtn).not.toBeNull();
+		expect(mobModelBtn!.textContent).toContain('DeepSeek V4 Flash');
+		expect(parseFloat(getComputedStyle(mobHost.querySelector('.ac-input')!).fontSize)).toBeGreaterThanOrEqual(16);
+		mobHost.remove();
+	});
 });
