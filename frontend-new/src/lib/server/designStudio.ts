@@ -76,9 +76,16 @@ export async function selectAndBuildStudioDirection(
 export async function swapStudioPalette(
 	event: ApiEvent,
 	sessionId: string,
-	payload: { version: number; palette_id?: string | null; screen_id?: string | null; palette?: Record<string, unknown> | null },
+	payload: {
+		version: number;
+		palette_id?: string | null;
+		brand_kit_id?: string | null;
+		screen_id?: string | null;
+		palette?: Record<string, unknown> | null;
+	},
 ): Promise<Outcome<StudioSwapPaletteOutcome>> {
 	const body: Record<string, unknown> = { version: payload.version };
+	if (payload.brand_kit_id) body.brand_kit_id = payload.brand_kit_id;
 	if (payload.palette_id) body.palette_id = payload.palette_id;
 	if (payload.screen_id) body.screen_id = payload.screen_id;
 	if (payload.palette) body.palette = payload.palette;

@@ -9,4 +9,4 @@
 
 <svelte:head><title>{m.studio_title()} · {m.app_name()}</title></svelte:head>
 
-<DesignCanvas sessionId={data.sessionId} directions={data.directions ?? null} previews={data.previews} feedback={data.feedback} approval={data.approval} wanted={data.wanted} />
+<DesignCanvas sessionId={data.sessionId} directions={data.directions ?? null} previews={data.previews} feedback={data.feedback} approval={data.approval} wanted={data.wanted} brandKits={data.brandKits ?? []} />

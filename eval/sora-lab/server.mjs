@@ -1232,6 +1232,160 @@ function buildSingleDeck(soraItems, refItems, subject, voted) {
 	return shuffleInPlace(cards);
 }
 
+function resolveEntrySlug(entry) {
+	if (!entry || typeof entry !== 'object') return '';
+	if (typeof entry.slug === 'string' && entry.slug.trim()) {
+		return entry.slug.trim().replace(/^ref:/, '');
+	}
+	if (typeof entry.id === 'string' && entry.id.trim()) {
+		return entry.id.trim().replace(/^ref:/, '');
+	}
+	return '';
+}
+
+function buildLookupMaps(refItems, rankings) {
+	const refBySlug = new Map();
+	for (const ref of refItems) {
+		if (ref?.slug) refBySlug.set(ref.slug, ref);
+	}
+	const lbById = new Map();
+	for (const row of rankings) {
+		if (row?.id) lbById.set(row.id, row);
+	}
+	return { refBySlug, lbById };
+}
+
+function enrichTournamentEntry(entry, refBySlug, lbById, referencesDir) {
+	if (!entry || typeof entry !== 'object') return null;
+	const slug = resolveEntrySlug(entry);
+	const refId = entry.id || (slug ? `ref:${slug}` : '');
+	const refMeta = slug ? refBySlug.get(slug) : null;
+	const lbRow = lbById.get(refId) || (slug ? lbById.get(`ref:${slug}`) || lbById.get(slug) : null);
+	const liveHero = slug ? findReferenceHeroUrl(referencesDir, slug) : null;
+
+	return {
+		...entry,
+		...(slug ? { slug } : {}),
+		...(refId ? { id: refId } : {}),
+		hero_image_url: liveHero || refMeta?.hero_image_url || entry.hero_image_url || null,
+		glicko_mu: lbRow?.mu ?? lbRow?.glicko_mu ?? entry.glicko_mu ?? entry.mu ?? null,
+		glicko_phi: lbRow?.phi ?? lbRow?.glicko_phi ?? entry.glicko_phi ?? entry.phi ?? null,
+		tier: refMeta?.tier || lbRow?.tier || entry.tier || 'gold',
+		ground_hex: refMeta?.ground_hex ?? entry.ground_hex ?? null,
+		accent_hex: refMeta?.accent_hex ?? entry.accent_hex ?? null,
+		surface_hex: refMeta?.surface_hex ?? entry.surface_hex ?? null,
+		display_font: refMeta?.display_font ?? entry.display_font ?? null,
+		body_font: refMeta?.body_font ?? entry.body_font ?? null,
+	};
+}
+
+function formatGolden10Subtitle(entry, rank) {
+	const parts = [`#${rank}`];
+	const streak = entry.win_streak ?? entry.streak ?? null;
+	const wins = entry.wins ?? null;
+	if (typeof streak === 'number') {
+		parts.push(`${streak}W streak`);
+	} else if (typeof wins === 'number') {
+		parts.push(`${wins}W`);
+	}
+	const score = entry.score ?? entry.glicko_mu ?? entry.mu ?? null;
+	if (typeof score === 'number') {
+		parts.push(`score ${score}`);
+	}
+	return parts.join(' · ');
+}
+
+function buildGolden10Deck(tournament, referencesDir, voted, reset) {
+	const winners = Array.isArray(tournament?.golden_winners) ? tournament.golden_winners : [];
+	if (winners.length === 0) {
+		return {
+			mode: 'golden10',
+			total: 0,
+			remaining: 0,
+			cards: [],
+			pairs: [],
+			has_tournament: false,
+		};
+	}
+
+	const refBySlug = new Map();
+	for (const ref of scanReferences(referencesDir)) {
+		if (ref?.slug) refBySlug.set(ref.slug, ref);
+	}
+
+	const cards = winners.slice(0, 10).map((entry, idx) => {
+		const slug = resolveEntrySlug(entry);
+		const refMeta = slug ? refBySlug.get(slug) : null;
+		const id = entry.id || (slug ? `ref:${slug}` : `golden-${idx + 1}`);
+		const rank = Number.isFinite(Number(entry.rank)) ? Number(entry.rank) : idx + 1;
+		const title = entry.title || entry.name || refMeta?.title || refMeta?.name || prettifySlug(slug || id);
+		const heroUrl =
+			(slug ? findReferenceHeroUrl(referencesDir, slug) : null) ||
+			refMeta?.hero_image_url ||
+			entry.hero_image_url ||
+			entry.image_url ||
+			null;
+		const subtitle = formatGolden10Subtitle(entry, rank);
+
+		return {
+			id,
+			label: `#${rank} · ${title}`,
+			rank,
+			generation: 'reference',
+			generation_id: 'reference',
+			slug: slug || null,
+			title,
+			subtitle,
+			vertical: entry.vertical || refMeta?.vertical || 'general',
+			tier: 'gold',
+			mode: entry.mode || refMeta?.mode || 'dark',
+			ground_hex: entry.ground_hex ?? refMeta?.ground_hex ?? null,
+			accent_hex: entry.accent_hex ?? refMeta?.accent_hex ?? null,
+			tags: Array.isArray(entry.tags) && entry.tags.length > 0 ? entry.tags : Array.isArray(refMeta?.tags) ? refMeta.tags : [],
+			url: entry.url || refMeta?.url || '',
+			image_url: heroUrl,
+			preview_image_url: heroUrl,
+			hero_image_url: heroUrl,
+			diagnostics_count: 0,
+			score: typeof entry.score === 'number' ? entry.score : null,
+			subject_type: 'reference',
+			scenario_id: 'golden10',
+		};
+	});
+
+	const pairs = [];
+	const king = cards[0];
+	for (let i = 1; i < cards.length; i++) {
+		const challenger = cards[i];
+		const pairId = `koth-${king.slug || king.id}-vs-${challenger.slug || challenger.id}`;
+		const unordered = [king.id, challenger.id].sort().join('||');
+		if (!reset && (voted.pairKeys.has(pairId) || voted.pairKeys.has(unordered))) continue;
+		const scenarioTitle = `#${king.rank} ${king.title} vs #${challenger.rank} ${challenger.title}`;
+		pairs.push({
+			id: pairId,
+			pair_id: pairId,
+			scenario_id: 'golden10',
+			subject_type: 'reference',
+			scenario_title: scenarioTitle,
+			prompt: `King of the Hill: ${scenarioTitle}`,
+			modality: 'design',
+			left: king,
+			right: challenger,
+		});
+	}
+
+	return {
+		mode: 'golden10',
+		pool: 'golden10',
+		has_tournament: true,
+		total: pairs.length,
+		remaining: pairs.length,
+		cards,
+		pairs,
+		champion: king || null,
+	};
+}
+
 function enrichGenerations(generations, votes) {
 	const enriched = [];
 	let prev = null;
@@ -2018,6 +2172,9 @@ export function createSoraLabsServer(options = {}) {
 	const verificationsDir = path.resolve(
 		options.verificationsDir || path.join(repoRoot, '.sora-lab/verifications'),
 	);
+	const tournamentsDir = path.resolve(
+		options.tournamentsDir || path.join(repoRoot, '.sora-lab/tournaments'),
+	);
 	const captureDirs = Array.isArray(options.captureDirs)
 		? options.captureDirs.map((d) => path.resolve(d))
 		: [];
@@ -2028,6 +2185,7 @@ export function createSoraLabsServer(options = {}) {
 	const heartbeatMs = options.heartbeatMs ?? 25_000;
 
 	let cachedVotesMod = options.votesModule || null;
+	let cachedTournamentMod = options.tournamentModule || null;
 	const sseClients = new Set();
 	let heartbeatTimer = null;
 
@@ -2035,6 +2193,12 @@ export function createSoraLabsServer(options = {}) {
 		if (cachedVotesMod) return cachedVotesMod;
 		cachedVotesMod = await import('./expert-votes.mjs');
 		return cachedVotesMod;
+	}
+
+	async function getTournamentModule() {
+		if (cachedTournamentMod) return cachedTournamentMod;
+		cachedTournamentMod = await import('./tournament.mjs');
+		return cachedTournamentMod;
 	}
 
 	function broadcastEvent(eventName, data) {
@@ -2109,22 +2273,9 @@ export function createSoraLabsServer(options = {}) {
 
 	async function handleDeck(res, req, urlObj) {
 		const rawMode = (urlObj.searchParams.get('mode') || 'pairwise').toLowerCase();
-		const mode = rawMode === 'single' || rawMode === 'triage' ? 'single' : 'pairwise';
-		const subjectParam = urlObj.searchParams.get('subject') || 'all';
-		const subject = ['all', 'sora_gen', 'reference'].includes(subjectParam) ? subjectParam : 'all';
-		const verticalFilter = (urlObj.searchParams.get('vertical') || '').trim().toLowerCase();
+		const rawPool = (urlObj.searchParams.get('pool') || '').toLowerCase();
 		const headerExpert = req.headers['x-expert-id'];
 		const expert = urlObj.searchParams.get('expert') || (typeof headerExpert === 'string' ? headerExpert.trim() : '');
-
-		const corpusMap = loadCorpusMap(repoRoot);
-		const { soraItems } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
-		let refItems = scanReferences(referencesDir);
-		if (verticalFilter) {
-			refItems = refItems.filter((r) => {
-				const v = String(r.vertical || '').toLowerCase();
-				return v === verticalFilter || v.includes(verticalFilter);
-			});
-		}
 
 		let existingVotes = [];
 		if (expert) {
@@ -2137,6 +2288,30 @@ export function createSoraLabsServer(options = {}) {
 		}
 		const voted = extractVotedKeys(existingVotes, expert);
 
+		if (rawMode === 'golden10' || rawPool === 'golden10') {
+			const resetParam = (urlObj.searchParams.get('reset') || '').toLowerCase();
+			const reset = resetParam === '1' || resetParam === 'true' || resetParam === 'yes';
+			const latest = readJsonSafe(path.join(tournamentsDir, 'latest.json'));
+			const deck = buildGolden10Deck(latest, referencesDir, voted, reset);
+			sendJson(res, 200, deck.has_tournament ? { ...deck, expert: expert || null } : deck);
+			return;
+		}
+
+		const mode = rawMode === 'single' || rawMode === 'triage' ? 'single' : 'pairwise';
+		const subjectParam = urlObj.searchParams.get('subject') || 'all';
+		const subject = ['all', 'sora_gen', 'reference'].includes(subjectParam) ? subjectParam : 'all';
+		const verticalFilter = (urlObj.searchParams.get('vertical') || '').trim().toLowerCase();
+
+		const corpusMap = loadCorpusMap(repoRoot);
+		const { soraItems } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
+		let refItems = scanReferences(referencesDir);
+		if (verticalFilter) {
+			refItems = refItems.filter((r) => {
+				const v = String(r.vertical || '').toLowerCase();
+				return v === verticalFilter || v.includes(verticalFilter);
+			});
+		}
+
 		if (mode === 'single') {
 			const cards = buildSingleDeck(soraItems, refItems, subject, voted);
 			sendJson(res, 200, { mode, subject, expert: expert || null, total: cards.length, remaining: cards.length, cards });
@@ -2145,6 +2320,75 @@ export function createSoraLabsServer(options = {}) {
 
 		const pairs = buildPairwiseDeck(soraItems, refItems, subject, voted);
 		sendJson(res, 200, { mode, subject, expert: expert || null, total: pairs.length, remaining: pairs.length, pairs });
+	}
+
+	async function handleTournamentGet(res) {
+		const latest = readJsonSafe(path.join(tournamentsDir, 'latest.json'));
+		if (!latest || typeof latest !== 'object') {
+			sendJson(res, 200, {
+				has_tournament: false,
+				golden_winners: [],
+				champion: null,
+				stages: [],
+			});
+			return;
+		}
+
+		let rankings = [];
+		try {
+			const votesMod = await getVotesModule();
+			const votes = await votesMod.loadAllVotes(votesDir);
+			const lb = await votesMod.computeLeaderboard(votes, {});
+			rankings = Array.isArray(lb) ? lb : lb?.rankings ?? [];
+		} catch {
+			rankings = [];
+		}
+
+		const refItems = scanReferences(referencesDir);
+		const { refBySlug, lbById } = buildLookupMaps(refItems, rankings);
+		const goldenWinners = Array.isArray(latest.golden_winners)
+			? latest.golden_winners
+					.map((entry) => enrichTournamentEntry(entry, refBySlug, lbById, referencesDir))
+					.filter(Boolean)
+			: [];
+		const champion = latest.champion
+			? enrichTournamentEntry(latest.champion, refBySlug, lbById, referencesDir)
+			: null;
+
+		sendJson(res, 200, {
+			has_tournament: true,
+			...latest,
+			golden_winners: goldenWinners,
+			champion,
+			stages: Array.isArray(latest.stages) ? latest.stages : [],
+		});
+	}
+
+	async function handleTournamentRun(req, res) {
+		const body = await readJsonBody(req);
+		if (body.judge !== undefined && body.judge !== null && body.judge !== '' && body.judge !== 'forensic') {
+			sendJson(res, 400, { ok: false, error: `Unsupported judge "${body.judge}". Only "forensic" is allowed via HTTP.` });
+			return;
+		}
+
+		const tournamentMod = await getTournamentModule();
+		const runOpts = {
+			referencesDir,
+			votesDir,
+			outDir: tournamentsDir,
+			judge: 'forensic',
+		};
+		if (body.pod_size !== undefined && body.pod_size !== null) runOpts.podSize = Number(body.pod_size);
+		if (body.finalists !== undefined && body.finalists !== null) runOpts.finalists = Number(body.finalists);
+		if (body.seed !== undefined && body.seed !== null) runOpts.seed = body.seed;
+
+		const result = await tournamentMod.runTournament(runOpts);
+		broadcastEvent('tournament_completed', {
+			tournament_id: result?.tournament_id ?? null,
+			champion: result?.champion ?? null,
+			golden_count: Array.isArray(result?.golden_winners) ? result.golden_winners.length : 0,
+		});
+		sendJson(res, 200, { ok: true, has_tournament: true, ...(result || {}) });
 	}
 
 	async function handleVotesPost(req, res) {
@@ -2217,8 +2461,13 @@ export function createSoraLabsServer(options = {}) {
 			}));
 		}
 
+		const aiJudgeVotes = votes.filter((v) => v?.expert_role === 'ai_judge').length;
+		const humanExpertVotes = votes.length - aiJudgeVotes;
+
 		sendJson(res, 200, {
 			total_votes: votes.length,
+			human_expert_votes: humanExpertVotes,
+			ai_judge_votes: aiJudgeVotes,
 			experts: lb?.experts ?? deriveExpertsFallback(votes),
 			rankings,
 			coach_digest: coachDigest,
@@ -2281,13 +2530,18 @@ export function createSoraLabsServer(options = {}) {
 			return;
 		}
 		const brandSystem = readJsonSafe(path.join(refDir, 'brand-system.json'));
+		const rawDom = readJsonSafe(path.join(refDir, 'raw-dom.json'));
 		const tasteCard = readTextSafe(path.join(refDir, 'taste-card.md'));
 		const images = listImagesRecursive(refDir, 2).map((abs) => {
 			const rel = path.relative(referencesDir, abs).split(path.sep).join('/');
 			return `/api/media/references/${rel}`;
 		});
 		const heroUrl = findReferenceHeroUrl(referencesDir, slug) || images[0] || null;
-		const normalizedBrandSystem = normalizeBrandSystem(slug, meta, brandSystem, heroUrl);
+		const enrichedMeta = {
+			...(meta || {}),
+			source_url: meta?.source_url || meta?.url || rawDom?.meta?.url || rawDom?.meta?.finalUrl || '',
+		};
+		const normalizedBrandSystem = normalizeBrandSystem(slug, enrichedMeta, brandSystem, heroUrl);
 		sendJson(res, 200, {
 			slug,
 			metadata: meta,
@@ -2467,6 +2721,7 @@ export function createSoraLabsServer(options = {}) {
 				referencesDir,
 				runsDir,
 				verificationsDir,
+				tournamentsDir,
 			});
 			return;
 		}
@@ -2479,6 +2734,8 @@ export function createSoraLabsServer(options = {}) {
 		if (req.method === 'GET' && pathname === '/api/events') return handleEvents(req, res);
 		if (req.method === 'GET' && pathname.startsWith('/api/media/')) return handleMedia(res, pathname);
 		if (req.method === 'GET' && pathname === '/api/deck') return handleDeck(res, req, urlObj);
+		if (req.method === 'GET' && pathname === '/api/tournament') return handleTournamentGet(res);
+		if (req.method === 'POST' && pathname === '/api/tournament/run') return handleTournamentRun(req, res);
 		if (req.method === 'POST' && (pathname === '/api/votes' || pathname === '/api/vote')) return handleVotesPost(req, res);
 		if (req.method === 'GET' && pathname === '/api/leaderboard') return handleLeaderboard(res);
 		if (req.method === 'GET' && pathname === '/api/references') return handleReferencesList(res, urlObj);
@@ -2594,6 +2851,7 @@ export function createSoraLabsServer(options = {}) {
 			referencesDir,
 			runsDir,
 			verificationsDir,
+			tournamentsDir,
 			captureDirs,
 			sseClientCount: sseClients.size,
 			listening: server.listening,

@@ -782,6 +782,8 @@ struct ModelsTests {
     func plainEnglishLabels() {
         #expect(DeckMode.duel.plainTitle == "Compare A vs B")
         #expect(DeckMode.triage.plainTitle == "Review Library")
+        #expect(DeckMode.golden10.plainTitle == "Golden 10")
+        #expect(DeckMode.golden10.title == "Golden 10 Tournament")
 
         #expect(VoteReasonTag.typographyScale.plainLabel == "Type scale")
         #expect(VoteReasonTag.spacingRhythm.plainLabel == "Spacing")
@@ -811,5 +813,17 @@ struct ModelsTests {
         #expect(LabConnectionState.connected(SampleFixtures.health).statusLabel == "Connected · 100 sites")
         #expect(LabConnectionState.offline("timeout").statusLabel == "Offline")
         #expect(LabConnectionState.offlinePreview.statusLabel == "Sample data")
+    }
+
+    @Test("Classifies light vs dark hex fills for readable contrast")
+    func classifiesLightVsDarkHex() {
+        #expect(SoraFormatters.isLightHex("#FFFFFF") == true)
+        #expect(SoraFormatters.isLightHex("#F3F4F5") == true)
+        #expect(SoraFormatters.isLightHex("#E5E7EB") == true)
+        #expect(SoraFormatters.isLightHex("#000000") == false)
+        #expect(SoraFormatters.isLightHex("#111827") == false)
+        #expect(SoraFormatters.isLightHex("#059669") == false)
+        #expect(SoraFormatters.isLightHex("#2563EB") == false)
+        #expect(SoraFormatters.isLightHex("invalid") == false)
     }
 }

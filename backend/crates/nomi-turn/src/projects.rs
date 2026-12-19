@@ -17,10 +17,21 @@ pub const PLANNING_AGENT_TYPE: &str = "planning";
 pub const CODING_AGENT_TYPE: &str = "coding";
 /// What Nomi says when a build request becomes a project: the card under it names the project.
 pub const STARTED_PROJECT: &str = "I started a project for this. Rena is planning it now.";
+/// What Nomi says when a specific design prompt fast-tracks straight to Sora.
+pub const STARTED_DESIGN_PROJECT: &str = "I started a project for this. Sora is designing directions now.";
 
 // The build-request heuristic lives in nomi-agent-core so Rena can use it too (her app-building
 // playbook is only for build requests); kept here under its old path for the router and tests.
-pub use nomi_agent_core::build_intent::{wants_to_build, wants_to_publish};
+pub use nomi_agent_core::build_intent::{is_specific_design_prompt, wants_to_build, wants_to_publish};
+
+/// Confirmation text posted in the original chat when a web build request opens a project.
+pub fn started_project_reply(fast_track_design: bool) -> &'static str {
+    if fast_track_design {
+        STARTED_DESIGN_PROJECT
+    } else {
+        STARTED_PROJECT
+    }
+}
 
 /// The project this chat belongs to, if it's a project chat.
 pub async fn session_project(conn: &mut PoolConnection<Postgres>, session_id: Uuid) -> Result<Option<Uuid>, TurnError> {
@@ -64,6 +75,21 @@ pub async fn move_to_new_project(
     user_id: Uuid,
     text: &str,
     agent_display_name: &str,
+) -> Result<(String, Option<Uuid>), TurnError> {
+    move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, agent_display_name, false).await
+}
+
+/// Starts a project chat for `text` in either planning mode (Rena) or fast-track design mode (Sora).
+#[allow(clippy::too_many_arguments)]
+pub async fn move_to_new_project_with_mode(
+    conn: &mut PoolConnection<Postgres>,
+    mqtt: Option<(&MqttPublisher, Uuid)>,
+    session_id: Uuid,
+    sender_channel_identity_id: Uuid,
+    user_id: Uuid,
+    text: &str,
+    agent_display_name: &str,
+    fast_track_design: bool,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     let name = draft_name(text);
     // Over their plan's project limit: no project is started, and Rena's reply says why.
@@ -109,7 +135,7 @@ pub async fn move_to_new_project(
     queue::enqueue(&mut tx, project_session_id, sender_channel_identity_id, text, Some(org_id)).await?;
 
     let block = RichBlock::ProjectLink { project_id, session_id: project_session_id, name: name.clone(), project_type: "web".to_string() };
-    let reply = STARTED_PROJECT.to_string();
+    let reply = started_project_reply(fast_track_design).to_string();
     let message_id: Uuid = sqlx::query_scalar(
         "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, agent_display_name) \
          VALUES ($1, NULL, $2, $3, $4) RETURNING id",
@@ -168,5 +194,15 @@ mod tests {
         assert_eq!(draft_name("  \nBuild a habit tracker\nwith streaks"), "Build a habit tracker");
         let long = "Create a web app that helps small bakeries manage orders, stock and deliveries";
         assert!(draft_name(long).ends_with('…') && draft_name(long).chars().count() <= 49);
+    }
+
+    #[test]
+    fn started_project_replies_distinguish_planning_from_fast_track_design() {
+        assert_eq!(started_project_reply(false), "I started a project for this. Rena is planning it now.");
+        assert_eq!(started_project_reply(true), "I started a project for this. Sora is designing directions now.");
+        assert_eq!(started_project_reply(false), STARTED_PROJECT);
+        assert_eq!(started_project_reply(true), STARTED_DESIGN_PROJECT);
+        assert!(is_specific_design_prompt("Design a clean minimal fintech wallet dashboard with dark mode option"));
+        assert!(!is_specific_design_prompt("Create a web app to track my habits"));
     }
 }

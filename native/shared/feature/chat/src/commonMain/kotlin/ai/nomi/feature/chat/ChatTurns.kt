@@ -1,6 +1,5 @@
 package ai.nomi.feature.chat
 
-import ai.nomi.data.ActivityRepository
 import ai.nomi.data.AgentActivity
 import ai.nomi.data.ChatState
 import ai.nomi.data.MESSAGE_STATUS_FAILED
@@ -321,8 +320,11 @@ private fun PhoneStreaming(text: String) {
     }
 }
 
+private const val UNKNOWN_AGENT_TYPE = "unknown"
+
+/** An agent type as a name while its reply streams (the stored message later carries the real display name). */
 private fun agentName(agentType: String): String =
-    if (agentType == ActivityRepository.UNKNOWN_AGENT_TYPE || agentType == "chitchat") FALLBACK_AGENT
+    if (agentType == UNKNOWN_AGENT_TYPE || agentType == "chitchat") FALLBACK_AGENT
     else agentType.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 internal fun crewOf(message: Message): Crew =

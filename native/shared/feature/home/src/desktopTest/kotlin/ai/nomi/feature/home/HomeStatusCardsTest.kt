@@ -1,10 +1,10 @@
 package ai.nomi.feature.home
 
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.HomeSummaryDto
-import ai.nomi.network.OutItemDto
-import ai.nomi.network.PlanItemDto
-import ai.nomi.network.TodayItemDto
+import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.OutItemDto
+import ai.nomi.data.PlanItemDto
+import ai.nomi.data.TodayItemDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick

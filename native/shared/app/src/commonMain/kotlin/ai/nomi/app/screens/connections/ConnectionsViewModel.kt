@@ -1,14 +1,24 @@
 package ai.nomi.app.screens.connections
 
 import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.ConnectionsOverviewDto
 import ai.nomi.data.Executor
-import ai.nomi.data.ConnectionsRepository
-import ai.nomi.network.ConnectionsOverviewDto
+import ai.nomi.data.toOverviewDto
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.ConnectionsSnapshot
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
+import ai.nomi.driver.observeSnapshot
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ConnectorItem(
@@ -32,7 +42,7 @@ data class ConnectionsUiState(
 )
 
 class ConnectionsViewModel(
-    private val repository: ConnectionsRepository,
+    private val driver: ChatCoreDriver,
     private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
 
@@ -40,35 +50,101 @@ class ConnectionsViewModel(
     val uiState: StateFlow<ConnectionsUiState> = _uiState.asStateFlow()
 
     init {
+        observeConnections()
         loadOverview()
+    }
+
+    private fun observeConnections() {
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Connections(),
+                    extract = { (it as? SnapshotData.Connections)?.value },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.UserAuthenticated,
+                            is DomainEvent.UserLoggedOut,
+                            is DomainEvent.AccountChanged,
+                            is DomainEvent.WorkspaceChanged,
+                            -> true
+                            is DomainEvent.SynchronizationCompleted ->
+                                payload.scope == "connections" || payload.scope == "all"
+                            is DomainEvent.DomainCollectionUpdated ->
+                                payload.collection == "connections"
+                            else -> false
+                        }
+                    },
+                ).collect { snap ->
+                    applySnapshot(snap, finishedLoading = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun loadOverview() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(loading = true, error = null)
-            repository.getOverview().onSuccess { overview ->
-                val list = buildConnectors(overview)
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    overview = overview,
-                    connectors = list,
-                    filteredConnectors = filterList(list, _uiState.value.query),
-                    error = null,
-                )
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "connections: load") { error, _ ->
-                    _uiState.value = _uiState.value.copy(loading = false, error = error.message)
+            _uiState.update { it.copy(loading = it.overview == null, error = null) }
+            Executor.run(
+                context = "connections: load",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(loading = false, error = error.message) }
                     errorCenter?.report(error, onRetry = ::loadOverview)
+                },
+            ) {
+                driver.execute(CoreCommand.Refresh(SyncScope.Connections))
+                val snap = (driver.getSnapshot(SnapshotQuery.Connections()).data as? SnapshotData.Connections)?.value
+                if (snap != null) {
+                    applySnapshot(snap, finishedLoading = true)
+                } else {
+                    _uiState.update { it.copy(loading = false) }
                 }
             }
         }
     }
 
     fun setQuery(q: String) {
-        _uiState.value = _uiState.value.copy(
-            query = q,
-            filteredConnectors = filterList(_uiState.value.connectors, q),
-        )
+        _uiState.update {
+            it.copy(
+                query = q,
+                filteredConnectors = filterList(it.connectors, q),
+            )
+        }
+    }
+
+    private fun applySnapshot(snap: ConnectionsSnapshot, finishedLoading: Boolean) {
+        val overview = if (snap.overview != null || finishedLoading) snap.toOverviewDto() else null
+        val list = if (snap.connectors.isNotEmpty()) {
+            snap.connectors.map {
+                ConnectorItem(
+                    id = it.id,
+                    name = it.name,
+                    category = it.category,
+                    agent = it.agent,
+                    description = it.description,
+                    connected = it.connected,
+                    statusText = it.statusText,
+                    soon = it.soon,
+                )
+            }
+        } else if (overview != null) {
+            buildConnectors(overview)
+        } else {
+            emptyList()
+        }
+        _uiState.update { current ->
+            val nextOverview = overview ?: current.overview
+            val nextConnectors = if (list.isNotEmpty()) list else current.connectors
+            current.copy(
+                loading = if (overview != null || finishedLoading) false else current.loading,
+                overview = nextOverview,
+                connectors = nextConnectors,
+                filteredConnectors = filterList(nextConnectors, current.query),
+                error = if (overview != null) null else current.error,
+            )
+        }
     }
 
     private fun filterList(list: List<ConnectorItem>, query: String): List<ConnectorItem> {

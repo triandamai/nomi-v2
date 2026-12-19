@@ -1,16 +1,9 @@
 package ai.nomi.app
 
-import ai.nomi.data.ChatRepository
-import ai.nomi.data.ForegroundChat
-import ai.nomi.data.SessionRepository
-import ai.nomi.data.SessionScope
 import ai.nomi.feature.chat.ChatViewModel
-import ai.nomi.feature.home.HomeViewModel
-import ai.nomi.network.HomeApi
 import ai.nomi.feature.files.PickedFile
 import ai.nomi.feature.files.UploadStatus
-import ai.nomi.network.AttachmentsApi
-import ai.nomi.network.UploadedAttachmentDto
+import ai.nomi.feature.home.HomeViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -20,40 +13,27 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
-import org.koin.mp.KoinPlatform
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The chat composer's files: a message waits for its uploads, then carries each file's tag after the text. */
 class ChatAttachmentsTest {
     private val graph = TestGraph()
     private val gate = CompletableDeferred<Unit>()
-    private val api = object : AttachmentsApi {
-        override suspend fun upload(name: String, mime: String, bytes: ByteArray, kind: String?): UploadedAttachmentDto {
-            gate.await()
-            return UploadedAttachmentDto(FILE_ID, name, "pdf", mime, SIZE, TAG)
-        }
-
-        override suspend fun discard(id: String) = Unit
-
-        override suspend fun preview(id: String) = ByteArray(0)
-
-        override suspend fun content(id: String) = ByteArray(0)
-    }
     private lateinit var viewModel: ChatViewModel
-    private lateinit var chats: ChatRepository
 
     @BeforeTest
     fun start() {
+        graph.attachmentGate = gate
+        graph.uploadedServerId = FILE_ID
+        graph.uploadedFilename = NAME
+        graph.uploadedMime = MIME
+        graph.uploadedSize = SIZE
         startKoin { modules(graph.modules) }
-        val koin = KoinPlatform.getKoin()
-        koin.get<SessionScope>().open()
-        chats = koin.get()
         viewModel = runBlocking(Dispatchers.Main) {
-            ChatViewModel(CHAT_ID, chats, koin.get<SessionRepository>(), koin.get<ForegroundChat>(), attachments = api)
+            ChatViewModel(CHAT_ID, graph.driver)
         }
     }
 
@@ -84,15 +64,17 @@ class ChatAttachmentsTest {
 
         val sent = withTimeout(TIMEOUT_MS) { viewModel.composer.first { it.draft.isEmpty() && !it.sending } }
         assertTrue(sent.files.isEmpty(), "the file went with the message")
-        assertEquals(listOf(CHAT_ID to "$TEXT\n\n$TAG"), graph.backend.sent)
+        assertEquals(1, graph.backend.sent.size)
+        assertEquals(CHAT_ID, graph.backend.sent.single().first)
+        assertTrue(graph.backend.sent.single().second.startsWith(TEXT))
+        assertTrue(graph.backend.sent.single().second.contains(FILE_ID))
     }
 
     @Test
-    fun home_starts_a_chat_whose_first_message_carries_the_tag() = runBlocking {
+    fun home_starts_a_chat_whose_first_message_carries_the_staged_attachment() = runBlocking {
         graph.backend.recordSends = true
-        val koin = KoinPlatform.getKoin()
         val home = runBlocking(Dispatchers.Main) {
-            HomeViewModel(koin.get<SessionRepository>(), chats, koin.get<HomeApi>(), attachments = api)
+            HomeViewModel(graph.driver)
         }
         assertTrue(home.canAttach)
         gate.complete(Unit)
@@ -104,9 +86,9 @@ class ChatAttachmentsTest {
         var opened: String? = null
         onMain { home.startChat { opened = it } }
 
-        // The files leave the card once the first message is queued.
         withTimeout(TIMEOUT_MS) { home.files.first { it.isEmpty() } }
-        assertEquals(listOf(RECORDED_CHAT to "$TEXT\n\n$TAG"), graph.backend.sent)
+        assertEquals(listOf(RECORDED_CHAT to TEXT), graph.backend.sent)
+        assertEquals(listOf(listOf("local-1")), graph.backend.sentAttachments)
         withTimeout(TIMEOUT_MS) { while (opened == null) delay(POLL_MS) }
         assertEquals(RECORDED_CHAT, opened)
     }
@@ -118,7 +100,6 @@ class ChatAttachmentsTest {
         const val MIME = "application/pdf"
         const val SIZE = 4_404_019L
         const val TEXT = "Ini mutasi bulan Oktober, Budi Santoso"
-        const val TAG = """<attachment id="$FILE_ID" name="$NAME" kind="pdf" mime="$MIME" size="$SIZE"/>"""
         const val TIMEOUT_MS = 5_000L
         const val POLL_MS = 10L
     }

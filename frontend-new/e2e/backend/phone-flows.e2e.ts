@@ -300,7 +300,9 @@ test('Errors & recovery: a failed turn is the phone’s error card, with the des
 test('Errors & recovery: offline the message waits with Cancel, and goes once back', async ({ page, context }) => {
 	const { account, sessionId } = await chatAfter('Hello');
 	await signInAs(context, account);
+	const synced = page.waitForResponse((response) => response.url().includes(`/chat/${sessionId}/__data.json`));
 	await open(page, sessionId);
+	await (await synced).finished();
 	await context.setOffline(true);
 	await page.evaluate(() => window.dispatchEvent(new Event('offline')));
 	await expect(page.getByText('You’re offline. Messages send when you’re back.')).toBeVisible();

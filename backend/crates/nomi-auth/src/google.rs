@@ -66,6 +66,12 @@ pub enum SignInError {
     InvalidInvite,
     #[error("Nomi's public beta is closed to new accounts until launch on 7 Feb 2027.")]
     BetaClosed,
+    #[error("New account registration is currently disabled for this email domain.")]
+    RegistrationDisabled,
+    #[error("Sign-in is currently disabled for this email domain.")]
+    LoginDisabled,
+    #[error("Sign-in and registration are currently restricted to approved email domains.")]
+    AuthRestricted,
     #[error("{0}")]
     Other(String),
 }
@@ -138,6 +144,18 @@ pub struct UserInfo {
 /// Finishes a Google sign-in: checks the state, asks Google who this is, then signs in, creates
 /// the account, or links Google, as the state's purpose says.
 pub async fn finish(pool: &PgPool, http: &reqwest::Client, config: &GoogleSignInConfig, code: &str, state: &str) -> Result<Finished, SignInError> {
+    finish_with_policy(pool, http, config, code, state, &crate::access::AuthAccessPolicy::open()).await
+}
+
+/// Finishes a Google sign-in while enforcing `policy` for `Purpose::SignIn` (never `Purpose::Link`).
+pub async fn finish_with_policy(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    config: &GoogleSignInConfig,
+    code: &str,
+    state: &str,
+    policy: &crate::access::AuthAccessPolicy,
+) -> Result<Finished, SignInError> {
     type Pending = (String, Option<Uuid>, Option<String>, Option<String>, Option<sqlx::types::Json<crate::onboarding::Attribution>>);
     let pending: Option<Pending> = sqlx::query_as(
         "DELETE FROM google_sign_in_states WHERE state = $1 AND created_at > now() - interval '10 minutes' \
@@ -183,7 +201,7 @@ pub async fn finish(pool: &PgPool, http: &reqwest::Client, config: &GoogleSignIn
     } else {
         Purpose::SignIn { invite_code, attribution }
     };
-    finish_with_identity(pool, info, resolved_purpose).await
+    finish_with_identity(pool, info, resolved_purpose, policy).await
 }
 
 /// Finishes a native Google sign-in using a Google-signed OpenID Connect ID token
@@ -197,10 +215,24 @@ pub async fn finish_id_token(
     invite_code: Option<String>,
     attribution: crate::onboarding::Attribution,
 ) -> Result<Finished, SignInError> {
+    finish_id_token_with_policy(pool, http, config, id_token, nonce, invite_code, attribution, &crate::access::AuthAccessPolicy::open()).await
+}
+
+/// Finishes a native Google sign-in while enforcing `policy` for `Purpose::SignIn`.
+pub async fn finish_id_token_with_policy(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    config: &GoogleSignInConfig,
+    id_token: &str,
+    nonce: Option<&str>,
+    invite_code: Option<String>,
+    attribution: crate::onboarding::Attribution,
+    policy: &crate::access::AuthAccessPolicy,
+) -> Result<Finished, SignInError> {
     let audiences = config.accepted_audiences();
     let info = verify_id_token(http, &config.jwks_url, &audiences, id_token, nonce).await?;
     let invite_code = invite_code.filter(|c| !c.trim().is_empty());
-    finish_with_identity(pool, info, Purpose::SignIn { invite_code, attribution: attribution.cleaned() }).await
+    finish_with_identity(pool, info, Purpose::SignIn { invite_code, attribution: attribution.cleaned() }, policy).await
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -316,9 +348,17 @@ pub async fn verify_id_token(
     })
 }
 
-async fn finish_with_identity(pool: &PgPool, info: UserInfo, purpose: Purpose) -> Result<Finished, SignInError> {
+async fn finish_with_identity(
+    pool: &PgPool,
+    info: UserInfo,
+    purpose: Purpose,
+    policy: &crate::access::AuthAccessPolicy,
+) -> Result<Finished, SignInError> {
     let email = info.email.trim().to_lowercase();
     let is_link = matches!(purpose, Purpose::Link { .. });
+    if !is_link && policy.blocks_both(&email) {
+        return Err(SignInError::AuthRestricted);
+    }
     // A Google account or address held by an account closed past its grace is free again.
     if !is_link {
         let mut conn = pool.acquire().await?;
@@ -344,6 +384,9 @@ async fn finish_with_identity(pool: &PgPool, info: UserInfo, purpose: Purpose) -
 
     // A returning Google user.
     if let Some(user_id) = owner {
+        if policy.blocks_login(&email) {
+            return Err(SignInError::LoginDisabled);
+        }
         sqlx::query("UPDATE google_identities SET email = $2 WHERE user_id = $1").bind(user_id).bind(&email).execute(pool).await?;
         return Ok(Finished::SignedIn { user_id, email, is_new: false });
     }
@@ -359,8 +402,15 @@ async fn finish_with_identity(pool: &PgPool, info: UserInfo, purpose: Purpose) -
         .fetch_optional(pool)
         .await?;
     if let Some(user_id) = by_email {
+        if policy.blocks_login(&email) {
+            return Err(SignInError::LoginDisabled);
+        }
         save_identity(pool, user_id, &info.sub, &email).await?;
         return Ok(Finished::SignedIn { user_id, email, is_new: false });
+    }
+
+    if policy.blocks_registration(&email) {
+        return Err(SignInError::RegistrationDisabled);
     }
 
     let first_name = info

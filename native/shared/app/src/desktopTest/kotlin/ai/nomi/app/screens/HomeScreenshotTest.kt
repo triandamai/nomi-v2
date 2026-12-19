@@ -7,7 +7,7 @@ import ai.nomi.designsystem.navigation.NomiNavigationBar
 import ai.nomi.designsystem.navigation.NomiSidebar
 import ai.nomi.feature.home.HomeContent
 import ai.nomi.feature.home.HomeUiState
-import ai.nomi.network.CrewMemberDto
+import ai.nomi.data.CrewMemberDto
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight

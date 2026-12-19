@@ -10,7 +10,7 @@ import ai.nomi.designsystem.v4.NvSettingRow
 import ai.nomi.designsystem.v4.NvSwitch
 import ai.nomi.designsystem.v4.NvTopBar
 import ai.nomi.designsystem.v4.NvType
-import ai.nomi.network.ProfileDto
+import ai.nomi.data.ProfileDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

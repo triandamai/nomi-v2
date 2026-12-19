@@ -151,6 +151,164 @@ public enum SampleFixtures {
         ]
     )
 
+    public static let golden10Deck = DeckResponse(
+        mode: "golden10",
+        total: 10,
+        remaining: 10,
+        cards: [
+            DeckCard(
+                id: "ref-obsidian-issue-tracker",
+                title: "Obsidian Issue Tracker",
+                subtitle: "Seed #1 · Productivity & SaaS",
+                slug: "obsidian-issue-tracker",
+                vertical: "Productivity & SaaS",
+                modality: "design",
+                tier: "strong",
+                groundHex: "#09090B",
+                accentHex: "#3FCF95",
+                mode: "dark",
+                tags: ["hairline-grid", "keyboard-first"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.98
+            ),
+            DeckCard(
+                id: "ref-forest-lime-remittance",
+                title: "Forest Lime Remittance",
+                subtitle: "Seed #2 · Fintech & Commerce",
+                slug: "forest-lime-remittance",
+                vertical: "Fintech & Commerce",
+                modality: "design",
+                tier: "strong",
+                groundHex: "#FFFFFF",
+                accentHex: "#163300",
+                mode: "light",
+                tags: ["currency-calculator", "high-contrast"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.96
+            ),
+            DeckCard(
+                id: "ref-coral-hospitality-stays",
+                title: "Coral Hospitality Stays",
+                subtitle: "Seed #3 · Retail & Hospitality",
+                slug: "coral-hospitality-stays",
+                vertical: "Retail & Hospitality",
+                modality: "design",
+                tier: "strong",
+                groundHex: "#FFFFFF",
+                accentHex: "#FF385C",
+                mode: "light",
+                tags: ["photo-first", "pill-search"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.95
+            ),
+            DeckCard(
+                id: "ref-block-command-terminal",
+                title: "Block Command Terminal",
+                subtitle: "Seed #4 · Developer Tools & IDEs",
+                slug: "block-command-terminal",
+                vertical: "Developer Tools & IDEs",
+                modality: "design",
+                tier: "good",
+                groundHex: "#1B1917",
+                accentHex: "#F7F5F0",
+                mode: "dark",
+                tags: ["monospace", "warm-charcoal"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.94
+            ),
+            DeckCard(
+                id: "ref-warm-cream-payment-rail",
+                title: "Warm Cream Payment Rail",
+                subtitle: "Seed #5 · Fintech & Commerce",
+                slug: "warm-cream-payment-rail",
+                vertical: "Fintech & Commerce",
+                modality: "design",
+                tier: "strong",
+                groundHex: "#FAF6F1",
+                accentHex: "#0A2540",
+                mode: "light",
+                tags: ["warm-paper", "checkout"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.93
+            ),
+            DeckCard(
+                id: "ref-alabaster-editorial-docs",
+                title: "Alabaster Editorial Docs",
+                subtitle: "Seed #6 · Productivity & SaaS",
+                slug: "alabaster-editorial-docs",
+                vertical: "Productivity & SaaS",
+                modality: "design",
+                tier: "good",
+                groundHex: "#FAF9F6",
+                accentHex: "#008E58",
+                mode: "light",
+                tags: ["editorial", "reading-rhythm"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.92
+            ),
+            DeckCard(
+                id: "ref-graphite-metrics-desk",
+                title: "Graphite Metrics Desk",
+                subtitle: "Seed #7 · Developer Tools & IDEs",
+                slug: "graphite-metrics-desk",
+                vertical: "Developer Tools & IDEs",
+                modality: "design",
+                tier: "good",
+                groundHex: "#0E1014",
+                accentHex: "#4DA3FF",
+                mode: "dark",
+                tags: ["tabular-mono", "dense-grid"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.91
+            ),
+            DeckCard(
+                id: "ref-porcelain-artisan-pos",
+                title: "Porcelain Artisan POS",
+                subtitle: "Seed #8 · Retail & Hospitality",
+                slug: "porcelain-artisan-pos",
+                vertical: "Retail & Hospitality",
+                modality: "design",
+                tier: "good",
+                groundHex: "#FFFFFF",
+                accentHex: "#B45309",
+                mode: "light",
+                tags: ["qris-ready", "touch-targets"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.90
+            ),
+            DeckCard(
+                id: "ref-slate-treasury-ledger",
+                title: "Slate Treasury Ledger",
+                subtitle: "Seed #9 · Fintech & Commerce",
+                slug: "slate-treasury-ledger",
+                vertical: "Fintech & Commerce",
+                modality: "design",
+                tier: "good",
+                groundHex: "#0B0F14",
+                accentHex: "#3FCF95",
+                mode: "dark",
+                tags: ["ledger", "hairline-rows"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.89
+            ),
+            DeckCard(
+                id: "ref-linen-calendar-studio",
+                title: "Linen Calendar Studio",
+                subtitle: "Seed #10 · Productivity & SaaS",
+                slug: "linen-calendar-studio",
+                vertical: "Productivity & SaaS",
+                modality: "design",
+                tier: "good",
+                groundHex: "#F7F5F0",
+                accentHex: "#1F2937",
+                mode: "light",
+                tags: ["minimal", "time-blocking"],
+                diagnosticsCount: 0,
+                adherenceScore: 0.88
+            )
+        ]
+    )
+
     public static let leaderboard = LeaderboardResponse(
         rankings: [
             LeaderboardRanking(

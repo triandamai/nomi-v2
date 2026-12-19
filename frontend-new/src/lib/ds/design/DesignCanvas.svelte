@@ -55,6 +55,12 @@
 	// The Design Studio: a chat's design directions, design system, and multi-page previews on an
 	// interactive spatial canvas or single-page frame. Previews run in sandboxed frames with an
 	// opaque origin; they only tell the Studio which [data-design-id] element was pointed at.
+	type BrandKitOption = {
+		id: string;
+		name: string;
+		is_default?: boolean;
+		palette?: { bg?: string; ink?: string; accent?: string; surface?: string; muted?: string; border?: string };
+	};
 	let {
 		sessionId,
 		directions = null,
@@ -68,6 +74,7 @@
 		followFocus = null,
 		onfocuschange,
 		onuserinteract,
+		brandKits = [],
 	}: {
 		sessionId: string;
 		directions?: StudioDirectionSet | null;
@@ -81,6 +88,7 @@
 		followFocus?: { panX?: number; panY?: number; zoom?: number; wx?: number; wy?: number } | null;
 		onfocuschange?: (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => void;
 		onuserinteract?: () => void;
+		brandKits?: BrandKitOption[];
 	} = $props();
 	const data = $derived({ sessionId, directions, previews, wanted });
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
@@ -732,7 +740,7 @@
 	let swapPaletteError = $state('');
 	let paletteAppliedName = $state('');
 
-	async function applyPalettePreset(paletteId: string) {
+	async function applyPaletteSelection(target: { palette_id?: string; brand_kit_id?: string }) {
 		if (!current || swappingPalette) return;
 		swappingPalette = true;
 		swapPaletteError = '';
@@ -744,7 +752,8 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					version: current.version,
-					palette_id: paletteId,
+					...(target.brand_kit_id ? { brand_kit_id: target.brand_kit_id } : {}),
+					...(target.palette_id ? { palette_id: target.palette_id } : {}),
 					...(screenId ? { screen_id: screenId } : {}),
 				}),
 			});
@@ -763,6 +772,12 @@
 			swappingPalette = false;
 		}
 	}
+
+	function kitSwatches(kit: BrandKitOption): string[] {
+		return [kit.palette?.bg, kit.palette?.ink, kit.palette?.accent].filter((hex): hex is string => Boolean(hex && hex.trim()));
+	}
+
+	const usableBrandKits = $derived(brandKits.filter((kit) => kitSwatches(kit).length > 0));
 
 	// Asking Sora for a new version: a message in the chat, so the request and her answer are there.
 	let ask = $state('');
@@ -999,8 +1014,34 @@
 								data-testid="palette-swap-popover"
 								role="menu"
 								aria-label={m.studio_swap_palette_title()}
-								class="absolute top-full right-0 z-40 mt-1.5 flex w-64 flex-col gap-1 rounded-md bg-surface p-2 shadow-float outline -outline-offset-1 outline-border-strong max-md:left-0 max-md:right-auto"
+								class="absolute top-full right-0 z-40 mt-1.5 flex max-h-80 w-64 flex-col gap-1 overflow-y-auto rounded-md bg-surface p-2 shadow-float outline -outline-offset-1 outline-border-strong max-md:left-0 max-md:right-auto"
 							>
+								{#if usableBrandKits.length > 0}
+									<span class="px-2 py-1 text-label font-medium text-text-3">Workspace brand kits</span>
+									{#each usableBrandKits as kit (kit.id)}
+										<button
+											type="button"
+											role="menuitem"
+											data-testid={`palette-brand-kit-${kit.id}`}
+											class="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-caption text-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-focus"
+											disabled={swappingPalette}
+											onclick={() => void applyPaletteSelection({ brand_kit_id: kit.id })}
+										>
+											<span class="flex min-w-0 items-center gap-2">
+												<span class="inline-flex shrink-0 items-center gap-1" aria-hidden="true">
+													{#each kitSwatches(kit) as hex, i (`${kit.id}-${i}`)}
+														<span class="size-3 rounded-full border border-border" style:background-color={hex}></span>
+													{/each}
+												</span>
+												<span class="truncate font-medium">{kit.name}</span>
+											</span>
+											{#if kit.is_default}
+												<span class="shrink-0 text-label text-accent">Default</span>
+											{/if}
+										</button>
+									{/each}
+									<span class="my-0.5 h-px bg-border" aria-hidden="true"></span>
+								{/if}
 								<span class="px-2 py-1 text-label font-medium text-text-3">{m.studio_swap_palette_title()}</span>
 								{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
 									<button
@@ -1009,7 +1050,7 @@
 										data-testid={`palette-preset-${preset.id}`}
 										class="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-caption text-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-focus"
 										disabled={swappingPalette}
-										onclick={() => void applyPalettePreset(preset.id)}
+										onclick={() => void applyPaletteSelection({ palette_id: preset.id })}
 									>
 										<span class="flex items-center gap-2">
 											<span class="inline-flex items-center gap-1" aria-hidden="true">

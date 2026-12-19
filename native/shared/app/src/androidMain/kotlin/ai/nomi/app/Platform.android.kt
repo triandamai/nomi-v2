@@ -1,14 +1,13 @@
 package ai.nomi.app
 
-import ai.nomi.data.SdkSetup
-import ai.nomi.network.AndroidTokenStore
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.DeviceDescriptor
+import ai.nomi.driver.createAndroidChatCoreDriver
 import ai.nomi.network.ApiConfig
-import ai.nomi.network.TokenStore
 import ai.nomi.network.requireBackendUrl
-import ai.nomi.sdk.DeviceInfo
 import android.content.Context
-import android.os.Build
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,12 +16,13 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-/** The Rust engine's data, under the app's private files. */
 private const val SDK_DIR = "nomi-sdk"
-
-/** Animations are off when the developer/accessibility "animator duration scale" is 0. */
 private const val ANIMATIONS_OFF = 0f
 private const val DEFAULT_ANIMATOR_SCALE = 1f
+private const val TEXT_PLAIN = "text/plain"
+private const val PLATFORM_ANDROID = "android"
+private const val OS_ANDROID = "Android"
+private const val UNKNOWN_VERSION = "unknown"
 
 @Composable
 actual fun rememberReducedMotion(): Boolean {
@@ -32,7 +32,6 @@ actual fun rememberReducedMotion(): Boolean {
     }
 }
 
-/** Android's share sheet, for a shared reply's link. */
 @Composable
 actual fun rememberShareText(): ((String) -> Unit)? {
     val context = LocalContext.current
@@ -44,28 +43,26 @@ actual fun rememberShareText(): ((String) -> Unit)? {
     }
 }
 
-private const val TEXT_PLAIN = "text/plain"
-
-/** Android's platform pieces; start Koin with `androidContext(application)`. [apiUrl] comes from BuildConfig. */
 fun androidPlatformModule(apiUrl: String): Module = module {
     single { ApiConfig(requireBackendUrl(apiUrl)) }
-    single<TokenStore> { AndroidTokenStore(androidContext()) }
     single<ai.nomi.data.DeviceSettings> { AndroidDeviceSettings(androidContext()) }
-    single { SdkSetup(get<ApiConfig>().baseUrl, androidContext().filesDir.resolve(SDK_DIR).path, androidDevice(androidContext())) }
+    single { androidDevice(androidContext()) }
+    single<ChatCoreDriver> {
+        val ctx = androidContext()
+        createAndroidChatCoreDriver(
+            context = ctx,
+            baseUrl = get<ApiConfig>().baseUrl,
+            dataDir = ctx.filesDir.resolve(SDK_DIR).path,
+        )
+    }
 }
 
-private const val PLATFORM_ANDROID = "android"
-private const val OS_ANDROID = "Android"
-private const val UNKNOWN_VERSION = "unknown"
-
-/** This phone or tablet, as the person's device list shows it: "Pixel 9", google, Android 15. */
-private fun androidDevice(context: Context): DeviceInfo {
+private fun androidDevice(context: Context): DeviceDescriptor {
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
     val brand = Build.BRAND.takeIf { it.isNotBlank() }
     val model = Build.MODEL.takeIf { it.isNotBlank() }
-    // A model that already names its maker ("Samsung SM-S918B" vs "Pixel 9") isn't prefixed again.
     val name = model?.let { if (brand == null || it.startsWith(brand, ignoreCase = true)) it else "${brand.replaceFirstChar(Char::uppercase)} $it" }
-    return DeviceInfo(
+    return DeviceDescriptor(
         platform = PLATFORM_ANDROID,
         name = name,
         brand = brand,

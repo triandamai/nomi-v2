@@ -21,9 +21,11 @@ import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.feature.auth.SignInScreen
 import ai.nomi.app.rememberGoogleSignIn
 import ai.nomi.app.screens.projects.ChatDestination
-import ai.nomi.data.ProjectWorkspaceRepository
+import ai.nomi.data.AppStateStore
 import ai.nomi.network.ApiConfig
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import ai.nomi.feature.chats.ChatsScreen
 import ai.nomi.feature.chat.NewChatScreen
@@ -60,8 +62,12 @@ fun NomiNavDisplay(
 ) {
     val listDetail = remember(wide) { ListDetailSceneStrategy<NomiRoute>(enabled = wide, placeholder = { NoChatSelected() }) }
     val openLink: (String) -> Unit = { link -> NomiRoute.fromLink(link)?.let(backStack::open) }
-    // One Projects list for the list and a project's screen: opening a project shows it at once, with no second fetch or spinner.
-    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel()
+    val appState = koinInject<AppStateStore>()
+    val account by appState.account.collectAsStateWithLifecycle()
+    // One Projects list per account and workspace so switching never leaks previous workspace projects.
+    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel(
+        key = "projects:${account.userId.orEmpty()}:${account.activeOrgId.orEmpty()}",
+    )
     val density = LocalDensity.current
     val reducedMotion = NomiTheme.reducedMotion
     val pages = remember(density, reducedMotion) { PageTransitions(density, reducedMotion) }
@@ -104,7 +110,6 @@ fun NomiNavDisplay(
                 )
             }
             entry<Chat>(metadata = DetailPaneMetadata) { key ->
-                val projects = koinInject<ProjectWorkspaceRepository>()
                 ChatDestination(
                     workspace = koinViewModel(key = "$PROJECT_KEY_PREFIX${key.sessionId}") { parametersOf(key.sessionId) },
                     chat = koinViewModel(key = key.sessionId) { parametersOf(key.sessionId) },
@@ -113,7 +118,7 @@ fun NomiNavDisplay(
                 )
             }
             entry<Projects> {
-                LaunchedEffect(Unit) { projects.refresh() }
+                LaunchedEffect(projects) { projects.refresh() }
                 ai.nomi.app.screens.projects.ProjectsScreen(projects, onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
             }
             entry<ProjectDetail> { key ->

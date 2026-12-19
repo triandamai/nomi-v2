@@ -27,6 +27,12 @@ struct SwipeArenaView: View {
     @State private var toastDismissTask: Task<Void, Never>?
     @State private var showReasons: Bool = false
     @State private var hoveredDuelSide: SwipeDirection?
+    @State private var kothLineup: [DeckCard] = []
+    @State private var kothKing: DeckCard?
+    @State private var kothChallengerIndex: Int = 1
+    @State private var kothKingStreak: Int = 0
+    @State private var kothWinsByCard: [String: Int] = [:]
+    @State private var kothHistory: [(king: String, challenger: String, winner: String)] = []
     @FocusState private var isFocused: Bool
 
     private let dragRevealThreshold: CGFloat = 36
@@ -104,10 +110,34 @@ struct SwipeArenaView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
 
-                NomiPill(
-                    text: "\(remainingCount) left",
-                    tone: .neutral
-                )
+                if deckMode == .golden10 {
+                    if kothLineup.count >= 2 && kothChallengerIndex < kothLineup.count {
+                        NomiPill(
+                            text: "Challenger \(kothChallengerIndex + 1) of \(kothLineup.count)",
+                            tone: .accent
+                        )
+                        NomiPill(
+                            text: "\(remainingCount) left",
+                            tone: .neutral
+                        )
+                    } else if kothLineup.count >= 2 {
+                        NomiPill(
+                            text: "Champion crowned",
+                            icon: "trophy",
+                            tone: .accent
+                        )
+                    } else {
+                        NomiPill(
+                            text: "0 left",
+                            tone: .neutral
+                        )
+                    }
+                } else {
+                    NomiPill(
+                        text: "\(remainingCount) left",
+                        tone: .neutral
+                    )
+                }
 
                 Button {
                     Task { await loadDeck() }
@@ -170,6 +200,7 @@ struct SwipeArenaView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
             }
         }
         .padding(3)
@@ -255,16 +286,166 @@ struct SwipeArenaView: View {
             VStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.regular)
-                Text(deckMode == .duel ? "Loading comparisons…" : "Loading reference library…")
+                Text(loadingMessage)
                     .font(.system(size: 13))
                     .foregroundStyle(NomiPalette.text2)
             }
             .frame(maxWidth: .infinity, minHeight: 440)
-        } else if deckMode == .duel {
-            duelStage
         } else {
-            triageStage
+            switch deckMode {
+            case .duel:
+                duelStage
+            case .triage:
+                triageStage
+            case .golden10:
+                golden10Stage
+            }
         }
+    }
+
+    private var loadingMessage: String {
+        switch deckMode {
+        case .duel:
+            return "Loading comparisons…"
+        case .triage:
+            return "Loading reference library…"
+        case .golden10:
+            return "Loading Golden 10…"
+        }
+    }
+
+    @ViewBuilder
+    private var golden10Stage: some View {
+        if kothLineup.count < 2 {
+            NomiEmptyState(
+                icon: "trophy",
+                title: "No Golden 10 yet",
+                message: "Run the automated tournament first to crown 10 finalists for expert review.",
+                actionTitle: "Reload deck",
+                action: {
+                    Task { await loadDeck() }
+                }
+            )
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, minHeight: 380)
+        } else if let king = kothKing, let challenger = kothCurrentChallenger {
+            let kingBadge = kothKingStreak > 0
+                ? "King · \(kothKingStreak) win\(kothKingStreak == 1 ? "" : "s")"
+                : "Seed #1"
+            let challengerBadge = "Challenger \(kothChallengerIndex + 1) of \(kothLineup.count)"
+
+            VStack(spacing: 14) {
+                Text("Winner stays on — pick the stronger design to hold the throne.")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(NomiPalette.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 780)
+                    .padding(.bottom, 2)
+
+                HStack(alignment: .top, spacing: 18) {
+                    duelOptionCard(
+                        card: king,
+                        optionLabel: kingBadge,
+                        side: .left,
+                        pillToneOverride: .accent,
+                        pillIcon: kothKingStreak > 0 ? "crown" : nil
+                    ) {
+                        commitKothVote(direction: .left)
+                    }
+                    .id("koth-king-\(king.id)")
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+
+                    duelOptionCard(
+                        card: challenger,
+                        optionLabel: challengerBadge,
+                        side: .right
+                    ) {
+                        commitKothVote(direction: .right)
+                    }
+                    .id("koth-challenger-\(challenger.id)-\(kothChallengerIndex)")
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .move(edge: .trailing)),
+                        removal: .opacity.combined(with: .scale(scale: 0.96))
+                    ))
+                }
+            }
+        } else if let champion = kothKing ?? kothLineup.first {
+            goldenChampionView(champion)
+        }
+    }
+
+    private func goldenChampionView(_ champion: DeckCard) -> some View {
+        let championKey = champion.slug ?? champion.id
+        let totalWins = kothWinsByCard[championKey] ?? kothKingStreak
+        let totalMatches = kothHistory.count
+        let subtitle = [champion.subtitle, champion.vertical]
+            .compactMap { value -> String? in
+                guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+                    return nil
+                }
+                return trimmed
+            }
+            .first
+
+        return VStack(spacing: 16) {
+            NomiPill(text: "Golden Champion Crowned", icon: "trophy", tone: .accent)
+
+            NomiMediaFrame(
+                client: client,
+                imageURL: champion.imageURL,
+                imageBase64: champion.imageBase64,
+                title: champion.title,
+                subtitle: champion.subtitle,
+                groundHex: champion.groundHex,
+                accentHex: champion.accentHex,
+                mode: champion.mode,
+                height: 360,
+                aspectFill: false
+            )
+
+            VStack(spacing: 6) {
+                Text(champion.title)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(NomiPalette.text)
+                    .multilineTextAlignment(.center)
+
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(NomiPalette.text2)
+                }
+
+                NomiPill(
+                    text: "\(totalWins) win\(totalWins == 1 ? "" : "s") in \(totalMatches) match\(totalMatches == 1 ? "" : "es")",
+                    tone: .neutral
+                )
+                .padding(.top, 4)
+            }
+
+            HStack(spacing: 10) {
+                if let onOpenRankings {
+                    Button("See rankings") {
+                        onOpenRankings()
+                    }
+                    .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                    .focusEffectDisabled()
+                }
+
+                Button("Rematch") {
+                    withAnimation(springAnimation) {
+                        resetKothState(from: kothLineup)
+                    }
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .focusEffectDisabled()
+            }
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: 720)
+        .nomiCard(padding: 20, cornerRadius: NomiRadius.lg)
+        .frame(maxWidth: .infinity)
+        .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
     @ViewBuilder
@@ -308,10 +489,13 @@ struct SwipeArenaView: View {
         card: DeckCard,
         optionLabel: String,
         side: SwipeDirection,
+        pillToneOverride: NomiPillTone? = nil,
+        pillIcon: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         let isHovered = hoveredDuelSide == side
         let meta = card.vertical ?? card.generationId
+        let pillTone = pillToneOverride ?? (isHovered ? .accent : .neutral)
 
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 12) {
@@ -329,7 +513,7 @@ struct SwipeArenaView: View {
                 )
 
                 HStack(spacing: 8) {
-                    NomiPill(text: optionLabel, tone: isHovered ? .accent : .neutral)
+                    NomiPill(text: optionLabel, icon: pillIcon, tone: pillTone)
                     Text(card.title)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(NomiPalette.text)
@@ -355,6 +539,7 @@ struct SwipeArenaView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .disabled(isTransitioningCard)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
@@ -481,13 +666,15 @@ struct SwipeArenaView: View {
 
     private var actionDock: some View {
         HStack(spacing: 10) {
-            if deckMode == .duel {
+            switch deckMode {
+            case .duel:
                 Button {
                     triggerAction(.left)
                 } label: {
                     dockButtonLabel(title: "Pick A", key: "←")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
 
                 Button {
@@ -496,6 +683,7 @@ struct SwipeArenaView: View {
                     dockButtonLabel(title: "Tie", key: "↓")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .ghost, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
 
                 Button {
@@ -504,14 +692,17 @@ struct SwipeArenaView: View {
                     dockButtonLabel(title: "Pick B", key: "→")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
-            } else {
+
+            case .triage:
                 Button {
                     triggerAction(.left)
                 } label: {
                     dockButtonLabel(title: "Pass", key: "←")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
 
                 Button {
@@ -520,6 +711,7 @@ struct SwipeArenaView: View {
                     dockButtonLabel(title: "Keep", key: "→")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
 
                 Button {
@@ -528,6 +720,26 @@ struct SwipeArenaView: View {
                     dockButtonLabel(title: "Top Pick", key: "↑")
                 }
                 .buttonStyle(NomiButtonStyle(variant: .subtleAccent, size: .regular))
+                .focusEffectDisabled()
+                .disabled(isTransitioningCard)
+
+            case .golden10:
+                Button {
+                    triggerAction(.left)
+                } label: {
+                    dockButtonLabel(title: "Keep King", key: "←")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                .focusEffectDisabled()
+                .disabled(isTransitioningCard)
+
+                Button {
+                    triggerAction(.right)
+                } label: {
+                    dockButtonLabel(title: "Crown Challenger", key: "→")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .focusEffectDisabled()
                 .disabled(isTransitioningCard)
             }
         }
@@ -641,12 +853,20 @@ struct SwipeArenaView: View {
         return cards[currentIndex]
     }
 
+    private var kothCurrentChallenger: DeckCard? {
+        guard kothChallengerIndex >= 1, kothChallengerIndex < kothLineup.count else { return nil }
+        return kothLineup[kothChallengerIndex]
+    }
+
     private var remainingCount: Int {
         switch deckMode {
         case .duel:
             return max(0, pairs.count - currentIndex)
         case .triage:
             return max(0, cards.count - currentIndex)
+        case .golden10:
+            guard kothLineup.count >= 2 else { return 0 }
+            return max(0, kothLineup.count - kothChallengerIndex)
         }
     }
 
@@ -674,11 +894,79 @@ struct SwipeArenaView: View {
     private func triggerAction(_ direction: SwipeDirection) {
         guard remainingCount > 0, !isTransitioningCard else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        if deckMode == .duel, let pair = currentPair {
-            commitDuelVote(pair: pair, direction: direction)
-        } else if deckMode == .triage {
+        switch deckMode {
+        case .duel:
+            if let pair = currentPair {
+                commitDuelVote(pair: pair, direction: direction)
+            }
+        case .triage:
             performTriageTransition(direction)
+        case .golden10:
+            if direction == .left || direction == .right {
+                commitKothVote(direction: direction)
+            }
         }
+    }
+
+    private func commitKothVote(direction: SwipeDirection) {
+        guard !isTransitioningCard,
+              direction == .left || direction == .right,
+              let king = kothKing,
+              let challenger = kothCurrentChallenger
+        else { return }
+
+        isTransitioningCard = true
+        hoveredDuelSide = nil
+
+        let matchNumber = kothChallengerIndex
+        let kingKey = king.slug ?? king.id
+        let challengerKey = challenger.slug ?? challenger.id
+        let challengerWins = (direction == .right)
+        let winnerKey = challengerWins ? challengerKey : kingKey
+        let loserKey = challengerWins ? kingKey : challengerKey
+
+        let payload = VotePayload(
+            mode: "pairwise",
+            targetId: "golden10:m\(matchNumber)",
+            decision: challengerWins ? .preferRight : .preferLeft,
+            winnerId: winnerKey,
+            loserId: loserKey,
+            subjectType: "reference",
+            leftId: kingKey,
+            rightId: challengerKey,
+            scenarioId: "golden10:m\(matchNumber)",
+            verdict: challengerWins ? "right" : "left",
+            reasonTags: selectedReasons.map(\.rawValue),
+            expertId: client.expertId,
+            expertRole: client.expertRole
+        )
+        submitVoteAsync(payload)
+
+        withAnimation(springAnimation) {
+            if challengerWins {
+                kothKing = challenger
+                kothKingStreak = 1
+            } else {
+                kothKingStreak += 1
+            }
+            kothWinsByCard[winnerKey, default: 0] += 1
+            kothHistory.append((king: kingKey, challenger: challengerKey, winner: winnerKey))
+            kothChallengerIndex += 1
+        }
+
+        Task {
+            try? await Task.sleep(for: .milliseconds(160))
+            isTransitioningCard = false
+        }
+    }
+
+    private func resetKothState(from lineup: [DeckCard]) {
+        kothLineup = lineup
+        kothKing = lineup.first
+        kothChallengerIndex = 1
+        kothKingStreak = 0
+        kothWinsByCard = [:]
+        kothHistory = []
     }
 
     private func performTriageTransition(_ direction: SwipeDirection) {
@@ -797,7 +1085,7 @@ struct SwipeArenaView: View {
     }
 
     private func resolveSubjectType(for itemId: String) -> String {
-        if deckMode == .triage || itemId.hasPrefix("ref:") {
+        if deckMode == .triage || deckMode == .golden10 || itemId.hasPrefix("ref:") {
             return "reference"
         }
         return "sora_gen"
@@ -849,6 +1137,7 @@ struct SwipeArenaView: View {
             case .duel:
                 pairs = SampleFixtures.duelDeck.pairs
                 cards = []
+                resetKothState(from: [])
             case .triage:
                 let sampleCards = SampleFixtures.triageDeck.cards
                 recordVerticals(from: sampleCards)
@@ -858,22 +1147,41 @@ struct SwipeArenaView: View {
                     cards = sampleCards.filter { $0.vertical == selectedVertical }
                 }
                 pairs = []
+                resetKothState(from: [])
+            case .golden10:
+                pairs = []
+                cards = SampleFixtures.golden10Deck.cards
+                resetKothState(from: SampleFixtures.golden10Deck.cards)
             }
             return
         }
 
         do {
             let verticalParam = (deckMode == .triage && selectedVertical != "all") ? selectedVertical : nil
-            let subjectParam = deckMode == .triage ? "reference" : "all"
+            let subjectParam: String?
+            switch deckMode {
+            case .duel:
+                subjectParam = "all"
+            case .triage:
+                subjectParam = "reference"
+            case .golden10:
+                subjectParam = nil
+            }
             let deck = try await client.fetchDeck(mode: deckMode, subject: subjectParam, vertical: verticalParam)
             pairs = deck.pairs
             cards = deck.cards
             if deckMode == .triage {
                 recordVerticals(from: deck.cards)
             }
+            if deckMode == .golden10 {
+                resetKothState(from: deck.cards)
+            } else {
+                resetKothState(from: [])
+            }
         } catch {
             pairs = []
             cards = []
+            resetKothState(from: [])
             loadError = client.friendlyErrorMessage(for: error)
         }
     }

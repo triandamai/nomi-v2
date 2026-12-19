@@ -20,9 +20,9 @@ import ai.nomi.designsystem.v4.NvStateKind
 import ai.nomi.designsystem.v4.NvTopBar
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.ReminderDto
-import ai.nomi.network.RemindersResponseDto
-import ai.nomi.network.ScheduledTaskDto
+import ai.nomi.data.ReminderDto
+import ai.nomi.data.RemindersResponseDto
+import ai.nomi.data.ScheduledTaskDto
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

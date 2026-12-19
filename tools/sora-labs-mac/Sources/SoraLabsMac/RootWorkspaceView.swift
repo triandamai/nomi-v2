@@ -22,7 +22,7 @@ enum StudioWorkspace: Int, CaseIterable, Identifiable {
         switch self {
         case .vote: return "Pick the better design"
         case .rankings: return "Team scores & top picks"
-        case .library: return "101 sites & extractor"
+        case .library: return "Sites & extractor"
         case .checkBuild: return "Verify pages & progress"
         }
     }
@@ -60,7 +60,7 @@ struct RootWorkspaceView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 232)
+                .frame(width: 248)
                 .frame(maxHeight: .infinity)
                 .background(NomiPalette.rail)
 
@@ -106,6 +106,7 @@ struct RootWorkspaceView: View {
                 ForEach(StudioWorkspace.allCases) { workspace in
                     SidebarNavRow(
                         workspace: workspace,
+                        subtitleOverride: workspace == .library ? librarySubtitle : nil,
                         isSelected: selectedWorkspace == workspace
                     ) {
                         selectedWorkspace = workspace
@@ -125,6 +126,15 @@ struct RootWorkspaceView: View {
         }
     }
 
+    private var librarySubtitle: String {
+        if case let .connected(health) = client.connectionState,
+           let count = health.referenceCount,
+           count > 0 {
+            return "\(count) sites & extractor"
+        }
+        return StudioWorkspace.library.subtitle
+    }
+
     private var appearanceSwitcher: some View {
         HStack(spacing: 3) {
             ForEach(NomiAppearance.allCases) { option in
@@ -132,13 +142,15 @@ struct RootWorkspaceView: View {
                 Button {
                     appearanceRaw = option.rawValue
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         Image(systemName: option.symbol)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
                         Text(option == .system ? "Auto" : option.label)
                             .font(.system(size: 11, weight: isActive ? .semibold : .medium))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .foregroundStyle(isActive ? NomiPalette.text : NomiPalette.text2)
@@ -290,6 +302,7 @@ struct RootWorkspaceView: View {
 
 private struct SidebarNavRow: View {
     let workspace: StudioWorkspace
+    var subtitleOverride: String? = nil
     let isSelected: Bool
     let action: () -> Void
 
@@ -307,7 +320,7 @@ private struct SidebarNavRow: View {
                     Text(workspace.title)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(isSelected ? NomiPalette.accentText : NomiPalette.text)
-                    Text(workspace.subtitle)
+                    Text(subtitleOverride ?? workspace.subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(isSelected ? NomiPalette.accentText.opacity(0.8) : NomiPalette.text3)
                         .lineLimit(1)

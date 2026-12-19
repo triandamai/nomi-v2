@@ -644,10 +644,14 @@ struct NomiMediaFrame: View {
     @ViewBuilder
     private func imageView(_ image: NSImage) -> some View {
         if aspectFill {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(maxWidth: .infinity, maxHeight: height)
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .overlay {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
                 .clipped()
         } else {
             Image(nsImage: image)

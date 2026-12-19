@@ -5,6 +5,7 @@
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import AuthAccessConfigSection from '../AuthAccessConfigSection.svelte';
 	import BuildRunnerConfigSection from '../BuildRunnerConfigSection.svelte';
 	import GenericConfigSection from '../GenericConfigSection.svelte';
 	import RelayConfigSection from '../RelayConfigSection.svelte';
@@ -133,6 +134,12 @@
 					/>
 				{:else if data.section.name === 'support_feature'}
 					<SupportFeatureConfigSection
+						section={data.section}
+						canManage={data.canManage}
+						feedback={saveFeedback(data.section.name)}
+					/>
+				{:else if data.section.name === 'auth_access'}
+					<AuthAccessConfigSection
 						section={data.section}
 						canManage={data.canManage}
 						feedback={saveFeedback(data.section.name)}

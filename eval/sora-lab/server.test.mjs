@@ -17,6 +17,7 @@ function makeTempFixtures() {
 	const referencesDir = path.join(root, '.sora-lab/references');
 	const votesDir = path.join(root, '.sora-lab/votes');
 	const verificationsDir = path.join(root, '.sora-lab/verifications');
+	const tournamentsDir = path.join(root, '.sora-lab/tournaments');
 	const extraCapturesDir = path.join(root, 'extra-captures');
 
 	fs.mkdirSync(path.join(runsDir, 'gen-000/APP-01/captures'), { recursive: true });
@@ -26,6 +27,7 @@ function makeTempFixtures() {
 	fs.mkdirSync(path.join(referencesDir, 'linear-app/crawl'), { recursive: true });
 	fs.mkdirSync(votesDir, { recursive: true });
 	fs.mkdirSync(verificationsDir, { recursive: true });
+	fs.mkdirSync(tournamentsDir, { recursive: true });
 	fs.mkdirSync(extraCapturesDir, { recursive: true });
 
 	fs.writeFileSync(path.join(runsDir, 'gen-000/APP-01/captures/overview.png'), PNG_1X1);
@@ -144,6 +146,7 @@ function makeTempFixtures() {
 		referencesDir,
 		votesDir,
 		verificationsDir,
+		tournamentsDir,
 		extraCapturesDir,
 	};
 }
@@ -207,6 +210,7 @@ async function startTestServer(extraOptions = {}) {
 		referencesDir: fixtures.referencesDir,
 		votesDir: fixtures.votesDir,
 		verificationsDir: fixtures.verificationsDir,
+		tournamentsDir: fixtures.tournamentsDir,
 		captureDirs: [fixtures.extraCapturesDir],
 		votesModule,
 		heartbeatMs: 0,
@@ -788,6 +792,37 @@ describe('sora-lab HTTP daemon', () => {
 		assert.equal(nbs.taste_card.accent_hex, '#e0531f');
 	});
 
+	it('falls back to raw-dom.json meta.url for normalized_brand_system.source_url when omitted elsewhere', async () => {
+		const { url, fixtures } = await startTestServer();
+		const refDir = path.join(fixtures.referencesDir, 'anon-sample-ref');
+		fs.mkdirSync(path.join(refDir, 'crawl'), { recursive: true });
+		fs.writeFileSync(
+			path.join(refDir, 'brand-system.json'),
+			JSON.stringify({
+				overview: { title: 'Anon Sample Ref', mode: 'light', vertical: 'Retail' },
+				colours: { baseline: { bg: '#ffffff', surface: '#f5f5f4', ink: '#111827', accent: '#f3f4f5' } },
+			}),
+		);
+		fs.writeFileSync(
+			path.join(refDir, 'raw-dom.json'),
+			JSON.stringify({ meta: { url: 'https://example-retail.test/' } }),
+		);
+		fs.writeFileSync(path.join(refDir, 'taste-card.md'), '# Anon Sample Ref\n');
+		fs.writeFileSync(
+			path.join(fixtures.referencesDir, 'index.json'),
+			JSON.stringify({
+				version: 1,
+				count: 1,
+				entries: [
+					{ slug: 'anon-sample-ref', title: 'Anon Sample Ref', vertical: 'Retail', mode: 'light', tier: 'A' },
+				],
+			}),
+		);
+
+		const detail = await fetch(`${url}/api/references/anon-sample-ref`).then((r) => r.json());
+		assert.equal(detail.normalized_brand_system.source_url, 'https://example-retail.test/');
+	});
+
 	it('normalizes verifications from raw taste_verify output and rejects local .pen paths on POST /api/verify', async () => {
 		const { url, fixtures } = await startTestServer({
 			runScript: async (_scriptPath, args) => {
@@ -978,5 +1013,407 @@ describe('sora-lab HTTP daemon', () => {
 		assert.match(html, /Pick B/);
 		assert.match(html, /Pass/);
 		assert.match(html, /Keep/);
+	});
+
+	it('serves empty and enriched GET /api/tournament and exposes tournamentsDir on /api/health', async () => {
+		const { url, fixtures } = await startTestServer({ votesModule: null });
+
+		const health = await fetch(`${url}/api/health`).then((r) => r.json());
+		assert.equal(health.tournamentsDir, fixtures.tournamentsDir);
+
+		const emptyRes = await fetch(`${url}/api/tournament`);
+		assert.equal(emptyRes.status, 200);
+		const emptyData = await emptyRes.json();
+		assert.equal(emptyData.has_tournament, false);
+		assert.deepEqual(emptyData.golden_winners, []);
+		assert.equal(emptyData.champion, null);
+		assert.deepEqual(emptyData.stages, []);
+
+		fs.writeFileSync(
+			path.join(fixtures.referencesDir, 'stripe-com/brand-system.json'),
+			JSON.stringify({
+				colours: {
+					baseline: {
+						ground: '#f6f9fc',
+						surface: '#ffffff',
+						accent: '#635bff',
+						ink: '#0a2540',
+					},
+				},
+				typography: {
+					highlights: {
+						display_font: 'Sohne',
+						body_font: 'Inter',
+					},
+				},
+			}),
+		);
+
+		await fetch(`${url}/api/votes`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				expert_id: 'forensic-bot',
+				expert_role: 'ai_judge',
+				mode: 'pairwise',
+				subject_type: 'reference',
+				left_id: 'ref:stripe-com',
+				right_id: 'ref:linear-app',
+				verdict: 'left',
+			}),
+		});
+
+		fs.writeFileSync(
+			path.join(fixtures.tournamentsDir, 'latest.json'),
+			JSON.stringify({
+				tournament_id: 't-001',
+				created_at: '2026-12-18T21:00:00Z',
+				judge: 'forensic',
+				champion: {
+					slug: 'stripe-com',
+					id: 'ref:stripe-com',
+					rank: 1,
+					wins: 3,
+					score: 94.5,
+				},
+				golden_winners: [
+					{
+						slug: 'stripe-com',
+						id: 'ref:stripe-com',
+						rank: 1,
+						wins: 3,
+						score: 94.5,
+					},
+					{
+						slug: 'ghost-fallback',
+						id: 'ref:ghost-fallback',
+						rank: 2,
+						wins: 2,
+						score: 88,
+						hero_image_url: '/fallback/ghost.png',
+						glicko_mu: 1520,
+						glicko_phi: 210,
+						tier: 'gold',
+						ground_hex: '#111111',
+						accent_hex: '#00ff88',
+						surface_hex: '#222222',
+						display_font: 'Space Grotesk',
+						body_font: 'Inter',
+					},
+				],
+				stages: [{ stage: 'pods', match_count: 1 }],
+			}),
+		);
+
+		const res = await fetch(`${url}/api/tournament`);
+		assert.equal(res.status, 200);
+		const data = await res.json();
+		assert.equal(data.has_tournament, true);
+		assert.equal(data.tournament_id, 't-001');
+		assert.equal(data.stages.length, 1);
+
+		const champ = data.champion;
+		assert.equal(champ.slug, 'stripe-com');
+		assert.equal(champ.hero_image_url, '/api/media/references/stripe-com/crawl/hero.png');
+		assert.equal(typeof champ.glicko_mu, 'number');
+		assert.ok(champ.glicko_mu > 1500);
+		assert.equal(typeof champ.glicko_phi, 'number');
+		assert.equal(champ.tier, 'gold');
+		assert.equal(champ.ground_hex, '#f6f9fc');
+		assert.equal(champ.accent_hex, '#635bff');
+		assert.equal(champ.surface_hex, '#ffffff');
+		assert.equal(champ.display_font, 'Sohne');
+		assert.equal(champ.body_font, 'Inter');
+
+		const ghost = data.golden_winners[1];
+		assert.equal(ghost.slug, 'ghost-fallback');
+		assert.equal(ghost.hero_image_url, '/fallback/ghost.png');
+		assert.equal(ghost.glicko_mu, 1520);
+		assert.equal(ghost.glicko_phi, 210);
+		assert.equal(ghost.tier, 'gold');
+		assert.equal(ghost.ground_hex, '#111111');
+		assert.equal(ghost.accent_hex, '#00ff88');
+		assert.equal(ghost.surface_hex, '#222222');
+		assert.equal(ghost.display_font, 'Space Grotesk');
+		assert.equal(ghost.body_font, 'Inter');
+	});
+
+	it('protects POST /api/tournament/run, restricts judge to forensic, and broadcasts SSE tournament_completed', async () => {
+		const capturedArgs = [];
+		const mockTournamentModule = {
+			async runTournament(opts) {
+				capturedArgs.push(opts);
+				return {
+					tournament_id: 't-live-1',
+					champion: { slug: 'stripe-com', rank: 1, wins: 2, score: 91 },
+					golden_winners: [{ slug: 'stripe-com', rank: 1, wins: 2, score: 91 }],
+					stages: [{ stage: 'finals', match_count: 1 }],
+				};
+			},
+		};
+		const { url, fixtures } = await startTestServer({
+			pin: 'tourney-pin',
+			tournamentModule: mockTournamentModule,
+		});
+
+		const unauth = await fetch(`${url}/api/tournament/run`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({}),
+		});
+		assert.equal(unauth.status, 401);
+
+		const badJudge = await fetch(`${url}/api/tournament/run`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-sora-pin': 'tourney-pin' },
+			body: JSON.stringify({ judge: 'claude-cli' }),
+		});
+		assert.equal(badJudge.status, 400);
+		assert.equal(capturedArgs.length, 0);
+
+		const runRes = await fetch(`${url}/api/tournament/run`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'x-sora-pin': 'tourney-pin' },
+			body: JSON.stringify({ pod_size: 4, finalists: 10, seed: 42, judge: 'forensic' }),
+		});
+		assert.equal(runRes.status, 200);
+		const runData = await runRes.json();
+		assert.equal(runData.ok, true);
+		assert.equal(runData.has_tournament, true);
+		assert.equal(runData.tournament_id, 't-live-1');
+		assert.equal(capturedArgs.length, 1);
+		assert.deepEqual(capturedArgs[0], {
+			referencesDir: fixtures.referencesDir,
+			votesDir: fixtures.votesDir,
+			outDir: fixtures.tournamentsDir,
+			podSize: 4,
+			finalists: 10,
+			seed: 42,
+			judge: 'forensic',
+		});
+
+		const openServer = await startTestServer({ tournamentModule: mockTournamentModule });
+		const sseEvents = [];
+		const sseAbort = new AbortController();
+		const ssePromise = new Promise((resolve, reject) => {
+			const req = http.get(`${openServer.url}/api/events`, { signal: sseAbort.signal }, (res) => {
+				let buf = '';
+				res.on('data', (chunk) => {
+					buf += chunk.toString('utf8');
+					const frames = buf.split('\n\n');
+					buf = frames.pop() ?? '';
+					for (const frame of frames) {
+						if (!frame.trim() || frame.startsWith(':')) continue;
+						const eventLine = frame.split('\n').find((l) => l.startsWith('event:'));
+						const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+						if (eventLine && dataLine) {
+							sseEvents.push({
+								event: eventLine.slice(6).trim(),
+								data: JSON.parse(dataLine.slice(5).trim()),
+							});
+							if (sseEvents.some((e) => e.event === 'tournament_completed')) {
+								sseAbort.abort();
+								resolve();
+							}
+						}
+					}
+				});
+			});
+			req.on('error', (err) => {
+				if (err.name === 'AbortError' || sseAbort.signal.aborted) resolve();
+				else reject(err);
+			});
+		});
+
+		await new Promise((r) => setTimeout(r, 40));
+		const trigger = await fetch(`${openServer.url}/api/tournament/run`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({}),
+		});
+		assert.equal(trigger.status, 200);
+		await ssePromise;
+		assert.ok(sseEvents.some((e) => e.event === 'tournament_completed'));
+	});
+
+	it('serves golden10 King-of-the-Hill deck via mode=golden10 and pool=golden10 with expert filter and reset', async () => {
+		const { url, fixtures } = await startTestServer();
+
+		const emptyDeck = await fetch(`${url}/api/deck?mode=golden10`).then((r) => r.json());
+		assert.deepEqual(emptyDeck, {
+			mode: 'golden10',
+			total: 0,
+			remaining: 0,
+			cards: [],
+			pairs: [],
+			has_tournament: false,
+		});
+
+		const thirdRefDir = path.join(fixtures.referencesDir, 'vercel-com/crawl');
+		fs.mkdirSync(thirdRefDir, { recursive: true });
+		fs.writeFileSync(path.join(thirdRefDir, 'hero.png'), PNG_1X1);
+		fs.writeFileSync(
+			path.join(fixtures.referencesDir, 'index.json'),
+			JSON.stringify([
+				{
+					slug: 'stripe-com',
+					name: 'Stripe',
+					vertical: 'fintech-saas',
+					tier: 'A',
+					mode: 'light',
+					ground_hex: '#f6f9fc',
+					accent_hex: '#635bff',
+					tags: ['mesh', 'billing'],
+				},
+				{
+					slug: 'linear-app',
+					name: 'Linear',
+					vertical: 'developer-saas',
+					tier: 'silver',
+					mode: 'dark',
+					ground_hex: '#0b0c10',
+					accent_hex: '#5e6ad2',
+					tags: ['dark'],
+				},
+				{
+					slug: 'vercel-com',
+					name: 'Vercel',
+					vertical: 'cloud',
+					tier: 'B',
+					mode: 'dark',
+					ground_hex: '#000000',
+					accent_hex: '#ffffff',
+					tags: ['mono'],
+				},
+			]),
+		);
+
+		fs.writeFileSync(
+			path.join(fixtures.tournamentsDir, 'latest.json'),
+			JSON.stringify({
+				tournament_id: 't-koth',
+				golden_winners: [
+					{ slug: 'stripe-com', rank: 1, win_streak: 4, score: 96 },
+					{ slug: 'linear-app', rank: 2, win_streak: 2, score: 91 },
+					{ slug: 'vercel-com', rank: 3, win_streak: 1, score: 87 },
+				],
+				champion: { slug: 'stripe-com', rank: 1, win_streak: 4, score: 96 },
+				stages: [],
+			}),
+		);
+
+		const deck = await fetch(`${url}/api/deck?mode=golden10`).then((r) => r.json());
+		assert.equal(deck.mode, 'golden10');
+		assert.equal(deck.has_tournament, true);
+		assert.equal(deck.cards.length, 3);
+		assert.equal(deck.pairs.length, 2);
+		assert.equal(deck.total, 2);
+		assert.equal(deck.remaining, 2);
+
+		const c0 = deck.cards[0];
+		assert.equal(c0.id, 'ref:stripe-com');
+		assert.equal(c0.slug, 'stripe-com');
+		assert.equal(c0.title, 'Stripe');
+		assert.equal(c0.vertical, 'fintech-saas');
+		assert.equal(c0.tier, 'gold');
+		assert.equal(c0.image_url, '/api/media/references/stripe-com/crawl/hero.png');
+		assert.equal(c0.preview_image_url, c0.image_url);
+		assert.equal(c0.hero_image_url, c0.image_url);
+		assert.equal(c0.ground_hex, '#f6f9fc');
+		assert.equal(c0.accent_hex, '#635bff');
+		assert.equal(c0.mode, 'light');
+		assert.deepEqual(c0.tags, ['mesh', 'billing']);
+		assert.match(c0.subtitle, /#1/);
+		assert.match(c0.subtitle, /4/);
+		assert.match(c0.subtitle, /96/);
+
+		assert.equal(deck.pairs[0].left.slug, 'stripe-com');
+		assert.equal(deck.pairs[0].right.slug, 'linear-app');
+		assert.equal(deck.pairs[1].left.slug, 'stripe-com');
+		assert.equal(deck.pairs[1].right.slug, 'vercel-com');
+
+		const aliasDeck = await fetch(`${url}/api/deck?pool=golden10`).then((r) => r.json());
+		assert.equal(aliasDeck.mode, 'golden10');
+		assert.equal(aliasDeck.pairs.length, 2);
+
+		await fetch(`${url}/api/votes`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				expert_id: 'mario',
+				mode: 'pairwise',
+				pair_id: deck.pairs[0].pair_id,
+				winner: 'left',
+				winner_id: deck.pairs[0].left.id,
+				loser_id: deck.pairs[0].right.id,
+			}),
+		});
+
+		const filtered = await fetch(`${url}/api/deck?mode=golden10&expert=mario`).then((r) => r.json());
+		assert.equal(filtered.pairs.length, 1);
+		assert.equal(filtered.pairs[0].right.slug, 'vercel-com');
+
+		const resetDeck = await fetch(`${url}/api/deck?mode=golden10&expert=mario&reset=true`).then((r) => r.json());
+		assert.equal(resetDeck.pairs.length, 2);
+	});
+
+	it('splits human_expert_votes and ai_judge_votes on GET /api/leaderboard', async () => {
+		const { url } = await startTestServer({ votesModule: null });
+
+		const post = (body) =>
+			fetch(`${url}/api/votes`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(body),
+			});
+
+		assert.equal(
+			(
+				await post({
+					expert_id: 'alice',
+					expert_role: 'design_lead',
+					mode: 'pairwise',
+					subject_type: 'reference',
+					left_id: 'ref:stripe-com',
+					right_id: 'ref:linear-app',
+					verdict: 'left',
+				})
+			).status,
+			201,
+		);
+		assert.equal(
+			(
+				await post({
+					expert_id: 'bob',
+					mode: 'single_swipe',
+					subject_type: 'reference',
+					target_id: 'ref:stripe-com',
+					verdict: 'approve',
+				})
+			).status,
+			201,
+		);
+		assert.equal(
+			(
+				await post({
+					expert_id: 'forensic-judge',
+					expert_role: 'ai_judge',
+					mode: 'pairwise',
+					subject_type: 'reference',
+					left_id: 'ref:stripe-com',
+					right_id: 'ref:linear-app',
+					verdict: 'right',
+				})
+			).status,
+			201,
+		);
+
+		const lb = await fetch(`${url}/api/leaderboard`).then((r) => r.json());
+		assert.equal(lb.total_votes, 3);
+		assert.equal(lb.human_expert_votes, 2);
+		assert.equal(lb.ai_judge_votes, 1);
+		assert.ok(Array.isArray(lb.rankings));
+		assert.ok(Array.isArray(lb.coach_digest));
+		assert.ok(Array.isArray(lb.disagreements));
 	});
 });

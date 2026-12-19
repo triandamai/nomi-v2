@@ -1,9 +1,11 @@
 package ai.nomi.app.screens.more
 
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CoreCommand
 import ai.nomi.designsystem.navigation.NomiFeatures
 import ai.nomi.designsystem.v4.Nv
 import ai.nomi.designsystem.v4.NvButton
@@ -31,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +43,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 
 private val ContentMaxWidth = 820.dp
 private val PhonePadH = 16.dp
@@ -49,15 +56,30 @@ private val BottomPad = 32.dp
 
 @Composable
 fun MoreScreen(
-    appearanceRepository: AppearanceRepository,
+    appState: AppStateStore,
+    driver: ChatCoreDriver,
     onOpenFeature: (id: String) -> Unit,
     onCustomizeDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pins by appearanceRepository.drawerPins.collectAsStateWithLifecycle()
+    val pins by appState.drawerPins.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     MoreContent(
         pins = pins,
-        onTogglePin = appearanceRepository::togglePin,
+        onTogglePin = { id ->
+            val next = if (id in pins) pins - id else pins + id
+            scope.launch {
+                ai.nomi.data.Executor.run(context = "more: update pins", onError = { _, _ -> }) {
+                    driver.execute(
+                        CoreCommand.UpdatePreferences(
+                            buildJsonObject {
+                                put("drawer_pins", buildJsonArray { next.forEach(::add) })
+                            },
+                        ),
+                    )
+                }
+            }
+        },
         onOpenFeature = onOpenFeature,
         onCustomizeDrawer = onCustomizeDrawer,
         modifier = modifier,

@@ -43,7 +43,7 @@ fn internal(context: &'static str) -> impl Fn(sqlx::Error) -> ApiError {
 }
 
 /// The person's role in `org_id`, if they're an active member.
-async fn role_in(
+pub(crate) async fn role_in(
     pool: &sqlx::PgPool,
     user_id: Uuid,
     org_id: Uuid,
@@ -59,7 +59,7 @@ async fn role_in(
 }
 
 /// Their role, or 404 when they're not in it (someone else's organization looks like none).
-async fn require_member(
+pub(crate) async fn require_member(
     pool: &sqlx::PgPool,
     user_id: Uuid,
     org_id: Uuid,
@@ -69,7 +69,7 @@ async fn require_member(
         .ok_or((StatusCode::NOT_FOUND, "organization not found"))
 }
 
-async fn require_manager(
+pub(crate) async fn require_manager(
     pool: &sqlx::PgPool,
     user_id: Uuid,
     org_id: Uuid,

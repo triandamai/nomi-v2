@@ -44,17 +44,26 @@ class NavigationTest {
     @BeforeTest
     fun start() {
         graph = TestGraph()
+        graph.markSignedIn(TEST_ACCOUNT)
+        graph.driver.onCommand { cmd ->
+            when (cmd) {
+                is ai.nomi.driver.CoreCommand.BindChat -> {
+                    graph.backend.syncing.value = graph.backend.syncing.value + (cmd.sessionId to (graph.backend.syncing.value[cmd.sessionId] ?: 0) + 1)
+                    ai.nomi.driver.CommandResultData.Accepted
+                }
+                is ai.nomi.driver.CoreCommand.UnbindChat -> {
+                    graph.backend.syncing.value = graph.backend.syncing.value + (cmd.sessionId to ((graph.backend.syncing.value[cmd.sessionId] ?: 1) - 1))
+                    ai.nomi.driver.CommandResultData.Accepted
+                }
+                else -> null
+            }
+        }
         val app = startKoin { modules(graph.modules) }
-        app.koin.get<ai.nomi.data.SessionScope>().open()
-        // What the session gate's engine would do at sign-in.
-        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount(TEST_ACCOUNT) }
+        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.AppStateStore>().bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        kotlinx.coroutines.runBlocking {
-            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
-        }
         stopKoin()
     }
 

@@ -1,15 +1,13 @@
 package ai.nomi.app
 
 import ai.nomi.app.nav.Home
-import ai.nomi.app.screens.FakeProjectsApi
 import ai.nomi.app.screens.projects.PROJECTS_SCREEN_TAG
 import ai.nomi.app.screens.projects.PhoneProjectDetailContent
 import ai.nomi.app.screens.projects.ProjectsUiState
+import ai.nomi.data.ProjectDto
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.ds.projects.PHONE_PROJECT_DETAIL_TAG
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ProjectDto
-import ai.nomi.network.ProjectsApi
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -31,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
-import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -43,28 +40,27 @@ private val Live = ProjectDto(
     deployUrl = "https://kasir-budi.nomi.app",
 )
 private val Failed = Live.copy(id = "p2", sessionId = "s2", name = "Katalog Batik", openIssues = 2, deploysCount = 6)
-private const val NOW_MS = 1_785_052_800_000L // 2026-07-26T08:00:00Z, so a project updated at 08:00 reads "now"
+private const val NOW_MS = 1_785_052_800_000L
 private const val TAB_BAR = "Main"
 private const val NAME_ROW_Y = 30f
 private val PhoneWidth = 390.dp
 
-/** A project on a phone (frontend-new `(app)/projects/+page.svelte`, the `phone.current && selected` branch), on its own and in the shell. */
 @OptIn(ExperimentalTestApi::class)
 class PhoneProjectDetailTest {
     @get:Rule val rule = createComposeRule()
 
     @BeforeTest
     fun start() {
-        val app = startKoin { modules(TestGraph().modules + module { single<ProjectsApi> { FakeProjectsApi().apply { projects = listOf(Live, Failed) } } }) }
-        app.koin.get<ai.nomi.data.SessionScope>().open()
-        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount("test-user") }
+        val graph = TestGraph().apply {
+            markSignedIn("test-user")
+            projects = listOf(Live, Failed)
+        }
+        val app = startKoin { modules(graph.modules) }
+        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.AppStateStore>().bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        kotlinx.coroutines.runBlocking {
-            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
-        }
         stopKoin()
     }
 

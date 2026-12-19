@@ -31,7 +31,7 @@ import ai.nomi.designsystem.v4.NvTouchFloor
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.nvCardSurface
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.ProjectDto
+import ai.nomi.data.ProjectDto
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut

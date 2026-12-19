@@ -28,7 +28,7 @@ import ai.nomi.designsystem.v4.NvStateBanner
 import ai.nomi.designsystem.v4.NvStateKind
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.ProfileDto
+import ai.nomi.data.ProfileDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

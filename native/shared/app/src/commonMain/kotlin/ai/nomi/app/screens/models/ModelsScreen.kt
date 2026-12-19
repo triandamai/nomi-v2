@@ -18,8 +18,8 @@ import ai.nomi.designsystem.v4.NvSwitch
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.nvCardSurface
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.LlmProviderDto
-import ai.nomi.network.ModelGroupDto
+import ai.nomi.data.LlmProviderDto
+import ai.nomi.data.ModelGroupDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

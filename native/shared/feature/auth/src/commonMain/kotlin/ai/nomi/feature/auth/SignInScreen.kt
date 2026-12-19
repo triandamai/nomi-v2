@@ -19,7 +19,7 @@ import ai.nomi.designsystem.v4.NvOtpInput
 import ai.nomi.designsystem.v4.NvShapes
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.VerificationInfo
+import ai.nomi.data.VerificationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -487,10 +487,10 @@ private fun CodeStep(
     mood: AgentMood,
     actions: SignInActions,
 ) {
-    var secondsLeft by remember(challenge.challengeId, challenge.resendIn) {
+    var secondsLeft by remember(challenge.email, challenge.sendsLeft, challenge.resendIn) {
         mutableIntStateOf(challenge.resendIn.toInt().coerceAtLeast(0))
     }
-    LaunchedEffect(challenge.challengeId, challenge.resendIn) {
+    LaunchedEffect(challenge.email, challenge.sendsLeft, challenge.resendIn) {
         while (secondsLeft > 0) {
             delay(RESEND_TICK_MS)
             secondsLeft -= 1

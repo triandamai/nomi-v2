@@ -49,6 +49,12 @@
 				return m.verify_incomplete();
 			case 'email_failed':
 				return m.verify_email_failed();
+			case 'registration_disabled':
+				return m.auth_registration_disabled();
+			case 'login_disabled':
+				return m.auth_login_disabled();
+			case 'auth_restricted':
+				return m.auth_access_restricted();
 			case 'unreachable':
 				return m.auth_unreachable();
 			case 'failed':

@@ -106,10 +106,12 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           if [ "$BUILD_TYPE" = debug ]; then
             tasks=":androidApp:assembleDebug :androidApp:bundleDebug"
+            rust_flag=""
           else
             tasks=":androidApp:assembleRelease :androidApp:bundleRelease"
+            rust_flag="-Pnomi.rust.release=true"
           fi
-          ./gradlew $tasks \
+          ./gradlew $tasks $rust_flag \
             -Pnomi.versionName=${{ needs.meta.outputs.version }} \
             -Pnomi.versionCode=${{ needs.meta.outputs.code }}
 
@@ -188,6 +190,7 @@ jobs:
       - name: Package for this OS
         run: |
           ./gradlew :desktopApp:packageDistributionForCurrentOS \
+            -Pnomi.rust.release=true \
             -Pnomi.versionName=${{ needs.meta.outputs.version }} \
             -Pnomi.versionCode=${{ needs.meta.outputs.code }}
 

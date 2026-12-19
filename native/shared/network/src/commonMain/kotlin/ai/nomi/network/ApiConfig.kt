@@ -24,8 +24,8 @@ class ApiConfig(rawBaseUrl: String) {
     override fun toString(): String = "ApiConfig(baseUrl=$baseUrl)"
 
     companion object {
-        fun webOf(apiUrl: String): String = ai.nomi.sdk.webUrlForApi(apiUrl)
+        fun webOf(apiUrl: String): String = ai.nomi.driver.webUrlForApi(apiUrl)
 
-        fun normalize(url: String): String = ai.nomi.sdk.normalizeApiUrl(url, HOSTED_API_URL)
+        fun normalize(url: String): String = ai.nomi.driver.normalizeApiUrl(url, HOSTED_API_URL)
     }
 }

@@ -5720,5 +5720,21 @@
 	"admin_config_group_other": "Lainnya",
 	"admin_config_status_saved": "{count} tersimpan",
 	"admin_config_status_env": "{count} dari env",
-	"admin_config_status_unset": "Bawaan"
+	"admin_config_status_unset": "Bawaan",
+	"admin_cfg_auth_access": "Akses masuk & pendaftaran",
+	"admin_cfg_auth_access_desc": "Jeda pendaftaran akun baru atau akses masuk untuk semua pengguna kecuali domain email yang diizinkan.",
+	"admin_cfg_auth_access_disable_registration": "Nonaktifkan pendaftaran pengguna baru",
+	"admin_cfg_auth_access_disable_registration_desc": "Menolak pendaftaran baru lewat kode email, kata sandi, dan Google di luar domain yang diizinkan.",
+	"admin_cfg_auth_access_disable_login": "Nonaktifkan masuk pengguna",
+	"admin_cfg_auth_access_disable_login_desc": "Menolak akun lama untuk masuk atau meminta atur ulang kata sandi di luar domain yang diizinkan.",
+	"admin_cfg_auth_access_allowed_domains": "Domain email yang diizinkan (pengecualian)",
+	"admin_cfg_auth_access_allowed_domains_helper": "Daftar domain dipisahkan koma yang tetap diizinkan. Bawaan nomi.build jika dikosongkan.",
+	"admin_cfg_auth_access_status_open": "Terbuka untuk semua",
+	"admin_cfg_auth_access_status_reg_off": "Pendaftaran dijeda",
+	"admin_cfg_auth_access_status_login_off": "Akses masuk dijeda",
+	"admin_cfg_auth_access_status_both_off": "Masuk & pendaftaran dijeda",
+	"admin_cfg_auth_access_effective_note": "Pembatasan aktif. Hanya alamat email berakhiran {domains} yang dapat melewati alur yang dijeda.",
+	"auth_registration_disabled": "Pendaftaran akun baru sedang dijeda. Gunakan email organisasi yang diizinkan atau coba lagi nanti.",
+	"auth_login_disabled": "Akses masuk sementara dibatasi untuk email organisasi yang diizinkan. Gunakan email yang diizinkan atau coba lagi nanti.",
+	"auth_access_restricted": "Akses masuk dan pendaftaran baru saat ini dibatasi untuk email organisasi yang diizinkan."
 }

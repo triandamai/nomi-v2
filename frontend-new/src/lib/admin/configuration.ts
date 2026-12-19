@@ -26,11 +26,39 @@ export type ConfigGroupKey = (typeof CONFIG_GROUP_KEYS)[number];
 
 export const CONFIG_GROUP_SECTIONS: Record<Exclude<ConfigGroupKey, 'other'>, readonly string[]> = {
 	core: ['attachments', 'storage', 'smtp'],
-	auth: ['google', 'github'],
+	auth: ['auth_access', 'google', 'github'],
 	runtime: ['domains', 'hosting', 'build_runner', 'relay', 'sandbox'],
 	features: ['agent_loop', 'playground', 'support_feature'],
 	payments: ['payment', 'xendit', 'doku', 'billing'],
 };
+
+export const DEFAULT_AUTH_ALLOWED_DOMAINS = 'nomi.build';
+
+function normalizeAllowedDomainList(raw: string | null | undefined): string[] {
+	const seen = new Set<string>();
+	const domains: string[] = [];
+	for (const part of (raw ?? '').split(',')) {
+		const cleaned = part.trim().replace(/^@+/, '').replace(/\.+$/, '').toLowerCase();
+		if (cleaned && !seen.has(cleaned)) {
+			seen.add(cleaned);
+			domains.push(cleaned);
+		}
+	}
+	return domains;
+}
+
+export function parseAllowedDomains(raw: string | null | undefined): string[] {
+	const domains = normalizeAllowedDomainList(raw);
+	return domains.length > 0 ? domains : [DEFAULT_AUTH_ALLOWED_DOMAINS];
+}
+
+export function formatAllowedDomains(raw: string | null | undefined): string {
+	return normalizeAllowedDomainList(raw).join(', ');
+}
+
+export function authAccessToggleOn(fields: Map<string, ConfigField>, name: 'disable_registration' | 'disable_login'): boolean {
+	return fields.get(name)?.value?.trim().toLowerCase() === 'on';
+}
 
 export function groupLabel(key: ConfigGroupKey): string {
 	return messages[`admin_config_group_${key}`]?.() ?? humanize(key);

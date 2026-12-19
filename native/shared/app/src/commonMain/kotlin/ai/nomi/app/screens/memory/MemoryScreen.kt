@@ -21,7 +21,7 @@ import ai.nomi.designsystem.v4.NvTopBar
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.nvDotCanvas
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.MemoryItemDto
+import ai.nomi.data.MemoryItemDto
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

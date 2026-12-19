@@ -18,7 +18,7 @@ import ai.nomi.designsystem.v4.NvStateKind
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.nvCardSurface
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.PlanOptionDto
+import ai.nomi.data.PlanOptionDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -176,7 +176,7 @@ internal fun PlanContent(
                     activePlans.forEach { plan ->
                         PlanOptionCard(
                             plan = plan,
-                            action = resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
+                            action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
                             busy = state.busyPlanId == plan.id,
                             onUpgrade = { onUpgrade(plan.id) },
                             onJoinWaitlist = { onJoinWaitlist(plan.id) },
@@ -195,7 +195,7 @@ internal fun PlanContent(
             activePlans.forEach { plan ->
                 PlanOptionCard(
                     plan = plan,
-                    action = resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
+                    action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
                     busy = state.busyPlanId == plan.id,
                     onUpgrade = { onUpgrade(plan.id) },
                     onJoinWaitlist = { onJoinWaitlist(plan.id) },

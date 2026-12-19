@@ -11,6 +11,7 @@ import {
 } from './expert-votes.mjs';
 import { buildBlindPairs, evaluatePromotion, measureBudget } from './gate.mjs';
 import { createSoraLabsServer } from './server.mjs';
+import { runJudgeCalibrationTest, runTournament } from './tournament.mjs';
 import { cleanupCandidateWorktree, createCandidateWorktree, diffCandidateWorktree } from './worktree.mjs';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -454,6 +455,77 @@ function cmdSeedBatch(flags) {
 	return runNodeScript(batchScript, args);
 }
 
+async function cmdTournament(flags) {
+	const root = flags.root ? path.resolve(String(flags.root)) : DEFAULT_REPO_ROOT;
+	const referencesDir = flags['references-dir'] && flags['references-dir'] !== true
+		? path.resolve(String(flags['references-dir']))
+		: path.join(root, '.sora-lab/references');
+	const votesDir = flags['votes-dir'] && flags['votes-dir'] !== true
+		? path.resolve(String(flags['votes-dir']))
+		: path.join(root, '.sora-lab/votes');
+	const outDir = flags['out-dir'] && flags['out-dir'] !== true
+		? path.resolve(String(flags['out-dir']))
+		: path.join(root, '.sora-lab/tournaments');
+	const podSize = flags['pod-size'] !== undefined ? Number(flags['pod-size']) : 10;
+	const finalists = flags.finalists !== undefined ? Number(flags.finalists) : 10;
+	const seed = flags.seed !== undefined ? Number(flags.seed) : 20261219;
+	const judge = flags.judge && flags.judge !== true ? String(flags.judge) : 'forensic';
+	if (judge !== 'forensic' && judge !== 'agy') {
+		throw new Error(`Invalid --judge "${judge}" (expected forensic or agy)`);
+	}
+	const expertId = flags['expert-id'] && flags['expert-id'] !== true ? String(flags['expert-id']) : 'ai-judge-koth';
+	const model = flags.model && flags.model !== true ? String(flags.model) : 'gemini-2.5-pro';
+
+	const result = await runTournament({
+		referencesDir,
+		votesDir,
+		outDir,
+		podSize,
+		finalists,
+		seed,
+		judge,
+		resume: Boolean(flags.resume),
+		expertId,
+		model,
+	});
+
+	if (flags.json) {
+		console.log(JSON.stringify(result, null, 2));
+		return 0;
+	}
+
+	console.log(`Sora King-of-the-Hill Tournament (${result.run_id})`);
+	console.log(`- Entries: ${result.total_entries} | Judge: ${result.judge_backend} | Calibration: ${result.calibration.passed ? 'PASS' : 'FAIL'}`);
+	if (result.champion) {
+		console.log(`- Champion: ${result.champion.slug} (score=${result.champion.score}, wins=${result.champion.wins}, streak=${result.champion.streak})`);
+	}
+	console.log(`- Saved: ${path.join(outDir, 'latest.json')}`);
+	return 0;
+}
+
+async function cmdJudgeTest(flags) {
+	const root = flags.root ? path.resolve(String(flags.root)) : DEFAULT_REPO_ROOT;
+	const referencesDir = flags['references-dir'] && flags['references-dir'] !== true
+		? path.resolve(String(flags['references-dir']))
+		: path.join(root, '.sora-lab/references');
+	const judge = flags.judge && flags.judge !== true ? String(flags.judge) : 'forensic';
+	if (judge !== 'forensic') {
+		throw new Error(`Invalid --judge "${judge}" (expected forensic)`);
+	}
+
+	const report = await runJudgeCalibrationTest({ referencesDir });
+	if (flags.json) {
+		console.log(JSON.stringify(report, null, 2));
+		return report.passed ? 0 : 1;
+	}
+
+	console.log(`Sora Judge Calibration (${report.passed ? 'PASS' : 'FAIL'})`);
+	console.log(`- swap_consistency: ${report.swap_consistency}`);
+	console.log(`- craft_vs_slop: ${report.craft_vs_slop}`);
+	console.log(`- glicko_converged: ${report.glicko_converged}`);
+	return report.passed ? 0 : 1;
+}
+
 function printUsage() {
 	console.log(`Usage: node eval/sora-lab/cli.mjs <subcommand> [options]
 
@@ -468,7 +540,9 @@ Subcommands:
   server [--port N] [--host HOST] [--lan] [--pin PIN] [--captures-dir DIR] [--votes-dir DIR] [--references-dir DIR] [--runs-dir DIR]
   extract --url URL --out DIR [--llm-url URL] [--offline]
   verify --reference REF --candidate CAND [--mode MODE] [--out FILE] [--llm-url URL]
-  seed-batch [--calibrate-5] [--limit N] [--concurrency N] [--out DIR] [--offline-synth] [--resume]`);
+  seed-batch [--calibrate-5] [--limit N] [--concurrency N] [--out DIR] [--offline-synth] [--resume]
+  tournament [--references-dir DIR] [--votes-dir DIR] [--out-dir DIR] [--pod-size 10] [--finalists 10] [--seed 20261219] [--judge forensic|agy] [--resume] [--expert-id ai-judge-koth] [--json]
+  judge-test [--references-dir DIR] [--judge forensic] [--json]`);
 }
 
 export function runCli(argv) {
@@ -497,6 +571,10 @@ export function runCli(argv) {
 			return cmdVerify(flags);
 		case 'seed-batch':
 			return cmdSeedBatch(flags);
+		case 'tournament':
+			return cmdTournament(flags);
+		case 'judge-test':
+			return cmdJudgeTest(flags);
 		default:
 			printUsage();
 			return subcommand ? 1 : 0;

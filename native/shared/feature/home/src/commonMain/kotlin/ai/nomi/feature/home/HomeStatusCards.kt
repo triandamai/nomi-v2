@@ -13,10 +13,10 @@ import ai.nomi.designsystem.v4.NvCardElevation
 import ai.nomi.designsystem.v4.NvShapes
 import ai.nomi.designsystem.v4.NvType
 import ai.nomi.designsystem.v4.tabular
-import ai.nomi.network.HomeSummaryDto
-import ai.nomi.network.OutItemDto
-import ai.nomi.network.PlanItemDto
-import ai.nomi.network.TodayItemDto
+import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.OutItemDto
+import ai.nomi.data.PlanItemDto
+import ai.nomi.data.TodayItemDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
