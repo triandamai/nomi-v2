@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.decodeFromJsonElement
 import ai.nomi.driver.RegenerateStyle as DriverRegenerateStyle
+import kotlin.concurrent.Volatile
 
 private const val MESSAGE_SEND_FAILED = "Couldn't send. Check your connection and try again."
 private const val APPROVAL_FAILED = "Failed to record your decision."
