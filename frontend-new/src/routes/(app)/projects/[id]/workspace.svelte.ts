@@ -322,7 +322,7 @@ export class Workspace {
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
-	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.liveUrl ?? this.staticPreview));
+	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).

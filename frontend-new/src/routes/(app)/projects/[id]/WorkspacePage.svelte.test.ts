@@ -937,6 +937,21 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const radios = Array.from(pb!.querySelectorAll('[role="radio"]')) as HTMLElement[];
 		expect(radios.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
 
+		const verBtn = pb!.querySelector('.pb-ver') as HTMLElement | null;
+		expect(verBtn).not.toBeNull();
+		expect(getComputedStyle(verBtn!).display).not.toBe('none');
+
+		const dbBtn = container.querySelector('nav[aria-label="Project tools"] button[aria-pressed]:has(span)') as HTMLButtonElement | null;
+		const issuesNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] button')).find((b) =>
+			b.textContent?.trim().startsWith('Issues'),
+		) as HTMLButtonElement | undefined;
+		expect(dbBtn).not.toBeNull();
+		if (issuesNavBtn) {
+			await userEvent.click(issuesNavBtn);
+			await tick();
+			expect(pb!.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
+		}
+
 		const titleBtn = container.querySelector('.ws-title-btn') as HTMLButtonElement;
 		expect(titleBtn).not.toBeNull();
 		await userEvent.click(titleBtn);

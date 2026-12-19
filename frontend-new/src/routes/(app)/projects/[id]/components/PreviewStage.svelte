@@ -1220,7 +1220,7 @@
 		color: var(--nv-text-3);
 	}
 
-	@container (max-width: 540px) {
+	@container (max-width: 390px) {
 		.pvs-bar {
 			height: auto;
 			min-height: 40px;
@@ -1240,7 +1240,9 @@
 			margin-inline-start: auto;
 			gap: 6px;
 		}
+	}
 
+	@container (max-width: 540px) {
 		.pvs-tablet-stage,
 		.pvs-phone-stage {
 			padding: 12px;

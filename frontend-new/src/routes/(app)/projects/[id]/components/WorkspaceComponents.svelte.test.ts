@@ -1158,6 +1158,13 @@ describe('Code Chat & Queue polish regressions', () => {
 		expect(getComputedStyle(modelName!).display).not.toBe('none');
 		expect(modelName!.textContent?.trim()).toBe('DeepSeek V4 Flash');
 
+		await userEvent.click(deskHost.querySelector('.ac-stacked .mp-trigger') as HTMLButtonElement);
+		await tick();
+		const mpPanel = deskHost.querySelector('.mp-pop') as HTMLElement | null;
+		expect(mpPanel).not.toBeNull();
+		expect(mpPanel!.getBoundingClientRect().right).toBeLessThanOrEqual(deskHost.getBoundingClientRect().right + 1);
+		expect(mpPanel!.getBoundingClientRect().left).toBeGreaterThanOrEqual(deskHost.getBoundingClientRect().left - 1);
+
 		const liveReply = deskHost.querySelector('article.cv-v4-reply') as HTMLElement | null;
 		expect(liveReply).not.toBeNull();
 		expect(liveReply!.querySelector('.cv-v4-live-step')).not.toBeNull();

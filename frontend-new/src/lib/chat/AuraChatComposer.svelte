@@ -643,7 +643,7 @@
 	.ac-stacked-bar {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: 2px;
 		min-width: 0;
 	}
 
@@ -651,7 +651,7 @@
 	.ac-stacked-right {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: 2px;
 		min-width: 0;
 	}
 
@@ -669,9 +669,26 @@
 	}
 
 	.ac-stacked .ac-icon-btn {
-		width: 28px;
-		height: 28px;
+		width: 26px;
+		height: 26px;
 		border-radius: var(--nv-r-sm);
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-trigger) {
+		min-height: 28px;
+		padding-inline: 4px 5px;
+		gap: 4px;
+		font-size: 12px;
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
+		padding: 1px 5px;
+		font-size: 10.5px;
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-pop) {
+		width: min(296px, calc(100cqi - 4px));
+		inset-inline-start: -30px;
 	}
 
 	.ac-stacked .ac-send-btn {

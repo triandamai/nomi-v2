@@ -180,7 +180,15 @@
 	});
 
 	const ws = new Workspace(() => data);
-	const phone = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
+	const phoneMq = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
+	let viewportMobile = $state(
+		typeof window === 'undefined' ? untrack(() => Boolean(data.phone)) : window.innerWidth <= 768,
+	);
+	const phone = {
+		get current() {
+			return phoneMq.current || viewportMobile;
+		},
+	};
 	let lastPhone = untrack(() => phone.current);
 	if (lastPhone) {
 		ws.device = 'phone';
@@ -230,9 +238,10 @@
 		const mqCompact = window.matchMedia('(max-width: 380px)');
 		const sync = () => {
 			const narrow = mqTablet.matches;
-			const mobile = mqMobile.matches;
+			const mobile = mqMobile.matches || window.innerWidth <= 768;
+			viewportMobile = mobile;
 			isTablet = narrow && !mobile;
-			isSinglePaneTablet = mqSinglePane.matches && !mobile;
+			isSinglePaneTablet = (mqSinglePane.matches || window.innerWidth <= 840) && !mobile;
 			compactPlaceholder = mqCompact.matches;
 			if (narrow) {
 				railOpen = false;
@@ -247,11 +256,13 @@
 		mqSinglePane.addEventListener('change', sync);
 		mqMobile.addEventListener('change', sync);
 		mqCompact.addEventListener('change', sync);
+		window.addEventListener('resize', sync);
 		return () => {
 			mqTablet.removeEventListener('change', sync);
 			mqSinglePane.removeEventListener('change', sync);
 			mqMobile.removeEventListener('change', sync);
 			mqCompact.removeEventListener('change', sync);
+			window.removeEventListener('resize', sync);
 		};
 	});
 
@@ -3078,12 +3089,12 @@
 								design: m.workspace_design(),
 							}}
 							tabs={['preview', 'code', 'design']}
-							activeTab={previewBarTab}
+							activeTab={ws.sheet ? null : previewBarTab}
 							device={ws.device}
 							showDeviceToggle={!ws.sheet && ws.view === 'preview' && Boolean(ws.frame)}
 							version={`v${ws.liveNumber ?? ws.rows[0]?.version ?? ws.project.version}`}
 							versions={previewBarVersions}
-							showVersion={ws.rows.length > 0}
+							showVersion={ws.rows.length > 0 || (ws.project.version ?? 0) > 0}
 							showShare={Boolean(ws.liveUrl)}
 							showExport={true}
 							shareLabel={m.workspace_share()}
@@ -5711,7 +5722,7 @@
 	}
 
 	.ws-tablet-pane-switch {
-		display: none;
+		display: inline-flex;
 	}
 
 	@media (max-width: 1023px) {
@@ -5760,10 +5771,6 @@
 			padding: 0;
 			background: transparent;
 			backdrop-filter: none;
-		}
-
-		.ws-tablet-pane-switch {
-			display: inline-flex;
 		}
 	}
 </style>

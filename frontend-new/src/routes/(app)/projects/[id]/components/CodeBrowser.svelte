@@ -1154,7 +1154,7 @@
 
 	.cb-sidebar {
 		display: flex;
-		width: 210px;
+		width: 184px;
 		flex-shrink: 0;
 		flex-direction: column;
 		border-inline-end: 1px solid var(--nv-border);
@@ -1370,8 +1370,8 @@
 		flex-wrap: nowrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
-		padding: 0 14px;
+		gap: 6px;
+		padding: 0 10px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}
@@ -1381,7 +1381,7 @@
 		min-width: 0;
 		flex: 1;
 		align-items: center;
-		gap: 6px;
+		gap: 4px;
 		overflow: hidden;
 	}
 
@@ -2014,29 +2014,12 @@
 			color: var(--nv-text-2);
 		}
 
-		.cb-wrap-btn {
-			width: 28px;
-			height: 28px;
-			padding: 0;
-			border-color: transparent;
-			background: transparent;
-			color: var(--nv-text-3);
-		}
-
-		.cb-delete-icon {
-			width: 28px;
-			height: 28px;
-			border-color: transparent;
-		}
-
-		.cb-head-actions {
-			flex-wrap: nowrap;
-			margin-inline-start: auto;
-		}
-
+		.cb-tree-toggle,
+		.cb-wrap-btn,
+		.cb-delete-icon,
 		.cb-copy-btn {
-			width: 28px;
-			height: 28px;
+			width: 24px;
+			height: 24px;
 			padding: 0;
 			border-color: transparent;
 			background: transparent;
@@ -2044,10 +2027,16 @@
 			box-shadow: none;
 		}
 
+		.cb-head-actions {
+			flex-wrap: nowrap;
+			gap: 4px;
+			margin-inline-start: auto;
+		}
+
 		.cb-head-actions :global(.cb-edit-btn) {
-			width: 28px;
-			min-width: 28px;
-			height: 28px;
+			width: 24px;
+			min-width: 24px;
+			height: 24px;
 			padding: 0;
 			border-color: transparent;
 			background: transparent;
@@ -2075,13 +2064,13 @@
 
 	@container (min-width: 561px) and (max-width: 860px) {
 		.cb-sidebar {
-			width: 184px;
+			width: 168px;
 		}
 
 		.cb-tree-toggle {
 			display: inline-flex;
-			width: 36px;
-			height: 36px;
+			width: 28px;
+			height: 28px;
 		}
 	}
 

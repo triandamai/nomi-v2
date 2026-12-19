@@ -38,7 +38,7 @@
 		version?: string;
 		versions?: PreviewVersion[];
 		unpublishedChanges?: number;
-		activeTab?: PreviewViewTab;
+		activeTab?: PreviewViewTab | null;
 		tabs?: readonly PreviewViewTab[];
 		tabRole?: 'tab' | 'radio';
 		tabsAriaLabel?: string;
@@ -80,7 +80,7 @@
 		version = 'v3',
 		versions,
 		unpublishedChanges = 2,
-		activeTab = $bindable<PreviewViewTab>('preview'),
+		activeTab = $bindable<PreviewViewTab | null>('preview'),
 		tabs = DEFAULT_TABS,
 		tabRole = 'tab',
 		tabsAriaLabel = 'Workspace view',
@@ -857,10 +857,6 @@
 	}
 
 	@container (max-width: 680px) {
-		.pb-shell[data-surface='flush'] .pb-ver {
-			display: none;
-		}
-
 		.pb-shell[data-surface='flush'] .pb-tab {
 			padding: 0 6px;
 			gap: 3px;
@@ -871,9 +867,15 @@
 			width: 26px;
 			height: 26px;
 		}
+
+		.pb-shell[data-surface='flush'] .pb-ver {
+			padding: 0 6px;
+			font-size: 11.5px;
+		}
 	}
 
-	@container (max-width: 580px) {
+	@container (max-width: 560px) {
+		.pb-shell[data-surface='flush'] .pb-ver,
 		.pb-shell[data-surface='flush'] .pb-device,
 		.pb-shell[data-surface='flush'] .pb-share-btn,
 		.pb-shell[data-surface='flush'] .pb-export-btn {
