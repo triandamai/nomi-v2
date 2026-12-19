@@ -1,9 +1,10 @@
 package ai.nomi.app.nav
 
 import ai.nomi.app.screens.you.YouScreen
-import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvType
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import ai.nomi.designsystem.gallery.DesignSystemGallery
@@ -35,7 +36,6 @@ import ai.nomi.app.screens.money.MoneyScreen
 import ai.nomi.app.screens.reminders.RemindersScreen
 import ai.nomi.feature.notifications.NotificationsScreen
 import ai.nomi.feature.settings.SettingsScreen
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -221,7 +221,7 @@ private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable 
         return
     }
     val below = backStack.getOrNull(backStack.lastIndex - 1)
-    Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Nv.bg).statusBarsPadding()) {
         PhoneBackBar(backLabel(below), onBack = { backStack.back() })
         Box(Modifier.weight(FILL)) { content() }
     }
@@ -240,11 +240,11 @@ private val NoChatGap = 12.dp
 @Composable
 private fun NoChatSelected() {
     Column(
-        Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground),
+        Modifier.fillMaxSize().background(Nv.bg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(NoChatGap, Alignment.CenterVertically),
     ) {
         AgentShape(NomiIdentity, NoChatAvatar, face = true)
-        Text("Pick a chat to read it here.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Pick a chat to read it here.", style = NvType.body, color = Nv.text3)
     }
 }

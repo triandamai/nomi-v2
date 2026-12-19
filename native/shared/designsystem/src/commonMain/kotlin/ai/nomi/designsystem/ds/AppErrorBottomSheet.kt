@@ -5,6 +5,13 @@ import ai.nomi.core.AppErrorCategory
 import ai.nomi.core.AppErrorEvent
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvModalSurface
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,7 +25,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,7 +42,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 const val APP_ERROR_SHEET_TAG = "app-error-sheet"
 
@@ -44,7 +52,6 @@ private val SheetGap = 14.dp
 private val BadgeSize = 44.dp
 private val BadgeIcon = 22.dp
 private val BoxPad = 12.dp
-private val ButtonHeight = 44.dp
 private val ButtonGap = 10.dp
 private val SmallIcon = 14.dp
 private val SheetHairline = 1.dp
@@ -68,25 +75,22 @@ fun AppErrorBottomSheet(
     event: AppErrorEvent?,
     onDismiss: () -> Unit,
 ) {
-    val error = event?.error
-    DsBottomSheet(
-        open = error != null,
+    val error = event?.error ?: return
+    NvModalSurface(
         onDismiss = onDismiss,
-        title = error?.title.orEmpty(),
-        subtitle = error?.code,
+        title = error.title,
+        subtitle = null,
     ) {
-        if (error != null) {
-            AppErrorSheetBody(
-                error = error,
-                onRetry = event.onRetry?.let { retry ->
-                    {
-                        onDismiss()
-                        retry()
-                    }
-                },
-                onDismiss = onDismiss,
-            )
-        }
+        AppErrorSheetBody(
+            error = error,
+            onRetry = event.onRetry?.let { retry ->
+                {
+                    onDismiss()
+                    retry()
+                }
+            },
+            onDismiss = onDismiss,
+        )
     }
 }
 
@@ -99,8 +103,9 @@ fun AppErrorSheetBody(
     modifier: Modifier = Modifier,
 ) {
     var showDetails by remember(error) { mutableStateOf(false) }
-    val tint = if (error.category == AppErrorCategory.Clock || error.category == AppErrorCategory.Network) Ds.warning else Ds.danger
-    val tintBg = if (error.category == AppErrorCategory.Clock || error.category == AppErrorCategory.Network) Ds.warningBg else Ds.dangerBg
+    val isWarn = error.category == AppErrorCategory.Clock || error.category == AppErrorCategory.Network
+    val tint = if (isWarn) Nv.warn else Nv.danger
+    val tintBg = if (isWarn) Nv.warnSoft else Nv.dangerSoft
 
     Column(
         modifier
@@ -115,32 +120,40 @@ fun AppErrorSheetBody(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(BadgeSize).clip(CircleShape).background(tintBg),
+                Modifier
+                    .size(BadgeSize)
+                    .clip(CircleShape)
+                    .background(tintBg, CircleShape)
+                    .border(SheetHairline, tint.copy(alpha = 0.25f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 DsIcon(error.category.icon(), BadgeIcon, tint)
             }
-            Text(error.message, style = Ds.body, color = Ds.text, modifier = Modifier.weight(1f))
+            Text(error.message, style = NvType.body, color = Nv.text, modifier = Modifier.weight(1f))
         }
 
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(DsShapes.md)
-                .background(Ds.surface2)
-                .border(SheetHairline, Ds.border, DsShapes.md)
+                .clip(NvShapes.md)
+                .background(Nv.surface2, NvShapes.md)
+                .border(SheetHairline, Nv.borderStrong, NvShapes.md)
                 .padding(BoxPad),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("WHAT YOU CAN DO", style = Ds.labelCaps, color = Ds.text3)
-            Text(error.hint, style = Ds.ui, color = Ds.text2)
+            Text(
+                "WHAT YOU CAN DO",
+                style = NvType.meta.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+                color = Nv.text3,
+            )
+            Text(error.hint, style = NvType.control.copy(fontWeight = FontWeight.Normal), color = Nv.text2)
         }
 
         if (!error.technicalDetails.isNullOrBlank()) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     Modifier
-                        .clip(DsShapes.xs)
+                        .clip(NvShapes.xs)
                         .clickable(role = Role.Button, onClick = { showDetails = !showDetails })
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -148,10 +161,10 @@ fun AppErrorSheetBody(
                 ) {
                     Text(
                         if (showDetails) "Hide technical details" else "Show technical details",
-                        style = Ds.caption,
-                        color = Ds.text3,
+                        style = NvType.meta.copy(fontWeight = FontWeight.Medium),
+                        color = Nv.text3,
                     )
-                    DsIcon(if (showDetails) Lucide.ChevronUp else Lucide.ChevronDown, SmallIcon, Ds.text3)
+                    DsIcon(if (showDetails) Lucide.ChevronUp else Lucide.ChevronDown, SmallIcon, Nv.text3)
                 }
                 AnimatedVisibility(
                     visible = showDetails,
@@ -160,13 +173,13 @@ fun AppErrorSheetBody(
                 ) {
                     Text(
                         error.technicalDetails.orEmpty(),
-                        style = Ds.mono,
-                        color = Ds.text2,
+                        style = NvType.monoSm,
+                        color = Nv.text2,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(DsShapes.sm)
-                            .background(Ds.bg)
-                            .border(SheetHairline, Ds.border, DsShapes.sm)
+                            .clip(NvShapes.sm)
+                            .background(Nv.bg, NvShapes.sm)
+                            .border(SheetHairline, Nv.border, NvShapes.sm)
                             .padding(BoxPad),
                     )
                 }
@@ -177,32 +190,22 @@ fun AppErrorSheetBody(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(ButtonGap),
         ) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(ButtonHeight)
-                    .clip(DsShapes.sm)
-                    .background(Ds.surface)
-                    .border(SheetHairline, Ds.borderStrong, DsShapes.sm)
-                    .clickable(role = Role.Button, onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Dismiss", style = Ds.title, color = Ds.text)
-            }
+            NvButton(
+                label = "Dismiss",
+                onClick = onDismiss,
+                variant = NvButtonVariant.Secondary,
+                size = NvButtonSize.Lg,
+                modifier = Modifier.weight(1f),
+            )
             if (onRetry != null) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(ButtonHeight)
-                        .clip(DsShapes.sm)
-                        .background(Ds.accent)
-                        .clickable(role = Role.Button, onClick = onRetry),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DsIcon(Lucide.Refresh, SmallIcon, Ds.accentInk)
-                    Text("Try again", style = Ds.title, color = Ds.accentInk)
-                }
+                NvButton(
+                    label = "Try again",
+                    onClick = onRetry,
+                    variant = NvButtonVariant.Primary,
+                    size = NvButtonSize.Lg,
+                    leadingIcon = Lucide.Refresh,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

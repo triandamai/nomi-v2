@@ -2,37 +2,39 @@ package ai.nomi.app.screens.plan
 
 import ai.nomi.app.screens.you.formatTokens
 import ai.nomi.app.screens.you.toYouPlan
-import ai.nomi.designsystem.ds.Ds
-import ai.nomi.designsystem.ds.DsBottomSheet
-import ai.nomi.designsystem.ds.DsButton
-import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsIcon
-import ai.nomi.designsystem.ds.DsShapes
-import ai.nomi.designsystem.ds.DsSpinner
-import ai.nomi.designsystem.ds.DsTag
-import ai.nomi.designsystem.ds.DsText
-import ai.nomi.designsystem.ds.ErrorCallout
-import ai.nomi.designsystem.ds.Hairline
-import ai.nomi.designsystem.ds.TagKind
-import ai.nomi.designsystem.ds.mobile.LargeTitle
-import ai.nomi.designsystem.ds.mobile.PhoneBackBar
-import ai.nomi.designsystem.ds.mobile.PhoneButton
-import ai.nomi.designsystem.ds.mobile.PhoneButtonVariant
-import ai.nomi.designsystem.ds.settings.PhonePlanCard
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvBadge
+import ai.nomi.designsystem.v4.NvBadgeTone
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvModalSurface
+import ai.nomi.designsystem.v4.NvPlanCard
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvStateBanner
+import ai.nomi.designsystem.v4.NvStateKind
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.nvCardSurface
+import ai.nomi.designsystem.v4.tabular
 import ai.nomi.data.PlanOptionDto
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 const val PLAN_SCREEN_TAG = "plan-screen"
@@ -92,11 +98,34 @@ internal fun PlanContent(
     Column(
         modifier
             .fillMaxSize()
-            .background(Ds.bg)
+            .background(Nv.bg)
             .statusBarsPadding()
             .testTag(PLAN_SCREEN_TAG),
     ) {
-        PhoneBackBar("You", onBack)
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(NvShapes.pill)
+                    .clickable(role = Role.Button, onClick = onBack)
+                    .padding(start = 4.dp, end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(Lucide.ChevronLeft, 20.dp, Nv.text)
+                Text(
+                    text = "You",
+                    style = NvType.body.copy(fontWeight = FontWeight.Medium),
+                    color = Nv.text,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+        }
+
         Column(
             Modifier
                 .weight(1f)
@@ -104,30 +133,45 @@ internal fun PlanContent(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = ScreenBottom),
         ) {
-            LargeTitle("Plan & usage")
+            Text(
+                text = "Plan & usage",
+                style = NvType.kpi.copy(fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp),
+                color = Nv.text,
+                modifier = Modifier
+                    .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)
+                    .semantics { heading() },
+            )
             Column(
                 Modifier.padding(horizontal = ScreenSide),
                 verticalArrangement = Arrangement.spacedBy(ScreenGap),
             ) {
                 if (state.error != null) {
-                    ErrorCallout(state.error)
+                    NvStateBanner(
+                        kind = NvStateKind.Error,
+                        title = "Couldn't load plans",
+                        body = state.error,
+                        actionLabel = if (activePlans.isEmpty()) "Try again" else null,
+                        onAction = if (activePlans.isEmpty()) onRetry else null,
+                    )
                 }
                 state.brief?.toYouPlan()?.let { plan ->
-                    PhonePlanCard(plan.plan, plan.used, plan.caption)
+                    NvPlanCard(
+                        planName = plan.plan,
+                        progress = plan.used,
+                        usageLabel = plan.caption,
+                    )
                 }
                 if (activePlans.isNotEmpty()) {
-                    PhoneButton(
+                    NvButton(
                         label = "Compare plans",
                         onClick = { compareSheetOpen = true },
-                        variant = PhoneButtonVariant.Secondary,
+                        variant = NvButtonVariant.Secondary,
+                        size = NvButtonSize.Lg,
+                        fullWidth = true,
                     )
                 }
                 if (state.loading) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                        DsSpinner(24.dp, Ds.text3)
-                    }
-                } else if (activePlans.isEmpty() && state.error != null) {
-                    DsButton("Try again", onRetry, variant = DsButtonVariant.Ghost)
+                    NvStateBanner(kind = NvStateKind.Loading, title = "Loading plans…")
                 } else if (overview != null) {
                     activePlans.forEach { plan ->
                         PlanOptionCard(
@@ -143,21 +187,19 @@ internal fun PlanContent(
         }
     }
 
-    DsBottomSheet(compareSheetOpen, { compareSheetOpen = false }, "Compare plans") {
-        if (overview != null) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = ScreenSide, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                activePlans.forEach { plan ->
-                    PlanOptionCard(
-                        plan = plan,
-                        action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
-                        busy = state.busyPlanId == plan.id,
-                        onUpgrade = { onUpgrade(plan.id) },
-                        onJoinWaitlist = { onJoinWaitlist(plan.id) },
-                    )
-                }
+    if (compareSheetOpen && overview != null) {
+        NvModalSurface(
+            onDismiss = { compareSheetOpen = false },
+            title = "Compare plans",
+        ) {
+            activePlans.forEach { plan ->
+                PlanOptionCard(
+                    plan = plan,
+                    action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
+                    busy = state.busyPlanId == plan.id,
+                    onUpgrade = { onUpgrade(plan.id) },
+                    onJoinWaitlist = { onJoinWaitlist(plan.id) },
+                )
             }
         }
     }
@@ -172,16 +214,16 @@ private fun PlanOptionCard(
     onJoinWaitlist: () -> Unit,
 ) {
     val yours = action == PlanActionKind.Current
-    val borderColor = if (yours) Ds.accent else Ds.border
+    val borderColor = if (yours) Nv.accent else Nv.border
+    val fillColor = if (yours) Nv.accentSoft.copy(alpha = 0.45f) else Nv.surface
     val price = plan.promoPriceLabel ?: plan.priceLabel
     val promo = plan.promoLabel?.takeIf { it.isNotBlank() }
     val allowance = "${formatTokens(plan.monthlyTokens)} tokens/mo"
+
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(DsShapes.xl)
-            .background(Ds.surface)
-            .border(Hairline, borderColor, DsShapes.xl)
+            .nvCardSurface(shape = NvShapes.lg, fill = fillColor, borderColor = borderColor, showSpecular = true)
             .padding(CardPad),
         verticalArrangement = Arrangement.spacedBy(CardGap),
     ) {
@@ -191,22 +233,35 @@ private fun PlanOptionCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                Modifier.weight(1f, fill = false),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DsText(plan.name, Ds.title, Ds.text, weight = FontWeight.SemiBold)
+                Text(
+                    text = plan.name,
+                    style = NvType.title.copy(fontWeight = FontWeight.SemiBold),
+                    color = Nv.text,
+                )
                 if (yours) {
-                    DsTag(TagKind.Go, "YOUR PLAN")
+                    NvBadge(label = "YOUR PLAN", tone = NvBadgeTone.Accent, dot = true)
                 } else if (promo != null) {
-                    DsTag(TagKind.Go, promo)
+                    NvBadge(label = promo, tone = NvBadgeTone.Accent)
                 }
             }
             if (price.isNotBlank()) {
-                DsText(price, Ds.title, Ds.text, weight = FontWeight.SemiBold)
+                Text(
+                    text = price,
+                    style = NvType.title.tabular().copy(fontWeight = FontWeight.SemiBold),
+                    color = Nv.text,
+                )
             }
         }
         val subtitle = listOfNotNull(allowance, plan.description.takeIf { it.isNotBlank() }).joinToString(" · ")
-        DsText(subtitle, Ds.ui, Ds.text2)
+        Text(
+            text = subtitle,
+            style = NvType.meta.tabular(),
+            color = Nv.text2,
+        )
         if (plan.features.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 plan.features.forEach { feature ->
@@ -214,33 +269,41 @@ private fun PlanOptionCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DsIcon(Lucide.Check, 14.dp, Ds.accent)
-                        DsText(feature, Ds.ui, Ds.text2)
+                        DsIcon(Lucide.Check, 14.dp, Nv.accentText)
+                        Text(
+                            text = feature,
+                            style = NvType.body,
+                            color = Nv.text2,
+                        )
                     }
                 }
             }
         }
         when (action) {
-            PlanActionKind.Upgrade -> PhoneButton(
+            PlanActionKind.Upgrade -> NvButton(
                 label = if (busy) "Opening checkout…" else "Upgrade to ${plan.name}",
                 onClick = onUpgrade,
                 enabled = !busy,
-                variant = PhoneButtonVariant.Primary,
+                loading = busy,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
             )
-            PlanActionKind.PaymentsClosed -> DsText("Payments closed", Ds.caption, Ds.text3)
-            PlanActionKind.JoinWaitlist -> PhoneButton(
+            PlanActionKind.PaymentsClosed -> Text(
+                text = "Payments closed",
+                style = NvType.meta,
+                color = Nv.text3,
+            )
+            PlanActionKind.JoinWaitlist -> NvButton(
                 label = if (busy) "Joining…" else "Join waitlist",
                 onClick = onJoinWaitlist,
                 enabled = !busy,
-                variant = PhoneButtonVariant.Secondary,
+                loading = busy,
+                variant = NvButtonVariant.Secondary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
             )
-            PlanActionKind.OnWaitlist -> Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DsIcon(Lucide.Check, 14.dp, Ds.accent)
-                DsText("On waitlist", Ds.caption, Ds.text2)
-            }
+            PlanActionKind.OnWaitlist -> NvBadge(label = "On waitlist", tone = NvBadgeTone.Accent, dot = true)
             PlanActionKind.Current, PlanActionKind.None -> Unit
         }
     }
