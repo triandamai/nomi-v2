@@ -1,4 +1,4 @@
-import { pipelineDelay } from '$lib/domain/pipeline';
+import { nextPipelinePollMs } from '$lib/domain/pipeline';
 import type { PipelineWithAssets } from '$lib/domain/types';
 
 const UNREACHABLE = 'Couldn’t reach desk. Check the network and try again.';
@@ -8,12 +8,14 @@ export function pollPipeline(id: number): { readonly value: PipelineWithAssets |
 	let error = $state<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let stopped = false;
+	let done = false;
 	let inFlight = false;
 
 	async function tick() {
 		timer = undefined;
-		if (stopped || inFlight || document.hidden) return;
+		if (stopped || done || inFlight || document.hidden) return;
 		inFlight = true;
+		let delay: number | null = null;
 		try {
 			const res = await fetch(`/api/releases/${id}/pipeline`);
 			const json = await res.json().catch(() => ({}));
@@ -21,27 +23,34 @@ export function pollPipeline(id: number): { readonly value: PipelineWithAssets |
 			if (res.ok) {
 				value = json as PipelineWithAssets;
 				error = null;
+				delay = nextPipelinePollMs(value);
 			} else {
 				error = json.message ?? UNREACHABLE;
+				delay = nextPipelinePollMs(value, { error: true, rateLimited: res.status === 429 || json.rateLimited === true });
 			}
 		} catch {
 			if (!stopped) error = UNREACHABLE;
+			delay = nextPipelinePollMs(value, { error: true });
 		} finally {
 			inFlight = false;
 		}
-		schedule();
+		if (delay === null) {
+			done = true;
+			return;
+		}
+		schedule(delay);
 	}
 
-	function schedule() {
-		if (stopped || document.hidden || timer) return;
-		timer = setTimeout(tick, pipelineDelay(value));
+	function schedule(delayMs: number) {
+		if (stopped || done || document.hidden || timer) return;
+		timer = setTimeout(tick, delayMs);
 	}
 
 	function onVisibility() {
 		if (document.hidden) {
 			clearTimeout(timer);
 			timer = undefined;
-		} else if (!timer) {
+		} else if (!done && !timer) {
 			tick();
 		}
 	}

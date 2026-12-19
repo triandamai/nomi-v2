@@ -107,7 +107,7 @@ async function ciOrNone(gh: GitHub, sha: string): Promise<BranchInfo['ci']> {
 	try {
 		return await gh.ciState(sha);
 	} catch (error) {
-		if (error instanceof GitHubError) return 'none';
+		if (error instanceof GitHubError && !error.rateLimited) return 'none';
 		throw error;
 	}
 }
@@ -128,10 +128,15 @@ function newestFirst(names: string[]): string[] {
 		.map((branch) => branch.name);
 }
 
-export async function listBranchInfo(gh: GitHub): Promise<BranchInfo[]> {
+export async function listBranchInfoWithTags(gh: GitHub): Promise<{ list: BranchInfo[]; tags: string[] }> {
 	const [branches, tags] = await Promise.all([gh.listBranches(), gh.listTags()]);
 	const shas = new Map(branches.map((b) => [b.name, b.sha]));
-	return Promise.all(newestFirst([...shas.keys()]).map((name) => branchInfo(gh, name, shas.get(name)!, tags)));
+	const list = await Promise.all(newestFirst([...shas.keys()]).map((name) => branchInfo(gh, name, shas.get(name)!, tags)));
+	return { list, tags };
+}
+
+export async function listBranchInfo(gh: GitHub): Promise<BranchInfo[]> {
+	return (await listBranchInfoWithTags(gh)).list;
 }
 
 export async function branchOptions(gh: GitHub, kind: BranchKind): Promise<BranchOptions> {
