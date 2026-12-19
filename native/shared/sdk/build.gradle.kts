@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.PathSensitivity
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
@@ -125,10 +126,17 @@ val installBindgen = tasks.register<Exec>("installBindgen") {
     outputs.file(bindgen)
 }
 
+val sdkInteropLock = gradle.sharedServices.registerIfAbsent("nomiSdkInteropLock", SdkInteropLockService::class.java) {
+    maxParallelUsages.set(1)
+    parameters.lockFile.set(layout.settingsDirectory.file(".gradle/nomi-sdk-interop.lock"))
+}
+
 val cargoBuildHost = tasks.register<Exec>("cargoBuildHost") {
     description = "Builds $rustCrate for this machine (desktop JVM, and the source of the bindings)."
     cargoBuild(triple = null)
     outputs.file(hostLibrary)
+    usesService(sdkInteropLock)
+    doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
 }
 
 val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
@@ -143,6 +151,8 @@ val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
     inputs.file(hostLibrary)
     inputs.file(bindingsConfig)
     outputs.dir(outDir)
+    usesService(sdkInteropLock)
+    doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
 }
 
 val stageDesktopLibrary = tasks.register<Copy>("stageDesktopLibrary") {
@@ -196,10 +206,13 @@ kotlin {
     targets.withType<KotlinNativeTarget>().configureEach {
         val triple = appleTriples.getValue(name)
         val libraryDir = rustTarget.resolve("$triple/$rustProfile")
+        val staticLibrary = libraryDir.resolve("lib$rustLibrary.a")
         val cargoBuildTarget = tasks.register<Exec>("cargoBuild${name.replaceFirstChar(Char::uppercase)}") {
             description = "Builds $rustCrate as a static library for $triple."
             cargoBuild(triple)
-            outputs.file(libraryDir.resolve("lib$rustLibrary.a"))
+            outputs.file(staticLibrary)
+            usesService(sdkInteropLock)
+            doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
         }
         compilations.getByName("main").cinterops.create(rustLibrary) {
             // The frameworks the static library needs (see the def file), linked into every consumer.
@@ -208,7 +221,12 @@ kotlin {
             headers(uniffiDir.map { it.file("nativeInterop/cinterop/headers/$rustLibrary/$rustLibrary.h") })
             // Embeds the static library in the cinterop klib, so every binary that links it gets Rust too.
             extraOpts("-libraryPath", libraryDir.path, "-staticLibrary", "lib$rustLibrary.a")
-            tasks.named(interopProcessingTaskName).configure { dependsOn(generateUniffiBindings, cargoBuildTarget) }
+            tasks.named(interopProcessingTaskName).configure {
+                dependsOn(generateUniffiBindings, cargoBuildTarget)
+                inputs.file(staticLibrary).withPathSensitivity(PathSensitivity.NAME_ONLY)
+                usesService(sdkInteropLock)
+                doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
+            }
         }
     }
 
