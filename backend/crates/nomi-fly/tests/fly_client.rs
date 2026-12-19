@@ -264,3 +264,221 @@ async fn secrets_machines_and_acme_certs_round_trip_and_redact_tokens() {
     assert!(matches!(err, FlyError::Unauthorized(_)));
     assert!(!err.to_string().contains("fm2_secret_xyz"));
 }
+
+#[test]
+fn config_builders_debug_redaction_and_artifact_edge_cases() {
+    let cfg = FlyAppsConfig::new(" fm2_secret ".into(), " acme ".into())
+        .with_api_base("https://fly.test/")
+        .with_region("nrt")
+        .with_app_prefix("my-app")
+        .with_runtime_image("node:22-slim")
+        .with_memory_mb(512)
+        .with_memory_mb(64)
+        .with_region("   ")
+        .with_app_prefix("")
+        .with_runtime_image(" ");
+    assert_eq!(cfg.api_token, "fm2_secret");
+    assert_eq!(cfg.org_slug, "acme");
+    assert_eq!(cfg.api_base, "https://fly.test");
+    assert_eq!(cfg.region, "nrt");
+    assert_eq!(cfg.app_prefix, "my-app");
+    assert_eq!(cfg.runtime_image, "node:22-slim");
+    assert_eq!(cfg.memory_mb, 512);
+    let dbg = format!("{cfg:?}");
+    assert!(dbg.contains("[redacted]"));
+    assert!(!dbg.contains("fm2_secret"));
+
+    assert!(FlyBuildArtifact::static_only(vec![]).is_err());
+    let static_art = FlyBuildArtifact::static_only(vec![
+        ("../escape.txt".into(), b"nope".to_vec()),
+        ("index.html".into(), b"<h1>ok</h1>".to_vec()),
+    ])
+    .unwrap();
+    assert_eq!(
+        FlyBuildArtifact::peek_bytes(&static_art.tar_gz, "index.html"),
+        Some(b"<h1>ok</h1>".to_vec())
+    );
+    assert_eq!(FlyBuildArtifact::peek_bytes(&static_art.tar_gz, "escape.txt"), None);
+    assert_eq!(FlyBuildArtifact::peek_bytes(&static_art.tar_gz, "missing.txt"), None);
+
+    let empty_tar = make_tar_gz(&[]);
+    assert!(FlyBuildArtifact::from_tar_gz("static", empty_tar).is_err());
+    assert!(FlyBuildArtifact::from_tar_gz("static", b"not-gzip".to_vec()).is_err());
+
+    let sk_with_client = make_tar_gz(&[
+        ("build/index.js".into(), b"export {};".as_slice()),
+        ("build/client/app.js".into(), b"1".as_slice()),
+    ]);
+    assert_eq!(
+        FlyBuildArtifact::from_tar_gz("sveltekit", sk_with_client)
+            .unwrap()
+            .static_dir,
+        "build/client"
+    );
+
+    let astro_with_client = make_tar_gz(&[
+        ("dist/server/entry.mjs".into(), b"export {};".as_slice()),
+        ("dist/client/index.html".into(), b"1".as_slice()),
+    ]);
+    assert_eq!(
+        FlyBuildArtifact::from_tar_gz("astro", astro_with_client)
+            .unwrap()
+            .static_dir,
+        "dist/client"
+    );
+
+    let dist_static = make_tar_gz(&[("dist/index.html".into(), b"1".as_slice())]);
+    assert_eq!(FlyBuildArtifact::from_tar_gz("vite", dist_static).unwrap().static_dir, "dist");
+    let build_static = make_tar_gz(&[("build/index.html".into(), b"1".as_slice())]);
+    assert_eq!(FlyBuildArtifact::from_tar_gz("vite", build_static).unwrap().static_dir, "build");
+    let build_client_static = make_tar_gz(&[("build/client/index.html".into(), b"1".as_slice())]);
+    assert_eq!(
+        FlyBuildArtifact::from_tar_gz("vite", build_client_static)
+            .unwrap()
+            .static_dir,
+        "build/client"
+    );
+
+    assert!(!verify_artifact_token(&[1u8; 32], "p", "b", "not-valid-hex!"));
+
+    let issued = nomi_fly::FlyCertificate {
+        hostname: "a.test".into(),
+        status: Some("issued".into()),
+        issued: None,
+        dns_validation_hostname: None,
+        dns_validation_target: None,
+    };
+    assert!(issued.is_issued());
+    let active = nomi_fly::FlyCertificate {
+        status: Some("active".into()),
+        ..issued
+    };
+    assert!(active.is_issued());
+}
+
+#[tokio::test]
+async fn covers_app_machine_ip_cert_fallbacks_and_error_variants() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/a1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "name": "a1" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/apps/a1"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/apps"))
+        .respond_with(ResponseTemplate::new(422).set_body_json(json!({ "message": "Name already taken" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/a1/ip_assignments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "address": "66.241.125.1" }
+        ])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/apps/a1/ip_assignments"))
+        .and(body_json(json!({ "type": "v6" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ip": "2a09::1" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/a1/machines"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": "m-1", "name": "web", "state": "started", "region": "sin" }
+        ])))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/a1/machines/m-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "m-1", "name": "web", "state": "stopped", "region": "sin"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/apps/a1/machines/m-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "m-1", "name": "web", "state": "started", "region": "sin"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/apps/a1/machines/m-1/start"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/apps/a1/machines/m-1"))
+        .and(query_param("force", "true"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/apps/a1/certificates/acme"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "exists" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/a1/certificates/dup.example.com"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "hostname": "dup.example.com",
+            "status": "verified",
+            "issued": true
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/missing"))
+        .respond_with(ResponseTemplate::new(404).set_body_string("not here"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/down"))
+        .respond_with(ResponseTemplate::new(503).set_body_string("overloaded"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/bad-json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{oops"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/apps/empty"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(""))
+        .mount(&server)
+        .await;
+
+    let http = reqwest::Client::new();
+    let c = cfg(&server, "fm2_tok");
+    let client = FlyClient::new(&http, &c);
+    assert_eq!(client.get_app("a1").await.unwrap()["name"], "a1");
+    client.delete_app("a1", false).await.unwrap();
+    client.ensure_app("dup-app").await.unwrap();
+    client.ensure_free_ips("a1").await.unwrap();
+    assert_eq!(client.list_machines("a1").await.unwrap().len(), 1);
+    assert_eq!(client.get_machine("a1", "m-1").await.unwrap().state, "stopped");
+    let mc = build_machine_config(&FlyMachineSpec {
+        image: DEFAULT_RUNTIME_IMAGE.into(),
+        memory_mb: DEFAULT_MEMORY_MB,
+        env: BTreeMap::new(),
+        metadata: BTreeMap::new(),
+    });
+    assert_eq!(
+        client.update_machine("a1", "m-1", "sin", &mc, Some(2)).await.unwrap().state,
+        "started"
+    );
+    client.start_machine("a1", "m-1").await.unwrap();
+    client.delete_machine("a1", "m-1", true).await.unwrap();
+    assert!(client.ensure_acme_cert("a1", "dup.example.com").await.unwrap().is_issued());
+    assert!(matches!(client.get_app("missing").await, Err(FlyError::NotFound(_))));
+    assert!(matches!(client.get_app("down").await, Err(FlyError::Unavailable(_))));
+    assert!(matches!(client.get_app("bad-json").await, Err(FlyError::Unavailable(_))));
+    assert_eq!(client.get_app("empty").await.unwrap(), serde_json::Value::Null);
+}

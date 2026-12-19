@@ -611,4 +611,52 @@ mod tests {
             DeployProviderKind::Shipyard
         );
     }
+
+    #[tokio::test]
+    async fn routing_interactor_dispatches_and_reports_live_status() {
+        assert_eq!(DeployProviderKind::Shipyard.as_str(), "shipyard");
+        assert_eq!(DeployProviderKind::Cloudflare.as_str(), "cloudflare");
+        assert_eq!(DeployProviderKind::Fly.as_str(), "fly");
+
+        let router = RoutingDeployInteractor::default();
+        assert_eq!(router.for_kind(DeployProviderKind::Fly).provider_kind(), DeployProviderKind::Fly);
+        assert_eq!(router.for_kind(DeployProviderKind::Cloudflare).provider_kind(), DeployProviderKind::Cloudflare);
+        assert_eq!(router.for_kind(DeployProviderKind::Shipyard).provider_kind(), DeployProviderKind::Shipyard);
+        assert_eq!(router.for_target(&target("fly", None)).provider_kind(), DeployProviderKind::Fly);
+        assert_eq!(router.for_target(&target("cloudflare", None)).provider_kind(), DeployProviderKind::Cloudflare);
+        assert_eq!(router.for_target(&target("shipyard", None)).provider_kind(), DeployProviderKind::Shipyard);
+        assert_eq!(router.for_publish_provider("fly").provider_kind(), DeployProviderKind::Fly);
+        assert_eq!(router.for_publish_provider("cloudflare").provider_kind(), DeployProviderKind::Cloudflare);
+        assert_eq!(router.for_publish_provider("shipyard").provider_kind(), DeployProviderKind::Shipyard);
+
+        let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://localhost/unused").unwrap();
+        let ctx = DeployContext {
+            pool,
+            http: reqwest::Client::new(),
+            storage: ProjectStore::at(std::env::temp_dir()),
+            shipyard: None,
+            settings_key: None,
+        };
+        let mut fly_t = target("fly", None);
+        assert!(router.for_kind(DeployProviderKind::Fly).live_status(&ctx, &fly_t, "production", None).await.is_none());
+        fly_t.fly_app_name = Some("nomi-demo".into());
+        let fly_live = router.for_kind(DeployProviderKind::Fly).live_status(&ctx, &fly_t, "production", None).await.unwrap();
+        assert_eq!(fly_live["provider"], "fly");
+        assert_eq!(fly_live["url"], "https://nomi-demo.fly.dev");
+
+        let cf_live = router
+            .for_kind(DeployProviderKind::Cloudflare)
+            .live_status(&ctx, &target("cloudflare", None), "production", Some("https://demo.app"))
+            .await
+            .unwrap();
+        assert_eq!(cf_live["provider"], "cloudflare");
+        assert_eq!(cf_live["services"][0]["kind"], "worker");
+
+        let err = router
+            .for_kind(DeployProviderKind::Shipyard)
+            .rollback(&ctx, &target("shipyard", None), Uuid::new_v4(), "production", None, None, Uuid::new_v4())
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
 }
