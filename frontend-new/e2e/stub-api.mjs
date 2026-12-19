@@ -181,8 +181,11 @@ const WEB_DESIGN_HTML = `<!doctype html>
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>Warung Kopi Design Preview</title>
 	<style>
-		body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #1c1917; padding: 32px; }
-		.hero { border-radius: 16px; padding: 32px; background: #1c1917; color: #faf7f2; }
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #1c1917; padding: clamp(14px, 5vw, 32px); }
+		.hero { border-radius: 16px; padding: clamp(18px, 6vw, 32px); background: #1c1917; color: #faf7f2; }
+		.hero h1 { margin: 0 0 10px; font-size: clamp(20px, 6vw, 32px); line-height: 1.2; overflow-wrap: break-word; }
+		.hero p { margin: 0; font-size: clamp(14px, 3.8vw, 16px); line-height: 1.5; color: #d6d3d1; }
 		.cta { display: inline-block; margin-top: 16px; padding: 10px 16px; border-radius: 999px; background: #10b981; color: #06281e; font-weight: 600; }
 	</style>
 </head>

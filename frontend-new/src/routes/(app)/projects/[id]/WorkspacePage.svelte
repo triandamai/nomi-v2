@@ -1248,7 +1248,7 @@
 					<Icon icon={ChevronLeft} size={20} />
 				</button>
 				<div class="ws-m-id">
-					<h1 class="ws-m-title">{m.workspace_terminal()}</h1>
+					<h1 class="ws-m-title">{m.workspace_console()}</h1>
 				</div>
 			</header>
 			<div class="ws-m-scroll" data-nv-scroll>
@@ -1631,18 +1631,6 @@
 								<button
 									type="button"
 									class="ws-m-tool-tile"
-									data-active={mobileScreen === 'design' ? 'true' : undefined}
-									onclick={() => {
-										mobileScreen = 'design';
-										shutMobileSheet();
-									}}
-								>
-									<Icon icon={Palette} size={16} />
-									<span>{m.workspace_design()}</span>
-								</button>
-								<button
-									type="button"
-									class="ws-m-tool-tile"
 									data-active={mobileScreen === 'code' || mobileScreen === 'file' ? 'true' : undefined}
 									onclick={() => {
 										mobileScreen = 'code';
@@ -1651,6 +1639,18 @@
 								>
 									<Icon icon={Code} size={16} />
 									<span>{m.workspace_code()}</span>
+								</button>
+								<button
+									type="button"
+									class="ws-m-tool-tile"
+									data-active={mobileScreen === 'design' ? 'true' : undefined}
+									onclick={() => {
+										mobileScreen = 'design';
+										shutMobileSheet();
+									}}
+								>
+									<Icon icon={Palette} size={16} />
+									<span>{m.workspace_design()}</span>
 								</button>
 								{#if ws.sandboxOn}
 									<button
@@ -1663,7 +1663,7 @@
 										}}
 									>
 										<Icon icon={SquareTerminal} size={16} />
-										<span>{m.workspace_terminal()}</span>
+										<span>{m.workspace_console()}</span>
 									</button>
 								{/if}
 							</div>

@@ -989,5 +989,14 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const dockRect = consoleDock.getBoundingClientRect();
 		expect(dockRect.height).toBeGreaterThanOrEqual(36);
 		expect(dockRect.bottom).toBeLessThanOrEqual(801);
+
+		await page.viewport(390, 844);
+		await new Promise((r) => setTimeout(r, 60));
+		const toolsBtn = container.querySelector('.ws-m-tool-btn') as HTMLButtonElement;
+		expect(toolsBtn).not.toBeNull();
+		await userEvent.click(toolsBtn);
+		await tick();
+		const buildTiles = Array.from(container.querySelectorAll('.ws-m-sheet-group:first-child .ws-m-tool-tile span')) as HTMLElement[];
+		expect(buildTiles.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
 	});
 });
