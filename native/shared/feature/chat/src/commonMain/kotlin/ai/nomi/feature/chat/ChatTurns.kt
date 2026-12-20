@@ -305,11 +305,21 @@ internal fun ThreadRowView(
         is ThreadRow.Streaming -> {
             val name = row.agentType?.let(::agentName) ?: FALLBACK_AGENT
             val crew = Crew.forAgentType(row.agentType)
+            val (cleanText, inlineSuggestions) = splitInlineSuggestions(row.text, streaming = true)
             V4AgentTurn(crew, name, meta = null, phone = phone, working = true) {
                 if (!row.thinking.isNullOrBlank() || row.liveSteps.isNotEmpty()) {
                     ActivityDisclosure(listOfNotNull(row.thinking), row.liveSteps, live = false)
                 }
-                if (phone) PhoneStreaming(row.text) else ReplyText(row.text, status = ReplyStatus.Streaming)
+                if (cleanText.isNotBlank()) {
+                    if (phone) PhoneStreaming(cleanText) else ReplyText(cleanText, status = ReplyStatus.Streaming)
+                }
+                if (inlineSuggestions.isNotEmpty()) {
+                    ai.nomi.feature.chat.blocks.FollowUpsBlock(
+                        ai.nomi.feature.chat.views.ChatView.Suggestions(title = null, items = inlineSuggestions),
+                        answered = false,
+                        onSend = onSendAnswer,
+                    )
+                }
             }
         }
         is ThreadRow.Working -> {
@@ -356,6 +366,28 @@ private fun PhoneStreaming(text: String) {
                 .background(Nv.accent, RoundedCornerShape(2.dp)),
         )
     }
+}
+
+private val InlineSuggestRegex = Regex("<suggest>(.*?)</suggest>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val TrailingOpenSuggestRegex = Regex("<suggest\\b[^>]*>.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val TrailingPartialOpenTag = Regex("<s(?:u(?:g(?:g(?:e(?:s(?:t)?)?)?)?)?)?$", RegexOption.IGNORE_CASE)
+
+internal fun splitInlineSuggestions(text: String, streaming: Boolean = false): Pair<String, List<String>> {
+    if (!text.contains('<')) return text to emptyList()
+    val items = mutableListOf<String>()
+    val seen = HashSet<String>()
+    var stripped = InlineSuggestRegex.replace(text) { match ->
+        val candidate = match.groupValues[1].trim()
+        if (candidate.isNotEmpty() && items.size < 3 && seen.add(candidate.lowercase())) {
+            items += candidate
+        }
+        ""
+    }
+    if (streaming) {
+        stripped = TrailingOpenSuggestRegex.replace(stripped, "")
+        stripped = TrailingPartialOpenTag.replace(stripped, "")
+    }
+    return stripped.trimEnd() to items
 }
 
 private const val UNKNOWN_AGENT_TYPE = "unknown"
@@ -597,7 +629,17 @@ private fun ReplyTurn(
         ActivityDisclosure(entry.thinking, steps, live = entry.thinkingOnly && working)
         if (entry.thinkingOnly) return@V4AgentTurn
         if (blocks.isEmpty()) {
-            Prose(message.content, phone = phone)
+            val (cleanText, inlineSuggestions) = splitInlineSuggestions(message.content, streaming = false)
+            if (cleanText.isNotBlank()) {
+                Prose(cleanText, phone = phone)
+            }
+            if (row.latest && !working && inlineSuggestions.isNotEmpty()) {
+                ai.nomi.feature.chat.blocks.FollowUpsBlock(
+                    ai.nomi.feature.chat.views.ChatView.Suggestions(title = null, items = inlineSuggestions),
+                    answered = row.answered,
+                    onSend = onSendAnswer,
+                )
+            }
         } else {
             MessageBlocks(
                 blocks, author, message.content, approval, onResolveApproval,

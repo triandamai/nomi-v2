@@ -535,7 +535,12 @@ async fn run_locked_turn(
                 Some(nomi_agent_core::crew::DESIGN_AGENT_TYPE) => design.clone().expect("design enabled when chosen as build target"),
                 Some(_) => planning.clone().expect("planning enabled when chosen as build target"),
                 None => {
-                    let agent = routing::classify_intent_for(conn, provider, registry, catalog, Some(user_id), text).await;
+                    let agent = if mqtt.is_some() && routing::is_casual_chitchat(text) {
+                        tracing::info!("fast-pathed casual chitchat message directly to default agent");
+                        registry.default_agent()
+                    } else {
+                        routing::classify_intent_for(conn, provider, registry, catalog, Some(user_id), text).await
+                    };
                     // In a project chat, anything that isn't clearly for another agent is about the project.
                     match &planning {
                         Some(planning) if in_project && agent.agent_type() == registry.default_agent().agent_type() => planning.clone(),
