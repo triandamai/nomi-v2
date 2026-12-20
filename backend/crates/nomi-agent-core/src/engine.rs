@@ -247,6 +247,8 @@ async fn run_agent_turn_in_reply(
     mut messages: Vec<LlmMessage>,
     max_tokens: u32,
 ) -> Result<LoopOutcome, TurnError> {
+    let agent_type = agent.agent_type();
+    let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
     end_on_the_person(&mut messages);
     let mut tools = agent.tools();
     let mut own_tools = always_on_own_tools(agent);
@@ -311,7 +313,9 @@ async fn run_agent_turn_in_reply(
             }))
             .unwrap_or_default();
         if should_retrieve_memories(&last_user_text) {
+            let embed_started = std::time::Instant::now();
             let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text).await;
+            timings.embed_ms = embed_started.elapsed().as_millis() as u64;
             memory::within_budget(found, memory_settings.memory_budget)
         } else {
             Vec::new()
@@ -325,18 +329,18 @@ async fn run_agent_turn_in_reply(
         Some(context) => format!("{}\n\n{context}", agent.system_prompt()),
         None => agent.system_prompt().to_string(),
     };
-    let system_prompt = if memories.is_empty() {
-        base_prompt
+    let memories_block = if memories.is_empty() {
+        None
     } else {
-        let mut prompt = format!("{base_prompt}\n\nWhat you remember about this person that matters here (use it only where it helps):\n");
+        let mut prompt = String::from("What you remember about this person that matters here (use it only where it helps):\n");
         for m in &memories {
             prompt.push_str(&format!("- ({}) {}\n", m.kind, m.content));
         }
-        prompt
+        Some(prompt)
     };
 
     // Sora's verified self-improving Design RAG memory (<= 300 tokens, tenant-isolated + global craft).
-    let system_prompt = if agent.uses_design_memory() {
+    let design_memory_block = if agent.uses_design_memory() {
         let last_user_text = messages
             .iter()
             .rev()
@@ -365,101 +369,72 @@ async fn run_agent_turn_in_reply(
             crate::design_memory::Modality::Design,
         )
         .await;
-        match crate::design_memory::format_for_prompt(&recalled) {
-            Some(block) => format!("{system_prompt}\n\n{block}"),
-            None => system_prompt,
-        }
+        crate::design_memory::format_for_prompt(&recalled)
     } else {
-        system_prompt
+        None
     };
 
     // The profile Nomi keeps of the person, unless they turned it off.
-    let system_prompt = match agent.uses_memory() {
-        true => match crate::memory_settings::profile_for_agents(conn, user_id, &memory_settings).await {
-            Some(profile) => format!("{system_prompt}\n\n{}\n{profile}", crate::prompts::MEMORY_PROFILE_HEADING),
-            None => system_prompt,
-        },
-        false => system_prompt,
+    let profile_block = match agent.uses_memory() {
+        true => crate::memory_settings::profile_for_agents(conn, user_id, &memory_settings)
+            .await
+            .map(|profile| format!("{}\n{profile}", crate::prompts::MEMORY_PROFILE_HEADING)),
+        false => None,
     };
 
     // What the person did lately across their chats (recent_activity): every agent sees it, so
     // whoever picks up a new chat knows what they were up to, unless they turned off searching
     // past chats.
-    let past_chats = match memory_settings.search_past_chats {
-        true => crate::recent_activity::for_person(&mut **conn, user_id).await?,
+    let past_chats_block = match memory_settings.search_past_chats {
+        true => crate::recent_activity::for_person(&mut **conn, user_id)
+            .await?
+            .map(|note| format!("{}\n{note}", crate::prompts::RECENT_ACTIVITY_HEADING)),
         false => None,
-    };
-    let system_prompt = match past_chats {
-        Some(note) => format!("{system_prompt}\n\n{}\n{note}", crate::prompts::RECENT_ACTIVITY_HEADING),
-        None => system_prompt,
-    };
-
-    let system_prompt = match earlier {
-        Some(earlier) => format!("{system_prompt}\n\n{earlier}"),
-        None => system_prompt,
-    };
-    let system_prompt = match file_ledger {
-        Some(ledger) => format!("{system_prompt}\n\n{ledger}"),
-        None => system_prompt,
     };
 
     // Every agent answers in the person's language.
     let locale = crate::locale::user_locale(conn, user_id).await;
-    let system_prompt = format!("{system_prompt}\n\n{}", locale.reply_instruction());
+    let locale_block = Some(locale.reply_instruction().to_string());
 
-    let system_prompt = if agent.uses_personality() {
-        match crate::personality::personality_for_chat(conn, user_id, session_id).await {
-            Some(p) => format!("{system_prompt}\n\nAdopt this personality in your replies: {p}"),
-            None => system_prompt,
-        }
+    let personality_block = if agent.uses_personality() {
+        crate::personality::personality_for_chat(conn, user_id, session_id)
+            .await
+            .map(|p| format!("Adopt this personality in your replies: {p}"))
     } else {
-        system_prompt
+        None
     };
 
     // The soul.md the person wrote for this member (Settings › Crew).
-    let system_prompt = match crate::personal_crew::current_soul(conn, user_id, agent.agent_type().as_ref()).await {
-        Ok(Some((soul, _))) if !soul.trim().is_empty() => format!("{system_prompt}\n\n{}", crate::personal_crew::soul_prompt(&soul)),
-        _ => system_prompt,
+    let soul_block = match crate::personal_crew::current_soul(conn, user_id, agent.agent_type().as_ref()).await {
+        Ok(Some((soul, _))) if !soul.trim().is_empty() => Some(crate::personal_crew::soul_prompt(&soul)),
+        _ => None,
     };
 
     // The person's selected Generative UI source (Settings › Gen UI source), shared across every agent in a turn.
-    let system_prompt = match crate::gen_ui_sources::load_selected(&mut **conn, user_id).await.and_then(|s| crate::gen_ui_sources::prompt_block(&s)) {
-        Some(block) => format!("{system_prompt}\n\n{block}"),
-        None => system_prompt,
-    };
+    let gen_ui_block = crate::gen_ui_sources::load_selected(&mut **conn, user_id)
+        .await
+        .and_then(|s| crate::gen_ui_sources::prompt_block(&s));
 
     // Every agent sees what the rest of the crew is doing in this chat, so two never work the
     // same task or talk over each other.
-    let system_prompt = match crate::crew::crew_board(&mut **conn, session_id, agent.agent_type().as_ref()).await {
-        Some(board) => format!("{system_prompt}\n\n{board}"),
-        None => system_prompt,
-    };
+    let crew_board_block = crate::crew::crew_board(&mut **conn, session_id, agent.agent_type().as_ref()).await;
     // And the notes the crew pinned for each other here.
-    let system_prompt = match crate::crew_talk::notes_board(&mut **conn, session_id).await {
-        Some(board) => format!("{system_prompt}\n\n{board}"),
-        None => system_prompt,
-    };
-    let system_prompt = match &chat_project {
-        Some((project_id, name)) => format!("{system_prompt}\n\n{}", crate::chat_project::prompt_line(*project_id, name)),
-        None => system_prompt,
-    };
+    let notes_board_block = crate::crew_talk::notes_board(&mut **conn, session_id).await;
+    let chat_project_block = chat_project.as_ref().map(|(project_id, name)| crate::chat_project::prompt_line(*project_id, name));
     // In an issue's own chat: which issue, who has it, and what else runs beside it.
-    let system_prompt = match crate::issue_chat::prompt_for(&mut **conn, session_id).await {
-        Some(issue) => format!("{system_prompt}\n\n{issue}"),
-        None => system_prompt,
-    };
+    let issue_chat_block = crate::issue_chat::prompt_for(&mut **conn, session_id).await;
 
-    let system_prompt = if agent.supports_reminders() || agent.wants_current_time() {
+    let current_time_block = if agent.supports_reminders() || agent.wants_current_time() {
         let timezone_name = crate::scheduled_jobs::get_user_timezone(conn, user_id).await;
         let tz: chrono_tz::Tz = timezone_name.parse().unwrap_or(chrono_tz::UTC);
         let now = chrono::Utc::now().with_timezone(&tz);
-        format!(
-            "{system_prompt}\n\nCurrent date/time: {} ({timezone_name}). When scheduling a \
+        Some(format!(
+            "Current date/time: {} ({timezone_name}). When scheduling a \
              reminder, resolve relative times against this.",
-            now.to_rfc3339(),
-        )
+            now.format("%Y-%m-%dT%H:%M%:z"),
+        ))
     } else {
-        system_prompt
+        None
     };
 
     let started_at = crate::stop::database_clock(conn).await?;
@@ -476,17 +451,36 @@ async fn run_agent_turn_in_reply(
         "max" => nomi_llm::ReasoningEffort::Max,
         _ => agent.default_reasoning_effort().unwrap_or(nomi_llm::ReasoningEffort::Medium),
     };
-    // Thinking is shown in chat, so keep it to the point rather than a running monologue.
-    let system_prompt = format!(
-        "{system_prompt}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}",
-        nomi_soul::body(nomi_soul::ids::LONG_CONTENT_AS_MD),
-        nomi_soul::body(nomi_soul::ids::FINISH_THE_TASK),
-        nomi_soul::body(nomi_soul::ids::BACKGROUND_EXECUTION),
-        nomi_soul::body(nomi_soul::ids::REASONING_STYLE),
-        nomi_soul::body(nomi_soul::ids::FOLLOW_UP_SUGGESTIONS),
-        nomi_soul::body(nomi_soul::ids::ABOUT_NOMI),
+    // Keep the static prefix ahead of per-turn volatile blocks so provider prompt caches hit.
+    let system_prompt = assemble_system_prompt(
+        vec![
+            Some(base_prompt),
+            Some(nomi_soul::body(nomi_soul::ids::LONG_CONTENT_AS_MD).to_string()),
+            Some(nomi_soul::body(nomi_soul::ids::FINISH_THE_TASK).to_string()),
+            Some(nomi_soul::body(nomi_soul::ids::BACKGROUND_EXECUTION).to_string()),
+            Some(nomi_soul::body(nomi_soul::ids::REASONING_STYLE).to_string()),
+            Some(nomi_soul::body(nomi_soul::ids::FOLLOW_UP_SUGGESTIONS).to_string()),
+            Some(nomi_soul::body(nomi_soul::ids::ABOUT_NOMI).to_string()),
+            locale_block,
+            personality_block,
+            soul_block,
+            gen_ui_block,
+            chat_project_block,
+            issue_chat_block,
+        ],
+        vec![
+            profile_block,
+            past_chats_block,
+            memories_block,
+            design_memory_block,
+            earlier,
+            file_ledger,
+            crew_board_block,
+            notes_board_block,
+            current_time_block,
+        ],
     );
-    let agent_type = agent.agent_type();
+    timings.context_ms = timings.started.elapsed().as_millis() as u64;
 
     // Whether this run already saved a plan draft, and already asked once for a missing answer.
     let mut wrote_plan = false;
@@ -544,6 +538,7 @@ async fn run_agent_turn_in_reply(
         // LLM_MAX_ATTEMPTS), and the person sees the retry and its countdown instead of a silent
         // wait. A response that already started streaming isn't retried: they've seen part of it.
         let mut attempt: u32 = 1;
+        let llm_started = std::time::Instant::now();
         let response = loop {
             let streamed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let result = match provider.complete_stream(request.clone()).await {
@@ -610,6 +605,8 @@ async fn run_agent_turn_in_reply(
                 Err(e) => return Err(TurnError::LlmCallFailed(e)),
             }
         };
+        timings.steps += 1;
+        timings.llm_ms += llm_started.elapsed().as_millis() as u64;
 
         // The LLM call is the slow step, so this is where a stop most often lands: drop the
         // response instead of replying or running its tools.
@@ -775,7 +772,10 @@ async fn run_agent_turn_in_reply(
             }
         }
 
-        match resolve_tool_batch_in_reply(conn, mqtt, s3, Some(provider), Some(embedding_provider), registry, agent, session_id, agent_session_id, user_id, &pending_tool_use_blocks, &messages, &[]).await? {
+        let tools_started = std::time::Instant::now();
+        let batch_outcome = resolve_tool_batch_in_reply(conn, mqtt, s3, Some(provider), Some(embedding_provider), registry, agent, session_id, agent_session_id, user_id, &pending_tool_use_blocks, &messages, &[]).await?;
+        timings.tools_ms += tools_started.elapsed().as_millis() as u64;
+        match batch_outcome {
             ToolBatchOutcome::AwaitingApproval { message_id } => {
                 tracing::info!(%session_id, %agent_session_id, %message_id, "agent turn paused awaiting approval");
                 return Ok(LoopOutcome::AwaitingApproval { message_id });
@@ -908,6 +908,28 @@ mod background_engine_tests {
         assert!(should_retrieve_memories("what did we decide?"));
         assert!(should_retrieve_memories("build a landing page for my bakery"));
     }
+
+    #[test]
+    fn assemble_system_prompt_places_static_prefix_before_volatile_tail() {
+        let stable = vec![
+            Some("BASE PROMPT".to_string()),
+            Some("SOUL RULES".to_string()),
+            None,
+            Some("Adopt this personality in your replies: warm".to_string()),
+        ];
+        let volatile = vec![
+            Some("What you remember about this person:\n- likes coffee".to_string()),
+            Some("Current date/time: 2026-12-20T12:00+00:00 (UTC).".to_string()),
+        ];
+        let assembled = assemble_system_prompt(stable, volatile);
+        let soul_idx = assembled.find("SOUL RULES").expect("soul rules present");
+        let personality_idx = assembled.find("Adopt this personality").expect("personality present");
+        let memory_idx = assembled.find("What you remember").expect("memory present");
+        let time_idx = assembled.find("Current date/time:").expect("time present");
+        assert!(soul_idx < memory_idx, "static soul rules must precede volatile memories");
+        assert!(personality_idx < memory_idx, "static personality must precede volatile memories");
+        assert!(memory_idx < time_idx, "time should be at the volatile tail");
+    }
 }
 
 /// Short acknowledgements/confirmations ("ok", "yes", "looks good", "approve", "continue")
@@ -923,4 +945,59 @@ pub(crate) fn should_retrieve_memories(text: &str) -> bool {
     }
     let words = trimmed.split_whitespace().count();
     !(trimmed.chars().count() <= 16 && words <= 2)
+}
+
+pub(crate) fn assemble_system_prompt(stable: Vec<Option<String>>, volatile: Vec<Option<String>>) -> String {
+    stable
+        .into_iter()
+        .chain(volatile)
+        .flatten()
+        .filter(|section| !section.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+struct TurnTimings {
+    session_id: Uuid,
+    agent_session_id: Uuid,
+    agent_type: String,
+    started: std::time::Instant,
+    context_ms: u64,
+    embed_ms: u64,
+    llm_ms: u64,
+    tools_ms: u64,
+    steps: u32,
+}
+
+impl TurnTimings {
+    fn new(session_id: Uuid, agent_session_id: Uuid, agent_type: &str) -> Self {
+        Self {
+            session_id,
+            agent_session_id,
+            agent_type: agent_type.to_string(),
+            started: std::time::Instant::now(),
+            context_ms: 0,
+            embed_ms: 0,
+            llm_ms: 0,
+            tools_ms: 0,
+            steps: 0,
+        }
+    }
+}
+
+impl Drop for TurnTimings {
+    fn drop(&mut self) {
+        tracing::info!(
+            session_id = %self.session_id,
+            agent_session_id = %self.agent_session_id,
+            agent = %self.agent_type,
+            context_ms = self.context_ms,
+            embed_ms = self.embed_ms,
+            llm_ms = self.llm_ms,
+            tools_ms = self.tools_ms,
+            steps = self.steps,
+            total_ms = self.started.elapsed().as_millis() as u64,
+            "agent turn timing"
+        );
+    }
 }
