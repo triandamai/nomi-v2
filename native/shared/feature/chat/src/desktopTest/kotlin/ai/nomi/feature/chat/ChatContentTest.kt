@@ -525,7 +525,6 @@ class ChatContentTest {
         rule.onNodeWithText("Comparing two weather sources").assertExists()
         rule.onNodeWithText("Nomi is using web search · Jakarta forecast…").assertExists()
     }
-
     @Test
     fun streamingStripsInlineSuggestTagsAndRendersSuggestionChips() {
         val state = ChatState(
