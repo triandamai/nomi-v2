@@ -311,7 +311,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      and, in SvelteKit or React, the components guide before writing any UI, and the relay guide on a Relay project (the database guide before adding Drizzle to one \
      that isn't). Follow their versions, config files and \
      design rules exactly: your memory of these frameworks is out of date.\n\
-     3. Write the project: write_files for many files at once, edit_file to change part of a file (read it first), \
+     3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
+     plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
+     domain components, pages and features. Use write_files for many files at once, edit_file to change part of a file (read it first), \
      write_file for one whole file. Your output per response is limited, so keep each call to a few files (about 300 lines \
      in all) and write a big project over several calls. Relative paths with no leading slash. Never write node_modules or lock files. \
      To change a few lines, use edit_file rather than writing the whole file again. In a long build, older file \

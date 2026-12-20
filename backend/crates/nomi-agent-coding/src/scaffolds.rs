@@ -13,9 +13,21 @@ use uuid::Uuid;
 use crate::files::{save_bytes, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
-pub const SCAFFOLD_STACKS: [&str; 5] = ["sveltekit", "react", "vue", "astro", ADMIN_DASHBOARD_MODULE];
-pub const MAX_SCAFFOLD_FILES: usize = 64;
+pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
+pub const SCAFFOLD_STACKS: [&str; 6] = [
+    "sveltekit",
+    SVELTEKIT_RELAY_STACK,
+    "react",
+    "vue",
+    "astro",
+    ADMIN_DASHBOARD_MODULE,
+];
+pub const MAX_SCAFFOLD_FILES: usize = 128;
 pub const MAX_SCAFFOLD_FILE_BYTES: usize = 256 * 1024;
+const DEFAULT_RELAY_SDK: &str = "nomi-relay";
+const DEFAULT_RELAY_SDK_VERSION: &str = "^0.1.0";
+
+include!(concat!(env!("OUT_DIR"), "/embedded_scaffolds.rs"));
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ScaffoldFile {
@@ -50,9 +62,22 @@ fn file(path: &str, content: &str) -> ScaffoldFile {
     }
 }
 
+fn embedded_scaffold(slug: &str) -> Option<ScaffoldTemplate> {
+    let found = EMBEDDED_SCAFFOLDS.iter().find(|s| s.slug == slug)?;
+    Some(ScaffoldTemplate {
+        stack: found.slug.to_string(),
+        name: found.name.to_string(),
+        description: found.description.to_string(),
+        files: found.files.iter().map(|f| file(f.path, f.content)).collect(),
+        is_custom: false,
+        updated_at: None,
+    })
+}
+
 pub fn default_scaffold(stack: &str) -> Option<ScaffoldTemplate> {
     match stack {
         "sveltekit" => Some(sveltekit_default()),
+        SVELTEKIT_RELAY_STACK => embedded_scaffold(SVELTEKIT_RELAY_STACK),
         "react" => Some(react_default()),
         "vue" => Some(vue_default()),
         "astro" => Some(astro_default()),
@@ -1138,31 +1163,97 @@ pub async fn seed_project_with_options(
     Ok(written)
 }
 
-/// If planning switched `projects.stack` before Koda wrote any build (`version == 0`), replaces
-/// the untouched starter files with the requested stack's scaffold so Koda never has to delete
-/// files from the default stack first.
+fn project_slug(name: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "app".to_string()
+    } else {
+        trimmed
+    }
+}
+
+pub fn render_file_content(
+    path: &str,
+    content: &str,
+    project_name: &str,
+    relay_sdk: Option<(&str, &str)>,
+) -> String {
+    let slug = project_slug(project_name);
+    let trimmed = project_name.trim();
+    let display = if trimmed.is_empty() { "App" } else { trimmed };
+    let mut out = content
+        .replace("{{PROJECT_NAME}}", display)
+        .replace("{{PROJECT_SLUG}}", &slug);
+    if let Some((sdk, sdk_version)) = relay_sdk {
+        if path == "package.json" {
+            let spaced = format!("\"{DEFAULT_RELAY_SDK}\": \"{DEFAULT_RELAY_SDK_VERSION}\"");
+            let compact = format!("\"{DEFAULT_RELAY_SDK}\":\"{DEFAULT_RELAY_SDK_VERSION}\"");
+            out = out
+                .replace(&spaced, &format!("\"{sdk}\": \"{sdk_version}\""))
+                .replace(&compact, &format!("\"{sdk}\":\"{sdk_version}\""));
+        } else if sdk != DEFAULT_RELAY_SDK && path.ends_with(".ts") {
+            out = out
+                .replace(&format!("from '{DEFAULT_RELAY_SDK}'"), &format!("from '{sdk}'"))
+                .replace(&format!("from \"{DEFAULT_RELAY_SDK}\""), &format!("from \"{sdk}\""));
+        }
+    }
+    out
+}
+
+pub fn desired_template(stack: &str, backend: &str) -> String {
+    if stack == "sveltekit" && backend == "relay" {
+        SVELTEKIT_RELAY_STACK.to_string()
+    } else {
+        stack.to_string()
+    }
+}
+
+/// If planning switched `projects.stack` or enabled `backend = 'relay'` before Koda wrote any build
+/// (`version == 0`), replaces the untouched starter files with the requested scaffold so Koda
+/// starts from the right boilerplate (including Relay client + UI components).
 pub async fn reseed_if_stack_changed(
     conn: &mut PgConnection,
     storage: &ProjectStore,
     project_id: Uuid,
 ) -> Result<bool, String> {
-    let row: Option<(String, Option<String>, i64, bool)> = sqlx::query_as(
-        "SELECT stack, template, version, include_admin FROM projects WHERE id = $1",
+    reseed_if_stack_changed_with_relay(conn, storage, project_id, None).await
+}
+
+pub async fn reseed_if_stack_changed_with_relay(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    relay_sdk: Option<(&str, &str)>,
+) -> Result<bool, String> {
+    let row: Option<(String, String, String, Option<String>, i64, bool)> = sqlx::query_as(
+        "SELECT name, stack, backend, template, version, include_admin FROM projects WHERE id = $1",
     )
     .bind(project_id)
     .fetch_optional(&mut *conn)
     .await
     .map_err(|e| e.to_string())?;
-    let Some((stack, template, version, include_admin)) = row else {
+    let Some((name, stack, backend, template, version, include_admin)) = row else {
         return Ok(false);
     };
     let Some(current_template) = template.as_deref() else {
         return Ok(false);
     };
-    if version > 0 || current_template == stack.as_str() {
+    let target = desired_template(&stack, &backend);
+    if version > 0 || current_template == target.as_str() {
         return Ok(false);
     }
-    if default_scaffold(&stack).is_none() || stack == ADMIN_DASHBOARD_MODULE {
+    if default_scaffold(&target).is_none() || target == ADMIN_DASHBOARD_MODULE {
         return Ok(false);
     }
     let existing: Vec<String> =
@@ -1174,13 +1265,60 @@ pub async fn reseed_if_stack_changed(
     for path in existing {
         let _ = crate::files::remove_file(conn, storage, project_id, &path).await;
     }
-    seed_project_with_options(conn, storage, project_id, &stack, include_admin).await?;
+    let Some(tpl) = load_scaffold(conn, &target).await.map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let sdk = if target == SVELTEKIT_RELAY_STACK { relay_sdk } else { None };
+    for file in &tpl.files {
+        let rendered = render_file_content(&file.path, &file.content, &name, sdk);
+        save_bytes(conn, storage, project_id, &file.path, rendered.as_bytes()).await?;
+    }
+    if include_admin && stack == "sveltekit" {
+        if let Some(admin_tpl) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            for file in &admin_tpl.files {
+                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
+            }
+        }
+    }
+    sqlx::query("UPDATE projects SET template = $2, include_admin = $3, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .bind(&target)
+        .bind(include_admin)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sveltekit_relay_scaffold_embeds_from_disk_with_relay_client_and_ui_kit() {
+        let tpl = default_scaffold(SVELTEKIT_RELAY_STACK).expect("sveltekit-relay scaffold must exist");
+        validate_scaffold_files(&tpl.files).expect("sveltekit-relay scaffold must be valid");
+        assert!(tpl.files.iter().any(|f| f.path == "package.json" && f.content.contains("nomi-relay")));
+        assert!(tpl.files.iter().any(|f| f.path == "src/lib/nomi.ts"));
+        assert!(tpl.files.iter().any(|f| f.path == "src/lib/nomi.types.ts"));
+        assert!(tpl.files.iter().any(|f| f.path == "nomi/backend.json"));
+        assert!(tpl.files.iter().any(|f| f.path == "src/lib/components/ui/button/index.ts"));
+        assert!(tpl.files.iter().any(|f| f.path == "src/lib/components/ui/dialog/index.ts"));
+        assert_eq!(desired_template("sveltekit", "relay"), "sveltekit-relay");
+        assert_eq!(desired_template("sveltekit", "drizzle"), "sveltekit");
+        assert_eq!(desired_template("react", "relay"), "react");
+
+        let pkg = render_file_content(
+            "package.json",
+            r#"{"name":"{{PROJECT_SLUG}}","dependencies":{"nomi-relay": "^0.1.0"}}"#,
+            "Acme CRM",
+            Some(("@acme/relay", "^2.0.0")),
+        );
+        assert_eq!(pkg, r#"{"name":"acme-crm","dependencies":{"@acme/relay": "^2.0.0"}}"#);
+    }
 
     #[test]
     fn all_default_scaffolds_include_seo_and_analytics() {
