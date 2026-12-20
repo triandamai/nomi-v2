@@ -68,6 +68,14 @@ pub(super) async fn update_agent_phase(
     update_agent_phase_about(conn, mqtt, session_id, agent_session_id, phase, detail, None, None).await;
 }
 
+pub(super) fn should_publish_phase(
+    resolved_agent: Option<&(String, Option<String>)>,
+    detail: Option<&str>,
+    subject: Option<&str>,
+) -> bool {
+    resolved_agent.is_some() || detail.is_some() || subject.is_some()
+}
+
 pub(super) fn phase_envelope(
     agent_session_id: Uuid,
     phase: &str,
@@ -125,8 +133,10 @@ pub(super) async fn update_agent_phase_about(
 
     if let Some(publisher) = mqtt {
         let resolved = updated.ok().flatten();
-        let envelope = phase_envelope(agent_session_id, phase, detail, subject, model, resolved);
-        let _ = publisher.publish(session_id, &envelope).await;
+        if should_publish_phase(resolved.as_ref(), detail, subject.as_deref()) {
+            let envelope = phase_envelope(agent_session_id, phase, detail, subject, model, resolved);
+            let _ = publisher.publish(session_id, &envelope).await;
+        }
     }
 }
 
@@ -204,6 +214,9 @@ mod tool_subject_tests {
     #[test]
     fn phase_envelope_defaults_to_nomi_when_no_agent_session_row_exists() {
         let sid = Uuid::new_v4();
+        assert!(should_publish_phase(None, Some("web_search"), Some("Jakarta")));
+        assert!(!should_publish_phase(None, None, None));
+        assert!(should_publish_phase(Some(&("coding".into(), None)), None, None));
         let env = phase_envelope(sid, "calling_tool", Some("web_search"), Some("Jakarta".into()), None, None);
         assert!(matches!(
             env,
