@@ -525,4 +525,23 @@ class ChatContentTest {
         rule.onNodeWithText("Comparing two weather sources").assertExists()
         rule.onNodeWithText("Nomi is using web search · Jakarta forecast…").assertExists()
     }
+
+    @Test
+    fun streamingStripsInlineSuggestTagsAndRendersSuggestionChips() {
+        val state = ChatState(
+            messages = listOf(message("u1", "user", "where?", 1)),
+            draft = ai.nomi.data.Draft(
+                turnJobId = "t1",
+                text = "No spending logged yet.\n\n<suggest>Log my first expense</suggest>\n<suggest>Connect my bank",
+                phase = "writing",
+                updatedAt = 2,
+            ),
+            activeAgent = null,
+        )
+        show(state, phone = true)
+
+        rule.onNodeWithText("No spending logged yet.").assertExists()
+        rule.onNodeWithText("Log my first expense").assertExists()
+        rule.onAllNodesWithText("<suggest>", substring = true).assertCountEquals(0)
+    }
 }
