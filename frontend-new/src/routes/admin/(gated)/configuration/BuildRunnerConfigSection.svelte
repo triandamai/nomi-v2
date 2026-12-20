@@ -55,13 +55,20 @@
 	let runnerEnabled = $state<Record<BuildRunnerKind, boolean>>(readInitialEnabled());
 	let provisioning = $state(false);
 
-	const activeChain = $derived(computeBuildRunnerOrder(primaryRunner, runnerEnabled));
+	const availableRunners = $derived.by(() => {
+		const supported = BUILD_RUNNER_KINDS.filter((id) => fieldsByName.has(`${id}_enabled`));
+		return supported.length > 0 ? supported : [...BUILD_RUNNER_KINDS];
+	});
+
+	const activeChain = $derived(
+		computeBuildRunnerOrder(primaryRunner, runnerEnabled).filter((id) => availableRunners.includes(id)),
+	);
 	const chainSummary = $derived(
 		activeChain.length > 0 ? activeChain.map((k) => buildRunnerLabel(k)).join(' → ') : m.admin_cfg_build_runner_none_enabled(),
 	);
 
 	const primaryOptions = $derived(
-		BUILD_RUNNER_KINDS.map((id) => ({
+		availableRunners.map((id) => ({
 			value: id,
 			label: buildRunnerLabel(id),
 		})),
@@ -95,10 +102,9 @@
 <form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
 	<input type="hidden" name="section" value={section.name} />
 	<input type="hidden" name="value_primary" value={primaryRunner} />
-	<input type="hidden" name="value_boat_enabled" value={runnerEnabled.boat ? 'on' : 'off'} />
-	<input type="hidden" name="value_nirvana_enabled" value={runnerEnabled.nirvana ? 'on' : 'off'} />
-	<input type="hidden" name="value_fly_enabled" value={runnerEnabled.fly ? 'on' : 'off'} />
-	<input type="hidden" name="value_shipyard_enabled" value={runnerEnabled.shipyard ? 'on' : 'off'} />
+	{#each availableRunners as kind (kind)}
+		<input type="hidden" name="value_{kind}_enabled" value={runnerEnabled[kind] ? 'on' : 'off'} />
+	{/each}
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
 		{#snippet aside()}
@@ -129,7 +135,7 @@
 			</div>
 
 			<div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
-				{#each BUILD_RUNNER_KINDS as kind (kind)}
+				{#each availableRunners as kind (kind)}
 					<div class="flex items-center justify-between gap-2 rounded-sm border border-border bg-bg px-3 py-2">
 						<span class="text-ui text-text">{buildRunnerLabel(kind)}</span>
 						<Toggle
