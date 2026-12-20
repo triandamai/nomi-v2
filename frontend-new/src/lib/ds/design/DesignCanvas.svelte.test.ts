@@ -427,4 +427,17 @@ describe('DesignCanvas', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('does not loop when onfocuschange writes and reads reactive state', async () => {
+		let stored = $state<{ panX: number; panY: number; zoom: number } | null>(null);
+		const onfocuschange = vi.fn((focus: { panX: number; panY: number; zoom: number }) => {
+			stored = focus;
+			void stored.panX;
+			void stored.panY;
+			void stored.zoom;
+		});
+		render(DesignCanvas, { sessionId: 's1', directions, previews: [], feedback: [], approval: null, onfocuschange });
+		await vi.waitFor(() => expect(onfocuschange).toHaveBeenCalled());
+		expect(onfocuschange.mock.calls.length).toBeLessThan(10);
+	});
 });

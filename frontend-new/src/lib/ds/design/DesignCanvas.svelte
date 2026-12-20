@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, FileText, Hand, Image, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, Palette, PanelRight, RefreshCw, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
@@ -187,7 +188,7 @@
 		const target = followFocus;
 		if (!target || !stageEl) return;
 		applyingFollow = true;
-		const nextZoom = typeof target.zoom === 'number' && Number.isFinite(target.zoom) ? clampZoom(target.zoom) : zoom;
+		const nextZoom = typeof target.zoom === 'number' && Number.isFinite(target.zoom) ? clampZoom(target.zoom) : untrack(() => zoom);
 		zoom = nextZoom;
 		if (typeof target.wx === 'number' && Number.isFinite(target.wx) && typeof target.wy === 'number' && Number.isFinite(target.wy)) {
 			const width = stageEl.clientWidth || 1200;
@@ -207,7 +208,7 @@
 		const nextPanY = panY;
 		const nextZoom = zoom;
 		if (applyingFollow || !onfocuschange) return;
-		onfocuschange({ panX: nextPanX, panY: nextPanY, zoom: nextZoom });
+		untrack(() => onfocuschange({ panX: nextPanX, panY: nextPanY, zoom: nextZoom }));
 	});
 	function handleStagePointerMove(event: PointerEvent) {
 		if (applyingFollow || !onfocuschange || !stageEl) return;
@@ -280,7 +281,7 @@
 		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}`;
 		if (canvasEngine !== 'openpencil' || !stageEl || fittedFor === key || openPencilModel.frames.length === 0) return;
 		fittedFor = key;
-		fitPen();
+		untrack(() => fitPen());
 	});
 
 	function fitPen() {

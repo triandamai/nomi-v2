@@ -1026,7 +1026,7 @@ export class Workspace {
 		this.followed && this.view === 'preview' && this.followedFocus?.view === 'preview' ? this.followedFocus : null,
 	);
 	codeLine = $state(1);
-	designFocus = $state<{ panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null>(null);
+	designFocus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null = null;
 	previewFocus = $state<{ scrollX: number; scrollY: number; path: string; rx?: number; ry?: number }>({ scrollX: 0, scrollY: 0, path: '/' });
 	publishFocus = (immediate = false) => {
 		if (!this.live) return;
