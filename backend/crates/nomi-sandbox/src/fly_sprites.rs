@@ -67,9 +67,15 @@ impl fmt::Debug for FlySpritesProvider {
 
 impl FlySpritesProvider {
     pub fn new(config: FlySpritesConfig, client: reqwest::Client) -> Self {
+        let trimmed_base = config.base_url.trim().trim_end_matches('/');
+        let base_url = trimmed_base
+            .strip_suffix("/v1")
+            .unwrap_or(trimmed_base)
+            .trim_end_matches('/')
+            .to_string();
         Self {
             config: FlySpritesConfig {
-                base_url: config.base_url.trim_end_matches('/').to_string(),
+                base_url,
                 api_token: config.api_token.trim().to_string(),
                 image: config.image.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             },
@@ -243,11 +249,38 @@ fn ttl_ms(ttl: Ttl) -> u64 {
     }
 }
 
+fn sanitize_label_part(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_dash = false;
+    for ch in raw.trim().chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
+            out.push(lower);
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
 fn encode_labels(labels: &BTreeMap<String, String>) -> Vec<String> {
     labels
         .iter()
         .take(MAX_LABELS)
-        .map(|(k, v)| format!("{k}={v}"))
+        .filter_map(|(k, v)| {
+            let key = sanitize_label_part(k);
+            let val = sanitize_label_part(v);
+            if key.is_empty() || val.is_empty() {
+                None
+            } else {
+                Some(format!("{key}:{val}"))
+            }
+        })
         .collect()
 }
 
@@ -257,7 +290,7 @@ fn decode_labels(value: &Value) -> BTreeMap<String, String> {
         Value::Array(items) => {
             for item in items {
                 if let Some(entry) = item.as_str() {
-                    if let Some((k, v)) = entry.split_once('=') {
+                    if let Some((k, v)) = entry.split_once(':').or_else(|| entry.split_once('=')) {
                         out.insert(k.to_string(), v.to_string());
                     }
                 }
