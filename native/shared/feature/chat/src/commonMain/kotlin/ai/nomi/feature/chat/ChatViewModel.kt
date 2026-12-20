@@ -27,6 +27,7 @@ import ai.nomi.driver.LiveNotification
 import ai.nomi.driver.SessionQueryFilter
 import ai.nomi.driver.SnapshotData
 import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
 import ai.nomi.driver.observeSnapshot
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.ComposerUploads
@@ -51,6 +52,7 @@ import ai.nomi.driver.RegenerateStyle as DriverRegenerateStyle
 import kotlin.concurrent.Volatile
 
 private const val MESSAGE_SEND_FAILED = "Couldn't send. Check your connection and try again."
+private const val PENDING_AGENT_SESSION_ID = "pending"
 private const val APPROVAL_FAILED = "Failed to record your decision."
 private const val MODEL_CHANGE_FAILED = "Couldn't switch model. Try again."
 
@@ -129,7 +131,9 @@ class ChatViewModel(
 
     private val mutableSnapshot = MutableStateFlow<ChatState?>(null)
     private val mutableLiveDraft = MutableStateFlow<Draft?>(null)
+    private val mutableLiveThinking = MutableStateFlow<String?>(null)
     private val mutableLivePhase = MutableStateFlow<AgentActivity?>(null)
+    private val mutableLiveSteps = MutableStateFlow<List<AgentActivity>>(emptyList())
     private val mutableLastError = MutableStateFlow<String?>(null)
     private val mutableAccessLost = MutableStateFlow(false)
     private val mutableTitle = MutableStateFlow("")
@@ -140,11 +144,11 @@ class ChatViewModel(
     val chat: StateFlow<ChatState?> = combine(
         mutableSnapshot,
         mutableLiveDraft,
+        combine(mutableLiveThinking, mutableLiveSteps) { t, s -> t to s },
         mutableLivePhase,
-        mutableLastError,
-        mutableAccessLost,
-    ) { snap, liveDraft, livePhase, lastError, accessLost ->
-        if (snap == null && liveDraft == null && livePhase == null && lastError == null && !accessLost) {
+        combine(mutableLastError, mutableAccessLost) { err, lost -> err to lost },
+    ) { snap, liveDraft, (liveThinking, liveSteps), livePhase, (lastError, accessLost) ->
+        if (snap == null && liveDraft == null && liveThinking == null && livePhase == null && liveSteps.isEmpty() && lastError == null && !accessLost) {
             null
         } else {
             val base = snap ?: ChatState(messages = emptyList(), draft = null, activeAgent = null)
@@ -153,6 +157,8 @@ class ChatViewModel(
                 activeAgent = livePhase ?: base.activeAgent,
                 lastError = lastError ?: base.lastError,
                 accessLost = accessLost || base.accessLost,
+                liveThinking = liveThinking ?: base.liveThinking,
+                liveSteps = liveSteps.ifEmpty { base.liveSteps },
             )
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -177,6 +183,11 @@ class ChatViewModel(
         viewModelScope.launch {
             runLogged("chat $sessionId: bind") {
                 driver.execute(CoreCommand.BindChat(sessionId))
+            }
+        }
+        viewModelScope.launch {
+            runLogged("chat $sessionId: refresh models") {
+                driver.execute(CoreCommand.Refresh(SyncScope.Models))
             }
         }
         observeChatSnapshot()
@@ -215,7 +226,17 @@ class ChatViewModel(
                         .toMap()
                     olderCursor = snap.olderCursor
                     mutableHasMoreOlder.value = snap.hasMoreOlder
-                    mutableSnapshot.value = snap.toChatState()
+                    val nextState = snap.toChatState()
+                    val lastMsg = nextState.messages.lastOrNull()
+                    if (mutableLivePhase.value?.agentSessionId == PENDING_AGENT_SESSION_ID &&
+                        lastMsg?.role == "assistant" &&
+                        !lastMsg.thinkingOnly
+                    ) {
+                        mutableLivePhase.value = null
+                        mutableLiveThinking.value = null
+                        mutableLiveSteps.value = emptyList()
+                    }
+                    mutableSnapshot.value = nextState
                 }
             }
         }
@@ -272,24 +293,54 @@ class ChatViewModel(
                                 )
                             }
                         }
+                        is LiveNotification.ChatThinkingDelta -> {
+                            if (!notif.sessionId.equals(sessionId, ignoreCase = true)) return@collect
+                            mutableLastError.value = null
+                            mutableLiveThinking.update { current -> (current ?: "") + notif.delta }
+                            if (mutableLivePhase.value == null) {
+                                mutableLivePhase.value = AgentActivity(
+                                    agentSessionId = "live-${notif.agent.orEmpty()}",
+                                    sessionId = sessionId,
+                                    agentType = notif.agent.orEmpty(),
+                                    phase = "thinking",
+                                    detail = null,
+                                    updatedAt = 0L,
+                                )
+                            }
+                        }
                         is LiveNotification.ChatPhase -> {
                             if (!notif.sessionId.equals(sessionId, ignoreCase = true)) return@collect
-                            if (notif.phase.isBlank() || notif.phase == "idle") {
+                            val normalized = notif.phase.trim().lowercase()
+                            if (normalized.isEmpty() || normalized == "idle" || normalized == "waiting") {
                                 mutableLivePhase.value = null
                             } else {
-                                mutableLivePhase.value = AgentActivity(
+                                val next = AgentActivity(
                                     agentSessionId = "live-${notif.agent.orEmpty()}",
                                     sessionId = sessionId,
                                     agentType = notif.agent.orEmpty(),
                                     phase = notif.phase,
                                     detail = notif.detail,
                                     updatedAt = 0L,
+                                    subject = notif.subject,
                                 )
+                                mutableLivePhase.value = next
+                                if (normalized == "calling_tool" || normalized == "running_command") {
+                                    mutableLiveSteps.update { current ->
+                                        val last = current.lastOrNull()
+                                        if (last != null && last.phase == next.phase && last.detail == next.detail && last.subject == next.subject) {
+                                            current
+                                        } else {
+                                            current + next
+                                        }
+                                    }
+                                }
                             }
                         }
                         is LiveNotification.ChatDraftReset -> {
                             if (!notif.sessionId.equals(sessionId, ignoreCase = true)) return@collect
                             mutableLiveDraft.value = null
+                            mutableLiveThinking.value = null
+                            mutableLiveSteps.value = emptyList()
                             mutableLivePhase.value = null
                         }
                         else -> Unit
@@ -416,6 +467,10 @@ class ChatViewModel(
 
     /** Asks the engine to stop the active turn in this chat. */
     fun stopTurn() {
+        mutableLivePhase.value = null
+        mutableLiveDraft.value = null
+        mutableLiveThinking.value = null
+        mutableLiveSteps.value = emptyList()
         viewModelScope.launch {
             Executor.run(
                 context = "chat $sessionId: stop turn",
@@ -634,11 +689,17 @@ class ChatViewModel(
         if (answer.isEmpty()) return
         mutableComposer.value = mutableComposer.value.copy(sending = true, error = null)
         mutableLastError.value = null
+        mutableLiveThinking.value = null
+        mutableLiveSteps.value = emptyList()
+        mutableLivePhase.value = pendingThinkingActivity()
         viewModelScope.launch {
             val ok = Executor.run(
                 context = "chat: send answer",
                 onError = { error, raw ->
                     log("chat: sending an answer failed: $raw")
+                    if (mutableLivePhase.value?.agentSessionId == PENDING_AGENT_SESSION_ID) {
+                        mutableLivePhase.value = null
+                    }
                     mutableComposer.value = mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
                     errorCenter?.report(error) { sendAnswer(text) }
                 },
@@ -659,12 +720,18 @@ class ChatViewModel(
         val keys = uploads.hold()
         mutableComposer.value = current.copy(sending = true, error = null)
         mutableLastError.value = null
+        mutableLiveThinking.value = null
+        mutableLiveSteps.value = emptyList()
+        mutableLivePhase.value = pendingThinkingActivity()
         viewModelScope.launch {
             try {
                 Executor.run(
                     context = "chat: send",
                     onError = { error, raw ->
                         log("chat: send failed: $raw")
+                        if (mutableLivePhase.value?.agentSessionId == PENDING_AGENT_SESSION_ID) {
+                            mutableLivePhase.value = null
+                        }
                         mutableComposer.value = mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
                         errorCenter?.report(error) { send() }
                     },
@@ -678,6 +745,15 @@ class ChatViewModel(
             }
         }
     }
+
+    private fun pendingThinkingActivity(): AgentActivity = AgentActivity(
+        agentSessionId = PENDING_AGENT_SESSION_ID,
+        sessionId = sessionId,
+        agentType = "chitchat",
+        phase = "thinking",
+        detail = null,
+        updatedAt = 0L,
+    )
 
     private suspend fun runLogged(context: String, block: suspend () -> Unit) {
         try {

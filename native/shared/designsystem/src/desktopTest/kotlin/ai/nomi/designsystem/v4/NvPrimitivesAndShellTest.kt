@@ -326,6 +326,27 @@ class NvPrimitivesAndShellTest {
     }
 
     @Test
+    fun `aura surfaces breathe while Nomi works`() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            NomiTheme(dark = true, reducedMotion = false) {
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.width(120.dp).height(60.dp)) {
+                        NvAuraBackdrop(Modifier.fillMaxSize(), active = true)
+                    }
+                    NvAuraHalo(size = 80.dp, active = true)
+                    NvComposerFrame(focused = false, active = true) {
+                        Text("Working")
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_200)
+        rule.onNodeWithTag(NV_COMPOSER_FRAME_TAG).assertExists()
+        rule.onNodeWithText("Working").assertExists()
+    }
+
+    @Test
     fun `modal surface renders header content and dismisses on close button`() {
         var dismissed = false
         show(width = 1280.dp) {

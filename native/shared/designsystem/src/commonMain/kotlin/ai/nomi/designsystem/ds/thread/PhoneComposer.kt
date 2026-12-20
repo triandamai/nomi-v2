@@ -10,6 +10,7 @@ import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.targetHeight
 import ai.nomi.designsystem.generated.NomiPenRadius
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.v4.NvComposerFrame
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -142,6 +143,9 @@ fun PhoneComposer(
     /** Lets the screen put the caret in the field. */
     focus: FocusRequester? = null,
     clock: () -> Long = ::monotonicMillis,
+    /** Wraps the message pill in the v4 aura rim (`NvComposerFrame`) and animates it while [active]. */
+    aura: Boolean = false,
+    active: Boolean = false,
 ) {
     val state = rememberComposerField(value, onValueChange, mentions)
     val guard = rememberSendGuard(clock)
@@ -184,32 +188,46 @@ fun PhoneComposer(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(PhoneGap), verticalAlignment = Alignment.Bottom) {
                     if (onAttach != null) PhoneRound(ATTACH_LABEL, Ds.surface2, onClick = onAttach) { DsIcon(Lucide.Plus, PhoneButtonGlyph, Ds.text2) }
-                    Row(
-                        Modifier
-                            .testTag(PHONE_PILL_TAG)
-                            .weight(1f)
-                            .heightIn(min = PhoneButton)
-                            .clip(pillShape(lines))
-                            .background(Ds.surface)
-                            .border(Hairline, Ds.borderStrong, pillShape(lines))
-                            .padding(start = PhonePillStart, end = PhonePillEnd),
-                        horizontalArrangement = Arrangement.spacedBy(PhonePillGap),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        ComposerTextField(
-                            state, placeholder, Ds.phone.copy(lineHeight = PhoneFieldLine),
-                            Modifier.weight(1f).heightIn(max = PhoneMaxField).padding(top = PhonePillTop, bottom = PhonePillBottom).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
-                            onKey = { event ->
-                                if (event.type == KeyEventType.KeyDown && event.key.isEnter() && !event.isShiftPressed) { send(); true } else false
-                            },
-                            onLines = { lines = it },
-                        )
-                        if (onMic != null) {
-                            Box(
-                                Modifier.size(targetHeight(PhoneMicGlyph + PhonePillTop + PhonePillBottom)).clickable(role = Role.Button, onClick = onMic).semantics { contentDescription = RECORD_LABEL },
-                                contentAlignment = Alignment.Center,
-                            ) { DsIcon(Lucide.Mic, PhoneMicGlyph, Ds.text2) }
+                    val shape = pillShape(lines)
+                    val pill: @Composable (Modifier) -> Unit = { pillModifier ->
+                        Row(
+                            pillModifier
+                                .testTag(PHONE_PILL_TAG)
+                                .heightIn(min = PhoneButton)
+                                .clip(shape)
+                                .background(Ds.surface)
+                                .then(if (aura) Modifier else Modifier.border(Hairline, Ds.borderStrong, shape))
+                                .padding(start = PhonePillStart, end = PhonePillEnd),
+                            horizontalArrangement = Arrangement.spacedBy(PhonePillGap),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            ComposerTextField(
+                                state, placeholder, Ds.phone.copy(lineHeight = PhoneFieldLine),
+                                Modifier.weight(1f).heightIn(max = PhoneMaxField).padding(top = PhonePillTop, bottom = PhonePillBottom).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
+                                onKey = { event ->
+                                    if (event.type == KeyEventType.KeyDown && event.key.isEnter() && !event.isShiftPressed) { send(); true } else false
+                                },
+                                onLines = { lines = it },
+                            )
+                            if (onMic != null) {
+                                Box(
+                                    Modifier.size(targetHeight(PhoneMicGlyph + PhonePillTop + PhonePillBottom)).clickable(role = Role.Button, onClick = onMic).semantics { contentDescription = RECORD_LABEL },
+                                    contentAlignment = Alignment.Center,
+                                ) { DsIcon(Lucide.Mic, PhoneMicGlyph, Ds.text2) }
+                            }
                         }
+                    }
+                    if (aura) {
+                        NvComposerFrame(
+                            focused = state.focused,
+                            active = active || sending,
+                            shape = shape,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            pill(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        pill(Modifier.weight(1f))
                     }
                     when {
                         sending && onStop != null -> PhoneRound(STOP_LABEL, Ds.text, onClick = ::stop) { DsIcon(Lucide.Square, PhoneStopGlyph, Ds.bg) }
@@ -217,7 +235,7 @@ fun PhoneComposer(
                         ready -> PhoneRound(SEND_LABEL, Ds.accent, onClick = ::send) { DsIcon(Lucide.ArrowUp, PhoneButtonGlyph, Ds.accentInk) }
                     }
                 }
-                if (writing && ((onModel != null && model != null) || onCrew != null)) {
+                if ((writing || aura) && ((onModel != null && model != null) || onCrew != null)) {
                     Row(Modifier.padding(horizontal = PhoneToolsInset), horizontalArrangement = Arrangement.spacedBy(PhoneToolsGap), verticalAlignment = Alignment.CenterVertically) {
                         if (onModel != null && model != null) {
                             PhoneChip("Model: $model", onModel) {

@@ -9,6 +9,49 @@ import type { ChatEvent } from './events';
 
 export type Phase = { phase: string; detail: string | null; subject: string | null };
 
+export type LiveActivityStep = {
+	tool: string;
+	target?: string;
+	kind: 'read' | 'edit' | 'run' | 'search' | 'think' | 'check';
+};
+
+function phaseToActivity(phase: string, detail: string | null, subject: string | null): LiveActivityStep | null {
+	if (phase === 'waiting' || phase === 'writing_reply' || phase === 'retrying') return null;
+	if (phase === 'running_command') {
+		return { tool: 'Ran', target: detail ?? subject ?? 'command', kind: 'run' };
+	}
+	if (phase === 'calling_tool' && detail) {
+		const kind: LiveActivityStep['kind'] =
+			detail === 'write_file' || detail === 'write_files' || detail === 'edit_file' || detail === 'delete_file'
+				? 'edit'
+				: detail === 'run_command'
+					? 'run'
+					: detail === 'web_search' || detail === 'search_files'
+						? 'search'
+						: detail === 'read_file' || detail === 'read_web_page' || detail === 'list_files'
+							? 'read'
+							: 'think';
+		const label =
+			detail === 'write_file' || detail === 'write_files'
+				? 'Writing'
+				: detail === 'edit_file'
+					? 'Editing'
+					: detail === 'delete_file'
+						? 'Deleting'
+						: detail === 'read_file'
+							? 'Reading'
+							: detail === 'web_search'
+								? 'Searching web'
+								: detail === 'search_files'
+									? 'Searching files'
+									: detail === 'run_command'
+										? 'Running'
+										: detail.replace(/_/g, ' ');
+		return { tool: label, target: subject ?? undefined, kind };
+	}
+	return null;
+}
+
 /** One agent's thinking this turn, kept apart from the others working at the same time: keyed by
  * its agent session (or the turn, from a backend that doesn't say), all it has thought across its
  * tool steps, and how long that took from the first word to the last. */
@@ -42,6 +85,8 @@ export type LiveTurn = {
 	/** The agent sessions working this turn: who, on what model (said with its thinking phase), and since when. */
 	sessions: Record<string, { agent: string; model: string | null; startedAt: number }>;
 	phase: Phase | null;
+	/** Tool/phase steps observed live during the current turn for ThinkingTimeline. */
+	activities?: LiveActivityStep[];
 	/** The person stopped the crew: what streams after that is ignored. */
 	stopRequested: boolean;
 	/** The reply ended short of a message, with what was written kept. */
@@ -61,6 +106,7 @@ export const idleTurn = (): LiveTurn => ({
 	streams: [],
 	sessions: {},
 	phase: null,
+	activities: [],
 	stopRequested: false,
 	end: null,
 	tokens: null,
@@ -81,6 +127,7 @@ export function turnStopped(turn: LiveTurn, now: number): LiveTurn {
 		pending: false,
 		openTurns: [],
 		phase: null,
+	activities: [],
 		stopRequested: true,
 		reply: written ? turn.reply : emptyStream(),
 		end: written ? { status: 'stopped', elapsedMs: now - (turn.startedAt ?? now), reason: '' } : null,
@@ -188,6 +235,15 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 			const known = turn.sessions[event.agent_session_id];
 			const agent = event.agent_display_name ?? known?.agent ?? turn.agent;
 			const model = event.model ?? known?.model ?? null;
+			const nextStep = phaseToActivity(event.phase, event.detail ?? null, event.subject ?? null);
+			const prevActivities = turn.activities ?? [];
+			const last = prevActivities.at(-1);
+			const activities =
+				isWaiting
+					? prevActivities
+					: nextStep && (!last || last.tool !== nextStep.tool || last.target !== nextStep.target)
+						? [...prevActivities, nextStep]
+						: prevActivities;
 			return {
 				...turn,
 				openTurns,
@@ -195,6 +251,7 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				streams: turn.streams.map((stream) => (stream.key === event.agent_session_id ? { ...stream, agent: agent ?? stream.agent, model: model ?? stream.model } : stream)),
 				agent: event.agent_display_name ?? turn.agent,
 				phase: isWaiting ? null : { phase: event.phase, detail: event.detail ?? null, subject: event.subject ?? null },
+				activities,
 				startedAt: isWaiting ? turn.startedAt : (turn.startedAt ?? now),
 			};
 		}

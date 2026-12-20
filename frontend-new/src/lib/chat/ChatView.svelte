@@ -2251,13 +2251,13 @@
 								<TurnNote kind="box" icon={Hourglass} text={m.phone_retried_note({ seconds: String(retried.seconds) })} />
 							{/if}
 						{/if}
-						{#if entry.reasoning.length > 0}
+						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
 							{#if !pane}
 								<ThinkingTimeline
 									elapsed={v4ThinkingElapsed(message.id)}
-									steps={v4ThinkingSteps(entry.reasoning)}
+									steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
 								/>
-							{:else}
+							{:else if entry.reasoning.length > 0}
 								<LiveThinking label={reasoningLabel(message.id)} count={wordCount(entry.reasoning.join('\n\n'))} text={entry.reasoning.join('\n\n')} />
 							{/if}
 						{/if}
@@ -2663,14 +2663,19 @@
 					{:else if retrying}
 						<TurnNote kind="box" icon={Hourglass} text={m.retry_note({ attempt: retrying.attempt, max: retrying.max })} />
 					{/if}
-					{#if mainThinking}
+					{@const liveActivities = turn.activities ?? []}
+					{#if mainThinking || liveActivities.length > 0}
 						{#if !pane}
 							<ThinkingTimeline
 								working={!turn.reply.text && working}
+								defaultOpen={!turn.reply.text && working}
 								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
-								steps={v4ThinkingSteps([mainThinking])}
+								steps={[
+									...liveActivities,
+									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
+								]}
 							/>
-						{:else}
+						{:else if mainThinking}
 							<LiveThinking
 								live={!turn.reply.text && working}
 								label={turn.reply.text && (mainStream?.thoughtFor ?? turn.thoughtFor) ? m.reasoning_thought_for_time({ time: workingFor(Math.max(1000, mainStream?.thoughtFor ?? turn.thoughtFor ?? 0)) }) : m.reasoning_thinking()}
@@ -2680,11 +2685,12 @@
 						{/if}
 					{:else if !turn.reply.text && working}
 						{#if !pane}
-							<div class="cv-v4-live-step" role="status" aria-live="polite">
-								<span class="cv-v4-pulse-dot" aria-hidden="true"></span>
-								<span>{phaseLabel}</span>
-								{#if elapsed}<span class="cv-v4-step-time">{elapsed}</span>{/if}
-							</div>
+							<ThinkingTimeline
+								working
+								defaultOpen
+								elapsed={elapsed || '1s'}
+								steps={[{ tool: phaseLabel, kind: 'think' }]}
+							/>
 						{:else}
 							<LiveStep step={phaseLabel} {elapsed} />
 						{/if}

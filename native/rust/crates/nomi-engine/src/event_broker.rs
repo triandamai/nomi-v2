@@ -342,6 +342,7 @@ impl LiveFilter {
             LiveNotification::Log { .. } => self.include_logs,
             LiveNotification::TransportPayload { .. } => self.include_transport,
             LiveNotification::ChatDelta { session_id, .. }
+            | LiveNotification::ChatThinkingDelta { session_id, .. }
             | LiveNotification::ChatPhase { session_id, .. }
             | LiveNotification::ChatDraftReset { session_id } => self
                 .session_id

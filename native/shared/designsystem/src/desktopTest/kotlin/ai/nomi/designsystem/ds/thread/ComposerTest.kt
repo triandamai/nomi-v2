@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -397,6 +398,27 @@ class ComposerTest {
         rule.waitForIdle()
         val pill = rule.onNodeWithTag(PHONE_PILL_TAG)
         assertColor(c(light.borderStrong), pill.pixelAt(rule, pill.width().dp / 2, 0.5.dp), "the pill's stroke")
+    }
+
+    @Test
+    fun `wraps the pill in the aura rim only when asked, keeping its one-line height`() {
+        bed.show(width = 390.dp) { PhoneComposer("", {}, {}, "Message") }
+        rule.onAllNodesWithTag(ai.nomi.designsystem.v4.NV_COMPOSER_FRAME_TAG).assertCountEquals(0)
+    }
+
+    @Test
+    fun `an aura composer draws the rim around a one-line pill while Nomi works`() {
+        bed.show(width = 390.dp) { PhoneComposer("", {}, {}, "Message", aura = true, active = true) }
+        rule.onNodeWithTag(ai.nomi.designsystem.v4.NV_COMPOSER_FRAME_TAG).assertExists()
+        assertDp(38f, rule.onNodeWithTag(PHONE_PILL_TAG).height(), "one line")
+    }
+
+    @Test
+    fun `an aura composer keeps the model chip visible even before the person taps into the field`() {
+        bed.show(width = 390.dp) {
+            PhoneComposer("", {}, {}, "Message", model = "Gemini 2.5 Flash", onModel = {}, aura = true)
+        }
+        named("Model: Gemini 2.5 Flash").assertExists()
     }
 
     @Test
