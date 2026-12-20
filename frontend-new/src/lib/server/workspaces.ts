@@ -112,3 +112,50 @@ export const updateSupportKey = (event: ApiEvent, id: string, keyId: string, inp
 export const revokeSupportKey = (event: ApiEvent, id: string, keyId: string) =>
 	send<void>(event, `${org(id)}/support/keys/${encodeURIComponent(keyId)}`, 'DELETE');
 
+export type BrandKitPaletteSet = {
+	bg: string;
+	surface: string;
+	ink: string;
+	muted: string;
+	accent: string;
+	border: string;
+};
+
+export type BrandKitPalette = BrandKitPaletteSet & {
+	dark?: BrandKitPaletteSet | null;
+};
+
+export type BrandKitTypography = {
+	heading: string;
+	body: string;
+	mono?: string | null;
+};
+
+export type BrandKit = {
+	id: string;
+	org_id: string;
+	name: string;
+	is_default: boolean;
+	logo_url: string | null;
+	palette: BrandKitPalette;
+	typography: BrandKitTypography;
+	radii_px: number | null;
+	tone_notes: string;
+	dos_and_donts: string;
+	source_url: string | null;
+	created_by: string | null;
+	created_at: string;
+	updated_at: string;
+};
+
+export type BrandKitListResponse = {
+	brand_kits: BrandKit[];
+};
+
+export async function loadBrandKits(event: ApiEvent, orgId: string): Promise<{ ok: true; kits: BrandKit[] } | { ok: false; status: number; kits: BrandKit[] }> {
+	const res = await call(event, `${org(orgId)}/brand-kits`);
+	if (!res.ok) return { ok: false, status: res.status, kits: [] };
+	const data = (await res.json().catch(() => ({ brand_kits: [] }))) as Partial<BrandKitListResponse>;
+	return { ok: true, kits: Array.isArray(data.brand_kits) ? data.brand_kits : [] };
+}
+

@@ -356,6 +356,30 @@ suite('releases', () => {
 		expect(list.map((b) => [b.name, b.ci])).toEqual([['staging/0.2.0', 'none']]);
 	});
 
+	it('returns branches and tags together while fetching tags only once', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		let tagCalls = 0;
+		const origListTags = gh.listTags.bind(gh);
+		gh.listTags = async () => {
+			tagCalls++;
+			return origListTags();
+		};
+		const { list, tags } = await releases.listBranchInfoWithTags(gh);
+		expect(list.map((b) => b.name)).toEqual(['staging/0.2.0']);
+		expect(tags).toEqual(state.tags);
+		expect(tagCalls).toBe(1);
+	});
+
+	it('re-throws rate-limited GitHubError from ciState instead of hiding it as none', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		gh.ciState = async () => {
+			throw new GitHubError(403, 'GitHub API rate limit reached.', { rateLimited: true, resetAt: Date.now() + 60_000 });
+		};
+		await expect(releases.listBranchInfo(gh)).rejects.toMatchObject({ rateLimited: true });
+	});
+
 	it('cuts a release branch from a listed staging branch only', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);

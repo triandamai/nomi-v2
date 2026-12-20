@@ -81,7 +81,7 @@ describe('crossDomainRedirect', () => {
 	});
 
 	it('serves the legal pages and their PDFs on the landing domain, and nothing that only starts like them', () => {
-		for (const href of ['https://nomi.build/legal', 'https://nomi.build/legal/privasi?lang=en', 'https://nomi.build/legal/privasi-v1.0-id.pdf']) {
+		for (const href of ['https://nomi.build/legal', 'https://nomi.build/legal/privasi?lang=en', 'https://nomi.build/legal/privasi-v1.0-id.pdf', 'https://nomi.build/terms', 'https://nomi.build/privacy?lang=en']) {
 			expect(crossDomainRedirect(at(href), domains)).toBeNull();
 		}
 		expect(crossDomainRedirect(at('https://nomi.build/legalese'), domains)).toBe('https://app.nomi.build/legalese');

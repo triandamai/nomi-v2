@@ -11,7 +11,7 @@ export const reroute: Reroute = async ({ url, fetch }) => {
 	if (!onLanding(url.hostname, domains) || url.pathname !== '/') return undefined;
 	let beta: 'open' | 'closed' = 'open';
 	try {
-		const response = await fetch('/waitlist/status');
+		const response = await fetch('/waitlist/status', { cache: 'no-store' });
 		if (response.ok) {
 			const body = (await response.json()) as { beta?: 'open' | 'closed' };
 			if (body.beta === 'closed') beta = 'closed';

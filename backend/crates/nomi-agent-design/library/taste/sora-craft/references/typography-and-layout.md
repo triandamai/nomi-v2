@@ -1,21 +1,28 @@
-# Typography, Wrapping & Spatial Layout (DS v4 Craft)
+# Typography, Wrapping & Spatial Layout (Taste 2.6 + DS v4 Craft)
 
-Distilled from Nomi's `better-typography`, `better-layout`, and `nomi-interface-craft` skills for `.pen`, decks, and web interfaces.
+Distilled from Taste Skill 2.6.0 (`Leonxlnx/taste-skill`), Nomi's `better-typography`, `better-layout`, and `nomi-interface-craft` skills for `.pen`, decks, and web interfaces.
 
-## 1. Type Scale, Rhythm & Numbers
-- **Fewer fonts, sizes, and weights:** Stick to 1-2 loaded font families and at most `5-6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). Nothing people must read drops below `12px` (`15-16px` minimum for mobile body and inputs).
-- **Line-height by role:** Display `1.05-1.15`, section headings `1.2-1.3`, UI labels `1.25-1.35`, body prose `1.45-1.6`.
-- **Letter-spacing by size:** Tighten tracking on large display headings (`-0.02em` to `-0.04em`), keep body at `0`, and widen uppercase micro-labels slightly (`+0.04em` to `+0.08em`) — keep authored copy in sentence case and apply caps deliberately only to short metadata.
+## 1. Type Scale, Width-First Fitting & Clearance
+- **Fewer fonts, sizes, and weights:** Stick to 1–2 loaded font families and at most `5–6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). Reserve serif fonts strictly for supplied brand identities or explicit user requests. Nothing people must read drops below `12px` (`15–16px` minimum for mobile body and inputs).
+- **Adjust width and line breaks before tightening tracking:** When a headline or label feels too wide, adjust container width (`max-width` / `width`) and intentional line breaks **first**—never crush letter-spacing just to cram oversized words onto one line. Tighten display tracking gently (`-0.02em` to `-0.03em`) only after line breaks read cleanly; keep body tracking at `0`.
+- **Check accents, descenders, and line-height gaps:** Inspect stacked display lines, diacritics, and ascenders/descenders (`g`, `j`, `p`, `q`, `y`) so tight display leading (`1.08–1.18`) never collides across lines or clips inside `overflow: hidden` / tight padding boxes.
+- **Role-based line height:** Display `1.08–1.18`, section headings `1.2–1.3`, UI labels `1.25–1.35`, body prose `1.45–1.6`.
+- **Sentence case & no uppercase mono chrome:** Keep authored headings, nav, and labels in sentence case. Skip uppercase monospace eyebrow labels (`01 // SYSTEM`) and accent italics in display headlines.
 - **Tabular numbers everywhere values compare or change:** Always apply `tabularNums: true` (`font-variant-numeric: tabular-nums`) on currency (`Rp 4.250.000`), deltas (`+ Rp 150.000`), timestamps, OTP slots, step counters (`2 dari 5`), KPI tiles, and tables.
-- **Deliberate wrapping & zero collisions:**
-  - Cap prose line length at `45-75` characters.
-  - On `.pen` frames, EVERY multi-word text node inside a bounded container MUST set `textGrowth: "fixed-width"` and explicit/fill width so text wraps inside its parent instead of bleeding horizontally.
-  - Never lock a wrapping text node to a single-line fixed height; let auto-layout frames expand vertically around wrapped lines (`height: "fit_content"`).
-  - Reserve `20-30%` extra width for Indonesian and translated UI labels so buttons, tabs, and metric headers never collide or truncate awkwardly.
 
-## 2. Grouping, Alignment & Screen Budgets
-- **Group with space, not lines:** Make the gap *between* unrelated sections `2x-3x` larger than the gap *inside* a group (`24-32px` section gap vs `8-12px` item gap). Remove horizontal dividers whenever whitespace already communicates the boundary.
-- **Align to shared edges:** Keep a consistent left/right content margin (`16-20px` mobile, `24-48px` desktop) across every section. In lists and ledgers (e.g., transaction history, POS cart), keep merchant/item info left-aligned in a `fill_container` column and currency amounts strictly right-aligned in a consistent right column.
-- **Keep controls distinct from content:** Inset interactive buttons cleanly from container edges; borderless text/icon controls need extra hit-area clearance (`>= 8px` gap from neighbors).
-- **Hint at scrollable content cleanly without slicing text:** If a mobile feed continues below the fold, end cleanly above the bottom tab bar with generous bottom padding — never let a fixed tab bar slice the middle of a transaction row or button label.
-- **Content bleeds, controls float:** Full-bleed photos/cards can touch container edges, while navigation bars, FABs, and primary actions sit cleanly inside safe margins with clear separation.
+## 2. Navigation, Grouping & 320px Large-Font Reflow
+- **~16px native-spacing navigation:** Set top-level navigation links near `16px` (`15–16px`) at natural font letter-spacing so menus read effortlessly without looking microscopic or artificially spaced. Keep the `brand` wordmark outside the collapsible menu trigger when folding crowded links at narrow widths.
+- **Quarter-size scattered-copy check:** Zoom out / inspect the layout at quarter size (`25%`). If copy reads as scattered orphan snippets floating across unrelated boxes, regroup related labels, values, and units into fewer, tighter clusters before styling. Verify exact type, crops, and wording back at full size.
+- **320px and large-font reflow:** Every mobile layout (`393px` primary) MUST still reflow cleanly down to `320px` width and larger text sizes without horizontal overflow, clipped buttons, squashed avatars, or colliding label/value columns.
+- **Reserve translation room:** Leave `20–30%` extra horizontal room for Bahasa Indonesia and localized UI labels so buttons, tabs, and metric headers never collide or truncate awkwardly.
+- **Deliberate `.pen` wrapping & zero collisions:**
+  - Cap prose line length at `45–75` characters.
+  - On `.pen` frames, EVERY multi-word text node inside a bounded container MUST set `textGrowth: "fixed-width"` and explicit or `fill_container` width so text wraps inside its parent instead of bleeding horizontally.
+  - Never lock a wrapping text node to a single-line fixed height; let auto-layout frames expand vertically around wrapped lines (`height: "fit_content"`).
+
+## 3. Spatial Rhythm, Edges & Scroll Budgets
+- **Group with space, not lines:** Make the gap *between* unrelated sections `2x–3x` larger than the gap *inside* a group (`24–32px` section gap vs `8–12px` item gap). Remove horizontal dividers whenever whitespace already communicates the boundary.
+- **Align to shared edges:** Keep consistent left/right content margins (`16–20px` mobile, `24–48px` desktop) across every section. In ledgers and cart rows, keep item/merchant text left-aligned in a `fill_container` column and currency amounts right-aligned (`space-between`, `gap: 12`) in a consistent right column.
+- **Pair controls with what they change:** Place filters, toggles, and choice previews directly beside or above the results/totals they govern so edits show immediate visual effects.
+- **Carry a subject & vary distance:** On multi-section sites, carry one anchor subject across sections and shift visual scale midway (and change camera distance on project two in portfolios).
+- **Clean scroll clearance:** End scrollable mobile feeds cleanly above bottom tab bars or raised FABs (`>= 24px` extra clearance) so fixed chrome never slices the middle of a row or covers an action button.

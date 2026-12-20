@@ -5,11 +5,14 @@ import ai.nomi.app.nav.NomiRoute
 import ai.nomi.app.nav.Settings
 import ai.nomi.app.screens.profile.PROFILE_SCREEN_TAG
 import ai.nomi.app.screens.you.YOU_SCREEN_TAG
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.ProfileDayDto
+import ai.nomi.data.ProfileStatsDto
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.ds.profile.PHONE_ACTIVITY_DAY_TAG
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ApiException
+import ai.nomi.driver.CoreDriverException
+import ai.nomi.driver.CoreError
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,7 +28,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -39,31 +44,31 @@ private const val TAB_BAR = "Main"
 private const val NAME_ROW = "Display name"
 private const val USERNAME_ROW = "Username"
 
-/** Profile on a phone: opened from You with the tab bar hidden, and the two fields saved through the profile update. */
 class ProfileScreenTest {
     @get:Rule val rule = createComposeRule()
     private lateinit var graph: TestGraph
-    private lateinit var repository: AppearanceRepository
+    private lateinit var appState: AppStateStore
 
     @BeforeTest
     fun start() {
-        graph = TestGraph()
+        graph = TestGraph().apply { markSignedIn(TEST_ACCOUNT) }
         val app = startKoin { modules(graph.modules) }
-        app.koin.get<ai.nomi.data.SessionScope>().open()
-        runBlocking {
-            app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount(TEST_ACCOUNT)
-        }
-        repository = app.koin.get()
+        appState = app.koin.get()
+        runBlocking { appState.bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        runBlocking { org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close() }
         stopKoin()
     }
 
     private fun show(start: List<NomiRoute> = listOf(Home, Settings), load: Boolean = true) {
-        if (load) runBlocking { repository.refresh() }
+        if (load) {
+            runBlocking {
+                graph.driver.emitEvent(ai.nomi.driver.DomainEventType.ProfileUpdated, ai.nomi.driver.DomainEvent.ProfileUpdated)
+                appState.refreshAccount()
+            }
+        }
         render(start)
     }
 
@@ -117,11 +122,11 @@ class ProfileScreenTest {
     @Test
     fun activity_shows_lifetime_tokens_the_current_streak_and_the_quarter() {
         graph.home.joinedAt = "2026-07-26T08:00:00Z"
-        graph.home.stats = ai.nomi.network.ProfileStatsDto(lifetimeTokens = 412_300, currentStreakDays = 4, bestStreakTarget = 9, longestStreakDays = 7)
+        graph.home.stats = ProfileStatsDto(lifetimeTokens = 412_300, currentStreakDays = 4, bestStreakTarget = 9, longestStreakDays = 7)
         graph.home.activity = listOf(
-            ai.nomi.network.ProfileDayDto("2026-11-24", 12_800),
-            ai.nomi.network.ProfileDayDto("2026-11-25", 3_200),
-            ai.nomi.network.ProfileDayDto("2026-11-17", 6_400),
+            ProfileDayDto("2026-11-24", 12_800),
+            ProfileDayDto("2026-11-25", 3_200),
+            ProfileDayDto("2026-11-17", 6_400),
         )
         show(listOf(Home, Settings, ai.nomi.app.nav.Profile))
         rule.onNodeWithText("TOKEN ACTIVITY").assertExists()
@@ -142,6 +147,10 @@ class ProfileScreenTest {
     @Test
     fun a_profile_that_cannot_load_says_so_and_retry_loads_it() {
         graph.home.failProfile = true
+        runBlocking {
+            graph.driver.emitEvent(ai.nomi.driver.DomainEventType.ProfileUpdated, ai.nomi.driver.DomainEvent.ProfileUpdated)
+            withTimeout(5_000L) { appState.profile.first { it == null } }
+        }
         show(listOf(Home, Settings, ai.nomi.app.nav.Profile), load = false)
         rule.waitUntil { rule.onAllNodes(hasText("Your profile couldn’t load. Try again in a moment.")).fetchSemanticsNodes().isNotEmpty() }
         graph.home.failProfile = false
@@ -166,7 +175,7 @@ class ProfileScreenTest {
 
     @Test
     fun a_taken_username_says_so() {
-        graph.home.nextProfileSave = Result.failure(ApiException(409, "that username is already taken"))
+        graph.home.nextProfileSaveError = CoreDriverException(CoreError.ConflictError("username_taken", "that username is already taken"))
         openField(USERNAME_ROW)
         type("@siti")
         save().assertIsEnabled().performClick()

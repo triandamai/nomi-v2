@@ -3,9 +3,9 @@
 Key traits:
 - `1080x1350`, `72px` margin on every slide.
 - **NEVER ship a bare photo slide with zero headline or CTA copy.** ALWAYS put the full-bleed photo + dark linear scrim in the slide frame's `fill` array (`[{"type":"image","src":"_images/..."},{"type":"linear",...}]`), NEVER as a separate child rectangle sitting on top of text.
-- **Slide 1 (Cover):** Bold Fraunces display hook (`76-84px`) + concise subtitle + top brand/counter bar (`01 / 03`) over full-bleed photo + bottom dark scrim.
-- **Slide 2 (Value/Breakdown):** Warm editorial paper (`#FAF7F2`) with numbered hairline rows (`01`, `02`, `03`) — crisp contrast, zero card borders.
-- **Slide 3 (Closing CTA):** Full-bleed photo + rich dark scrim carrying a clear visit/order CTA headline, street address, opening hours, and single high-contrast CTA pill (`03 / 03`).
+- **Slide 1 (Cover):** Bold display hook (`76-84px`; serif `Fraunces` only when brand identity supplies it or requested) + concise subtitle + top brand/counter bar (`1 / 3`) over full-bleed photo + bottom dark scrim.
+- **Slide 2 (Value/Breakdown):** Warm editorial paper (`#FAF7F2`) with crisp hairline rows — strong contrast, zero card borders, no decorative `01/02` chrome.
+- **Slide 3 (Closing CTA):** Full-bleed photo + rich dark scrim carrying a clear visit/order CTA headline, street address, opening hours, and single high-contrast CTA pill (`3 / 3`).
 
 ```json
 [
@@ -32,8 +32,8 @@ Key traits:
         "layout": "horizontal",
         "justifyContent": "space-between",
         "children": [
-          { "type": "text", "id": "ig1-brand", "content": "KOPI TEDUH · BANDUNG", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "letterSpacing": 1.6, "fill": "#FAF7F2" },
-          { "type": "text", "id": "ig1-idx", "content": "01 / 03", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "fill": "#FAF7F2" }
+          { "type": "text", "id": "ig1-brand", "content": "Kopi Teduh · Bandung", "fontFamily": "Plus Jakarta Sans", "fontSize": 22, "fontWeight": 600, "fill": "#FAF7F2" },
+          { "type": "text", "id": "ig1-idx", "content": "1 / 3", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "tabularNums": true, "fill": "#FAF7F2" }
         ]
       },
       {
@@ -72,8 +72,8 @@ Key traits:
         "layout": "horizontal",
         "justifyContent": "space-between",
         "children": [
-          { "type": "text", "id": "ig3-brand", "content": "KOPI TEDUH · BANDUNG", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "letterSpacing": 1.6, "fill": "#FAF7F2" },
-          { "type": "text", "id": "ig3-idx", "content": "03 / 03", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "fill": "#FAF7F2" }
+          { "type": "text", "id": "ig3-brand", "content": "Kopi Teduh · Bandung", "fontFamily": "Plus Jakarta Sans", "fontSize": 22, "fontWeight": 600, "fill": "#FAF7F2" },
+          { "type": "text", "id": "ig3-idx", "content": "3 / 3", "fontFamily": "IBM Plex Mono", "fontSize": 22, "fontWeight": 600, "tabularNums": true, "fill": "#FAF7F2" }
         ]
       },
       {
@@ -93,7 +93,7 @@ Key traits:
             "cornerRadius": 999,
             "fill": "#E07A47",
             "children": [
-              { "type": "text", "id": "ig3-cta-txt", "content": "Mampir ke Bar Manual Brew →", "fontFamily": "Plus Jakarta Sans", "fontSize": 28, "fontWeight": 600, "fill": "#FAF7F2" }
+              { "type": "text", "id": "ig3-cta-txt", "content": "Mampir ke bar manual brew", "fontFamily": "Plus Jakarta Sans", "fontSize": 28, "fontWeight": 600, "fill": "#FAF7F2" }
             ]
           }
         ]

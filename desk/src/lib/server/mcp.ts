@@ -1,9 +1,11 @@
 import { renderLlmsFull } from '$lib/domain/brain';
+import { isSafeSlug } from '$lib/domain/sora-labs';
 import { ISSUE_STATUSES } from '$lib/domain/types';
 import { activeBoard, AgentTaskError, assignTask, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from './agent-tasks';
 import { ChatError, createMessage } from './chat-repo';
 import { sql } from './db';
 import { loadWorkspace } from './repo';
+import { getSoraReferenceDetail, searchSoraMoodboard } from './sora-labs-repo';
 import { getWikiPage, listWikiPages } from './wiki-repo';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -131,6 +133,44 @@ export const TOOLS = [
 		description: 'Post a short milestone, blocker or ship note to a Portal Chat channel, e.g. ship-log.',
 		inputSchema: { type: 'object', properties: { channel: { ...str, description: 'Channel slug or name, e.g. ship-log.' }, body: str }, required: ['channel', 'body'] },
 	},
+	{
+		name: 'sora_search_moodboard',
+		title: 'Search Sora moodboard',
+		description:
+			'Search the online Sora Labs design reference moodboard with mood synonyms, OKLab palette matching, live Glicko-2 scores, and Style-Graph neighbors. Returns strong, good, related, and discovery picks with exact brand names, fonts, palette_5, and why_it_matches.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				prompt: { ...str, description: 'Design mood, product vertical, typography, or layout query.' },
+				mode: { type: 'string', enum: ['dark', 'light'] },
+				vertical: { ...str, description: 'Optional vertical filter, e.g. devtools, fintech, ai.' },
+				target_color: { ...str, description: 'Optional target hex color for OKLab palette matching.' },
+				similar_to: { ...str, description: 'Optional reference slug for Style-Graph neighbor traversal.' },
+				limit: { type: 'integer', minimum: 1, maximum: 50 },
+			},
+			required: ['prompt'],
+		},
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: 'sora_get_reference_extract',
+		title: 'Get Sora reference extract',
+		description:
+			'Fetch a single Sora Labs reference brand_system extract (optionally sliced to specific modules) with source_url and hero_image_url.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				slug: { ...str, description: 'Reference slug from sora_search_moodboard.' },
+				modules: {
+					type: 'array',
+					items: str,
+					description: 'Optional module keys to include, e.g. ["profile", "colours", "typography", "surfaces", "interactions", "layout", "page_sections"].',
+				},
+			},
+			required: ['slug'],
+		},
+		annotations: { readOnlyHint: true },
+	},
 ] as const;
 
 const RESOURCES = [
@@ -226,6 +266,48 @@ async function callTool(name: string, args: Json, base: AgentCaller): Promise<un
 			if (!ch) throw new AgentTaskError(404, `No channel "${ref}".`);
 			const msg = await createMessage(ch.id, memberId, { body: need(args, 'body').slice(0, 4000) });
 			return { posted: true, channel: ch.slug, messageId: msg.id };
+		}
+		case 'sora_search_moodboard': {
+			const prompt = s(args.prompt)?.trim() ?? '';
+			const mode = args.mode === 'dark' || args.mode === 'light' ? args.mode : undefined;
+			const vertical = s(args.vertical)?.trim() || undefined;
+			const targetColor = s(args.target_color)?.trim() || undefined;
+			const similarTo = s(args.similar_to)?.trim() || undefined;
+			const limit = n(args.limit);
+			return searchSoraMoodboard({
+				prompt,
+				mode,
+				vertical,
+				targetColor,
+				similarTo,
+				limit,
+			});
+		}
+		case 'sora_get_reference_extract': {
+			const slug = need(args, 'slug').toLowerCase();
+			if (!isSafeSlug(slug)) {
+				throw new AgentTaskError(400, `Invalid reference slug "${slug}".`);
+			}
+			const modules = Array.isArray(args.modules)
+				? args.modules.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map((m) => m.trim())
+				: undefined;
+			const detail = await getSoraReferenceDetail(slug, modules && modules.length > 0 ? { modules } : undefined);
+			if (!detail) {
+				throw new AgentTaskError(404, `Reference "${slug}" not found.`);
+			}
+			const meta = detail.metadata ?? {};
+			return {
+				slug: detail.slug,
+				brand_name: typeof meta.brand_name === 'string' ? meta.brand_name : typeof meta.name === 'string' ? meta.name : detail.slug,
+				title: typeof meta.title === 'string' ? meta.title : detail.slug,
+				source_url: typeof meta.source_url === 'string' ? meta.source_url : '',
+				hero_image_url: detail.hero_image_url,
+				mode: typeof meta.mode === 'string' ? meta.mode : '',
+				vertical: typeof meta.vertical === 'string' ? meta.vertical : '',
+				is_golden: detail.is_golden,
+				modules: modules ?? ['all'],
+				brand_system: detail.brand_system,
+			};
 		}
 		default:
 			throw new RpcError(-32602, `Unknown tool: ${name}`);

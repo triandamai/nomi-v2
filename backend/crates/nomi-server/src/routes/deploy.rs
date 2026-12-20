@@ -172,7 +172,7 @@ pub struct PublishRow {
 }
 
 const PUBLISH_COLUMNS: &str = "pp.id, pp.environment, pp.status, pp.url, pp.error, pp.files_version, COALESCE(pp.version, pp.files_version) AS version, pp.rollback_of, \
-     (CASE WHEN pp.deploy_provider = 'cloudflare' THEN pp.artifact_key IS NOT NULL ELSE pp.source_key IS NOT NULL END) AS can_roll_back, \
+     (CASE WHEN pp.deploy_provider IN ('cloudflare', 'fly') THEN pp.artifact_key IS NOT NULL ELSE pp.source_key IS NOT NULL END) AS can_roll_back, \
      COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS created_by, \
      pp.created_at, pp.finished_at, pp.failure, COALESCE(rb.version, rb.files_version) AS rollback_of_version, pp.started_by_agent, \
      pp.deploy_provider, pp.build_runner \
@@ -302,49 +302,47 @@ pub async fn overview(
             .await
             .map_err(internal("failed to list publishes"))?;
     mark_live(&mut publishes);
-    let on_cf = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE;
+    let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+    let router = crate::deploy_interactor::RoutingDeployInteractor::new();
     let publish_url = publishes
         .iter()
         .find(|p| p.environment == DEFAULT_ENV && p.status == "succeeded" && p.url.as_deref().map_or(false, |u| !crate::routes::showcase::is_relay_url(u)))
         .or_else(|| publishes.iter().find(|p| p.environment == DEFAULT_ENV && p.status == "succeeded" && p.url.is_some()))
         .and_then(|p| p.url.clone());
-    let live = if on_cf {
-        publish_url.as_ref().map(|u| {
-            json!({
-                "provider": "cloudflare",
-                "status": "running",
-                "url": u,
-                "services": [{
-                    "name": "web",
-                    "kind": "worker",
-                    "status": "running",
-                    "url": u,
-                }]
-            })
-        })
-    } else {
-        match (client(&state), target.shipyard_app.as_deref()) {
-            (Ok(client), Some(app)) => client.get_env(&target.org_key(), app, DEFAULT_ENV).await.ok(),
-            _ => None,
-        }
-    };
-    let live_url = if on_cf {
+    let live = router
+        .for_target(&target)
+        .live_status(&ctx, &target, DEFAULT_ENV, publish_url.as_deref())
+        .await;
+    let is_external = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || target.deploy_provider == crate::fly_deploy::PROVIDER_FLY;
+    let live_url = if is_external {
         None
     } else {
         live.as_ref().and_then(crate::routes::showcase::live_web_url)
     };
     let url = live_url.or(publish_url);
-    let cf_available = crate::configuration::cloudflare_hosting_for(&state.pool, Some(&state.settings_key))
-        .await
-        .is_some();
+    let available = router.any_available(&ctx).await;
+    let app = match target.deploy_provider.as_str() {
+        crate::fly_deploy::PROVIDER_FLY => target
+            .fly_app_name
+            .clone()
+            .or_else(|| target.cf_script_name.clone())
+            .or_else(|| target.shipyard_app.clone()),
+        crate::cloudflare_deploy::PROVIDER_CLOUDFLARE => target
+            .cf_script_name
+            .clone()
+            .or_else(|| target.fly_app_name.clone())
+            .or_else(|| target.shipyard_app.clone()),
+        _ => target
+            .shipyard_app
+            .clone()
+            .or_else(|| target.fly_app_name.clone())
+            .or_else(|| target.cf_script_name.clone()),
+    };
     Ok(Json(DeployOverview {
-        available: state.shipyard.is_some() || cf_available,
+        available,
         role,
-        app: if on_cf {
-            target.cf_script_name.clone().or_else(|| target.shipyard_app.clone())
-        } else {
-            target.shipyard_app.clone().or_else(|| target.cf_script_name.clone())
-        },
+        app,
         database: database_name(database_kind(&state, project_id).await?),
         url,
         publishes,
@@ -563,18 +561,35 @@ pub(crate) async fn start_publish(
     let settings_key = state.settings_key();
     let relay = crate::project_relays::for_request(state.pool(), settings_key.as_ref(), project_id, "production").await?;
 
-    if crate::cloudflare_deploy::should_use_cloudflare(state.pool(), settings_key.as_ref(), &target, database, on_relay).await {
-        return crate::cloudflare_deploy::start_cloudflare_publish(
-            state,
-            &target,
-            environment,
-            files,
-            relay,
-            user_id,
-            agent,
-            None,
-        )
-        .await;
+    let configured_hosting = crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await;
+    match crate::deploy_interactor::choose_deploy_provider(configured_hosting, &target, database, on_relay) {
+        crate::deploy_interactor::DeployProviderKind::Fly => {
+            return crate::fly_deploy::start_fly_publish(
+                state,
+                &target,
+                environment,
+                files,
+                relay,
+                user_id,
+                agent,
+                None,
+            )
+            .await;
+        }
+        crate::deploy_interactor::DeployProviderKind::Cloudflare => {
+            return crate::cloudflare_deploy::start_cloudflare_publish(
+                state,
+                &target,
+                environment,
+                files,
+                relay,
+                user_id,
+                agent,
+                None,
+            )
+            .await;
+        }
+        crate::deploy_interactor::DeployProviderKind::Shipyard => {}
     }
 
     let client = client(state)?;
@@ -650,17 +665,22 @@ pub async fn rollback(
         return Err((StatusCode::CONFLICT, "only a publish that succeeded can be rolled back to".to_string()));
     }
     let target = target(&state, project_id).await?;
-    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
-        let row = crate::cloudflare_deploy::rollback_cloudflare_publish(
-            &state,
-            &target,
-            publish_id,
-            &environment,
-            artifact_key.as_deref(),
-            source_key.as_deref(),
-            claims.sub,
-        )
-        .await?;
+    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    {
+        let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+        let row = crate::deploy_interactor::RoutingDeployInteractor::new()
+            .for_publish_provider(&deploy_provider)
+            .rollback(
+                &ctx,
+                &target,
+                publish_id,
+                &environment,
+                artifact_key.as_deref(),
+                source_key.as_deref(),
+                claims.sub,
+            )
+            .await?;
         return Ok((StatusCode::ACCEPTED, Json(row)));
     }
 
@@ -752,14 +772,16 @@ pub async fn get_publish(
             .await
             .map_err(internal("failed to load publish"))?
             .ok_or((StatusCode::NOT_FOUND, "publish not found".to_string()))?;
-    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    {
         let publish = publish_row(&state.pool, project_id, publish_id).await?;
         let deployments = vec![json!({
             "service": "web",
             "id": publish_id.to_string(),
             "deployment_id": publish_id.to_string(),
             "status": pub_status,
-            "provider": "cloudflare",
+            "provider": deploy_provider,
         })];
         return Ok(Json(PublishDetail { publish, deployments }));
     }
@@ -892,7 +914,9 @@ pub async fn get_deployment(
 ) -> Result<Json<Value>, ApiError> {
     project_role(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
-    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    {
         if let Ok(pub_id) = Uuid::parse_str(&deployment_id) {
             if let Ok(row) = publish_row(&state.pool, project_id, pub_id).await {
                 let mut steps = vec![json!({
@@ -900,12 +924,17 @@ pub async fn get_deployment(
                     "status": row.status,
                 })];
                 if row.status == "succeeded" {
-                    steps.push(json!({ "name": "cloudflare_upload", "status": "succeeded" }));
+                    let deploy_step = if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
+                        "fly_machine_deploy"
+                    } else {
+                        "cloudflare_upload"
+                    };
+                    steps.push(json!({ "name": deploy_step, "status": "succeeded" }));
                 }
                 return Ok(Json(json!({
                     "deployment_id": deployment_id,
                     "service": "web",
-                    "provider": "cloudflare",
+                    "provider": target.deploy_provider,
                     "status": row.status,
                     "steps": steps,
                     "failure": row.failure,
@@ -941,43 +970,11 @@ pub async fn runtime_logs(
     let target = target(&state, project_id).await?;
     let env = env_of(&EnvQuery { environment: query.environment.clone() })?;
     let service = query.service.clone().unwrap_or_else(|| "web".to_string());
-    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
-        if service != "web" {
-            if let (Some(app), Ok(shipyard)) = (target.shipyard_app.as_deref(), client(&state)) {
-                let backend_app = crate::relay_backend::backend_app(app);
-                if let Ok(mut logs) = shipyard
-                    .service_logs(&target.org_key(), &backend_app, &env, &service, query.tail.unwrap_or(300), query.since.as_deref())
-                    .await
-                {
-                    let lines = nomi_shipyard::log_lines(&logs);
-                    if let Some(fields) = logs.as_object_mut() {
-                        fields.insert("lines".to_string(), json!(lines));
-                    }
-                    return Ok(Json(logs));
-                }
-            }
-        }
-        let slug = target.cf_script_name.as_deref().ok_or((
-            StatusCode::NOT_FOUND,
-            "this project hasn't been published yet".to_string(),
-        ))?;
-        return Ok(Json(json!({
-            "service": service,
-            "provider": "cloudflare",
-            "script": crate::cloudflare_deploy::script_name_for_env(slug, &env),
-            "lines": [],
-        })));
-    }
-    let app = published_app(&target)?;
-    let mut logs = client(&state)?
-        .service_logs(&target.org_key(), app, &env, &service, query.tail.unwrap_or(300), query.since.as_deref())
-        .await
-        .map_err(shipyard_error)?;
-    // The Monitor shows text lines, whichever shape Shipyard sent them in.
-    let lines = nomi_shipyard::log_lines(&logs);
-    if let Some(fields) = logs.as_object_mut() {
-        fields.insert("lines".to_string(), json!(lines));
-    }
+    let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+    let logs = crate::deploy_interactor::RoutingDeployInteractor::new()
+        .for_target(&target)
+        .runtime_logs(&ctx, &target, &env, &service, query.tail.unwrap_or(300), query.since.as_deref())
+        .await?;
     Ok(Json(logs))
 }
 
@@ -991,24 +988,11 @@ pub async fn usage(
     project_role(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
     let env = env_of(&query)?;
-    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
-        let slug = target.cf_script_name.as_deref().ok_or((
-            StatusCode::NOT_FOUND,
-            "this project hasn't been published yet".to_string(),
-        ))?;
-        return Ok(Json(json!({
-            "provider": "cloudflare",
-            "environment": env,
-            "script": crate::cloudflare_deploy::script_name_for_env(slug, &env),
-            "services": [{
-                "name": "web",
-                "kind": "worker",
-                "status": "running",
-            }]
-        })));
-    }
-    let app = published_app(&target)?;
-    let usage = client(&state)?.usage(&target.org_key(), app, &env).await.map_err(shipyard_error)?;
+    let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+    let usage = crate::deploy_interactor::RoutingDeployInteractor::new()
+        .for_target(&target)
+        .usage(&ctx, &target, &env)
+        .await?;
     Ok(Json(usage))
 }
 
@@ -1053,6 +1037,18 @@ pub async fn metrics(
             .metrics(&script, cf_range)
             .await
             .map_err(crate::cloudflare_deploy::cloudflare_error)?
+    } else if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
+        let app_name = target.fly_app_name.as_deref().ok_or((
+            StatusCode::NOT_FOUND,
+            "this project hasn't been published yet".to_string(),
+        ))?;
+        json!({
+            "provider": crate::fly_deploy::PROVIDER_FLY,
+            "environment": env,
+            "app": crate::fly_deploy::app_name_for_env(app_name, &env),
+            "range": query.range.as_deref().unwrap_or("24h"),
+            "series": [],
+        })
     } else {
         let app = published_app(&target)?;
         client(&state)?.metrics(&target.org_key(), app, &env, range, None).await.map_err(shipyard_error)?
@@ -1112,25 +1108,18 @@ pub async fn take_offline(
     require_admin(&state.pool, project_id, claims.sub).await?;
     valid_env(&environment)?;
     let target = target(&state, project_id).await?;
-    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
-        crate::cloudflare_deploy::take_offline_cloudflare(&state, &target, &environment).await?;
-        crate::routes::showcase::hide_when_offline(&state.pool, project_id, &environment).await;
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    let app = published_app(&target)?;
-    client(&state)?.delete_env(&target.org_key(), app, &environment).await.map_err(shipyard_error)?;
-    let _ = sqlx::query("DELETE FROM project_relays WHERE project_id = $1 AND env = $2")
-        .bind(project_id)
-        .bind(&environment)
-        .execute(&state.pool)
-        .await;
+    let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+    crate::deploy_interactor::RoutingDeployInteractor::new()
+        .for_target(&target)
+        .take_offline(&ctx, &target, &environment)
+        .await?;
     crate::routes::showcase::hide_when_offline(&state.pool, project_id, &environment).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `DELETE /api/projects/:id`: terminates the project. Its Cloudflare Worker (when hosted on
-/// Cloudflare), its Shipyard apps (the web app and its `<app>-backend` Relay), its shared dev
-/// Relay schema, and its stored files go everywhere. The chat stays.
+/// `DELETE /api/projects/:id`: terminates the project. Its Fly.io app, its Cloudflare Worker, its
+/// Shipyard apps (the web app and its `<app>-backend` Relay), its shared dev Relay schema, and its
+/// stored files go everywhere. The chat stays.
 pub async fn delete_project(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
@@ -1138,17 +1127,23 @@ pub async fn delete_project(
 ) -> Result<StatusCode, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
+    let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
+    let router = crate::deploy_interactor::RoutingDeployInteractor::new();
     if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
         || target.cf_script_name.is_some()
     {
-        crate::cloudflare_deploy::delete_cloudflare_resources(
-            &state.pool,
-            &state.http_client,
-            Some(&state.settings_key),
-            project_id,
-            target.cf_script_name.as_deref(),
-        )
-        .await;
+        router
+            .for_kind(crate::deploy_interactor::DeployProviderKind::Cloudflare)
+            .delete_resources(&ctx, &target)
+            .await;
+    }
+    if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+        || target.fly_app_name.is_some()
+    {
+        router
+            .for_kind(crate::deploy_interactor::DeployProviderKind::Fly)
+            .delete_resources(&ctx, &target)
+            .await;
     }
     if let Some(app) = target.shipyard_app.as_deref() {
         if let Ok(shipyard) = client(&state) {

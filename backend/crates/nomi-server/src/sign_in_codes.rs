@@ -7,7 +7,7 @@ use std::sync::Arc;
 use nomi_auth::email_code::{Challenge, Purpose, CODE_TTL_SECONDS};
 use nomi_auth::password_reset::RESET_TTL_SECONDS;
 use nomi_i18n::Locale;
-use nomi_mail::layout::{Action, BrandedEmail, Sender};
+use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, Sender};
 use nomi_mail::{Email, Mailer};
 
 #[derive(Clone)]
@@ -72,7 +72,7 @@ pub fn code_email(challenge: &Challenge, code: &str, locale: Locale) -> Email {
         crew_label: locale.t("email.crew_label"),
         footer: format!("{} {}", locale.t(reason), locale.t("email.tagline")),
     }
-    .build()
+    .build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
 }
 
 /// The email with the link that lets someone choose a new password (`url` opens the reset page).
@@ -91,7 +91,7 @@ pub fn reset_email(to: &str, url: String, locale: Locale) -> Email {
         crew_label: locale.t("email.crew_label"),
         footer: format!("{} {}", locale.t("password_reset.reason"), locale.t("email.tagline")),
     }
-    .build()
+    .build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
 }
 
 #[cfg(test)]

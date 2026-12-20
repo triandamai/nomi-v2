@@ -2,7 +2,9 @@ package ai.nomi.designsystem.theme
 
 import ai.nomi.designsystem.generated.NomiPalettes
 import ai.nomi.designsystem.generated.NomiPenColors
+import ai.nomi.designsystem.generated.NomiV4Colors
 import ai.nomi.designsystem.generated.PenColors
+import ai.nomi.designsystem.generated.V4Colors
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -41,6 +43,9 @@ private val LocalMetaStyle = staticCompositionLocalOf<TextStyle> {
 private val LocalPenColors = staticCompositionLocalOf<PenColors> {
     error("NomiTheme { } is missing from the composition")
 }
+private val LocalV4Colors = staticCompositionLocalOf<V4Colors> {
+    error("NomiTheme { } is missing from the composition")
+}
 private val LocalPenDark = staticCompositionLocalOf { false }
 private val LocalCoarsePointer = staticCompositionLocalOf { false }
 private val LocalPenFamilies = staticCompositionLocalOf<PenFamilies> {
@@ -56,6 +61,9 @@ private val LocalBubbleShapes = staticCompositionLocalOf<NomiBubbleShapes> {
 object NomiTheme {
     /** The pen colours for the current scheme (frontend-new's tokens). */
     val pen: PenColors @Composable @ReadOnlyComposable get() = LocalPenColors.current
+
+    /** The v4 OKLCH-derived colours for the current scheme (frontend-new/src/lib/ui/tokens.css). */
+    val v4: V4Colors @Composable @ReadOnlyComposable get() = LocalV4Colors.current
 
     /** True in the dark scheme. */
     val dark: Boolean @Composable @ReadOnlyComposable get() = LocalPenDark.current
@@ -90,6 +98,7 @@ fun NomiTheme(
     content: @Composable () -> Unit,
 ) {
     val pen = if (dark) NomiPenColors.dark else NomiPenColors.light
+    val v4 = if (dark) NomiV4Colors.dark else NomiV4Colors.light
     val families = nomiFontFamilies()
     val penFamilies = penFontFamilies()
     val typography = nomiTypography(families)
@@ -107,6 +116,7 @@ fun NomiTheme(
     val metaStyle = nomiMetaStyle(typography, families)
     CompositionLocalProvider(
         LocalPenColors provides pen,
+        LocalV4Colors provides v4,
         LocalPenDark provides dark,
         LocalCoarsePointer provides coarsePointer,
         LocalPenFamilies provides penFamilies,

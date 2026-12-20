@@ -3,7 +3,7 @@
   "version": "0.1.5",
   "description": "Client for Nomi Relay: data, auth, storage, realtime and functions for apps Nomi builds.",
   "type": "module",
-  "license": "MIT",
+  "license": "Elastic-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/triandamai/nomi-v2.git",

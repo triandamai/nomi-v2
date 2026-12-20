@@ -13,7 +13,6 @@ type EdgeCache = {
 };
 
 const cache = new Map<string, CacheEntry<unknown>>();
-const inflight = new Map<string, Promise<unknown>>();
 
 const isTestEnv = () => typeof process !== 'undefined' && Boolean(process.env?.VITEST);
 
@@ -38,7 +37,7 @@ async function readEdgeCache<T>(cacheKey: string): Promise<CacheEntry<T> | null>
 	}
 }
 
-function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds: number, waitUntil?: (p: Promise<unknown>) => void): void {
+async function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds: number): Promise<void> {
 	const store = edgeCache();
 	if (!store || maxAgeSeconds <= 0) return;
 	const res = new Response(JSON.stringify(entry), {
@@ -47,8 +46,11 @@ function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds
 			'cache-control': `public, max-age=${Math.max(1, Math.floor(maxAgeSeconds))}`,
 		},
 	});
-	const put = store.put(edgeCacheRequest(cacheKey), res).catch(() => {});
-	if (waitUntil) waitUntil(put);
+	try {
+		await store.put(edgeCacheRequest(cacheKey), res);
+	} catch {
+		// Edge cache writes are best-effort.
+	}
 }
 
 export function isLocalApiUrl(baseUrl: string): boolean {
@@ -67,15 +69,19 @@ export function withTimeout(init: RequestInit | undefined, timeoutMs: number): R
 
 export function clearPublicCache(): void {
 	cache.clear();
-	inflight.clear();
 }
 
-export function invalidatePublicCache(key: string): void {
+export async function invalidatePublicCache(key: string): Promise<void> {
 	const cacheKey = `${apiUrl('')}:${key}`;
 	cache.delete(cacheKey);
-	inflight.delete(cacheKey);
 	const store = edgeCache();
-	if (store) void store.delete(edgeCacheRequest(cacheKey)).catch(() => {});
+	if (store) {
+		try {
+			await store.delete(edgeCacheRequest(cacheKey));
+		} catch {
+			// Edge cache deletes are best-effort.
+		}
+	}
 }
 
 export type PublicCacheOptions<T> = {
@@ -85,33 +91,33 @@ export type PublicCacheOptions<T> = {
 	fallbackTtlMs?: number;
 	fallback: T;
 	forceCache?: boolean;
-	waitUntil?: (promise: Promise<unknown>) => void;
+	fresh?: boolean;
 };
 
+/**
+ * Shared Cloudflare POP (caches.default) or in-process fallback TTL + stale-if-error
+ * cache for public, non-user-specific API reads. Never shares in-flight Promises across
+ * requests so Cloudflare Workers never throws cross-request promise resolution errors.
+ */
 export async function cachedPublic<T>(options: PublicCacheOptions<T>, loader: () => Promise<{ ok: true; value: T } | { ok: false }>): Promise<T> {
 	const base = apiUrl('');
 	const useCache = options.forceCache === true || (!isTestEnv() && !isLocalApiUrl(base));
 	const cacheKey = `${base}:${options.key}`;
 	const now = Date.now();
+	const hasEdge = edgeCache() !== null;
+	let staleHit: CacheEntry<T> | undefined;
 
 	if (useCache) {
-		const hit = (cache.get(cacheKey) as CacheEntry<T> | undefined) ?? (await readEdgeCache<T>(cacheKey)) ?? undefined;
+		const hit = hasEdge
+			? ((await readEdgeCache<T>(cacheKey)) ?? undefined)
+			: (cache.get(cacheKey) as CacheEntry<T> | undefined);
 		if (hit) {
-			cache.set(cacheKey, hit);
-			if (now < hit.expiresAt) return hit.value;
-			if (now < hit.staleUntil) {
-				if (!inflight.has(cacheKey)) {
-					const bg = refreshEntry(cacheKey, options, loader).catch(() => {});
-					if (options.waitUntil) options.waitUntil(bg);
-				}
-				return hit.value;
-			}
+			if (!options.fresh && now < hit.expiresAt) return hit.value;
+			if (now < hit.staleUntil) staleHit = hit;
 		}
-		const pending = inflight.get(cacheKey) as Promise<T> | undefined;
-		if (pending) return pending;
 	}
 
-	return refreshEntry(cacheKey, options, loader, useCache);
+	return refreshEntry(cacheKey, options, loader, useCache, hasEdge, staleHit);
 }
 
 async function refreshEntry<T>(
@@ -119,41 +125,33 @@ async function refreshEntry<T>(
 	options: PublicCacheOptions<T>,
 	loader: () => Promise<{ ok: true; value: T } | { ok: false }>,
 	useCache = true,
+	hasEdge = false,
+	staleHit?: CacheEntry<T>,
 ): Promise<T> {
-	const promise = (async () => {
-		try {
-			const result = await loader();
-			const now = Date.now();
-			if (result.ok) {
-				if (useCache) {
-					const staleMs = options.staleMs ?? options.ttlMs * 10;
-					const entry: CacheEntry<T> = { value: result.value, expiresAt: now + options.ttlMs, staleUntil: now + options.ttlMs + staleMs };
-					cache.set(cacheKey, entry);
-					writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000, options.waitUntil);
-				}
-				return result.value;
+	try {
+		const result = await loader();
+		const now = Date.now();
+		if (result.ok) {
+			if (useCache) {
+				const staleMs = options.staleMs ?? options.ttlMs * 10;
+				const entry: CacheEntry<T> = { value: result.value, expiresAt: now + options.ttlMs, staleUntil: now + options.ttlMs + staleMs };
+				if (hasEdge) await writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000);
+				else cache.set(cacheKey, entry);
 			}
-			const fallbackTtl = options.fallbackTtlMs ?? 15_000;
-			if (useCache && fallbackTtl > 0) {
-				const entry: CacheEntry<T> = { value: options.fallback, expiresAt: now + fallbackTtl, staleUntil: now + fallbackTtl };
-				cache.set(cacheKey, entry);
-				writeEdgeCache(cacheKey, entry, fallbackTtl / 1000);
-			}
-			return options.fallback;
-		} catch {
-			const fallbackTtl = options.fallbackTtlMs ?? 15_000;
-			if (useCache && fallbackTtl > 0) {
-				const now = Date.now();
-				const entry: CacheEntry<T> = { value: options.fallback, expiresAt: now + fallbackTtl, staleUntil: now + fallbackTtl };
-				cache.set(cacheKey, entry);
-				writeEdgeCache(cacheKey, entry, fallbackTtl / 1000);
-			}
-			return options.fallback;
-		} finally {
-			inflight.delete(cacheKey);
+			return result.value;
 		}
-	})();
+	} catch {
+		// Fall through to stale-if-error or fallback below.
+	}
 
-	if (useCache) inflight.set(cacheKey, promise);
-	return promise;
+	const now = Date.now();
+	const fallbackTtl = options.fallbackTtlMs ?? 15_000;
+	const value = staleHit ? staleHit.value : options.fallback;
+	if (useCache && fallbackTtl > 0) {
+		const staleUntil = staleHit ? Math.max(staleHit.staleUntil, now + fallbackTtl) : now + fallbackTtl;
+		const entry: CacheEntry<T> = { value, expiresAt: now + fallbackTtl, staleUntil };
+		if (hasEdge) await writeEdgeCache(cacheKey, entry, (staleUntil - now) / 1000);
+		else cache.set(cacheKey, entry);
+	}
+	return value;
 }

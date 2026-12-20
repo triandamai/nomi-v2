@@ -62,6 +62,16 @@ describe('sign in or create: the email alone', () => {
 			data: { alert: { kind: 'code_email_failed', status: 502 } },
 		});
 		expect(await start({ email: 'ana@example.com' }, () => 'unreachable').run()).toMatchObject({ status: 503, data: { alert: { kind: 'unreachable' } } });
+		for (const kind of ['registration_disabled', 'login_disabled', 'auth_restricted'] as const) {
+			expect(await start({ email: 'ana@example.com' }, () => json({ error: kind }, 403)).run()).toMatchObject({
+				status: 403,
+				data: { method: 'code', fields: {}, alert: { kind } },
+			});
+		}
+		expect(await thrown(start({ email: 'ana@example.com' }, () => json({ error: 'beta_closed' }, 403)).run)).toMatchObject({
+			status: 303,
+			location: '/waitlist?from=sign-in&email=ana%40example.com',
+		});
 	});
 });
 
@@ -117,6 +127,18 @@ describe('sign in: the password', () => {
 		expect(event.jar.get('nm_last_sign_in')).toBe('email');
 	});
 
+	it('redirects to the waitlist when password login gets beta_closed', async () => {
+		const { run } = signIn({ email: 'new@example.com', password: 'pw' }, () => json({ error: 'beta_closed' }, 403));
+		expect(await thrown(run)).toMatchObject({ status: 303, location: '/waitlist?from=sign-in&email=new%40example.com' });
+		for (const kind of ['login_disabled', 'auth_restricted'] as const) {
+			const restricted = signIn({ email: 'new@example.com', password: 'pw' }, () => json({ error: kind }, 403));
+			expect(await restricted.run()).toMatchObject({
+				status: 403,
+				data: { method: 'password', fields: {}, alert: { kind } },
+			});
+		}
+	});
+
 	it('never sends someone to another site after signing in', async () => {
 		const { event, run } = signIn({ email: 'ana@gmail.com', password: 'pw' }, () => json({ verification }), 'http://localhost/sign-in?redirect_to=https%3A%2F%2Fevil.test');
 		await thrown(run);
@@ -140,6 +162,9 @@ describe('sign in: the page', () => {
 
 	it('says why Google came back, and that a new password is ready', async () => {
 		expect(await page('http://localhost/sign-in?google_error=conflict')).toMatchObject({ googleError: 'conflict', passwordChanged: false });
+		expect(await page('http://localhost/sign-in?google_error=registration_disabled')).toMatchObject({ googleError: 'registration_disabled' });
+		expect(await page('http://localhost/sign-in?google_error=login_disabled')).toMatchObject({ googleError: 'login_disabled' });
+		expect(await page('http://localhost/sign-in?google_error=auth_restricted')).toMatchObject({ googleError: 'auth_restricted' });
 		expect(await page('http://localhost/sign-in?google_error=whatever')).toMatchObject({ googleError: 'failed' });
 		expect(await page('http://localhost/sign-in?reset=1')).toMatchObject({ googleError: null, passwordChanged: true });
 	});
@@ -158,6 +183,19 @@ describe('sign in: the page', () => {
 	it('keeps where the person is going and the email they came with', async () => {
 		expect(await page('http://localhost/sign-in?redirect_to=%2Finvite%2Fabc&email=ana%40example.com')).toMatchObject({ redirectTo: '/invite/abc', email: 'ana@example.com' });
 		expect(await page('http://localhost/sign-in?redirect_to=%2F%2Fevil.test')).toMatchObject({ redirectTo: null, email: '' });
+	});
+
+	it('reports whether waitlist mode is active', async () => {
+		expect(
+			await page('http://localhost/sign-in', (call) =>
+				call.url.endsWith('/api/waitlist/status') ? json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' }) : json({ available: false }),
+			),
+		).toMatchObject({ waitlistActive: false });
+		expect(
+			await page('http://localhost/sign-in', (call) =>
+				call.url.endsWith('/api/waitlist/status') ? json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' }) : json({ available: false }),
+			),
+		).toMatchObject({ waitlistActive: true });
 	});
 
 	it('sends someone already signed in on to where they were going', async () => {

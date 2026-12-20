@@ -7,6 +7,30 @@ const port = Number(process.env.STUB_API_PORT ?? 4180);
 /** The device id that sees Nomi down for maintenance (smoke.e2e.ts). */
 const MAINTENANCE_DEVICE = '00000000-0000-4000-8000-00000000d0e5';
 const BETA_CLOSED_DEVICE = '00000000-0000-4000-8000-0000000be7a0';
+const stubReferralState = {
+	displayName: 'Alice W.',
+	disqualified: false,
+	reason: '',
+	campaigns: [
+		{
+			id: 'camp-1',
+			wave: 1,
+			subject: 'Kenalan dulu, gua Trian dari Nomi',
+			body: 'Makasih udah gabung daftar tunggu Nomi.',
+			action_label: 'Baca manifestonya',
+			action_url: '/manifesto',
+			sender: 'ceo',
+			audience: {},
+			status: 'draft',
+			created_at: '2026-12-18T08:00:00Z',
+			sent_at: null,
+			queued: 0,
+			sent: 0,
+			failed: 0,
+			unsubscribed: 0,
+		},
+	],
+};
 
 const LEGAL = {
 	privasi: {
@@ -45,6 +69,61 @@ const server = createServer((req, res) => {
 	if (req.url === '/api/waitlist/status') {
 		const beta = req.headers['x-device-id'] === BETA_CLOSED_DEVICE ? 'closed' : 'open';
 		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ open: true, closed_message: '', launch_date: '2027-02-07', beta }));
+	}
+	if (req.method === 'GET' && req.url?.startsWith('/api/waitlist/referrer/')) {
+		const code = decodeURIComponent(req.url.slice('/api/waitlist/referrer/'.length)).toUpperCase();
+		const valid = code === 'ALICE123';
+		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ valid, display_name: valid ? 'Alice W.' : '' }));
+	}
+	if (req.method === 'POST' && req.url === '/api/waitlist/verify') {
+		let body = '';
+		req.on('data', (chunk) => (body += chunk));
+		req.on('end', () => {
+			const { token = '' } = JSON.parse(body || '{}');
+			if (token !== 'a'.repeat(64) && token !== 'b'.repeat(64)) {
+				return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_token' }));
+			}
+			const emptyBoard = token === 'b'.repeat(64);
+			const payload = {
+				email: emptyBoard ? 'baru@warungkopi.id' : 'alice@kopisenja.id',
+				status: 'waiting',
+				already_verified: false,
+				referral_code: emptyBoard ? 'BARU2027' : 'ALICE123',
+				display_name: emptyBoard ? 'Baru B.' : stubReferralState.displayName,
+				verified_referrals: emptyBoard ? 0 : 12,
+				pending_referrals: emptyBoard ? 0 : 3,
+				rank: emptyBoard ? null : 1,
+				reward_tokens: emptyBoard ? 0 : 100_000_000,
+				disqualified: false,
+				total_participants: emptyBoard ? 1 : 482,
+				prize_tiers: [
+					{ rank_from: 1, rank_to: 1, tokens: 100_000_000 },
+					{ rank_from: 2, rank_to: 2, tokens: 50_000_000 },
+					{ rank_from: 3, rank_to: 3, tokens: 10_000_000 },
+					{ rank_from: 4, rank_to: 10, tokens: 2_000_000 },
+				],
+				leaderboard: emptyBoard
+					? []
+					: [
+							{ rank: 1, display_name: stubReferralState.displayName, verified_referrals: 12, reward_tokens: 100_000_000, is_you: true },
+							{ rank: 2, display_name: 'Citra L.', verified_referrals: 9, reward_tokens: 50_000_000, is_you: false },
+							{ rank: 3, display_name: 'Doni P.', verified_referrals: 6, reward_tokens: 10_000_000, is_you: false },
+							{ rank: 4, display_name: 'Kopi Senja', verified_referrals: 4, reward_tokens: 2_000_000, is_you: false },
+						],
+			};
+			return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+		});
+		return;
+	}
+	if (req.method === 'PATCH' && req.url === '/api/waitlist/profile') {
+		let body = '';
+		req.on('data', (chunk) => (body += chunk));
+		req.on('end', () => {
+			const { display_name = '' } = JSON.parse(body || '{}');
+			stubReferralState.displayName = String(display_name).trim() || 'Alice W.';
+			res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ display_name: stubReferralState.displayName }));
+		});
+		return;
 	}
 	if (req.method === 'POST' && (req.url === '/api/waitlist' || req.url === '/api/waitlist/events')) {
 		let body = '';
@@ -94,6 +173,7 @@ const server = createServer((req, res) => {
 					permissions: [
 						'nomi:admin:dashboard:[view,write,manage]',
 						'nomi:admin:user:[view]',
+						'nomi:admin:waitlist:[view,write,manage]',
 					],
 				}),
 			);
@@ -102,6 +182,113 @@ const server = createServer((req, res) => {
 		return res
 			.writeHead(200, { 'content-type': 'application/json' })
 			.end(JSON.stringify({ display_name: 'Raka Pratama', avatar_url: null }));
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/waitlist/referrals')) {
+		const parsed = new URL(req.url, 'http://stub');
+		if (req.method === 'PATCH' && parsed.pathname.endsWith('/eligibility')) {
+			let body = '';
+			req.on('data', (chunk) => (body += chunk));
+			req.on('end', () => {
+				const { disqualified = false, reason = '' } = JSON.parse(body || '{}');
+				stubReferralState.disqualified = Boolean(disqualified);
+				stubReferralState.reason = String(reason || '');
+				res.writeHead(204).end();
+			});
+			return;
+		}
+		if (parsed.pathname === '/api/admin/waitlist/referrals.csv') {
+			return res
+				.writeHead(200, {
+					'content-type': 'text/csv; charset=utf-8',
+					'content-disposition': 'attachment; filename="nomi-waitlist-referrals-2026-12-18.csv"',
+				})
+				.end('rank,email,display_name,referral_code,verified_referrals,pending_referrals,same_ip_flagged,reward_tokens,disqualified,disqualified_reason\n1,alice@kopisenja.id,Alice W.,ALICE123,12,3,1,100000000,false,\n');
+		}
+		const aliceDisq = stubReferralState.disqualified;
+		const rows = [
+			{
+				id: 'ref-1',
+				rank: aliceDisq ? null : 1,
+				email: 'alice@kopisenja.id',
+				name: 'Alice Wijaya',
+				display_name: stubReferralState.displayName,
+				referral_code: 'ALICE123',
+				verified_referrals: 12,
+				pending_referrals: 3,
+				same_ip_flagged_count: 1,
+				reward_tokens: aliceDisq ? 0 : 100_000_000,
+				disqualified: aliceDisq,
+				disqualified_reason: stubReferralState.reason,
+				created_at: '2026-12-15T10:00:00Z',
+				last_referral_at: '2026-12-18T08:00:00Z',
+			},
+			{
+				id: 'ref-2',
+				rank: aliceDisq ? 1 : 2,
+				email: 'citra@contoh.id',
+				name: 'Citra Lestari',
+				display_name: 'Citra L.',
+				referral_code: 'CITRA456',
+				verified_referrals: 9,
+				pending_referrals: 1,
+				same_ip_flagged_count: 0,
+				reward_tokens: aliceDisq ? 100_000_000 : 50_000_000,
+				disqualified: false,
+				disqualified_reason: '',
+				created_at: '2026-12-16T10:00:00Z',
+				last_referral_at: '2026-12-18T07:00:00Z',
+			},
+		];
+		return res.writeHead(200, { 'content-type': 'application/json' }).end(
+			JSON.stringify({
+				summary: {
+					total_referrers: 18,
+					total_referred_signups: 64,
+					verified_referred_signups: 48,
+					pending_referred_signups: 16,
+					referral_share_pct: 32.5,
+					total_prize_pool_tokens: 174_000_000,
+				},
+				prize_tiers: [
+					{ rank_from: 1, rank_to: 1, tokens: 100_000_000 },
+					{ rank_from: 2, rank_to: 2, tokens: 50_000_000 },
+					{ rank_from: 3, rank_to: 3, tokens: 10_000_000 },
+					{ rank_from: 4, rank_to: 10, tokens: 2_000_000 },
+				],
+				entries: rows,
+			}),
+		);
+	}
+	if (isAdminToken && req.url === '/api/admin/waitlist/campaigns') {
+		if (req.method === 'POST') {
+			let body = '';
+			req.on('data', (chunk) => (body += chunk));
+			req.on('end', () => {
+				const draft = JSON.parse(body || '{}');
+				const created = {
+					id: `camp-${stubReferralState.campaigns.length + 1}`,
+					wave: stubReferralState.campaigns.length + 1,
+					subject: draft.subject || '',
+					body: draft.body || '',
+					action_label: draft.action_label || '',
+					action_url: draft.action_url || '',
+					sender: draft.sender === 'ceo' ? 'ceo' : 'nomi',
+					audience: draft.audience || {},
+					status: 'draft',
+					created_at: '2026-12-18T09:00:00Z',
+					sent_at: null,
+					queued: 0,
+					sent: 0,
+					failed: 0,
+					unsubscribed: 0,
+					reach: 120,
+				};
+				stubReferralState.campaigns.unshift(created);
+				res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify(created));
+			});
+			return;
+		}
+		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(stubReferralState.campaigns));
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/analytics/')) {
 		const parsed = new URL(req.url, 'http://stub');

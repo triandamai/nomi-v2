@@ -24,6 +24,9 @@
 	{#if meta}
 		<title>{meta.title}</title>
 		{#if meta.canonical}<link rel="canonical" href={meta.canonical} />{/if}
+		{#each meta.alternates as alt (`${alt.hreflang}:${alt.href}`)}
+			<link rel="alternate" hreflang={alt.hreflang} href={alt.href} />
+		{/each}
 		{#if meta.structured}{@html `<script type="application/ld+json">${meta.structured}</script>`}{/if}
 	{/if}
 	{#each tags as tag (tag.name ?? tag.property)}

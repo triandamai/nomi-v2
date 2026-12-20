@@ -16,9 +16,22 @@ const unsubscribe = async (answer: Response | 'unreachable', token = TOKEN) => {
 
 describe('unsubscribing from news and offers (Legal / Unsubscribe)', () => {
 	it('asks first: opening the link changes nothing', async () => {
-		const api = fakeBackend(() => new Response(null, { status: 204 }));
-		expect(await load(fakeEvent({ params: { token: TOKEN }, fetch: api.fetch }) as never)).toMatchObject({ valid: true, notifications: '/settings/general' });
-		expect(api.calls).toEqual([]);
+		const api = fakeBackend(() => new Response(JSON.stringify({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' }), { status: 200 }));
+		expect(await load(fakeEvent({ params: { token: TOKEN }, fetch: api.fetch }) as never)).toMatchObject({
+			valid: true,
+			notifications: '/settings/general',
+			waitlistActive: false,
+		});
+		expect(api.calls.filter((call) => call.method !== 'GET')).toEqual([]);
+	});
+
+	it('reports waitlistActive when waitlist mode is active', async () => {
+		const api = fakeBackend(() => new Response(JSON.stringify({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' }), { status: 200 }));
+		expect(await load(fakeEvent({ params: { token: TOKEN }, fetch: api.fetch }) as never)).toMatchObject({
+			valid: true,
+			waitlist: '/waitlist',
+			waitlistActive: true,
+		});
 	});
 
 	it('says at once that a link without a real token doesn’t work', async () => {

@@ -5,6 +5,7 @@ import { resolveTaskCard } from '$lib/domain/task-match';
 import type { IssueStatus } from '$lib/domain/types';
 import { createMessage } from './chat-repo';
 import { sql } from './db';
+import { formatRateLimitMessage, isRateLimitResponse, parseRateLimitReset } from './github';
 import { createIssue } from './projects-repo';
 import { parseIssueCreate } from './projects-validate';
 import { getSettings, log } from './repo';
@@ -222,6 +223,9 @@ export async function syncRecentGitHubPrs(): Promise<{ scanned: number; matched:
 	});
 	if (!res.ok) {
 		const err = (await res.json().catch(() => ({}))) as { message?: string };
+		if (isRateLimitResponse(res, err.message)) {
+			throw new Error(formatRateLimitMessage(parseRateLimitReset(res)));
+		}
 		throw new Error(err.message || `GitHub API returned ${res.status}`);
 	}
 	const list = (await res.json()) as Record<string, any>[];

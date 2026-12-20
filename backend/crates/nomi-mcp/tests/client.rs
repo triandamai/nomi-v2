@@ -90,6 +90,82 @@ async fn calls_a_tool_and_reads_its_answer_from_an_event_stream() {
 }
 
 #[tokio::test]
+async fn parses_tool_annotations_and_is_read_only() {
+    let server = server().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"method": "tools/list"})))
+        .respond_with(rpc(json!({"tools": [
+            {
+                "name": "sora_search_references",
+                "description": "Search references.",
+                "annotations": {
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                }
+            },
+            {
+                "name": "sora_record_lesson",
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": false
+                }
+            },
+            {
+                "name": "unannotated"
+            }
+        ]})))
+        .mount(&server)
+        .await;
+
+    let http = nomi_mcp::http_client();
+    let tools = McpClient::new(&http, &server.uri()).list_tools().await.unwrap();
+    assert_eq!(tools.len(), 3);
+    assert!(tools[0].is_read_only());
+    let ann = tools[0].annotations.as_ref().unwrap();
+    assert_eq!(ann.read_only_hint, Some(true));
+    assert_eq!(ann.destructive_hint, Some(false));
+    assert_eq!(ann.idempotent_hint, Some(true));
+    assert_eq!(ann.open_world_hint, Some(false));
+
+    assert!(!tools[1].is_read_only());
+    let ann1 = tools[1].annotations.as_ref().unwrap();
+    assert_eq!(ann1.read_only_hint, Some(false));
+    assert_eq!(ann1.destructive_hint, Some(false));
+    assert_eq!(ann1.idempotent_hint, None);
+    assert_eq!(ann1.open_world_hint, None);
+
+    assert!(!tools[2].is_read_only());
+    assert_eq!(tools[2].annotations, None);
+}
+
+#[tokio::test]
+async fn call_tool_content_extracts_base64_png_image_blocks() {
+    let server = server().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"method": "tools/call", "params": {"name": "sora_contact_sheet"}})))
+        .respond_with(rpc(json!({
+            "content": [
+                {"type": "text", "text": "{\"tile_count\": 1}"},
+                {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="}
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let http = nomi_mcp::http_client();
+    let result = McpClient::new(&http, &server.uri())
+        .call_tool_content("sora_contact_sheet", &json!({"query": "editorial"}))
+        .await
+        .unwrap();
+    assert_eq!(result.text, "{\"tile_count\": 1}\n[image]");
+    assert_eq!(result.images.len(), 1);
+    assert_eq!(result.images[0].media_type, "image/png");
+    assert_eq!(result.images[0].data, "iVBORw0KGgo=");
+}
+
+#[tokio::test]
 async fn a_long_answer_is_cut_to_what_an_agent_can_take() {
     let server = server().await;
     Mock::given(method("POST"))

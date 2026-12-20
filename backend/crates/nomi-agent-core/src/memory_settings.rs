@@ -296,6 +296,10 @@ pub async fn refresh_profile(
     };
     let response = match nomi_llm::complete(provider, request).await {
         Ok(r) => r,
+        Err(nomi_llm::LlmError::BetaClosed) => {
+            tracing::debug!(%user_id, "memory profile: skipped while public beta is closed");
+            return Ok(false);
+        }
         Err(e) => {
             tracing::warn!(error = %e, %user_id, "memory profile: rewriting failed");
             return Ok(false);

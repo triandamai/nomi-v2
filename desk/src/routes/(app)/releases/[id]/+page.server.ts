@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { GitHubError, github, repoUrl } from '$lib/server/github';
+import { formatGitHubError, GitHubError, github, repoUrl } from '$lib/server/github';
 import { getRelease, leaders } from '$lib/server/releases';
 import type { PageServerLoad } from './$types';
 
@@ -13,10 +13,11 @@ export const load: PageServerLoad = async ({ params, depends }) => {
 	const repo = repoUrl();
 	const gh = github();
 	if (!gh) return { connected: false, release, head: null, repo, leaders: leaders() };
+	if (release.status === 'published') return { connected: true, release, head: null, repo, leaders: leaders() };
 	const head = gh.branchHead(release.branch).then(
 		(found) => ({ sha: found?.sha ?? null, error: found ? null : `Couldn’t find the branch ${release.branch}.` }),
 		(failure) => {
-			if (failure instanceof GitHubError) return { sha: null, error: `GitHub said: ${failure.message}` };
+			if (failure instanceof GitHubError) return { sha: null, error: formatGitHubError(failure) };
 			console.error(failure);
 			return { sha: null, error: HEAD_FAILED };
 		},

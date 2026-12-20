@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crate::blob::{BlobError, BlobStore, StoredObject};
+use crate::blob::{BlobError, BlobStore, StoredObject, UploadedPart};
 use crate::{PresignError, S3Config};
 
 const S3_PREFIX: &str = "projects/";
@@ -122,14 +122,7 @@ impl ProjectStore {
     }
 
     pub async fn put_bytes(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         blob.put_bytes(&full_key, bytes, content_type).await?;
         Ok(())
     }
@@ -158,14 +151,7 @@ impl ProjectStore {
     }
 
     pub async fn get_bytes(&self, key: &str) -> Result<Option<Vec<u8>>, ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         if let Some(bytes) = blob.get_bytes(&full_key).await? {
             return Ok(Some(bytes));
         }
@@ -175,15 +161,75 @@ impl ProjectStore {
         }
     }
 
-    pub async fn delete_object(&self, key: &str) -> Result<(), ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+    fn resolve_target(&self, key: &str) -> (BlobStore, Option<PathBuf>, String) {
+        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let full_key = match &inner.blob {
+            BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+            BlobStore::Disk(_) => key.to_string(),
         };
+        (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+    }
+
+    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
+        if let Some(size) = blob.head_size(&full_key).await? {
+            return Ok(Some(size));
+        }
+        match &legacy_disk {
+            Some(root) => match tokio::fs::metadata(root.join(key)).await {
+                Ok(meta) if meta.is_file() => Ok(Some(meta.len())),
+                Ok(_) => Ok(None),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+            None => Ok(None),
+        }
+    }
+
+    pub async fn get_bytes_range(&self, key: &str, start: u64, end_inclusive: u64) -> Result<Option<Vec<u8>>, ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
+        if let Some(bytes) = blob.get_bytes_range(&full_key, start, end_inclusive).await? {
+            return Ok(Some(bytes));
+        }
+        match &legacy_disk {
+            Some(root) => Ok(BlobStore::Disk(root.clone()).get_bytes_range(key, start, end_inclusive).await?),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn create_multipart_upload(&self, key: &str, content_type: &str) -> Result<String, ProjectStoreError> {
+        let (blob, _, full_key) = self.resolve_target(key);
+        Ok(blob.create_multipart_upload(&full_key, content_type).await?)
+    }
+
+    pub async fn upload_multipart_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: i32,
+        bytes: Vec<u8>,
+    ) -> Result<UploadedPart, ProjectStoreError> {
+        let (blob, _, full_key) = self.resolve_target(key);
+        Ok(blob.upload_multipart_part(&full_key, upload_id, part_number, bytes).await?)
+    }
+
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: Vec<UploadedPart>,
+    ) -> Result<(), ProjectStoreError> {
+        let (blob, _, full_key) = self.resolve_target(key);
+        Ok(blob.complete_multipart_upload(&full_key, upload_id, parts).await?)
+    }
+
+    pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), ProjectStoreError> {
+        let (blob, _, full_key) = self.resolve_target(key);
+        Ok(blob.abort_multipart_upload(&full_key, upload_id).await?)
+    }
+
+    pub async fn delete_object(&self, key: &str) -> Result<(), ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         blob.delete(&full_key).await?;
         if let Some(root) = &legacy_disk {
             remove_if_exists(&root.join(key)).await?;
@@ -193,14 +239,7 @@ impl ProjectStore {
 
     /// Deletes everything under `prefix` (a whole project, keyed by its id).
     pub async fn delete_prefix(&self, prefix: &str) -> Result<(), ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{prefix}"),
-                BlobStore::Disk(_) => prefix.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(prefix);
         blob.delete_prefix(&full_key).await?;
         if let Some(root) = &legacy_disk {
             remove_dir_if_exists(&root.join(prefix)).await?;
@@ -306,5 +345,35 @@ mod tests {
         let merged = combined.list_prefix("p1/", 100).await.unwrap();
         let merged_keys: Vec<&str> = merged.iter().map(|i| i.key.as_str()).collect();
         assert_eq!(merged_keys, vec!["p1/legacy.html", "p1/new.html"]);
+    }
+
+    #[tokio::test]
+    async fn project_store_multipart_and_range_reads_cover_disk_and_legacy() {
+        let store = ProjectStore::at(temp_root());
+        let upload_id = store.create_multipart_upload("public/demo.mp4", "video/mp4").await.unwrap();
+        let p1 = store.upload_multipart_part("public/demo.mp4", &upload_id, 1, b"abc".to_vec()).await.unwrap();
+        let p2 = store.upload_multipart_part("public/demo.mp4", &upload_id, 2, b"defg".to_vec()).await.unwrap();
+        store.complete_multipart_upload("public/demo.mp4", &upload_id, vec![p1, p2]).await.unwrap();
+
+        assert_eq!(store.head_size("public/demo.mp4").await.unwrap(), Some(7));
+        assert_eq!(store.head_size("public/missing.mp4").await.unwrap(), None);
+        assert_eq!(store.get_bytes_range("public/demo.mp4", 2, 5).await.unwrap(), Some(b"cdef".to_vec()));
+        assert_eq!(store.get_bytes_range("public/missing.mp4", 0, 3).await.unwrap(), None);
+
+        let abort_id = store.create_multipart_upload("public/cancel.mp4", "video/mp4").await.unwrap();
+        store.abort_multipart_upload("public/cancel.mp4", &abort_id).await.unwrap();
+
+        let legacy = temp_root();
+        tokio::fs::create_dir_all(legacy.join("public")).await.unwrap();
+        tokio::fs::write(legacy.join("public/old.bin"), b"0123456789").await.unwrap();
+        let with_legacy = ProjectStore {
+            inner: Arc::new(RwLock::new(ProjectStoreInner {
+                blob: BlobStore::Disk(temp_root()),
+                legacy_disk: Some(legacy),
+            })),
+        };
+        assert_eq!(with_legacy.head_size("public/old.bin").await.unwrap(), Some(10));
+        assert_eq!(with_legacy.head_size("public/none.bin").await.unwrap(), None);
+        assert_eq!(with_legacy.get_bytes_range("public/old.bin", 3, 6).await.unwrap(), Some(b"3456".to_vec()));
     }
 }

@@ -19,7 +19,7 @@ export async function codeFor(address: string, subject: RegExp = /code|confirm/i
 		const message = (await emailsTo(address)).find((m) => subject.test(m.Subject) && Date.parse(m.Created) >= after);
 		const code = message?.Subject.match(/\b(\d{6})\b/)?.[1];
 		if (code) return code;
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	throw new Error(`No code email to ${address} within ${timeoutMs}ms`);
 }
@@ -33,7 +33,7 @@ export async function linkFor(address: string, prefix: string, { timeoutMs = 10_
 			const link = `${body.Text}\n${body.HTML}`.match(new RegExp(`${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^\\s"'<>]*`))?.[0];
 			if (link) return link;
 		}
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	throw new Error(`No email to ${address} linking to ${prefix} within ${timeoutMs}ms`);
 }

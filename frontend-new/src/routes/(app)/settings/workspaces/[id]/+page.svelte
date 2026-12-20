@@ -32,6 +32,7 @@
 	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import WorkspaceSupportSection from './WorkspaceSupportSection.svelte';
+	import WorkspaceBrandKitSection from './WorkspaceBrandKitSection.svelte';
 
 	// Settings › Workspace (App / Settings / Workspace wZm9B): one workspace. Its name (renamed by
 	// owners and admins), its numbers, inviting people (as members or admins), the members with
@@ -209,6 +210,13 @@
 							: []),
 					]}
 				/>
+				<WorkspaceBrandKitSection
+					orgId={detail.id}
+					canManage={manager}
+					initialKits={data.brandKits ?? []}
+					initialError={data.brandKitsError ?? ''}
+					theme={data.theme}
+				/>
 				{#if data.support?.enabled}
 					<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
 				{/if}
@@ -378,6 +386,14 @@
 					{/each}
 				</ul>
 			</section>
+
+			<WorkspaceBrandKitSection
+				orgId={detail.id}
+				canManage={manager}
+				initialKits={data.brandKits ?? []}
+				initialError={data.brandKitsError ?? ''}
+				theme={data.theme}
+			/>
 
 			{#if data.support?.enabled}
 				<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />

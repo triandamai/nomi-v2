@@ -3,26 +3,43 @@ package ai.nomi.feature.home
 import ai.nomi.core.AppError
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
 import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.CrewMemberDto
 import ai.nomi.data.Executor
-import ai.nomi.data.AppearanceRepository
-import ai.nomi.data.ChatRepository
+import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.ModelOptionsDto
 import ai.nomi.data.Session
-import ai.nomi.data.SessionRepository
+import ai.nomi.data.toCrewList
+import ai.nomi.data.toOptionsDto
+import ai.nomi.data.toSessions
+import ai.nomi.data.toSummaryDto
+import ai.nomi.designsystem.v4.NvModelOption
+import ai.nomi.driver.AttachmentScope
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CommandResultData
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.HomeSnapshot
+import ai.nomi.driver.SessionQueryFilter
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
+import ai.nomi.driver.observeSnapshot
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.ComposerUploads
 import ai.nomi.feature.files.PickedFile
 import ai.nomi.feature.files.blockedReason
-import ai.nomi.network.AttachmentsApi
-import ai.nomi.network.CrewMemberDto
-import ai.nomi.network.HomeApi
-import ai.nomi.network.HomeSummaryDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -37,7 +54,6 @@ const val HOME_CREW_LIMIT = 8
 
 private const val MESSAGE_START_FAILED = "Could not start a new chat."
 
-// `HomeGreeting.svelte`: the hour decides the greeting.
 private const val STILL_UP_BEFORE = 5
 private const val MORNING_BEFORE = 12
 private const val AFTERNOON_BEFORE = 18
@@ -83,73 +99,180 @@ data class HomeUiState(
     val draft: String = "",
     val sending: Boolean = false,
     val error: String? = null,
+    val modelLabel: String? = null,
+    val models: List<NvModelOption> = emptyList(),
 ) {
     val workingCount: Int get() = crew.count { it.state == "working" }
 }
 
-private data class HomeExtras(
-    val displayName: String? = null,
-    val crew: List<CrewMemberDto> = emptyList(),
-    val summary: HomeSummaryDto = HomeSummaryDto(),
-)
-
 class HomeViewModel(
-    private val sessions: SessionRepository,
-    private val chats: ChatRepository,
-    private val home: HomeApi,
-    private val appearance: AppearanceRepository? = null,
+    private val driver: ChatCoreDriver,
+    private val appState: AppStateStore? = null,
     private val hourOfDay: HourOfDay = SystemHourOfDay,
-    /** Where files picked in the phone's ask card upload; null leaves the card without Attach. */
-    attachments: AttachmentsApi? = null,
     private val log: (String) -> Unit = {},
     private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val form = MutableStateFlow(HomeUiState())
-    private val uploads: ComposerUploads? = attachments?.let { ComposerUploads(viewModelScope, it, log) }
+    private val uploads = ComposerUploads(viewModelScope, driver, AttachmentScope.Home, log)
 
     /** Whether the ask card offers Attach. */
-    val canAttach: Boolean get() = uploads != null
+    val canAttach: Boolean get() = true
 
     /** The files picked for the chat's first message. */
-    val files: StateFlow<List<ComposerUpload>> = uploads?.chips ?: MutableStateFlow(emptyList())
+    val files: StateFlow<List<ComposerUpload>> = uploads.chips
 
     /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
-    val removedLine: StateFlow<String?> = uploads?.removedLine ?: MutableStateFlow(null)
+    val removedLine: StateFlow<String?> = uploads.removedLine
 
     /** Files picked in the system's picker: each uploads now. */
     fun attach(picked: List<PickedFile>) {
-        uploads?.add(picked)
+        uploads.add(picked)
     }
 
     fun retryFile(key: String) {
-        uploads?.retry(key)
+        uploads.retry(key)
     }
 
     fun removeFile(key: String) {
-        uploads?.remove(key)
+        uploads.remove(key)
     }
-    private val extras = MutableStateFlow(HomeExtras())
-    private val layoutFlow = appearance?.homeLayout ?: MutableStateFlow("stage")
+
+    private val homeSnapshot: Flow<HomeSnapshot> = flow {
+        emit(HomeSnapshot())
+        emitAll(
+            driver.observeSnapshot(
+                query = SnapshotQuery.Home,
+                extract = { (it as? SnapshotData.Home)?.value },
+                shouldRefresh = { env ->
+                    when (val payload = env.payload) {
+                        is DomainEvent.SynchronizationCompleted ->
+                            payload.scope in setOf("all", "home")
+                        is DomainEvent.ChatCreated,
+                        is DomainEvent.ChatUpdated,
+                        is DomainEvent.ChatDeleted,
+                        is DomainEvent.DomainCollectionUpdated,
+                        -> true
+                        else -> false
+                    }
+                },
+            ),
+        )
+    }.catch { e ->
+        if (e is CancellationException) throw e
+        log("home: home observer failed: $e")
+    }
+
+    private val recentChats: Flow<List<Session>> = flow {
+        emit(emptyList())
+        emitAll(
+            driver.observeSnapshot(
+                query = SnapshotQuery.Chats(SessionQueryFilter.All),
+                extract = { (it as? SnapshotData.Chats)?.value?.toSessions()?.take(6) },
+                shouldRefresh = { env ->
+                    when (val payload = env.payload) {
+                        is DomainEvent.ChatCreated,
+                        is DomainEvent.ChatUpdated,
+                        is DomainEvent.ChatDeleted,
+                        -> true
+                        is DomainEvent.SynchronizationCompleted ->
+                            payload.scope in setOf("all", "sessions")
+                        else -> false
+                    }
+                },
+            ),
+        )
+    }.catch { e ->
+        if (e is CancellationException) throw e
+        log("home: chats observer failed: $e")
+    }
+
+    private val profileFlow = appState?.profile ?: MutableStateFlow(null)
+    private val layoutFlow = appState?.homeLayout ?: MutableStateFlow("stage")
+    private var loadedModelOptions: ModelOptionsDto? = null
+    private var selectedModelKey: String? = null
 
     val state: StateFlow<HomeUiState> =
-        combine(form, extras, layoutFlow, sessions.observeAll().map { it.take(6) }) { f, x, layout, recent ->
-            val crew = crewByActivity(x.crew).take(HOME_CREW_LIMIT)
+        combine(form, homeSnapshot, recentChats, profileFlow, layoutFlow) { f, home, recent, profile, layout ->
+            val crew = crewByActivity(home.toCrewList()).take(HOME_CREW_LIMIT)
             f.copy(
-                greeting = greeting(hourOfDay(), x.displayName),
+                greeting = greeting(hourOfDay(), profile?.displayName),
                 subtitle = subtitle(crew.count { it.state == "working" }),
                 crew = crew,
                 recent = recent,
-                summary = x.summary,
+                summary = home.toSummaryDto(),
                 homeLayout = layout,
             )
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), HomeUiState(greeting = greeting(hourOfDay(), null)))
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
+            HomeUiState(greeting = greeting(hourOfDay(), appState?.profile?.value?.displayName)),
+        )
 
     init {
-        viewModelScope.launch { attempt("refresh chats") { sessions.refresh() } }
-        viewModelScope.launch { attempt("load profile") { extras.value = extras.value.copy(displayName = home.profile().displayName) } }
-        viewModelScope.launch { attempt("load crew") { extras.value = extras.value.copy(crew = home.crew()) } }
-        viewModelScope.launch { attempt("load summary") { extras.value = extras.value.copy(summary = home.summary()) } }
+        viewModelScope.launch { attempt("refresh home") { driver.execute(CoreCommand.Refresh(SyncScope.Home)) } }
+        viewModelScope.launch { attempt("refresh chats") { driver.execute(CoreCommand.Refresh(SyncScope.Sessions)) } }
+        viewModelScope.launch { attempt("refresh models") { driver.execute(CoreCommand.Refresh(SyncScope.Models)) } }
+        observeModels()
     }
+
+    private fun observeModels() {
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Models,
+                    extract = { (it as? SnapshotData.Models)?.value?.toOptionsDto() },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.DomainCollectionUpdated -> payload.collection == "models"
+                            is DomainEvent.SynchronizationCompleted -> payload.scope in setOf("all", "models")
+                            else -> false
+                        }
+                    },
+                ).collect { options ->
+                    loadedModelOptions = options
+                    val activeKey = selectedModelKey ?: options.current?.key
+                    selectedModelKey = activeKey
+                    val label = options.groups.asSequence()
+                        .flatMap { it.models.asSequence() }
+                        .firstOrNull { it.key == activeKey }?.label
+                        ?: options.current?.label
+                    form.value = form.value.copy(
+                        modelLabel = label ?: form.value.modelLabel,
+                        models = toHomeModelOptions(options, activeKey),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("home: models observer failed: $e")
+            }
+        }
+    }
+
+    fun selectModel(key: String) {
+        selectedModelKey = key
+        val options = loadedModelOptions
+        val label = options?.groups?.asSequence()?.flatMap { it.models.asSequence() }?.firstOrNull { it.key == key }?.label
+        form.value = form.value.copy(
+            modelLabel = label ?: form.value.modelLabel,
+            models = options?.let { toHomeModelOptions(it, key) } ?: form.value.models,
+        )
+        viewModelScope.launch {
+            attempt("set default model") { driver.execute(CoreCommand.SetDefaultModel(modelId = key)) }
+        }
+    }
+
+    private fun toHomeModelOptions(options: ModelOptionsDto, selectedKey: String?): List<NvModelOption> =
+        options.groups.flatMap { group ->
+            group.models.map { model ->
+                NvModelOption(
+                    key = model.key,
+                    label = model.label,
+                    group = group.label,
+                    selected = model.key == selectedKey,
+                )
+            }
+        }
 
     fun onDraftChange(value: String) {
         form.value = form.value.copy(draft = value, error = null)
@@ -164,13 +287,12 @@ class HomeViewModel(
      */
     fun startChat(message: String? = null, onStarted: (sessionId: String) -> Unit) {
         val current = form.value
-        // The ready files go with whatever starts the chat; nothing starts while one is uploading, failed or refused.
-        if (current.sending || blockedReason(uploads?.chips?.value.orEmpty()) != null) return
+        if (current.sending || blockedReason(uploads.chips.value) != null) return
         val typed = message ?: current.draft
-        val text = uploads?.message(typed) ?: typed.trim()
-        if (text.isEmpty()) return
-        // The files in this message stay put (no Remove) until it went or failed.
-        val keys = uploads?.hold().orEmpty()
+        val text = typed.trim()
+        val attachmentIds = uploads.readyAttachmentIds()
+        if (text.isEmpty() && attachmentIds.isEmpty()) return
+        val keys = uploads.hold()
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
@@ -186,15 +308,23 @@ class HomeViewModel(
                         }
                     },
                 ) {
-                    val id = sessions.create()
-                    chats.send(id, text)
-                    uploads?.sent(keys)
+                    val created = driver.execute(CoreCommand.CreateChat())
+                    val id = (created.result as? CommandResultData.Created)?.id
+                        ?: error("CreateChat did not return a session id")
+                    driver.execute(
+                        CoreCommand.SendMessage(
+                            sessionId = id,
+                            text = text,
+                            attachmentIds = attachmentIds,
+                        ),
+                    )
+                    uploads.sent(keys)
                     form.value = form.value.copy(draft = if (message == null) "" else form.value.draft, sending = false)
                     onStarted(id)
-                    attempt("refresh chats") { sessions.refresh() }
+                    attempt("refresh chats") { driver.execute(CoreCommand.Refresh(SyncScope.Sessions)) }
                 }
             } finally {
-                uploads?.release(keys)
+                uploads.release(keys)
             }
         }
     }

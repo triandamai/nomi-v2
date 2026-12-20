@@ -2,16 +2,30 @@ package ai.nomi.app.screens.projects
 
 import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.Executor
-import ai.nomi.data.ProjectsRepository
-import ai.nomi.network.ProjectDto
-import ai.nomi.network.WorkspaceDto
+import ai.nomi.data.ProjectDto
+import ai.nomi.data.WorkspaceDto
+import ai.nomi.data.toProjects
+import ai.nomi.data.toWorkspaces
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CommandResultData
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
+import ai.nomi.driver.observeSnapshot
+import ai.nomi.driver.snapshotProjects
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** The web's filter tabs (`projects/+page.svelte`): all, live, building, needs attention. */
 enum class ProjectFilter { All, Live, Building, Attention }
@@ -83,15 +97,14 @@ data class WorkspacesState(val workspaces: List<WorkspaceDto> = emptyList(), val
 data class NewProjectState(val prompt: String = "", val starting: Boolean = false, val error: String? = null)
 
 private const val MESSAGE_START_FAILED = "Couldn't start a new project. Try again."
+private const val DEFAULT_PROJECT_NAME = "New project"
+private const val SCOPE_ALL = "all"
+private const val SCOPE_PROJECTS = "projects"
+private const val SCOPE_WORKSPACES = "workspaces"
+private const val SCOPE_PROFILE = "profile"
 
 class ProjectsViewModel(
-    private val repo: ProjectsRepository,
-    /** Told the chats of the projects listed, so they open straight into the project workspace. */
-    private val onProjectChats: (List<String>) -> Unit = {},
-    /** Sends a new project's first message (what was typed) so Koda starts on it before the workspace opens. */
-    private val sendFirstMessage: suspend (sessionId: String, text: String) -> Unit = { _, _ -> },
-    /** Reads the chats again: the chat list belongs to the active workspace, which choosing one switches. */
-    private val refreshChats: suspend () -> Unit = {},
+    private val driver: ChatCoreDriver,
     private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<ProjectsUiState>(ProjectsUiState.Loading)
@@ -103,36 +116,135 @@ class ProjectsViewModel(
     private val mutableNewProject = MutableStateFlow(NewProjectState())
     val newProject: StateFlow<NewProjectState> = mutableNewProject.asStateFlow()
 
+    private val createdSessionIds = mutableSetOf<String>()
+    private var hasSyncedProjects = false
+
     init {
+        observeProjects()
+        observeWorkspaces()
         refresh()
+    }
+
+    /** Whether [sessionId] belongs to one of the loaded or just-created projects. */
+    fun isProjectChat(sessionId: String): Boolean {
+        if (sessionId.isBlank()) return false
+        val ready = mutableState.value as? ProjectsUiState.Ready
+        return ready?.projects?.any { it.sessionId == sessionId } == true || sessionId in createdSessionIds
+    }
+
+    private fun observeProjects() {
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Projects(),
+                    extract = { (it as? SnapshotData.Projects)?.value },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.ProjectChanged,
+                            is DomainEvent.WorkspaceChanged,
+                            is DomainEvent.AccountChanged,
+                            is DomainEvent.UserAuthenticated,
+                            -> true
+                            is DomainEvent.SynchronizationCompleted ->
+                                payload.scope == SCOPE_ALL || payload.scope == SCOPE_PROJECTS
+                            else -> false
+                        }
+                    },
+                ).collect { snapshot ->
+                    val list = snapshot.toProjects()
+                    if (list.isNotEmpty() || hasSyncedProjects) {
+                        applyProjects(list)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Executor.handle(e, context = "projects: observe") { error, _ ->
+                    if (mutableState.value !is ProjectsUiState.Ready) {
+                        mutableState.value = ProjectsUiState.Error(error.message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeWorkspaces() {
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Account,
+                    extract = { (it as? SnapshotData.Account)?.value },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.WorkspaceChanged,
+                            is DomainEvent.AccountChanged,
+                            is DomainEvent.UserAuthenticated,
+                            -> true
+                            is DomainEvent.SynchronizationCompleted ->
+                                payload.scope in setOf(SCOPE_ALL, SCOPE_WORKSPACES, SCOPE_PROFILE)
+                            else -> false
+                        }
+                    },
+                ).collect { account ->
+                    val list = account.toWorkspaces()
+                    mutableWorkspaces.value = WorkspacesState(
+                        workspaces = list,
+                        chosenId = account.activeOrgId,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Executor.handle(e, context = "projects: observe workspaces") { _, _ -> }
+            }
+        }
+    }
+
+    private fun applyProjects(projects: List<ProjectDto>) {
+        mutableState.update { current ->
+            when (current) {
+                is ProjectsUiState.Ready -> current.copy(projects = projects)
+                else -> ProjectsUiState.Ready(projects = projects)
+            }
+        }
     }
 
     fun refresh() {
         viewModelScope.launch {
             val previous = mutableState.value as? ProjectsUiState.Ready
             if (previous == null) mutableState.value = ProjectsUiState.Loading
-            // The workspaces first: while none is picked for projects the first one is, and only then are there projects to list.
-            loadWorkspaces()
-            repo.list()
-                .onSuccess { projects ->
-                    onProjectChats(projects.map { it.sessionId }.filter { it.isNotBlank() })
-                    mutableState.value = previous?.copy(projects = projects) ?: ProjectsUiState.Ready(projects = projects)
-                }
-                .onFailure { e ->
-                    Executor.handle(e, context = "projects: list") { error, _ ->
-                        if (previous == null) {
-                            mutableState.value = ProjectsUiState.Error(error.message)
-                        } else {
-                            errorCenter?.report(error, onRetry = ::refresh)
-                        }
+            Executor.run(context = "projects: workspaces", onError = { _, _ -> }) {
+                driver.execute(CoreCommand.Refresh(SyncScope.Workspaces))
+            }
+            val outcome = Executor.run(
+                context = "projects: list",
+                onError = { error, _ ->
+                    hasSyncedProjects = true
+                    if (previous == null && mutableState.value !is ProjectsUiState.Ready) {
+                        mutableState.value = ProjectsUiState.Error(error.message)
+                    } else {
+                        errorCenter?.report(error, onRetry = ::refresh)
                     }
+                },
+            ) {
+                driver.execute(CoreCommand.Refresh(SyncScope.Projects))
+            }
+            if (outcome != null) {
+                hasSyncedProjects = true
+                val latest = try {
+                    driver.snapshotProjects().toProjects()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
                 }
+                if (latest != null) {
+                    applyProjects(latest)
+                } else if (mutableState.value !is ProjectsUiState.Ready) {
+                    applyProjects(emptyList())
+                }
+            }
         }
-    }
-
-    /** A list that can't be read keeps what was there: none at first, so there's no chip to tap into nothing. */
-    private suspend fun loadWorkspaces() {
-        repo.workspaces().onSuccess { mutableWorkspaces.value = WorkspacesState(it.workspaces, it.projectWorkspaceId) }
     }
 
     /**
@@ -145,19 +257,20 @@ class ProjectsViewModel(
         if (id == current.chosenId) return
         val name = current.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
         viewModelScope.launch {
-            repo.chooseWorkspace(id).onFailure { e ->
-                Executor.handle(e, context = "projects: choose workspace") { error, _ ->
+            Executor.run(
+                context = "projects: choose workspace",
+                onError = { error, _ ->
                     onFailed()
                     errorCenter?.report(error) { chooseWorkspace(id, onChosen, onFailed) }
-                }
-                return@launch
-            }
+                },
+            ) {
+                driver.execute(CoreCommand.SwitchWorkspace(orgId = id))
+            } ?: return@launch
             mutableWorkspaces.update { it.copy(chosenId = id) }
             onChosen(name)
             refresh()
-            // The chats are read again on their own next refresh; the switch itself went through.
             Executor.run(context = "projects: refresh chats", onError = { _, _ -> }) {
-                refreshChats()
+                driver.execute(CoreCommand.Refresh(SyncScope.Sessions))
             }
         }
     }
@@ -188,7 +301,7 @@ class ProjectsViewModel(
                     errorCenter?.report(error) { ask(sessionId, text, onFailed) }
                 },
             ) {
-                sendFirstMessage(sessionId, trimmed)
+                driver.execute(CoreCommand.SendMessage(sessionId = sessionId, text = trimmed))
             } != null
             if (sent) refresh()
         }
@@ -203,25 +316,37 @@ class ProjectsViewModel(
     fun startBuilding(onStarted: (sessionId: String) -> Unit) {
         val current = mutableNewProject.value
         if (current.starting) return
+        val prompt = current.prompt.trim()
         mutableNewProject.update { it.copy(starting = true, error = null) }
         viewModelScope.launch {
-            val created = repo.create().getOrElse { e ->
-                Executor.handle(e, context = "projects: create") { error, _ ->
+            val outcome = Executor.run(
+                context = "projects: create",
+                onError = { error, _ ->
                     mutableNewProject.update { s -> s.copy(starting = false, error = MESSAGE_START_FAILED) }
                     errorCenter?.report(error) { startBuilding(onStarted) }
-                }
+                },
+            ) {
+                driver.execute(
+                    CoreCommand.CreateProject(
+                        name = prompt.ifEmpty { DEFAULT_PROJECT_NAME },
+                    ),
+                )
+            } ?: return@launch
+
+            val created = outcome.result as? CommandResultData.Created
+            val sessionId = ((created?.payload as? JsonObject)?.get("session_id") as? JsonPrimitive)?.contentOrNull
+            if (sessionId.isNullOrBlank()) {
+                mutableNewProject.update { s -> s.copy(starting = false, error = MESSAGE_START_FAILED) }
                 return@launch
             }
-            onProjectChats(listOf(created.sessionId))
-            val prompt = current.prompt.trim()
+            createdSessionIds += sessionId
             if (prompt.isNotEmpty()) {
-                // The project exists either way; its chat shows the message as not sent, with Retry.
                 Executor.run(context = "projects: send first message", onError = { _, _ -> }) {
-                    sendFirstMessage(created.sessionId, prompt)
+                    driver.execute(CoreCommand.SendMessage(sessionId = sessionId, text = prompt))
                 }
             }
             mutableNewProject.value = NewProjectState()
-            onStarted(created.sessionId)
+            onStarted(sessionId)
             refresh()
         }
     }

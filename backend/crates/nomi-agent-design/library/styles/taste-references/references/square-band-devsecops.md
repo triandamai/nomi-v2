@@ -2,7 +2,7 @@
 - **Category:** Developer Tools & IDEs | **Archetype:** bento-product | **Mode:** light | **Fonts:** Plus Jakarta Sans
 - **Best For:** DevSecOps platforms, enterprise engineering suites, crisp banded marketing
 
-An analysis of this design language — this system-cornered, near-black and off-white enterprise system that alternates graphite bands with paper-white pricing grids, sets everything in Plus Jakarta Sans with a monospaced Mono voice for eyebrows and stats,...
+An analysis of this design language — a sharp-cornered, near-black and off-white enterprise system that alternates graphite bands with paper-white pricing grids, setting everything in Plus Jakarta Sans with monospaced figures for stats.
 
 ## Measured Tokens (`:root`)
 ```css

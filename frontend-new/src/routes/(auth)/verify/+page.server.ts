@@ -6,6 +6,7 @@ import { m } from '$lib/paraglide/messages';
 import { readApiError } from '$lib/server/apiError';
 import { callAuth, rememberMethod } from '$lib/server/authFlow';
 import { clearPendingSignIn, completeSignIn, getPendingSignIn, type Verification, type Verified } from '$lib/server/signIn';
+import { getAccess } from '$lib/server/platform';
 import type { Actions, PageServerLoad } from './$types';
 
 // Enter code: the emailed code finishes a sign-in or a new account. The sign-in waiting for it is
@@ -55,10 +56,15 @@ export const actions: Actions = {
 			const isNew = pending.isNew || is_new === true;
 			await completeSignIn(event, tokens, isNew);
 			rememberMethod(event.cookies, 'email');
+			const access = await getAccess(event);
+			if (access?.blocked) redirect(303, '/beta-closed');
 			// A new account names itself first (First run), then goes where it was going.
 			redirect(303, isNew ? withRedirect('/first-run', pending.redirectTo) : pending.redirectTo || '/');
 		}
 		const error = await readApiError(response);
+		if (error.code === 'login_disabled' || error.code === 'registration_disabled' || error.code === 'auth_restricted') {
+			return failure(403, { problem: error.code });
+		}
 		if (error.code === 'wrong_code') return failure(400, { problem: 'wrong_code', attemptsLeft: error.attemptsLeft ?? 0 });
 		if (error.code === 'too_many_attempts') return failure(410, { problem: 'locked' });
 		if (error.code === 'expired' || response.status === 410) return failure(410, { problem: 'expired' });
@@ -75,6 +81,9 @@ export const actions: Actions = {
 			return { resent: true, resendIn: challenge.resend_in, sendsLeft: challenge.sends_left };
 		}
 		const error = await readApiError(response);
+		if (error.code === 'login_disabled' || error.code === 'registration_disabled' || error.code === 'auth_restricted') {
+			return failure(403, { problem: error.code });
+		}
 		if (error.code === 'wait') return failure(429, { problem: 'wait', seconds: error.seconds ?? 60 });
 		if (error.code === 'too_many_codes') return failure(429, { problem: 'too_many_codes', sendsLeft: 0 });
 		if (error.code === 'expired' || response.status === 410 || response.status === 404) return failure(410, { problem: 'expired' });

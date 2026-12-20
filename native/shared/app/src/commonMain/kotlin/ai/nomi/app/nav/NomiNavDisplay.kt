@@ -1,9 +1,10 @@
 package ai.nomi.app.nav
 
 import ai.nomi.app.screens.you.YouScreen
-import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvType
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import ai.nomi.designsystem.gallery.DesignSystemGallery
@@ -20,9 +21,11 @@ import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.feature.auth.SignInScreen
 import ai.nomi.app.rememberGoogleSignIn
 import ai.nomi.app.screens.projects.ChatDestination
-import ai.nomi.data.ProjectWorkspaceRepository
+import ai.nomi.data.AppStateStore
 import ai.nomi.network.ApiConfig
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import ai.nomi.feature.chats.ChatsScreen
 import ai.nomi.feature.chat.NewChatScreen
@@ -33,7 +36,6 @@ import ai.nomi.app.screens.money.MoneyScreen
 import ai.nomi.app.screens.reminders.RemindersScreen
 import ai.nomi.feature.notifications.NotificationsScreen
 import ai.nomi.feature.settings.SettingsScreen
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -60,8 +62,12 @@ fun NomiNavDisplay(
 ) {
     val listDetail = remember(wide) { ListDetailSceneStrategy<NomiRoute>(enabled = wide, placeholder = { NoChatSelected() }) }
     val openLink: (String) -> Unit = { link -> NomiRoute.fromLink(link)?.let(backStack::open) }
-    // One Projects list for the list and a project's screen: opening a project shows it at once, with no second fetch or spinner.
-    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel()
+    val appState = koinInject<AppStateStore>()
+    val account by appState.account.collectAsStateWithLifecycle()
+    // One Projects list per account and workspace so switching never leaks previous workspace projects.
+    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel(
+        key = "projects:${account.userId.orEmpty()}:${account.activeOrgId.orEmpty()}",
+    )
     val density = LocalDensity.current
     val reducedMotion = NomiTheme.reducedMotion
     val pages = remember(density, reducedMotion) { PageTransitions(density, reducedMotion) }
@@ -104,7 +110,6 @@ fun NomiNavDisplay(
                 )
             }
             entry<Chat>(metadata = DetailPaneMetadata) { key ->
-                val projects = koinInject<ProjectWorkspaceRepository>()
                 ChatDestination(
                     workspace = koinViewModel(key = "$PROJECT_KEY_PREFIX${key.sessionId}") { parametersOf(key.sessionId) },
                     chat = koinViewModel(key = key.sessionId) { parametersOf(key.sessionId) },
@@ -113,7 +118,7 @@ fun NomiNavDisplay(
                 )
             }
             entry<Projects> {
-                LaunchedEffect(Unit) { projects.refresh() }
+                LaunchedEffect(projects) { projects.refresh() }
                 ai.nomi.app.screens.projects.ProjectsScreen(projects, onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
             }
             entry<ProjectDetail> { key ->
@@ -216,7 +221,7 @@ private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable 
         return
     }
     val below = backStack.getOrNull(backStack.lastIndex - 1)
-    Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Nv.bg).statusBarsPadding()) {
         PhoneBackBar(backLabel(below), onBack = { backStack.back() })
         Box(Modifier.weight(FILL)) { content() }
     }
@@ -235,11 +240,11 @@ private val NoChatGap = 12.dp
 @Composable
 private fun NoChatSelected() {
     Column(
-        Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground),
+        Modifier.fillMaxSize().background(Nv.bg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(NoChatGap, Alignment.CenterVertically),
     ) {
         AgentShape(NomiIdentity, NoChatAvatar, face = true)
-        Text("Pick a chat to read it here.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Pick a chat to read it here.", style = NvType.body, color = Nv.text3)
     }
 }

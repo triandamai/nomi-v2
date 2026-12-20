@@ -3,14 +3,16 @@ import { env } from '$env/dynamic/public';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import { getPlatformStatus } from '$lib/server/platform';
-import { appHref, domainsFrom, landingHome, waitlistHome } from '$lib/domains';
+import { appHref, domainsFrom, landingHome, onLanding, waitlistHome } from '$lib/domains';
 import { organizationAndApp, type PageSeo } from '$lib/seo/seo';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url, fetch }) => {
 	if (locals.accessToken) redirect(307, '/');
 	const domains = domainsFrom(env);
-	if ((await getPlatformStatus(fetch)).beta === 'closed') redirect(307, waitlistHome(url.hostname, domains, 'closed'));
+	if ((await getPlatformStatus(fetch, { fresh: !onLanding(url.hostname, domains) })).beta === 'closed') {
+		redirect(307, waitlistHome(url.hostname, domains, 'closed'));
+	}
 	const description = m.landing_description();
 	const seo: PageSeo = {
 		title: m.landing_title(),

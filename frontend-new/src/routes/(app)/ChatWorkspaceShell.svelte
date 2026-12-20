@@ -283,11 +283,30 @@
 			...mapped.filter((group) => !group.isPinned),
 		];
 	});
+	const uniqueBy = <T, K>(list: T[], keyOf: (item: T) => K): T[] => {
+		const seen = new Set<K>();
+		const out: T[] = [];
+		for (const item of list) {
+			const key = keyOf(item);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			out.push(item);
+		}
+		return out;
+	};
 	const projectRecents = $derived(
-		visibleRecents.filter((item) => item.kind === 'project' && (railFilter === 'active' ? Boolean(item.working) : true)),
+		uniqueBy(
+			visibleRecents.filter((item) => item.kind === 'project' && (railFilter === 'active' ? Boolean(item.working) : true)),
+			(item) => item.href,
+		),
 	);
 	const searchChatMatches = $derived(
-		railQuery.trim() ? visibleRecents.filter((item) => item.kind !== 'project') : [],
+		railQuery.trim()
+			? uniqueBy(
+					visibleRecents.filter((item) => item.kind !== 'project'),
+					(item) => item.href,
+				)
+			: [],
 	);
 	const fallbackNomiDm = $derived(
 		recents.find((item) => {
@@ -300,25 +319,28 @@
 	);
 
 	const allCrewEntries = $derived.by(() => {
-		const seen = new Set<string>();
+		const seenNames = new Set<string>();
+		const seenDmKeys = new Set<string>();
 		const ordered: CrewMember[] = [];
 		const byId = new Map<string, CrewMember>();
 		for (const member of crew) {
-			if (member.agent) byId.set(member.agent, member);
+			if (member.agent && !byId.has(member.agent)) byId.set(member.agent, member);
 		}
 		for (const id of CORE_CREW) {
 			const match = byId.get(id);
 			if (match) {
 				ordered.push(match);
-				seen.add(match.name.toLowerCase());
+				seenNames.add(match.name.toLowerCase());
+				seenDmKeys.add(id.toLowerCase());
 			}
 		}
 		for (const member of crew) {
 			if (member.agent) continue;
 			const key = member.name.toLowerCase();
-			if (seen.has(key)) continue;
+			if (seenNames.has(key) || seenDmKeys.has(key)) continue;
 			ordered.push(member);
-			seen.add(key);
+			seenNames.add(key);
+			seenDmKeys.add(key);
 		}
 		const pinnedSet = new Set(pinnedKeys);
 		const entries = ordered
@@ -364,11 +386,14 @@
 	});
 
 	const drawerWorkspaces = $derived(
-		((page.data.workspaces as DrawerWorkspace[] | undefined) ?? []).map((ws) => ({
-			id: ws.id,
-			name: ws.name,
-			chosen: ws.chosen,
-		})),
+		uniqueBy(
+			((page.data.workspaces as DrawerWorkspace[] | undefined) ?? []).map((ws) => ({
+				id: ws.id,
+				name: ws.name,
+				chosen: ws.chosen,
+			})),
+			(ws) => ws.id,
+		),
 	);
 	const activeWorkspaceName = $derived(
 		(page.data.projectsWorkspace as { name?: string } | undefined)?.name ??

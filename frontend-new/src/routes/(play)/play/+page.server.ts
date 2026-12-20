@@ -3,7 +3,7 @@ import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import type { RenderedMessage } from '$lib/adapters/api';
 import * as chat from '$lib/server/chat';
-import { getPlatformStatus } from '$lib/server/platform';
+import { getAccess, getPlatformStatus } from '$lib/server/platform';
 import { demoStatus, demoUsage, startVisit, whoIsHere, type VisitProblem } from '$lib/server/playground';
 import { sealPreview } from '$lib/server/previewGrant';
 import { startProject, tellKoda } from '$lib/server/projects';
@@ -20,6 +20,7 @@ const usedUp = (messages: RenderedMessage[]) =>
 
 export const load: PageServerLoad = async (event) => {
 	event.depends('play:page');
+	if (event.locals.accessToken && (await getAccess(event))?.blocked) redirect(303, '/beta-closed');
 	const [status, who, platform] = await Promise.all([demoStatus(event.fetch), whoIsHere(event), getPlatformStatus(event.fetch)]);
 	if (who.kind === 'member') redirect(303, '/chat/new');
 	const seo: PageSeo = { title: m.play_title(), description: m.play_description(), robots: 'index' };

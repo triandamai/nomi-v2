@@ -96,10 +96,10 @@ pub fn render_pen_screenshot_with_assets(
     images: &HashMap<String, String>,
     fontdb: Arc<usvg::fontdb::Database>,
 ) -> Result<RenderedScreenshot, String> {
-    let (laid_out_screens, mut diagnostics) = layout_pen_screens(files, theme_override, images, &fontdb)?;
+    let (laid_out_screens, mut diagnostics, reference_mode) = layout_pen_screens(files, theme_override, images, &fontdb)?;
 
     // Automated taste & anti-slop checks (contrast, type hierarchy, border soup, slop colors, placeholders).
-    audit_taste_diagnostics(&laid_out_screens, &mut diagnostics);
+    audit_taste_diagnostics(&laid_out_screens, reference_mode, &mut diagnostics);
 
     let screens_summary: Vec<ScreenInfo> = laid_out_screens
         .iter()
@@ -164,7 +164,7 @@ pub fn render_pen_pdf_with_assets(
     use flate2::Compression;
     use std::io::Write as _;
 
-    let (laid_out_screens, _) = layout_pen_screens(files, theme_override, images, &fontdb)?;
+    let (laid_out_screens, _, _) = layout_pen_screens(files, theme_override, images, &fontdb)?;
     let requested = target.map(str::trim).filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("all"));
     let svgs: Vec<(String, f64, f64)> = match requested {
         None => laid_out_screens
@@ -295,7 +295,7 @@ fn layout_pen_screens(
     theme_override: Option<&str>,
     images: &HashMap<String, String>,
     fontdb: &Arc<usvg::fontdb::Database>,
-) -> Result<(Vec<LaidOutScreen>, Vec<String>), String> {
+) -> Result<(Vec<LaidOutScreen>, Vec<String>, bool), String> {
     let doc = MergedPen::parse(files)?;
     let mut diagnostics = Vec::new();
 
@@ -357,7 +357,7 @@ fn layout_pen_screens(
         }
     }
 
-    Ok((laid_out_screens, diagnostics))
+    Ok((laid_out_screens, diagnostics, doc.reference_mode))
 }
 
 fn find_screen<'a>(screens: &'a [LaidOutScreen], query: &str) -> Option<&'a LaidOutScreen> {
@@ -585,6 +585,7 @@ struct MergedPen {
     variables: BTreeMap<String, Value>,
     components: HashMap<String, Value>,
     children: Vec<Value>,
+    reference_mode: bool,
 }
 
 impl MergedPen {
@@ -597,8 +598,12 @@ impl MergedPen {
 
         let mut variables = BTreeMap::new();
         let mut children = Vec::new();
+        let mut reference_mode = false;
         for (path, content) in pen_files {
             let parsed: Value = serde_json::from_str(content).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+            if parsed.get("referenceMode").and_then(Value::as_bool).unwrap_or(false) {
+                reference_mode = true;
+            }
             if let Some(vars) = parsed.get("variables").and_then(Value::as_object) {
                 for (k, v) in vars {
                     variables.insert(k.clone(), v.clone());
@@ -614,7 +619,7 @@ impl MergedPen {
             index_reusable(child, &mut components);
         }
 
-        Ok(Self { variables, components, children })
+        Ok(Self { variables, components, children, reference_mode })
     }
 }
 
@@ -2554,7 +2559,7 @@ fn walk_taste(
     }
 }
 
-fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<String>) {
+fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diagnostics: &mut Vec<String>) {
     for screen in screens {
         let lower_id = screen.id.to_ascii_lowercase();
         let lower_name = screen.name.to_ascii_lowercase();
@@ -2645,7 +2650,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<Stri
             ));
         }
 
-        if !stats.neon_nodes.is_empty() {
+        if !reference_mode && !stats.neon_nodes.is_empty() {
             diagnostics.push(format!(
                 "Taste (neon) on `{}`: high-saturation neon on dark background ({}) — use clean neutral dark grounds (#09090B–#18181B) and a restrained accent.",
                 screen.id,
@@ -2653,7 +2658,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<Stri
             ));
         }
 
-        if !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
+        if !reference_mode && !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
             let mut places = Vec::new();
             if let Some(hex) = &stats.root_tinted_surface {
                 places.push(format!("root canvas (`{hex}`)"));
@@ -3692,6 +3697,96 @@ mod tests {
             shot.diagnostics.iter().any(|d| d.contains("Layout (clipped)") && d.contains("sliced-row")),
             "expected clipped-row diagnostic on clip:true frame, got: {:?}",
             shot.diagnostics
+        );
+    }
+
+    #[test]
+    fn reference_mode_preserves_observed_brand_palette_while_enforcing_contrast_and_layout() {
+        let base_doc = |reference_mode: bool, text_color: &str| {
+            let mut doc = json!({
+                "version": "1.0",
+                "themes": { "theme": ["dark"] },
+                "children": [
+                    {
+                        "type": "frame",
+                        "id": "brand-hero",
+                        "name": "Brand Hero",
+                        "x": 0,
+                        "y": 0,
+                        "width": 390,
+                        "height": 400,
+                        "layout": "vertical",
+                        "padding": 24,
+                        "gap": 12,
+                        "theme": { "theme": "dark" },
+                        "fill": "#031323",
+                        "children": [
+                            {
+                                "type": "ellipse",
+                                "id": "dot-blue",
+                                "width": 16,
+                                "height": 16,
+                                "fill": "#4285F4"
+                            },
+                            {
+                                "type": "ellipse",
+                                "id": "dot-gold",
+                                "width": 16,
+                                "height": 16,
+                                "fill": "#FBBC05"
+                            },
+                            {
+                                "type": "text",
+                                "id": "hero-title",
+                                "content": "Observed Brand Headline",
+                                "fontSize": 28,
+                                "fontWeight": 700,
+                                "fill": text_color
+                            }
+                        ]
+                    }
+                ]
+            });
+            if reference_mode {
+                doc.as_object_mut()
+                    .unwrap()
+                    .insert("referenceMode".to_string(), json!(true));
+            }
+            doc.to_string()
+        };
+
+        let ref_ok_pen = base_doc(true, "#FFFFFF");
+        let ref_ok = render_pen_screenshot(&[("canvas.pen", ref_ok_pen.as_str())], Some("brand-hero"), None).unwrap();
+        assert!(
+            !ref_ok.diagnostics.iter().any(|d| d.contains("Taste (neon)")),
+            "referenceMode should suppress Taste (neon), got: {:?}",
+            ref_ok.diagnostics
+        );
+        assert!(
+            !ref_ok.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "referenceMode should suppress Taste (surface neutrality), got: {:?}",
+            ref_ok.diagnostics
+        );
+
+        let default_pen = base_doc(false, "#FFFFFF");
+        let default_shot = render_pen_screenshot(&[("canvas.pen", default_pen.as_str())], Some("brand-hero"), None).unwrap();
+        assert!(
+            default_shot.diagnostics.iter().any(|d| d.contains("Taste (neon)")),
+            "expected Taste (neon) when referenceMode is omitted, got: {:?}",
+            default_shot.diagnostics
+        );
+        assert!(
+            default_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "expected Taste (surface neutrality) when referenceMode is omitted, got: {:?}",
+            default_shot.diagnostics
+        );
+
+        let low_contrast_pen = base_doc(true, "#1A1D27");
+        let low_contrast = render_pen_screenshot(&[("canvas.pen", low_contrast_pen.as_str())], Some("brand-hero"), None).unwrap();
+        assert!(
+            low_contrast.diagnostics.iter().any(|d| d.contains("Taste (contrast)")),
+            "referenceMode must still emit Taste (contrast) for low-contrast text, got: {:?}",
+            low_contrast.diagnostics
         );
     }
 }

@@ -168,7 +168,7 @@
 
 	{#if release.status === 'failed'}
 		<div role="alert" class="flex flex-col gap-3 rounded-md border border-danger bg-danger-bg px-4 py-3">
-			<p class="text-ui text-danger">{release.failure ? `GitHub said: ${release.failure}` : 'Publishing failed.'}</p>
+			<p class="text-ui text-danger">{release.failure ? (release.failure.startsWith('GitHub ') ? release.failure : `GitHub said: ${release.failure}`) : 'Publishing failed.'}</p>
 			<div class="flex flex-col items-start gap-1.5">
 				<Button variant="secondary" label="Try again" loading={busy === 'publish'} disabled={busy !== null || publishRefusal !== null} onclick={publish} />
 				{#if publishRefusal && !moved}<p class="text-caption text-text-2">{publishRefusal}</p>{/if}

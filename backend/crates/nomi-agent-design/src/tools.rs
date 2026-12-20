@@ -1626,6 +1626,165 @@ pub struct ReviewBuild {
     pub source: SharedProjectSource,
 }
 
+struct VisualInspectionSummary {
+    score_pct: u8,
+    findings: Vec<String>,
+    fix_prompt: Option<String>,
+    markdown: String,
+}
+
+fn map_preview_target(target: &design_review::ProjectPreviewTarget) -> nomi_render::AppInspectTarget {
+    match target {
+        design_review::ProjectPreviewTarget::PublicUrl(url) => nomi_render::AppInspectTarget::PublicUrl(url.clone()),
+        design_review::ProjectPreviewTarget::LoopbackUrl(url) => nomi_render::AppInspectTarget::LoopbackUrl(url.clone()),
+        design_review::ProjectPreviewTarget::StaticBundleDir(dir) => nomi_render::AppInspectTarget::StaticHtmlDir(dir.clone()),
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+fn build_preview_guard(target: &design_review::ProjectPreviewTarget) -> nomi_render::UrlGuard {
+    match target {
+        design_review::ProjectPreviewTarget::LoopbackUrl(url) => {
+            let allowed_origin = reqwest::Url::parse(url).ok().and_then(|parsed| {
+                let host = parsed.host_str()?;
+                if !is_loopback_host(host) {
+                    return None;
+                }
+                Some((parsed.scheme().to_ascii_lowercase(), host.to_ascii_lowercase(), parsed.port_or_known_default()))
+            });
+            std::sync::Arc::new(move |raw_url: &str| {
+                let raw = raw_url.trim().to_string();
+                let expected = allowed_origin.clone();
+                Box::pin(async move {
+                    let lower = raw.to_ascii_lowercase();
+                    if lower == "about:blank" || lower.starts_with("data:") || lower.starts_with("blob:") {
+                        return Ok(());
+                    }
+                    let Some((exp_scheme, exp_host, exp_port)) = expected else {
+                        return Err("invalid loopback preview target".to_string());
+                    };
+                    let parsed = reqwest::Url::parse(&raw).map_err(|_| "invalid request URL".to_string())?;
+                    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+                    if parsed.scheme().to_ascii_lowercase() == exp_scheme
+                        && host == exp_host
+                        && parsed.port_or_known_default() == exp_port
+                    {
+                        Ok(())
+                    } else {
+                        Err("blocked request outside loopback preview origin".to_string())
+                    }
+                })
+            })
+        }
+        design_review::ProjectPreviewTarget::PublicUrl(_) | design_review::ProjectPreviewTarget::StaticBundleDir(_) => {
+            crate::reference_browser::public_request_guard()
+        }
+    }
+}
+
+fn append_audit_runtime_findings(label: &str, audit: &nomi_render::WebPageAudit, findings: &mut Vec<String>, penalty: &mut u64) {
+    if audit.horizontal_overflow_px > 1.0 {
+        findings.push(format!(
+            "{label} horizontal overflow {:.0}px at {}x{}",
+            audit.horizontal_overflow_px, audit.viewport_width, audit.viewport_height
+        ));
+        *penalty = penalty.saturating_add(15);
+    }
+    if !audit.broken_images.is_empty() {
+        let preview = audit.broken_images.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        findings.push(format!(
+            "{label} has {} broken image(s): {preview}",
+            audit.broken_images.len()
+        ));
+        *penalty = penalty.saturating_add((audit.broken_images.len() as u64 * 10).min(30));
+    }
+}
+
+fn evaluate_visual_inspection(package: &Package, inspect: &nomi_render::AppInspectOutput) -> VisualInspectionSummary {
+    let ref_spec = crate::verifier::NormalizedDesignSpec::from_handoff_package(package);
+    let dom_spec = crate::verifier::NormalizedDesignSpec::from_dom_audit(&inspect.desktop_audit);
+    let parity = crate::verifier::verify_normalized_specs(&ref_spec, &dom_spec, "clone").unwrap_or_else(|_| {
+        json!({
+            "overall_aligned_pct": 0,
+            "dimensions": {
+                "colours": {"aligned_pct": 0},
+                "typography": {"aligned_pct": 0},
+                "layout": {"aligned_pct": 0},
+                "surfaces": {"aligned_pct": 0},
+                "elevation": {"aligned_pct": 0}
+            },
+            "visual_identity": [],
+            "fix_patch_prompt": "Visual spec comparison failed."
+        })
+    });
+
+    let mut findings = Vec::new();
+    if let Some(items) = parity["visual_identity"].as_array() {
+        for item in items {
+            if let Some(summary) = item["summary"].as_str() {
+                findings.push(summary.to_string());
+            }
+        }
+    }
+
+    let mut runtime_penalty = 0_u64;
+    append_audit_runtime_findings("Desktop", &inspect.desktop_audit, &mut findings, &mut runtime_penalty);
+    if let Some(ref mobile_audit) = inspect.mobile_audit {
+        append_audit_runtime_findings("Mobile", mobile_audit, &mut findings, &mut runtime_penalty);
+    }
+
+    let base_pct = parity["overall_aligned_pct"].as_u64().unwrap_or(0);
+    let score_pct = base_pct.saturating_sub(runtime_penalty).min(100) as u8;
+    let fix_prompt = if findings.is_empty() {
+        None
+    } else {
+        let base_prompt = parity["fix_patch_prompt"].as_str().unwrap_or_default().trim();
+        let joined = findings.join("; ");
+        Some(if base_prompt.is_empty() {
+            format!("Fix visual review issues: {joined}")
+        } else {
+            format!("{base_prompt} Runtime checks: {joined}")
+        })
+    };
+
+    let c = parity["dimensions"]["colours"]["aligned_pct"].as_u64().unwrap_or(0);
+    let t = parity["dimensions"]["typography"]["aligned_pct"].as_u64().unwrap_or(0);
+    let l = parity["dimensions"]["layout"]["aligned_pct"].as_u64().unwrap_or(0);
+    let s = parity["dimensions"]["surfaces"]["aligned_pct"].as_u64().unwrap_or(0);
+    let e = parity["dimensions"]["elevation"]["aligned_pct"].as_u64().unwrap_or(0);
+    let mut markdown = format!(
+        "## Visual verification (Chromium desktop + mobile)\nScore: {score_pct}%\n- Parity: colours={c}%, typography={t}%, layout={l}%, surfaces={s}%, elevation={e}%\n"
+    );
+    if findings.is_empty() {
+        markdown.push_str("- No visual regressions detected across desktop and mobile viewports.");
+    } else {
+        for finding in &findings {
+            markdown.push_str(&format!("- {finding}\n"));
+        }
+        markdown.truncate(markdown.trim_end().len());
+    }
+
+    VisualInspectionSummary {
+        score_pct,
+        findings,
+        fix_prompt,
+        markdown,
+    }
+}
+
+fn resolved_visual_lesson_summary(direction_id: &str, previous: Option<&Review>) -> String {
+    if let Some(prev) = previous.filter(|r| !r.visual_findings.is_empty()) {
+        let resolved = prev.visual_findings.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
+        return format!(
+            "Resolved visual QA findings ({resolved}) for {direction_id} direction with verified desktop/mobile parity"
+        );
+    }
+    format!("Verified clean Koda build adherence (100/100) for {direction_id} direction with approved tokens and Google Fonts")
+}
+
 #[async_trait]
 impl Tool for ReviewBuild {
     fn definition(&self) -> ToolDefinition {
@@ -1661,10 +1820,37 @@ impl Tool for ReviewBuild {
         };
         let project_id = named.ok_or("there is no project in this chat to check")?;
         let files = self.source.files(user_id, project_id).await.map_err(|why| format!("the build couldn't be checked: {why}"))?;
-        let review = Review::of(&package, &files);
+        let mut review = Review::of(&package, &files);
         let adherence = crate::adherence::scan_build_adherence(&package, &files);
+        let mut visual_section: Option<String> = None;
+        let mut visual_media: Vec<ToolMedia> = Vec::new();
+        if let Ok(Some(target)) = self.source.preview_target(user_id, project_id).await {
+            let renderer = nomi_render::Renderer::shared();
+            if renderer.is_available() {
+                let mapped_target = map_preview_target(&target);
+                let ssrf_guard = build_preview_guard(&target);
+                match renderer.inspect_app(mapped_target, &[(1280, 800), (390, 844)], ssrf_guard).await {
+                    Ok(inspect) => {
+                        let summary = evaluate_visual_inspection(&package, &inspect);
+                        review.visual_score_pct = Some(summary.score_pct);
+                        review.visual_findings = summary.findings;
+                        review.visual_fix_prompt = summary.fix_prompt;
+                        visual_section = Some(summary.markdown);
+                        visual_media.push(ToolMedia {
+                            media_type: "image/png".to_string(),
+                            data: nomi_tools_images::to_base64(&inspect.contact_sheet_png),
+                            name: "review-build-desktop-mobile.png".to_string(),
+                        });
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, %project_id, "design review: live visual inspection skipped");
+                    }
+                }
+            }
+        }
+        let prev_review = design_review::latest(&mut **conn, session_id).await.ok().flatten().map(|(_, _, r)| r);
         let version = design_review::save(&mut **conn, session_id, agent_session_id, user_id, handoff_version, project_id, &review).await.map_err(unsaved)?;
-        let total_issues = review.deviations().len() + adherence.violations.len();
+        let total_issues = review.deviations().len() + adherence.violations.len() + review.visual_findings.len();
         if total_issues == 0 && version > 1 {
             let vertical = nomi_agent_core::design_memory::infer_vertical(&package.direction_id);
             let lesson = nomi_agent_core::design_memory::NewDesignLesson {
@@ -1673,20 +1859,28 @@ impl Tool for ReviewBuild {
                 vertical: vertical.to_string(),
                 modality: nomi_agent_core::design_memory::Modality::Design,
                 lesson_kind: nomi_agent_core::design_memory::LessonKind::VisualQaFix,
-                summary: format!(
-                    "Verified clean Koda build adherence (100/100) for {} direction with approved tokens and Google Fonts",
-                    package.direction_id
-                ),
+                summary: resolved_visual_lesson_summary(&package.direction_id, prev_review.as_ref()),
                 evidence: json!({
                     "handoff_version": handoff_version,
                     "review_version": version,
                     "adherence_score": adherence.score,
+                    "visual_score_pct": review.visual_score_pct,
+                    "resolved_visual_findings": prev_review.as_ref().map(|r| &r.visual_findings),
                 }),
             };
             let _ = nomi_agent_core::design_memory::record_lesson(&mut **conn, lesson, None).await;
         }
-        let body = format!("{}\n\n{}", review.to_markdown(version, handoff_version), adherence.to_markdown());
-        Ok(ToolOutcome::text(review_message(&body, project_id, total_issues)))
+        let mut body = format!("{}\n\n{}", review.to_markdown(version, handoff_version), adherence.to_markdown());
+        if let Some(section) = visual_section {
+            body.push_str("\n\n");
+            body.push_str(&section);
+        }
+        let msg = review_message(&body, project_id, total_issues);
+        if visual_media.is_empty() {
+            Ok(ToolOutcome::text(msg))
+        } else {
+            Ok(ToolOutcome::text(msg).with_media(visual_media))
+        }
     }
 }
 
@@ -1727,10 +1921,27 @@ impl Tool for BrowseReference {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or("url is required")?;
-        let digest = crate::reference_browser::browse_public_reference(url)
+        let capture = crate::reference_browser::browse_public_reference_with_capture(url)
             .await
             .map_err(|why| format!("couldn't inspect reference URL: {why}. {CARRY_ON}"))?;
-        Ok(ToolOutcome::text(digest.to_markdown()))
+        let mode_note = match capture.capture_mode {
+            crate::reference_browser::CaptureMode::HeadlessChromium => {
+                "\n\n*Capture mode: Observed via Headless Chromium (1280×800 viewport attached).*"
+            }
+            crate::reference_browser::CaptureMode::StaticHtmlFallback => {
+                "\n\n*Capture mode: Static HTML/CSS fallback (no rendered viewport screenshot).*"
+            }
+        };
+        let md = format!("{}{mode_note}", capture.digest.to_markdown());
+        if let Some(png) = capture.screenshot_png {
+            Ok(ToolOutcome::text(md).with_media(vec![ToolMedia {
+                media_type: "image/png".to_string(),
+                data: nomi_tools_images::to_base64(&png),
+                name: "reference-viewport.png".to_string(),
+            }]))
+        } else {
+            Ok(ToolOutcome::text(md))
+        }
     }
 }
 
@@ -2151,6 +2362,91 @@ pub(crate) mod tests {
         assert!(tool.description.contains("colours, fonts and element ids"));
     }
 
+    #[tokio::test]
+    async fn visual_review_helpers_flag_overflow_broken_images_and_scope_loopback_guards() {
+        let html = "<html><head><meta name=\"viewport\" content=\"width=device-width\"><title>Home</title></head><body><section data-design-id=\"hero\"></section></body></html>";
+        let manifest = DesignArtifact::parse(&json!({
+            "direction_id": "editorial",
+            "title": "Approved",
+            "files": [{"path": "index.html", "content": html}]
+        }))
+        .unwrap()
+        .manifest;
+        let spec = Spec::parse(
+            &json!({
+                "design_system": {
+                    "colors": [{"name": "Paper", "value": "#F6EFE4"}, {"name": "Accent", "value": "#B5532A"}],
+                    "typography": [{"role": "Heading", "font": "Fraunces", "size": "48/56"}, {"role": "Body", "font": "Inter", "size": "16px"}]
+                },
+                "sitemap": [{"path": "index.html", "title": "Home", "purpose": "Landing"}],
+                "user_flows": [{"name": "Read", "steps": ["Open"]}],
+                "pages": [{"path": "index.html", "purpose": "Landing", "sections": ["hero"]}],
+                "components": [{"id": "hero", "name": "Hero", "description": "Banner"}],
+                "responsive": ["Desktop 1280px"],
+                "accessibility": ["4.5:1"],
+                "decisions": [{"decision": "Warm", "reason": "Fit"}]
+            }),
+            &manifest,
+        )
+        .unwrap();
+        let pkg = Package {
+            spec,
+            artifact_version: 1,
+            direction_id: "editorial".into(),
+            studio_link: "/chat/c1/design?version=1".into(),
+            published_url: None,
+            brief_version: None,
+            brief: None,
+            feedback: vec![],
+        };
+        let desktop = nomi_render::WebPageAudit {
+            viewport_width: 1280,
+            viewport_height: 800,
+            palette_hexes: vec!["#F6EFE4".into(), "#B5532A".into()],
+            font_families: vec!["Fraunces".into(), "Inter".into()],
+            heading_body_ratio: Some(3.0),
+            ..Default::default()
+        };
+        let mobile = nomi_render::WebPageAudit {
+            viewport_width: 390,
+            viewport_height: 844,
+            horizontal_overflow_px: 28.0,
+            broken_images: vec!["/hero.png".into()],
+            ..Default::default()
+        };
+        let summary = evaluate_visual_inspection(
+            &pkg,
+            &nomi_render::AppInspectOutput {
+                desktop_audit: desktop,
+                mobile_audit: Some(mobile),
+                contact_sheet_png: vec![],
+                desktop_png: vec![],
+                mobile_png: None,
+            },
+        );
+        assert_eq!(summary.score_pct, 75);
+        assert_eq!(summary.findings.len(), 2);
+        assert!(summary.findings[0].contains("Mobile horizontal overflow 28px"));
+        assert!(summary.findings[1].contains("broken image"));
+        assert!(summary.fix_prompt.is_some());
+
+        let prev = Review {
+            checks: vec![],
+            visual_score_pct: Some(75),
+            visual_findings: summary.findings.clone(),
+            visual_fix_prompt: summary.fix_prompt.clone(),
+        };
+        let lesson = resolved_visual_lesson_summary("editorial", Some(&prev));
+        assert!(lesson.contains("Mobile horizontal overflow 28px"));
+
+        let target = design_review::ProjectPreviewTarget::LoopbackUrl("http://127.0.0.1:4173/".into());
+        assert!(matches!(map_preview_target(&target), nomi_render::AppInspectTarget::LoopbackUrl(_)));
+        let guard = build_preview_guard(&target);
+        assert!(guard("http://127.0.0.1:4173/assets/app.css").await.is_ok());
+        assert!(guard("http://169.254.169.254/latest/meta-data/").await.is_err());
+        assert!(guard("http://127.0.0.1:9999/other").await.is_err());
+    }
+
     #[test]
     fn the_studio_link_is_inside_nomi_and_names_the_version() {
         let session_id = Uuid::parse_str("0193309a-4f5b-7b00-8cb5-123456789abc").unwrap();
@@ -2176,7 +2472,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn listing_shows_what_is_connected_or_says_nothing_is() {
         assert_eq!(list_connected(&FakeMcp::default(), Uuid::nil()).await, NOTHING_CONNECTED);
-        let refs = McpToolInfo { server: "Refs".into(), tool: "search_references".into(), description: None, input_schema: json!({"type": "object"}) };
+        let refs = McpToolInfo { server: "Refs".into(), tool: "search_references".into(), description: None, input_schema: json!({"type": "object"}), read_only: false };
         let listed = list_connected(&FakeMcp { listing: McpListing { tools: vec![refs], unavailable: vec![] }, ..Default::default() }, Uuid::nil()).await;
         assert!(listed.contains("server \"Refs\", tool \"search_references\""));
     }

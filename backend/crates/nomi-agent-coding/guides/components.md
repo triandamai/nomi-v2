@@ -20,6 +20,8 @@ yourself with `write_files`, as below.
 
 ## Set it up once per project
 
+> Pre-scaffolded SvelteKit projects already have these packages, `src/lib/utils.ts`, `+layout.svelte` (`ModeWatcher` + `Toaster`), and the core `src/lib/components/ui/*` components listed in your brief. Skip straight to theming `src/routes/layout.css` and composing features; only add extra components that aren't already in `src/lib/components/ui/`.
+
 1. `devDependencies` (the versions shadcn-svelte's registry pins), then `npm install` once:
    ```json
    "bits-ui": "^2.14.4",

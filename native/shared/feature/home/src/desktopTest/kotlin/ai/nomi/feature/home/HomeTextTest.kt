@@ -1,6 +1,6 @@
 package ai.nomi.feature.home
 
-import ai.nomi.network.CrewMemberDto
+import ai.nomi.data.CrewMemberDto
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

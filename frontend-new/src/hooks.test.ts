@@ -19,7 +19,7 @@ describe('reroute', () => {
 		Object.assign(publicEnv, { PUBLIC_LANDING_HOST: 'nomi.build', PUBLIC_APP_HOST: 'app.nomi.build' });
 		const fetch = respond({ beta: 'closed' });
 		expect(await reroute({ url: new URL('https://nomi.build/'), fetch })).toBe('/waitlist');
-		expect(fetch).toHaveBeenCalledWith('/waitlist/status');
+		expect(fetch).toHaveBeenCalledWith('/waitlist/status', { cache: 'no-store' });
 	});
 
 	it('renders the landing page at the main domain root when beta is open', async () => {

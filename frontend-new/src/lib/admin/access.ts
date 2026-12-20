@@ -73,10 +73,11 @@ export type PageKey =
 	| 'integrations'
 	| 'configuration'
 	| 'publicStorage'
+	| 'storageMigration'
 	| 'waitlist'
 	| 'waitlistPeople'
-	| 'waitlistEmail'
-	| 'beta';
+	| 'waitlistReferrals'
+	| 'waitlistEmail';
 
 export type AdminPage = { key: PageKey; href: string; area: Area };
 export type NavGroupKey = 'dashboard' | 'people' | 'billing' | 'crew' | 'projects' | 'operations';
@@ -99,8 +100,8 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'legal', href: '/admin/legal', area: 'legal' },
 			{ key: 'waitlist', href: '/admin/waitlist', area: 'waitlist' },
 			{ key: 'waitlistPeople', href: '/admin/waitlist/people', area: 'waitlist' },
+			{ key: 'waitlistReferrals', href: '/admin/waitlist/referrals', area: 'waitlist' },
 			{ key: 'waitlistEmail', href: '/admin/waitlist/email', area: 'waitlist' },
-			{ key: 'beta', href: '/admin/waitlist/beta', area: 'waitlist' },
 		],
 	},
 	{
@@ -140,6 +141,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'integrations', href: '/admin/integrations', area: 'integrations' },
 			{ key: 'configuration', href: '/admin/configuration', area: 'configuration' },
 			{ key: 'publicStorage', href: '/admin/storage/public', area: 'configuration' },
+			{ key: 'storageMigration', href: '/admin/storage/migration', area: 'configuration' },
 		],
 	},
 ];

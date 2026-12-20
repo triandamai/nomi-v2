@@ -8,7 +8,7 @@ import ai.nomi.feature.chat.ChatContent
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.UploadFailure
 import ai.nomi.feature.files.UploadStatus
-import ai.nomi.network.UploadedAttachmentDto
+import ai.nomi.data.UploadedAttachmentDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.datetime.TimeZone
 import org.junit.Rule

@@ -30,10 +30,11 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	integrations: m.admin_page_integrations,
 	configuration: m.admin_page_configuration,
 	publicStorage: m.admin_page_public_storage,
+	storageMigration: m.admin_page_storage_migration,
 	waitlist: m.admin_page_waitlist,
 	waitlistPeople: m.admin_page_waitlist_people,
+	waitlistReferrals: m.admin_page_waitlist_referrals,
 	waitlistEmail: m.admin_page_waitlist_email,
-	beta: m.admin_page_beta,
 };
 
 export const GROUP_LABELS: Record<NavGroupKey, () => string> = {

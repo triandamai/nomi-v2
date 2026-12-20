@@ -95,6 +95,24 @@ pub struct MergedDirectionsCanvas {
     pub outcomes: Vec<DirectionArtboardOutcome>,
 }
 
+fn extract_fenced_json_object(trimmed: &str) -> Option<Value> {
+    let mut rest = trimmed;
+    while let Some(open) = rest.find("```") {
+        let after_open = &rest[open + 3..];
+        let body_start = after_open.find('\n')?;
+        let after_header = &after_open[body_start + 1..];
+        let close = after_header.find("```")?;
+        let block = after_header[..close].trim();
+        if let Ok(v) = serde_json::from_str::<Value>(block) {
+            if v.is_object() {
+                return Some(v);
+            }
+        }
+        rest = &after_header[close + 3..];
+    }
+    None
+}
+
 /// Extracts a JSON object from raw model output (stripping markdown fences or leading prose).
 pub fn extract_json_object(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
@@ -103,12 +121,35 @@ pub fn extract_json_object(raw: &str) -> Option<Value> {
             return Some(v);
         }
     }
+    if let Some(v) = extract_fenced_json_object(trimmed) {
+        return Some(v);
+    }
     let start = trimmed.find('{')?;
     let end = trimmed.rfind('}')?;
     if end <= start {
         return None;
     }
     serde_json::from_str::<Value>(&trimmed[start..=end]).ok().filter(Value::is_object)
+}
+
+fn is_safe_image_path(path: &str) -> bool {
+    path.starts_with("_images/") && path.len() > "_images/".len() && !path.contains("..")
+}
+
+fn hex_luminance(hex: &str) -> Option<f32> {
+    let digits = hex.trim().strip_prefix('#')?;
+    let expanded = if digits.len() == 3 {
+        digits.chars().flat_map(|c| [c, c]).collect::<String>()
+    } else if digits.len() == 6 {
+        digits.to_string()
+    } else {
+        return None;
+    };
+    let r = u8::from_str_radix(&expanded[0..2], 16).ok()? as f32 / 255.0;
+    let g = u8::from_str_radix(&expanded[2..4], 16).ok()? as f32 / 255.0;
+    let b = u8::from_str_radix(&expanded[4..6], 16).ok()? as f32 / 255.0;
+    let to_lin = |c: f32| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    Some(0.2126 * to_lin(r) + 0.7152 * to_lin(g) + 0.0722 * to_lin(b))
 }
 
 /// Prefixes `$var` references inside a single artboard subtree with `d{slot}-` so 3 directions
@@ -128,7 +169,10 @@ fn namespace_variables_in_node(node: &mut Value, prefix: &str, known_vars: &[Str
             }
         }
         Value::Object(map) => {
-            for (_, v) in map.iter_mut() {
+            for (k, v) in map.iter_mut() {
+                if k == "content" {
+                    continue;
+                }
                 namespace_variables_in_node(v, prefix, known_vars);
             }
         }
@@ -158,7 +202,16 @@ pub fn build_fallback_artboard(
     let surface = color_or(dir, 1, "#FFFFFF");
     let ink = color_or(dir, 2, "#18181B");
     let accent = color_or(dir, 3, &color_or(dir, 1, "#2563EB"));
-    let muted = "#6B7280".to_string();
+    let muted = if hex_luminance(&bg).is_some_and(|l| l < 0.2) {
+        "#A1A1AA".to_string()
+    } else {
+        "#52525B".to_string()
+    };
+    let cta_ink = if hex_luminance(&accent).is_some_and(|l| l > 0.35) {
+        "#111827"
+    } else {
+        "#FFFFFF"
+    };
 
     let mut vars = Map::new();
     vars.insert(format!("{prefix}bg"), json!({"type": "color", "value": bg}));
@@ -222,7 +275,7 @@ pub fn build_fallback_artboard(
                             "fontFamily": dir.typography.body,
                             "fontSize": 13,
                             "fontWeight": "600",
-                            "fill": "#FFFFFF"
+                            "fill": cta_ink
                         }
                     ]
                 }
@@ -237,15 +290,6 @@ pub fn build_fallback_artboard(
             "padding": [32, pad],
             "gap": 16,
             "children": [
-                {
-                    "id": format!("{screen_id}-eyebrow"),
-                    "type": "text",
-                    "content": format!("Design {} · {}", slot + 1, dir.name),
-                    "fontFamily": dir.typography.body,
-                    "fontSize": 12,
-                    "fontWeight": "600",
-                    "fill": format!("${prefix}accent")
-                },
                 {
                     "id": format!("{screen_id}-headline"),
                     "type": "text",
@@ -270,7 +314,7 @@ pub fn build_fallback_artboard(
         }),
     ];
 
-    if let Some(img) = hero_image.filter(|s| s.starts_with("_images/")) {
+    if let Some(img) = hero_image.filter(|s| is_safe_image_path(s)) {
         children.push(json!({
             "id": format!("{screen_id}-media"),
             "name": "Hero Visual",
@@ -284,7 +328,7 @@ pub fn build_fallback_artboard(
                 "width": "fill_container",
                 "height": "fill_container",
                 "cornerRadius": 16,
-                "fill": {"type": "image", "url": img, "scaleMode": "fill"}
+                "fill": {"type": "image", "src": img, "scaleMode": "fill"}
             }]
         }));
     }
@@ -340,6 +384,7 @@ fn normalize_worker_document(
 
     namespace_variables_in_node(&mut frame, &prefix, &known_var_names);
     let obj = frame.as_object_mut()?;
+    obj.remove("variables");
     obj.insert("id".into(), json!(screen_id));
     obj.insert("name".into(), json!(format!("Design {} — {}", slot + 1, dir.name)));
     obj.insert("x".into(), json!(x));
@@ -385,7 +430,11 @@ fn build_worker_prompts(
          Output ONLY one valid OpenPencil `.pen` JSON object (`{{\"version\":\"1.0\",\"variables\":{{...}},\"children\":[{{...}}]}}`) \
          with a SINGLE top-level frame of {w}x{h}px. No prose, no markdown fences.\n\
          Use real Google Fonts from the direction, crisp hierarchy, tabular-nums for metrics, zero placeholder lorem ipsum, \
-         and zero overlapping elements.\n\n\
+         and zero overlapping elements.\n\
+         Taste Skill 2.6 rules: for public pages, make the offer and next step obvious within 3 seconds in the first screen; \
+         for dashboards/apps, stay task-first with real work areas and zero marketing hero fluff. \
+         Zero eyebrows above headings, zero decorative section numbers, zero identical 3-card feature trios, \
+         zero glowing dots/neon accents, and zero preset purple/violet gradients.\n\n\
          ## OpenPencil Format Reference\n{pen_compact}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {
@@ -413,8 +462,8 @@ fn build_worker_prompts(
         body = dir.typography.body,
         copy = serde_json::to_string_pretty(shared_copy).unwrap_or_else(|_| "{}".into()),
     );
-    if let Some(img) = hero_image {
-        user.push_str(&format!("\nUse hero image `{img}` via `{{\"type\":\"image\",\"url\":\"{img}\",\"scaleMode\":\"fill\"}}`.\n"));
+    if let Some(img) = hero_image.filter(|s| is_safe_image_path(s)) {
+        user.push_str(&format!("\nUse hero image `{img}` via `{{\"type\":\"image\",\"src\":\"{img}\",\"scaleMode\":\"fill\"}}`.\n"));
     }
     if let Some(taste) = taste_excerpt {
         let clipped: String = taste.chars().take(2000).collect();
@@ -773,5 +822,79 @@ mod tests {
         assert_eq!(frames[0]["fill"], "$d1-bg");
         assert!(frames[1]["children"].as_array().unwrap().iter().any(|c| c["id"] == "design-2-media"));
         assert_eq!(frames[2]["id"], "design-3");
+    }
+
+    #[test]
+    fn fallback_artboard_omits_eyebrow_and_worker_prompt_includes_taste_26_rules() {
+        let dirs = sample_directions();
+        let copy = json!({"brand": "Kopi Pagi", "headline": "Single-origin morning brew", "primary_cta": "Order Now"});
+        let (frame, _) = build_fallback_artboard(0, &dirs[0], ScreenType::Landing, &copy, None);
+        let serialized = serde_json::to_string(&frame).unwrap();
+        assert!(!serialized.contains("design-1-eyebrow"), "fallback artboard must not emit banned eyebrow nodes");
+
+        let (system, _) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, None, None, None);
+        assert!(
+            system.contains("3 seconds") || system.contains("three seconds"),
+            "worker prompt carries Taste 2.6 3-second opening rule"
+        );
+        assert!(system.contains("eyebrows"), "worker prompt carries Taste 2.6 anti-slop bans");
+    }
+
+    #[test]
+    fn extract_json_object_prefers_fenced_block_when_prose_contains_braces() {
+        let raw = "Notes {draft}: here is the result.\n```json\n{\"version\":\"1.0\",\"children\":[{\"id\":\"a\"}]}\n```\nDone {ok}.";
+        let parsed = extract_json_object(raw).expect("extracts fenced JSON despite prose braces");
+        assert_eq!(parsed["version"], "1.0");
+        assert_eq!(parsed["children"][0]["id"], "a");
+    }
+
+    #[test]
+    fn hero_image_uses_src_and_rejects_traversal_paths() {
+        let dirs = sample_directions();
+        let copy = json!({"brand": "Kopi Pagi", "headline": "Morning brew", "primary_cta": "Order Now"});
+        let (good, _) = build_fallback_artboard(0, &dirs[0], ScreenType::Landing, &copy, Some("_images/kopi.jpg"));
+        let good_str = serde_json::to_string(&good).unwrap();
+        assert!(good_str.contains(r#""src":"_images/kopi.jpg""#), "uses canonical src key: {good_str}");
+
+        let (bad, _) = build_fallback_artboard(0, &dirs[0], ScreenType::Landing, &copy, Some("_images/../secret.png"));
+        let bad_str = serde_json::to_string(&bad).unwrap();
+        assert!(!bad_str.contains("design-1-media"), "rejects traversal path: {bad_str}");
+
+        let (_, worker_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, Some("_images/kopi.jpg"), None, None);
+        assert!(worker_prompt.contains(r#""src":"_images/kopi.jpg""#), "worker prompt uses canonical src key: {worker_prompt}");
+
+        let (_, bad_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, Some("_images/../secret.png"), None, None);
+        assert!(!bad_prompt.contains("secret.png"), "worker prompt rejects traversal path: {bad_prompt}");
+    }
+
+    #[test]
+    fn normalize_worker_document_strips_frame_variables_and_preserves_literal_content() {
+        let raw = json!({
+            "type": "frame",
+            "variables": {"bg": {"type": "color", "value": "#FFFFFF"}},
+            "fill": "$bg",
+            "children": [{
+                "id": "lbl",
+                "type": "text",
+                "content": "$bg"
+            }]
+        });
+        let dirs = sample_directions();
+        let (frame, vars) = normalize_worker_document(raw, 0, &dirs[0], ScreenType::WebApp).unwrap();
+        assert!(frame.get("variables").is_none(), "frame node must not keep nested variables");
+        assert_eq!(frame["fill"], "$d1-bg");
+        assert_eq!(frame["children"][0]["content"], "$bg");
+        assert_eq!(vars["d1-bg"]["value"], "#FFFFFF");
+    }
+
+    #[test]
+    fn fallback_artboard_picks_readable_contrast_on_dark_and_light_accents() {
+        let dirs = sample_directions();
+        let copy = json!({"brand": "Kopi Pagi", "headline": "Morning brew", "primary_cta": "Order Now"});
+        let (_, dark_vars) = build_fallback_artboard(2, &dirs[2], ScreenType::WebApp, &copy, None);
+        let (dark_frame, _) = build_fallback_artboard(2, &dirs[2], ScreenType::WebApp, &copy, None);
+        assert_ne!(dark_vars["d3-muted"]["value"], "#6B7280", "dark canvas uses lighter muted token for AA contrast");
+        let cta_label_fill = dark_frame["children"][0]["children"][1]["children"][0]["fill"].as_str().unwrap();
+        assert_eq!(cta_label_fill, "#111827", "bright amber accent (#F59E0B) uses dark ink");
     }
 }

@@ -27,6 +27,7 @@
 		Menu,
 		MessageSquare,
 		Moon,
+		Palette,
 		PanelLeftClose,
 		PanelLeftOpen,
 		Paperclip,
@@ -223,6 +224,7 @@
 			['/releases', 'Releases'],
 			['/wiki', 'Team Wiki'],
 			['/brain', 'Source Brain'],
+			['/sora-labs', 'Sora Labs'],
 			['/budget', 'Budget'],
 			['/team', 'Team'],
 			['/archive', 'Archive'],
@@ -308,6 +310,7 @@
 				c: '/calendar',
 				w: '/wiki',
 				b: '/brain',
+				d: '/sora-labs',
 				m: '/team',
 				s: '/settings',
 			};
@@ -514,6 +517,9 @@
 				</a>
 				<a href="/brain" title="Source Brain (G B)" class={['flex size-8 items-center justify-center rounded-sm', active('/brain') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
 					<BookOpen size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/sora-labs" title="Sora Labs (G D)" class={['flex size-8 items-center justify-center rounded-sm', active('/sora-labs') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Palette size={16} strokeWidth={1.75} />
 				</a>
 				<a href="/team" title="Team (G M)" class={['flex size-8 items-center justify-center rounded-sm', active('/team') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
 					<Users size={16} strokeWidth={1.75} />
@@ -740,6 +746,10 @@
 				<a href="/brain" class={navRow(active('/brain'))}>
 					<BookOpen size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
 					<span class="truncate">Source Brain</span>
+				</a>
+				<a href="/sora-labs" class={navRow(active('/sora-labs'))}>
+					<Palette size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Sora Labs</span>
 				</a>
 
 				<!-- OPERATIONS (Collapsible) -->

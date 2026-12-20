@@ -2,10 +2,6 @@
 	import { m } from '$lib/paraglide/messages';
 	import type { LegalLang } from './links';
 
-	// Legal / Document → Operator (R2dp5b): who runs Nomi closes every document and the hub. Surface,
-	// border, radius 10, [16,18]: the mono label, 8, then rows of a 160 label (text-3) and the value,
-	// 16 apart, [11,0] over a bottom stroke. On a phone (M6AtkZ, [14,16]) each row stacks its label
-	// (12) over the value, and the company carries its NIB.
 	type Props = { lang: LegalLang };
 	let { lang }: Props = $props();
 	const locale = $derived({ locale: lang });
@@ -17,17 +13,108 @@
 	]);
 </script>
 
-<section aria-label={m.legal_operator({}, locale)} class="flex flex-col rounded-md bg-surface px-4 py-3.5 outline -outline-offset-1 outline-border md:px-4.5 md:py-4">
-	<h2 class="font-mono text-label tracking-label text-text-3 uppercase">{m.legal_operator({}, locale)}</h2>
-	<dl class="flex flex-col md:pt-2">
+<section aria-label={m.legal_operator({}, locale)} class="op-card">
+	<h2 class="op-eyebrow">{m.legal_operator({}, locale)}</h2>
+	<dl class="op-list">
 		{#each rows as row (row.label)}
-			<div class={['flex-col gap-0.5 border-b border-border pt-2.5 pb-2.25 md:flex md:flex-row md:gap-4 md:pt-2.75 md:pb-2.5', row.phone ? 'flex' : 'hidden']}>
-				<dt class="w-40 shrink-0 text-caption text-text-3 md:text-ui">{row.label}</dt>
-				<dd class="min-w-0 flex-1 text-ui text-text">
-					<span class="hidden md:inline">{row.value}</span>
-					<span class="md:hidden">{row.phone}</span>
+			<div class="op-row" data-desktop-only={row.phone ? undefined : ''}>
+				<dt class="op-term">{row.label}</dt>
+				<dd class="op-value">
+					<span class="op-val-desktop">{row.value}</span>
+					{#if row.phone}
+						<span class="op-val-mobile">{row.phone}</span>
+					{/if}
 				</dd>
 			</div>
 		{/each}
 	</dl>
 </section>
+
+<style>
+	.op-card {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 20px 22px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-lg);
+		background: var(--nv-surface);
+	}
+
+	.op-eyebrow {
+		margin: 0;
+		font-family: var(--nm-mono);
+		font-size: 11px;
+		font-weight: 500;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--nv-text-3);
+	}
+
+	.op-list {
+		display: flex;
+		flex-direction: column;
+		margin: 0;
+	}
+
+	.op-row {
+		display: grid;
+		grid-template-columns: 152px minmax(0, 1fr);
+		gap: 16px;
+		padding: 12px 0;
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.op-row:last-child {
+		padding-bottom: 2px;
+		border-bottom: 0;
+	}
+
+	.op-term {
+		margin: 0;
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--nv-text-3);
+	}
+
+	.op-value {
+		margin: 0;
+		min-width: 0;
+		font-size: 14px;
+		line-height: 1.55;
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
+	.op-val-mobile {
+		display: none;
+	}
+
+	@media (max-width: 640px) {
+		.op-card {
+			padding: 16px 18px;
+		}
+
+		.op-row {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 2px;
+			padding: 10px 0;
+		}
+
+		.op-row[data-desktop-only] {
+			display: none;
+		}
+
+		.op-term {
+			font-size: 12px;
+		}
+
+		.op-val-desktop {
+			display: none;
+		}
+
+		.op-val-mobile {
+			display: inline;
+		}
+	}
+</style>

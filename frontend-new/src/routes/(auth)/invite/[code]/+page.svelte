@@ -32,10 +32,12 @@
 {/snippet}
 
 {#if !data.signedIn}
-	<AuthStep title={m.invite_signed_out_title()} subtitle={m.invite_signed_out_sub()}>
+	<AuthStep title={m.invite_signed_out_title()} subtitle={data.waitlistActive ? m.invite_signed_out_sub_beta() : m.invite_signed_out_sub()}>
 		<div class="iv-actions">
-			<Button href={withRedirect('/register', back)} variant="primary" size="lg" width="full">{m.invite_create()}</Button>
-			<Button href={withRedirect('/sign-in', back)} variant="secondary" size="lg" width="full">{m.invite_sign_in()}</Button>
+			{#if !data.waitlistActive}
+				<Button href={withRedirect('/register', back)} variant="primary" size="lg" width="full">{m.invite_create()}</Button>
+			{/if}
+			<Button href={withRedirect('/sign-in', back)} variant={data.waitlistActive ? 'primary' : 'secondary'} size="lg" width="full">{m.invite_sign_in()}</Button>
 		</div>
 	</AuthStep>
 {:else if data.missing}

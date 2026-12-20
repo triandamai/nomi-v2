@@ -21,6 +21,7 @@ import {
 	type TeamSize,
 } from '$lib/server/onboarding';
 import { startBillingCheckout, startCheckout } from '$lib/server/plan';
+import { getAccess } from '$lib/server/platform';
 import { safeRedirect } from '$lib/server/signIn';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -182,12 +183,14 @@ function memoryLines(answers: OnboardingAnswers, workspace: string): string {
 
 export const load: PageServerLoad = async (event) => {
 	if (!event.locals.accessToken) redirect(303, withRedirect('/sign-in', `${event.url.pathname}${event.url.search}`));
-	const [onboarding, legal, profile, org] = await Promise.all([
+	const [access, onboarding, legal, profile, org] = await Promise.all([
+		getAccess(event),
 		loadOnboarding(event),
 		loadLegalStatus(event),
 		get<{ display_name?: string | null }>(event, '/api/profile'),
 		firstOrg(event),
 	]);
+	if (access?.blocked) redirect(303, '/beta-closed');
 	if (!onboarding?.needed) redirect(303, target(event));
 
 	const consentOwed = legal?.outdated ?? false;

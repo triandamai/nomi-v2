@@ -113,8 +113,14 @@ export function sidebarThreads(sessions: SessionSummary[], members: CrewMember[]
 		const id = !member.is_dynamic ? MASCOT[member.agent_type] : undefined;
 		if (id && !roleByAgent.has(id)) roleByAgent.set(id, member.name);
 	}
+	const seenIds = new Set<string>();
 	return pinnedFirst(sessions)
-		.filter((session) => !session.project_id || session.last_message)
+		.filter((session) => {
+			if (session.project_id && !session.last_message) return false;
+			if (seenIds.has(session.id)) return false;
+			seenIds.add(session.id);
+			return true;
+		})
 		.slice(0, limit)
 		.map((session) => {
 			const href = chatHref(session);

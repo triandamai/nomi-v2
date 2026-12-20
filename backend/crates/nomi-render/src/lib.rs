@@ -11,6 +11,11 @@ pub mod inspect;
 pub mod pptx;
 pub mod video;
 
+pub use cdp::{CdpNetworkPolicy, UrlGuard};
+pub use inspect::{
+    AppInspectOutput, AppInspectTarget, DesignIdBox, RoleColors, WebPageAudit, WebPageCapture,
+};
+
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -248,6 +253,54 @@ impl Renderer {
         tokio::time::timeout(timeout, inspect::inspect_video(&chromium, tmp.path(), target))
             .await
             .map_err(|_| RenderError::Timeout(format!("video inspect exceeded {timeout:?}")))?
+    }
+
+    /// Captures a CSSOM/DOM audit and 960×600 PNG of a public web page via SSRF-guarded CDP.
+    pub async fn inspect_public_page(
+        &self,
+        url: &str,
+        url_guard: UrlGuard,
+    ) -> Result<WebPageCapture, RenderError> {
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-ref-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        let timeout = self.config.deck_timeout.min(Duration::from_secs(30));
+        tokio::time::timeout(timeout, inspect::inspect_public_page(&chromium, tmp.path(), url, url_guard))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("public page inspect exceeded {timeout:?}")))?
+    }
+
+    /// Inspects a web app across viewports (default Desktop 1280×800 and Mobile 390×844) and
+    /// returns per-viewport audits plus a composited contact-sheet PNG.
+    pub async fn inspect_app(
+        &self,
+        target: AppInspectTarget,
+        viewports: &[(u32, u32)],
+        url_guard: UrlGuard,
+    ) -> Result<AppInspectOutput, RenderError> {
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-app-inspect-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        let timeout = self.config.deck_timeout.min(Duration::from_secs(60));
+        tokio::time::timeout(timeout, inspect::inspect_app(&chromium, tmp.path(), target, viewports, url_guard))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("app inspect exceeded {timeout:?}")))?
     }
 }
 
@@ -881,6 +934,93 @@ mod tests {
             .unwrap();
         assert!(frozen.diagnostics.iter().any(|d| d.contains("Video motion")), "{:?}", frozen.diagnostics);
         assert!(frozen.diagnostics.iter().any(|d| d.contains("Video safe zone")), "{:?}", frozen.diagnostics);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn renderer_inspect_methods_execute_over_mock_cdp_and_reject_empty_static_dir() {
+        use base64::Engine as _;
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::json;
+        use std::os::unix::fs::PermissionsExt;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ws_url = format!("ws://{addr}/devtools/browser/renderer-mock");
+
+        let server = tokio::spawn(async move {
+            let fake_png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nMOCK");
+            for _ in 0..2 {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let png = fake_png.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                        return;
+                    };
+                    while let Some(Ok(Message::Text(text))) = ws.next().await {
+                        let req: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        let id = req["id"].as_u64().unwrap();
+                        let method = req["method"].as_str().unwrap_or("");
+                        let resp = match method {
+                            "Target.createTarget" => json!({ "id": id, "result": { "targetId": "t1" } }),
+                            "Target.attachToTarget" => json!({ "id": id, "result": { "sessionId": "s1" } }),
+                            "Page.enable" | "Fetch.enable" | "Emulation.setDeviceMetricsOverride" | "Emulation.setEmulatedMedia" => {
+                                json!({ "id": id, "result": {} })
+                            }
+                            "Page.navigate" => {
+                                let reply = json!({ "id": id, "result": { "frameId": "f1" } });
+                                let _ = ws.send(Message::Text(reply.to_string().into())).await;
+                                let loaded = json!({ "method": "Page.loadEventFired", "params": { "timestamp": 1 } });
+                                let _ = ws.send(Message::Text(loaded.to_string().into())).await;
+                                continue;
+                            }
+                            "Runtime.evaluate" => json!({
+                                "id": id,
+                                "result": { "result": { "value": { "title": "Wrapper Mock", "url": "https://example.com" } } }
+                            }),
+                            "Page.captureScreenshot" => json!({ "id": id, "result": { "data": png } }),
+                            _ => break,
+                        };
+                        if ws.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_chrome = tmp.path().join("fake-chrome.sh");
+        let body = format!("#!/bin/sh\necho \"DevTools listening on {ws_url}\" >&2\nsleep 30\n");
+        std::fs::write(&fake_chrome, body).unwrap();
+        std::fs::set_permissions(&fake_chrome, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            chromium_path: Some(fake_chrome),
+            ffmpeg_path: None,
+            deck_timeout: Duration::from_secs(10),
+            video_timeout: Duration::from_secs(10),
+            max_concurrent_jobs: 1,
+        });
+        let guard: UrlGuard = Arc::new(|_| Box::pin(async { Ok(()) }));
+
+        let pub_out = renderer.inspect_public_page("https://example.com", guard.clone()).await.unwrap();
+        assert_eq!(pub_out.audit.title.as_deref(), Some("Wrapper Mock"));
+        assert!(pub_out.screenshot_png.starts_with(b"\x89PNG"));
+
+        let empty_dir = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        let err_app = renderer
+            .inspect_app(AppInspectTarget::StaticHtmlDir(empty_dir), &[], guard)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err_app, RenderError::InvalidInput(_)), "{err_app}");
+
+        server.abort();
     }
 }
 

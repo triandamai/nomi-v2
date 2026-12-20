@@ -17,7 +17,7 @@ describe('ReleaseNotesDialog', () => {
 		const dialog = page.getByRole('dialog', { name: 'What’s new in v0.1.7-staging4' });
 		await expect.element(dialog).toBeVisible();
 		await expect.element(dialog.getByText('Device preview fallback')).toBeVisible();
-		await expect.element(page.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('target', '_blank');
+		await expect.element(page.getByRole('link', { name: 'View on GitHub' })).not.toBeInTheDocument();
 		await expect.element(page.getByRole('region', { name: 'v0.1.7-staging3' })).toHaveTextContent('Action cards under the reply');
 		await page.getByRole('button', { name: 'Got it' }).click();
 		await expect.element(dialog).not.toBeInTheDocument();

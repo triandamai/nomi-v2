@@ -34,7 +34,7 @@ import ai.nomi.feature.chat.ReplyFeedbackState
 import ai.nomi.feature.chats.ChatsContent
 import ai.nomi.feature.notifications.NotificationsContent
 import ai.nomi.feature.settings.SettingsContent
-import ai.nomi.network.ProfileDto
+import ai.nomi.data.ProfileDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.datetime.TimeZone
 import org.junit.Rule

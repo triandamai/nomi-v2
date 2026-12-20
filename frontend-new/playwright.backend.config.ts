@@ -8,10 +8,18 @@ import { APP_PORT, APP_URL, BACKEND_URL, MAILPIT_URL, backendEnv } from './e2e/b
 // Locally: the backend's docker compose (Postgres + EMQX), Mailpit
 // (`docker run -d -p 1025:1025 -p 8025:8025 axllent/mailpit`), an e2e database
 // (`createdb nomi_e2e_v2`, or set E2E_DATABASE_URL), then `npm run test:e2e:backend`.
+const mailpitReady = `node -e "fetch('${MAILPIT_URL}/api/v1/info').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"`;
+const serverRun =
+	process.env.E2E_COVERAGE === '1'
+		? `NODE_V8_COVERAGE=${process.env.E2E_COVERAGE_DIR ?? '.e2e-coverage/backend'}/server node server.js`
+		: 'node server.js';
+const appCommand = process.env.E2E_SKIP_BUILD === '1' ? `${mailpitReady} && ${serverRun}` : `${mailpitReady} && npm run build && ${serverRun}`;
+
 export default defineConfig({
 	testDir: 'e2e/backend',
 	testMatch: '**/*.e2e.ts',
 	fullyParallel: true,
+	workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : (process.env.CI ? 2 : undefined),
 	forbidOnly: !!process.env.CI,
 	reporter: process.env.CI ? 'github' : 'list',
 	timeout: 60_000,
@@ -27,7 +35,7 @@ export default defineConfig({
 	webServer: [
 		{
 			// Built once by CI (or `cargo build --bin nomi-orchestrator`); cargo only runs it.
-			command: 'cargo run --quiet --bin nomi-orchestrator',
+			command: process.env.E2E_BACKEND_BIN || 'cargo run --quiet --bin nomi-orchestrator',
 			cwd: '../backend',
 			url: `${BACKEND_URL}/api/maintenance`,
 			reuseExistingServer: !process.env.CI,
@@ -35,10 +43,7 @@ export default defineConfig({
 			env: backendEnv(),
 		},
 		{
-			command:
-				process.env.E2E_COVERAGE === '1'
-					? `node -e "fetch('${MAILPIT_URL}/api/v1/info').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && npm run build && NODE_V8_COVERAGE=${process.env.E2E_COVERAGE_DIR ?? '.e2e-coverage/backend'}/server node server.js`
-					: `node -e "fetch('${MAILPIT_URL}/api/v1/info').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && npm run build && node server.js`,
+			command: appCommand,
 			// /health: `/` sends a signed-out visitor to sign in.
 			url: `${APP_URL}/health`,
 			reuseExistingServer: !process.env.CI,

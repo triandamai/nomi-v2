@@ -1,16 +1,17 @@
 import java.util.Properties
+import org.gradle.api.tasks.PathSensitivity
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
     alias(libs.plugins.nomi.kmp.library)
 }
 
-// The Rust engine (native/rust/crates/nomi-sdk), built with cargo and bound with gobley-uniffi-bindgen.
+// The Rust engine (native/rust/crates/nomi-ffi wrapping nomi-engine + nomi-core), built with cargo and bound with gobley-uniffi-bindgen.
 // `-Pnomi.rust.release=true` builds it optimized; the default is a debug build.
 
-/** gobley-uniffi-bindgen 0.3.7 generates bindings for UniFFI 0.29.4, the version nomi-sdk pins. */
+/** gobley-uniffi-bindgen 0.3.7 generates bindings for UniFFI 0.29.4, the version nomi-ffi pins. */
 val bindgenVersion = "0.3.7"
-val rustCrate = "nomi-sdk"
+val rustCrate = "nomi-ffi"
 val rustLibrary = "nomi_sdk"
 val cinteropPackage = "$rustLibrary.cinterop"
 
@@ -92,8 +93,12 @@ val appleTriples = mapOf(
 val rustSources = files(
     rustWorkspace.resolve("Cargo.toml"),
     rustWorkspace.resolve("Cargo.lock"),
-    rustWorkspace.resolve("crates/$rustCrate/Cargo.toml"),
-    rustWorkspace.resolve("crates/$rustCrate/src"),
+    rustWorkspace.resolve("crates/nomi-core/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-core/src"),
+    rustWorkspace.resolve("crates/nomi-engine/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-engine/src"),
+    rustWorkspace.resolve("crates/nomi-ffi/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-ffi/src"),
 )
 
 fun Exec.cargoBuild(triple: String?) {
@@ -121,10 +126,17 @@ val installBindgen = tasks.register<Exec>("installBindgen") {
     outputs.file(bindgen)
 }
 
+val sdkInteropLock = gradle.sharedServices.registerIfAbsent("nomiSdkInteropLock", SdkInteropLockService::class.java) {
+    maxParallelUsages.set(1)
+    parameters.lockFile.set(layout.settingsDirectory.file(".gradle/nomi-sdk-interop.lock"))
+}
+
 val cargoBuildHost = tasks.register<Exec>("cargoBuildHost") {
     description = "Builds $rustCrate for this machine (desktop JVM, and the source of the bindings)."
     cargoBuild(triple = null)
     outputs.file(hostLibrary)
+    usesService(sdkInteropLock)
+    doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
 }
 
 val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
@@ -139,6 +151,8 @@ val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
     inputs.file(hostLibrary)
     inputs.file(bindingsConfig)
     outputs.dir(outDir)
+    usesService(sdkInteropLock)
+    doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
 }
 
 val stageDesktopLibrary = tasks.register<Copy>("stageDesktopLibrary") {
@@ -192,10 +206,13 @@ kotlin {
     targets.withType<KotlinNativeTarget>().configureEach {
         val triple = appleTriples.getValue(name)
         val libraryDir = rustTarget.resolve("$triple/$rustProfile")
+        val staticLibrary = libraryDir.resolve("lib$rustLibrary.a")
         val cargoBuildTarget = tasks.register<Exec>("cargoBuild${name.replaceFirstChar(Char::uppercase)}") {
             description = "Builds $rustCrate as a static library for $triple."
             cargoBuild(triple)
-            outputs.file(libraryDir.resolve("lib$rustLibrary.a"))
+            outputs.file(staticLibrary)
+            usesService(sdkInteropLock)
+            doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
         }
         compilations.getByName("main").cinterops.create(rustLibrary) {
             // The frameworks the static library needs (see the def file), linked into every consumer.
@@ -204,7 +221,12 @@ kotlin {
             headers(uniffiDir.map { it.file("nativeInterop/cinterop/headers/$rustLibrary/$rustLibrary.h") })
             // Embeds the static library in the cinterop klib, so every binary that links it gets Rust too.
             extraOpts("-libraryPath", libraryDir.path, "-staticLibrary", "lib$rustLibrary.a")
-            tasks.named(interopProcessingTaskName).configure { dependsOn(generateUniffiBindings, cargoBuildTarget) }
+            tasks.named(interopProcessingTaskName).configure {
+                dependsOn(generateUniffiBindings, cargoBuildTarget)
+                inputs.file(staticLibrary).withPathSensitivity(PathSensitivity.NAME_ONLY)
+                usesService(sdkInteropLock)
+                doFirst(AcquireSdkInteropLockAction(sdkInteropLock))
+            }
         }
     }
 

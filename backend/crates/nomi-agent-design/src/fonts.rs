@@ -14,7 +14,7 @@ use resvg::usvg;
 use serde_json::Value;
 
 const GOOGLE_FONTS_BASE: &str = "https://fonts.googleapis.com";
-const LEGACY_TTF_USER_AGENT: &str = "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.0)";
+const LEGACY_TTF_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_8; en-us) AppleWebKit/534.50";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(4);
 const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(600);
 const MAX_FAMILIES_PER_DOC: usize = 8;
@@ -165,6 +165,18 @@ fn encode_family_query(family: &str) -> String {
         .join("+")
 }
 
+fn pick_first_loaded<'a>(
+    loaded: &HashSet<String>,
+    candidates: &[&'a str],
+    fallback: &'a str,
+) -> &'a str {
+    candidates
+        .iter()
+        .copied()
+        .find(|name| loaded.contains(&name.to_ascii_lowercase()))
+        .unwrap_or(fallback)
+}
+
 fn build_database(extra_blobs: &[Vec<u8>]) -> (Arc<usvg::fontdb::Database>, HashSet<String>) {
     let mut db = usvg::fontdb::Database::new();
     db.load_system_fonts();
@@ -175,9 +187,44 @@ fn build_database(extra_blobs: &[Vec<u8>]) -> (Arc<usvg::fontdb::Database>, Hash
         .faces()
         .flat_map(|f| f.families.iter().map(|(fam, _)| fam.to_ascii_lowercase()))
         .collect();
-    db.set_sans_serif_family(if loaded.contains("inter") { "Inter" } else { "DejaVu Sans" });
-    db.set_serif_family(if loaded.contains("eb garamond") { "EB Garamond" } else { "DejaVu Serif" });
-    db.set_monospace_family(if loaded.contains("ibm plex mono") { "IBM Plex Mono" } else { "DejaVu Sans Mono" });
+    db.set_sans_serif_family(pick_first_loaded(
+        &loaded,
+        &[
+            "Inter",
+            "Plus Jakarta Sans",
+            "DejaVu Sans",
+            "Helvetica Neue",
+            "Helvetica",
+            "Arial",
+            "Liberation Sans",
+        ],
+        "DejaVu Sans",
+    ));
+    db.set_serif_family(pick_first_loaded(
+        &loaded,
+        &[
+            "EB Garamond",
+            "Fraunces",
+            "DejaVu Serif",
+            "Georgia",
+            "Times New Roman",
+            "Liberation Serif",
+        ],
+        "DejaVu Serif",
+    ));
+    db.set_monospace_family(pick_first_loaded(
+        &loaded,
+        &[
+            "IBM Plex Mono",
+            "JetBrains Mono",
+            "DejaVu Sans Mono",
+            "Menlo",
+            "SF Mono",
+            "Courier New",
+            "Liberation Mono",
+        ],
+        "DejaVu Sans Mono",
+    ));
     (Arc::new(db), loaded)
 }
 
@@ -541,5 +588,38 @@ mod tests {
 
         assert!(dir.join("nomitestfont").join("w0.ttf").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_database_sets_valid_host_sans_serif_and_mono_fallbacks() {
+        let dir = std::env::temp_dir().join(format!("nomi-font-empty-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp font cache dir");
+        let cache = FontCache::new_with_base("http://127.0.0.1:0".to_string(), dir.clone());
+        let db = cache.current_db();
+
+        for (label, family) in [
+            ("sans-serif", usvg::fontdb::Family::SansSerif),
+            ("serif", usvg::fontdb::Family::Serif),
+            ("monospace", usvg::fontdb::Family::Monospace),
+        ] {
+            let resolved = db.query(&usvg::fontdb::Query {
+                families: &[family],
+                weight: usvg::fontdb::Weight::NORMAL,
+                stretch: usvg::fontdb::Stretch::Normal,
+                style: usvg::fontdb::Style::Normal,
+            });
+            assert!(
+                resolved.is_some(),
+                "expected {label} fallback family to resolve on host without DejaVu Sans"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_ttf_user_agent_avoids_msie8_eot_fallback() {
+        assert!(!LEGACY_TTF_USER_AGENT.contains("MSIE 8"));
+        assert!(LEGACY_TTF_USER_AGENT.contains("AppleWebKit"));
     }
 }

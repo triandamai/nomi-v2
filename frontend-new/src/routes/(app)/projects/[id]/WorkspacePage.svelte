@@ -66,6 +66,9 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { Workspace } from './workspace.svelte';
 	import PhoneWorkspace from './PhoneWorkspace.svelte';
+	import PreviewToolbar from './PreviewToolbar.svelte';
+	import DrawAnnotationOverlay from './DrawAnnotationOverlay.svelte';
+	import PreviewCommentsOverlay from './PreviewCommentsOverlay.svelte';
 
 	// A project's workspace (Flow / Build — Sign in → live URL o882RC, Building and Live; Workspace
 	// tools U16wU, Changes ready → Publish → Publish failed → Published → Deployments): the project
@@ -140,6 +143,14 @@
 	const kilobytes = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
 
 	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	function syncToolbarMode() {
+		previewFrame?.contentWindow?.postMessage({ type: 'nomi:toolbar-mode', mode: ws.toolbarMode }, '*');
+	}
+	$effect(() => {
+		void ws.toolbarMode;
+		void previewFrame;
+		syncToolbarMode();
+	});
 	$effect(() => {
 		const focus = ws.followedPreviewFocus;
 		const win = previewFrame?.contentWindow;
@@ -305,7 +316,7 @@
 				ws.quoteFile(path);
 			}}
 		>
-			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
+			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} pendingAttachments={ws.pendingAttachments} onAttachmentsHandled={() => (ws.pendingAttachments = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 			{#if dropping}
 				<div data-part="drop" class="pointer-events-none absolute inset-2 flex items-center justify-center rounded-md bg-accent-bg outline-2 -outline-offset-2 outline-dashed outline-accent">
 					<p class="text-ui font-medium text-text">{m.code_drop_here()}</p>
@@ -414,13 +425,53 @@
 					failure={ws.sandboxPhase === 'failed' ? { title: m.sandbox_failed_title(), detail: ws.runtime.error || undefined, onfix: ws.askToFix } : undefined}
 				/>
 			{:else if ws.frame}
-				{#key ws.reloads}
-					{#if ws.device === 'phone'}
-						<div class="flex justify-center"><PhoneFrame bind:frame={previewFrame} src={ws.frame} title={ws.project.name} /></div>
-					{:else}
-						<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border"></iframe>
-					{/if}
-				{/key}
+				<div class="relative flex h-full min-h-150 flex-col">
+					<div class="relative min-h-0 flex-1">
+						{#key ws.reloads}
+							{#if ws.device === 'phone'}
+								<div class="flex justify-center"><PhoneFrame bind:frame={previewFrame} src={ws.frame} title={ws.project.name} /></div>
+							{:else}
+								<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border" onload={syncToolbarMode}></iframe>
+							{/if}
+						{/key}
+						{#if ws.toolbarMode === 'draw'}
+							<DrawAnnotationOverlay
+								projectId={ws.project.id}
+								routePath={ws.currentPreviewPath}
+								viewport={ws.device === 'phone' ? 'mobile' : 'desktop'}
+								onSend={ws.sendDrawingToKoda}
+								onClose={() => ws.setToolbarMode('browse')}
+							/>
+						{/if}
+						{#if ws.toolbarMode === 'comment' || ws.selectedCommentId !== null}
+							<PreviewCommentsOverlay
+								comments={ws.comments}
+								routePath={ws.currentPreviewPath}
+								commentMode={ws.toolbarMode === 'comment'}
+								loading={ws.commentsLoading}
+								error={ws.commentsError}
+								pendingPin={ws.pendingPin}
+								selectedCommentId={ws.selectedCommentId}
+								onSelectComment={(id) => (ws.selectedCommentId = id)}
+								onPlacePin={(pin) => (ws.pendingPin = pin)}
+								onCancelPin={() => (ws.pendingPin = null)}
+								onCreateComment={ws.createComment}
+								onToggleStatus={ws.updateCommentStatus}
+								onDelete={ws.deleteComment}
+								onSendToKoda={ws.sendCommentToKoda}
+								onRetry={() => void ws.loadComments()}
+							/>
+						{/if}
+					</div>
+					<div class="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+						<PreviewToolbar
+							mode={ws.toolbarMode}
+							openCommentsCount={ws.openCommentsCount}
+							enabled={ws.view === 'preview' && !ws.sheet}
+							onChange={ws.setToolbarMode}
+						/>
+					</div>
+				</div>
 			{:else if ws.sandboxOn}
 				<SandboxWait phase={ws.sandboxPhase} log={ws.runtime?.log ?? ''} error={ws.runtime?.error ?? null} onretry={() => void ws.runtime?.retry()} device={ws.deviceLink ? { href: ws.deviceLink, onclick: ws.useDevice } : undefined} />
 			{:else}

@@ -24,7 +24,7 @@ Key traits: `1080x1080`, warm stone neutral background `#F6F3EC`, clean hero pro
       "justifyContent": "space-between",
       "alignItems": "center",
       "children": [
-        { "type": "text", "id": "mp-brand", "content": "SENJA ROASTERY", "fontFamily": "IBM Plex Mono", "fontSize": 20, "fontWeight": 600, "letterSpacing": 1.6, "fill": "#1C1917" },
+        { "type": "text", "id": "mp-brand", "content": "Senja Roastery", "fontFamily": "Plus Jakarta Sans", "fontSize": 20, "fontWeight": 600, "fill": "#1C1917" },
         { "type": "frame", "id": "mp-badge", "padding": [10, 18], "cornerRadius": 999, "fill": "#EDE8DD", "children": [{ "type": "text", "id": "mp-badge-txt", "content": "250g · Whole Bean / Grind", "fontFamily": "Plus Jakarta Sans", "fontSize": 18, "fontWeight": 600, "fill": "#57534E" }] }
       ]
     },

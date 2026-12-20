@@ -100,6 +100,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("user_permissions", "user_id", "their access grants"),
     erase("tool_permission_rules", "user_id", PERSONAL),
     erase("mcp_servers", "user_id", PERSONAL),
+    erase("mcp_oauth_states", "user_id", PERSONAL),
     erase("notifications", "user_id", "their inbox"),
     erase("notification_settings", "user_id", "how each kind of notification reaches them"),
     erase("data_exports", "user_id", "copies of their data they asked for (and the stored zips)"),
@@ -172,6 +173,9 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("project_members", "user_id", "their places on projects"),
     keep("project_members", "added_by", WHO_DID_IT),
     erase("project_presence", "user_id", PERSONAL),
+    keep("workspace_brand_kits", "created_by", WHO_DID_IT),
+    erase("project_preview_comments", "author_id", "preview comments they wrote"),
+    keep("project_preview_comments", "resolved_by", WHO_DID_IT),
     keep("project_issues", "created_by", WHO_DID_IT),
     keep("project_issues", "queued_by", WHO_DID_IT),
     keep("project_publishes", "created_by", WHO_DID_IT),
@@ -294,6 +298,10 @@ pub const ERASE_STEPS: &[Step] = &[
         "erasure_cleanups",
         "INSERT INTO erasure_cleanups (kind, target, org_key) SELECT 'shipyard_app', shipyard_app, org_id::text FROM erase_projects WHERE shipyard_app IS NOT NULL",
     ),
+    step(
+        "erasure_cleanups",
+        "INSERT INTO erasure_cleanups (kind, target) SELECT 'blob_prefix', 'brand-kits/' || id::text || '/' FROM erase_orgs",
+    ),
     // The chats' contents, then the chats.
     step("approval_resumes", "DELETE FROM approval_resumes WHERE message_id IN (SELECT id FROM messages WHERE session_id IN (SELECT id FROM erase_sessions))"),
     step(
@@ -332,6 +340,7 @@ pub const ERASE_STEPS: &[Step] = &[
          OR (t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id))",
     ),
     step("messages", "DELETE FROM messages WHERE session_id IN (SELECT id FROM erase_sessions)"),
+    step("project_preview_comments", "DELETE FROM project_preview_comments WHERE author_id = $1 OR project_id IN (SELECT id FROM erase_projects)"),
     step("projects", "DELETE FROM projects WHERE id IN (SELECT id FROM erase_projects)"),
     step("sessions", "DELETE FROM sessions WHERE id IN (SELECT id FROM erase_sessions)"),
     // What the person keeps elsewhere in Nomi.
@@ -380,6 +389,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_model_visibility", "DELETE FROM user_model_visibility WHERE user_id = $1"),
     step("user_permissions", "DELETE FROM user_permissions WHERE user_id = $1"),
     step("tool_permission_rules", "DELETE FROM tool_permission_rules WHERE user_id = $1"),
+    step("mcp_oauth_states", "DELETE FROM mcp_oauth_states WHERE user_id = $1"),
     step("mcp_servers", "DELETE FROM mcp_servers WHERE user_id = $1"),
     step("user_preferences", "DELETE FROM user_preferences WHERE user_id = $1"),
     step("user_profiles", "DELETE FROM user_profiles WHERE user_id = $1"),
@@ -431,6 +441,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("project_presence", "DELETE FROM project_presence WHERE user_id = $1"),
     step("project_members", "DELETE FROM project_members WHERE user_id = $1"),
     step("org_invites", "DELETE FROM org_invites WHERE invited_by = $1 OR used_by = $1 OR org_id IN (SELECT id FROM erase_orgs)"),
+    step("workspace_brand_kits", "DELETE FROM workspace_brand_kits WHERE org_id IN (SELECT id FROM erase_orgs)"),
     step("memberships", "DELETE FROM memberships WHERE user_id = $1"),
     // What stays, without them.
     step(

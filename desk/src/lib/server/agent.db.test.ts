@@ -102,7 +102,18 @@ describe.skipIf(!DB_URL)('agent board tracking (tokens, MCP, PR sync)', () => {
 		expect((await rpc('initialize', { protocolVersion: '1999-01-01' })).result).toMatchObject({ protocolVersion: '2025-06-18' });
 		expect(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, caller)).toBeNull();
 		const tools = ((await rpc('tools/list')).result as { tools: { name: string }[] }).tools.map((t) => t.name);
-		expect(tools).toEqual(['nomi_find_tasks', 'nomi_start_task', 'nomi_update_task', 'nomi_assign_task', 'nomi_link_pr', 'nomi_complete_task', 'nomi_read_context', 'nomi_post_chat']);
+		expect(tools).toEqual([
+			'nomi_find_tasks',
+			'nomi_start_task',
+			'nomi_update_task',
+			'nomi_assign_task',
+			'nomi_link_pr',
+			'nomi_complete_task',
+			'nomi_read_context',
+			'nomi_post_chat',
+			'sora_search_moodboard',
+			'sora_get_reference_extract',
+		]);
 		expect((await rpc('nope/never')).error?.code).toBe(-32601);
 		expect((await rpc('ping')).result).toEqual({});
 	});

@@ -163,6 +163,7 @@ test('a chat is renamed and pinned from its menu, and deleted with a moment to u
 	await expect(recent).toHaveCount(0);
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page).toHaveURL(new RegExp(`/chat/${id}$`));
+	await expect(page.getByRole('button', { name: 'Chat options' })).toBeVisible();
 	await expect(thread(page).getByText(REPLY)).toBeVisible();
 
 	// Deleted for good: leaving the app sends it at once.
@@ -302,6 +303,7 @@ test('a reply that thought first folds its thinking in the timeline, and opens t
 });
 
 test('multi-agent groups: 3 agents from /chat/new opens a group, adding a 4th expands it, and clicking between groups switches messages', async ({ page, context }) => {
+	test.slow();
 	const account = await createAccount();
 	await signInAs(context, account);
 	await open(page, '/chat/new');

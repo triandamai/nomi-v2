@@ -56,10 +56,14 @@ export function shareMeta({ origin, pathname, title, description, siteName, imag
 	];
 }
 
+export type AlternateLink = { hreflang: string; href: string };
+
 export type PageSeo = {
 	title: string;
 	description?: string;
 	robots: 'index' | 'noindex';
+	canonicalPath?: string;
+	alternates?: AlternateLink[];
 	structured?: Record<string, unknown>;
 };
 
@@ -68,19 +72,41 @@ export type PageMetaInput = Omit<ShareInput, 'title' | 'description'> & {
 	fallback?: { title: string; description: string };
 };
 
-export type PageMeta = { title: string; canonical: string | null; tags: MetaTag[]; structured: string | null };
+export type PageMeta = { title: string; canonical: string | null; alternates: AlternateLink[]; tags: MetaTag[]; structured: string | null };
 
 export function pageMeta({ seo, fallback, ...share }: PageMetaInput): PageMeta {
 	const description = seo.description ?? fallback?.description ?? '';
+	const pathname = seo.canonicalPath ?? share.pathname;
+	const indexed = seo.robots === 'index';
 	return {
 		title: seo.title,
-		canonical: seo.robots === 'index' ? absoluteUrl(share.origin, share.pathname) : null,
-		tags: [{ name: 'robots', content: seo.robots === 'index' ? 'index, follow' : 'noindex, follow' }, ...shareMeta({ ...share, title: seo.title, description })],
+		canonical: indexed ? absoluteUrl(share.origin, pathname) : null,
+		alternates: indexed ? (seo.alternates ?? []) : [],
+		tags: [
+			{ name: 'robots', content: indexed ? 'index, follow' : 'noindex, follow' },
+			...(indexed ? [{ name: 'googlebot', content: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1' }] : []),
+			...shareMeta({ ...share, pathname, title: seo.title, description }),
+		],
 		structured: seo.structured ? jsonLd(seo.structured) : null,
 	};
 }
 
 export const jsonLd = (data: Record<string, unknown>) => JSON.stringify(data).replace(/</g, '\\u003c');
+
+export function isoDuration(label?: string): string | undefined {
+	if (!label) return undefined;
+	const parts = label.trim().split(':').map((part) => Number(part));
+	if (parts.some((n) => !Number.isInteger(n) || n < 0)) return undefined;
+	if (parts.length === 2) {
+		const [minutes, seconds] = parts;
+		return `PT${minutes > 0 ? `${minutes}M` : ''}${seconds}S`;
+	}
+	if (parts.length === 3) {
+		const [hours, minutes, seconds] = parts;
+		return `PT${hours > 0 ? `${hours}H` : ''}${minutes > 0 ? `${minutes}M` : ''}${seconds}S`;
+	}
+	return undefined;
+}
 
 export function softwareApplication({ origin, description, locale }: { origin: string; description: string; locale: string }): Record<string, unknown> {
 	return {
@@ -96,26 +122,199 @@ export function softwareApplication({ origin, description, locale }: { origin: s
 	};
 }
 
-export function organizationAndApp({ origin, description, locale }: { origin: string; description: string; locale: string }): Record<string, unknown> {
+export type FaqSchemaItem = { question: string; answer: string };
+
+export type VideoSchemaInput = {
+	name: string;
+	description: string;
+	thumbnailUrl: string;
+	contentUrl?: string;
+	embedUrl?: string;
+	duration?: string;
+	uploadDate?: string;
+};
+
+export function organizationAndApp({
+	origin,
+	description,
+	locale,
+	faq,
+	video,
+}: {
+	origin: string;
+	description: string;
+	locale: string;
+	faq?: FaqSchemaItem[];
+	video?: VideoSchemaInput;
+}): Record<string, unknown> {
 	const home = absoluteUrl(origin, '/');
+	const orgId = `${home}#organization`;
+	const graph: Record<string, unknown>[] = [
+		{
+			'@type': 'Organization',
+			'@id': orgId,
+			name: 'Nomi',
+			url: home,
+			logo: {
+				'@type': 'ImageObject',
+				url: absoluteUrl(origin, '/icon-512.png'),
+				width: 512,
+				height: 512,
+			},
+			knowsLanguage: ['id', 'en'],
+			areaServed: 'ID',
+		},
+		{
+			'@type': 'WebSite',
+			'@id': `${home}#website`,
+			name: 'Nomi',
+			url: home,
+			inLanguage: ['id', 'en'],
+			publisher: { '@id': orgId },
+		},
+		{
+			'@type': 'SoftwareApplication',
+			'@id': `${home}#app`,
+			name: 'Nomi',
+			applicationCategory: 'BusinessApplication',
+			operatingSystem: 'Web',
+			url: home,
+			description,
+			inLanguage: locale,
+			image: absoluteUrl(origin, SHARE_IMAGE.path),
+			screenshot: absoluteUrl(origin, `/waitlist/home-desktop-light-${locale === 'en' ? 'en' : 'id'}.webp`),
+			offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+			publisher: { '@id': orgId },
+		},
+	];
+
+	if (faq && faq.length > 0) {
+		graph.push({
+			'@type': 'FAQPage',
+			'@id': `${home}#faq`,
+			inLanguage: locale,
+			mainEntity: faq.map((item) => ({
+				'@type': 'Question',
+				name: item.question,
+				acceptedAnswer: {
+					'@type': 'Answer',
+					text: item.answer,
+				},
+			})),
+		});
+	}
+
+	if (video && (video.contentUrl || video.embedUrl)) {
+		const thumbnail = video.thumbnailUrl.startsWith('http') ? video.thumbnailUrl : absoluteUrl(origin, video.thumbnailUrl);
+		const duration = isoDuration(video.duration);
+		graph.push({
+			'@type': 'VideoObject',
+			'@id': `${home}#launch-video`,
+			name: video.name,
+			description: video.description,
+			thumbnailUrl: [thumbnail],
+			uploadDate: video.uploadDate ?? '2026-12-18T00:00:00+07:00',
+			inLanguage: locale,
+			publisher: { '@id': orgId },
+			...(duration ? { duration } : {}),
+			...(video.contentUrl ? { contentUrl: video.contentUrl.startsWith('http') ? video.contentUrl : absoluteUrl(origin, video.contentUrl) } : {}),
+			...(video.embedUrl ? { embedUrl: video.embedUrl } : {}),
+		});
+	}
+
+	return {
+		'@context': 'https://schema.org',
+		'@graph': graph,
+	};
+}
+
+export function articleWithBreadcrumb({
+	origin,
+	pathname,
+	headline,
+	description,
+	locale,
+	homeLabel,
+	pageLabel,
+}: {
+	origin: string;
+	pathname: string;
+	headline: string;
+	description: string;
+	locale: string;
+	homeLabel: string;
+	pageLabel: string;
+}): Record<string, unknown> {
+	const home = absoluteUrl(origin, '/');
+	const pageUrl = absoluteUrl(origin, pathname);
+	const org = {
+		'@type': 'Organization',
+		name: 'Nomi',
+		url: home,
+		logo: { '@type': 'ImageObject', url: absoluteUrl(origin, '/icon-512.png'), width: 512, height: 512 },
+	};
 	return {
 		'@context': 'https://schema.org',
 		'@graph': [
 			{
-				'@type': 'Organization',
-				name: 'Nomi',
-				url: home,
-				logo: absoluteUrl(origin, '/icon-512.png'),
-			},
-			{
-				'@type': 'SoftwareApplication',
-				name: 'Nomi',
-				applicationCategory: 'BusinessApplication',
-				operatingSystem: 'Web',
-				url: home,
+				'@type': 'Article',
+				headline,
 				description,
 				inLanguage: locale,
-				offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+				image: absoluteUrl(origin, SHARE_IMAGE.path),
+				author: org,
+				publisher: org,
+				mainEntityOfPage: pageUrl,
+			},
+			{
+				'@type': 'BreadcrumbList',
+				itemListElement: [
+					{ '@type': 'ListItem', position: 1, name: homeLabel, item: home },
+					{ '@type': 'ListItem', position: 2, name: pageLabel, item: pageUrl },
+				],
+			},
+		],
+	};
+}
+
+export function legalPageSchema({
+	origin,
+	pathname,
+	title,
+	description,
+	locale,
+	hubPath,
+	hubLabel,
+}: {
+	origin: string;
+	pathname: string;
+	title: string;
+	description: string;
+	locale: string;
+	hubPath: string;
+	hubLabel: string;
+}): Record<string, unknown> {
+	const home = absoluteUrl(origin, '/');
+	const hub = absoluteUrl(origin, hubPath);
+	const pageUrl = absoluteUrl(origin, pathname);
+	return {
+		'@context': 'https://schema.org',
+		'@graph': [
+			{
+				'@type': 'WebPage',
+				name: title,
+				description,
+				url: pageUrl,
+				inLanguage: locale,
+				isPartOf: { '@type': 'WebSite', name: 'Nomi', url: home },
+			},
+			{
+				'@type': 'BreadcrumbList',
+				itemListElement: [
+					{ '@type': 'ListItem', position: 1, name: 'Nomi', item: home },
+					{ '@type': 'ListItem', position: 2, name: hubLabel, item: hub },
+					{ '@type': 'ListItem', position: 3, name: title, item: pageUrl },
+				],
 			},
 		],
 	};

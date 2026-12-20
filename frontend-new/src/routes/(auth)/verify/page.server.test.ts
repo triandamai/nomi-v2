@@ -100,6 +100,16 @@ describe('asking for a new code', () => {
 		expect(await actions.resend(on(() => json({ error: 'too_many_codes' }, 429)).event as never)).toMatchObject({ status: 429, data: { problem: 'too_many_codes', sendsLeft: 0 } });
 		expect(await actions.resend(on(() => json({ error: 'expired' }, 410)).event as never)).toMatchObject({ status: 410, data: { problem: 'expired' } });
 		expect(await actions.resend(on(() => json({ error: 'email_failed' }, 502)).event as never)).toMatchObject({ status: 502, data: { problem: 'email_failed' } });
+		for (const problem of ['login_disabled', 'registration_disabled', 'auth_restricted'] as const) {
+			expect(await actions.verify(on(() => json({ error: problem }, 403), { form: { code: '111111' } }).event as never)).toMatchObject({
+				status: 403,
+				data: { problem },
+			});
+			expect(await actions.resend(on(() => json({ error: problem }, 403)).event as never)).toMatchObject({
+				status: 403,
+				data: { problem },
+			});
+		}
 	});
 });
 

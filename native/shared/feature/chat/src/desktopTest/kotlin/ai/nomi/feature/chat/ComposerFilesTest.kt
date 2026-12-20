@@ -6,7 +6,7 @@ import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.UploadFailure
 import ai.nomi.feature.files.UploadStatus
-import ai.nomi.network.UploadedAttachmentDto
+import ai.nomi.data.UploadedAttachmentDto
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
