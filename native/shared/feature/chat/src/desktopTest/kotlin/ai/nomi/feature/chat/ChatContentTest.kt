@@ -443,4 +443,86 @@ class ChatContentTest {
         field.assertIsNotFocused()
         assertEquals(4, hides)
     }
+
+    @Test
+    fun activeRunShowsStopButtonLiveThinkingAndModelSelectorOnPhone() {
+        var stopped = 0
+        val activeState = ChatState(
+            messages = listOf(
+                message("u1", "user", "okay check", 1),
+                Message(
+                    id = "t1",
+                    sessionId = "s1",
+                    role = "assistant",
+                    agentType = "chitchat",
+                    agentDisplayName = "Nomi",
+                    content = "",
+                    contentJson = null,
+                    createdAt = 2,
+                    status = MESSAGE_STATUS_SENT,
+                    thinking = listOf("Checking current weather source"),
+                    thinkingOnly = true,
+                ),
+            ),
+            draft = null,
+            activeAgent = ai.nomi.data.AgentActivity("a1", "s1", "chitchat", "thinking", null, 2),
+        )
+        val composer = ChatComposerState(
+            modelLabel = "Gemini 2.5 Flash",
+            models = listOf(
+                ai.nomi.designsystem.ds.thread.ModelMenuGroup(
+                    group = "Nomi",
+                    models = listOf(ai.nomi.designsystem.ds.thread.ModelMenuOption("m1", "Gemini 2.5 Flash", "admin", chosen = true)),
+                ),
+            ),
+        )
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(LocalWindowWidth provides PhoneWidth) {
+                    Box(Modifier.size(PhoneWidth, PhoneHeight)) {
+                        ChatContent(
+                            title = "Weather",
+                            chat = activeState,
+                            composer = composer,
+                            onDraftChange = {},
+                            onSend = {},
+                            onStop = { stopped++ },
+                            onSelectModel = {},
+                            onSuggestion = {},
+                            onBack = {},
+                            timeZone = TimeZone.UTC,
+                        )
+                    }
+                }
+            }
+        }
+
+        rule.onNodeWithText("Checking current weather source").assertExists()
+        rule.onNodeWithContentDescription("Model: Gemini 2.5 Flash").assertExists()
+        rule.onNodeWithContentDescription("Stop reply").performClick()
+        rule.waitForIdle()
+        assertEquals(1, stopped)
+    }
+
+    @Test
+    fun workingRowShowsLiveThinkingAndToolSubjectOnPhone() {
+        val state = ChatState(
+            messages = listOf(message("u1", "user", "check Jakarta weather", 1)),
+            draft = null,
+            activeAgent = ai.nomi.data.AgentActivity(
+                agentSessionId = "a1",
+                sessionId = "s1",
+                agentType = "chitchat",
+                phase = "calling_tool",
+                detail = "web_search",
+                updatedAt = 2,
+                subject = "Jakarta forecast",
+            ),
+            liveThinking = "Comparing two weather sources",
+        )
+        show(state, phone = true)
+
+        rule.onNodeWithText("Comparing two weather sources").assertExists()
+        rule.onNodeWithText("Nomi is using web search · Jakarta forecast…").assertExists()
+    }
 }

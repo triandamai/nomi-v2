@@ -249,10 +249,19 @@ pub enum LiveNotification {
         message_id: String,
         delta: String,
     },
+    ChatThinkingDelta {
+        session_id: String,
+        message_id: String,
+        delta: String,
+        #[serde(default)]
+        agent: Option<String>,
+    },
     ChatPhase {
         session_id: String,
         phase: String,
         detail: Option<String>,
+        #[serde(default)]
+        subject: Option<String>,
         agent: Option<String>,
     },
     ChatDraftReset {

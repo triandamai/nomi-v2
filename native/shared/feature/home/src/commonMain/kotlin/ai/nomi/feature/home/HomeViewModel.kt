@@ -7,10 +7,13 @@ import ai.nomi.data.AppStateStore
 import ai.nomi.data.CrewMemberDto
 import ai.nomi.data.Executor
 import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.ModelOptionsDto
 import ai.nomi.data.Session
 import ai.nomi.data.toCrewList
+import ai.nomi.data.toOptionsDto
 import ai.nomi.data.toSessions
 import ai.nomi.data.toSummaryDto
+import ai.nomi.designsystem.v4.NvModelOption
 import ai.nomi.driver.AttachmentScope
 import ai.nomi.driver.ChatCoreDriver
 import ai.nomi.driver.CommandResultData
@@ -96,6 +99,8 @@ data class HomeUiState(
     val draft: String = "",
     val sending: Boolean = false,
     val error: String? = null,
+    val modelLabel: String? = null,
+    val models: List<NvModelOption> = emptyList(),
 ) {
     val workingCount: Int get() = crew.count { it.state == "working" }
 }
@@ -183,6 +188,8 @@ class HomeViewModel(
 
     private val profileFlow = appState?.profile ?: MutableStateFlow(null)
     private val layoutFlow = appState?.homeLayout ?: MutableStateFlow("stage")
+    private var loadedModelOptions: ModelOptionsDto? = null
+    private var selectedModelKey: String? = null
 
     val state: StateFlow<HomeUiState> =
         combine(form, homeSnapshot, recentChats, profileFlow, layoutFlow) { f, home, recent, profile, layout ->
@@ -204,7 +211,68 @@ class HomeViewModel(
     init {
         viewModelScope.launch { attempt("refresh home") { driver.execute(CoreCommand.Refresh(SyncScope.Home)) } }
         viewModelScope.launch { attempt("refresh chats") { driver.execute(CoreCommand.Refresh(SyncScope.Sessions)) } }
+        viewModelScope.launch { attempt("refresh models") { driver.execute(CoreCommand.Refresh(SyncScope.Models)) } }
+        observeModels()
     }
+
+    private fun observeModels() {
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Models,
+                    extract = { (it as? SnapshotData.Models)?.value?.toOptionsDto() },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.DomainCollectionUpdated -> payload.collection == "models"
+                            is DomainEvent.SynchronizationCompleted -> payload.scope in setOf("all", "models")
+                            else -> false
+                        }
+                    },
+                ).collect { options ->
+                    loadedModelOptions = options
+                    val activeKey = selectedModelKey ?: options.current?.key
+                    selectedModelKey = activeKey
+                    val label = options.groups.asSequence()
+                        .flatMap { it.models.asSequence() }
+                        .firstOrNull { it.key == activeKey }?.label
+                        ?: options.current?.label
+                    form.value = form.value.copy(
+                        modelLabel = label ?: form.value.modelLabel,
+                        models = toHomeModelOptions(options, activeKey),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("home: models observer failed: $e")
+            }
+        }
+    }
+
+    fun selectModel(key: String) {
+        selectedModelKey = key
+        val options = loadedModelOptions
+        val label = options?.groups?.asSequence()?.flatMap { it.models.asSequence() }?.firstOrNull { it.key == key }?.label
+        form.value = form.value.copy(
+            modelLabel = label ?: form.value.modelLabel,
+            models = options?.let { toHomeModelOptions(it, key) } ?: form.value.models,
+        )
+        viewModelScope.launch {
+            attempt("set default model") { driver.execute(CoreCommand.SetDefaultModel(modelId = key)) }
+        }
+    }
+
+    private fun toHomeModelOptions(options: ModelOptionsDto, selectedKey: String?): List<NvModelOption> =
+        options.groups.flatMap { group ->
+            group.models.map { model ->
+                NvModelOption(
+                    key = model.key,
+                    label = model.label,
+                    group = group.label,
+                    selected = model.key == selectedKey,
+                )
+            }
+        }
 
     fun onDraftChange(value: String) {
         form.value = form.value.copy(draft = value, error = null)

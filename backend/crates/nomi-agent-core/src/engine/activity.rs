@@ -53,11 +53,10 @@ pub(super) async fn log_tool_call(
 }
 
 /// Best-effort (never fails the turn, matches `post_activity_message`'s convention): updates
-/// `agent_sessions.current_phase`/`current_phase_detail` and, when `mqtt` is available, pushes
-/// the same change live over `StreamEnvelope::AgentPhaseChanged`. Silently a no-op for the
-/// default agent's turns, where `agent_session_id` is the `session_id` sentinel (see
-/// `nomi_turn::run_locked_turn`'s call site comment) — there is no real `agent_sessions` row
-/// with that id, so the UPDATE affects zero rows and nothing is published.
+/// `agent_sessions.current_phase`/`current_phase_detail` when a crew `agent_sessions` row exists,
+/// and ALWAYS pushes the change live over `StreamEnvelope::AgentPhaseChanged` when `mqtt` is
+/// available — including default Nomi turns where `agent_session_id == session_id` has no
+/// `agent_sessions` row.
 pub(super) async fn update_agent_phase(
     conn: &mut PoolConnection<Postgres>,
     mqtt: Option<&MqttPublisher>,
@@ -67,6 +66,28 @@ pub(super) async fn update_agent_phase(
     detail: Option<&str>,
 ) {
     update_agent_phase_about(conn, mqtt, session_id, agent_session_id, phase, detail, None, None).await;
+}
+
+pub(super) fn phase_envelope(
+    agent_session_id: Uuid,
+    phase: &str,
+    detail: Option<&str>,
+    subject: Option<String>,
+    model: Option<String>,
+    resolved_agent: Option<(String, Option<String>)>,
+) -> StreamEnvelope {
+    let display_name = match resolved_agent {
+        Some((agent_type, dynamic_name)) => crate::crew::session_agent_name(&agent_type, dynamic_name),
+        None => "Nomi".to_string(),
+    };
+    StreamEnvelope::AgentPhaseChanged {
+        agent_session_id,
+        phase: phase.to_string(),
+        detail: detail.map(|d| d.to_string()),
+        agent_display_name: Some(display_name),
+        subject,
+        model,
+    }
 }
 
 /// The longest subject a phase carries; past it the start of the text stands for the rest.
@@ -102,15 +123,9 @@ pub(super) async fn update_agent_phase_about(
     .fetch_optional(&mut **conn)
     .await;
 
-    if let (Ok(Some((agent_type, dynamic_name))), Some(publisher)) = (updated, mqtt) {
-        let envelope = StreamEnvelope::AgentPhaseChanged {
-            agent_session_id,
-            phase: phase.to_string(),
-            detail: detail.map(|d| d.to_string()),
-            agent_display_name: Some(crate::crew::session_agent_name(&agent_type, dynamic_name)),
-            subject,
-            model,
-        };
+    if let Some(publisher) = mqtt {
+        let resolved = updated.ok().flatten();
+        let envelope = phase_envelope(agent_session_id, phase, detail, subject, model, resolved);
         let _ = publisher.publish(session_id, &envelope).await;
     }
 }
@@ -184,6 +199,27 @@ mod tool_subject_tests {
     fn a_long_subject_is_cut_to_its_start() {
         let long = "a".repeat(PHASE_SUBJECT_MAX_CHARS * 2);
         assert_eq!(tool_subject(&serde_json::json!({ "query": long })).map(|s| s.chars().count()), Some(PHASE_SUBJECT_MAX_CHARS));
+    }
+
+    #[test]
+    fn phase_envelope_defaults_to_nomi_when_no_agent_session_row_exists() {
+        let sid = Uuid::new_v4();
+        let env = phase_envelope(sid, "calling_tool", Some("web_search"), Some("Jakarta".into()), None, None);
+        assert!(matches!(
+            env,
+            StreamEnvelope::AgentPhaseChanged {
+                agent_session_id,
+                ref phase,
+                ref detail,
+                ref agent_display_name,
+                ref subject,
+                ..
+            } if agent_session_id == sid
+                && phase == "calling_tool"
+                && detail.as_deref() == Some("web_search")
+                && agent_display_name.as_deref() == Some("Nomi")
+                && subject.as_deref() == Some("Jakarta")
+        ));
     }
 }
 

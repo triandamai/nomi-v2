@@ -7,6 +7,7 @@ import ai.nomi.designsystem.ds.thread.PHONE_ASK_CARD_TAG
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.data.CrewMemberDto
+import ai.nomi.data.Session
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,8 @@ class PhoneHomeTest {
     )
     private var draft by mutableStateOf("")
     private val started = mutableListOf<String>()
+    private val openedChats = mutableListOf<String>()
+    private var openedAllChats = 0
 
     private fun show(state: () -> HomeUiState = { HomeUiState(greeting = "Morning, Budi.", crew = crew) }, withTabBar: Boolean = true) = rule.setContent {
         NomiTheme(reducedMotion = true, coarsePointer = true) {
@@ -56,8 +59,8 @@ class PhoneHomeTest {
                             onSend = { started += draft.trim(); draft = "" },
                             onStartWith = { started += it },
                             onSuggestion = {},
-                            onOpenChat = {},
-                            onOpenChats = {},
+                            onOpenChat = { openedChats += it },
+                            onOpenChats = { openedAllChats++ },
                         )
                     }
                     if (withTabBar) TabBar("Main", listOf(Tab("home", "Home", Lucide.Home, current = true)), onSelect = {})
@@ -159,5 +162,36 @@ class PhoneHomeTest {
         show()
         val height = rule.onNodeWithContentDescription("Send").fetchSemanticsNode().size.height
         assertEquals(with(rule.density) { 36.dp.roundToPx() }, height)
+    }
+
+    @Test
+    fun composer_sits_below_greeting_and_above_starter_chips() {
+        show()
+        val greeting = rule.onNodeWithText("Morning, Budi.").fetchSemanticsNode().boundsInRoot
+        val card = rule.onNodeWithTag(PHONE_ASK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val starter = rule.onNodeWithText("Plan my Saturday").fetchSemanticsNode().boundsInRoot
+        assertTrue(greeting.bottom <= card.top, "composer top ${card.top} should sit below greeting bottom ${greeting.bottom}")
+        assertTrue(card.bottom <= starter.top, "starter top ${starter.top} should sit below composer bottom ${card.bottom}")
+    }
+
+    @Test
+    fun recent_tray_shows_at_the_bottom_and_opens_a_chat_or_all_chats() {
+        val recent = listOf(
+            Session("s1", "Dana", "Total pemasukan Oktober Rp 12.450.000", 1_700_000_000_000L, false),
+            Session("s2", "Koda", "Koda siap sambungkan Dana ke dashboard", 1_700_000_000_000L, false),
+        )
+        show({ HomeUiState(greeting = "Morning, Budi.", crew = crew, recent = recent) })
+
+        val starter = rule.onNodeWithText("Plan my Saturday").fetchSemanticsNode().boundsInRoot
+        val trayHeading = rule.onNodeWithText("Recent").fetchSemanticsNode().boundsInRoot
+        assertTrue(starter.bottom <= trayHeading.top, "recent tray top ${trayHeading.top} should sit below starters ${starter.bottom}")
+
+        rule.onNodeWithText("Total pemasukan Oktober Rp 12.450.000").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("s1"), openedChats)
+
+        rule.onNodeWithText("All crew").performClick()
+        rule.waitForIdle()
+        assertEquals(1, openedAllChats)
     }
 }

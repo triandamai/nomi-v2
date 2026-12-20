@@ -125,6 +125,7 @@ class FakeChatCoreDriver(
                 is LiveNotification.Log -> filter.includeLogs
                 is LiveNotification.TransportPayload -> filter.includeTransport
                 is LiveNotification.ChatDelta -> filter.sessionId == null || filter.sessionId.equals(notif.sessionId, ignoreCase = true)
+                is LiveNotification.ChatThinkingDelta -> filter.sessionId == null || filter.sessionId.equals(notif.sessionId, ignoreCase = true)
                 is LiveNotification.ChatPhase -> filter.sessionId == null || filter.sessionId.equals(notif.sessionId, ignoreCase = true)
                 is LiveNotification.ChatDraftReset -> filter.sessionId == null || filter.sessionId.equals(notif.sessionId, ignoreCase = true)
                 is LiveNotification.ConnectionChanged,

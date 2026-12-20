@@ -342,11 +342,21 @@ sealed interface LiveNotification {
     ) : LiveNotification
 
     @Serializable
+    @SerialName("chat_thinking_delta")
+    data class ChatThinkingDelta(
+        @SerialName("session_id") val sessionId: String,
+        @SerialName("message_id") val messageId: String,
+        val delta: String,
+        val agent: String? = null,
+    ) : LiveNotification
+
+    @Serializable
     @SerialName("chat_phase")
     data class ChatPhase(
         @SerialName("session_id") val sessionId: String,
         val phase: String,
         val detail: String? = null,
+        val subject: String? = null,
         val agent: String? = null,
     ) : LiveNotification
 

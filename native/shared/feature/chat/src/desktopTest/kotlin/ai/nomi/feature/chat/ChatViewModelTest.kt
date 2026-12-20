@@ -149,6 +149,11 @@ class ChatViewModelTest {
         assertNull(vm.chat.value?.draft)
         assertNull(vm.chat.value?.activeAgent)
 
+        driver.emitLive(LiveNotification.ChatPhase(SESSION_ID, "thinking", detail = null, agent = "Dana"))
+        assertEquals("Dana", vm.chat.value?.activeAgent?.agentType)
+        driver.emitLive(LiveNotification.ChatPhase(SESSION_ID, "Waiting", detail = null, agent = null))
+        assertNull(vm.chat.value?.activeAgent)
+
         currentMessages = currentMessages + ProjectedMessage(
             id = "m2",
             sessionId = SESSION_ID,
@@ -303,5 +308,37 @@ class ChatViewModelTest {
         assertEquals(true, vm.approvals.value["a-expired"]?.expired)
         assertFalse(vm.approvals.value["a-expired"]?.sent == true)
         assertNull(vm.approvals.value["a-expired"]?.error)
+    }
+
+    @Test
+    fun sendImmediatelyShowsThinkingActivityAndRefreshesModelsAndStopClearsIt() = runTest {
+        val driver = createDriver()
+        val vm = createViewModel(driver)
+
+        assertTrue(driver.executedCommands.contains(CoreCommand.Refresh(ai.nomi.driver.SyncScope.Models)))
+
+        vm.onDraftChange("okay check")
+        vm.send()
+        assertEquals("thinking", vm.chat.value?.activeAgent?.phase)
+
+        driver.emitLive(LiveNotification.ChatThinkingDelta(SESSION_ID, "t-1", "Looking up "))
+        driver.emitLive(LiveNotification.ChatThinkingDelta(SESSION_ID, "t-1", "Jakarta weather"))
+        assertEquals("Looking up Jakarta weather", vm.chat.value?.liveThinking)
+
+        driver.emitLive(
+            LiveNotification.ChatPhase(
+                sessionId = SESSION_ID,
+                phase = "calling_tool",
+                detail = "web_search",
+                subject = "Jakarta forecast",
+                agent = "Nomi",
+            ),
+        )
+        assertEquals("Jakarta forecast", vm.chat.value?.activeAgent?.subject)
+
+        vm.stopTurn()
+        assertNull(vm.chat.value?.activeAgent)
+        assertNull(vm.chat.value?.liveThinking)
+        assertTrue(driver.executedCommands.contains(CoreCommand.StopChatTurn(SESSION_ID)))
     }
 }

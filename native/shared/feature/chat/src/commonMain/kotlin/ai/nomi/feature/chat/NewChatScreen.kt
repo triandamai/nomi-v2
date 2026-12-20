@@ -149,7 +149,7 @@ fun NewChatContent(
                     verticalArrangement = Arrangement.spacedBy(PhoneStackGap),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        NvAuraHalo(size = PhoneHalo)
+                        NvAuraHalo(size = PhoneHalo, active = busy)
                         Mascot(Crew.Nomi, PhoneMascot, working = busy)
                     }
                     BasicText(
@@ -185,6 +185,8 @@ fun NewChatContent(
                 onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
                 waiting = busy,
                 focus = field,
+                aura = true,
+                active = busy,
             )
             if (canPickModel && modelSheetOpen.value) {
                 NvModalSurface(
@@ -224,7 +226,7 @@ fun NewChatContent(
                             verticalArrangement = Arrangement.spacedBy(DeskStackGap),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                NvAuraHalo(size = DeskHalo)
+                                NvAuraHalo(size = DeskHalo, active = busy)
                                 Mascot(Crew.Nomi, DeskMascot, working = busy)
                             }
                             BasicText(

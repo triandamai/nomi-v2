@@ -65,12 +65,15 @@ pub enum RealtimeEvent {
         session_id: String,
         delegation_id: String,
     },
-    /// `phase` is `thinking`, `calling_tool`, `writing` or `waiting`; `detail` names the tool.
+    /// `phase` is `thinking`, `calling_tool`, `writing` or `waiting`; `detail` names the tool;
+    /// `agent` is the display name of the agent working, when the server sends it.
     AgentPhaseChanged {
         session_id: String,
         agent_session_id: String,
         phase: String,
         detail: Option<String>,
+        subject: Option<String>,
+        agent: Option<String>,
     },
     AgentSessionStarted {
         session_id: String,
@@ -182,6 +185,10 @@ enum ChatWire {
         agent_session_id: String,
         phase: String,
         detail: Option<String>,
+        #[serde(default)]
+        subject: Option<String>,
+        #[serde(default)]
+        agent_display_name: Option<String>,
     },
     AgentSessionStarted {
         agent_session_id: String,
@@ -319,11 +326,15 @@ fn decode_known(topic: &str, payload: &Value) -> Option<RealtimeEvent> {
                 agent_session_id,
                 phase,
                 detail,
+                subject,
+                agent_display_name,
             } => RealtimeEvent::AgentPhaseChanged {
                 session_id,
                 agent_session_id,
                 phase,
                 detail,
+                subject: subject.filter(|s| !s.trim().is_empty()),
+                agent: agent_display_name.filter(|name| !name.trim().is_empty()),
             },
             // The payload repeats the chat id; the topic's is the one subscribed to.
             ChatWire::AgentSessionStarted {
@@ -507,6 +518,27 @@ mod tests {
                 agent_session_id: "a1".into(),
                 phase: "writing".into(),
                 detail: None,
+                subject: None,
+                agent: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_phase_change_names_the_agent_working() {
+        assert_eq!(
+            decode(
+                CHAT,
+                &json!({ "kind": "AgentPhaseChanged", "agent_session_id": "a1", "phase": "calling_tool",
+                         "detail": "web_search", "agent_display_name": "Dana", "subject": "budget", "model": "m1" })
+            ),
+            RealtimeEvent::AgentPhaseChanged {
+                session_id: SESSION.into(),
+                agent_session_id: "a1".into(),
+                phase: "calling_tool".into(),
+                detail: Some("web_search".into()),
+                subject: Some("budget".into()),
+                agent: Some("Dana".into()),
             }
         );
     }

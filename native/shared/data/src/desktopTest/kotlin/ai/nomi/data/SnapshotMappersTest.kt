@@ -68,6 +68,83 @@ class SnapshotMappersTest {
     }
 
     @Test
+    fun keepsTheEnginesThinkingOnTheMessage() {
+        val reply = ProjectedMessage(
+            id = "a1",
+            sessionId = "s1",
+            role = "assistant",
+            text = "Here's the plan",
+            thinking = listOf("Check the weather", "Then the market hours"),
+        ).toDomainMessage()
+        assertEquals(listOf("Check the weather", "Then the market hours"), reply.thinking)
+        assertEquals(false, reply.thinkingOnly)
+
+        val live = ProjectedMessage(
+            id = "t1",
+            sessionId = "s1",
+            role = "assistant",
+            text = "",
+            thinking = listOf("Working on it"),
+            thinkingOnly = true,
+        ).toDomainMessage()
+        assertTrue(live.thinkingOnly)
+    }
+
+    @Test
+    fun turnsTheEnginesTypedBlocksBackIntoTheServersKinds() {
+        val message = ProjectedMessage(
+            id = "a1",
+            sessionId = "s1",
+            role = "assistant",
+            text = "Done",
+            blocks = listOf(
+                buildJsonObject { put("type", "reasoning"); put("text", "Thinking it over") },
+                buildJsonObject {
+                    put("type", "approval"); put("id", "ap1"); put("tool_name", "delete_file")
+                    put("description", "Delete old.js"); put("status", "pending")
+                },
+                buildJsonObject {
+                    put("type", "file_change"); put("path", "a.ts"); put("action", "updated")
+                    put("content", "new"); put("previous_content", "old")
+                },
+                buildJsonObject {
+                    put("type", "file_change"); put("path", "b.ts"); put("action", "deleted")
+                    put("content", kotlinx.serialization.json.JsonNull); put("previous_content", "gone")
+                },
+                buildJsonObject {
+                    put("type", "view"); put("view_name", "table")
+                    put("payload", buildJsonObject { put("kind", "table"); put("view", "table") })
+                },
+                buildJsonObject {
+                    put("type", "questions")
+                    put("payload", buildJsonObject { put("intro", "Pick one"); put("questions", buildJsonArray {}) })
+                },
+                buildJsonObject { put("type", "notice"); put("text", "Deployed") },
+                buildJsonObject { put("type", "notice"); put("text", kotlinx.serialization.json.JsonNull) },
+                buildJsonObject { put("type", "run_failed") },
+                buildJsonObject { put("type", "unknown"); put("raw_kind", "mystery") },
+                buildJsonObject { put("kind", "todo_list"); put("items", buildJsonArray {}) },
+            ),
+        ).toDomainMessage()
+        val blocks = kotlinx.serialization.json.Json.parseToJsonElement(assertNotNull(message.contentJson))
+            as kotlinx.serialization.json.JsonArray
+        val kinds = blocks.map { (it as kotlinx.serialization.json.JsonObject)["kind"]?.let { k -> (k as kotlinx.serialization.json.JsonPrimitive).content } }
+        assertEquals(
+            listOf(
+                "reasoning", "approval_request", "file_write", "file_delete", "table", "questions",
+                "project_event", "summary", "run_failed", "mystery", "todo_list",
+            ),
+            kinds,
+        )
+        val write = blocks[2] as kotlinx.serialization.json.JsonObject
+        assertEquals("old", (write["previous_content"] as kotlinx.serialization.json.JsonPrimitive).content)
+        val questions = blocks[5] as kotlinx.serialization.json.JsonObject
+        assertEquals("Pick one", (questions["intro"] as kotlinx.serialization.json.JsonPrimitive).content)
+        val notice = blocks[6] as kotlinx.serialization.json.JsonObject
+        assertEquals("Deployed", (notice["text"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    @Test
     fun mapsHomeModelsAndProjectSnapshots() {
         val home = HomeSnapshot(
             summary = buildJsonObject {

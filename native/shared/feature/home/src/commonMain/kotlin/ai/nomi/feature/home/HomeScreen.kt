@@ -34,6 +34,8 @@ import ai.nomi.designsystem.v4.NvButtonVariant
 import ai.nomi.designsystem.v4.NvCard
 import ai.nomi.designsystem.v4.NvCardElevation
 import ai.nomi.designsystem.v4.NvComposerFrame
+import ai.nomi.designsystem.v4.NvModalSurface
+import ai.nomi.designsystem.v4.NvModelPickerContent
 import ai.nomi.designsystem.v4.NvShapes
 import ai.nomi.designsystem.v4.NvStarterChip
 import ai.nomi.designsystem.v4.NvStarterChips
@@ -162,11 +164,16 @@ private const val PHONE_TO_TITLE = "Send to"
 private const val NOMI_NAME = "Nomi"
 private const val START_SETTLE_MS = 500L
 private val PhoneStartersSide = 16.dp
-private val PhoneStartersBottom = 24.dp
+private val PhoneStartersTop = 12.dp
+private val PhoneStartersBottom = 20.dp
 private val PhoneAskSide = 16.dp
 private val PhoneAskTop = 8.dp
-private val PhoneAskBottom = 16.dp
+private val PhoneAskBottom = 8.dp
 private val PhoneSheetMascot = 20.dp
+private val PhoneRecentTrayShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private val PhoneRecentCardWidth = 216.dp
+private val PhoneRecentCardShape = RoundedCornerShape(14.dp)
+private val PhoneRecentMascot = 18.dp
 
 private val Suggestions = listOf(
     "Plan my Saturday" to Crew.Rena,
@@ -225,6 +232,7 @@ fun HomeScreen(
         onOpenChats = onOpenChats,
         onOpenReminders = onOpenReminders,
         onOpenPlans = onOpenPlans,
+        onSelectModel = viewModel::selectModel,
         modifier = modifier,
     )
 }
@@ -251,13 +259,18 @@ fun HomeContent(
     onAttach: (() -> Unit)? = null,
     onRetryFile: (String) -> Unit = {},
     onRemoveFile: (String) -> Unit = {},
+    onSelectModel: ((String) -> Unit)? = null,
 ) {
     if (isPhoneLayout()) {
         PhoneHome(
             state = state,
+            nowMs = nowMs,
             onDraftChange = onDraftChange,
             onSend = onSend,
             onStartWith = onStartWith,
+            onOpenChat = onOpenChat,
+            onOpenChats = onOpenChats,
+            onSelectModel = onSelectModel,
             modifier = modifier,
             files = PhoneFiles(files, filesNote, onAttach, onRetryFile, onRemoveFile),
         )
@@ -268,8 +281,10 @@ fun HomeContent(
     BoxWithConstraints(modifier.fillMaxSize().background(bg).testTag(HOME_SCREEN_TAG)) {
         val heroSp = (maxWidth.value * HERO_WIDTH_SHARE).coerceIn(HERO_MIN_SP, HERO_MAX_SP)
         val isWide = maxWidth >= 840.dp
+        val auraActive = state.sending || state.workingCount > 0
         HomeAuraWash(
             bg = bg,
+            active = auraActive,
             modifier = Modifier.fillMaxWidth().height(DesktopAuraWashHeight).align(Alignment.TopCenter),
         )
         Column(
@@ -325,9 +340,9 @@ fun HomeContent(
 }
 
 @Composable
-private fun HomeAuraWash(bg: Color, modifier: Modifier = Modifier) {
+private fun HomeAuraWash(bg: Color, active: Boolean = false, modifier: Modifier = Modifier) {
     Box(modifier) {
-        NvAuraBackdrop(Modifier.matchParentSize())
+        NvAuraBackdrop(Modifier.matchParentSize(), active = active)
         Box(
             Modifier
                 .matchParentSize()
@@ -345,15 +360,20 @@ private fun HomeAuraWash(bg: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun PhoneHome(
     state: HomeUiState,
+    nowMs: Long,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStartWith: (String) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onOpenChats: () -> Unit,
+    onSelectModel: ((String) -> Unit)?,
     modifier: Modifier,
     files: PhoneFiles,
 ) {
     val bg = Nv.bg
     var to by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf(false) }
+    var modelSheet by remember { mutableStateOf(false) }
     var askFocused by remember { mutableStateOf(false) }
     val members = state.crew.filter { it.name != NOMI_NAME }
     val target = to?.takeIf { name -> members.any { it.name == name } } ?: NOMI_NAME
@@ -371,71 +391,89 @@ private fun PhoneHome(
     }
     val chips = remember { starterChips() }
 
+    val auraActive = state.sending || state.workingCount > 0
+
     Box(modifier.fillMaxSize().background(bg).testTag(HOME_SCREEN_TAG)) {
         HomeAuraWash(
             bg = bg,
+            active = auraActive,
             modifier = Modifier.fillMaxWidth().height(PhoneAuraWashHeight).align(Alignment.TopCenter),
         )
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Column(
                 Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Top,
             ) {
                 PhoneV4Hero(
                     title = state.greeting,
-                    intro = state.subtitle,
+                    intro = "",
                     mood = heroMood(state),
+                    active = auraActive,
                 )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom),
+                ) {
+                    state.error?.let {
+                        HomeErrorBanner(it, Modifier.padding(bottom = PhoneAskTop))
+                    }
+                    NvComposerFrame(
+                        focused = askFocused,
+                        active = auraActive,
+                        shape = PhoneAskFrameShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        PhoneAskCard(
+                            value = state.draft,
+                            onValueChange = onDraftChange,
+                            placeholder = PLACEHOLDER,
+                            onSend = { start(it) },
+                            modifier = Modifier.onFocusChanged { askFocused = it.hasFocus },
+                            to = PhoneAskTarget(
+                                members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi,
+                                target,
+                            ),
+                            onTo = { sheet = true },
+                            model = state.modelLabel,
+                            onModel = if (state.models.isNotEmpty() && onSelectModel != null) ({ modelSheet = true }) else null,
+                            busy = state.sending,
+                            roomy = true,
+                            onAttach = files.onAttach,
+                            attached = files.list.any { it.status == UploadStatus.Ready },
+                            blocked = blockedReason(files.list) != null,
+                            files = if (files.list.isEmpty() && files.note == null) null else {
+                                {
+                                    ComposerFiles(
+                                        files.list,
+                                        files.note,
+                                        phone = true,
+                                        onRetry = files.onRetry,
+                                        onRemove = files.onRemove,
+                                        blocked = blockedLine(blockedReason(files.list)),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
                 NvStarterChips(
                     chips = chips,
                     onPick = { chip -> startStarter(chip.id.toInt()) },
-                    modifier = Modifier.padding(start = PhoneStartersSide, bottom = PhoneStartersBottom),
+                    modifier = Modifier.padding(
+                        start = PhoneStartersSide,
+                        top = PhoneStartersTop,
+                        bottom = PhoneStartersBottom,
+                    ),
                 )
             }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom),
-            ) {
-                state.error?.let {
-                    HomeErrorBanner(it, Modifier.padding(bottom = PhoneAskTop))
-                }
-                NvComposerFrame(
-                    focused = askFocused,
-                    active = state.sending,
-                    shape = PhoneAskFrameShape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    PhoneAskCard(
-                        value = state.draft,
-                        onValueChange = onDraftChange,
-                        placeholder = PLACEHOLDER,
-                        onSend = { start(it) },
-                        modifier = Modifier.onFocusChanged { askFocused = it.hasFocus },
-                        to = PhoneAskTarget(
-                            members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi,
-                            target,
-                        ),
-                        onTo = { sheet = true },
-                        busy = state.sending,
-                        roomy = true,
-                        onAttach = files.onAttach,
-                        attached = files.list.any { it.status == UploadStatus.Ready },
-                        blocked = blockedReason(files.list) != null,
-                        files = if (files.list.isEmpty() && files.note == null) null else {
-                            {
-                                ComposerFiles(
-                                    files.list,
-                                    files.note,
-                                    phone = true,
-                                    onRetry = files.onRetry,
-                                    onRemove = files.onRemove,
-                                    blocked = blockedLine(blockedReason(files.list)),
-                                )
-                            }
-                        },
-                    )
-                }
+            if (state.recent.isNotEmpty()) {
+                PhoneRecentTray(
+                    sessions = state.recent.take(5),
+                    nowMs = nowMs,
+                    onOpenChat = onOpenChat,
+                    onOpenChats = onOpenChats,
+                )
             }
         }
     }
@@ -450,6 +488,148 @@ private fun PhoneHome(
             )
         }
     }
+    if (modelSheet && state.models.isNotEmpty() && onSelectModel != null) {
+        NvModalSurface(
+            onDismiss = { modelSheet = false },
+            title = "Model",
+        ) {
+            NvModelPickerContent(
+                options = state.models,
+                onSelect = { key ->
+                    onSelectModel(key)
+                    modelSheet = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneRecentTray(
+    sessions: List<Session>,
+    nowMs: Long,
+    onOpenChat: (String) -> Unit,
+    onOpenChats: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(true) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(PhoneRecentTrayShape)
+            .background(Nv.surface)
+            .border(1.dp, Nv.border, PhoneRecentTrayShape)
+            .padding(top = 8.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Nv.borderStrong),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                Modifier
+                    .clip(NvShapes.sm)
+                    .clickable(role = Role.Button, onClick = { expanded = !expanded })
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Recent",
+                    style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                    color = Nv.text,
+                )
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Nv.surface2)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = sessions.size.toString(),
+                        style = NvType.meta.tabular(),
+                        color = Nv.text2,
+                    )
+                }
+                DsIcon(
+                    if (expanded) Lucide.ChevronUp else Lucide.ChevronDown,
+                    14.dp,
+                    Nv.text3,
+                )
+            }
+            Text(
+                text = "All crew",
+                style = NvType.meta.copy(fontWeight = FontWeight.Medium),
+                color = Nv.text2,
+                modifier = Modifier
+                    .clip(NvShapes.sm)
+                    .clickable(role = Role.Button, onClick = onOpenChats)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+        if (expanded) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                sessions.forEach { session ->
+                    val title = session.title.ifBlank { "New chat" }
+                    Column(
+                        Modifier
+                            .width(PhoneRecentCardWidth)
+                            .clip(PhoneRecentCardShape)
+                            .background(Nv.bg)
+                            .border(1.dp, Nv.border, PhoneRecentCardShape)
+                            .clickable(role = Role.Button, onClick = { onOpenChat(session.id) })
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Mascot(Crew.of(title.trim()), PhoneRecentMascot)
+                            Text(
+                                text = title,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(FILL),
+                            )
+                            Text(
+                                text = timeAgo(session.updatedAt, nowMs),
+                                style = NvType.meta.tabular(),
+                                color = Nv.text3,
+                            )
+                        }
+                        Text(
+                            text = session.lastMessagePreview.ifBlank { "No messages yet" },
+                            style = NvType.meta,
+                            color = Nv.text2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -457,6 +637,7 @@ private fun PhoneV4Hero(
     title: String,
     intro: String,
     mood: FaceMood,
+    active: Boolean = false,
 ) {
     Column(
         Modifier
@@ -466,7 +647,7 @@ private fun PhoneV4Hero(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(Modifier.size(HeroMarkSize), contentAlignment = Alignment.Center) {
-            NvAuraHalo(Modifier.requiredSize(PhoneHeroHaloSize), size = PhoneHeroHaloSize)
+            NvAuraHalo(Modifier.requiredSize(PhoneHeroHaloSize), size = PhoneHeroHaloSize, active = active)
             AgentShape(
                 identity = NomiIdentity,
                 size = HeroMarkSize,
@@ -528,6 +709,7 @@ private fun StageLayout(
                 placeholder = PLACEHOLDER,
                 sendLabel = START_LABEL,
                 sending = state.sending,
+                active = state.sending || state.workingCount > 0,
                 hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else null,
             )
             state.error?.let { HomeErrorBanner(it) }
@@ -576,6 +758,7 @@ private fun ClassicLayout(
                         placeholder = PLACEHOLDER,
                         sendLabel = START_LABEL,
                         sending = state.sending,
+                        active = state.sending || state.workingCount > 0,
                         hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else null,
                     )
                     state.error?.let { HomeErrorBanner(it) }
@@ -600,6 +783,7 @@ private fun ClassicLayout(
                     placeholder = PLACEHOLDER,
                     sendLabel = START_LABEL,
                     sending = state.sending,
+                    active = state.sending || state.workingCount > 0,
                     hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else null,
                 )
                 state.error?.let { HomeErrorBanner(it) }
@@ -665,6 +849,7 @@ private fun TodayLayout(
                             placeholder = PLACEHOLDER,
                             sendLabel = START_LABEL,
                             sending = state.sending,
+                            active = state.sending || state.workingCount > 0,
                             hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else null,
                         )
                         state.error?.let { HomeErrorBanner(it) }
@@ -686,6 +871,7 @@ private fun TodayLayout(
                     placeholder = PLACEHOLDER,
                     sendLabel = START_LABEL,
                     sending = state.sending,
+                    active = state.sending || state.workingCount > 0,
                     hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else null,
                 )
                 state.error?.let { HomeErrorBanner(it) }
@@ -708,6 +894,7 @@ private fun HomeComposer(
     sending: Boolean,
     hint: String?,
     modifier: Modifier = Modifier,
+    active: Boolean = sending,
     platform: ComposerPlatform = LocalComposerPlatform.current,
 ) {
     val focusManager = LocalFocusManager.current
@@ -729,7 +916,7 @@ private fun HomeComposer(
 
     NvComposerFrame(
         focused = focused,
-        active = sending,
+        active = active,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -829,7 +1016,11 @@ private fun LargeGreeting(state: HomeUiState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(GreetingMarkSize), contentAlignment = Alignment.Center) {
-            NvAuraHalo(Modifier.requiredSize(GreetingHaloSize), size = GreetingHaloSize)
+            NvAuraHalo(
+                Modifier.requiredSize(GreetingHaloSize),
+                size = GreetingHaloSize,
+                active = state.sending || state.workingCount > 0,
+            )
             AgentShape(
                 identity = NomiIdentity,
                 size = GreetingMarkSize,
@@ -865,7 +1056,11 @@ private fun Hero(state: HomeUiState, sizeSp: Float) {
         verticalArrangement = Arrangement.spacedBy(HeroGap),
     ) {
         Box(Modifier.size(HeroMarkSize), contentAlignment = Alignment.Center) {
-            NvAuraHalo(Modifier.requiredSize(HeroHaloSize), size = HeroHaloSize)
+            NvAuraHalo(
+                Modifier.requiredSize(HeroHaloSize),
+                size = HeroHaloSize,
+                active = state.sending || state.workingCount > 0,
+            )
             AgentShape(
                 identity = NomiIdentity,
                 size = HeroMarkSize,

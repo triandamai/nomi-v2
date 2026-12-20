@@ -62,4 +62,29 @@ describe('groupReasoning', () => {
 		const items = groupReasoning([user, thinking]);
 		expect(items.at(-1)).toMatchObject({ thinkingOnly: true, reasoning: ['hmm'] });
 	});
+
+	it('folds standalone file create, edit, and delete bubbles into the reply thinking timeline', () => {
+		const user = msg({ sender: 'user', content: 'update banner' });
+		const created = msg({
+			agent_display_name: 'Koda',
+			content_blocks: [{ kind: 'file_write', project_id: 'p1', path: 'src/Banner.svelte', content: 'a\nb\nc' }],
+		});
+		const edited = msg({
+			agent_display_name: 'Koda',
+			content_blocks: [{ kind: 'file_write', project_id: 'p1', path: 'src/App.svelte', content: 'x\ny\nz', previous_content: 'x\nold' }],
+		});
+		const deleted = msg({
+			agent_display_name: 'Koda',
+			content_blocks: [{ kind: 'file_delete', project_id: 'p1', path: 'src/Legacy.svelte', previous_content: '1\n2' }],
+		});
+		const reply = msg({ agent_display_name: 'Koda', content: 'Updated the banner.' });
+
+		const items = groupReasoning([user, created, edited, deleted, reply]);
+		expect(items.map((i) => i.message.id)).toEqual([user.id, reply.id]);
+		expect(items[1].activities).toEqual([
+			{ tool: 'Created', target: 'src/Banner.svelte', kind: 'edit', added: 3 },
+			{ tool: 'Edited', target: 'src/App.svelte', kind: 'edit', added: 2, removed: 1 },
+			{ tool: 'Deleted', target: 'src/Legacy.svelte', kind: 'edit', removed: 2 },
+		]);
+	});
 });

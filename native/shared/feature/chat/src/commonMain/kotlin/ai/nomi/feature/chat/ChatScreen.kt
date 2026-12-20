@@ -138,6 +138,7 @@ private const val BACK_LABEL = "Back"
 private const val LOADING = "Loading messages"
 private const val ATTACH_LABEL = "Attach a file"
 private const val SEND_LABEL = "Send"
+private const val STOP_LABEL = "Stop reply"
 private const val COMPOSER_TAG = "composer"
 private const val FIELD_LABEL = "Message"
 
@@ -225,6 +226,7 @@ fun ChatScreen(
         composer = composer,
         onDraftChange = viewModel::onDraftChange,
         onSend = viewModel::send,
+        onStop = viewModel::stopTurn,
         onAttach = attach,
         onRetryFile = viewModel::retryFile,
         onRemoveFile = viewModel::removeFile,
@@ -268,6 +270,7 @@ fun ChatContent(
     onRetryFile: (String) -> Unit = {},
     onRemoveFile: (String) -> Unit = {},
     onSelectModel: ((String) -> Unit)? = null,
+    onStop: (() -> Unit)? = null,
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
     val focusManager = LocalFocusManager.current
@@ -385,6 +388,8 @@ fun ChatContent(
                     onSend = onSend,
                     placeholder = placeholder,
                     modifier = trackComposerFocus,
+                    sending = activeRun,
+                    onStop = onStop,
                     model = composer.modelLabel,
                     onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
                     waiting = waiting,
@@ -392,6 +397,8 @@ fun ChatContent(
                     files = files,
                     attached = attached,
                     blocked = blockedLine(blocked),
+                    aura = true,
+                    active = activeRun,
                 )
                 if (canPickModel && modelSheetOpen.value) {
                     NvModalSurface(
@@ -431,6 +438,7 @@ fun ChatContent(
                         onPickModel = onSelectModel,
                         waiting = waiting,
                         active = activeRun,
+                        onStop = onStop,
                         onAttach = onAttach,
                         files = files,
                         attached = attached,
@@ -482,6 +490,7 @@ internal fun NvDesktopComposer(
     onPickModel: ((String) -> Unit)? = null,
     waiting: Boolean = false,
     active: Boolean = false,
+    onStop: (() -> Unit)? = null,
     onAttach: (() -> Unit)? = null,
     files: (@Composable () -> Unit)? = null,
     attached: Boolean = false,
@@ -658,24 +667,44 @@ internal fun NvDesktopComposer(
                         }
                     }
                 }
-                Box(
-                    Modifier
-                        .size(sendTouchSize)
-                        .clickable(enabled = canSend, role = Role.Button, onClick = ::send)
-                        .semantics {
-                            contentDescription = SEND_LABEL
-                            if (!canSend) disabled()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
+                if (active && onStop != null) {
                     Box(
                         Modifier
-                            .size(SendButtonSize)
-                            .clip(SendButtonShape)
-                            .background(if (canSend) Nv.accent else Nv.surface2, SendButtonShape),
+                            .size(sendTouchSize)
+                            .clickable(role = Role.Button, onClick = onStop)
+                            .semantics { contentDescription = STOP_LABEL },
                         contentAlignment = Alignment.Center,
                     ) {
-                        DsIcon(Lucide.ArrowUp, 15.dp, if (canSend) Nv.accentInk else Nv.text3)
+                        Box(
+                            Modifier
+                                .size(SendButtonSize)
+                                .clip(SendButtonShape)
+                                .background(Nv.text, SendButtonShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DsIcon(Lucide.Square, 12.dp, Nv.bg)
+                        }
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .size(sendTouchSize)
+                            .clickable(enabled = canSend, role = Role.Button, onClick = ::send)
+                            .semantics {
+                                contentDescription = SEND_LABEL
+                                if (!canSend) disabled()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(SendButtonSize)
+                                .clip(SendButtonShape)
+                                .background(if (canSend) Nv.accent else Nv.surface2, SendButtonShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DsIcon(Lucide.ArrowUp, 15.dp, if (canSend) Nv.accentInk else Nv.text3)
+                        }
                     }
                 }
             }

@@ -1261,6 +1261,18 @@ async fn settle_agent_phases(conn: &mut PoolConnection<Postgres>, mqtt: Option<&
     .await
     .unwrap_or_default();
     let Some(mqtt) = mqtt else { return };
+    if settled.is_empty() {
+        let envelope = StreamEnvelope::AgentPhaseChanged {
+            agent_session_id: session_id,
+            phase: "waiting".to_string(),
+            detail: None,
+            agent_display_name: Some("Nomi".to_string()),
+            subject: None,
+            model: None,
+        };
+        let _ = mqtt.publish(session_id, &envelope).await;
+        return;
+    }
     for (agent_session_id, agent_type, dynamic_name) in settled {
         let envelope = StreamEnvelope::AgentPhaseChanged {
             agent_session_id,
