@@ -8,7 +8,10 @@ import ai.nomi.network.ApiConfig
 import ai.nomi.network.HOSTED_API_URL
 import ai.nomi.network.requireBackendUrl
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
@@ -36,6 +39,8 @@ private const val PLATFORM_IOS = "ios"
 private const val BRAND_APPLE = "Apple"
 private const val VERSION_PLIST_KEY = "CFBundleShortVersionString"
 private const val UNKNOWN_VERSION = "unknown"
+private const val IOS_UI_SCALE = 1.08f
+private const val IOS_FONT_SCALE = 1.04f
 
 @OptIn(ExperimentalAtomicApi::class)
 private val koinStarted = AtomicBoolean(false)
@@ -90,7 +95,17 @@ fun MainViewController(): UIViewController {
         logCrashes()
         initKoin(iosPlatformModule())
     }
-    return ComposeUIViewController { NomiApp() }
+    return ComposeUIViewController {
+        val base = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = base.density * IOS_UI_SCALE,
+                fontScale = base.fontScale * IOS_FONT_SCALE,
+            ),
+        ) {
+            NomiApp()
+        }
+    }
 }
 
 fun setAppForeground(foreground: Boolean) {
