@@ -187,16 +187,17 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
     };
 
     let handle = std::panic::AssertUnwindSafe(async {
-        let provider = nomi_server::bootstrap::build_llm_provider_in_session(
-            &turns.pool,
-            user_id,
-            session_id,
-            &turns.settings_key,
-            turns.http_client.clone(),
-            nomi_server::bootstrap::ModelPurpose::Chat,
-        )
-        .await;
-        let embedding_provider = build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)).await;
+        let (provider, embedding_provider) = tokio::join!(
+            nomi_server::bootstrap::build_llm_provider_in_session(
+                &turns.pool,
+                user_id,
+                session_id,
+                &turns.settings_key,
+                turns.http_client.clone(),
+                nomi_server::bootstrap::ModelPurpose::Chat,
+            ),
+            build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)),
+        );
 
         nomi_turn::resume_paused_turn_with(
             &turns.pool,
@@ -329,17 +330,17 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
     let _ = turns.mqtt.publish(claimed.session_id, &StreamEnvelope::QueueChanged).await;
 
     // The chat's own model when someone picked one in the chat, else the person's.
-    let provider = nomi_server::bootstrap::build_llm_provider_in_session(
-        &turns.pool,
-        user_id,
-        claimed.session_id,
-        &turns.settings_key,
-        turns.http_client.clone(),
-        nomi_server::bootstrap::ModelPurpose::Chat,
-    )
-    .await;
-    let embedding_provider =
-        build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)).await;
+    let (provider, embedding_provider) = tokio::join!(
+        nomi_server::bootstrap::build_llm_provider_in_session(
+            &turns.pool,
+            user_id,
+            claimed.session_id,
+            &turns.settings_key,
+            turns.http_client.clone(),
+            nomi_server::bootstrap::ModelPurpose::Chat,
+        ),
+        build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)),
+    );
 
     let result = nomi_turn::process_turn(
         &turns.pool,

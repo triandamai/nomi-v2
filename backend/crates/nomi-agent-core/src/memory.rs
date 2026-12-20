@@ -68,6 +68,75 @@ pub async fn retrieve_relevant_memories(
         .collect())
 }
 
+const QUERY_EMBED_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1200);
+const QUERY_EMBED_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+const QUERY_EMBED_CACHE_MAX_ENTRIES: usize = 512;
+
+type QueryEmbedCacheKey = (String, String, String);
+type QueryEmbedCacheMap = std::collections::HashMap<QueryEmbedCacheKey, (std::time::Instant, Vec<f32>)>;
+
+fn query_embed_cache() -> &'static std::sync::Mutex<QueryEmbedCacheMap> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<QueryEmbedCacheMap>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub(crate) async fn embed_query_cached_with_timeout(
+    embedding_provider: &dyn nomi_embedding::EmbeddingProvider,
+    text: &str,
+    timeout: std::time::Duration,
+) -> Option<Vec<f32>> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let key: QueryEmbedCacheKey = (
+        embedding_provider.provider_name().to_string(),
+        embedding_provider.model_id().to_string(),
+        trimmed.to_string(),
+    );
+    let now = std::time::Instant::now();
+    if let Ok(mut guard) = query_embed_cache().lock() {
+        if let Some((cached_at, vec)) = guard.get(&key) {
+            if now.duration_since(*cached_at) < QUERY_EMBED_CACHE_TTL {
+                return Some(vec.clone());
+            }
+            guard.remove(&key);
+        }
+    }
+
+    let embedding = match tokio::time::timeout(timeout, embedding_provider.embed_for_query(trimmed)).await {
+        Ok(Ok(vec)) => vec,
+        Ok(Err(err)) => {
+            tracing::debug!(error = %err, "query embedding failed; skipping semantic memory retrieval");
+            return None;
+        }
+        Err(_) => {
+            tracing::warn!(
+                timeout_ms = timeout.as_millis() as u64,
+                provider = embedding_provider.provider_name(),
+                model = embedding_provider.model_id(),
+                "query embedding timed out; skipping semantic memory retrieval"
+            );
+            return None;
+        }
+    };
+
+    if let Ok(mut guard) = query_embed_cache().lock() {
+        if guard.len() >= QUERY_EMBED_CACHE_MAX_ENTRIES {
+            let cutoff = std::time::Instant::now();
+            guard.retain(|_, (cached_at, _)| cutoff.duration_since(*cached_at) < QUERY_EMBED_CACHE_TTL);
+            if guard.len() >= QUERY_EMBED_CACHE_MAX_ENTRIES {
+                if let Some(oldest_key) = guard.iter().min_by_key(|(_, (cached_at, _))| *cached_at).map(|(k, _)| k.clone()) {
+                    guard.remove(&oldest_key);
+                }
+            }
+        }
+        guard.insert(key, (std::time::Instant::now(), embedding.clone()));
+    }
+
+    Some(embedding)
+}
+
 pub async fn try_retrieve_memories(
     conn: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
     embedding_provider: &dyn nomi_embedding::EmbeddingProvider,
@@ -75,12 +144,8 @@ pub async fn try_retrieve_memories(
     text: &str,
 ) -> Vec<RetrievedMemory> {
     const MEMORY_RETRIEVAL_LIMIT: i64 = 5;
-    if text.trim().is_empty() {
+    let Some(embedding) = embed_query_cached_with_timeout(embedding_provider, text, QUERY_EMBED_TIMEOUT).await else {
         return Vec::new();
-    }
-    let embedding = match embedding_provider.embed_for_query(text).await {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
     };
     retrieve_relevant_memories(
         conn,
@@ -762,4 +827,68 @@ pub async fn confirm(pool: &PgPool, user_id: Uuid, memory_id: Uuid) -> Result<bo
     .execute(pool)
     .await?;
     Ok(updated.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod query_embed_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use async_trait::async_trait;
+    use nomi_embedding::{EmbeddingError, EmbeddingProvider};
+
+    struct CountingEmbeddingProvider {
+        provider_name: &'static str,
+        model_id: &'static str,
+        calls: AtomicUsize,
+        delay: Duration,
+    }
+
+    #[async_trait]
+    impl EmbeddingProvider for CountingEmbeddingProvider {
+        async fn embed(&self, _text: &str) -> Result<Vec<f32>, EmbeddingError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if !self.delay.is_zero() {
+                tokio::time::sleep(self.delay).await;
+            }
+            Ok(vec![0.25, 0.75])
+        }
+
+        fn provider_name(&self) -> &'static str {
+            self.provider_name
+        }
+
+        fn model_id(&self) -> &str {
+            self.model_id
+        }
+    }
+
+    #[tokio::test]
+    async fn embed_query_cached_with_timeout_hits_cache_on_repeat_query() {
+        let provider = CountingEmbeddingProvider {
+            provider_name: "test-cache-provider",
+            model_id: "test-cache-model",
+            calls: AtomicUsize::new(0),
+            delay: Duration::ZERO,
+        };
+        let first = embed_query_cached_with_timeout(&provider, "coffee budget cache test", Duration::from_secs(1)).await;
+        let second = embed_query_cached_with_timeout(&provider, "coffee budget cache test", Duration::from_secs(1)).await;
+        assert_eq!(first, Some(vec![0.25, 0.75]));
+        assert_eq!(second, Some(vec![0.25, 0.75]));
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn embed_query_cached_with_timeout_returns_none_when_slow() {
+        let provider = CountingEmbeddingProvider {
+            provider_name: "test-slow-provider",
+            model_id: "test-slow-model",
+            calls: AtomicUsize::new(0),
+            delay: Duration::from_millis(250),
+        };
+        let started = std::time::Instant::now();
+        let result = embed_query_cached_with_timeout(&provider, "slow query timeout test", Duration::from_millis(30)).await;
+        assert_eq!(result, None);
+        assert!(started.elapsed() < Duration::from_millis(200), "expected timeout well before 250ms delay");
+    }
 }
