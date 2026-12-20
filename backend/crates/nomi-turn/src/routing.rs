@@ -65,10 +65,6 @@ pub async fn classify_intent_for(
     user_id: Option<Uuid>,
     text: &str,
 ) -> Arc<dyn SubAgent> {
-    if is_casual_chitchat(text) {
-        tracing::info!("fast-pathed casual chitchat message directly to default agent");
-        return registry.default_agent();
-    }
     let (dynamic_rows, off) = match user_id {
         Some(user_id) => (
             nomi_agent_core::dynamic_agent::fetch_crew_dynamic_agents(conn, user_id).await.unwrap_or_default(),
