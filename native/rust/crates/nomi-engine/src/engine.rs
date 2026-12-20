@@ -3591,7 +3591,8 @@ impl ChatCoreEngine {
                                 delta,
                             });
                         }
-                        for notif in delta_live_notifications(&session_id, &turn_job_id, &event_json)
+                        for notif in
+                            delta_live_notifications(&session_id, &turn_job_id, &event_json)
                         {
                             self.live.publish(notif);
                         }
