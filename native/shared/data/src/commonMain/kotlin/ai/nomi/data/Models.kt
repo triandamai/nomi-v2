@@ -30,6 +30,10 @@ data class Message(
     val myFeedback: String? = null,
     /** What the crew did on the way to this reply, as the server's steps JSON array. */
     val stepsJson: String? = null,
+    /** The thinking that led to this reply, already folded in by the engine. */
+    val thinking: List<String> = emptyList(),
+    /** Thinking whose reply hasn't landed yet (still working, or stopped). */
+    val thinkingOnly: Boolean = false,
 )
 
 /** The assistant reply streaming in for the current turn. */
@@ -43,6 +47,7 @@ data class AgentActivity(
     val phase: String,
     val detail: String?,
     val updatedAt: Long,
+    val subject: String? = null,
 )
 
 data class NotificationItem(
@@ -66,6 +71,8 @@ data class ChatState(
     val activeAgent: AgentActivity?,
     val lastError: String? = null,
     val accessLost: Boolean = false,
+    val liveThinking: String? = null,
+    val liveSteps: List<AgentActivity> = emptyList(),
 )
 
 /** [Message.status] values. */

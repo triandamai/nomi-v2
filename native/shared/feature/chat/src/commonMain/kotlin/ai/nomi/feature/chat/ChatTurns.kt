@@ -176,14 +176,24 @@ internal sealed interface ThreadRow {
     data class User(val message: Message) : ThreadRow { override val key get() = message.id }
     data class Reply(val entry: ThreadEntry, val latest: Boolean, val answered: Boolean) : ThreadRow { override val key get() = entry.message.id }
     data class Suggestions(override val key: String, val items: List<String>) : ThreadRow
-    data class Streaming(val turnJobId: String, val text: String, val agentType: String?) : ThreadRow { override val key get() = turnJobId }
-    data class Working(val agent: AgentActivity?) : ThreadRow { override val key get() = WORKING_KEY }
+    data class Streaming(
+        val turnJobId: String,
+        val text: String,
+        val agentType: String?,
+        val thinking: String? = null,
+        val liveSteps: List<ReplyStep> = emptyList(),
+    ) : ThreadRow { override val key get() = turnJobId }
+    data class Working(
+        val agent: AgentActivity?,
+        val thinking: String? = null,
+        val liveSteps: List<ReplyStep> = emptyList(),
+    ) : ThreadRow { override val key get() = WORKING_KEY }
 }
 
 private const val WORKING_KEY = "working"
 
 internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): List<ThreadRow> {
-    val working = chat.activeAgent != null || chat.draft != null
+    val working = chat.activeAgent != null || chat.draft != null || !chat.liveThinking.isNullOrBlank()
     val entries = groupThinking(chat.messages)
     val lastUserIndex = entries.indexOfLast { it.message.role == ROLE_USER }
     val days = entries.map { dayOf(it.message.createdAt, timeZone) }
@@ -208,10 +218,21 @@ internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): Li
     val draftText = chat.draft?.text?.trim()
     val duplicateDraft = !draftText.isNullOrEmpty() && lastReplyText != null &&
         (lastReplyText == draftText || draftText.startsWith(lastReplyText))
-    if (!duplicateDraft) {
-        chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType) }
+    val liveThought = chat.liveThinking?.takeIf { it.isNotBlank() }
+    val liveReplySteps = chat.liveSteps.map { step ->
+        val tool = when {
+            step.phase == "running_command" -> "run_command"
+            !step.detail.isNullOrBlank() -> step.detail!!
+            else -> step.phase
+        }
+        val detail = step.subject?.takeIf { it.isNotBlank() }
+            ?: step.detail?.takeIf { step.phase == "running_command" }
+        ReplyStep(tool = tool, detail = detail, ok = true, output = null)
     }
-    if (working && chat.draft == null) rows += ThreadRow.Working(chat.activeAgent)
+    if (!duplicateDraft) {
+        chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType, liveThought, liveReplySteps) }
+    }
+    if (working && chat.draft == null) rows += ThreadRow.Working(chat.activeAgent, liveThought, liveReplySteps)
     return rows
 }
 
@@ -285,15 +306,32 @@ internal fun ThreadRowView(
             val name = row.agentType?.let(::agentName) ?: FALLBACK_AGENT
             val crew = Crew.forAgentType(row.agentType)
             V4AgentTurn(crew, name, meta = null, phone = phone, working = true) {
+                if (!row.thinking.isNullOrBlank() || row.liveSteps.isNotEmpty()) {
+                    ActivityDisclosure(listOfNotNull(row.thinking), row.liveSteps, live = false)
+                }
                 if (phone) PhoneStreaming(row.text) else ReplyText(row.text, status = ReplyStatus.Streaming)
             }
         }
         is ThreadRow.Working -> {
             val crew = Crew.forAgentType(row.agent?.agentType)
             val activity = row.agent?.let { phaseActivity(it.phase, it.detail) } ?: "working"
+            val subject = row.agent?.subject?.takeIf { it.isNotBlank() }
+            val line = buildString {
+                append(crew.displayName)
+                append(" is ")
+                append(activity)
+                if (subject != null) {
+                    append(" · ")
+                    append(subject)
+                }
+                append("…")
+            }
             V4AgentTurn(crew, crew.displayName, meta = null, phone = phone, working = true) {
+                if (!row.thinking.isNullOrBlank() || row.liveSteps.isNotEmpty()) {
+                    ActivityDisclosure(listOfNotNull(row.thinking), row.liveSteps, live = true)
+                }
                 NvShimmerText(
-                    text = "${crew.displayName} is $activity…",
+                    text = line,
                     style = NvType.meta.copy(color = Nv.text2),
                     active = true,
                 )
@@ -550,7 +588,7 @@ private fun ReplyTurn(
     val entry = row.entry
     val message = entry.message
     val blocks = remember(message.contentJson) { parseContentBlocks(message.contentJson) }
-    val steps = remember(message.stepsJson) { parseReplySteps(message.stepsJson) }
+    val steps = remember(message.stepsJson, entry.foldedSteps) { entry.foldedSteps + parseReplySteps(message.stepsJson) }
     val statusOnly = isStatusOnly(blocks)
     val author = message.agentDisplayName ?: message.agentType ?: FALLBACK_AGENT
     val name = message.agentDisplayName ?: message.agentType?.let(::agentName) ?: FALLBACK_AGENT

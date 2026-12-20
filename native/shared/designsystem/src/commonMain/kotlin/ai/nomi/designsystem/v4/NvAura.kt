@@ -3,6 +3,7 @@ package ai.nomi.designsystem.v4
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.generated.NomiV4Aura
 import ai.nomi.designsystem.theme.NomiTheme
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,12 +33,17 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+const val NV_COMPOSER_FRAME_TAG = "nv_composer_frame"
+
 private const val FOCUS_SPIN_MS = 6000
 private const val ACTIVE_SPIN_MS = 4500
+private const val AURA_BREATHE_MS = 2800
+private const val HALO_BREATHE_MS = 2200
 private const val SHIMMER_TEXT_MS = 1800
 private val ComposerBorderWidth = 1.5.dp
 
@@ -90,6 +96,7 @@ private fun Modifier.drawAuraSpotsCached(spots: List<AuraSpot>): Modifier = draw
 fun NvAuraBackdrop(
     modifier: Modifier = Modifier,
     washOpacity: Float? = null,
+    active: Boolean = false,
 ) {
     val opacity = washOpacity ?: Nv.auraWashOpacity
     val a1 = Nv.aura1
@@ -106,13 +113,44 @@ fun NvAuraBackdrop(
             AuraSpot(0.52f, 0.96f, 0.42f, 0.42f, a5),
         )
     }
-    Box(modifier.graphicsLayer { alpha = opacity }.drawAuraSpotsCached(spots))
+    val animate = active && !NomiTheme.reducedMotion
+    val pulse = if (animate) {
+        val transition = rememberInfiniteTransition(label = "nv-aura-backdrop")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = AURA_BREATHE_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "nv-aura-backdrop-pulse",
+        )
+        value
+    } else {
+        0f
+    }
+    val effectiveAlpha = when {
+        animate -> (opacity * (1f + 0.35f * pulse)).coerceAtMost(1f)
+        active -> (opacity * 1.18f).coerceAtMost(1f)
+        else -> opacity
+    }
+    val effectiveScale = if (animate) 1f + 0.06f * pulse else 1f
+    Box(
+        modifier
+            .graphicsLayer {
+                alpha = effectiveAlpha
+                scaleX = effectiveScale
+                scaleY = effectiveScale
+            }
+            .drawAuraSpotsCached(spots),
+    )
 }
 
 @Composable
 fun NvAuraHalo(
     modifier: Modifier = Modifier,
     size: Dp = 220.dp,
+    active: Boolean = false,
 ) {
     val a1 = Nv.aura1
     val a2 = Nv.aura2
@@ -129,7 +167,38 @@ fun NvAuraHalo(
             AuraSpot(0.50f, 0.72f, 0.42f, 0.42f, a5),
         )
     }
-    Box(modifier.size(size).graphicsLayer { alpha = opacity }.drawAuraSpotsCached(spots))
+    val animate = active && !NomiTheme.reducedMotion
+    val pulse = if (animate) {
+        val transition = rememberInfiniteTransition(label = "nv-aura-halo")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = HALO_BREATHE_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "nv-aura-halo-pulse",
+        )
+        value
+    } else {
+        0f
+    }
+    val effectiveAlpha = when {
+        animate -> (opacity * (0.95f + 0.45f * pulse)).coerceAtMost(1f)
+        active -> (opacity * 1.2f).coerceAtMost(1f)
+        else -> opacity
+    }
+    val effectiveScale = if (animate) 0.96f + 0.14f * pulse else 1f
+    Box(
+        modifier
+            .size(size)
+            .graphicsLayer {
+                alpha = effectiveAlpha
+                scaleX = effectiveScale
+                scaleY = effectiveScale
+            }
+            .drawAuraSpotsCached(spots),
+    )
 }
 
 @Composable
@@ -183,6 +252,7 @@ fun NvComposerFrame(
 
     Box(
         modifier
+            .testTag(NV_COMPOSER_FRAME_TAG)
             .nvLayeredShadow(outerShape, floatShadows)
             .clip(outerShape)
             .drawBehind {

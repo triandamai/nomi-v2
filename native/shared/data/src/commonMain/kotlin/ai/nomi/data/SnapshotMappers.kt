@@ -106,7 +106,7 @@ fun ChatsSnapshot.toActiveActivities(): List<AgentActivity> = activeAgentActivit
 }
 
 fun ProjectedMessage.toDomainMessage(): Message {
-    val contentJson = if (blocks.isEmpty()) null else JsonArray(blocks).toString()
+    val contentJson = if (blocks.isEmpty()) null else JsonArray(blocks.map(::toServerBlock)).toString()
     val stepsJson = if (steps.isEmpty()) null else JsonArray(steps).toString()
     val status = when (deliveryStatus) {
         MessageDeliveryStatus.Sent -> MESSAGE_STATUS_SENT
@@ -125,7 +125,44 @@ fun ProjectedMessage.toDomainMessage(): Message {
         status = status,
         myFeedback = null,
         stepsJson = stepsJson,
+        thinking = thinking,
+        thinkingOnly = thinkingOnly,
     )
+}
+
+private const val BLOCK_KIND = "kind"
+private const val BLOCK_TYPE = "type"
+
+/**
+ * The engine projects blocks typed by `type` (`nomi-core` `ContentBlock`); the chat reads the server's own `kind`
+ * shape. A block already in the server's shape passes through untouched.
+ */
+private fun toServerBlock(element: JsonElement): JsonElement {
+    val block = element as? JsonObject ?: return element
+    if (block.containsKey(BLOCK_KIND)) return block
+    val type = block.str(BLOCK_TYPE) ?: return block
+    val fields = block - BLOCK_TYPE
+    fun kind(kind: String, from: Map<String, JsonElement> = fields) = JsonObject(from + (BLOCK_KIND to JsonPrimitive(kind)))
+    return when (type) {
+        "approval" -> kind("approval_request")
+        "file_change" -> {
+            val rest = fields - "action"
+            if (block.str("action") == "deleted") kind("file_delete", rest - "content") else kind("file_write", rest)
+        }
+        "view" -> {
+            val payload = block["payload"] as? JsonObject
+            val name = block.str("view_name")
+            when {
+                payload == null -> kind("view", fields - "payload")
+                payload.containsKey(BLOCK_KIND) -> payload
+                else -> JsonObject(payload + (BLOCK_KIND to JsonPrimitive("view")) + ("view" to JsonPrimitive(name.orEmpty())))
+            }
+        }
+        "questions" -> kind("questions", (block["payload"] as? JsonObject).orEmpty())
+        "notice" -> if (block.str("text") != null) kind("project_event") else kind("summary", emptyMap())
+        "unknown" -> kind(block.str("raw_kind") ?: "unknown", emptyMap())
+        else -> kind(type)
+    }
 }
 
 fun ChatSnapshot.toChatState(lastError: String? = null, accessLost: Boolean = false): ChatState {

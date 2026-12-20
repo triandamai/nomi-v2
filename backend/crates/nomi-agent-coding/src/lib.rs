@@ -280,8 +280,16 @@ impl SubAgent for CodingAgent {
         messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
         if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
-            if let Err(e) = scaffolds::reseed_if_stack_changed(&mut **conn, &self.storage, project_id).await {
-                tracing::warn!(error = %e, %project_id, "failed to reseed scaffold after stack change");
+            let packages = self.relay_ops.packages().await;
+            if let Err(e) = scaffolds::reseed_if_stack_changed_with_relay(
+                &mut **conn,
+                &self.storage,
+                project_id,
+                Some((packages.sdk.as_str(), packages.sdk_version.as_str())),
+            )
+            .await
+            {
+                tracing::warn!(error = %e, %project_id, "failed to reseed scaffold after stack or backend change");
             }
         }
         let brief = brief::task_brief_with_interactor(

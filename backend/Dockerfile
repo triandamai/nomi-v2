@@ -6,9 +6,10 @@ RUN apt-get update \
 	&& apt-get install -y --no-install-recommends lld \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY migrations ./migrations
+COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates ./crates
+COPY backend/migrations ./migrations
+COPY scaffolds ./scaffolds
 RUN --mount=type=cache,id=nomi-cargo-registry,target=/usr/local/cargo/registry \
 	--mount=type=cache,id=nomi-cargo-git,target=/usr/local/cargo/git \
 	--mount=type=cache,id=nomi-backend-target,target=/app/target \

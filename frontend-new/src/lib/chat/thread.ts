@@ -2,6 +2,7 @@ import type { RenderedMessage } from '$lib/adapters/api';
 import { dayKey, dayLabel } from './dates';
 import { failureOf, type Failure } from './failure';
 import { groupReasoning } from './reasoning';
+import type { ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 import { workingFor } from './thinking';
 
 // The thread as it reads, from the chat's messages: a divider at each new day, where the person
@@ -17,6 +18,7 @@ export type ThreadEntry =
 			type: 'reply';
 			message: RenderedMessage;
 			reasoning: string[];
+			activities: ThinkingStep[];
 			thinkingOnly: boolean;
 			latest: boolean;
 			/** When the person asked what this answers. */
@@ -164,7 +166,7 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 			if (before?.type === 'reply') before.followUps = latest ? offered : [];
 			return;
 		}
-		entries.push({ type: 'reply', message, reasoning: item.reasoning, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
+		entries.push({ type: 'reply', message, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
 	});
 	return foldCards(entries);
 }

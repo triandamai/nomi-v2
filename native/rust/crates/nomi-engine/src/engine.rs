@@ -3581,33 +3581,73 @@ impl ChatCoreEngine {
                     RealtimeEvent::ChatDelta {
                         session_id,
                         turn_job_id,
-                        text: Some(delta),
-                        ..
+                        text,
+                        event_json,
                     } => {
-                        self.live.publish(LiveNotification::ChatDelta {
-                            session_id,
-                            message_id: turn_job_id,
-                            delta,
-                        });
+                        if let Some(delta) = text {
+                            self.live.publish(LiveNotification::ChatDelta {
+                                session_id: session_id.clone(),
+                                message_id: turn_job_id.clone(),
+                                delta,
+                            });
+                        }
+                        for notif in
+                            delta_live_notifications(&session_id, &turn_job_id, &event_json)
+                        {
+                            self.live.publish(notif);
+                        }
                     }
                     RealtimeEvent::AgentPhaseChanged {
                         session_id,
                         phase,
                         detail,
+                        subject,
+                        agent,
                         ..
                     } => {
                         let activity = phase_activity(&phase, detail.as_deref());
+                        let settled = is_idle_phase(&phase);
                         self.live.publish(LiveNotification::ChatPhase {
                             session_id: session_id.clone(),
                             phase,
                             detail,
-                            agent: None,
+                            subject,
+                            agent: agent.clone(),
                         });
-                        self.update_cue(CompanionCue::Working {
-                            session_id,
-                            activity,
-                            agent: None,
-                        });
+                        if !settled {
+                            self.update_cue(CompanionCue::Working {
+                                session_id,
+                                activity,
+                                agent,
+                            });
+                        }
+                    }
+                    ref ev @ (RealtimeEvent::AgentSessionStarted { .. }
+                    | RealtimeEvent::AgentSessionEnded { .. }) => {
+                        if let Some(notification) = agent_live_phase(ev) {
+                            if let LiveNotification::ChatPhase {
+                                session_id,
+                                phase,
+                                agent,
+                                ..
+                            } = &notification
+                            {
+                                if !is_idle_phase(phase) {
+                                    self.update_cue(CompanionCue::Working {
+                                        session_id: session_id.clone(),
+                                        activity: phase_activity(phase, None),
+                                        agent: agent.clone(),
+                                    });
+                                }
+                                let session_id = session_id.clone();
+                                self.live.publish(notification);
+                                self.emit_ephemeral_event(
+                                    DomainEventType::ChatUpdated,
+                                    DomainEvent::ChatUpdated { session_id },
+                                    None,
+                                );
+                            }
+                        }
                     }
                     RealtimeEvent::TurnCompleted { session_id, .. } => {
                         self.live.publish(LiveNotification::ChatDraftReset {
@@ -3816,6 +3856,111 @@ fn project_messages(
     out
 }
 
+fn is_idle_phase(phase: &str) -> bool {
+    let phase = phase.trim();
+    phase.is_empty() || phase.eq_ignore_ascii_case("idle") || phase.eq_ignore_ascii_case("waiting")
+}
+
+/// The live phase an agent lifecycle event shows in its chat: a started agent is working,
+/// a phase change says what it is doing, an ended agent leaves the chat waiting.
+fn agent_live_phase(rt: &RealtimeEvent) -> Option<LiveNotification> {
+    match rt {
+        RealtimeEvent::AgentSessionStarted {
+            session_id,
+            agent_type,
+            agent_display_name,
+            ..
+        } => {
+            let agent = if agent_display_name.trim().is_empty() {
+                agent_type.clone()
+            } else {
+                agent_display_name.clone()
+            };
+            Some(LiveNotification::ChatPhase {
+                session_id: session_id.clone(),
+                phase: "working".to_owned(),
+                detail: None,
+                subject: None,
+                agent: Some(agent).filter(|name| !name.trim().is_empty()),
+            })
+        }
+        RealtimeEvent::AgentPhaseChanged {
+            session_id,
+            phase,
+            detail,
+            subject,
+            agent,
+            ..
+        } => Some(LiveNotification::ChatPhase {
+            session_id: session_id.clone(),
+            phase: phase.clone(),
+            detail: detail.clone(),
+            subject: subject.clone(),
+            agent: agent.clone(),
+        }),
+        RealtimeEvent::AgentSessionEnded { session_id, .. } => Some(LiveNotification::ChatPhase {
+            session_id: session_id.clone(),
+            phase: "waiting".to_owned(),
+            detail: None,
+            subject: None,
+            agent: None,
+        }),
+        _ => None,
+    }
+}
+
+fn delta_live_notifications(
+    session_id: &str,
+    turn_job_id: &str,
+    event_json: &str,
+) -> Vec<LiveNotification> {
+    let Ok(val) = serde_json::from_str::<Value>(event_json) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(thought) = val
+        .get("ThinkingDelta")
+        .and_then(|d| d.get("text"))
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+    {
+        out.push(LiveNotification::ChatThinkingDelta {
+            session_id: session_id.to_owned(),
+            message_id: turn_job_id.to_owned(),
+            delta: thought.to_owned(),
+            agent: None,
+        });
+        out.push(LiveNotification::ChatPhase {
+            session_id: session_id.to_owned(),
+            phase: "thinking".to_owned(),
+            detail: None,
+            subject: None,
+            agent: None,
+        });
+    }
+    let tool_name = val
+        .get("ContentBlockStart")
+        .and_then(|s| s.get("block"))
+        .and_then(|b| b.get("ToolUse"))
+        .and_then(|t| t.get("name"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            val.get("ToolStarted")
+                .and_then(|t| t.get("name"))
+                .and_then(Value::as_str)
+        });
+    if let Some(name) = tool_name.filter(|n| !n.trim().is_empty()) {
+        out.push(LiveNotification::ChatPhase {
+            session_id: session_id.to_owned(),
+            phase: "calling_tool".to_owned(),
+            detail: Some(name.to_owned()),
+            subject: None,
+            agent: None,
+        });
+    }
+    out
+}
+
 fn rt_kind(rt: &RealtimeEvent) -> &'static str {
     match rt {
         RealtimeEvent::ChatDelta { .. } => "chat_delta",
@@ -3890,6 +4035,111 @@ mod tests {
             t0.elapsed() < std::time::Duration::from_millis(200),
             "shutdown took too long: {:?}",
             t0.elapsed()
+        );
+    }
+
+    #[test]
+    fn agent_lifecycle_events_become_live_phases_naming_the_agent() {
+        let started = RealtimeEvent::AgentSessionStarted {
+            session_id: "s1".into(),
+            agent_session_id: "a1".into(),
+            agent_type: "money".into(),
+            agent_display_name: "Dana".into(),
+            channel: "web".into(),
+            sender_label: "x".into(),
+        };
+        assert_eq!(
+            agent_live_phase(&started),
+            Some(LiveNotification::ChatPhase {
+                session_id: "s1".into(),
+                phase: "working".into(),
+                detail: None,
+                subject: None,
+                agent: Some("Dana".into()),
+            })
+        );
+
+        let phase = RealtimeEvent::AgentPhaseChanged {
+            session_id: "s1".into(),
+            agent_session_id: "a1".into(),
+            phase: "calling_tool".into(),
+            detail: Some("web_search".into()),
+            subject: Some("Jakarta weather".into()),
+            agent: Some("Dana".into()),
+        };
+        assert_eq!(
+            agent_live_phase(&phase),
+            Some(LiveNotification::ChatPhase {
+                session_id: "s1".into(),
+                phase: "calling_tool".into(),
+                detail: Some("web_search".into()),
+                subject: Some("Jakarta weather".into()),
+                agent: Some("Dana".into()),
+            })
+        );
+
+        let ended = RealtimeEvent::AgentSessionEnded {
+            session_id: "s1".into(),
+            agent_session_id: "a1".into(),
+            reason: "completed".into(),
+        };
+        assert_eq!(
+            agent_live_phase(&ended),
+            Some(LiveNotification::ChatPhase {
+                session_id: "s1".into(),
+                phase: "waiting".into(),
+                detail: None,
+                subject: None,
+                agent: None,
+            })
+        );
+
+        let other = RealtimeEvent::PersonalityChanged {
+            session_id: "s1".into(),
+        };
+        assert_eq!(agent_live_phase(&other), None);
+    }
+
+    #[test]
+    fn delta_events_emit_live_thinking_and_tool_activity() {
+        let thinking = delta_live_notifications(
+            "s1",
+            "t1",
+            r#"{"ThinkingDelta":{"index":0,"text":"Checking forecast"}}"#,
+        );
+        assert_eq!(
+            thinking,
+            vec![
+                LiveNotification::ChatThinkingDelta {
+                    session_id: "s1".into(),
+                    message_id: "t1".into(),
+                    delta: "Checking forecast".into(),
+                    agent: None,
+                },
+                LiveNotification::ChatPhase {
+                    session_id: "s1".into(),
+                    phase: "thinking".into(),
+                    detail: None,
+                    subject: None,
+                    agent: None,
+                },
+            ]
+        );
+
+        let tool = delta_live_notifications(
+            "s1",
+            "t1",
+            r#"{"ContentBlockStart":{"index":1,"block":{"ToolUse":{"id":"tu1","name":"web_search"}}}}"#,
+        );
+        assert_eq!(
+            tool,
+            vec![LiveNotification::ChatPhase {
+                session_id: "s1".into(),
+                phase: "calling_tool".into(),
+                detail: Some("web_search".into()),
+                subject: None,
+                agent: None,
+            }]
         );
     }
 

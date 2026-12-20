@@ -67,16 +67,18 @@ again with `apply_migrations` if you need to.
 
 ## The client
 
+Pre-scaffolded Relay projects already include `src/lib/nomi.ts`, `src/lib/nomi.types.ts`, `src/env.ts`, and `nomi/backend.json` — import `nomi` from `#lib/nomi.ts` directly. If you need to create it yourself:
+
 ```ts
 // src/lib/nomi.ts
 import { createClient } from 'nomi-relay';
-import type { Database } from '$lib/nomi.types';
-import { PUBLIC_NOMI_URL, PUBLIC_NOMI_KEY } from '$env/static/public';
+import { PUBLIC_NOMI_URL, PUBLIC_NOMI_KEY } from '$app/env/public';
+import type { Database } from '#lib/nomi.types.ts';
 
 export const nomi = createClient<Database>(PUBLIC_NOMI_URL, PUBLIC_NOMI_KEY);
 ```
 
-Add `nomi-relay` to `package.json` dependencies (`"nomi-relay": "^0.1.0"`).
+Add `nomi-relay` to `package.json` dependencies (`"nomi-relay": "^0.1.0"`) if not already present.
 
 ```ts
 await nomi.auth.signInWithCode(email);              // emails a six-digit code

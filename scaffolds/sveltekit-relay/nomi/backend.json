@@ -1,0 +1,5 @@
+{
+	"auth": {
+		"methods": ["email_code"]
+	}
+}
