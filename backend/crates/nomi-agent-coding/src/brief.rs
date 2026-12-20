@@ -215,6 +215,20 @@ pub(crate) fn guide_topics(stack_guide: &'static str, on_relay: bool, in_sandbox
     topics
 }
 
+fn preinstalled_ui_components(files: &[(String, i32)]) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for (path, _) in files {
+        if let Some(rest) = path.strip_prefix("src/lib/components/ui/") {
+            if let Some((component, _)) = rest.split_once('/') {
+                if !component.is_empty() {
+                    names.insert(component.to_string());
+                }
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
 pub async fn task_brief(
     conn: &mut PoolConnection<Postgres>,
     s3: Option<&nomi_storage::S3Config>,
@@ -254,8 +268,20 @@ pub async fn task_brief_with_interactor(
     let mut brief = format!("# Your brief\n\nProject {project_id} \"{name}\", stack: {stack}. {KODA_BRIEF_INTRO}\n\n");
     if let Some(tpl) = template.as_deref().filter(|t| !t.trim().is_empty()) {
         brief.push_str(&format!(
-            "## Starter scaffold\nThis project is already pre-scaffolded from Nomi's `{tpl}` template (including `package.json`, `lucide-svelte`, `src/lib/utils.ts` (`cn`), build/adapter config, Tailwind v4, `+error.svelte`, `robots.txt`/`sitemap.xml`, SEO/OpenGraph meta tags, and `src/lib/analytics.ts`). Focus directly on building the UI, pages, and features — do not rewrite boilerplate config files unless adding a dependency.\n"
+            "## Starter scaffold\nThis project is already pre-scaffolded from Nomi's `{tpl}` template (including `package.json`, `src/lib/utils.ts` (`cn`), build/adapter config, and Tailwind v4). Focus directly on building the UI, pages, and features — do not rewrite boilerplate config files unless adding a dependency.\n"
         ));
+        if tpl == crate::scaffolds::SVELTEKIT_RELAY_STACK {
+            brief.push_str(
+                "- Nomi Relay client is already wired at `src/lib/nomi.ts` (with `src/lib/nomi.types.ts`, `src/env.ts`, and `nomi/backend.json`). Focus on `nomi/migrations/`, `nomi/backend.json`, and `nomi/functions/`.\n",
+            );
+        }
+        let ui = preinstalled_ui_components(&files);
+        if !ui.is_empty() {
+            brief.push_str(&format!(
+                "- Pre-installed UI components (`#lib/components/ui/<name>/index.ts`): {}.\n",
+                ui.join(", ")
+            ));
+        }
         if include_admin {
             brief.push_str(
                 "The opt-in **Admin dashboard** module is enabled: `/admin` (`src/routes/admin/+layout.svelte`, `+layout.server.ts`, `login/`, `+page.svelte`, `src/lib/components/admin/StatCard.svelte`, `DataTable.svelte`) is already pre-scaffolded with PIN auth (`ADMIN_PIN` in `src/env.ts`, unlocked in dev when unset). Wire your domain data, KPIs, and management views directly into `/admin` instead of rebuilding admin chrome from scratch.\n",

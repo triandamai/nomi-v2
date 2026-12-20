@@ -1,0 +1,7 @@
+{
+  "slug": "sveltekit-relay",
+  "name": "SvelteKit + Nomi Relay",
+  "description": "Full-stack SvelteKit 3 + Svelte 5 + Tailwind v4 starter with Nomi Relay client and core shadcn-svelte UI components.",
+  "stack": "sveltekit",
+  "backend": "relay"
+}
