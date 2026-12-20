@@ -264,8 +264,8 @@ pub async fn load_profile_data(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Pro
         "SELECT COALESCE(ad.target_agent_type, 'chitchat') AS agent_type, \
                 COUNT(DISTINCT ad.session_id)::bigint AS cnt \
          FROM agent_delegations ad \
-         JOIN session_participants sp ON sp.session_id = ad.session_id \
-         WHERE sp.user_id = $1 \
+         JOIN sessions s ON s.id = ad.session_id \
+         WHERE s.user_id = $1 \
          GROUP BY agent_type",
     )
     .bind(user_id)
@@ -279,7 +279,7 @@ pub async fn load_profile_data(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Pro
         .await
         .unwrap_or(0);
 
-    let chat_count: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT session_id)::bigint FROM session_participants WHERE user_id = $1")
+    let chat_count: i64 = sqlx::query_scalar("SELECT COUNT(*)::bigint FROM sessions WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(pool)
         .await

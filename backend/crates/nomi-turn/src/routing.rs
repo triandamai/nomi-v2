@@ -28,6 +28,33 @@ pub async fn classify_intent(
     classify_intent_for(conn, provider, registry, catalog, None, text).await
 }
 
+/// Short casual greetings and acknowledgements that never need a specialist LLM router call.
+pub(crate) fn is_casual_chitchat(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 || trimmed.contains('@') || trimmed.contains("http://") || trimmed.contains("https://") {
+        return false;
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    matches!(
+        cleaned.as_str(),
+        "hi" | "hello" | "hey" | "heyy" | "yo" | "sup" | "ping" | "test" | "testing"
+            | "halo" | "hallo" | "hai" | "hei" | "p"
+            | "pagi" | "siang" | "sore" | "malam"
+            | "selamat pagi" | "selamat siang" | "selamat sore" | "selamat malam"
+            | "good morning" | "good afternoon" | "good evening" | "good night" | "morning" | "gm"
+            | "ok" | "okay" | "oke" | "okey" | "sip" | "siap" | "mantap" | "nice" | "cool" | "great" | "got it"
+            | "thanks" | "thank you" | "thx" | "ty" | "makasih" | "terima kasih" | "makasih ya" | "terima kasih ya"
+            | "bye" | "goodbye" | "dadah" | "see you"
+    )
+}
+
 /// `classify_intent` for `user_id`'s own crew: their own members join the admins' ones, and the
 /// members they switched off are left out (a reply naming one anyway goes to the default agent).
 pub async fn classify_intent_for(
@@ -38,6 +65,10 @@ pub async fn classify_intent_for(
     user_id: Option<Uuid>,
     text: &str,
 ) -> Arc<dyn SubAgent> {
+    if is_casual_chitchat(text) {
+        tracing::info!("fast-pathed casual chitchat message directly to default agent");
+        return registry.default_agent();
+    }
     let (dynamic_rows, off) = match user_id {
         Some(user_id) => (
             nomi_agent_core::dynamic_agent::fetch_crew_dynamic_agents(conn, user_id).await.unwrap_or_default(),
@@ -340,4 +371,30 @@ pub async fn announce_switched_off(
     let text = locale.tf("crew.switched_off", &[("name", member)]);
     let default_name = registry.default_agent().display_name().into_owned();
     nomi_agent_core::engine::post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, &default_name, &text, None).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_casual_chitchat;
+
+    #[test]
+    fn fast_paths_short_greetings_and_acknowledgements() {
+        for msg in ["hi", "Hi!", "hello...", "halo", "Selamat pagi!", "thanks!", "terima kasih", "ok", "oke", "sip", "ping"] {
+            assert!(is_casual_chitchat(msg), "expected casual chitchat for {msg:?}");
+        }
+    }
+
+    #[test]
+    fn does_not_fast_path_real_requests_or_mentions() {
+        for msg in [
+            "check my spending this month",
+            "build a landing page",
+            "@Dana hi",
+            "hi can you check Jakarta weather",
+            "https://example.com",
+            "remind me at 5pm",
+        ] {
+            assert!(!is_casual_chitchat(msg), "expected router classification for {msg:?}");
+        }
+    }
 }
