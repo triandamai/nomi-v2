@@ -459,8 +459,25 @@ export function penToBrandSystem(penFiles, worktreeName = 'pen-candidate') {
   };
 }
 
+function isCssNoise(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return !s || s === 'none' || s === 'unset' || s === 'initial' || s === 'inherit' || s === 'normal';
+}
+
+function isDegenerateGradient(raw) {
+  if (raw && typeof raw === 'object' && typeof raw.css !== 'string' && typeof raw.value !== 'string') {
+    return false;
+  }
+  const css = typeof raw === 'string' ? raw : (raw?.css ?? raw?.value ?? '');
+  const compact = String(css).toLowerCase().replace(/\s+/g, '');
+  return !compact || compact.includes('gradient(currentcolor,currentcolor)');
+}
+
 function parseCssShadow(raw) {
   if (raw && typeof raw === 'object') {
+    if (typeof raw.css === 'string' || typeof raw.value === 'string' || typeof raw.box_shadow === 'string') {
+      return parseCssShadow(raw.css ?? raw.value ?? raw.box_shadow);
+    }
     const ox = Number(raw.offset?.x ?? raw.x ?? 0);
     const oy = Number(raw.offset?.y ?? raw.y ?? 0);
     const blur = Number(raw.blur ?? 0);
@@ -473,6 +490,7 @@ function parseCssShadow(raw) {
     };
   }
   const str = String(raw ?? '').trim();
+  if (isCssNoise(str)) return null;
   const nums = [...str.replace(/var\([^)]+\)/g, '').matchAll(/(-?\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
   return {
     offset: { x: nums[0] ?? 0, y: nums[1] ?? 0 },
@@ -485,12 +503,16 @@ function parseCssShadow(raw) {
 
 function parseCssBorder(raw) {
   if (raw && typeof raw === 'object') {
+    if (typeof raw.css === 'string' || typeof raw.value === 'string') {
+      return parseCssBorder(raw.css ?? raw.value);
+    }
     return {
       thickness: Number(raw.thickness ?? 1) || 1,
       fill: normalizeHex(raw.fill) || String(raw.fill ?? '#0000001a'),
     };
   }
   const str = String(raw ?? '').trim();
+  if (isCssNoise(str)) return null;
   const widthMatch = str.match(/(\d+(?:\.\d+)?)px/);
   const hexMatch = str.match(/#[0-9a-fA-F]{3,8}/);
   return {
@@ -501,8 +523,12 @@ function parseCssBorder(raw) {
 
 function parsePxNumber(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  const m = String(raw ?? '').match(/(-?\d+(?:\.\d+)?)px/);
-  return m ? Number(m[1]) : null;
+  const str = String(raw ?? '');
+  const pxMatch = str.match(/(-?\d+(?:\.\d+)?)px/i);
+  if (pxMatch) return Math.round(Number(pxMatch[1]));
+  const remMatch = str.match(/(-?\d+(?:\.\d+)?)r?em\b/i);
+  if (remMatch) return Math.round(Number(remMatch[1]) * 16);
+  return null;
 }
 
 function normalizeSpec(rawSpec, fallbackName = 'spec') {
@@ -517,11 +543,9 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
   let paletteRaw = [];
   if (Array.isArray(rawColors)) {
     paletteRaw = rawColors;
-  } else if (Array.isArray(rawColors.palette)) {
-    paletteRaw = rawColors.palette;
-  } else if (Array.isArray(rawColors.tokens)) {
-    paletteRaw = rawColors.tokens;
-  } else if (rawColors.baseline || rawColors.secondary) {
+  } else {
+    if (Array.isArray(rawColors.palette)) paletteRaw.push(...rawColors.palette);
+    if (Array.isArray(rawColors.tokens)) paletteRaw.push(...rawColors.tokens);
     if (rawColors.baseline && typeof rawColors.baseline === 'object') {
       for (const [role, val] of Object.entries(rawColors.baseline)) {
         if (typeof val === 'string') {
@@ -532,10 +556,28 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
     if (Array.isArray(rawColors.secondary)) {
       paletteRaw.push(...rawColors.secondary);
     }
-  } else {
-    paletteRaw = Object.entries(rawColors.tokens || rawColors).map(([name, val]) =>
-      typeof val === 'string' ? { name, hex: val, role: inferRoleFromName(name) } : { name, ...val },
-    );
+    for (const famKey of ['baseline_families', 'secondary_families', 'families']) {
+      if (!Array.isArray(rawColors[famKey])) continue;
+      for (const fam of rawColors[famKey]) {
+        if (!fam || typeof fam !== 'object') continue;
+        const famName = fam.family || fam.name || 'token';
+        if (typeof fam.hex === 'string' || typeof fam.base_hex === 'string') {
+          paletteRaw.push({ name: famName, hex: fam.hex || fam.base_hex, role: fam.role || 'token' });
+        }
+        const shades = Array.isArray(fam.shades) ? fam.shades : Array.isArray(fam.sub_shades) ? fam.sub_shades : [];
+        for (const sh of shades) {
+          if (typeof sh === 'string') paletteRaw.push({ name: famName, hex: sh, role: 'token' });
+          else if (sh && typeof sh === 'object' && (sh.hex || sh.value)) {
+            paletteRaw.push({ name: famName, hex: sh.hex || sh.value, role: sh.role || 'token' });
+          }
+        }
+      }
+    }
+    if (paletteRaw.length === 0) {
+      paletteRaw = Object.entries(rawColors.tokens || rawColors).map(([name, val]) =>
+        typeof val === 'string' ? { name, hex: val, role: inferRoleFromName(name) } : { name, ...val },
+      );
+    }
   }
   const seenHex = new Set();
   const palette = paletteRaw
@@ -560,15 +602,30 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
     ...(Array.isArray(rawTypo.labels) ? rawTypo.labels.map((t) => ({ ...t, bucketRole: 'label' })) : []),
     ...(Array.isArray(rawTypo.other) ? rawTypo.other.map((t) => ({ ...t, bucketRole: 'other' })) : []),
   ];
-  const fontsRaw = Array.isArray(rawTypo.fonts)
-    ? rawTypo.fonts
-    : Array.isArray(rawTypo.families)
-      ? rawTypo.families
-      : fontBuckets.map((entry) => ({
-          family: String(entry.font_family || '').split(',')[0].replace(/['"]/g, '').trim(),
-          role: entry.bucketRole || 'body',
-          weights: entry.font_weight ? [Number(entry.font_weight) || 400] : [],
-        }));
+  const highlightFonts = [];
+  if (rawTypo.highlights && typeof rawTypo.highlights === 'object') {
+    for (const [key, role] of [
+      ['display_font', 'display'],
+      ['body_font', 'body'],
+      ['mono_font', 'mono'],
+      ['serif_font', 'serif'],
+    ]) {
+      const val = rawTypo.highlights[key];
+      if (typeof val === 'string' && val.trim()) {
+        highlightFonts.push({ family: val.split(',')[0].replace(/['"]/g, '').trim(), role, weights: [] });
+      }
+    }
+  }
+  const fontsRaw = [
+    ...(Array.isArray(rawTypo.fonts) ? rawTypo.fonts : []),
+    ...(Array.isArray(rawTypo.families) ? rawTypo.families : []),
+    ...highlightFonts,
+    ...fontBuckets.map((entry) => ({
+      family: String(entry.font_family || '').split(',')[0].replace(/['"]/g, '').trim(),
+      role: entry.bucketRole || 'body',
+      weights: entry.font_weight ? [Number(entry.font_weight) || 400] : [],
+    })),
+  ];
   const seenFonts = new Set();
   const fonts = fontsRaw
     .map((f) => (typeof f === 'string' ? { family: f, role: 'body', weights: [] } : f))
@@ -591,17 +648,49 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
     : Math.round((maxFont / Math.max(bodyFont, 1)) * 100) / 100;
 
   const rawWidths = Array.isArray(rawSpec.layout?.widths) ? [...rawSpec.layout.widths] : [];
-  const gridWidth = parsePxNumber(rawSpec.layout?.grid?.container_max_width);
-  if (gridWidth !== null && !rawWidths.includes(gridWidth)) rawWidths.push(gridWidth);
+  const addWidth = (n) => {
+    if (n !== null && n >= 320 && n <= 2560 && !rawWidths.includes(n)) rawWidths.push(n);
+  };
+  addWidth(parsePxNumber(rawSpec.layout?.grid?.container_max_width));
+  if (Array.isArray(rawSpec.layout?.raw_breakpoints)) {
+    for (const bp of rawSpec.layout.raw_breakpoints) addWidth(parsePxNumber(bp));
+  }
+  const rawGaps = Array.isArray(rawSpec.layout?.gaps) ? [...rawSpec.layout.gaps] : [];
+  const addGap = (n) => {
+    if (n !== null && n >= 0 && n <= 200 && !rawGaps.includes(n)) rawGaps.push(n);
+  };
+  addGap(parsePxNumber(rawSpec.layout?.grid?.gutter));
+  if (Array.isArray(rawSpec.layout?.breakpoints)) {
+    for (const bp of rawSpec.layout.breakpoints) {
+      addWidth(parsePxNumber(bp?.range ?? bp?.width));
+      addGap(parsePxNumber(bp?.gutter));
+    }
+  }
+  const rawDirections = Array.isArray(rawSpec.layout?.directions) ? [...rawSpec.layout.directions] : [];
+  if (rawDirections.length === 0 && (rawSpec.layout?.grid || Array.isArray(rawSpec.page_sections))) {
+    rawDirections.push('vertical');
+    if (
+      Number(rawSpec.layout?.grid?.max_columns ?? 1) >= 2 ||
+      (Array.isArray(rawSpec.page_sections) && rawSpec.page_sections.some((s) => Number(s?.columns ?? 1) >= 2))
+    ) {
+      rawDirections.push('horizontal');
+    }
+  }
 
-  const rawButtons = Array.isArray(rawSpec.components?.buttons)
-    ? rawSpec.components.buttons
-    : Array.isArray(rawSpec.interactions?.buttons)
-      ? rawSpec.interactions.buttons
-      : [];
+  const rawButtons = [
+    ...(Array.isArray(rawSpec.components?.buttons) ? rawSpec.components.buttons : []),
+    ...(Array.isArray(rawSpec.interactions?.buttons) ? rawSpec.interactions.buttons : []),
+    ...(Array.isArray(rawSpec.interactions?.button_variants) ? rawSpec.interactions.button_variants : []),
+  ];
   const derivedRadii = [...(Array.isArray(rawSpec.surfaces?.radii) ? rawSpec.surfaces.radii : [])];
+  if (Array.isArray(rawSpec.surfaces?.radius_scale)) {
+    for (const r of rawSpec.surfaces.radius_scale) {
+      const n = parsePxNumber(r);
+      if (n !== null && !derivedRadii.includes(n)) derivedRadii.push(n);
+    }
+  }
   for (const btn of rawButtons) {
-    const r = parsePxNumber(btn?.default?.borderRadius);
+    const r = parsePxNumber(btn?.default?.borderRadius ?? btn?.default_state?.borderRadius ?? btn?.radius ?? btn?.radius_label);
     if (r !== null && !derivedRadii.includes(r)) derivedRadii.push(r);
   }
 
@@ -610,7 +699,16 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
     : Array.isArray(rawSpec.elevation?.borders)
       ? rawSpec.elevation.borders
       : [];
-  const rawShadows = Array.isArray(rawSpec.elevation?.shadows) ? rawSpec.elevation.shadows : [];
+  const rawGradients = Array.isArray(rawSpec.surfaces?.gradients) && rawSpec.surfaces.gradients.length > 0
+    ? rawSpec.surfaces.gradients
+    : Array.isArray(rawSpec.surfaces?.gradient_cards)
+      ? rawSpec.surfaces.gradient_cards
+      : [];
+  const rawShadows = Array.isArray(rawSpec.elevation?.shadows) && rawSpec.elevation.shadows.length > 0
+    ? rawSpec.elevation.shadows
+    : Array.isArray(rawSpec.elevation?.shadow_cards)
+      ? rawSpec.elevation.shadow_cards
+      : [];
 
   return {
     meta: rawSpec.meta || rawSpec.overview || { name: fallbackName },
@@ -618,17 +716,17 @@ function normalizeSpec(rawSpec, fallbackName = 'spec') {
     typography: { fonts, scale, scaleRatio },
     layout: {
       widths: rawWidths,
-      gaps: Array.isArray(rawSpec.layout?.gaps) ? rawSpec.layout.gaps : [],
+      gaps: rawGaps,
       paddings: Array.isArray(rawSpec.layout?.paddings) ? rawSpec.layout.paddings : [],
-      directions: Array.isArray(rawSpec.layout?.directions) ? rawSpec.layout.directions : [],
+      directions: rawDirections,
     },
     surfaces: {
       radii: derivedRadii.sort((a, b) => a - b),
-      borders: rawBorders.map(parseCssBorder),
-      gradients: Array.isArray(rawSpec.surfaces?.gradients) ? rawSpec.surfaces.gradients : [],
+      borders: rawBorders.map(parseCssBorder).filter(Boolean),
+      gradients: rawGradients.filter((g) => !isDegenerateGradient(g)),
     },
     elevation: {
-      shadows: rawShadows.map(parseCssShadow),
+      shadows: rawShadows.map(parseCssShadow).filter(Boolean),
     },
     components: {
       reusable: Array.isArray(rawSpec.components?.reusable) ? rawSpec.components.reusable : [],
@@ -771,7 +869,7 @@ function overlapRatio(refArr, candArr) {
   for (const item of candSet) {
     if (refSet.has(item)) matches += 1;
   }
-  return matches / Math.max(refSet.size, candSet.size);
+  return matches / candSet.size;
 }
 
 function scoreLayout(ref, cand) {

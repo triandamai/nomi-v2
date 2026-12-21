@@ -125,4 +125,25 @@ describe('Cloudflare gallery worker API for Nomi Flows', () => {
 		expect(body.ok).toBe(true);
 		expect(body.ref).toBe('staging/0.1.43');
 	});
+
+	it('falls back gracefully with HTTP 200 when GitHub commits API is rate-limited or unavailable', async () => {
+		const fetcher = vi.fn(async (input) => {
+			const url = String(input);
+			if (url.endsWith('/branches?per_page=100')) {
+				return new Response(JSON.stringify([{ name: 'staging/0.1.46' }]), { status: 200 });
+			}
+			return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403 });
+		});
+		const handler = createGalleryHandler({ fetcher });
+		const res = await handler.fetch(new Request('https://flows.nomi.test/api/flows/deploys'), {
+			...env,
+			GITHUB_TOKEN: '',
+		});
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(body.ok).toBe(true);
+		expect(body.baseBranch).toBe('staging/0.1.46');
+		expect(body.deploys).toEqual([]);
+		expect(body.fallback).toBe(true);
+	});
 });

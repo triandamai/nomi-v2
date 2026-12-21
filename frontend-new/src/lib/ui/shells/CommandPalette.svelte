@@ -106,6 +106,14 @@
 	}
 
 	function moveFocus(event: KeyboardEvent) {
+		if (event.key === 'Enter' && document.activeElement === inputEl) {
+			const first = grouped[0]?.[1]?.[0];
+			if (first) {
+				event.preventDefault();
+				pick(first);
+			}
+			return;
+		}
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 		const rows = [...(panelEl?.querySelectorAll<HTMLButtonElement>('.cp-row') ?? [])];
 		if (rows.length === 0) return;
@@ -216,7 +224,6 @@
 		justify-content: center;
 		padding: 12vh 16px 20px;
 		background: oklch(0 0 0 / 0.56);
-		backdrop-filter: blur(6px);
 	}
 
 	.cp-panel {
@@ -244,6 +251,7 @@
 	.cp-input {
 		flex: 1;
 		min-width: 0;
+		min-height: 30px;
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);

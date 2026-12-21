@@ -2,6 +2,7 @@
 	import {
 		ArrowRight,
 		Camera,
+		Copy,
 		Crosshair,
 		Eye,
 		Hand,
@@ -16,11 +17,13 @@
 		SquarePlus,
 		Undo2,
 	} from '@lucide/svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import { getSceneBounds, resolveFrameCapturePath, type ParsedFlowScene } from '$lib/flows/document';
+	import { getSceneBounds, resolveFrameCapturePath, routeToLivePath, type ParsedFlowScene } from '$lib/flows/document';
 	import { computeRedlines, hitTestInspectElement, type RedlineSegment } from '$lib/flows/inspect';
+	import { crewDisplayName, normalizeCrewIds } from '$lib/flows/journey';
 	import { anchorPoint, inferBestSides, routeDraftArrow, routeFlowEdge, type Point, type RoutedEdge } from '$lib/flows/routing';
 	import type { FlowEdgeSide, FlowFrame, FlowInspectElement, FlowTheme } from '$lib/flows/types';
 	import FlowMinimap from './FlowMinimap.svelte';
@@ -60,6 +63,7 @@
 		ontoggleEdit: () => void;
 		ontoggleInspector: () => void;
 		ontoggleLiveFrame: (frameId: string) => void;
+		oncopyPrompt?: () => void;
 		onundo: () => void;
 		onredo: () => void;
 		onsave: () => void;
@@ -98,6 +102,7 @@
 		ontoggleEdit,
 		ontoggleInspector,
 		ontoggleLiveFrame,
+		oncopyPrompt,
 		onundo,
 		onredo,
 		onsave,
@@ -154,7 +159,7 @@
 				minY = Math.min(minY, f.y);
 			}
 			if (Number.isFinite(minX) && Number.isFinite(minY)) {
-				out.push({ id: sec.id, title: sec.title, x: minX, y: minY - 56 });
+				out.push({ id: sec.id, title: sec.title, x: minX, y: minY - 86 });
 			}
 		}
 		return out;
@@ -193,14 +198,22 @@
 	export function fitToScreen() {
 		if (stageSize.w < 10 || stageSize.h < 10) return;
 		const bounds = getSceneBounds(scene.frames);
-		const padX = Math.min(96, Math.max(24, stageSize.w * 0.06));
+		const padX = Math.min(96, Math.max(20, stageSize.w * 0.06));
 		const padY = Math.min(120, Math.max(64, stageSize.h * 0.1));
 		const zx = (stageSize.w - padX * 2) / Math.max(1, bounds.width);
 		const zy = (stageSize.h - padY * 2) / Math.max(1, bounds.height);
 		const nextZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(zx, zy)));
+		if (stageSize.w < 640 && scene.frames.length > 0 && nextZoom < 0.2) {
+			const first = scene.frames[0];
+			const mobileZoom = Math.max(0.24, Math.min(0.88, (stageSize.w - 32) / Math.max(1, first.width)));
+			zoom = Math.round(mobileZoom * 100) / 100;
+			panX = Math.round((stageSize.w - first.width * zoom) / 2 - first.x * zoom);
+			panY = Math.round(Math.max(86, (stageSize.h - first.height * zoom) / 2) - first.y * zoom);
+			return;
+		}
 		zoom = Math.round(nextZoom * 100) / 100;
 		panX = Math.round((stageSize.w - bounds.width * zoom) / 2 - bounds.x * zoom);
-		panY = Math.round((stageSize.h - bounds.height * zoom) / 2 - bounds.y * zoom + 16);
+		panY = Math.round((stageSize.h - bounds.height * zoom) / 2 - bounds.y * zoom + 22);
 	}
 
 	export function focusFrame(frameId: string) {
@@ -508,6 +521,13 @@
 		return `${origin}${rawRoute}${sep}theme=${theme}`;
 	}
 
+	function displayFrameHostPath(rawRoute: string): string {
+		const clean = routeToLivePath(rawRoute);
+		const isLanding = /^\/(welcome|waitlist|manifesto|beta-closed|legal|unsubscribe)(\/|$)/.test(clean);
+		const host = isLanding ? 'nomi.build' : 'app.nomi.build';
+		return `${host}${clean === '/' ? '' : clean}`;
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		if (isTypingTarget(event.target)) return;
 		if (event.code === 'Space') {
@@ -574,13 +594,29 @@
 			{@const selInspectEl = inspectActive && selectedInspect?.frameId === frame.id ? inspectEls.find((e) => e.id === selectedInspect.elementId) ?? null : null}
 			{@const hovInspectEl = inspectActive && hoveredInspect?.frameId === frame.id ? hoveredInspect.element : null}
 			{@const redlines = redlinesForFrame(frame, inspectEls)}
+			{@const hasBrowserBar = frame.viewport !== 'mobile'}
+			{@const headOffset = hasBrowserBar ? 54 : 30}
+			{@const frameCrew = normalizeCrewIds(frame.agents)}
 			{@const radius = frame.viewport === 'mobile' ? 36 : 14}
 
 			<div
 				class="fc-frame-head"
-				style={`transform: translate(${frame.x}px, ${frame.y - 28}px); width: ${frame.width}px;`}
+				style={`transform: translate(${frame.x}px, ${frame.y - headOffset}px); width: ${frame.width}px;`}
 			>
 				<span class="fc-frame-name" data-selected={isSelected}>{frame.name}</span>
+				{#if frameCrew.length > 0}
+					<span class="fc-frame-crew">
+						{#each frameCrew.slice(0, 3) as cid (cid)}
+							<span class="fc-crew-chip" title={crewDisplayName(cid)}>
+								<Mascot agent={cid} size={16} live={false} />
+								<span>{crewDisplayName(cid)}</span>
+							</span>
+						{/each}
+						{#if frameCrew.length > 3}
+							<span class="fc-crew-more">+{frameCrew.length - 3}</span>
+						{/if}
+					</span>
+				{/if}
 				<span class="fc-frame-meta">{frame.state}</span>
 				<span class="fc-frame-dims">{frame.width}×{frame.height}</span>
 				{#if inspectActive && inspectEls.length > 0}
@@ -601,13 +637,31 @@
 				{/if}
 			</div>
 
+			{#if hasBrowserBar}
+				<div
+					class="fc-browser-bar"
+					data-selected={isSelected}
+					data-hovered={isHovered}
+					style={`transform: translate(${frame.x}px, ${frame.y - 26}px); width: ${frame.width}px;`}
+					aria-hidden="true"
+				>
+					<span class="fc-browser-dots">
+						<span></span>
+						<span></span>
+						<span></span>
+					</span>
+					<span class="fc-browser-url">{displayFrameHostPath(frame.liveRoute ?? scene.doc.route)}</span>
+				</div>
+			{/if}
+
 			<div
 				class="fc-frame-card"
 				data-selected={isSelected}
 				data-hovered={isHovered}
 				data-viewport={frame.viewport}
+				data-browser={hasBrowserBar}
 				data-captured={Boolean(captureSrc)}
-				style={`transform: translate(${frame.x}px, ${frame.y}px); width: ${frame.width}px; height: ${frame.height}px; border-radius: ${radius}px;`}
+				style={`transform: translate(${frame.x}px, ${frame.y}px); width: ${frame.width}px; height: ${frame.height}px; border-radius: ${hasBrowserBar ? '0 0 14px 14px' : `${radius}px`};`}
 			>
 				{#if isLive && frame.liveRoute}
 					<div class="fc-live-box" role="region" aria-label={`Live preview frame ${frame.name}`} onpointerdown={(e) => e.stopPropagation()}>
@@ -624,6 +678,10 @@
 						draggable="false"
 						class="fc-shot"
 					/>
+					{#if frame.viewport === 'mobile'}
+						<span class="fc-phone-notch" aria-hidden="true"></span>
+						<span class="fc-phone-home" aria-hidden="true"></span>
+					{/if}
 					{#if inspectActive && (hovInspectEl || selInspectEl || redlines.length > 0)}
 						<svg
 							class="fc-inspect-svg"
@@ -762,7 +820,10 @@
 				>
 					<path d={re.path} class="fc-edge-hit" />
 					<path d={re.path} class="fc-edge-line" />
-					<circle cx={re.start.x} cy={re.start.y} r="4" class="fc-edge-origin" />
+					{#if re.hasHotspot}
+						<circle cx={re.start.x} cy={re.start.y} r="11" class="fc-hotspot-ring" />
+					{/if}
+					<circle cx={re.start.x} cy={re.start.y} r={re.hasHotspot ? 5 : 4} class="fc-edge-origin" />
 					<polygon
 						points="-9,-4.5 0,0 -9,4.5"
 						transform={`translate(${re.end.x}, ${re.end.y}) rotate(${re.arrowAngle})`}
@@ -846,6 +907,18 @@
 			<Icon icon={SlidersHorizontal} size={13} />
 			<span>Inspector</span>
 		</button>
+		{#if oncopyPrompt}
+			<span class="fc-float-sep" aria-hidden="true"></span>
+			<button
+				type="button"
+				class="fc-float-btn"
+				aria-label="Copy flow prompt"
+				onclick={oncopyPrompt}
+			>
+				<Icon icon={Copy} size={13} />
+				<span>Copy prompt</span>
+			</button>
+		{/if}
 	</div>
 
 	{#if inspectActive}
@@ -954,6 +1027,7 @@
 		top: 0;
 		left: 0;
 		transform-origin: 0 0;
+		will-change: transform;
 		pointer-events: none;
 	}
 
@@ -1008,6 +1082,83 @@
 		color: var(--nv-accent-text);
 	}
 
+	.fc-frame-crew {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
+	}
+
+	.fc-crew-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 20px;
+		padding: 0 7px 0 4px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		color: var(--nv-text);
+		font-size: 10.5px;
+		font-weight: 600;
+	}
+
+	.fc-crew-more {
+		font-family: var(--font-mono, monospace);
+		font-size: 10px;
+		color: var(--nv-text-3);
+	}
+
+	.fc-browser-bar {
+		position: absolute;
+		top: 0;
+		left: 0;
+		height: 26px;
+		padding: 0 12px;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		border-radius: 12px 12px 0 0;
+		border: 1px solid var(--nv-border-strong);
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		pointer-events: none;
+	}
+
+	.fc-browser-bar[data-hovered='true'],
+	.fc-browser-bar[data-selected='true'] {
+		border-color: var(--nv-accent);
+	}
+
+	.fc-browser-dots {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.fc-browser-dots span {
+		width: 7px;
+		height: 7px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
+	.fc-browser-url {
+		margin-inline: auto;
+		max-width: 60%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 1px 10px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
+		border: 1px solid var(--nv-border);
+		font-family: var(--font-mono, monospace);
+		font-size: 10px;
+		color: var(--nv-text-2);
+	}
+
 	.fc-live-btn {
 		margin-inline-start: auto;
 		display: inline-flex;
@@ -1043,6 +1194,33 @@
 
 	.fc-frame-card[data-viewport='mobile'] {
 		border-width: 2px;
+		box-shadow: 0 0 0 5px var(--nv-rail), 0 0 0 6px var(--nv-border-strong), var(--nv-shadow-float);
+	}
+
+	.fc-phone-notch {
+		position: absolute;
+		top: 7px;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 76px;
+		height: 16px;
+		border-radius: var(--nv-r-pill);
+		background: oklch(0.12 0.005 260 / 0.72);
+		border: 1px solid oklch(1 0 0 / 0.12);
+		pointer-events: none;
+	}
+
+	.fc-phone-home {
+		position: absolute;
+		bottom: 6px;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 112px;
+		height: 4px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-text-3);
+		opacity: 0.48;
+		pointer-events: none;
 	}
 
 	.fc-frame-card[data-hovered='true'] {
@@ -1331,6 +1509,22 @@
 		fill: var(--nv-accent);
 	}
 
+	.fc-hotspot-ring {
+		fill: var(--nv-accent-soft);
+		stroke: var(--nv-accent);
+		stroke-width: 2;
+	}
+
+	.fc-edge-group[data-kind='error'] .fc-hotspot-ring {
+		fill: var(--nv-danger-soft);
+		stroke: var(--nv-danger);
+	}
+
+	.fc-edge-group[data-kind='branch'] .fc-hotspot-ring {
+		fill: var(--nv-info-soft);
+		stroke: var(--nv-info);
+	}
+
 	.fc-edge-group[data-kind='error'] .fc-edge-line {
 		stroke: var(--nv-danger);
 	}
@@ -1377,6 +1571,11 @@
 	.fc-edge-label[data-kind='error'] {
 		border-color: var(--nv-danger);
 		color: var(--nv-danger);
+	}
+
+	.fc-edge-label[data-kind='branch'] {
+		border-color: var(--nv-info);
+		color: var(--nv-info);
 	}
 
 	.fc-edge-label[data-active='true'] {

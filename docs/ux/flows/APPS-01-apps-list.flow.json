@@ -2,29 +2,21 @@
   "version": 1,
   "storyId": "APPS-01",
   "route": "/(app)/projects",
-  "previewUrl": "/redesign?view=apps",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "apps-01-primary",
-      "title": "APPS-01 — Find and open my apps",
+      "id": "apps-01-main",
+      "title": "APPS-01 — Apps Hub: Search, Filter & Open Workspace",
       "frameIds": [
         "apps-01-desktop",
         "apps-01-mobile"
-      ]
-    },
-    {
-      "id": "apps-01-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "apps-01-empty",
-        "apps-01-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "apps-01-desktop",
-      "name": "APPS-01 / Desktop · Populated",
+      "name": "1 · Apps Grid (Web, Presentation, Video)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -33,11 +25,19 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Open Apps."
+      "agents": [
+        "koda",
+        "sora"
+      ],
+      "caption": "Filter All / Live / Building apps with live status badges and instant Open or Export.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/projects-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/projects-desktop-light.webp"
+      }
     },
     {
       "id": "apps-01-mobile",
-      "name": "APPS-01 / Mobile · 390px",
+      "name": "Mobile · Apps Hub (390px)",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -46,33 +46,11 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Filter or search."
-    },
-    {
-      "id": "apps-01-empty",
-      "name": "APPS-01 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet: no apps yet, and no filter match (the grid is blank)."
-    },
-    {
-      "id": "apps-01-error",
-      "name": "APPS-01 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet."
+      "caption": "390px single-column v4 app cards with bottom search pill.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/projects-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/projects-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -84,24 +62,6 @@
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "apps-01-e2",
-      "fromFrameId": "apps-01-empty",
-      "toFrameId": "apps-01-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "apps-01-e3",
-      "fromFrameId": "apps-01-desktop",
-      "toFrameId": "apps-01-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

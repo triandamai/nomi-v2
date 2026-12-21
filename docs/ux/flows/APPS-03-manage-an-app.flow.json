@@ -2,28 +2,22 @@
   "version": 1,
   "storyId": "APPS-03",
   "route": "/(app)/projects",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "apps-03-primary",
-      "title": "APPS-03 — Rename, move, transfer or delete an app",
+      "id": "apps-03-main",
+      "title": "APPS-03 — Rename, Move Workspace, Transfer Ownership or Delete App",
       "frameIds": [
-        "apps-03-desktop",
+        "apps-03-list",
+        "apps-03-settings",
         "apps-03-mobile"
-      ]
-    },
-    {
-      "id": "apps-03-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "apps-03-empty",
-        "apps-03-error"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-03-desktop",
-      "name": "APPS-03 / Desktop · Populated",
+      "id": "apps-03-list",
+      "name": "1 · App Card Housekeeping Actions",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -32,12 +26,33 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Open /projects with real Indonesian builder context."
+      "caption": "Card menu for Rename, Duplicate, Move workspace, or Delete.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/projects-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/projects-desktop-light.webp"
+      }
+    },
+    {
+      "id": "apps-03-settings",
+      "name": "2 · Project Settings, Transfer, Takedown & Typed Delete",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/p1?open=settings",
+      "caption": "States exact impact on live URL, database, and collaborators before typed confirmation.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-03/projects-manage-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-03/projects-manage-desktop-light.webp"
+      }
     },
     {
       "id": "apps-03-mobile",
-      "name": "APPS-03 / Mobile · 390px",
-      "x": 1420,
+      "name": "Mobile · App Management (390px)",
+      "x": 2840,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -45,62 +60,36 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Complete the primary action and review feedback."
-    },
-    {
-      "id": "apps-03-empty",
-      "name": "APPS-03 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet."
-    },
-    {
-      "id": "apps-03-error",
-      "name": "APPS-03 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet."
+      "caption": "390px mobile card actions.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/projects-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/projects-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "apps-03-e1",
-      "fromFrameId": "apps-03-desktop",
+      "fromFrameId": "apps-03-list",
+      "toFrameId": "apps-03-settings",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Project settings",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.151,
+        "ry": 0.343,
+        "targetLabel": "Projects from Warung Kopi Team"
+      }
+    },
+    {
+      "id": "apps-03-e2",
+      "fromFrameId": "apps-03-settings",
       "toFrameId": "apps-03-mobile",
       "fromSide": "right",
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "apps-03-e2",
-      "fromFrameId": "apps-03-empty",
-      "toFrameId": "apps-03-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "apps-03-e3",
-      "fromFrameId": "apps-03-desktop",
-      "toFrameId": "apps-03-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

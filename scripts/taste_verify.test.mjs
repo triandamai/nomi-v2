@@ -375,3 +375,74 @@ test('supports 13-module brand-system.json schema with baseline/secondary colour
   const inspiredReport = verifySpecs(synthRef, synthCand, { mode: 'inspired_layout' });
   assert.ok(inspiredReport.dimensions.colours.aligned_pct >= cloneReport.dimensions.colours.aligned_pct);
 });
+
+test('supports v2 16-module brand-system.json schema with families, highlights, gradient_cards, shadow_cards, and grid gutters', () => {
+  const v2Ref = {
+    schema_version: 2,
+    colours: {
+      baseline: { ground: '#fdfdfc', surface: '#f5f5f4', ink: '#1c1b1b', accent: '#f9ab95' },
+      secondary_families: [
+        { family: 'orange', shades: [{ hex: '#f5d188', role: 'accent' }] },
+      ],
+    },
+    typography: {
+      highlights: { display_font: 'Charter', body_font: 'Avenir Next', mono_font: 'Menlo' },
+      titles: [{ tag: 'h1', font_family: 'Charter', font_size: '64px' }],
+      paragraphs: [{ tag: 'p', font_family: 'Avenir Next', font_size: '16px' }],
+    },
+    layout: {
+      grid: { max_columns: 3, gutter: '24px', container_max_width: '1280px' },
+      breakpoints: [{ name: 'mobile', range: '>= 640px', gutter: '16px' }],
+      raw_breakpoints: ['640px', '80rem', '1440px'],
+    },
+    surfaces: {
+      gradient_cards: [
+        { name: 'Hero', css: 'radial-gradient(#f7f8f4, #fdfdfc)' },
+        { name: 'Noop', css: 'linear-gradient(currentcolor, currentcolor)' },
+      ],
+    },
+    elevation: {
+      shadow_cards: [
+        { name: 'Elevation 1', css: '0px 8px 24px rgba(0, 0, 0, 0.12)' },
+        { name: 'Unset', css: 'unset' },
+      ],
+      borders: ['1px solid #e5e5e5', 'unset'],
+    },
+    interactions: {
+      button_variants: [{ name: 'CTA', default: { borderRadius: '6px' } }],
+    },
+  };
+  const matchingPen = {
+    variables: {
+      ground: { value: '#fdfdfc' },
+      accent: { value: '#f5d188' },
+    },
+    children: [
+      {
+        id: 'desktop',
+        type: 'frame',
+        width: 1440,
+        height: 900,
+        layout: 'vertical',
+        gap: 24,
+        fill: '$ground',
+        cornerRadius: 6,
+        stroke: { thickness: 1, fill: '#e5e5e5' },
+        effect: { type: 'shadow', offset: { x: 0, y: 8 }, blur: 24, spread: 0 },
+        children: [
+          { id: 'h1', type: 'text', content: 'Hello', fontFamily: 'Charter', fontSize: 64, fill: '#1c1b1b' },
+          { id: 'p', type: 'text', content: 'Body', fontFamily: 'Avenir Next', fontSize: 16, fill: '#1c1b1b' },
+        ],
+      },
+    ],
+  };
+  const cand = penToBrandSystem([{ path: 'design.pen', content: JSON.stringify(matchingPen) }], 'v2-cand');
+  const report = verifySpecs(v2Ref, cand, { mode: 'clone' });
+
+  const goldToken = report.dimensions.colours.tokens.find((t) => t.right === '#F5D188');
+  assert.ok(goldToken && !goldToken.not_in_reference, `expected secondary_families shade #F5D188 matched: ${JSON.stringify(goldToken)}`);
+  assert.equal(report.dimensions.typography.aligned_pct, 100, `expected 100% typography parity, got ${JSON.stringify(report.dimensions.typography)}`);
+  assert.ok(report.dimensions.layout.aligned_pct >= 80, `expected layout >= 80% with v2 raw_breakpoints & gutter, got ${report.dimensions.layout.aligned_pct}`);
+  assert.equal(report.dimensions.surfaces.aligned_pct, 100, `expected 100% surfaces parity, got ${JSON.stringify(report.dimensions.surfaces)}`);
+  assert.equal(report.dimensions.elevation.aligned_pct, 100, `expected 100% elevation parity, got ${JSON.stringify(report.dimensions.elevation)}`);
+});

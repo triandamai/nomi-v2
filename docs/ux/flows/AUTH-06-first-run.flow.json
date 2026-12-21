@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "AUTH-06",
   "route": "/(auth)/first-run",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "auth-06-desktop",
-      "title": "AUTH-06 — First-run Onboarding (Desktop)",
+      "title": "AUTH-06 — First-run Onboarding (Seeds Crew Profile Memory)",
       "frameIds": [
         "auth-06-name",
         "auth-06-business",
@@ -34,6 +34,9 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/first-run?step=name",
+      "agents": [
+        "nomi"
+      ],
       "caption": "First-run display name step on OnboardingShell.",
       "captures": {
         "dark": "docs/ux/flows/captures/AUTH-06/step-name-dark.webp",
@@ -51,7 +54,12 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/first-run?step=business",
-      "caption": "Workspace name + category + live WorkspacePreview rail.",
+      "agents": [
+        "nomi",
+        "rena",
+        "koda"
+      ],
+      "caption": "Workspace name + category + team size written to PUT /api/memory/profile for all crew.",
       "captures": {
         "dark": "docs/ux/flows/captures/AUTH-06/step-business-dark.webp",
         "light": "docs/ux/flows/captures/AUTH-06/step-business-light.webp"
@@ -68,7 +76,10 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/first-run?step=finish",
-      "caption": "Accordion plan comparison with Start free or Upgrade CTA.",
+      "agents": [
+        "nomi"
+      ],
+      "caption": "Accordion Rp plan comparison with Start free or Upgrade CTA.",
       "captures": {
         "dark": "docs/ux/flows/captures/AUTH-06/step-finish-dark.webp",
         "light": "docs/ux/flows/captures/AUTH-06/step-finish-light.webp"
@@ -116,8 +127,13 @@
       "toFrameId": "auth-06-business",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Save name & role",
-      "kind": "happy"
+      "label": "Continue",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.415,
+        "ry": 0.926,
+        "targetLabel": "Continue"
+      }
     },
     {
       "id": "auth-06-e2",
@@ -125,8 +141,13 @@
       "toFrameId": "auth-06-finish",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Save workspace",
-      "kind": "happy"
+      "label": "Continue",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.415,
+        "ry": 0.938,
+        "targetLabel": "Continue"
+      }
     },
     {
       "id": "auth-06-e3",
@@ -135,7 +156,12 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Continue on phone",
-      "kind": "happy"
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.853,
+        "ry": 0.955,
+        "targetLabel": "Continue"
+      }
     }
   ]
 }

@@ -5,7 +5,7 @@
 	import { pageAction } from '$lib/pageAction';
 	import { phoneView } from '$lib/phone.svelte';
 	import { parseQuiet, quietOptions, quietValue } from '$lib/settings/general';
-	import { channelName, channelsLine, groupText, lockedReason, typeText, withChannel } from '$lib/settings/notifications';
+	import { channelName, channelsLine, groupText, lockedReason, pruneSettledPending, typeText, withPendingNotifications, type PendingQuiet } from '$lib/settings/notifications';
 	import type { NotificationChannel, NotificationSettings, NotificationType } from '$lib/server/notificationSettings';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -32,32 +32,56 @@
 	let { data } = $props();
 
 	const CHANNELS: NotificationChannel[] = ['push', 'email', 'web'];
-	let settings = $derived<NotificationSettings | null>(data.settings);
-	let saving = $state<string>();
-	const refresh = () => invalidate('app:notification-settings');
+	let pendingChannels = $state<Record<string, boolean>>({});
+	let savingChannels = $state<Record<string, boolean>>({});
+	let pendingQuiet = $state<PendingQuiet>({ active: false, hours: null });
+	let savingQuiet = $state(false);
+	const channelSeq = new Map<string, number>();
+	let quietSeq = 0;
+	let refreshSeq = 0;
+
+	let settings = $derived<NotificationSettings | null>(withPendingNotifications(data.settings, pendingChannels, pendingQuiet));
+
+	async function refresh() {
+		const seq = ++refreshSeq;
+		await invalidate('app:notification-settings');
+		if (seq !== refreshSeq) return;
+		pendingChannels = pruneSettledPending(pendingChannels, savingChannels);
+		if (!savingQuiet) pendingQuiet = { active: false, hours: null };
+	}
 
 	async function change(key: string, channel: NotificationChannel, on: boolean) {
 		if (!settings) return;
-		const before = settings;
-		settings = withChannel(settings, key, channel, on);
-		saving = `${key}:${channel}`;
+		const cell = `${key}:${channel}`;
+		const seq = (channelSeq.get(cell) ?? 0) + 1;
+		channelSeq.set(cell, seq);
+		pendingChannels = { ...pendingChannels, [cell]: on };
+		savingChannels = { ...savingChannels, [cell]: true };
 		const result = await pageAction('/settings/notifications', 'channel', { category: key, channel, enabled: String(on) });
-		saving = undefined;
+		if (channelSeq.get(cell) === seq) {
+			const { [cell]: _, ...restSaving } = savingChannels;
+			savingChannels = restSaving;
+		}
 		if (result.ok) return void refresh();
-		settings = before;
+		if (channelSeq.get(cell) === seq) {
+			const { [cell]: _, ...restPending } = pendingChannels;
+			pendingChannels = restPending;
+		}
 		toasts.show({ kind: 'error', title: m.general_save_failed(), detail: result.message });
 	}
 
 	// Quiet hours: the night the select shows, the saved one or the pen's 22:00–06:00 while off.
-	let night = $derived(quietValue(data.settings?.quiet_hours ?? { start: '22:00', end: '06:00' }));
+	let night = $derived(quietValue(settings?.quiet_hours ?? data.settings?.quiet_hours ?? { start: '22:00', end: '06:00' }));
 	const nights = $derived(quietOptions(settings?.quiet_hours ?? null));
 	async function setQuiet(on: boolean, value = night) {
 		if (!settings) return;
-		const before = settings;
-		settings = { ...settings, quiet_hours: on ? parseQuiet(value) : null };
+		const seq = ++quietSeq;
+		pendingQuiet = { active: true, hours: on ? parseQuiet(value) : null };
+		savingQuiet = true;
 		const result = await pageAction('/settings/notifications', 'quiet', { quiet: on ? value : 'off' });
+		if (quietSeq === seq) savingQuiet = false;
 		if (result.ok) return void refresh();
-		settings = before;
+		if (quietSeq === seq) pendingQuiet = { active: false, hours: null };
 		toasts.show({ kind: 'error', title: m.general_save_failed(), detail: result.message });
 	}
 
@@ -168,7 +192,7 @@
 													<span class={['inline-flex', locked && 'opacity-40']}>
 														<CheckMark
 															checked={type[channel]}
-															disabled={locked || saving === `${type.key}:${channel}`}
+															disabled={locked || Boolean(savingChannels[`${type.key}:${channel}`])}
 															aria-label={m.notif_cell_label({ type: text.name, channel: channelName(channel) })}
 															onchange={(on) => change(type.key, channel, on)}
 														/>

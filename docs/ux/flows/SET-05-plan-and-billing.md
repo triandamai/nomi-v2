@@ -25,9 +25,9 @@ As an Indonesian builder, I want clear credits, plans in Rp, coupons and a smoot
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: free plan with no usage. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet: payment failed. |
+| **Empty** | Free plan with zero token usage displays 0% meter, clear monthly allowance, reset date, and Rp plan comparison cards. |
+| **Loading** | Skeleton usage meter and plan cards while fetching current cycle usage and billing terms. |
+| **Error** | Plain-language `StateBanner` if local payment or checkout initialization fails, with preserved plan/coupon selection and Retry. |
 | **Populated** | Starter plan, 62% of credits used. |
 | **Mobile** | One column. |
 

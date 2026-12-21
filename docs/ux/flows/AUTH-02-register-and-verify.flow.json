@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "AUTH-02",
   "route": "/(auth)/register",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "auth-02-desktop",
@@ -116,8 +116,13 @@
       "toFrameId": "auth-02-verify",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Send 6-digit code",
-      "kind": "happy"
+      "label": "Create account",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.583,
+        "ry": 0.615,
+        "targetLabel": "Create account"
+      }
     },
     {
       "id": "auth-02-e2",
@@ -135,7 +140,12 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Continue on phone",
-      "kind": "happy"
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.751,
+        "ry": 0.271,
+        "targetLabel": "Continue with Google"
+      }
     }
   ]
 }

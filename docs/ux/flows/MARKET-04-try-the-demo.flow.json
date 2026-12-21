@@ -2,29 +2,22 @@
   "version": 1,
   "storyId": "MARKET-04",
   "route": "/(play)/play",
-  "previewUrl": "/play",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "market-04-primary",
-      "title": "MARKET-04 — Build an app in the no-login demo",
+      "id": "market-04-main",
+      "title": "MARKET-04 — No-Login Demo Playground (Rena → Koda)",
       "frameIds": [
-        "market-04-desktop",
+        "market-04-play",
+        "market-04-built",
         "market-04-mobile"
-      ]
-    },
-    {
-      "id": "market-04-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "market-04-empty",
-        "market-04-error"
       ]
     }
   ],
   "frames": [
     {
-      "id": "market-04-desktop",
-      "name": "MARKET-04 / Desktop · Populated",
+      "id": "market-04-play",
+      "name": "1 · No-Login Demo Builder (/play)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -33,75 +26,81 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/play",
-      "caption": "Visitor opens `/play`: the /redesign Home with \"What are we building?\", a composer locked to App on DeepSeek V4 Flash, three starters (Kasir warung kopi, Rekap stok gudang, Booking servis motor) and \"10M of 10M demo tokens left\"."
+      "agents": [
+        "rena",
+        "koda"
+      ],
+      "caption": "Visitors try building a real app without an account under a fair token budget.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-04/play-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-04/play-desktop-light.webp"
+      }
+    },
+    {
+      "id": "market-04-built",
+      "name": "2 · Live Demo App Workspace",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/p1",
+      "agents": [
+        "koda"
+      ],
+      "caption": "Koda builds and previews the demo app; signing up claims and keeps the project.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
+      }
     },
     {
       "id": "market-04-mobile",
-      "name": "MARKET-04 / Mobile · 390px",
-      "x": 1420,
-      "y": 0,
+      "name": "Mobile · Demo Playground (390px)",
+      "x": 0,
+      "y": 940,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/play",
-      "caption": "They pick \"Kasir warung kopi\" and press \"Build app\"."
-    },
-    {
-      "id": "market-04-empty",
-      "name": "MARKET-04 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/play",
-      "caption": "/redesign Home with the demo quota and deletion rule; the Build preview says it shows up once the crew writes the first page."
-    },
-    {
-      "id": "market-04-error",
-      "name": "MARKET-04 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/play",
-      "caption": "Banner above the composer: offline, rate limited per network, failed to start, message not sent, publish failed with the backend's reason, live feed dropped. Demo off, demo full and server unreachable replace the composer with the banner and the waitlist link."
+      "agents": [
+        "rena",
+        "koda"
+      ],
+      "caption": "390px mobile demo composer.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-04/play-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-04/play-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "market-04-e1",
-      "fromFrameId": "market-04-desktop",
-      "toFrameId": "market-04-mobile",
+      "fromFrameId": "market-04-play",
+      "toFrameId": "market-04-built",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Build demo app",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.77,
+        "ry": 0.573,
+        "targetLabel": "Build app"
+      }
     },
     {
       "id": "market-04-e2",
-      "fromFrameId": "market-04-empty",
-      "toFrameId": "market-04-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "market-04-e3",
-      "fromFrameId": "market-04-desktop",
-      "toFrameId": "market-04-error",
+      "fromFrameId": "market-04-play",
+      "toFrameId": "market-04-mobile",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
+      "label": "Mobile viewport",
+      "kind": "branch"
     }
   ]
 }
