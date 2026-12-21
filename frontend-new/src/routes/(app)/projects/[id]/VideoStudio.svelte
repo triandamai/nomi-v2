@@ -766,7 +766,6 @@
 										<span class="vs-scene-name">{cleanMiddot(item.name)}</span>
 										<span class="vs-scene-meta">
 											<span class="vs-scene-time">{clock(item.start)}</span>
-											<span aria-hidden="true">·</span>
 											<span class="vs-scene-len">{sceneLength(item.duration)}</span>
 										</span>
 									</span>
@@ -1153,7 +1152,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -1217,10 +1216,8 @@
 	.vs-rail-heading {
 		margin: 0;
 		padding: 4px 12px 8px;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -1330,7 +1327,7 @@
 	}
 
 	.vs-scene-row[data-active='true'] .vs-scene-name {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.vs-stage-col {
@@ -1598,10 +1595,8 @@
 
 	.vs-notes-label {
 		margin: 0;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 	}
@@ -1642,7 +1637,7 @@
 
 	.vs-sora-name {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -1675,7 +1670,7 @@
 	.vs-sora-idle-title {
 		margin: 0;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -1723,7 +1718,7 @@
 	.vs-empty-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -1847,7 +1842,7 @@
 	.vs-m-title {
 		margin: 0;
 		font-size: 20px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.02em;
 		color: var(--nv-text);

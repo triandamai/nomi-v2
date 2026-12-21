@@ -201,13 +201,13 @@
 	}
 
 	.bc-title {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
 	.bc-status {
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -243,7 +243,7 @@
 		padding: 0 9px;
 		border-radius: var(--nv-r-sm);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		white-space: nowrap;
 		cursor: pointer;
 		touch-action: manipulation;

@@ -1032,7 +1032,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -1091,10 +1091,8 @@
 	.ps-rail-heading {
 		margin: 0;
 		padding: 4px 8px 8px;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -1170,7 +1168,7 @@
 
 	.ps-thumb[data-active='true'] .ps-thumb-num {
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ps-thumb-box {
@@ -1284,7 +1282,7 @@
 		padding-inline: 4px;
 		text-align: center;
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-2);
 	}
@@ -1304,10 +1302,8 @@
 
 	.ps-notes-label {
 		margin: 0;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -1347,7 +1343,7 @@
 
 	.ps-sora-name {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -1380,7 +1376,7 @@
 	.ps-sora-idle-title {
 		margin: 0;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -1428,7 +1424,7 @@
 	.ps-empty-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -1543,7 +1539,7 @@
 	.ps-m-title {
 		margin: 0;
 		font-size: 20px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.02em;
 		color: var(--nv-text);
@@ -1774,7 +1770,7 @@
 
 	.ps-export-name {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

@@ -498,7 +498,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 9.5px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 15px;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
@@ -516,7 +516,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 	}
 
@@ -609,7 +609,7 @@
 		background: var(--nv-surface);
 		border-color: var(--nv-border);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.hs-filter-count {
@@ -618,7 +618,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 10.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -648,7 +648,7 @@
 	.hs-section-label {
 		padding-inline: 8px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -662,7 +662,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 10.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -733,7 +733,7 @@
 	.hs-empty-title {
 		margin: 0;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -749,7 +749,7 @@
 		background: transparent;
 		color: var(--nv-accent-text);
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 	}
 

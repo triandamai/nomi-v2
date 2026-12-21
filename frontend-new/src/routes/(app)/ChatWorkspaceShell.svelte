@@ -2039,7 +2039,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 10px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 15px;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
@@ -2057,7 +2057,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 	}
 
@@ -2255,7 +2255,7 @@
 	.cws-sec-label {
 		padding: 0 8px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: 0.02em;
 		color: var(--nv-text-3);
 	}
@@ -2353,7 +2353,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		white-space: nowrap;
 	}
@@ -2428,7 +2428,7 @@
 	.cws-empty-heading {
 		margin: 0;
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2554,7 +2554,7 @@
 	.cws-cmd-group-label {
 		padding: 4px 8px;
 		font-size: var(--nv-text-label);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -2723,7 +2723,7 @@
 
 	.cws-dlg-copy strong {
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.cws-dlg-actions {

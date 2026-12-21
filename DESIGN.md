@@ -90,12 +90,16 @@ Built from `nomi-interface-craft` + Emil's `animate`, `animation-performance`, `
   - Copy-to-clipboard buttons swap the icon (`Copy` → `Check` with `scale` + `blur` crossfade) while keeping button width constant (no horizontal jump!).
   - Multi-step cards (`ClarifyCard`) overlap outgoing and incoming steps inside one grid cell (`grid-area: 1 / 1`) or animate measured height so the card never teleports.
   - Disclosures (`Show log`, `Read transcript`, `Memory`) transition smoothly without breaking scroll anchors.
-- **Typography (`better-typography` + `apple-design`) — Strict 5-Step Token Scale (zero ad-hoc half-pixel sizes!):**
-  - `--nv-text-kpi` (`24px` / `28px` hero): KPI & highlight numbers (`600`, `1.15`, `-0.02em`, `tabular-nums`).
-  - `--nv-text-title` (`15px` desktop / `16px` mobile): **Every card title** (`600`, `1.3`, `-0.01em`, `text-wrap: balance`).
-  - `--nv-text-body` (`14px` desktop / `14.5px` mobile): Descriptions, field values, option labels, table cells (`400`/`500`, `1.5`).
-  - `--nv-text-control` (`13px` desktop / `14px` mobile): Buttons, tabs, interactive chips (`600`/`500`).
-  - `--nv-text-meta` (`12px` desktop / `12.5px` mobile): Subtitles, field keys, badges, timers, footnotes — **never below `12px`** for readable text.
+- **Typography (`better-typography` + `nomi-minimal-taste`) — One Typeface, Three Sizes, No Bold, No Serif in Product:**
+  - **One product typeface:** `--nv-font-sans` (`Geist Variable`) across all product UI. Keep serif fonts out of the product; reserve `--nv-font-mono` strictly for code and SQL editors.
+  - **Three sizes only:**
+    - `--nv-text-lg` (`18px`, aliased by `--nv-text-kpi`): Page/view titles and hero KPI numbers (`500`, `1.2`, `-0.015em`, `tabular-nums`).
+    - `--nv-text-md` (`14px`, aliased by `--nv-text-title`, `--nv-text-body`, `--nv-text-control`): Card titles, body text, buttons, tabs, inputs (`400` body / `500` titles & controls, `1.45`).
+    - `--nv-text-sm` (`12px`, aliased by `--nv-text-meta`): Secondary metadata, timestamps, badges, hints — never below `12px` for readable text.
+  - **No bold font weight:** Cap product UI at `--nv-weight-regular` (`400`) and `--nv-weight-medium` (`500`). Never use `600`, `700`, or `800`.
+  - **Delete clutter:** Cut redundant subtitles, uppercase eyebrows (`text-transform: uppercase`), redundant section labels, middle dots (`·` — use clean flex `gap`), and arrow symbols (`→`, `↗`, `←`) in buttons/links.
+  - **More neutrals, less purple:** Keep surfaces neutral with Nomi emerald (`--nv-accent`) for primary action and live status; avoid decorative purple/violet accents.
+  - **One icon set & semantic tokens:** Route all UI icons through one unified icon wrapper (`Icon.svelte`) and name every token for what it does.
   - Every flex child containing text sets `min-width: 0`; long URLs/emails/IDs set `overflow-wrap: anywhere`.
 - **Accessibility (`better-accessibility`, WCAG 2.2 AA):**
   - `:focus-visible` ring (`2px solid var(--nv-accent)`), never stripped without replacement.

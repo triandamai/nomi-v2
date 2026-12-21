@@ -137,7 +137,7 @@
 
 	.nv-rg-label {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.nv-rg-hint {

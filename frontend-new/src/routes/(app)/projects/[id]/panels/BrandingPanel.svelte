@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUpRight, Image, Plus, Trash2, Upload } from '@lucide/svelte';
+	import { Image, Plus, Trash2, Upload } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { BrandingThemeMode, ProjectSeoInput } from '$lib/adapters/api';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -222,11 +222,6 @@
 			{#if activeTab === 'browser'}
 				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_browser()}>
 					<div class="br-col">
-						<div class="br-sec-head">
-							<h3 class="br-sec-title">{m.branding_browser_heading()}</h3>
-							<p class="br-sec-hint">{m.branding_browser_hint()}</p>
-						</div>
-
 						<Input
 							label={m.branding_tab_title_label()}
 							placeholder={fallbackTitle || m.branding_tab_title_placeholder()}
@@ -312,11 +307,6 @@
 			{:else if activeTab === 'social'}
 				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_social()}>
 					<div class="br-col">
-						<div class="br-sec-head">
-							<h3 class="br-sec-title">{m.branding_social_heading()}</h3>
-							<p class="br-sec-hint">{m.branding_social_hint()}</p>
-						</div>
-
 						<Input
 							label={m.branding_link_title_label()}
 							placeholder={fallbackTitle || m.branding_link_title_placeholder()}
@@ -410,11 +400,6 @@
 			{:else if activeTab === 'theme'}
 				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_theme()}>
 					<div class="br-col">
-						<div class="br-sec-head">
-							<h3 class="br-sec-title">{m.branding_theme_heading()}</h3>
-							<p class="br-sec-hint">{m.branding_theme_hint()}</p>
-						</div>
-
 						<div class="br-field">
 							<span class="br-label">{m.branding_theme_mode_label()}</span>
 							<Segmented
@@ -495,20 +480,16 @@
 			{:else}
 				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_badge()}>
 					<div class="br-col">
-						<div class="br-sec-head">
-							<div class="br-badge-head-row">
-								<h3 class="br-sec-title">{m.branding_badge_heading()}</h3>
-								{#if !canHideBadge}
+						{#if !canHideBadge}
+							<div class="br-sec-head">
+								<div class="br-badge-head-row">
 									<Badge tone="accent">{m.branding_badge_plan_tag()}</Badge>
-								{/if}
+									<p class="br-sec-hint">{m.branding_badge_upgrade_hint()}</p>
+								</div>
 							</div>
-							<p class="br-sec-hint">
-								{canHideBadge ? m.branding_badge_hint() : m.branding_badge_upgrade_hint()}
-							</p>
-						</div>
+						{/if}
 
 						<div class="br-field">
-							<span class="br-label">{m.branding_badge_toggle_label()}</span>
 							<div class="br-toggle-card">
 								<span class="br-toggle-copy">{m.branding_badge_visibility()}</span>
 								<Switch
@@ -525,7 +506,6 @@
 								<span class="br-upgrade-meta">{planName}</span>
 								<Button variant="secondary" size="sm" href="/settings?tab=billing">
 									<span>{m.branding_badge_upgrade_cta()}</span>
-									<Icon icon={ArrowUpRight} size={13} />
 								</Button>
 							</div>
 						{/if}
@@ -639,7 +619,7 @@
 
 	.br-tab[data-active='true'] {
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.br-tab[data-active='true']::after {
@@ -681,16 +661,9 @@
 		flex-wrap: wrap;
 	}
 
-	.br-sec-title {
-		margin: 0;
-		font: 600 15px/1.3 var(--nv-font-sans);
-		color: var(--nv-text);
-		letter-spacing: -0.01em;
-	}
-
 	.br-sec-hint {
 		margin: 0;
-		font: 400 13px/1.5 var(--nv-font-sans);
+		font: 400 var(--nv-text-sm) / 1.45 var(--nv-font-sans);
 		color: var(--nv-text-2);
 	}
 
@@ -914,7 +887,7 @@
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-text);
 		color: var(--nv-bg);
-		font: 600 11px/1 var(--nv-font-sans);
+		font: 500 11px/1 var(--nv-font-sans);
 		box-shadow: var(--nv-shadow-sm);
 	}
 
@@ -955,7 +928,7 @@
 	}
 
 	.br-social-hero {
-		font: 600 20px/1.2 var(--nv-font-sans);
+		font: 500 20px/1.2 var(--nv-font-sans);
 		letter-spacing: -0.02em;
 		color: var(--nv-text);
 		text-align: center;
@@ -994,7 +967,7 @@
 	}
 
 	.br-social-title {
-		font: 600 13px/1.3 var(--nv-font-sans);
+		font: 500 13px/1.3 var(--nv-font-sans);
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1097,7 +1070,7 @@
 	}
 
 	.br-theme-title {
-		font: 600 12px/1.2 var(--nv-font-sans);
+		font: 500 12px/1.2 var(--nv-font-sans);
 		color: var(--nv-text);
 		white-space: nowrap;
 		overflow: hidden;
@@ -1109,7 +1082,7 @@
 		border-radius: var(--nv-r-pill);
 		background: var(--br-accent, var(--nv-accent));
 		color: var(--nv-accent-ink);
-		font: 600 11px/1.2 var(--nv-font-sans);
+		font: 500 11px/1.2 var(--nv-font-sans);
 		flex-shrink: 0;
 	}
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUpRight, Download } from '@lucide/svelte';
+	import { Download } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -82,7 +82,7 @@
 	const resolvedStatusLabel = $derived(
 		statusLabel ??
 			(status === 'live'
-				? `Live · ${version}`
+				? `Live ${version}`
 				: status === 'building'
 					? 'Building'
 					: status === 'attention'
@@ -178,12 +178,10 @@
 		{:else if href}
 			<a {href} class="pj-open">
 				<span>{openLabel}</span>
-				<Icon icon={ArrowUpRight} size={13} />
 			</a>
 		{:else}
 			<button type="button" class="pj-open" onclick={() => onOpen?.()}>
 				<span>{openLabel}</span>
-				<Icon icon={ArrowUpRight} size={13} />
 			</button>
 		{/if}
 	</div>
@@ -257,7 +255,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		color: var(--nv-text);
 	}
@@ -315,10 +313,10 @@
 	}
 
 	.pj-top-end :global(.nv-badge) {
-		height: 22px;
+		height: 24px;
 		padding-inline: 8px;
-		font-size: 11px;
-		font-weight: 600;
+		font-size: var(--nv-text-meta);
+		font-weight: var(--nv-weight-medium, 500);
 		min-width: 0;
 		max-width: 100%;
 		overflow: hidden;
@@ -415,7 +413,7 @@
 		border-color: color-mix(in oklab, var(--nv-accent) 28%, transparent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pj-open[data-tone='ghost'] {

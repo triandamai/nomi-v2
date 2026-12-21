@@ -240,7 +240,7 @@
 	.ap-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);

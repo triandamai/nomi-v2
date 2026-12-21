@@ -108,7 +108,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		font-size: var(--nv-text-meta);
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -118,7 +118,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -163,7 +163,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;

@@ -143,7 +143,7 @@
 
 	.ma-title {
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -202,13 +202,13 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ma-banner h3 {
 		margin: 0;
 		font-size: 17px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.02em;
 		text-wrap: balance;
 	}
@@ -230,7 +230,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
@@ -285,7 +285,7 @@
 
 	.ma-launch-name {
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		overflow-wrap: anywhere;
 	}
 
@@ -337,7 +337,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 		cursor: pointer;
 		touch-action: manipulation;

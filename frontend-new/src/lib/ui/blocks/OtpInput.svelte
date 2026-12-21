@@ -136,7 +136,7 @@
 		color: var(--nv-text);
 		text-align: center;
 		font-size: 22px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		caret-color: var(--nv-accent);
 		transition:

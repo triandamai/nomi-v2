@@ -241,7 +241,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -274,7 +274,7 @@
 
 	.ct-peer-name {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -363,7 +363,7 @@
 
 	.ct-speaker {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

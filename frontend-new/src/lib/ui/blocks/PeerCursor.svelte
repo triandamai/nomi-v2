@@ -168,7 +168,7 @@
 		background: var(--pcur-bg);
 		color: var(--pcur-ink);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		box-shadow: var(--nv-shadow-card);
 	}

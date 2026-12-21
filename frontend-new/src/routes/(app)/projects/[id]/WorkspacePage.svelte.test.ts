@@ -912,7 +912,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const inlineSub = container.querySelector('.ws-inline-sub') as HTMLElement | null;
 		expect(inlineTitle.textContent?.trim()).toBe('Secrets');
 		expect(getComputedStyle(inlineTitle).fontSize).toBe('17px');
-		expect(getComputedStyle(inlineTitle).fontWeight).toBe('600');
+		expect(getComputedStyle(inlineTitle).fontWeight).toBe('500');
 		expect(inlineSub?.textContent?.trim().length).toBeGreaterThan(0);
 
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import {
-		ArrowRight,
 		ArrowUp,
 		BadgeCheck,
 		Check,
@@ -1489,11 +1488,9 @@
 								<span>{m.studio_approved()}</span>
 							</span>
 							<span class="ds-sub-dir ds-sub-dir-desktop">{activeDirection?.name ?? current.direction_id}</span>
-							<span class="ds-sub-sep" aria-hidden="true">·</span>
 							<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 						{:else}
 							<span class="ds-sub-dir">{activeDirection?.name ?? current.direction_id}</span>
-							<span class="ds-sub-sep" aria-hidden="true">·</span>
 							<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 						{/if}
 					</span>
@@ -1559,11 +1556,9 @@
 									<span>{m.studio_approved()}</span>
 								</span>
 								<span class="ds-sub-dir ds-sub-dir-desktop">{activeDirection?.name ?? current.direction_id}</span>
-								<span class="ds-sub-sep" aria-hidden="true">·</span>
 								<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 							{:else}
 								<span class="ds-sub-dir">{activeDirection?.name ?? current.direction_id}</span>
-								<span class="ds-sub-sep" aria-hidden="true">·</span>
 								<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 							{/if}
 						</span>
@@ -1725,7 +1720,7 @@
 							{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
 						</span>
 						<span class="ds-ready-sub">
-							{activeDirection?.name ?? current.title} · v{current.version}
+							{activeDirection?.name ?? current.title} v{current.version}
 						</span>
 					</div>
 					{#if isCurrentApproved}
@@ -1977,9 +1972,6 @@
 								? m.studio_building_with_design()
 								: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 						</span>
-						{#if !buildingDirection}
-							<Icon icon={ArrowRight} size={15} />
-						{/if}
 					</button>
 				</div>
 			{:else if current && !isCurrentApproved}
@@ -2482,9 +2474,6 @@
 											? m.studio_building_with_design()
 											: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 									</span>
-									{#if !buildingDirection}
-										<Icon icon={ArrowRight} size={15} />
-									{/if}
 								</button>
 								</div>
 							</div>
@@ -2682,7 +2671,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2727,7 +2716,7 @@
 
 	.ds-sora-name {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2757,7 +2746,7 @@
 
 	.ds-ready-title {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2817,7 +2806,7 @@
 
 	.ds-step-title {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2903,7 +2892,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-palette-chip-name {
@@ -2946,7 +2935,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-rail-footer {
@@ -3003,7 +2992,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		box-shadow: var(--nv-specular);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -3145,7 +3134,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-artboard-btn-label {
@@ -3197,7 +3186,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-radio-dot {
@@ -3227,7 +3216,7 @@
 
 	.ds-radio-slot {
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-radio-name {
@@ -3286,7 +3275,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -3324,17 +3313,12 @@
 		flex-shrink: 0;
 		align-items: center;
 		gap: 4px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-accent-text);
 	}
 
 	.ds-sub-dir-desktop {
 		display: inline;
-	}
-
-	.ds-sub-sep {
-		flex-shrink: 0;
-		color: var(--nv-text-3);
 	}
 
 	.ds-top-approved-badge {
@@ -3358,7 +3342,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		box-shadow: var(--nv-specular);
-		font: 600 var(--nv-text-meta) / 1 inherit;
+		font: 500 var(--nv-text-meta) / 1 inherit;
 		white-space: nowrap;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -3454,7 +3438,7 @@
 	.ds-menu-heading {
 		padding: 8px 8px 4px;
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -3484,7 +3468,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-palette-item:disabled {
@@ -3513,7 +3497,7 @@
 	}
 
 	.ds-menu-item-title {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -3585,7 +3569,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-handoff-copy {
@@ -3647,7 +3631,7 @@
 		padding-inline: 16px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid transparent;
-		font: 600 var(--nv-text-control) / 1 inherit;
+		font: 500 var(--nv-text-control) / 1 inherit;
 		white-space: nowrap;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -3706,7 +3690,7 @@
 		gap: 8px;
 		margin: 0;
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-accent-text);
 	}
 
@@ -3815,7 +3799,7 @@
 
 	.ds-skel-slot {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -3852,7 +3836,7 @@
 	.ds-empty-title {
 		margin: 4px 0 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -3955,13 +3939,13 @@
 
 	.ds-inline-radio[data-chosen='true'] {
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-inline-radio-slot {
 		flex-shrink: 0;
 		color: inherit;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ds-inline-radio-name {
@@ -4047,7 +4031,7 @@
 
 	.ds-pin-title {
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

@@ -1,10 +1,7 @@
 <script lang="ts">
 	import {
 		ArrowDownAZ,
-		ArrowRight,
-		ArrowUp,
 		ArrowUpDown,
-		ArrowUpRight,
 		Building2,
 		Calendar,
 		CalendarCheck,
@@ -593,7 +590,7 @@
 	function cardPillText(card: ProjectCardData): string {
 		const label = cardStatusText(card);
 		if (card.status === 'live' && card.kind === 'web' && card.deploys > 0) {
-			return `${label} · v${card.deploys}`;
+			return `${label} v${card.deploys}`;
 		}
 		return label;
 	}
@@ -755,11 +752,6 @@
 				<header class="apps-head">
 					<div class="apps-head-copy">
 						<h1>{m.nav_projects()}</h1>
-						<p>
-							{workspaceName
-								? `Every web app, presentation, and backend in your ${workspaceName} workspace.`
-								: 'Every web app, presentation, and backend built with your crew.'}
-						</p>
 					</div>
 					{#if workspaces.length > 1 || (orgId && data.list && cards.length > 0)}
 						<div class="apps-head-acts">
@@ -892,7 +884,6 @@
 
 									<Button type="submit" variant="primary" size="md" loading={starting}>
 										<span>{createLabel}</span>
-										<Icon icon={ArrowRight} size={14} />
 									</Button>
 								</div>
 
@@ -907,10 +898,8 @@
 								<Mascot agent="koda" size={32} live />
 								<div>
 									<h2 class="first-title">{m.projects_first_title()}</h2>
-									<p class="first-body">{m.projects_first_body()}</p>
 								</div>
 							</div>
-							<p class="first-label">{m.projects_starters()}</p>
 							<div class="starter-grid">
 								{#each starters as starter (starter.label)}
 									<button type="button" class="starter-card" onclick={() => pickStarter(starter.label)}>
@@ -920,9 +909,6 @@
 										<span class="starter-copy">
 											<span class="starter-name">{starter.label}</span>
 											<span class="starter-meta">{starter.meta}</span>
-										</span>
-										<span class="starter-arrow" aria-hidden="true">
-											<Icon icon={ArrowUp} size={14} />
 										</span>
 									</button>
 								{/each}
@@ -1242,7 +1228,6 @@
 											acts.onopen();
 										}}
 									>
-										<span class="pj-menu-ic"><Icon icon={ArrowRight} size={14} /></span>
 										<span class="pj-menu-label">{m.projects_menu_open()}</span>
 									</button>
 									{#if acts.onvisit && isLive}
@@ -1697,7 +1682,6 @@
 						acts.onopen();
 					}}
 				>
-					<span class="sheet-ic"><Icon icon={ArrowUpRight} size={18} /></span>
 					<span class="sheet-label">{m.projects_menu_open()}</span>
 				</button>
 				{#if acts.onvisit}
@@ -1900,16 +1884,10 @@
 
 	.apps-head h1 {
 		margin: 0;
-		font-size: 22px;
-		font-weight: 600;
-		letter-spacing: -0.02em;
+		font-size: var(--nv-text-lg);
+		font-weight: var(--nv-weight-medium, 500);
+		letter-spacing: -0.015em;
 		color: var(--nv-text);
-	}
-
-	.apps-head p {
-		margin: 4px 0 0;
-		font-size: 13.5px;
-		color: var(--nv-text-2);
 	}
 
 	.apps-head-acts {
@@ -1932,7 +1910,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		white-space: nowrap;
 		cursor: pointer;
 		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
@@ -2099,7 +2077,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-options {
@@ -2148,7 +2126,7 @@
 
 	.pc-opt-title {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2218,7 +2196,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2361,7 +2339,7 @@
 		border-color: var(--nv-border-strong);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.f-count {
@@ -2548,11 +2526,9 @@
 	.pj-menu-title {
 		margin: 0;
 		padding: 8px 12px 4px;
-		font-size: 11px;
-		font-weight: 600;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
 	}
 
 	.pj-menu-item {
@@ -2640,24 +2616,9 @@
 
 	.first-title {
 		margin: 0;
-		font-size: 15px;
-		font-weight: 600;
+		font-size: var(--nv-text-md);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
-	}
-
-	.first-body {
-		margin: 4px 0 0;
-		font-size: 13px;
-		color: var(--nv-text-2);
-	}
-
-	.first-label {
-		margin: 4px 0 0;
-		font-size: 11.5px;
-		font-weight: 600;
-		color: var(--nv-text-3);
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
 	}
 
 	.starter-grid {
@@ -2716,19 +2677,14 @@
 
 	.starter-name {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		color: var(--nv-text);
 	}
 
 	.starter-meta {
-		font-size: 11.5px;
+		font-size: var(--nv-text-sm);
 		color: var(--nv-text-3);
-	}
-
-	.starter-arrow {
-		color: var(--nv-text-3);
-		flex-shrink: 0;
 	}
 
 	.pj-empty {
@@ -2759,7 +2715,7 @@
 	.pj-empty-title {
 		margin: 0;
 		font-size: 15.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -2886,7 +2842,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		flex-shrink: 0;
 	}
 
@@ -2906,8 +2862,8 @@
 
 	.move-tile[data-tone='violet'],
 	.move-tile[data-tone='purple'] {
-		background: var(--nv-violet-soft);
-		color: var(--nv-violet);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
 	}
 
 	.move-tile[data-tone='blue'],

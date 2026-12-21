@@ -606,7 +606,7 @@
 		justify-content: space-between;
 		padding-inline: 8px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: 0.03em;
 		color: var(--nv-text-3);
 	}
@@ -700,7 +700,7 @@
 
 	.mp-row-name {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -749,7 +749,7 @@
 	}
 
 	.mp-think-label {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-2);
 	}
 
@@ -790,7 +790,7 @@
 		background: var(--nv-surface);
 		border-color: var(--nv-border-strong);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular);
 	}
 

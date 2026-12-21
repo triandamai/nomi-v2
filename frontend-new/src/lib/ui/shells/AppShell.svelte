@@ -76,7 +76,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 		transform: translateY(-200%);
 	}

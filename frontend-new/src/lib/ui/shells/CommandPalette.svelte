@@ -321,7 +321,7 @@
 	.cp-group-label {
 		padding: 2px 8px 4px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 

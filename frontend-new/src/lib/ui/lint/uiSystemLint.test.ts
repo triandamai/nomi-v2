@@ -83,6 +83,15 @@ describe('nomi v4 ui design system lint', () => {
 			if (styleMatch && /#[0-9a-fA-F]{3,8}\b/.test(styleMatch[1])) {
 				problems.push(`${file}: no-raw-hex — consume --nv-* OKLCH semantic tokens from tokens.css`);
 			}
+			if (styleMatch && /(?:font-weight:\s*(?:600|700|800|900|bold)\b|font:\s*(?:600|700|800|900|bold)\s+)/.test(styleMatch[1])) {
+				problems.push(`${file}: no-bold-font-weight — use --nv-weight-regular (400) or --nv-weight-medium (500) only`);
+			}
+			if (styleMatch && /text-transform:\s*uppercase\b/.test(styleMatch[1])) {
+				problems.push(`${file}: no-uppercase-eyebrow — remove uppercase eyebrow styling`);
+			}
+			if (styleMatch && /\b(Fraunces|Georgia|ui-serif)\b/.test(styleMatch[1])) {
+				problems.push(`${file}: no-serif-in-product — use --nv-font-sans in product UI`);
+			}
 
 			if (/\b[45]\d{2}\s*·\s*[a-z_]+/.test(source)) {
 				problems.push(`${file}: no-exposed-error-codes — show plain human copy + next action, never raw HTTP/backend error codes`);
@@ -106,6 +115,7 @@ describe('nomi v4 ui design system lint', () => {
 			'../../routes/(app)/projects/[id]/DatabaseStudio.svelte',
 			'../../routes/(app)/projects/[id]/PresentationStudio.svelte',
 			'../../routes/(app)/projects/[id]/VideoStudio.svelte',
+			'../../routes/(app)/projects/[id]/panels/BrandingPanel.svelte',
 			'../../routes/(app)/projects/[id]/panels/DeploymentsPanel.svelte',
 			'../../routes/(app)/projects/[id]/panels/DomainSeoPanel.svelte',
 			'../../routes/(app)/projects/[id]/panels/IssuesPanel.svelte',

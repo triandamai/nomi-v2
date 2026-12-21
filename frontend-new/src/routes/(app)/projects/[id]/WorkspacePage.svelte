@@ -5,7 +5,6 @@
 	import {
 		Activity,
 		AlertTriangle,
-		ArrowUpRight,
 		Check,
 		ChevronDown,
 		ChevronLeft,
@@ -2993,7 +2992,10 @@
 										<span class="ws-app-card-meta">
 											<span class="ws-app-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
 											<span class="sr-only">{ws.liveUrl ? m.workspace_live() : 'Draft'}</span>
-											<span>{[ws.project.org_name, appVersionLabel].filter(Boolean).join(' · ')}</span>
+											{#if ws.project.org_name}
+												<span>{ws.project.org_name}</span>
+											{/if}
+											<span>{appVersionLabel}</span>
 										</span>
 									</span>
 									<span class="ws-app-chevron" data-open={appSwitcherOpen ? 'true' : undefined} aria-hidden="true">
@@ -3029,7 +3031,7 @@
 					</div>
 
 					<div class="ws-rail-section">
-						<span class="ws-rail-label">Build</span>
+						<span class="sr-only">Build</span>
 						<div class="ws-rail-list">
 							{#each railBuildViews as item (item.id)}
 								<button
@@ -3066,8 +3068,8 @@
 						</div>
 					</div>
 
-					<div class="ws-rail-section">
-						<span class="ws-rail-label">Data & Ops</span>
+					<div class="ws-rail-section ws-rail-section-sep">
+						<span class="sr-only">Data & Ops</span>
 						<div class="ws-rail-list">
 							{#each railOpsTools as tool (tool.id)}
 								<button
@@ -3087,8 +3089,8 @@
 						</div>
 					</div>
 
-					<div class="ws-rail-section">
-						<span class="ws-rail-label">Publish & Ownership</span>
+					<div class="ws-rail-section ws-rail-section-sep">
+						<span class="sr-only">Publish & Ownership</span>
 						<div class="ws-rail-list">
 							{#each railShipTools as tool (tool.id)}
 								<button
@@ -3113,7 +3115,6 @@
 					<button type="button" class="ws-rail-export" onclick={() => void ws.openExport()}>
 						<Icon icon={Download} size={14} />
 						<span>Export full repo</span>
-						<Icon icon={ArrowUpRight} size={13} />
 					</button>
 				</div>
 			{/snippet}
@@ -3970,7 +3971,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 10px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
@@ -3988,7 +3989,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 	}
 
@@ -4172,7 +4173,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -4207,12 +4208,9 @@
 		gap: 4px;
 	}
 
-	.ws-rail-label {
-		padding: 0 8px;
-		font-size: 11px;
-		font-weight: 600;
-		letter-spacing: 0.03em;
-		color: var(--nv-text-3);
+	.ws-rail-section-sep {
+		padding-top: 12px;
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.ws-rail-list {
@@ -4274,13 +4272,13 @@
 	.ws-tool-pill[data-open='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ws-tool-pill[data-err='true'] {
 		background: color-mix(in oklab, var(--nv-danger) 14%, transparent);
 		color: var(--nv-danger);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ws-pill-dot {
@@ -4390,7 +4388,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -4507,7 +4505,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.01em;
 	}
 
@@ -4622,7 +4620,7 @@
 	.ws-inline-title {
 		margin: 0;
 		font-size: 17px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.015em;
 		color: var(--nv-text);
@@ -4718,7 +4716,7 @@
 	.ws-drop-label {
 		margin: 0;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -4832,7 +4830,7 @@
 
 	.ws-fail-title {
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -4954,7 +4952,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		color: var(--nv-text);
 	}
@@ -4996,7 +4994,7 @@
 		padding: 0 12px;
 		border-radius: var(--nv-r-md);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		cursor: pointer;
@@ -5064,7 +5062,7 @@
 		border-color: var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular), var(--nv-shadow-card);
 	}
 
@@ -5121,7 +5119,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ws-m-peer-dot[data-tone='teal'] {
@@ -5215,11 +5213,8 @@
 
 	.ws-m-kicker {
 		margin: 8px 0 0;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -5543,7 +5538,7 @@
 		border-radius: var(--nv-r-pill);
 		background: oklch(0 0 0 / 0.18);
 		font-size: 11px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -5608,7 +5603,7 @@
 		background: var(--nv-danger);
 		color: var(--nv-accent-ink);
 		font-size: 10px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
 	}
@@ -5714,7 +5709,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -5809,7 +5804,7 @@
 		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ws-m-tile-pill {
@@ -5821,7 +5816,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-3);
 		font-size: 10px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 

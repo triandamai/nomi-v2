@@ -537,7 +537,7 @@
 	.pc-pill[data-active='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-bar {
@@ -591,7 +591,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		flex-shrink: 0;
 		touch-action: manipulation;
@@ -623,7 +623,7 @@
 	.pc-sheet-head {
 		padding: 2px 4px 0;
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		color: var(--nv-text-3);
 	}
@@ -657,7 +657,7 @@
 	.pc-sheet-row[data-active='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-sheet-row:active {
@@ -776,7 +776,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
@@ -805,7 +805,7 @@
 		background: var(--nv-danger-soft);
 		color: var(--nv-danger);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;

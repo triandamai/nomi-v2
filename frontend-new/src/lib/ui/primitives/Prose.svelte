@@ -117,7 +117,7 @@
 	}
 
 	.nv-prose :global(strong) {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -140,7 +140,7 @@
 	.nv-prose :global(:where(h1, h2)) {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -150,7 +150,7 @@
 	.nv-prose :global(:where(h3, h4, h5, h6)) {
 		margin: 0;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.4;
 		color: var(--nv-text);
 		text-wrap: balance;
@@ -263,7 +263,7 @@
 
 	.nv-prose :global(th) {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

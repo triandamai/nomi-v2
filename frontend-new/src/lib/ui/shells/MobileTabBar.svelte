@@ -123,7 +123,7 @@
 
 	.mtb-tab[data-active='true'] {
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -150,7 +150,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 9.5px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 15px;
 		text-align: center;
 		font-variant-numeric: tabular-nums;

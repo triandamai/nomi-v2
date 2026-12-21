@@ -292,7 +292,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
 	}
@@ -343,7 +343,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -366,13 +366,13 @@
 
 	.ps-menu-title {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
 	.ps-menu-count {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -419,7 +419,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -443,7 +443,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular);
 		cursor: pointer;
 		touch-action: manipulation;
@@ -547,7 +547,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;

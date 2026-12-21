@@ -48,7 +48,7 @@
 
 	.sr-title {
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

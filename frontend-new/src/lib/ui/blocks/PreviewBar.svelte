@@ -670,7 +670,7 @@
 		border-color: var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular);
 	}
 
@@ -759,7 +759,7 @@
 
 	.pb-err-count {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -831,7 +831,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		font-size: var(--nv-text-meta);
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		flex-shrink: 0;
 	}
@@ -870,7 +870,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		white-space: nowrap;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -917,10 +917,19 @@
 	}
 
 	@container (max-width: 680px) {
+		.pb-shell[data-surface='flush'] .pb-desk {
+			padding: 0 8px;
+			gap: 8px;
+		}
+
+		.pb-shell[data-surface='flush'] .pb-right {
+			gap: 4px;
+		}
+
 		.pb-shell[data-surface='flush'] .pb-tab {
 			padding: 0 8px;
 			gap: 4px;
-			font-size: 11.5px;
+			font-size: var(--nv-text-sm);
 		}
 
 		.pb-shell[data-surface='flush'] .pb-dev-btn {
@@ -930,7 +939,13 @@
 
 		.pb-shell[data-surface='flush'] .pb-ver {
 			padding: 0 8px;
-			font-size: 11.5px;
+			font-size: var(--nv-text-sm);
+		}
+
+		.pb-shell[data-surface='flush'] .pb-publish :global(.nv-btn) {
+			padding-inline: 8px;
+			gap: 4px;
+			font-size: var(--nv-text-sm);
 		}
 	}
 
@@ -945,6 +960,20 @@
 		.pb-shell[data-surface='flush'] .pb-desk {
 			padding: 0 8px;
 			gap: 4px;
+		}
+
+		.pb-shell[data-surface='flush'] .pb-right {
+			gap: 4px;
+		}
+
+		.pb-shell[data-surface='flush'] .pb-tab {
+			padding: 0 6px;
+		}
+
+		.pb-shell[data-surface='flush'] .pb-publish :global(.nv-btn) {
+			padding-inline: 8px;
+			gap: 4px;
+			font-size: var(--nv-text-sm);
 		}
 	}
 
@@ -1026,7 +1055,7 @@
 			text-overflow: ellipsis;
 			white-space: nowrap;
 			font-size: var(--nv-text-body);
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 			color: var(--nv-text);
 		}
 
@@ -1083,7 +1112,7 @@
 			border-color: var(--nv-border);
 			background: var(--nv-surface);
 			color: var(--nv-text);
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 		}
 
 		.pb-m-console {
@@ -1119,7 +1148,7 @@
 
 		.pb-m-err-badge {
 			font-size: var(--nv-text-meta);
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 			font-variant-numeric: tabular-nums;
 		}
 
