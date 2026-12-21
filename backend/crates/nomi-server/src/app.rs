@@ -733,6 +733,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/hooks/shipyard", post(crate::routes::deploy::webhook))
         .route("/api/hooks/sites/:id", post(crate::routes::site_visits::report))
         .route("/api/hooks/sites/:id/og-image/:file", get(crate::routes::project_seo::public_banner))
+        .route("/api/hooks/sites/:id/favicon/:file", get(crate::routes::project_seo::public_icon))
         .route(
             "/api/projects/:id/seo",
             get(crate::routes::project_seo::get).put(crate::routes::project_seo::put),
@@ -742,6 +743,16 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::project_seo::upload_banner)
                 .delete(crate::routes::project_seo::delete_banner)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_seo::MAX_BANNER_BYTES + 1024)),
+        )
+        .route(
+            "/api/projects/:id/branding",
+            get(crate::routes::project_seo::get_branding).put(crate::routes::project_seo::put_branding),
+        )
+        .route(
+            "/api/projects/:id/branding/icon",
+            post(crate::routes::project_seo::upload_icon)
+                .delete(crate::routes::project_seo::delete_icon)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_seo::MAX_ICON_BYTES + 1024)),
         )
         .route(
             "/api/projects/:id/issues",

@@ -456,7 +456,7 @@
 		fitPen();
 	});
 
-	const COMPARISON_BOARD_GAP = 16;
+	const COMPARISON_BOARD_GAP = 20;
 
 	const compareCardW = $derived.by(() => {
 		const count = Math.max(1, directionList.length);
@@ -467,7 +467,8 @@
 	const compareFrameLogicalW = $derived(device === 'phone' ? 390 : device === 'tablet' ? 640 : 480);
 	const compareFrameScale = $derived(compareCardW / compareFrameLogicalW);
 	const compareCardH = $derived.by(() => {
-		const availH = stageEl?.clientHeight ? Math.max(360, stageEl.clientHeight - 136) : 520;
+		const compactDock = embedded && directionList.length >= 2 && !isCompact && !hasCanvasError;
+		const availH = stageEl?.clientHeight ? Math.max(360, stageEl.clientHeight - (compactDock ? 84 : 136)) : 520;
 		return Math.round(Math.min(720, availH));
 	});
 
@@ -1003,6 +1004,9 @@
 	const showDirectionPicker = $derived(
 		Boolean(current && directionList.length >= 2 && approval?.version !== current.version),
 	);
+	const unifiedEmbeddedDock = $derived(
+		embedded && showDirectionPicker && Boolean(selectedDirection) && !isCompact && !hasCanvasError,
+	);
 	const showDirectionSkeleton = $derived(Boolean(!current && directionList.length === 0 && soraActivity?.active));
 
 	const directionSlots = $derived<CanvasDirectionSlot[]>(
@@ -1466,37 +1470,19 @@
 {/snippet}
 
 {#snippet topBarHeader()}
-	<TopBar surface="frosted">
-		{#snippet leading()}
-			{#if !embedded}
-				<Button
-					variant="ghost"
-					size="sm"
-					iconOnly
-					href={onBack ? undefined : resolvedBackHref}
-					ariaLabel={m.studio_back()}
-					class="ds-back-btn"
-					onclick={onBack}
-				>
-					<Icon icon={ChevronLeft} size={18} />
-				</Button>
-			{/if}
-			<span class="ds-mascot-wrap" aria-hidden="true">
-				<Mascot
-					agent="sora"
-					size={20}
-					live
-					mood={soraActivity?.active ? 'thinking' : isCurrentApproved ? 'happy' : 'idle'}
-				/>
-			</span>
-			<div class="ds-brand">
-				{#if embedded}
-					<h2 class="ds-heading">{current ? current.title : m.studio_title()}</h2>
-				{:else}
-					<h1 class="ds-heading">{current ? current.title : m.studio_title()}</h1>
-				{/if}
+	{#if embedded}
+		<header class="ds-embedded-top">
+			<div class="ds-embedded-top-left">
+				<span class="ds-mascot-wrap" aria-hidden="true">
+					<Mascot
+						agent="sora"
+						size={16}
+						live
+						mood={soraActivity?.active ? 'thinking' : isCurrentApproved ? 'happy' : 'idle'}
+					/>
+				</span>
 				{#if current}
-					<span class="ds-sub">
+					<span class="ds-sub ds-embedded-sub">
 						{#if isCurrentApproved}
 							<span class="ds-sub-approved">
 								<Icon icon={BadgeCheck} size={12} />
@@ -1511,36 +1497,187 @@
 							<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 						{/if}
 					</span>
+				{:else}
+					<span class="ds-embedded-label">{m.studio_title()}</span>
 				{/if}
 			</div>
-		{/snippet}
-
-		{#snippet trailing()}
-			{#if current}
-				{@render versionAndExportControls()}
-				{#if isCurrentApproved}
-					<span class="ds-top-approved-badge">
-						<Badge tone="accent">
-							<Icon icon={BadgeCheck} size={13} />
-							<span>{m.studio_approved()}</span>
-						</Badge>
-					</span>
-				{:else if !showDirectionPicker}
-					<Button
-						variant="primary"
-						size="sm"
-						disabled={hasCanvasError}
-						onclick={() => {
-							approveError = '';
-							confirming = true;
-						}}
-					>
-						<span>{isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
-					</Button>
+			<div class="ds-embedded-top-right">
+				{#if current}
+					{@render versionAndExportControls()}
+					{#if isCurrentApproved}
+						<span class="ds-top-approved-badge">
+							<Badge tone="accent">
+								<Icon icon={BadgeCheck} size={13} />
+								<span>{m.studio_approved()}</span>
+							</Badge>
+						</span>
+					{:else if !showDirectionPicker}
+						<Button
+							variant="primary"
+							size="sm"
+							disabled={hasCanvasError}
+							onclick={() => {
+								approveError = '';
+								confirming = true;
+							}}
+						>
+							<span>{isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
+						</Button>
+					{/if}
 				{/if}
-			{/if}
-		{/snippet}
-	</TopBar>
+			</div>
+		</header>
+	{:else}
+		<TopBar surface="frosted">
+			{#snippet leading()}
+				<Button
+					variant="ghost"
+					size="sm"
+					iconOnly
+					href={onBack ? undefined : resolvedBackHref}
+					ariaLabel={m.studio_back()}
+					class="ds-back-btn"
+					onclick={onBack}
+				>
+					<Icon icon={ChevronLeft} size={18} />
+				</Button>
+				<span class="ds-mascot-wrap" aria-hidden="true">
+					<Mascot
+						agent="sora"
+						size={20}
+						live
+						mood={soraActivity?.active ? 'thinking' : isCurrentApproved ? 'happy' : 'idle'}
+					/>
+				</span>
+				<div class="ds-brand">
+					<h1 class="ds-heading">{current ? current.title : m.studio_title()}</h1>
+					{#if current}
+						<span class="ds-sub">
+							{#if isCurrentApproved}
+								<span class="ds-sub-approved">
+									<Icon icon={BadgeCheck} size={12} />
+									<span>{m.studio_approved()}</span>
+								</span>
+								<span class="ds-sub-dir ds-sub-dir-desktop">{activeDirection?.name ?? current.direction_id}</span>
+								<span class="ds-sub-sep" aria-hidden="true">·</span>
+								<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
+							{:else}
+								<span class="ds-sub-dir">{activeDirection?.name ?? current.direction_id}</span>
+								<span class="ds-sub-sep" aria-hidden="true">·</span>
+								<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
+							{/if}
+						</span>
+					{/if}
+				</div>
+			{/snippet}
+
+			{#snippet trailing()}
+				{#if current}
+					{@render versionAndExportControls()}
+					{#if isCurrentApproved}
+						<span class="ds-top-approved-badge">
+							<Badge tone="accent">
+								<Icon icon={BadgeCheck} size={13} />
+								<span>{m.studio_approved()}</span>
+							</Badge>
+						</span>
+					{:else if !showDirectionPicker}
+						<Button
+							variant="primary"
+							size="sm"
+							disabled={hasCanvasError}
+							onclick={() => {
+								approveError = '';
+								confirming = true;
+							}}
+						>
+							<span>{isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
+						</Button>
+					{/if}
+				{/if}
+			{/snippet}
+		</TopBar>
+	{/if}
+{/snippet}
+
+{#snippet canvasToolbar(inline = false)}
+	<div class="ds-toolbar" data-inline={inline ? 'true' : undefined} role="toolbar" aria-label={m.studio_tools()}>
+		<button
+			type="button"
+			class="ds-tool-btn"
+			aria-label={m.studio_zoom_out()}
+			title={m.studio_zoom_out()}
+			onclick={zoomOut}
+		>
+			<Icon icon={ZoomOut} size={15} />
+		</button>
+		<span class="ds-zoom-label" data-testid="canvas-zoom-label">{zoomLabel(zoom)}</span>
+		<button
+			type="button"
+			class="ds-tool-btn"
+			aria-label={m.studio_zoom_in()}
+			title={m.studio_zoom_in()}
+			onclick={zoomIn}
+		>
+			<Icon icon={ZoomIn} size={15} />
+		</button>
+
+		<span class="ds-tool-sep" aria-hidden="true"></span>
+
+		<button
+			type="button"
+			class="ds-fit-pill"
+			aria-label={m.studio_zoom_fit()}
+			title={m.studio_zoom_fit()}
+			onclick={fitCanvas}
+		>
+			<Icon icon={Maximize2} size={14} />
+			<span class="ds-fit-text">{m.studio_zoom_fit()}</span>
+		</button>
+
+		<span class="ds-tool-sep" aria-hidden="true"></span>
+
+		<button
+			type="button"
+			class="ds-tool-btn"
+			data-active={tool === 'comment' ? 'true' : undefined}
+			aria-pressed={tool === 'comment'}
+			aria-label={`${m.studio_tool_comment()} (C)`}
+			title={`${m.studio_tool_comment()} (C)`}
+			onclick={() => pickTool(tool === 'comment' ? 'select' : 'comment')}
+		>
+			<Icon icon={MessageSquarePlus} size={15} />
+		</button>
+
+		{#if hasMultiTheme}
+			<button
+				type="button"
+				class="ds-tool-btn"
+				data-selected={themeOverride !== null ? 'true' : undefined}
+				data-testid="canvas-theme-toggle"
+				aria-pressed={themeOverride !== null}
+				aria-label={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
+				title={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
+				onclick={cycleCanvasTheme}
+			>
+				<Icon icon={themeOverride === 'dark' ? Moon : Sun} size={15} />
+			</button>
+		{/if}
+
+		{#if canvasEngine === 'openpencil'}
+			<button
+				type="button"
+				class="ds-tool-btn"
+				data-selected={inspectorOpen ? 'true' : undefined}
+				aria-pressed={inspectorOpen}
+				aria-label={m.studio_inspector()}
+				title={m.studio_inspector()}
+				onclick={() => (inspectorOpen = !inspectorOpen)}
+			>
+				<Icon icon={PanelRight} size={15} />
+			</button>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet guidedRail()}
@@ -2244,95 +2381,23 @@
 							</div>
 						{/if}
 
-						{#if !hasCanvasError}
+						{#if !hasCanvasError && !unifiedEmbeddedDock}
 							<div class="ds-toolbar-wrap">
-							<div class="ds-toolbar" role="toolbar" aria-label={m.studio_tools()}>
-								<button
-									type="button"
-									class="ds-tool-btn"
-									aria-label={m.studio_zoom_out()}
-									title={m.studio_zoom_out()}
-									onclick={zoomOut}
-								>
-									<Icon icon={ZoomOut} size={15} />
-								</button>
-								<span class="ds-zoom-label" data-testid="canvas-zoom-label">{zoomLabel(zoom)}</span>
-								<button
-									type="button"
-									class="ds-tool-btn"
-									aria-label={m.studio_zoom_in()}
-									title={m.studio_zoom_in()}
-									onclick={zoomIn}
-								>
-									<Icon icon={ZoomIn} size={15} />
-								</button>
-
-								<span class="ds-tool-sep" aria-hidden="true"></span>
-
-								<button
-									type="button"
-									class="ds-fit-pill"
-									aria-label={m.studio_zoom_fit()}
-									title={m.studio_zoom_fit()}
-									onclick={fitCanvas}
-								>
-									<Icon icon={Maximize2} size={14} />
-									<span class="ds-fit-text">{m.studio_zoom_fit()}</span>
-								</button>
-
-								<span class="ds-tool-sep" aria-hidden="true"></span>
-
-								<button
-									type="button"
-									class="ds-tool-btn"
-									data-active={tool === 'comment' ? 'true' : undefined}
-									aria-pressed={tool === 'comment'}
-									aria-label={`${m.studio_tool_comment()} (C)`}
-									title={`${m.studio_tool_comment()} (C)`}
-									onclick={() => pickTool(tool === 'comment' ? 'select' : 'comment')}
-								>
-									<Icon icon={MessageSquarePlus} size={15} />
-								</button>
-
-								{#if hasMultiTheme}
-									<button
-										type="button"
-										class="ds-tool-btn"
-										data-selected={themeOverride !== null ? 'true' : undefined}
-										data-testid="canvas-theme-toggle"
-										aria-pressed={themeOverride !== null}
-										aria-label={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
-										title={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
-										onclick={cycleCanvasTheme}
-									>
-										<Icon icon={themeOverride === 'dark' ? Moon : Sun} size={15} />
-									</button>
-								{/if}
-
-								{#if canvasEngine === 'openpencil'}
-									<button
-										type="button"
-										class="ds-tool-btn"
-										data-selected={inspectorOpen ? 'true' : undefined}
-										aria-pressed={inspectorOpen}
-										aria-label={m.studio_inspector()}
-										title={m.studio_inspector()}
-										onclick={() => (inspectorOpen = !inspectorOpen)}
-									>
-										<Icon icon={PanelRight} size={15} />
-									</button>
-								{/if}
+								{@render canvasToolbar(false)}
 							</div>
-						</div>
 						{/if}
 					</div>
 
 					{#if embedded && showDirectionPicker && selectedDirection}
-						<div class="ds-embedded-bar" data-testid="direction-picker-bar">
-							<div
-								class="ds-embedded-actions"
-								data-count={current && isPenPreview(current) ? '3' : '2'}
-							>
+						<div class="ds-embedded-bar" data-unified={unifiedEmbeddedDock ? 'true' : undefined} data-testid="direction-picker-bar">
+							<div class="ds-embedded-row">
+								{#if unifiedEmbeddedDock}
+									{@render canvasToolbar(true)}
+								{/if}
+								<div
+									class="ds-embedded-actions"
+									data-count={current && isPenPreview(current) ? '3' : '2'}
+								>
 								{#if current && isPenPreview(current)}
 									<div class="ds-palette-wrap">
 										<Popover bind:open={paletteMenuOpen} align="end" ariaLabel={m.studio_swap_palette_title()}>
@@ -2421,6 +2486,7 @@
 										<Icon icon={ArrowRight} size={15} />
 									{/if}
 								</button>
+								</div>
 							</div>
 							{#if paletteAppliedName}
 								<p class="ds-palette-status" role="status" data-testid="palette-applied-status">
@@ -2496,6 +2562,51 @@
 
 	.ds-shell[data-embedded='true'] {
 		height: 100%;
+	}
+
+	.ds-embedded-top {
+		position: relative;
+		z-index: 40;
+		display: flex;
+		min-height: 44px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 4px 16px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.ds-embedded-top-left {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ds-embedded-top-right {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ds-embedded-sub {
+		font-size: var(--nv-text-control);
+		color: var(--nv-text-2);
+	}
+
+	.ds-embedded-sub .ds-sub-dir {
+		font-weight: 500;
+		color: var(--nv-text);
+	}
+
+	.ds-embedded-label {
+		font-size: var(--nv-text-control);
+		font-weight: 500;
+		color: var(--nv-text-2);
 	}
 
 	.ds-shell > :global(.tb-bar) {
@@ -3490,10 +3601,22 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
+		padding: 8px 16px max(8px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		flex-shrink: 0;
+	}
+
+	.ds-embedded-row {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 12px;
+	}
+
+	.ds-embedded-bar[data-unified='true'] .ds-embedded-row {
+		justify-content: space-between;
 	}
 
 	.ds-embedded-actions {
@@ -3796,7 +3919,7 @@
 	.ds-compare-row {
 		display: inline-flex;
 		align-items: flex-start;
-		gap: 16px;
+		gap: 20px;
 	}
 
 	.ds-frames-plane[data-single-artboard='true'] {
@@ -3872,16 +3995,20 @@
 	.ds-artboard-frame-box {
 		position: relative;
 		overflow: hidden;
-		border-radius: var(--nv-r-md);
+		border-radius: var(--nv-r-lg);
 		background: var(--nv-surface);
-		outline: 1px solid var(--nv-border-strong);
+		outline: 1px solid var(--nv-img-outline);
 		outline-offset: -1px;
-		box-shadow: var(--nv-shadow-float);
+		box-shadow: var(--nv-shadow-card);
+		transition:
+			box-shadow var(--nv-dur-fast) ease,
+			outline-color var(--nv-dur-fast) ease;
 	}
 
 	.ds-artboard-frame-box[data-chosen='true'] {
 		outline: 2px solid var(--nv-accent);
 		outline-offset: 0;
+		box-shadow: var(--nv-shadow-float);
 	}
 
 	.ds-artboard-frame-scaled {
@@ -3999,6 +4126,14 @@
 		background: var(--nv-elevated);
 		box-shadow: var(--nv-shadow-float);
 		pointer-events: auto;
+	}
+
+	.ds-toolbar[data-inline='true'] {
+		padding: 0;
+		border: 0;
+		border-radius: var(--nv-r-md);
+		background: transparent;
+		box-shadow: none;
 	}
 
 	.ds-tool-btn,

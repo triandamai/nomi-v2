@@ -458,6 +458,8 @@ export type OrgMember = { user_id: string; name: string; email: string | null; a
 export type OrgInvite = { code: string; email: string | null; role: OrgRole; created_at: string; expires_at: string };
 export type OrgDetail = { id: string; name: string; my_role: OrgRole; me: string; members: OrgMember[]; invites: OrgInvite[] };
 
+export type BrandingThemeMode = 'system' | 'light' | 'dark';
+
 export type ProjectSeo = {
 	title: string | null;
 	description: string | null;
@@ -465,6 +467,10 @@ export type ProjectSeo = {
 	og_description: string | null;
 	og_image_url: string | null;
 	twitter_card: 'summary_large_image' | 'summary' | string;
+	favicon_url?: string | null;
+	branding_theme?: BrandingThemeMode | string;
+	branding_accent?: string | null;
+	show_nomi_badge?: boolean;
 };
 
 export type ProjectSeoInput = {
@@ -474,6 +480,17 @@ export type ProjectSeoInput = {
 	og_description?: string;
 	og_image_url?: string;
 	twitter_card?: 'summary_large_image' | 'summary';
+	favicon_url?: string;
+	branding_theme?: BrandingThemeMode;
+	branding_accent?: string;
+	show_nomi_badge?: boolean;
+};
+
+export type ProjectBrandingResponse = {
+	branding: ProjectSeo;
+	can_hide_badge: boolean;
+	plan_slug: string;
+	plan_name: string;
 };
 
 /** `GET /api/projects/:id`: one project, its files and its chat. */

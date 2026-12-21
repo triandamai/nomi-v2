@@ -182,7 +182,8 @@ const WEB_DESIGN_HTML = `<!doctype html>
 	<title>Warung Kopi — Warm Editorial</title>
 	<style>
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #faf6f0; color: #261e18; }
+		html, body { min-height: 100%; }
+		body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font-family: Georgia, 'Times New Roman', serif; background: #faf6f0; color: #261e18; }
 		.top-quote { padding: 36px 24px 28px; text-align: center; border-bottom: 1px solid #e7dfd4; }
 		.top-quote p { margin: 0 auto; max-width: 28ch; font-size: clamp(18px, 4.5vw, 24px); line-height: 1.35; }
 		.ticker { padding: 10px 16px; font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #78695b; border-bottom: 1px solid #e7dfd4; text-align: center; }
@@ -190,11 +191,11 @@ const WEB_DESIGN_HTML = `<!doctype html>
 		.band h1 { margin: 0 0 12px; font-size: clamp(22px, 6vw, 32px); line-height: 1.15; overflow-wrap: break-word; }
 		.band p { margin: 0 0 16px; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: #d6c9bc; }
 		.cta { display: inline-block; padding: 8px 16px; border-radius: 6px; background: #a86b42; color: #fff; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; }
-		.menu { padding: 28px 24px; display: grid; gap: 16px; }
+		.menu { padding: 28px 24px; display: grid; gap: 16px; flex: 1; align-content: start; }
 		.menu h2 { margin: 0; font-size: 22px; line-height: 1.2; }
 		.row { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; border-bottom: 1px solid #e7dfd4; font-family: system-ui, sans-serif; font-size: 14px; }
 		.price { font-weight: 600; color: #2c2017; }
-		footer { padding: 24px; background: #2c2017; color: #d6c9bc; font-family: system-ui, sans-serif; font-size: 12px; }
+		footer { margin-top: auto; padding: 24px; background: #2c2017; color: #d6c9bc; font-family: system-ui, sans-serif; font-size: 12px; }
 	</style>
 </head>
 <body>
@@ -225,16 +226,17 @@ const WEB_DESIGN_2_HTML = `<!doctype html>
 	<title>Warung Kopi — Terracotta Craft</title>
 	<style>
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: Georgia, serif; background: #fdf9f4; color: #362218; }
+		html, body { min-height: 100%; }
+		body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font-family: Georgia, serif; background: #fdf9f4; color: #362218; }
 		.hero { padding: 32px 24px; background: #d69c84; color: #362218; }
 		.hero h1 { margin: 0 0 20px; font-size: 28px; line-height: 1.15; }
 		.circles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 		.circle { aspect-ratio: 1; border-radius: 999px; background: linear-gradient(135deg, #f3e4d8, #b57b63); display: grid; place-items: center; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; color: #362218; }
-		.list { padding: 28px 24px; }
+		.list { padding: 28px 24px; flex: 1; }
 		.list h2 { margin: 0 0 16px; font-size: 24px; line-height: 1.2; }
 		.item { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid #eadad0; font-family: system-ui, sans-serif; }
 		.num { font-weight: 700; color: #b57b63; }
-		.story { padding: 32px 24px; background: #d69c84; color: #362218; }
+		.story { margin-top: auto; padding: 32px 24px; background: #d69c84; color: #362218; }
 		.story h3 { margin: 0 0 8px; font-size: 22px; }
 		.story p { margin: 0; font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.5; }
 	</style>
@@ -268,17 +270,18 @@ const WEB_DESIGN_3_HTML = `<!doctype html>
 	<title>Warung Kopi — Clean Swiss</title>
 	<style>
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f3f1; color: #18181b; }
+		html, body { min-height: 100%; }
+		body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font-family: system-ui, -apple-system, sans-serif; background: #f4f3f1; color: #18181b; }
 		.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; background: #e7e5e0; }
 		.tile { height: 84px; border-radius: 6px; background: #fff; border: 1px solid #d4d1cb; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #52525b; }
 		.dark-band { padding: 28px 20px; background: #6b6865; color: #fff; }
 		.dark-band h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; }
 		.dark-band p { margin: 0; font-size: 13px; color: #e4e4e7; line-height: 1.5; }
-		.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 20px; background: #c59b87; }
+		.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 20px; background: #c59b87; flex: 1; align-content: start; }
 		.card { background: #fff; border-radius: 10px; padding: 16px; }
 		.card h2 { margin: 0 0 8px; font-size: 15px; }
 		.card p { margin: 0; font-size: 12px; color: #52525b; line-height: 1.45; }
-		footer { padding: 20px; background: #27272a; color: #a1a1aa; font-size: 12px; }
+		footer { margin-top: auto; padding: 20px; background: #27272a; color: #a1a1aa; font-size: 12px; }
 	</style>
 </head>
 <body>
@@ -305,34 +308,82 @@ const DECK_PREVIEW_HTML = `<!doctype html>
 	<meta charset="utf-8" />
 	<title>Warung Kopi Pitch Deck</title>
 	<style>
-		body { margin: 0; font-family: system-ui, sans-serif; background: #111315; color: #f4f4f5; }
-		section.slide { display: none; min-height: 100vh; padding: 48px; box-sizing: border-box; }
-		section.slide.active { display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #faf7f2; color: #1f1914; }
+		section.slide { display: none; min-height: 100vh; padding: 64px 72px; flex-direction: column; justify-content: space-between; }
+		section.slide.active { display: flex; }
+		section.slide.espresso { background: linear-gradient(145deg, #241b15 0%, #15110e 100%); color: #faf7f2; }
+		section.slide.warm { background: linear-gradient(145deg, #faf7f2 0%, #f1e9dd 100%); color: #1f1914; }
+		.top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.65; }
+		.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #10b981; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+		.hero { display: flex; flex-direction: column; gap: 18px; max-width: 780px; }
+		h1 { margin: 0; font-size: clamp(36px, 5.2vw, 60px); line-height: 1.06; letter-spacing: -0.03em; font-weight: 700; }
+		p { margin: 0; font-size: clamp(18px, 2.1vw, 24px); line-height: 1.45; opacity: 0.78; max-width: 56ch; }
+		.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
+		.metric { padding: 20px 24px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); }
+		.warm .metric { border-color: rgba(31, 25, 20, 0.1); background: rgba(255, 255, 255, 0.78); }
+		.metric strong { display: block; font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+		.metric span { display: block; margin-top: 4px; font-size: 13px; opacity: 0.7; }
+		.foot { display: flex; justify-content: space-between; font-size: 13px; opacity: 0.55; }
 		.notes { display: none; }
-		h1 { margin: 0; font-size: 40px; }
-		p { margin: 0; color: #a1a1aa; font-size: 20px; }
 	</style>
 </head>
 <body>
-	<section class="slide active">
-		<h1>Warung Kopi Bu Siti</h1>
-		<p>Morning queue to repeat neighbourhood subscription</p>
+	<section class="slide espresso active">
+		<div class="top"><span>Warung Kopi Bu Siti · Seed Deck</span><span class="pill">01 · Overview</span></div>
+		<div class="hero">
+			<h1>Warung Kopi Bu Siti</h1>
+			<p>Morning queue to repeat neighbourhood subscription — built for 06:30 commuters with instant QRIS pickup.</p>
+			<div class="metrics">
+				<div class="metric"><strong>340+</strong><span>Daily morning cups</span></div>
+				<div class="metric"><strong>68%</strong><span>Weekly repeat guests</span></div>
+				<div class="metric"><strong>12 sec</strong><span>Average order time</span></div>
+			</div>
+		</div>
+		<div class="foot"><span>Kopi Kita Studio</span><span>01 / 03</span></div>
 		<aside class="notes">Open with the 06:30 queue story and daily cup count.</aside>
 	</section>
-	<section class="slide">
-		<h1>Read from the queue</h1>
-		<p>Customers decide in 12 seconds using the mobile menu board.</p>
+	<section class="slide warm">
+		<div class="top"><span>Customer Experience</span><span class="pill">02 · Product</span></div>
+		<div class="hero">
+			<h1>Read from the queue</h1>
+			<p>Customers decide in 12 seconds using the mobile menu board, pay with QRIS, and pick up straight at the counter.</p>
+			<div class="metrics">
+				<div class="metric"><strong>−90 sec</strong><span>Faster per cup</span></div>
+				<div class="metric"><strong>3 taps</strong><span>Menu to QRIS receipt</span></div>
+				<div class="metric"><strong>0 app</strong><span>Works in any browser</span></div>
+			</div>
+		</div>
+		<div class="foot"><span>Warung Kopi Bu Siti</span><span>02 / 03</span></div>
 		<aside class="notes">Point out how QRIS ordering shaved 90 seconds per cup.</aside>
 	</section>
-	<section class="slide">
-		<h1>Rp 18.000 a cup</h1>
-		<p>Healthy gross margin with direct WhatsApp pre-orders.</p>
+	<section class="slide espresso">
+		<div class="top"><span>Unit Economics</span><span class="pill">03 · Expansion</span></div>
+		<div class="hero">
+			<h1>Rp 18.000 a cup</h1>
+			<p>Healthy gross margin with direct WhatsApp pre-orders funding two new neighbourhood kiosks in Q3.</p>
+			<div class="metrics">
+				<div class="metric"><strong>64%</strong><span>Gross margin per cup</span></div>
+				<div class="metric"><strong>Rp 5.4M</strong><span>Daily kiosk run-rate</span></div>
+				<div class="metric"><strong>2 kiosks</strong><span>Next expansion phase</span></div>
+			</div>
+		</div>
+		<div class="foot"><span>Warung Kopi Bu Siti</span><span>03 / 03</span></div>
 		<aside class="notes">Close with the expansion plan for two new kiosks.</aside>
 	</section>
 	<script>
 		const slides = Array.from(document.querySelectorAll('section.slide'));
-		const idx = Math.max(0, Math.min(slides.length - 1, (Number(new URLSearchParams(location.search).get('preview')) || 1) - 1));
-		slides.forEach((el, i) => el.classList.toggle('active', i === idx));
+		function show(i) {
+			const idx = Math.max(0, Math.min(slides.length - 1, i));
+			slides.forEach((el, n) => el.classList.toggle('active', n === idx));
+		}
+		const initial = (Number(new URLSearchParams(location.search).get('preview')) || 1) - 1;
+		show(initial);
+		window.addEventListener('message', (event) => {
+			if (event.data && event.data.type === 'preview-goto' && typeof event.data.idx === 'number') {
+				show(event.data.idx);
+			}
+		});
 	</script>
 </body>
 </html>`;
@@ -343,8 +394,18 @@ const VIDEO_PREVIEW_HTML = `<!doctype html>
 	<meta charset="utf-8" />
 	<title>Warung Kopi Promo Reel</title>
 	<style>
-		body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #f4f4f5; display: grid; place-items: center; min-height: 100vh; }
-		.frame { text-align: center; padding: 32px; border: 1px solid #27272a; border-radius: 16px; }
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #1c1510; color: #faf6f0; min-height: 100vh; overflow: hidden; }
+		#root { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: 36px 28px 32px; background: radial-gradient(circle at 25% 18%, rgba(214, 156, 132, 0.32), transparent 55%), linear-gradient(175deg, #2d2018 0%, #17110d 100%); }
+		.badge { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 6px 12px; border-radius: 999px; background: rgba(250, 246, 240, 0.12); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; letter-spacing: 0.03em; }
+		.dot { width: 7px; height: 7px; border-radius: 999px; background: #34d399; }
+		.center { display: flex; flex-direction: column; gap: 14px; }
+		.kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #e2b89b; }
+		h1 { margin: 0; font-size: clamp(28px, 8.5vw, 42px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 700; }
+		p { margin: 0; font-size: 15px; line-height: 1.45; color: rgba(250, 246, 240, 0.8); }
+		.card { padding: 16px 18px; border-radius: 16px; background: rgba(250, 246, 240, 0.08); border: 1px solid rgba(250, 246, 240, 0.14); display: flex; justify-content: space-between; align-items: center; }
+		.card strong { font-size: 15px; }
+		.card span { font-size: 13px; color: #34d399; font-weight: 600; }
 	</style>
 </head>
 <body>
@@ -352,11 +413,67 @@ const VIDEO_PREVIEW_HTML = `<!doctype html>
 		<div data-composition-id="opening-pour" data-composition-src="scenes/open.html" data-start="0" data-duration="4" data-name="Opening pour" data-notes="Steam rising off fresh espresso over palm sugar ice."></div>
 		<div data-composition-id="menu-highlights" data-composition-src="scenes/menu.html" data-start="4" data-duration="4" data-name="Menu highlights" data-notes="Quick cuts of Es Kopi Susu and Pisang Goreng Madu."></div>
 		<div data-composition-id="order-cta" data-composition-src="scenes/cta.html" data-start="8" data-duration="4" data-name="Order CTA" data-notes="Close with QR code and WhatsApp pre-order link."></div>
-		<div class="frame">
-			<h1>Warung Kopi Bu Siti</h1>
-			<p>12s promo reel · 1080p · 30&nbsp;fps</p>
+		<div class="badge"><span class="dot"></span><span id="scene-pill">Scene 1 · Opening pour</span></div>
+		<div class="center">
+			<span class="kicker" id="scene-kicker">Warung Kopi Bu Siti · 06:30</span>
+			<h1 id="scene-title">Fresh espresso over palm sugar ice.</h1>
+			<p id="scene-copy">Hand-poured every morning for quick neighbourhood pickup.</p>
+		</div>
+		<div class="card">
+			<strong id="card-item">Es Kopi Susu Gula Aren</strong>
+			<span id="card-price">Rp 18.000</span>
 		</div>
 	</div>
+	<script>
+		const scenes = [
+			{ id: 'opening-pour', name: 'Opening pour', start: 0, duration: 4000, notes: 'Steam rising off fresh espresso over palm sugar ice.', kicker: 'Warung Kopi Bu Siti · 06:30', title: 'Fresh espresso over palm sugar ice.', copy: 'Hand-poured every morning for quick neighbourhood pickup.', item: 'Es Kopi Susu Gula Aren', price: 'Rp 18.000' },
+			{ id: 'menu-highlights', name: 'Menu highlights', start: 4000, duration: 4000, notes: 'Quick cuts of Es Kopi Susu and Pisang Goreng Madu.', kicker: 'Best Sellers Today', title: 'Warm snacks straight off the pan.', copy: 'Pair house espresso with crispy honey banana fritters.', item: 'Pisang Goreng Madu', price: 'Rp 15.000' },
+			{ id: 'order-cta', name: 'Order CTA', start: 8000, duration: 4000, notes: 'Close with QR code and WhatsApp pre-order link.', kicker: 'Skip the Morning Line', title: 'Order ahead with QRIS in 12s.', copy: 'Scan from the queue or message WhatsApp before you arrive.', item: 'warung-kopi.nomi.build', price: 'Order now →' },
+		];
+		let time = 0;
+		let playing = false;
+		let timer = null;
+		function render() {
+			const idx = Math.max(0, scenes.findLastIndex((s) => time >= s.start));
+			const s = scenes[idx];
+			document.getElementById('scene-pill').textContent = 'Scene ' + (idx + 1) + ' · ' + s.name;
+			document.getElementById('scene-kicker').textContent = s.kicker;
+			document.getElementById('scene-title').textContent = s.title;
+			document.getElementById('scene-copy').textContent = s.copy;
+			document.getElementById('card-item').textContent = s.item;
+			document.getElementById('card-price').textContent = s.price;
+			window.parent.postMessage({ type: 'nomi-video-state', time, duration: 12000, playing, scene: s.id, width: 1080, height: 1920, fps: 30, scenes }, '*');
+		}
+		function stop() {
+			playing = false;
+			if (timer) { clearInterval(timer); timer = null; }
+		}
+		window.addEventListener('message', (event) => {
+			const d = event.data;
+			if (!d || d.type !== 'nomi-video') return;
+			if (d.action === 'seek' && typeof d.ms === 'number') {
+				time = Math.max(0, Math.min(12000, d.ms));
+				render();
+			} else if (d.action === 'play') {
+				if (time >= 12000) time = 0;
+				playing = true;
+				if (!timer) {
+					timer = setInterval(() => {
+						time += 200;
+						if (time >= 12000) { time = 12000; stop(); }
+						render();
+					}, 200);
+				}
+				render();
+			} else if (d.action === 'pause') {
+				stop();
+				render();
+			} else if (d.action === 'state') {
+				render();
+			}
+		});
+		render();
+	</script>
 </body>
 </html>`;
 
@@ -573,6 +690,10 @@ const buildProjects = new Map([
 				og_description: 'Order directly from the morning counter.',
 				og_image_url: null,
 				twitter_card: 'summary_large_image',
+				favicon_url: null,
+				branding_theme: 'system',
+				branding_accent: '#10b981',
+				show_nomi_badge: true,
 			},
 			files: createWebProjectFiles(),
 			secrets: [
@@ -2139,6 +2260,7 @@ const server = createServer((req, res) => {
 			if (rest === 'seo' && req.method === 'PUT') {
 				readJsonBody(req, (body) => {
 					project.seo = {
+						...(project.seo ?? {}),
 						title: body.title || null,
 						description: body.description || null,
 						og_title: body.og_title || null,
@@ -2149,6 +2271,98 @@ const server = createServer((req, res) => {
 					sendJson(res, 200, project.seo);
 				});
 				return;
+			}
+
+			if (rest === 'branding') {
+				const ensureBranding = () => {
+					if (!project.seo) {
+						project.seo = {
+							title: null,
+							description: null,
+							og_title: null,
+							og_description: null,
+							og_image_url: null,
+							twitter_card: 'summary_large_image',
+							favicon_url: null,
+							branding_theme: 'system',
+							branding_accent: '#10b981',
+							show_nomi_badge: true,
+						};
+					}
+					return project.seo;
+				};
+				if (req.method === 'GET') {
+					return sendJson(res, 200, {
+						branding: ensureBranding(),
+						can_hide_badge: true,
+						plan_slug: 'pro',
+						plan_name: 'Pro',
+					});
+				}
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const current = ensureBranding();
+						if ('title' in body) current.title = body.title ? String(body.title).trim() : null;
+						if ('description' in body) current.description = body.description ? String(body.description).trim() : null;
+						if ('og_title' in body) current.og_title = body.og_title ? String(body.og_title).trim() : null;
+						if ('og_description' in body) current.og_description = body.og_description ? String(body.og_description).trim() : null;
+						if ('og_image_url' in body) current.og_image_url = body.og_image_url ? String(body.og_image_url).trim() : null;
+						if ('twitter_card' in body) current.twitter_card = body.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+						if ('favicon_url' in body) current.favicon_url = body.favicon_url ? String(body.favicon_url).trim() : null;
+						if ('branding_theme' in body) {
+							current.branding_theme = body.branding_theme === 'light' || body.branding_theme === 'dark' ? body.branding_theme : 'system';
+						}
+						if ('branding_accent' in body) current.branding_accent = body.branding_accent ? String(body.branding_accent).trim() : null;
+						if ('show_nomi_badge' in body) current.show_nomi_badge = Boolean(body.show_nomi_badge);
+						sendJson(res, 200, {
+							branding: current,
+							can_hide_badge: true,
+							plan_slug: 'pro',
+							plan_name: 'Pro',
+						});
+					});
+					return;
+				}
+			}
+
+			if (rest === 'branding/icon') {
+				if (req.method === 'POST') {
+					const chunks = [];
+					req.on('data', (c) => chunks.push(c));
+					req.on('end', () => {
+						const buf = Buffer.concat(chunks);
+						const ct = req.headers['content-type'] || 'image/png';
+						const dataUrl = `data:${ct};base64,${buf.toString('base64')}`;
+						if (!project.seo) project.seo = {};
+						project.seo.favicon_url = dataUrl;
+						sendJson(res, 200, { favicon_url: dataUrl });
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					if (project.seo) project.seo.favicon_url = null;
+					return res.writeHead(204).end();
+				}
+			}
+
+			if (rest === 'seo/banner') {
+				if (req.method === 'POST') {
+					const chunks = [];
+					req.on('data', (c) => chunks.push(c));
+					req.on('end', () => {
+						const buf = Buffer.concat(chunks);
+						const ct = req.headers['content-type'] || 'image/png';
+						const dataUrl = `data:${ct};base64,${buf.toString('base64')}`;
+						if (!project.seo) project.seo = {};
+						project.seo.og_image_url = dataUrl;
+						sendJson(res, 200, { og_image_url: dataUrl });
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					if (project.seo) project.seo.og_image_url = null;
+					return res.writeHead(204).end();
+				}
 			}
 
 			if (rest === 'database/tables' && req.method === 'GET') {

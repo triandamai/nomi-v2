@@ -379,4 +379,24 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		await page.getByRole('button', { name: 'Try again' }).click();
 		expect(onretry).toHaveBeenCalledOnce();
 	});
+
+	it('uses Nomi studio dot canvas, compact pill slide nav, and avoids duplicate Version badge in Sora header', async () => {
+		await page.viewport(1280, 800);
+		const { container } = await render(PresentationStudio, {
+			target: mountTarget(),
+			props: { data: makeData({ theme: 'light' }) },
+		});
+
+		const stageCol = container.querySelector('.ps-stage-col') as HTMLElement | null;
+		expect(stageCol?.hasAttribute('data-nv-dot-canvas')).toBe(true);
+
+		const soraHead = container.querySelector('.ps-sora-head') as HTMLElement | null;
+		expect(soraHead).not.toBeNull();
+		expect(soraHead!.textContent ?? '').not.toContain('Version 1');
+
+		const navPill = container.querySelector('.ps-desk-nav') as HTMLElement | null;
+		expect(navPill).not.toBeNull();
+		expect(parseFloat(getComputedStyle(navPill!).borderTopWidth)).toBeGreaterThanOrEqual(1);
+		expect(parseFloat(getComputedStyle(navPill!).borderTopLeftRadius)).toBeGreaterThanOrEqual(999);
+	});
 });

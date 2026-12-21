@@ -1469,4 +1469,31 @@ describe('DesignStudio (v4)', () => {
 		const zoomText = page.getByTestId('canvas-zoom-label').element().textContent?.trim() ?? '';
 		expect(parseInt(zoomText, 10)).toBeLessThan(100);
 	});
+
+	it('renders embedded desktop mode with a single slim utility strip and unified bottom toolbar + action dock', async () => {
+		await page.viewport(1280, 800);
+		render(DesignStudio, {
+			target: mountRoot('light'),
+			props: {
+				sessionId: 's1',
+				directions: threeDirections,
+				previews: htmlPreviews,
+				feedback: [],
+				approval: null,
+				embedded: true,
+			},
+		});
+
+		const embeddedTop = document.querySelector('.ds-embedded-top') as HTMLElement | null;
+		expect(embeddedTop).not.toBeNull();
+		expect(embeddedTop!.getBoundingClientRect().height).toBeLessThanOrEqual(48);
+		expect(document.querySelector('.ds-shell[data-embedded="true"] h2.ds-heading')).toBeNull();
+
+		const bottomDock = document.querySelector('[data-testid="direction-picker-bar"]') as HTMLElement | null;
+		const toolbar = document.querySelector('[role="toolbar"]') as HTMLElement | null;
+		expect(bottomDock).not.toBeNull();
+		expect(toolbar).not.toBeNull();
+		expect(bottomDock!.contains(toolbar!)).toBe(true);
+		expect(bottomDock!.getBoundingClientRect().height).toBeLessThanOrEqual(60);
+	});
 });

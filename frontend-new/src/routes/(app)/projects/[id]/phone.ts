@@ -19,6 +19,7 @@ export type PhoneSheet =
 	| 'issues'
 	| 'usage'
 	| 'domain'
+	| 'branding'
 	| 'seo'
 	| 'monitor'
 	| 'database'

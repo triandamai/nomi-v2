@@ -148,7 +148,7 @@
 	);
 	const deskColumnWidth = $derived(
 		stageWidth > 0
-			? Math.min(stageWidth - 48, Math.max(deskFrameWidth, Math.min(480, stageWidth - 48)))
+			? Math.min(stageWidth - 48, Math.max(deskFrameWidth, Math.min(460, stageWidth - 48)))
 			: 0,
 	);
 
@@ -761,9 +761,15 @@
 									data-active={index === current ? 'true' : undefined}
 									onclick={() => seek(item.start)}
 								>
-									<span class="vs-scene-time">{clock(item.start)}</span>
-									<span class="vs-scene-name">{cleanMiddot(item.name)}</span>
-									<span class="vs-scene-len">{sceneLength(item.duration)}</span>
+									<span class="vs-scene-dot" aria-hidden="true"></span>
+									<span class="vs-scene-main">
+										<span class="vs-scene-name">{cleanMiddot(item.name)}</span>
+										<span class="vs-scene-meta">
+											<span class="vs-scene-time">{clock(item.start)}</span>
+											<span aria-hidden="true">·</span>
+											<span class="vs-scene-len">{sceneLength(item.duration)}</span>
+										</span>
+									</span>
 								</button>
 							{/each}
 						</nav>
@@ -773,6 +779,7 @@
 							bind:clientHeight={stageHeight}
 							class="vs-stage-col"
 							data-nv-scroll
+							data-nv-dot-canvas
 						>
 							{#if approveError}
 								<div class="vs-banner-wrap">
@@ -798,6 +805,7 @@
 									</div>
 								</div>
 							{:else}
+								<div class="vs-stage-stack">
 								<div
 									class="vs-desk-stage-shell"
 									style={deskFrameWidth > 0
@@ -827,125 +835,128 @@
 									class="vs-desk-below"
 									style={deskColumnWidth > 0 ? `width:${deskColumnWidth}px` : 'width:100%;max-width:720px'}
 								>
-									<div class="vs-controls-card">
-										<div class="vs-scrubber-wrap">
-											<div class="vs-scrubber-track" aria-hidden="true">
-												{#each parts as part, idx (idx)}
-													<span
-														data-part="scene"
-														class="vs-seg"
-														data-played={idx < activePartIndex ? 'true' : undefined}
-														style={`flex-grow:${Math.max(1, part.duration)}`}
-													>
-														{#if idx === activePartIndex}
-															<span
-																class="vs-seg-fill"
-																style={`transform:scaleX(${partProgress(part)})`}
-															></span>
-															<span
-																data-part="playhead"
-																class="vs-playhead"
-																style={`inset-inline-start:${partProgress(part) * 100}%`}
-															></span>
-														{/if}
-													</span>
-												{/each}
+									<div class="vs-stage-dock">
+										<div class="vs-controls-inner">
+											<div class="vs-scrubber-wrap">
+												<div class="vs-scrubber-track" aria-hidden="true">
+													{#each parts as part, idx (idx)}
+														<span
+															data-part="scene"
+															class="vs-seg"
+															data-played={idx < activePartIndex ? 'true' : undefined}
+															style={`flex-grow:${Math.max(1, part.duration)}`}
+														>
+															{#if idx === activePartIndex}
+																<span
+																	class="vs-seg-fill"
+																	style={`transform:scaleX(${partProgress(part)})`}
+																></span>
+																<span
+																	data-part="playhead"
+																	class="vs-playhead"
+																	style={`inset-inline-start:${partProgress(part) * 100}%`}
+																></span>
+															{/if}
+														</span>
+													{/each}
+												</div>
+												<input
+													type="range"
+													min="0"
+													max={shown.duration}
+													step="100"
+													value={shown.time}
+													aria-label={m.studio_scrubber()}
+													aria-valuetext={m.studio_scrubber_value({
+														time: clock(shown.time),
+														length: clock(shown.duration),
+													})}
+													oninput={(event) => seek(Number(event.currentTarget.value))}
+													class="vs-range"
+												/>
 											</div>
-											<input
-												type="range"
-												min="0"
-												max={shown.duration}
-												step="100"
-												value={shown.time}
-												aria-label={m.studio_scrubber()}
-												aria-valuetext={m.studio_scrubber_value({
-													time: clock(shown.time),
-													length: clock(shown.duration),
-												})}
-												oninput={(event) => seek(Number(event.currentTarget.value))}
-												class="vs-range"
-											/>
-										</div>
 
-										<div class="vs-transport-row">
-											<div class="vs-transport-group">
-												{#if shown.playing}
+											<div class="vs-transport-row">
+												<div class="vs-transport-group">
+													{#if shown.playing}
+														<button
+															type="button"
+															class="vs-ctl-btn vs-ctl-primary"
+															aria-label={m.studio_pause()}
+															onclick={() => send('pause')}
+														>
+															<Icon icon={Pause} size={15} />
+														</button>
+													{:else}
+														<button
+															type="button"
+															class="vs-ctl-btn vs-ctl-primary"
+															aria-label={m.studio_play()}
+															onclick={() => send('play')}
+														>
+															<Icon icon={Play} size={15} />
+														</button>
+													{/if}
 													<button
 														type="button"
-														class="vs-ctl-btn"
-														aria-label={m.studio_pause()}
-														onclick={() => send('pause')}
+														class="vs-ctl-btn vs-ctl-muted"
+														aria-label={m.studio_restart()}
+														onclick={restart}
 													>
-														<Icon icon={Pause} size={16} />
+														<Icon icon={RotateCcw} size={14} />
 													</button>
-												{:else}
+													<span class="vs-time">{clock(shown.time)} / {clock(shown.duration)}</span>
+												</div>
+
+												<div class="vs-transport-group">
+													<span class="vs-spec">{cleanMiddot(videoSpec(shown.width, shown.height, shown.fps))}</span>
 													<button
 														type="button"
-														class="vs-ctl-btn"
-														aria-label={m.studio_play()}
-														onclick={() => send('play')}
+														class="vs-ctl-btn vs-ctl-muted"
+														aria-label={m.studio_pen_retry()}
+														onclick={reloadFrame}
 													>
-														<Icon icon={Play} size={16} />
+														<Icon icon={RotateCw} size={14} />
 													</button>
-												{/if}
-												<button
-													type="button"
-													class="vs-ctl-btn vs-ctl-muted"
-													aria-label={m.studio_restart()}
-													onclick={restart}
-												>
-													<Icon icon={RotateCcw} size={15} />
-												</button>
-												<span class="vs-time">{clock(shown.time)} / {clock(shown.duration)}</span>
-											</div>
-
-											<div class="vs-transport-group">
-												<span class="vs-spec">{cleanMiddot(videoSpec(shown.width, shown.height, shown.fps))}</span>
-												<button
-													type="button"
-													class="vs-ctl-btn vs-ctl-muted"
-													aria-label={m.studio_pen_retry()}
-													onclick={reloadFrame}
-												>
-													<Icon icon={RotateCw} size={14} />
-												</button>
-												<button
-													type="button"
-													class="vs-ctl-btn vs-ctl-muted"
-													aria-label={m.studio_full_screen()}
-													onclick={() => void frame?.requestFullscreen?.()}
-												>
-													<Icon icon={Maximize2} size={15} />
-												</button>
+													<button
+														type="button"
+														class="vs-ctl-btn vs-ctl-muted"
+														aria-label={m.studio_full_screen()}
+														onclick={() => void frame?.requestFullscreen?.()}
+													>
+														<Icon icon={Maximize2} size={14} />
+													</button>
+												</div>
 											</div>
 										</div>
-									</div>
 
-									{#if activeScene}
-										<section
-											aria-label={cleanMiddot(
-												m.studio_scene_notes({
-													number: String(current + 1),
-													name: cleanMiddot(activeScene.name),
-													length: sceneLength(activeScene.duration),
-												}),
-											)}
-											class="vs-notes-card"
-										>
-											<h2 class="vs-notes-label">
-												{cleanMiddot(
+										{#if activeScene}
+											<section
+												aria-label={cleanMiddot(
 													m.studio_scene_notes({
 														number: String(current + 1),
 														name: cleanMiddot(activeScene.name),
 														length: sceneLength(activeScene.duration),
 													}),
 												)}
-											</h2>
-											<p class="vs-notes-body" data-empty={!activeScene.notes ? 'true' : undefined}>
-												{cleanMiddot(activeScene.notes || m.studio_scene_notes_none())}
-											</p>
-										</section>
-									{/if}
+												class="vs-notes-section"
+											>
+												<h2 class="vs-notes-label">
+													{cleanMiddot(
+														m.studio_scene_notes({
+															number: String(current + 1),
+															name: cleanMiddot(activeScene.name),
+															length: sceneLength(activeScene.duration),
+														}),
+													)}
+												</h2>
+												<p class="vs-notes-body" data-empty={!activeScene.notes ? 'true' : undefined}>
+													{cleanMiddot(activeScene.notes || m.studio_scene_notes_none())}
+												</p>
+											</section>
+										{/if}
+									</div>
+								</div>
 								</div>
 							{/if}
 						</div>
@@ -982,9 +993,6 @@
 					<div class="vs-sora-head">
 						<Mascot agent="sora" size={20} live mood={soraMood} />
 						<span class="vs-sora-name">{m.studio_sora_panel()}</span>
-						{#if video}
-							<Badge tone="neutral">{m.studio_version({ version: video.version })}</Badge>
-						{/if}
 					</div>
 					<div class="vs-chat-body">
 						<ChatView
@@ -1136,7 +1144,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.vs-h1 {
@@ -1194,7 +1202,8 @@
 		flex-direction: column;
 		gap: 4px;
 		overflow-y: auto;
-		padding: 12px 10px;
+		overscroll-behavior: contain;
+		padding: 12px 8px;
 		border-right: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
@@ -1207,7 +1216,7 @@
 
 	.vs-rail-heading {
 		margin: 0;
-		padding: 4px 10px 6px;
+		padding: 4px 12px 8px;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		letter-spacing: 0.04em;
@@ -1218,11 +1227,11 @@
 	.vs-scene-row {
 		display: flex;
 		width: 100%;
-		min-height: 36px;
+		min-height: 44px;
 		align-items: center;
-		gap: 10px;
-		padding: 8px 10px;
-		border-radius: var(--nv-r-sm);
+		gap: 8px;
+		padding: 8px 12px;
+		border-radius: var(--nv-r-md);
 		border: 1px solid transparent;
 		background: transparent;
 		color: var(--nv-text);
@@ -1236,26 +1245,40 @@
 		transition:
 			background var(--nv-dur-fast) ease,
 			border-color var(--nv-dur-fast) ease,
+			box-shadow var(--nv-dur-fast) ease,
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
 	.vs-scene-mobile {
 		min-height: 44px;
-		padding: 10px 12px;
+		padding: 8px 12px;
 	}
 
 	.vs-scene-row:active {
 		transform: scale(0.98);
 	}
 
+	.vs-scene-dot {
+		width: 6px;
+		height: 6px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
 	.vs-scene-row[data-active='true'] {
-		background: var(--nv-accent-soft);
-		border-color: color-mix(in oklab, var(--nv-accent) 42%, transparent);
+		background: var(--nv-surface);
+		border-color: var(--nv-border-strong);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	.vs-scene-row[data-active='true'] .vs-scene-dot {
+		background: var(--nv-accent);
 	}
 
 	.vs-root:not([data-theme='light']) .vs-scene-row[data-active='true'] {
-		background: color-mix(in oklab, var(--nv-accent) 16%, var(--nv-elevated));
-		border-color: color-mix(in oklab, var(--nv-accent) 55%, transparent);
+		background: var(--nv-elevated);
+		border-color: var(--nv-border-strong);
 		box-shadow: var(--nv-specular), var(--nv-shadow-card);
 	}
 
@@ -1265,10 +1288,26 @@
 		}
 	}
 
+	.vs-scene-main {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.vs-scene-meta {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
 	.vs-scene-time,
 	.vs-scene-len {
 		flex-shrink: 0;
-		font-family: ui-monospace, 'Geist Mono Variable', monospace;
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
@@ -1285,8 +1324,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: var(--nv-text-body);
-		font-weight: 400;
+		font-size: var(--nv-text-control);
+		font-weight: 500;
 		color: var(--nv-text);
 	}
 
@@ -1303,7 +1342,17 @@
 		align-items: center;
 		gap: 16px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 24px;
+	}
+
+	.vs-stage-stack {
+		display: flex;
+		width: 100%;
+		margin-block: auto;
+		flex-direction: column;
+		align-items: center;
+		gap: 16px;
 	}
 
 	.vs-stage-error {
@@ -1319,10 +1368,11 @@
 		position: relative;
 		flex-shrink: 0;
 		overflow: hidden;
-		border-radius: var(--nv-r-md);
+		border-radius: var(--nv-r-xl);
 		background: var(--nv-surface-2);
-		border: 1px solid var(--nv-border-strong);
-		box-shadow: var(--nv-shadow-card);
+		outline: 1px solid var(--nv-img-outline);
+		outline-offset: -1px;
+		box-shadow: var(--nv-shadow-float);
 	}
 
 	.vs-iframe {
@@ -1343,14 +1393,32 @@
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		gap: 14px;
+		gap: 12px;
+	}
+
+	.vs-stage-dock {
+		display: flex;
+		width: 100%;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	.vs-controls-inner {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 12px 16px;
 	}
 
 	.vs-controls-card {
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px 14px;
+		padding: 12px 16px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1375,9 +1443,9 @@
 		display: flex;
 		width: 100%;
 		box-sizing: border-box;
-		padding-inline: 6px;
+		padding-inline: 4px;
 		align-items: center;
-		gap: 3px;
+		gap: 4px;
 	}
 
 	.vs-seg {
@@ -1428,14 +1496,14 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 6px 10px;
+		gap: 8px 12px;
 	}
 
 	.vs-transport-group {
 		display: flex;
 		min-width: 0;
 		align-items: center;
-		gap: 6px;
+		gap: 4px;
 	}
 
 	.vs-ctl-btn {
@@ -1445,7 +1513,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border: 0;
+		border: 1px solid transparent;
 		border-radius: var(--nv-r-sm);
 		background: transparent;
 		color: var(--nv-text);
@@ -1455,8 +1523,15 @@
 		-webkit-user-select: none;
 		transition:
 			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
 			color var(--nv-dur-fast) ease,
 			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.vs-ctl-primary {
+		border-radius: var(--nv-r-pill);
+		border-color: var(--nv-border);
+		background: var(--nv-surface-2);
 	}
 
 	.vs-ctl-mobile {
@@ -1481,19 +1556,31 @@
 	}
 
 	.vs-time {
-		font-family: ui-monospace, 'Geist Mono Variable', monospace;
+		padding-inline-start: 4px;
 		font-size: var(--nv-text-meta);
+		font-weight: 500;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		color: var(--nv-text-2);
 	}
 
 	.vs-spec {
-		font-family: ui-monospace, 'Geist Mono Variable', monospace;
+		padding-inline-end: 4px;
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		color: var(--nv-text-3);
+	}
+
+	.vs-notes-section {
+		display: flex;
+		width: 100%;
+		min-width: 0;
+		flex-direction: column;
+		gap: 4px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--nv-border);
+		background: color-mix(in oklab, var(--nv-rail) 60%, var(--nv-surface));
 	}
 
 	.vs-notes-card {
@@ -1501,8 +1588,8 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 6px;
-		padding: 14px 16px;
+		gap: 4px;
+		padding: 12px 16px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1534,12 +1621,12 @@
 
 	.vs-sora-aside {
 		display: flex;
-		width: 360px;
+		width: 340px;
 		flex-shrink: 0;
 		min-height: 0;
 		flex-direction: column;
 		border-left: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		background: var(--nv-surface);
 	}
 
 	.vs-sora-head {
@@ -1550,7 +1637,7 @@
 		gap: 8px;
 		padding-inline: 16px;
 		border-bottom: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-bg) 90%, transparent);
+		background: var(--nv-surface);
 	}
 
 	.vs-sora-name {
@@ -1580,8 +1667,8 @@
 		margin: 24px 0 8px;
 		padding: 20px 16px;
 		border-radius: var(--nv-r-lg);
-		border: 1px dashed var(--nv-border-strong);
-		background: var(--nv-surface);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
 		text-align: center;
 	}
 
@@ -1624,11 +1711,12 @@
 		max-width: 380px;
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
-		padding: 28px 20px;
+		gap: 12px;
+		padding: 24px 20px;
 		border-radius: var(--nv-r-lg);
-		border: 1px dashed var(--nv-border-strong);
+		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-card);
 		text-align: center;
 	}
 
@@ -1659,7 +1747,7 @@
 		max-width: 720px;
 		flex-direction: column;
 		align-items: center;
-		gap: 14px;
+		gap: 16px;
 	}
 
 	.vs-skel-stage {
@@ -1672,7 +1760,7 @@
 	.vs-loading-meta {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		padding-top: 4px;
 	}
 
@@ -1697,7 +1785,7 @@
 		align-items: center;
 		gap: 4px;
 		margin-inline-start: -8px;
-		padding-inline: 4px 10px;
+		padding-inline: 4px 12px;
 		border-radius: var(--nv-r-md);
 		font-size: var(--nv-text-body);
 		font-weight: 500;
@@ -1722,7 +1810,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		margin-inline-start: -10px;
+		margin-inline-start: -8px;
 		border: 0;
 		border-radius: var(--nv-r-pill);
 		background: transparent;
@@ -1743,7 +1831,7 @@
 	.vs-sora-inline {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-2);
 	}
@@ -1775,7 +1863,7 @@
 	}
 
 	.vs-m-alert {
-		padding: 0 16px 10px;
+		padding: 0 16px 12px;
 		flex-shrink: 0;
 	}
 
@@ -1785,6 +1873,7 @@
 		min-height: 0;
 		flex-direction: column;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.vs-m-loading {
@@ -1796,7 +1885,7 @@
 
 	.vs-m-stage-pad {
 		width: 100%;
-		padding: 8px 16px 2px;
+		padding: 8px 16px 4px;
 		box-sizing: border-box;
 		flex-shrink: 0;
 	}
@@ -1818,12 +1907,12 @@
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		padding: 10px 16px 4px;
+		padding: 12px 16px 4px;
 	}
 
 	.vs-m-controls-card {
-		padding: 8px 10px;
-		gap: 6px;
+		padding: 8px 12px;
+		gap: 8px;
 	}
 
 	.vs-transport-mobile {
@@ -1860,7 +1949,7 @@
 		flex-shrink: 0;
 		flex-direction: column;
 		gap: 4px;
-		padding: 6px 16px;
+		padding: 8px 16px;
 	}
 
 	.vs-m-notes-pad {
@@ -1872,8 +1961,8 @@
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		gap: 10px;
-		padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+		gap: 12px;
+		padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
@@ -1889,8 +1978,8 @@
 		min-height: 48px;
 		width: 100%;
 		align-items: center;
-		gap: 10px;
-		padding: 0 14px;
+		gap: 12px;
+		padding: 0 16px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-surface);

@@ -33,7 +33,7 @@ import type { PageData as RoutePageData } from './$types';
 type PageData = Exclude<RoutePageData, { kind: 'presentation' } | { kind: 'video' }>;
 
 /** The desktop's tool sheets (the phone opens the same ones as bottom sheets). */
-export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'seo' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
+export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'branding' | 'seo' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
@@ -117,6 +117,10 @@ export class Workspace {
 		});
 		$effect(() => {
 			if (this.sheet === 'database' && this.canRead) void this.loadDatabase(this.dbSource, this.dbTable);
+		});
+		$effect(() => {
+			if (this.sheet !== 'branding' || !this.project.id) return;
+			untrack(() => void this.loadBranding());
 		});
 		$effect(() => {
 			if (this.codeOpen && this.codePath) void this.readFile(this.codePath);
@@ -457,12 +461,22 @@ export class Workspace {
 	seoOgDescription = $state('');
 	seoOgImageUrl = $state('');
 	seoTwitterCard = $state<'summary_large_image' | 'summary'>('summary_large_image');
+	brandingFaviconUrl = $state('');
+	brandingTheme = $state<'system' | 'light' | 'dark'>('system');
+	brandingAccent = $state('#10b981');
+	brandingShowBadge = $state(true);
+	brandingCanHideBadge = $state(true);
+	brandingPlanName = $state('Pro');
+	brandingLoading = $state(false);
+	brandingFailed = $state(false);
+	brandingSaving = $state(false);
+	brandingIconUploading = $state(false);
 	seoSaving = $state(false);
 	seoUploading = $state(false);
 	#seoSyncedFor = '';
 	syncSeoFromProject() {
 		const seo = this.project.seo;
-		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}`;
+		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}:${seo?.favicon_url ?? ''}:${seo?.branding_theme ?? ''}:${seo?.branding_accent ?? ''}:${seo?.show_nomi_badge ?? ''}`;
 		if (key === this.#seoSyncedFor) return;
 		this.#seoSyncedFor = key;
 		this.seoTitle = seo?.title ?? '';
@@ -471,7 +485,105 @@ export class Workspace {
 		this.seoOgDescription = seo?.og_description ?? '';
 		this.seoOgImageUrl = seo?.og_image_url ?? '';
 		this.seoTwitterCard = seo?.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = seo?.favicon_url ?? '';
+		this.brandingTheme = seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : 'system';
+		this.brandingAccent = seo?.branding_accent ?? '#10b981';
+		this.brandingShowBadge = seo?.show_nomi_badge ?? true;
 	}
+	loadBranding = async () => {
+		this.brandingLoading = true;
+		this.brandingFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding`).catch(() => null);
+		this.brandingLoading = false;
+		if (!response?.ok) {
+			this.brandingFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
+		if (!body?.branding) {
+			this.brandingFailed = true;
+			return;
+		}
+		const b = body.branding;
+		this.seoTitle = b.title ?? '';
+		this.seoDescription = b.description ?? '';
+		this.seoOgTitle = b.og_title ?? '';
+		this.seoOgDescription = b.og_description ?? '';
+		this.seoOgImageUrl = b.og_image_url ?? '';
+		this.seoTwitterCard = b.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = b.favicon_url ?? '';
+		this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
+		this.brandingAccent = b.branding_accent ?? '#10b981';
+		this.brandingShowBadge = b.show_nomi_badge ?? true;
+		this.brandingCanHideBadge = body.can_hide_badge;
+		this.brandingPlanName = body.plan_name || 'Free';
+	};
+	saveBranding = async (input: import('$lib/adapters/api').ProjectSeoInput) => {
+		if (this.brandingSaving) return;
+		this.brandingSaving = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.brandingSaving = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.branding_save_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
+		if (body?.branding) {
+			const b = body.branding;
+			this.seoTitle = b.title ?? '';
+			this.seoDescription = b.description ?? '';
+			this.seoOgTitle = b.og_title ?? '';
+			this.seoOgDescription = b.og_description ?? '';
+			this.seoOgImageUrl = b.og_image_url ?? '';
+			this.brandingFaviconUrl = b.favicon_url ?? '';
+			this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
+			this.brandingAccent = b.branding_accent ?? '#10b981';
+			this.brandingShowBadge = b.show_nomi_badge ?? true;
+			this.brandingCanHideBadge = body.can_hide_badge;
+			this.brandingPlanName = body.plan_name || this.brandingPlanName;
+		}
+		toasts.show({ kind: 'success', title: m.branding_saved() });
+		await invalidate('app:workspace-project');
+	};
+	uploadBrandingIcon = async (file: File) => {
+		if (this.brandingIconUploading) return;
+		this.brandingIconUploading = true;
+		const send = () =>
+			fetch(`/projects/${encodeURIComponent(this.project.id)}/branding/icon`, {
+				method: 'POST',
+				headers: { 'content-type': file.type || 'application/octet-stream' },
+				body: file,
+			}).catch(() => null);
+		let response = await send();
+		if (response?.status === 401) {
+			await invalidate('app:workspace-project');
+			response = await send();
+		}
+		this.brandingIconUploading = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.branding_tab_icon_failed() });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as { favicon_url?: string } | null;
+		if (body?.favicon_url) this.brandingFaviconUrl = body.favicon_url;
+		toasts.show({ kind: 'success', title: m.branding_tab_icon_saved() });
+		await invalidate('app:workspace-project');
+	};
+	removeBrandingIcon = async () => {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding/icon`, { method: 'DELETE' }).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.branding_tab_icon_failed() });
+			return;
+		}
+		this.brandingFaviconUrl = '';
+		toasts.show({ kind: 'success', title: m.branding_tab_icon_removed() });
+		await invalidate('app:workspace-project');
+	};
 	readonly canEditSeo = $derived((this.deploy?.role ?? null) !== 'viewer');
 	readonly sharePreview = $derived({
 		title: this.seoOgTitle.trim() || this.seoTitle.trim() || this.project.name,

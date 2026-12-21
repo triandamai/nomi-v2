@@ -43,6 +43,7 @@
 	} from '$lib/chat/dmThreads';
 	import { toasts } from '$lib/toasts';
 	import { getThemeContext } from '$lib/themeContext';
+	import WorkspaceModeSwitch from '$lib/ui/blocks/WorkspaceModeSwitch.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import { searchGroups, type SearchGroup, type SearchHit } from '$lib/search';
@@ -1046,6 +1047,12 @@
 	);
 	const isAppsHub = $derived(path === '/projects' || path === '/projects/');
 	const isAppMode = $derived(path.startsWith('/projects') && !isAppsHub);
+	const firstAppHref = $derived.by(() => {
+		const pageProjects = (page.data.projects as { id?: string }[] | undefined) ?? [];
+		if (pageProjects[0]?.id) return `/projects/${pageProjects[0].id}`;
+		const firstRecent = recents.find((item) => item.kind === 'project' && item.href.startsWith('/projects/'));
+		return firstRecent?.href ?? '/projects';
+	});
 
 	$effect(() => {
 		if (browser && window.innerWidth < 1024) {
@@ -1284,30 +1291,13 @@
 		{#snippet rail()}
 			<div class="cws-rail" role="navigation" aria-label={m.nav_main()}>
 				<div class="cws-rail-head">
-					<div class="cws-mode-switch" role="tablist" aria-label="Workspace mode">
-						<button
-							type="button"
-							role="tab"
-							aria-selected={!isAppMode}
-							class="cws-mode-tab"
-							onclick={() => {
-								if (isAppMode) void goto('/chats');
-							}}
-						>
-							<Icon icon={MessageSquare} size={13} />
-							<span>Crew</span>
-						</button>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={isAppMode}
-							class="cws-mode-tab"
-							onclick={() => void goto('/projects')}
-						>
-							<Icon icon={Layers} size={13} />
-							<span>App</span>
-						</button>
-					</div>
+					<WorkspaceModeSwitch
+						active={isAppMode ? 'app' : 'crew'}
+						onSelect={(mode) => {
+							if (mode === 'crew' && isAppMode) void goto('/chats');
+							else if (mode === 'app' && !isAppMode) void goto(firstAppHref);
+						}}
+					/>
 				</div>
 
 				<div class="cws-search-row">
@@ -2083,52 +2073,14 @@
 		height: var(--nv-topbar-h);
 		flex-shrink: 0;
 		align-items: center;
-		padding: 0 10px;
-	}
-
-	.cws-mode-switch {
-		display: grid;
-		width: 100%;
-		grid-template-columns: 1fr 1fr;
-		gap: 4px;
-		padding: 3px;
-		border-radius: 10px;
-		background: var(--nv-bg);
-		border: 1px solid var(--nv-border);
-	}
-
-	.cws-mode-tab {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		height: 28px;
-		border-radius: 7px;
-		border: 1px solid transparent;
-		background: transparent;
-		color: var(--nv-text-3);
-		font-size: 12.5px;
-		font-weight: 500;
-		cursor: pointer;
-		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
-	}
-
-	.cws-mode-tab:hover {
-		color: var(--nv-text);
-	}
-
-	.cws-mode-tab[aria-selected='true'] {
-		background: var(--nv-surface);
-		border-color: var(--nv-border);
-		color: var(--nv-text);
-		box-shadow: var(--nv-specular);
+		padding: 0 12px;
 	}
 
 	.cws-search-row {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 2px 12px 6px;
+		padding: 4px 12px 8px;
 	}
 
 	.cws-plus-anchor {

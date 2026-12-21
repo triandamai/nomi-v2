@@ -390,4 +390,24 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await page.getByRole('button', { name: 'Try again' }).click();
 		expect(onretry).toHaveBeenCalledOnce();
 	});
+
+	it('uses Nomi studio dot canvas, unified single dock for controls and scene notes, and omits duplicate Version badge in Sora header', async () => {
+		await page.viewport(1280, 800);
+		const { container } = await render(VideoStudio, {
+			target: mountTarget(),
+			props: { data: makeData({ theme: 'light' }) },
+		});
+
+		const stageCol = container.querySelector('.vs-stage-col') as HTMLElement | null;
+		expect(stageCol?.hasAttribute('data-nv-dot-canvas')).toBe(true);
+
+		const soraHead = container.querySelector('.vs-sora-head') as HTMLElement | null;
+		expect(soraHead).not.toBeNull();
+		expect(soraHead!.textContent ?? '').not.toContain('Version 1');
+
+		const dock = container.querySelector('.vs-stage-dock') as HTMLElement | null;
+		expect(dock).not.toBeNull();
+		expect(dock!.querySelector('.vs-scrubber-wrap')).not.toBeNull();
+		expect(dock!.querySelector('.vs-notes-section')).not.toBeNull();
+	});
 });

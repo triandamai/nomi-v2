@@ -636,7 +636,7 @@
 								</Button>
 							{/if}
 							{#if hasDeck && deck}
-								<Button variant="secondary" size="sm" href={presentHref} target="_blank">
+								<Button variant="ghost" size="sm" href={presentHref} target="_blank">
 									<Icon icon={Play} size={14} />
 									<span>{m.studio_present()}</span>
 								</Button>
@@ -669,7 +669,7 @@
 								</div>
 							{/each}
 						</div>
-						<div class="ps-stage-col" data-nv-scroll>
+						<div class="ps-stage-col" data-nv-scroll data-nv-dot-canvas>
 							<div class="ps-stage-inner">
 								<div class="ps-skel-stage">
 									<Skeleton shape="card" width="100%" height="100%" />
@@ -684,6 +684,7 @@
 				{:else if hasDeck && deck}
 					<div class="ps-desk-body">
 						<nav bind:this={strip} aria-label={m.studio_slides()} class="ps-rail" data-nv-scroll>
+							<h2 class="ps-rail-heading">{m.studio_slides()}</h2>
 							{#each slides as item, index (index)}
 								<button
 									type="button"
@@ -714,7 +715,7 @@
 							{/each}
 						</nav>
 
-						<div class="ps-stage-col" data-nv-scroll>
+						<div class="ps-stage-col" data-nv-scroll data-nv-dot-canvas>
 							{#if approveError}
 								<div class="ps-banner-wrap">
 									<StateBanner
@@ -781,6 +782,7 @@
 										>
 											<Icon icon={ChevronRight} size={16} />
 										</Button>
+										<span class="ps-nav-sep" aria-hidden="true"></span>
 										<Button
 											variant="ghost"
 											size="sm"
@@ -804,7 +806,7 @@
 					</div>
 				{:else if safeStageError}
 					<div class="ps-desk-body">
-						<div class="ps-stage-col" data-nv-scroll>
+						<div class="ps-stage-col" data-nv-scroll data-nv-dot-canvas>
 							<div class="ps-stage-error">
 								<div class="ps-error-box">
 									<StateBanner
@@ -834,9 +836,6 @@
 					<div class="ps-sora-head">
 						<Mascot agent="sora" size={20} live mood={soraMood} />
 						<span class="ps-sora-name">{m.studio_sora_panel()}</span>
-						{#if deck}
-							<Badge tone="neutral">{m.studio_version({ version: deck.version })}</Badge>
-						{/if}
 					</div>
 					<div class="ps-chat-body">
 						<ChatView
@@ -1024,7 +1023,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.ps-h1 {
@@ -1078,18 +1077,29 @@
 
 	.ps-rail {
 		display: flex;
-		width: 172px;
+		width: 168px;
 		flex-shrink: 0;
 		flex-direction: column;
 		gap: 4px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 12px 8px;
 		border-right: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
 
+	.ps-rail-heading {
+		margin: 0;
+		padding: 4px 8px 8px;
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--nv-text-3);
+	}
+
 	.ps-skel-thumb {
-		padding: 6px 8px;
+		padding: 8px;
 		display: flex;
 		justify-content: flex-end;
 	}
@@ -1098,8 +1108,8 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 6px;
-		padding: 6px 8px;
+		gap: 8px;
+		padding: 8px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid transparent;
 		background: transparent;
@@ -1112,6 +1122,7 @@
 		transition:
 			background var(--nv-dur-fast) ease,
 			border-color var(--nv-dur-fast) ease,
+			box-shadow var(--nv-dur-fast) ease,
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
@@ -1125,14 +1136,19 @@
 	}
 
 	.ps-thumb[data-active='true'] {
-		background: var(--nv-accent-soft);
-		border-color: var(--nv-accent);
+		background: var(--nv-surface);
+		border-color: var(--nv-border-strong);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
 		color: var(--nv-text);
 	}
 
+	.ps-thumb[data-active='true'] .ps-thumb-box {
+		box-shadow: 0 0 0 2px var(--nv-accent);
+	}
+
 	.ps-root:not([data-theme='light']) .ps-thumb[data-active='true'] {
-		background: color-mix(in oklab, var(--nv-accent) 16%, var(--nv-elevated));
-		border-color: var(--nv-accent);
+		background: var(--nv-elevated);
+		border-color: var(--nv-border-strong);
 		box-shadow: var(--nv-specular), var(--nv-shadow-card);
 	}
 
@@ -1197,7 +1213,8 @@
 		flex-direction: column;
 		align-items: center;
 		overflow-y: auto;
-		padding: 24px;
+		overscroll-behavior: contain;
+		padding: 24px 32px;
 	}
 
 	.ps-stage-error {
@@ -1212,10 +1229,11 @@
 	.ps-stage-inner {
 		display: flex;
 		width: 100%;
-		max-width: 1040px;
+		max-width: 960px;
+		margin-block: auto;
 		flex-direction: column;
 		align-items: center;
-		gap: 14px;
+		gap: 16px;
 	}
 
 	.ps-stage-frame {
@@ -1223,10 +1241,11 @@
 		width: 100%;
 		aspect-ratio: 16 / 9;
 		overflow: hidden;
-		border-radius: var(--nv-r-md);
+		border-radius: var(--nv-r-lg);
 		background: var(--nv-surface);
-		border: 1px solid var(--nv-border-strong);
-		box-shadow: var(--nv-shadow-card);
+		outline: 1px solid var(--nv-img-outline);
+		outline-offset: -1px;
+		box-shadow: var(--nv-shadow-float);
 	}
 
 	.ps-desk-iframe {
@@ -1243,13 +1262,26 @@
 	}
 
 	.ps-desk-nav {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
-		gap: 8px;
+		gap: 4px;
+		padding: 4px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	.ps-nav-sep {
+		width: 1px;
+		height: 16px;
+		margin-inline: 2px;
+		background: var(--nv-border);
 	}
 
 	.ps-counter {
-		min-width: 52px;
+		min-width: 48px;
+		padding-inline: 4px;
 		text-align: center;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
@@ -1262,8 +1294,8 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 6px;
-		padding: 14px 16px;
+		gap: 4px;
+		padding: 12px 16px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1294,12 +1326,12 @@
 
 	.ps-sora-aside {
 		display: flex;
-		width: 360px;
+		width: 340px;
 		flex-shrink: 0;
 		min-height: 0;
 		flex-direction: column;
 		border-left: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		background: var(--nv-surface);
 	}
 
 	.ps-sora-head {
@@ -1310,7 +1342,7 @@
 		gap: 8px;
 		padding-inline: 16px;
 		border-bottom: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-bg) 90%, transparent);
+		background: var(--nv-surface);
 	}
 
 	.ps-sora-name {
@@ -1340,8 +1372,8 @@
 		margin: 24px 0 8px;
 		padding: 20px 16px;
 		border-radius: var(--nv-r-lg);
-		border: 1px dashed var(--nv-border-strong);
-		background: var(--nv-surface);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
 		text-align: center;
 	}
 
@@ -1384,11 +1416,12 @@
 		max-width: 380px;
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
-		padding: 28px 20px;
+		gap: 12px;
+		padding: 24px 20px;
 		border-radius: var(--nv-r-lg);
-		border: 1px dashed var(--nv-border-strong);
+		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-card);
 		text-align: center;
 	}
 
@@ -1423,7 +1456,7 @@
 	.ps-loading-meta {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		padding-top: 4px;
 	}
 
@@ -1448,7 +1481,7 @@
 		align-items: center;
 		gap: 4px;
 		margin-inline-start: -8px;
-		padding-inline: 4px 10px;
+		padding-inline: 4px 12px;
 		border-radius: var(--nv-r-md);
 		font-size: var(--nv-text-body);
 		font-weight: 500;
@@ -1473,7 +1506,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		margin-inline-start: -10px;
+		margin-inline-start: -8px;
 		border: 0;
 		border-radius: var(--nv-r-pill);
 		background: transparent;
@@ -1494,7 +1527,7 @@
 	.ps-sora-inline {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-2);
 	}
@@ -1526,7 +1559,7 @@
 	}
 
 	.ps-m-alert {
-		padding: 0 16px 10px;
+		padding: 0 16px 12px;
 		flex-shrink: 0;
 	}
 
@@ -1536,6 +1569,7 @@
 		min-height: 0;
 		flex-direction: column;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.ps-m-loading {
@@ -1547,7 +1581,7 @@
 
 	.ps-m-stage-pad {
 		width: 100%;
-		padding: 8px 16px 2px;
+		padding: 8px 16px 4px;
 		box-sizing: border-box;
 		flex-shrink: 0;
 	}
@@ -1604,12 +1638,12 @@
 	}
 
 	.ps-m-strip .ps-thumb {
-		padding: 5px 7px;
-		gap: 5px;
+		padding: 4px 8px;
+		gap: 4px;
 	}
 
 	.ps-m-notes-pad {
-		padding: 10px 16px 16px;
+		padding: 12px 16px 16px;
 		flex-shrink: 0;
 	}
 
@@ -1617,8 +1651,8 @@
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		gap: 10px;
-		padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+		gap: 12px;
+		padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
@@ -1640,8 +1674,8 @@
 		min-height: 48px;
 		width: 100%;
 		align-items: center;
-		gap: 10px;
-		padding: 0 14px;
+		gap: 12px;
+		padding: 0 16px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-surface);
@@ -1680,11 +1714,11 @@
 
 	.ps-export-opt {
 		display: flex;
-		min-height: 54px;
+		min-height: 56px;
 		width: 100%;
 		align-items: center;
 		gap: 12px;
-		padding: 10px 14px;
+		padding: 12px 16px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1735,7 +1769,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.ps-export-name {

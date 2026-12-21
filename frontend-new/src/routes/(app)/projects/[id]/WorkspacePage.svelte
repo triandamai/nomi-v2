@@ -38,6 +38,7 @@
 		Search,
 		Settings,
 		Share2,
+		Sparkles,
 		SquareKanban,
 		SquareTerminal,
 		Sun,
@@ -63,6 +64,7 @@
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import WorkspaceModeSwitch from '$lib/ui/blocks/WorkspaceModeSwitch.svelte';
 	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
@@ -93,6 +95,7 @@
 	import MonitorUsagePanel from './panels/MonitorUsagePanel.svelte';
 	import IssuesPanel from './panels/IssuesPanel.svelte';
 	import DomainSeoPanel from './panels/DomainSeoPanel.svelte';
+	import BrandingPanel from './panels/BrandingPanel.svelte';
 	import SecretsPanel from './panels/SecretsPanel.svelte';
 	import TeamSettingsPanel from './panels/TeamSettingsPanel.svelte';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
@@ -282,6 +285,7 @@
 	let rollingTo = $state<{ id: string; number: number } | null>(null);
 
 	const FROM_MOBILE_SETTINGS: PhoneSheet[] = [
+		'branding',
 		'people',
 		'environment',
 		'transfer',
@@ -307,6 +311,7 @@
 			next === 'deployments' ||
 			next === 'issues' ||
 			next === 'domain' ||
+			next === 'branding' ||
 			next === 'seo' ||
 			next === 'monitor' ||
 			next === 'usage' ||
@@ -652,6 +657,7 @@
 		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
 	);
 	const railShipTools = $derived([
+		{ id: 'branding' as ToolSheet, label: m.workspace_branding(), icon: Sparkles, count: 0 },
 		...(data.address
 			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
 			: []),
@@ -880,6 +886,12 @@
 						? `Web address and HTTPS security for ${ws.project.name}.`
 						: `Manage domains and addresses for ${ws.project.name}.`,
 					icon: Link,
+				};
+			case 'branding':
+				return {
+					title: m.workspace_branding(),
+					subtitle: m.branding_subtitle(),
+					icon: Sparkles,
 				};
 			case 'seo':
 				return {
@@ -1628,7 +1640,7 @@
 							<Icon icon={Eye} size={14} />
 							<span>{mobileStageLabel}</span>
 							{#if mobileChanges > 0}
-								<span class="ws-m-count">{mobileChanges}</span>
+								<span class="ws-m-preview-dot" aria-hidden="true"></span>
 							{/if}
 						</button>
 					</div>
@@ -2042,6 +2054,43 @@
 		</Dialog>
 
 		<Dialog
+			open={mobileSheet === 'branding'}
+			title={m.workspace_branding()}
+			subtitle={m.branding_subtitle()}
+			onclose={() => closeMobileSheet('branding')}
+		>
+			<BrandingPanel
+				bind:tabTitle={ws.seoTitle}
+				bind:faviconUrl={ws.brandingFaviconUrl}
+				bind:linkTitle={ws.seoOgTitle}
+				bind:linkDescription={ws.seoOgDescription}
+				bind:linkImageUrl={ws.seoOgImageUrl}
+				bind:themeMode={ws.brandingTheme}
+				bind:accentColor={ws.brandingAccent}
+				bind:showBadge={ws.brandingShowBadge}
+				canHideBadge={ws.brandingCanHideBadge}
+				planName={ws.brandingPlanName}
+				fallbackTitle={ws.project.name}
+				fallbackDescription={ws.project.description ?? ''}
+				previewHost={ws.liveUrl
+					? ws.liveUrl.replace(/^https?:\/\//, '')
+					: (ws.address?.hostname ?? 'your-app.nomi.app')}
+				canEdit={ws.canEditSeo}
+				loading={ws.brandingLoading}
+				failed={ws.brandingFailed}
+				saving={ws.brandingSaving}
+				iconUploading={ws.brandingIconUploading}
+				bannerUploading={ws.seoUploading}
+				onRetry={() => void ws.loadBranding()}
+				onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
+				onRemoveIcon={() => void ws.removeBrandingIcon()}
+				onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
+				onRemoveBanner={() => void ws.removeSeoBanner()}
+				onSave={(payload) => void ws.saveBranding(payload)}
+			/>
+		</Dialog>
+
+		<Dialog
 			open={mobileSheet === 'seo'}
 			title={m.seo_sheet_title()}
 			subtitle={ws.project.name}
@@ -2179,6 +2228,11 @@
 			onclose={() => closeMobileSheet('settings')}
 		>
 			<div class="ws-m-sheet-list">
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('branding')}>
+					<Icon icon={Sparkles} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_branding()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
 				{#if ws.people}
 					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('people')}>
 						<Icon icon={Users} size={16} />
@@ -2909,22 +2963,12 @@
 
 			{#snippet rail()}
 				<div class="ws-rail-head">
-					<div class="ws-mode-switch" role="tablist" aria-label="Workspace mode">
-						<button
-							type="button"
-							role="tab"
-							aria-selected="false"
-							class="ws-mode-tab"
-							onclick={() => void goto('/chats')}
-						>
-							<Icon icon={MessageSquare} size={13} />
-							<span>Crew</span>
-						</button>
-						<button type="button" role="tab" aria-selected="true" class="ws-mode-tab">
-							<Icon icon={Layers} size={13} />
-							<span>App</span>
-						</button>
-					</div>
+					<WorkspaceModeSwitch
+						active="app"
+						onSelect={(mode) => {
+							if (mode === 'crew') void goto('/chats');
+						}}
+					/>
 				</div>
 
 				<div class="ws-rail-scroll" data-nv-scroll>
@@ -3411,6 +3455,36 @@
 													}
 												}}
 												onCancelRemoveDomain={() => (ws.removingDomain = null)}
+											/>
+										{:else if ws.sheet === 'branding'}
+											<BrandingPanel
+												bind:tabTitle={ws.seoTitle}
+												bind:faviconUrl={ws.brandingFaviconUrl}
+												bind:linkTitle={ws.seoOgTitle}
+												bind:linkDescription={ws.seoOgDescription}
+												bind:linkImageUrl={ws.seoOgImageUrl}
+												bind:themeMode={ws.brandingTheme}
+												bind:accentColor={ws.brandingAccent}
+												bind:showBadge={ws.brandingShowBadge}
+												canHideBadge={ws.brandingCanHideBadge}
+												planName={ws.brandingPlanName}
+												fallbackTitle={ws.project.name}
+												fallbackDescription={ws.project.description ?? ''}
+												previewHost={ws.liveUrl
+													? ws.liveUrl.replace(/^https?:\/\//, '')
+													: (ws.address?.hostname ?? 'your-app.nomi.app')}
+												canEdit={ws.canEditSeo}
+												loading={ws.brandingLoading}
+												failed={ws.brandingFailed}
+												saving={ws.brandingSaving}
+												iconUploading={ws.brandingIconUploading}
+												bannerUploading={ws.seoUploading}
+												onRetry={() => void ws.loadBranding()}
+												onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
+												onRemoveIcon={() => void ws.removeBrandingIcon()}
+												onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
+												onRemoveBanner={() => void ws.removeSeoBanner()}
+												onSave={(payload) => void ws.saveBranding(payload)}
 											/>
 										{:else if ws.sheet === 'seo'}
 											<DomainSeoPanel
@@ -3924,49 +3998,6 @@
 		flex-shrink: 0;
 		align-items: center;
 		padding: 0 12px;
-	}
-
-	.ws-mode-switch {
-		display: grid;
-		width: 100%;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 4px;
-		padding: 4px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.ws-mode-tab {
-		display: inline-flex;
-		height: 28px;
-		align-items: center;
-		justify-content: center;
-		gap: 8px;
-		border: 1px solid transparent;
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		color: var(--nv-text-3);
-		font-size: 12.5px;
-		font-weight: 500;
-		cursor: pointer;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
-	}
-
-	.ws-mode-tab[aria-selected='true'] {
-		border-color: var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		box-shadow: var(--nv-specular);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-mode-tab:hover {
-			color: var(--nv-text);
-		}
 	}
 
 	.ws-rail-scroll {
@@ -4963,7 +4994,7 @@
 		justify-content: center;
 		gap: 8px;
 		padding: 0 12px;
-		border-radius: var(--nv-r-pill);
+		border-radius: var(--nv-r-md);
 		font-size: var(--nv-text-control);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
@@ -5003,13 +5034,13 @@
 		gap: 4px;
 		padding: 4px;
 		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		border: 0;
+		background: var(--nv-surface-2);
 	}
 
 	.ws-m-switch-btn {
 		display: inline-flex;
-		min-height: 44px;
+		min-height: 36px;
 		align-items: center;
 		justify-content: center;
 		gap: 8px;
@@ -5025,30 +5056,24 @@
 		-webkit-user-select: none;
 		transition:
 			background var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
+			color var(--nv-dur-fast) ease,
+			box-shadow var(--nv-dur-fast) ease;
 	}
 
 	.ws-m-switch-btn[data-active='true'] {
-		border-color: var(--nv-border-strong);
+		border-color: var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-weight: 600;
-		box-shadow: var(--nv-specular);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
 	}
 
-	.ws-m-count {
-		display: inline-flex;
-		min-width: 18px;
-		height: 18px;
-		padding: 0 4px;
-		align-items: center;
-		justify-content: center;
+	.ws-m-preview-dot {
+		width: 6px;
+		height: 6px;
+		flex-shrink: 0;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font-size: var(--nv-text-meta);
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
 	}
 
 	.ws-m-presence-strip {
@@ -5490,12 +5515,22 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border: 1px solid var(--nv-border);
+		border: 0;
 		border-radius: var(--nv-r-md);
-		background: var(--nv-surface);
+		background: transparent;
 		color: var(--nv-text-2);
 		cursor: pointer;
 		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-m-tool-btn:not(:disabled):active {
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		transform: scale(0.96);
 	}
 
 	.ws-m-pub-num {
@@ -5533,20 +5568,29 @@
 		align-items: center;
 		justify-content: center;
 		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
+		border: 0;
+		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 		cursor: pointer;
 		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-m-console-btn:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ws-m-console-btn[data-open='true'] {
-		border-color: var(--nv-border-strong);
+		background: var(--nv-surface);
+		box-shadow: inset 0 0 0 1px var(--nv-border-strong);
 		color: var(--nv-text);
 	}
 
 	.ws-m-console-btn[data-err='true'] {
-		border-color: color-mix(in oklab, var(--nv-danger) 40%, var(--nv-border));
+		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--nv-danger) 40%, var(--nv-border));
 		color: var(--nv-danger);
 	}
 
