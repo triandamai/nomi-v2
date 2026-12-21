@@ -444,7 +444,7 @@
 		if (shortcut === 'search') {
 			// The field is in Home's top bar (and the app's list pages'); from anywhere else, Home.
 			if (searchField) searchField.focus();
-			else if (!isV4) void goto('/', { state: { search: true } });
+			else if (!isV4 || isWorkspace) void goto('/', { state: { search: true } });
 		} else if (shortcut === 'new-chat') void goto('/chat/new');
 		else if (shortcut === 'settings') void goto('/settings');
 		else if (shortcut === 'workspace-settings' && workspaceSettings) void goto(workspaceSettings);

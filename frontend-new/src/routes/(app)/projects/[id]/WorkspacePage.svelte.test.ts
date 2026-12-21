@@ -417,7 +417,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const chat = page.getByRole('region', { name: 'Chat' });
 		await expect.element(chat.getByRole('region', { name: '3 asks in line' })).toBeVisible();
 		await expect.element(chat.getByRole('button', { name: /Do Sari.s first/ })).toBeVisible();
-		await expect.element(chat.getByRole('button', { name: 'Preview', exact: true })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: 'Review in preview', exact: true })).toBeVisible();
 		await expect.element(chat.getByRole('button', { name: 'Decline Sari Wulandari’s request' })).toBeVisible();
 
 		const tools = page.getByRole('navigation', { name: 'Project tools' });

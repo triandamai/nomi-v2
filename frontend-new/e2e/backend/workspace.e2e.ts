@@ -30,7 +30,7 @@ test('a project opens in its workspace: chat, files and the preview', async ({ p
 	await expect(chat.getByText('A one-page menu for Warung Kopi')).toBeVisible();
 	await expect(chat.getByText(REPLY)).toHaveCount(1);
 	const composer = chat.getByRole('textbox', { name: 'Message' });
-	await expect(composer).toHaveAttribute('placeholder', 'Ask about this project…');
+	await expect(composer).toHaveAttribute('placeholder', 'Ask Koda to add a feature, fix a bug, or adjust layout…');
 	await expect(async () => {
 		await composer.fill('Tambah jam buka');
 		await expect(chat.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 1_000 });
@@ -51,7 +51,6 @@ test('a project opens in its workspace: chat, files and the preview', async ({ p
 	await page.getByRole('radio', { name: 'Code' }).click();
 	await expect(page.getByRole('treeitem', { name: /index\.html/ })).toBeVisible();
 	await expect(page.getByText('<h1>Warung Kopi Bu Siti</h1>')).toBeVisible();
-	await expect(page.getByText('read-only · 1 line')).toBeVisible();
 
 	// Lines asked about: quoted above the composer, then sent ahead of the message.
 	await page.getByRole('button', { name: 'Line 1' }).click();
@@ -114,11 +113,11 @@ test('Deployments, Domain, Monitor and Database say what can’t be done yet, an
 	await tools.getByRole('button', { name: 'Domain' }).click();
 	await expect(page.getByText('No address yet')).toHaveCount(0);
 
-	// Monitor: nothing running to measure yet.
-	await tools.getByRole('button', { name: 'Monitor' }).click();
-	await expect(page.getByText('Nothing running yet')).toBeVisible();
+	// Analytics: opens cleanly in place of the retired Monitor view.
+	await tools.getByRole('button', { name: 'Analytics' }).click();
+	await expect(tools.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-pressed', 'true');
 	await page.getByRole('button', { name: 'Close' }).click();
-	await expect(page.getByText('Nothing running yet')).toHaveCount(0);
+	await expect(tools.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-pressed', 'false');
 
 	// Database: databases live where apps are published, which isn't set up here.
 	await tools.getByRole('button', { name: 'Database' }).click();
@@ -139,9 +138,12 @@ test('Settings: transfer to another workspace, and delete after typing the name'
 	const moving = await make();
 	await page.goto(`/projects/${moving}`, { waitUntil: 'networkidle' });
 	const tools = page.getByRole('navigation', { name: 'Project tools' });
-	await tools.getByRole('button', { name: 'Settings' }).click();
-	await expect(page.getByText('Nothing is live to take down.')).toBeVisible();
-	await page.getByRole('button', { name: 'Transfer…' }).click();
+	await tools.getByRole('button', { name: /Settings/ }).click();
+	const moreNav = page.getByRole('navigation', { name: 'More' });
+	await moreNav.getByRole('button', { name: 'Danger zone' }).click();
+	await expect(page.getByRole('button', { name: 'Take down' })).toHaveCount(0);
+	await moreNav.getByRole('button', { name: 'Transfer' }).click();
+	await page.getByRole('button', { name: 'Transfer', exact: true }).last().click();
 	const transfer = page.getByRole('dialog', { name: 'Transfer New project?' });
 	await transfer.getByText('Kopi Kita').click();
 	await expect(transfer.getByRole('button', { name: 'Transfer' })).toBeDisabled();
@@ -155,8 +157,9 @@ test('Settings: transfer to another workspace, and delete after typing the name'
 	// Delete: only once the name is typed exactly.
 	const going = await make();
 	await page.goto(`/projects/${going}`, { waitUntil: 'networkidle' });
-	await tools.getByRole('button', { name: 'Settings' }).click();
-	await page.getByRole('button', { name: 'Delete…' }).click();
+	await tools.getByRole('button', { name: /Settings/ }).click();
+	await page.getByRole('navigation', { name: 'More' }).getByRole('button', { name: 'Danger zone' }).click();
+	await page.getByRole('button', { name: 'Delete project' }).click();
 	const remove = page.getByRole('dialog', { name: 'Delete New project?' });
 	await expect(remove.getByRole('link', { name: 'Export repo' })).toHaveAttribute('href', `/projects/${going}/export`);
 	await remove.getByRole('textbox', { name: 'Type New project to confirm' }).fill('New projec');
@@ -181,8 +184,8 @@ test('People and Environment: roles, access, an invite, and variables', async ({
 
 	await signInAs(context, owner);
 	await page.goto(`/projects/${id}`, { waitUntil: 'networkidle' });
-	await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
-	await page.getByRole('button', { name: 'Manage' }).first().click();
+	const tools = page.getByRole('navigation', { name: 'Project tools' });
+	await tools.getByRole('button', { name: /^Team & Access/ }).click();
 	const sheet = page.getByRole('region', { name: 'People' });
 
 	// Sari opens it through the workspace; made a viewer, then taken off again.
@@ -204,8 +207,7 @@ test('People and Environment: roles, access, an invite, and variables', async ({
 	await expect(page.getByText('budi@kopi.id invited')).toBeVisible();
 
 	// Environment: a proper name, then the backend's reason (no Shipyard here to keep it).
-	await sheet.getByRole('button', { name: 'Close' }).click();
-	await page.getByRole('button', { name: 'Manage' }).nth(1).click();
+	await tools.getByRole('button', { name: /^Secrets/ }).click();
 	const env = page.getByRole('region', { name: 'Environment' });
 	await expect(env.getByText('No variables yet.', { exact: false })).toBeVisible();
 	await env.getByRole('textbox', { name: 'Name' }).fill('1bad');

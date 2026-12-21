@@ -765,7 +765,7 @@
 						</button>
 						<h1>{m.nav_projects()}</h1>
 					</div>
-					{#if workspaces.length > 1 || (orgId && data.list && cards.length > 0)}
+					{#if workspaces.length > 1 || (orgId && data.list && (cards.length > 0 || phone.current))}
 						<div class="apps-head-acts">
 							{#if workspaces.length > 1}
 								<button
@@ -778,10 +778,10 @@
 									<Icon icon={ChevronDown} size={13} />
 								</button>
 							{/if}
-							{#if orgId && data.list && cards.length > 0}
+							{#if orgId && data.list && (cards.length > 0 || phone.current)}
 								<button type="button" class="new-btn" onclick={() => (newAppOpen = true)}>
 									<Icon icon={Plus} size={14} />
-									<span>Create new app</span>
+									<span>{cards.length === 0 && phone.current ? m.projects_phone_new() : 'Create new app'}</span>
 								</button>
 							{/if}
 						</div>
@@ -1392,7 +1392,7 @@
 {#snippet sharedDialogs()}
 	<Dialog
 		open={newAppOpen}
-		title="Create a new project"
+		title={cards.length === 0 && phone.current ? m.projects_phone_new_title() : 'Create a new project'}
 		size="md"
 		onclose={() => (newAppOpen = false)}
 	>

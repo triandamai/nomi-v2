@@ -194,7 +194,7 @@
 						approveLabel={m.ws_publish()}
 						denyLabel={m.publish_request_decline()}
 						denyAriaLabel={m.publish_request_decline_of({ name: row.requestedByName })}
-						reviewLabel="Preview"
+						reviewLabel={m.publish_review()}
 						onApprove={() => onApprove?.(row.id)}
 						onDeny={() => onDecline?.(row.id)}
 						onReview={onReview}

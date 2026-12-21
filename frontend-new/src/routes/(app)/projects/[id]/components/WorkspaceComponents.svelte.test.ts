@@ -506,7 +506,7 @@ describe('TurnQueueTray', () => {
 		expect(reqCard.textContent).toMatch(/asked 14:04/);
 		await userEvent.click(page.getByRole('button', { name: 'Publish' }));
 		expect(onApprove).toHaveBeenCalledWith('r1');
-		await userEvent.click(page.getByRole('button', { name: 'Preview', exact: true }));
+		await userEvent.click(page.getByRole('button', { name: 'Review in preview', exact: true }));
 		expect(onReview).toHaveBeenCalledTimes(1);
 		await userEvent.click(page.getByRole('button', { name: 'Decline Sari Wulandari’s request' }));
 		expect(onDecline).toHaveBeenCalledWith('r1');
@@ -911,7 +911,7 @@ describe('Code Chat & Queue polish regressions', () => {
 
 		const sep = host.querySelector('.ap-sep') as HTMLElement | null;
 		expect(sep === null || getComputedStyle(sep).display === 'none').toBe(true);
-		const previewBtn = page.getByRole('button', { name: 'Preview', exact: true });
+		const previewBtn = page.getByRole('button', { name: 'Review in preview', exact: true });
 		await expect.element(previewBtn).toBeVisible();
 
 		const sub = host.querySelector('.tqt-q-sub') as HTMLElement;

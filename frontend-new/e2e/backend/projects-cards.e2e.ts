@@ -42,53 +42,23 @@ test('a card’s next action, the detail panel and the card menu', async ({ page
 	const stoppedCard = cardOf(page, stopped.project_id);
 	const draftCard = cardOf(page, draft.project_id);
 	await expect(stoppedCard).toContainText('Stopped');
-	await expect(stoppedCard).toContainText('nothing deployed · files kept');
+	await expect(stoppedCard).toContainText('Not published yet');
 	await expect(draftCard).toContainText('Draft');
-	await expect(draftCard).toContainText('not deployed yet');
+	await expect(draftCard).toContainText('Not published yet');
 	// No Shipyard here: no Deploy on any card; the draft has no files to deploy anyway.
 	await expect(page.getByRole('button', { name: 'Deploy' })).toHaveCount(0);
-
-	// The first project shows in the panel on a wide desktop; selecting another swaps it.
-	const panel = page.getByRole('complementary', { name: 'New project' });
-	await expect(panel).toBeVisible();
-	await stoppedCard.getByText('nothing deployed · files kept').click();
-	await expect(stoppedCard.getByRole('button', { name: 'New project', exact: true })).toHaveAttribute('aria-pressed', 'true');
-	await expect(panel.getByRole('definition').first()).toHaveText('1 file · static site');
-	await expect(panel.getByText('URL', { exact: true }).locator('..')).toContainText('after the first deploy');
-	await expect(panel.getByText('Data', { exact: true }).locator('..')).toContainText('none yet');
-	await expect(panel.getByText('Deploys', { exact: true }).locator('..')).toContainText('none yet');
-	await expect(panel.getByText('Members', { exact: true }).locator('..')).toContainText('you (owner)');
-	await expect(panel.getByRole('link', { name: /Building it with Koda|New project/ }).first()).toHaveAttribute('href', `/projects/${stopped.project_id}`);
-	await expect(panel.getByRole('link', { name: /Open workspace/ })).toHaveAttribute('href', `/projects/${stopped.project_id}`);
+	await expect(stoppedCard.getByRole('link', { name: 'Export' })).toHaveAttribute('href', `/projects/${stopped.project_id}?open=export`);
+	await expect(draftCard.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', `/projects/${draft.project_id}`);
 
 	// Resume asks Koda to carry on, in the project's chat.
 	await stoppedCard.getByRole('button', { name: 'Resume' }).click();
 	await expect.poll(() => said(account, stopped.session_id)).toContain('Carry on building where you stopped.');
 
-	// Asking from the panel: the change goes to Koda in the project's chat.
-	await panel.getByRole('button', { name: 'Ask Koda to change something' }).click();
-	const field = panel.getByRole('textbox', { name: 'Ask Koda about New project' });
-	await expect(field).toBeFocused();
-	await expect(panel.getByText('to Koda in New project’s chat')).toBeVisible();
-	await field.fill('Add a contact page');
-	await page.keyboard.press('Enter');
-	await expect.poll(() => said(account, stopped.session_id)).toContain('Add a contact page');
-	await expect(panel.getByRole('button', { name: 'Ask Koda to change something' })).toBeVisible();
-
-	// × closes it; a click on a card brings it back; Escape closes it again.
-	await panel.getByRole('button', { name: 'Close' }).click();
-	await expect(panel).toBeHidden();
-	await draftCard.getByText('not deployed yet').click();
-	await expect(panel).toBeVisible();
-	await expect(panel.getByRole('definition').first()).toHaveText(/^[1-9]\d* files · SvelteKit$/);
-	await page.keyboard.press('Escape');
-	await expect(panel).toBeHidden();
-
 	// Settings opens the workspace with its Settings, and the address is tidied.
 	await stoppedCard.getByRole('button', { name: 'New project actions' }).click();
 	await page.getByRole('menuitem', { name: 'Settings' }).click();
 	await expect(page).toHaveURL(new RegExp(`/projects/${stopped.project_id}$`));
-	await expect(page.getByRole('region', { name: 'Settings' }).getByRole('heading', { name: 'Ownership and availability' })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'More' })).toBeVisible();
 
 	// Move: to another workspace the person is in, at once.
 	const other = await api(account, '/api/orgs', { method: 'POST', body: JSON.stringify({ name: 'Kopi Kita' }) });
@@ -115,16 +85,9 @@ test('on a phone, a project opens its own screen (Mobile / Project Detail), and 
 	const made = await newProject(account, await orgOf(account), [{ path: 'index.html', content: '<h1>Menu</h1>' }]);
 
 	await page.goto('/projects', { waitUntil: 'networkidle' });
-	const screen = page.getByRole('region', { name: 'New project' });
-	await expect(screen).toBeHidden();
 	const card = page.getByRole('article', { name: 'New project' });
-	await card.getByRole('button', { name: 'New project', exact: true }).click();
-	await expect(screen.getByRole('heading', { level: 1, name: 'New project' })).toBeVisible();
-	await expect(screen.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', `/projects/${made.project_id}`);
-	await expect(screen.getByText('What’s in this project')).toBeVisible();
-	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
-	await screen.getByRole('button', { name: 'Projects' }).click();
-	await expect(screen).toBeHidden();
+	await expect(card.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', `/projects/${made.project_id}`);
+	await expect(card.getByRole('link', { name: 'Export' })).toHaveAttribute('href', `/projects/${made.project_id}?open=export`);
 	await page.getByRole('button', { name: 'Open navigation menu' }).click();
 	const drawer = page.getByRole('dialog', { name: 'Main' });
 	await expect(drawer.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');

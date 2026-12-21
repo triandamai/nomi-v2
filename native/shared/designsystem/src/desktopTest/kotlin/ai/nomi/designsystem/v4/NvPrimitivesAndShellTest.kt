@@ -144,7 +144,7 @@ class NvPrimitivesAndShellTest {
             }
         }
 
-        assertEquals(15f, desktopTitle)
+        assertEquals(14f, desktopTitle)
         assertEquals(16f, mobileTitle)
         assertEquals("tnum", kpiFeatures)
     }

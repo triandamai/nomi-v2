@@ -434,13 +434,14 @@
 				</Card>
 			</div>
 		{/if}
+	{/if}
 
-		<Dialog
-			open={activeDialog === 'rename'}
-			title={m.projects_rename_title()}
-			size="sm"
-			onclose={onCloseDialog}
-		>
+	<Dialog
+		open={activeDialog === 'rename'}
+		title={m.projects_rename_title()}
+		size="sm"
+		onclose={onCloseDialog}
+	>
 			<Input
 				label={m.projects_rename_label()}
 				bind:value={renameName}
@@ -605,7 +606,6 @@
 				</div>
 			{/snippet}
 		</Dialog>
-	{/if}
 </section>
 
 <style>

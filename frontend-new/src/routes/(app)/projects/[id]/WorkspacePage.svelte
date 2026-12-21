@@ -1587,7 +1587,12 @@
 							<Icon icon={ChevronLeft} size={18} />
 						</button>
 						<Mascot agent="koda" size={20} live mood={kodaMood} />
-						<h1 class="ws-m-title">{ws.project.name}</h1>
+						<div class="ws-m-id">
+							<h1 class="ws-m-title">{ws.project.name}</h1>
+							{#if ws.liveUrl && ws.liveNumber}
+								<p class="ws-m-status">{mobileStatusLine}</p>
+							{/if}
+						</div>
 					</div>
 					<div class="ws-m-trail">
 						<button
@@ -2479,6 +2484,16 @@
 					onopentakedown={() => openMobileSheet('takedown')}
 					onopendelete={() => openMobileSheet('delete')}
 				/>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('people')}>
+					<Icon icon={Users} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.people_title()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('environment')}>
+					<Icon icon={KeyRound} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.env_title()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
 				{#if ws.projectAdmin}
 					<p class="ws-m-kicker">{m.settings_ownership()}</p>
 					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('transfer')}>
