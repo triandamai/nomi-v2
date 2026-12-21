@@ -54,7 +54,7 @@ test('a project opens in its workspace: chat, files and the preview', async ({ p
 
 	// Lines asked about: quoted above the composer, then sent ahead of the message.
 	await page.getByRole('button', { name: 'Line 1', exact: true }).click();
-	await page.getByRole('button', { name: 'Ask Koda about lines 1' }).click();
+	await page.getByRole('button', { name: 'Ask Koda about line 1' }).last().click();
 	await expect(chat.getByText('L1')).toBeVisible();
 	await expect(async () => {
 		await composer.fill('Make this bigger');

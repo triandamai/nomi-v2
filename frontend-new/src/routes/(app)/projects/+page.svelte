@@ -1495,7 +1495,7 @@
 						if (chosen) void stop(chosen);
 					}}
 				>
-					{m.projects_action_stop()}
+					{m.projects_stop_building()}
 				</Button>
 			</div>
 		{/snippet}
