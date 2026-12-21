@@ -86,7 +86,7 @@ test('on a phone, a project opens its own screen (Mobile / Project Detail), and 
 
 	await page.goto('/projects', { waitUntil: 'networkidle' });
 	const card = page.getByRole('article', { name: 'New project' });
-	await expect(card.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', `/projects/${made.project_id}`);
+	await expect(card.getByRole('link', { name: 'New project' })).toHaveAttribute('href', `/projects/${made.project_id}`);
 	await expect(card.getByRole('link', { name: 'Export' })).toHaveAttribute('href', `/projects/${made.project_id}?open=export`);
 	await page.getByRole('button', { name: 'Open navigation menu' }).click();
 	const drawer = page.getByRole('dialog', { name: 'Main' });

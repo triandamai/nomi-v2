@@ -1690,8 +1690,9 @@
 					type="button"
 					class="sheet-row"
 					onclick={() => {
+						const run = acts.onopen;
 						phoneSheet = null;
-						acts.onopen();
+						run();
 					}}
 				>
 					<span class="sheet-label">{m.projects_menu_open()}</span>
@@ -1701,8 +1702,9 @@
 						type="button"
 						class="sheet-row"
 						onclick={() => {
+							const run = acts.onvisit;
 							phoneSheet = null;
-							acts.onvisit?.();
+							run?.();
 						}}
 					>
 						<span class="sheet-ic"><Icon icon={ExternalLink} size={18} /></span>
@@ -1713,8 +1715,9 @@
 					type="button"
 					class="sheet-row"
 					onclick={() => {
-						renameDraft = card.name;
-						phoneSheet = { kind: 'rename', card };
+						const target = card;
+						renameDraft = target.name;
+						phoneSheet = { kind: 'rename', card: target };
 					}}
 				>
 					<span class="sheet-ic"><Icon icon={Pencil} size={18} /></span>
@@ -1724,8 +1727,9 @@
 					type="button"
 					class="sheet-row"
 					onclick={() => {
+						const run = acts.onduplicate;
 						phoneSheet = null;
-						acts.onduplicate();
+						run();
 					}}
 				>
 					<span class="sheet-ic"><Icon icon={Copy} size={18} /></span>
@@ -1736,8 +1740,9 @@
 						type="button"
 						class="sheet-row"
 						onclick={() => {
+							const run = acts.onmove;
 							phoneSheet = null;
-							acts.onmove?.();
+							run?.();
 						}}
 					>
 						<span class="sheet-ic"><Icon icon={FolderInput} size={18} /></span>
@@ -1749,8 +1754,9 @@
 						type="button"
 						class="sheet-row"
 						onclick={() => {
+							const run = acts.onshare;
 							phoneSheet = null;
-							acts.onshare?.();
+							run?.();
 						}}
 					>
 						<span class="sheet-ic"><Icon icon={Share2} size={18} /></span>
@@ -1761,8 +1767,9 @@
 					type="button"
 					class="sheet-row"
 					onclick={() => {
+						const run = acts.onexport;
 						phoneSheet = null;
-						acts.onexport();
+						run();
 					}}
 				>
 					<span class="sheet-ic"><Icon icon={Download} size={18} /></span>
@@ -1772,8 +1779,9 @@
 					type="button"
 					class="sheet-row"
 					onclick={() => {
+						const run = acts.onsettings;
 						phoneSheet = null;
-						acts.onsettings();
+						run();
 					}}
 				>
 					<span class="sheet-ic"><Icon icon={Settings} size={18} /></span>
@@ -1784,8 +1792,9 @@
 					type="button"
 					class="sheet-row sheet-danger"
 					onclick={() => {
+						const run = acts.ondelete;
 						phoneSheet = null;
-						acts.ondelete();
+						run();
 					}}
 				>
 					<span class="sheet-ic"><Icon icon={Trash2} size={18} /></span>
@@ -1803,8 +1812,9 @@
 				onsubmit={(event) => {
 					event.preventDefault();
 					const next = renameDraft.trim();
+					const target = targetCard;
 					phoneSheet = null;
-					if (next) void rename(targetCard, next);
+					if (next) void rename(target, next);
 				}}
 			>
 				<Input bind:value={renameDraft} label={m.projects_rename_label()} required />
