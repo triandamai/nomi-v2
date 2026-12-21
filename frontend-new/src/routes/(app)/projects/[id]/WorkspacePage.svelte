@@ -3381,30 +3381,32 @@
 						</div>
 
 						{#if ws.deploy && !ws.projectRenaming}
-							{#if !isSinglePaneTablet}
+							<div class="ws-topbar-actions">
+								{#if !isSinglePaneTablet}
+									<button
+										type="button"
+										class="ws-icon-mini"
+										aria-label={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
+										title={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
+										aria-pressed={chatOpen}
+										onclick={() => (chatOpen = !chatOpen)}
+									>
+										<Icon icon={chatOpen ? PanelLeftClose : PanelLeftOpen} size={14} />
+									</button>
+								{/if}
 								<button
 									type="button"
-									class="ws-icon-mini"
-									aria-label={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
-									title={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
-									aria-pressed={chatOpen}
-									onclick={() => (chatOpen = !chatOpen)}
+									class="ws-icon-mini ws-history-btn"
+									aria-label="Open deployment history"
+									title="Open deployment history"
+									onclick={() => {
+										ws.sheet = 'deployments';
+										tabletPane = 'trailing';
+									}}
 								>
-									<Icon icon={chatOpen ? PanelLeftClose : PanelLeftOpen} size={14} />
+									<Icon icon={History} size={14} />
 								</button>
-							{/if}
-							<button
-								type="button"
-								class="ws-icon-mini ws-history-btn"
-								aria-label="Open deployment history"
-								title="Open deployment history"
-								onclick={() => {
-									ws.sheet = 'deployments';
-									tabletPane = 'trailing';
-								}}
-							>
-								<Icon icon={History} size={14} />
-							</button>
+							</div>
 						{/if}
 					</div>
 
@@ -4657,10 +4659,20 @@
 		min-width: 0;
 		flex: 1;
 		align-items: center;
-		gap: 8px;
+		gap: 4px;
+	}
+
+	.ws-topbar-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
 	}
 
 	.ws-builder-ver {
+		display: inline-flex;
+		height: 20px;
+		align-items: center;
 		flex-shrink: 0;
 		padding: 0 8px;
 		border-radius: var(--nv-r-xs);
@@ -4759,7 +4771,7 @@
 		min-width: 0;
 		max-width: 190px;
 		align-items: center;
-		padding: 4px 8px;
+		padding: 4px;
 		border: 1px solid transparent;
 		border-radius: var(--nv-r-sm);
 		background: transparent;
@@ -6221,6 +6233,14 @@
 			padding: 0;
 			background: transparent;
 			backdrop-filter: none;
+		}
+
+		.ws-topbar-right :global(.pb-shell[data-surface='flush'] .pb-right) {
+			gap: 4px;
+		}
+
+		.ws-topbar-right :global(.pb-shell[data-surface='flush'] .pb-presence) {
+			margin-inline-end: 0;
 		}
 	}
 </style>

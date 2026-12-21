@@ -1165,17 +1165,16 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const summonBtn = container.querySelector(
 			'.ac-stacked button[aria-label="Bring another crew member into this chat"]',
 		) as HTMLButtonElement | null;
-		expect(summonBtn).not.toBeNull();
-		await userEvent.click(summonBtn!);
-		await tick();
+		expect(summonBtn).toBeNull();
 
-		const menu = container.querySelector('.ac-summon-menu') as HTMLElement | null;
-		const chatPane = container.querySelector('.sp-leading') as HTMLElement;
-		expect(menu).not.toBeNull();
-		const menuRect = menu!.getBoundingClientRect();
-		const paneRect = chatPane.getBoundingClientRect();
-		expect(menuRect.left).toBeGreaterThanOrEqual(paneRect.left - 1);
-		expect(menuRect.right).toBeLessThanOrEqual(paneRect.right + 1);
+		const barWho = container.querySelector('.ws-bar-who') as HTMLElement;
+		const titleBtn = container.querySelector('.ws-title-btn') as HTMLElement;
+		const topbarActions = container.querySelector('.ws-topbar-actions') as HTMLElement;
+		const pbRight = container.querySelector('.pb-shell[data-surface="flush"] .pb-right') as HTMLElement;
+		expect(getComputedStyle(barWho).gap).toBe('4px');
+		expect(getComputedStyle(titleBtn).paddingLeft).toBe('4px');
+		expect(getComputedStyle(topbarActions).gap).toBe('4px');
+		expect(getComputedStyle(pbRight).gap).toBe('8px');
 
 		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
 			(el) => el.textContent?.trim() === 'Code',

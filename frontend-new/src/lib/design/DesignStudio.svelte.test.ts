@@ -1,5 +1,5 @@
 import { render } from 'vitest-browser-svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import '$lib/ui/tokens.css';
 import DesignStudio from './DesignStudio.svelte';
@@ -1495,5 +1495,49 @@ describe('DesignStudio (v4)', () => {
 		expect(toolbar).not.toBeNull();
 		expect(bottomDock!.contains(toolbar!)).toBe(true);
 		expect(bottomDock!.getBoundingClientRect().height).toBeLessThanOrEqual(60);
+	});
+
+	it('makes the entire design preview card clickable and hoverable to switch directions while keeping comment mode unobstructed', async () => {
+		await page.viewport(1280, 800);
+		render(DesignStudio, {
+			target: mountRoot('light'),
+			props: {
+				sessionId: 's1',
+				directions: threeDirections,
+				previews: htmlPreviews,
+				feedback: [],
+				approval: null,
+				embedded: true,
+			},
+		});
+
+		const hitAreas = Array.from(document.querySelectorAll('.ds-artboard-hit')) as HTMLButtonElement[];
+		expect(hitAreas.length).toBe(3);
+		expect(getComputedStyle(hitAreas[1]).cursor).toBe('pointer');
+
+		const frameBoxes = Array.from(document.querySelectorAll('.ds-artboard-frame-box')) as HTMLElement[];
+		expect(frameBoxes[0].getAttribute('data-chosen')).toBe('true');
+		expect(Math.round(hitAreas[1].getBoundingClientRect().width)).toBe(
+			Math.round(frameBoxes[1].getBoundingClientRect().width),
+		);
+		expect(Math.round(hitAreas[1].getBoundingClientRect().height)).toBe(
+			Math.round(frameBoxes[1].getBoundingClientRect().height),
+		);
+
+		await userEvent.click(hitAreas[1]);
+		expect(frameBoxes[1].getAttribute('data-chosen')).toBe('true');
+		expect(document.querySelector('[data-testid="direction-card-2"]')?.getAttribute('aria-checked')).toBe('true');
+		expect(document.querySelector('[data-testid="build-with-direction-cta"]')?.textContent).toContain('Design 2');
+
+		await userEvent.click(hitAreas[2]);
+		expect(frameBoxes[2].getAttribute('data-chosen')).toBe('true');
+		expect(document.querySelector('[data-testid="direction-card-3"]')?.getAttribute('aria-checked')).toBe('true');
+		expect(document.querySelector('[data-testid="build-with-direction-cta"]')?.textContent).toContain('Design 3');
+
+		const commentBtn = document.querySelector('[role="toolbar"] button[aria-pressed]') as HTMLButtonElement | null;
+		if (commentBtn) {
+			await userEvent.click(commentBtn);
+			expect(document.querySelectorAll('.ds-artboard-hit').length).toBe(0);
+		}
 	});
 });

@@ -120,9 +120,18 @@
 		moved: boolean;
 	} | null>(null);
 
+	let hoveredDirectionId = $state<string | null>(null);
 	const panning = $derived(tool === 'move' || spaceHeld);
 	const cursor = $derived(
-		pointerDown?.moved ? 'grabbing' : panning ? 'grab' : tool === 'comment' ? 'crosshair' : 'default',
+		pointerDown?.moved
+			? 'grabbing'
+			: panning
+				? 'grab'
+				: tool === 'comment'
+					? 'crosshair'
+					: hoveredDirectionId
+						? 'pointer'
+						: 'default',
 	);
 
 	const hasThemeToggle = $derived(
@@ -361,6 +370,8 @@
 		if (panning || e.pointerType === 'touch') return;
 		const at = world(e);
 		hoveredNodeId = hitTestStudioScene(model, at.worldX, at.worldY)?.target.nodeId ?? null;
+		hoveredDirectionId =
+			tool === 'select' && onSelectDirection ? (directionForWorldPoint(at.worldX, at.worldY)?.id ?? null) : null;
 	}
 
 	function handlePointerUp(e: PointerEvent) {
@@ -424,6 +435,7 @@
 
 	function handlePointerLeave() {
 		hoveredNodeId = null;
+		hoveredDirectionId = null;
 	}
 
 	function handleWheel(e: WheelEvent) {
@@ -775,6 +787,7 @@
 			<div
 				class="op-frame-ring"
 				data-chosen={item.chosen ? 'true' : undefined}
+				data-hovered={hoveredDirectionId === item.dirSlot?.id && !item.chosen ? 'true' : undefined}
 				style:left={`${item.left}px`}
 				style:top={`${item.top}px`}
 				style:width={`${item.width}px`}
@@ -841,6 +854,7 @@
 						tabindex={item.chosen ? 0 : -1}
 						data-testid={`direction-card-${slot.slot}`}
 						data-chosen={item.chosen ? 'true' : undefined}
+						data-hovered={hoveredDirectionId === slot.id && !item.chosen ? 'true' : undefined}
 						class="op-frame-radio"
 						style:left={`${item.left}px`}
 						style:top={`${item.labelTop}px`}
@@ -1000,6 +1014,11 @@
 		transition: border-color var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
 	}
 
+	.op-frame-ring[data-hovered='true'] {
+		border: 1.5px solid color-mix(in oklab, var(--nv-accent) 55%, var(--nv-border-strong));
+		box-shadow: var(--nv-shadow-float);
+	}
+
 	.op-frame-ring[data-chosen='true'] {
 		border: 1.5px solid var(--nv-accent);
 		box-shadow: var(--nv-shadow-card);
@@ -1053,7 +1072,8 @@
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.op-frame-radio:hover {
+		.op-frame-radio:hover,
+		.op-frame-radio[data-hovered='true'] {
 			background: var(--nv-surface-hover);
 			color: var(--nv-text);
 		}

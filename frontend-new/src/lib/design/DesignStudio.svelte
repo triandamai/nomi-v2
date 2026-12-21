@@ -2251,6 +2251,7 @@
 													<article
 														class="ds-artboard"
 														data-chosen={chosen ? 'true' : undefined}
+														data-selectable={tool === 'select' ? 'true' : undefined}
 														data-artboard-page={srcInfo.pagePath}
 														style:width={`${compareCardW}px`}
 													>
@@ -2280,7 +2281,7 @@
 																<iframe
 																	bind:this={canvasFrames[`${dir.id}:${srcInfo.pagePath}`]}
 																	class="ds-artboard-frame-scaled"
-																	data-inert={tool === 'move' ? 'true' : undefined}
+																	data-inert={tool !== 'comment' ? 'true' : undefined}
 																	style:width={`${compareFrameLogicalW}px`}
 																	style:height={`${Math.ceil(compareCardH / compareFrameScale)}px`}
 																	style:transform={`scale(${compareFrameScale})`}
@@ -2290,6 +2291,15 @@
 																	title={m.studio_frame_title({ title: chosen ? srcInfo.pageTitle : dir.name })}
 																></iframe>
 															{/key}
+															{#if tool === 'select'}
+																<button
+																	type="button"
+																	class="ds-artboard-hit"
+																	tabindex="-1"
+																	aria-label={`${m.studio_direction_slot({ number: String(idx + 1) })} ${dir.name}`}
+																	onclick={() => pickDirectionSlot(dir.id)}
+																></button>
+															{/if}
 														</div>
 													</article>
 												{/if}
@@ -3985,14 +3995,54 @@
 		outline-offset: -1px;
 		box-shadow: var(--nv-shadow-card);
 		transition:
-			box-shadow var(--nv-dur-fast) ease,
-			outline-color var(--nv-dur-fast) ease;
+			box-shadow var(--nv-dur-fast) var(--nv-ease-out),
+			outline-color var(--nv-dur-fast) var(--nv-ease-out),
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ds-artboard-hit {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		border: 0;
+		padding: 0;
+		background: transparent;
+		cursor: pointer;
+		touch-action: manipulation;
 	}
 
 	.ds-artboard-frame-box[data-chosen='true'] {
 		outline: 2px solid var(--nv-accent);
 		outline-offset: 0;
-		box-shadow: var(--nv-shadow-float);
+		box-shadow: 0 0 0 4px var(--nv-accent-soft), var(--nv-shadow-float);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ds-artboard[data-selectable='true']:not([data-chosen='true']):hover .ds-artboard-frame-box {
+			outline: 2px solid color-mix(in oklab, var(--nv-accent) 55%, var(--nv-border-strong));
+			outline-offset: 0;
+			box-shadow: var(--nv-shadow-float);
+			transform: translateY(-2px);
+		}
+
+		.ds-artboard[data-selectable='true']:not([data-chosen='true']):hover .ds-inline-radio {
+			color: var(--nv-text);
+		}
+
+		.ds-artboard[data-selectable='true']:not([data-chosen='true']):hover .ds-radio-dot {
+			border-color: var(--nv-accent);
+		}
+	}
+
+	.ds-artboard[data-selectable='true']:active .ds-artboard-frame-box {
+		transform: scale(0.992);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ds-artboard[data-selectable='true']:not([data-chosen='true']):hover .ds-artboard-frame-box,
+		.ds-artboard[data-selectable='true']:active .ds-artboard-frame-box {
+			transform: none;
+		}
 	}
 
 	.ds-artboard-frame-scaled {

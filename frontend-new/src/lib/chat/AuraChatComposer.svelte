@@ -547,7 +547,6 @@
 					<div class="ac-stacked-left">
 						{@render attachBtn()}
 						{@render modelPickerSlot()}
-						{@render summonSlot()}
 					</div>
 					<span class="ac-spacer"></span>
 					<div class="ac-stacked-right">
