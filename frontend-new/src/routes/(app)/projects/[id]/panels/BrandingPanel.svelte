@@ -9,6 +9,7 @@
 	import Input from '$lib/ui/primitives/Input.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
+	import Tabs from '$lib/ui/primitives/Tabs.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
@@ -79,12 +80,11 @@
 	let bannerInput = $state<HTMLInputElement>();
 	let localIconUrl = $state<string | null>(null);
 	let localBannerUrl = $state<string | null>(null);
-	let tabEls = $state<HTMLButtonElement[]>([]);
 
-	const tabs = $derived<{ id: BrandingTab; label: string }[]>([
-		{ id: 'browser', label: m.branding_tab_browser() },
-		{ id: 'social', label: m.branding_tab_social() },
-		{ id: 'badge', label: m.branding_tab_badge() },
+	const tabs = $derived<{ value: BrandingTab; label: string }[]>([
+		{ value: 'browser', label: m.branding_tab_browser() },
+		{ value: 'social', label: m.branding_tab_social() },
+		{ value: 'badge', label: m.branding_tab_badge() },
 	]);
 
 	const effectiveTabTitle = $derived(tabTitle.trim() || fallbackTitle || m.branding_tab_title_placeholder());
@@ -147,15 +147,6 @@
 		onRemoveBanner?.();
 	}
 
-	function handleTabKeyDown(event: KeyboardEvent, index: number) {
-		if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-		event.preventDefault();
-		const step = event.key === 'ArrowRight' ? 1 : -1;
-		const nextIndex = (index + step + tabs.length) % tabs.length;
-		activeTab = tabs[nextIndex].id;
-		tabEls[nextIndex]?.focus();
-	}
-
 	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
 		onSave?.({
@@ -190,23 +181,12 @@
 		/>
 	{:else}
 		<form class="br-form" onsubmit={handleSubmit}>
-			<div class="br-tabs" role="tablist" aria-label={m.workspace_branding()}>
-				{#each tabs as tab, idx (tab.id)}
-					<button
-						bind:this={tabEls[idx]}
-						type="button"
-						role="tab"
-						class="br-tab"
-						aria-selected={activeTab === tab.id}
-						tabindex={activeTab === tab.id ? 0 : -1}
-						data-active={activeTab === tab.id ? 'true' : undefined}
-						onclick={() => (activeTab = tab.id)}
-						onkeydown={(event) => handleTabKeyDown(event, idx)}
-					>
-						{tab.label}
-					</button>
-				{/each}
-			</div>
+			<Tabs
+				ariaLabel={m.workspace_branding()}
+				options={tabs}
+				value={activeTab}
+				onchange={(next) => (activeTab = next as BrandingTab)}
+			/>
 
 			{#if activeTab === 'browser'}
 				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_browser()}>
@@ -498,55 +478,7 @@
 		flex-direction: column;
 		gap: 24px;
 		width: 100%;
-		max-width: 960px;
 		min-width: 0;
-	}
-
-	.br-tabs {
-		display: flex;
-		align-items: center;
-		gap: 24px;
-		border-bottom: 1px solid var(--nv-border);
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-
-	.br-tabs::-webkit-scrollbar {
-		display: none;
-	}
-
-	.br-tab {
-		position: relative;
-		flex: 0 0 auto;
-		padding: 8px 0 12px;
-		border: none;
-		background: transparent;
-		color: var(--nv-text-2);
-		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
-		white-space: nowrap;
-		cursor: pointer;
-		transition: color var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.br-tab:hover {
-			color: var(--nv-text);
-		}
-	}
-
-	.br-tab[data-active='true'] {
-		color: var(--nv-text);
-		font-weight: var(--nv-weight-medium, 500);
-	}
-
-	.br-tab[data-active='true']::after {
-		content: '';
-		position: absolute;
-		inset-inline: 0;
-		bottom: -1px;
-		height: 2px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-text);
 	}
 
 	.br-grid {

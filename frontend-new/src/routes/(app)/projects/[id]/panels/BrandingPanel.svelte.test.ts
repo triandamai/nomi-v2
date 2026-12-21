@@ -68,7 +68,8 @@ describe('BrandingPanel (FE + BE branding flow)', () => {
 		expect(allTabs).toEqual(['Browser tab', 'Social media', 'Built with Nomi badge']);
 
 		const formEl = target.querySelector('.br-form') as HTMLElement;
-		expect(parseFloat(getComputedStyle(formEl).maxWidth)).toBe(960);
+		expect(getComputedStyle(formEl).maxWidth).toBe('none');
+		expect(target.querySelector('.nv-tabs')).not.toBeNull();
 		expect(target.querySelector('.br-icon-card')).not.toBeNull();
 
 		await expect.element(browserTab).toHaveAttribute('aria-selected', 'true');

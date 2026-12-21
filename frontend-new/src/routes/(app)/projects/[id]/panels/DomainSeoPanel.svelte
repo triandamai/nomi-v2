@@ -649,7 +649,6 @@
 		container-type: inline-size;
 		display: flex;
 		width: 100%;
-		max-width: 960px;
 		min-width: 0;
 		flex-direction: column;
 		gap: 20px;

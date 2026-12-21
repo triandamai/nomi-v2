@@ -17,6 +17,7 @@
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
+	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
@@ -190,28 +191,17 @@
 					{uploading ? m.media_uploading() : m.media_upload()}
 				</Button>
 			{/if}
-			<div class="fm-view-toggle" role="group" aria-label="View mode">
-				<button
-					type="button"
-					class="fm-view-btn"
-					class:active={viewMode === 'list'}
-					aria-label="List view"
-					aria-pressed={viewMode === 'list'}
-					onclick={() => (viewMode = 'list')}
-				>
-					<Icon icon={List} size={14} />
-				</button>
-				<button
-					type="button"
-					class="fm-view-btn"
-					class:active={viewMode === 'grid'}
-					aria-label="Grid view"
-					aria-pressed={viewMode === 'grid'}
-					onclick={() => (viewMode = 'grid')}
-				>
-					<Icon icon={LayoutGrid} size={14} />
-				</button>
-			</div>
+			<Segmented
+				role="group"
+				ariaLabel="View mode"
+				size="md"
+				value={viewMode}
+				options={[
+					{ value: 'list', label: 'List view', icon: List, iconOnly: true },
+					{ value: 'grid', label: 'Grid view', icon: LayoutGrid, iconOnly: true },
+				]}
+				onchange={(next) => (viewMode = next as 'list' | 'grid')}
+			/>
 		</div>
 	</div>
 
@@ -481,32 +471,6 @@
 
 	.fm-filter-wrap {
 		width: 132px;
-	}
-
-	.fm-view-toggle {
-		display: inline-flex;
-		padding: 2px;
-		background: var(--nv-surface-2);
-		border: 1px solid var(--nv-border);
-		border-radius: var(--nv-r-sm);
-	}
-
-	.fm-view-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 28px;
-		height: 28px;
-		border: none;
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		color: var(--nv-text-2);
-		cursor: pointer;
-	}
-
-	.fm-view-btn.active {
-		background: var(--nv-surface);
-		color: var(--nv-text);
 	}
 
 	.fm-subbar {

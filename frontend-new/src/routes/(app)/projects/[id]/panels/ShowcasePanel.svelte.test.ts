@@ -59,13 +59,16 @@ describe('ShowcasePanel', () => {
 	});
 
 	it('renders the description textarea flush inside the rich-text container with zero double border or inner radius seam', async () => {
-		const host = inRoot(760, 'light');
+		const host = inRoot(1160, 'light');
 		await render(ShowcasePanel, {
 			target: host,
 			props: {
 				showcase: sampleShowcase,
 			},
 		});
+
+		const root = host.querySelector('.sc-root') as HTMLElement;
+		expect(root.getBoundingClientRect().width).toBeGreaterThanOrEqual(1120);
 
 		const editorBox = host.querySelector('.sc-editor-box') as HTMLElement;
 		const textarea = editorBox?.querySelector('textarea') as HTMLTextAreaElement;

@@ -320,7 +320,6 @@
 		flex-direction: column;
 		gap: 16px;
 		width: 100%;
-		max-width: 960px;
 		color: var(--nv-text);
 		font-family: var(--nv-font-sans);
 	}

@@ -10,6 +10,7 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
+	import RadioGroup from '$lib/ui/primitives/RadioGroup.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
@@ -237,49 +238,19 @@
 								<div class="ms-row-copy">
 									<span class="ms-label">{m.settings_analytics_label()}</span>
 								</div>
-								<div class="ms-radio-group" role="radiogroup" aria-label={m.settings_analytics_label()}>
-									<label class="ms-radio-opt">
-										<input
-											type="radio"
-											name="analytics-mode"
-											value="on"
-											checked={draftAnalytics === 'on'}
-											disabled={!canEdit}
-											onchange={() => (draftAnalytics = 'on')}
-										/>
-										<span class="ms-radio-copy">
-											<span class="ms-label">{m.settings_analytics_on()}</span>
-											<span class="ms-hint">{m.settings_analytics_on_hint()}</span>
-										</span>
-									</label>
-									<label class="ms-radio-opt">
-										<input
-											type="radio"
-											name="analytics-mode"
-											value="gdpr"
-											checked={draftAnalytics === 'gdpr'}
-											disabled={!canEdit}
-											onchange={() => (draftAnalytics = 'gdpr')}
-										/>
-										<span class="ms-radio-copy">
-											<span class="ms-label">{m.settings_analytics_gdpr()}</span>
-											<span class="ms-hint">{m.settings_analytics_gdpr_hint()}</span>
-										</span>
-									</label>
-									<label class="ms-radio-opt">
-										<input
-											type="radio"
-											name="analytics-mode"
-											value="off"
-											checked={draftAnalytics === 'off'}
-											disabled={!canEdit}
-											onchange={() => (draftAnalytics = 'off')}
-										/>
-										<span class="ms-radio-copy">
-											<span class="ms-label">{m.settings_analytics_off()}</span>
-											<span class="ms-hint">{m.settings_analytics_off_hint()}</span>
-										</span>
-									</label>
+								<div class="ms-radio-wrap">
+									<RadioGroup
+										name="analytics-mode"
+										ariaLabel={m.settings_analytics_label()}
+										value={draftAnalytics}
+										disabled={!canEdit}
+										options={[
+											{ value: 'on', label: m.settings_analytics_on(), hint: m.settings_analytics_on_hint() },
+											{ value: 'gdpr', label: m.settings_analytics_gdpr(), hint: m.settings_analytics_gdpr_hint() },
+											{ value: 'off', label: m.settings_analytics_off(), hint: m.settings_analytics_off_hint() },
+										]}
+										onchange={(next) => (draftAnalytics = next as ProjectAnalyticsMode)}
+									/>
 								</div>
 							</div>
 						</div>
@@ -629,31 +600,10 @@
 		white-space: nowrap;
 	}
 
-	.ms-radio-group {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		width: 260px;
+	.ms-radio-wrap {
+		width: 300px;
 		max-width: 100%;
 		flex-shrink: 0;
-	}
-
-	.ms-radio-opt {
-		display: flex;
-		align-items: flex-start;
-		gap: 8px;
-		cursor: pointer;
-	}
-
-	.ms-radio-opt input {
-		margin-top: 4px;
-		accent-color: var(--nv-accent);
-	}
-
-	.ms-radio-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
 	}
 
 	.ms-actions {
@@ -686,7 +636,7 @@
 		}
 
 		.ms-row-control,
-		.ms-radio-group {
+		.ms-radio-wrap {
 			width: 100%;
 		}
 	}

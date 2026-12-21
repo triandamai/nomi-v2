@@ -15,9 +15,11 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
+	import RadioGroup from '$lib/ui/primitives/RadioGroup.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
+	import Tabs from '$lib/ui/primitives/Tabs.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
 	export type SeoAuditTab = 'latest' | 'history' | 'autopilot';
@@ -152,51 +154,30 @@
 </script>
 
 <div class="sa-root {className}">
-	<div class="sa-header">
-		<div class="sa-tabs" role="tablist" aria-label={m.seo_audit_title()}>
-			<button
-				type="button"
-				role="tab"
-				class="sa-tab"
-				class:active={activeTab === 'latest'}
-				aria-selected={activeTab === 'latest'}
-				onclick={() => (activeTab = 'latest')}
-			>
-				{m.seo_audit_tab_latest()}
-			</button>
-			<button
-				type="button"
-				role="tab"
-				class="sa-tab"
-				class:active={activeTab === 'history'}
-				aria-selected={activeTab === 'history'}
-				onclick={() => (activeTab = 'history')}
-			>
-				{m.seo_audit_tab_history()}
-			</button>
-			<button
-				type="button"
-				role="tab"
-				class="sa-tab"
-				class:active={activeTab === 'autopilot'}
-				aria-selected={activeTab === 'autopilot'}
-				onclick={() => (activeTab = 'autopilot')}
-			>
-				{m.seo_audit_tab_autopilot()}
-			</button>
-		</div>
-		{#if canEdit}
-			<Button
-				variant="primary"
-				size="sm"
-				loading={running}
-				onclick={() => onRunAudit?.('quick')}
-			>
-				<Icon icon={Play} size={14} />
-				{running ? m.seo_audit_running() : m.seo_audit_run()}
-			</Button>
-		{/if}
-	</div>
+	<Tabs
+		ariaLabel={m.seo_audit_title()}
+		value={activeTab}
+		options={[
+			{ value: 'latest', label: m.seo_audit_tab_latest() },
+			{ value: 'history', label: m.seo_audit_tab_history() },
+			{ value: 'autopilot', label: m.seo_audit_tab_autopilot() },
+		]}
+		onchange={(next) => (activeTab = next as SeoAuditTab)}
+	>
+		{#snippet trailing()}
+			{#if canEdit}
+				<Button
+					variant="primary"
+					size="sm"
+					loading={running}
+					onclick={() => onRunAudit?.('quick')}
+				>
+					<Icon icon={Play} size={14} />
+					{running ? m.seo_audit_running() : m.seo_audit_run()}
+				</Button>
+			{/if}
+		{/snippet}
+	</Tabs>
 
 	{#if loading && !overview}
 		<div class="sa-skeleton">
@@ -518,34 +499,24 @@
 			</section>
 
 			<section class="sa-card">
-				<h3 class="sa-card-title">{m.seo_audit_autopilot_fixes()}</h3>
-				<div class="sa-radio-list" role="radiogroup" aria-label={m.seo_audit_autopilot_fixes()}>
-					{#each [
-						{ value: 'off', label: m.seo_audit_autopilot_off(), hint: m.seo_audit_autopilot_off_desc(), recommended: false },
-						{ value: 'critical_high', label: m.seo_audit_autopilot_critical(), hint: m.seo_audit_autopilot_critical_desc(), recommended: true },
-						{ value: 'all', label: m.seo_audit_autopilot_all(), hint: m.seo_audit_autopilot_all_desc(), recommended: false },
-					] as opt (opt.value)}
-						<label class="sa-radio-row">
-							<input
-								type="radio"
-								name="seo-auto-fix"
-								value={opt.value}
-								checked={overview.autopilot.auto_fix_mode === opt.value}
-								disabled={!canEdit || savingAutopilot}
-								onchange={() => onSaveAutopilot?.({ auto_fix_mode: opt.value })}
-							/>
-							<span class="sa-setting-copy">
-								<span class="sa-setting-label">
-									{opt.label}
-									{#if opt.recommended}
-										<Badge tone="accent">{m.seo_audit_autopilot_recommended()}</Badge>
-									{/if}
-								</span>
-								<span class="sa-setting-hint">{opt.hint}</span>
-							</span>
-						</label>
-					{/each}
-				</div>
+				<h3 id="sa-autofix-heading" class="sa-card-title">{m.seo_audit_autopilot_fixes()}</h3>
+				<RadioGroup
+					name="seo-auto-fix"
+					ariaLabelledby="sa-autofix-heading"
+					value={overview.autopilot.auto_fix_mode}
+					disabled={!canEdit || savingAutopilot}
+					options={[
+						{ value: 'off', label: m.seo_audit_autopilot_off(), hint: m.seo_audit_autopilot_off_desc() },
+						{
+							value: 'critical_high',
+							label: m.seo_audit_autopilot_critical(),
+							hint: m.seo_audit_autopilot_critical_desc(),
+							badge: m.seo_audit_autopilot_recommended(),
+						},
+						{ value: 'all', label: m.seo_audit_autopilot_all(), hint: m.seo_audit_autopilot_all_desc() },
+					]}
+					onchange={(next) => onSaveAutopilot?.({ auto_fix_mode: next })}
+				/>
 
 				<div class="sa-setting-row sa-setting-divider">
 					<div class="sa-setting-copy">
@@ -571,44 +542,6 @@
 		gap: 16px;
 		color: var(--nv-text);
 		font-family: var(--nv-font-sans);
-	}
-
-	.sa-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		border-bottom: 1px solid var(--nv-border);
-	}
-
-	.sa-tabs {
-		display: flex;
-		align-items: center;
-		gap: 20px;
-		overflow-x: auto;
-	}
-
-	.sa-tab {
-		background: transparent;
-		border: none;
-		border-bottom: 2px solid transparent;
-		padding: 12px 0;
-		font-size: var(--nv-text-md);
-		font-weight: 400;
-		color: var(--nv-text-2);
-		cursor: pointer;
-		white-space: nowrap;
-		transition: color 140ms var(--nv-ease-out), border-color 140ms var(--nv-ease-out);
-	}
-
-	.sa-tab:hover {
-		color: var(--nv-text);
-	}
-
-	.sa-tab.active {
-		color: var(--nv-text);
-		font-weight: 500;
-		border-bottom-color: var(--nv-text);
 	}
 
 	.sa-skeleton {
@@ -924,8 +857,7 @@
 		color: var(--nv-text);
 	}
 
-	.sa-setting-list,
-	.sa-radio-list {
+	.sa-setting-list {
 		display: flex;
 		flex-direction: column;
 	}
@@ -941,23 +873,6 @@
 	.sa-setting-row + .sa-setting-row,
 	.sa-setting-divider {
 		border-top: 1px solid var(--nv-border);
-	}
-
-	.sa-radio-row {
-		display: flex;
-		align-items: flex-start;
-		gap: 12px;
-		padding: 12px 0;
-		cursor: pointer;
-	}
-
-	.sa-radio-row + .sa-radio-row {
-		border-top: 1px solid var(--nv-border);
-	}
-
-	.sa-radio-row input {
-		margin-top: 4px;
-		accent-color: var(--nv-accent);
 	}
 
 	.sa-setting-copy {

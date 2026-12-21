@@ -658,7 +658,7 @@ describe('DomainSeoPanel', () => {
 		});
 
 		const root = domHost.querySelector('.dm-root') as HTMLElement;
-		expect(root.getBoundingClientRect().width).toBeLessThanOrEqual(964);
+		expect(root.getBoundingClientRect().width).toBeGreaterThanOrEqual(1120);
 
 		const secTitle = domHost.querySelector('.dm-sec-title') as HTMLElement;
 		expect(getComputedStyle(secTitle).textTransform).toBe('none');

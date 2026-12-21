@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { Lock, RefreshCw } from '@lucide/svelte';
+	import { RefreshCw } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { AnalyticsRangeKey, ProjectAnalyticsOverview } from '$lib/adapters/api';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
@@ -31,6 +32,7 @@
 
 	let activeMetric = $state<AnalyticsMetricKey>('visitors');
 	let viewMode = $state<'chart' | 'table'>('chart');
+	let chartWidth = $state(0);
 
 	const ranges: { key: AnalyticsRangeKey; label: string; pro: boolean }[] = [
 		{ key: '24h', label: m.analytics_range_24h(), pro: false },
@@ -77,18 +79,20 @@
 		const values = pts.map((p) => p[activeMetric]);
 		const rawMax = Math.max(0, ...values);
 		const maxVal = rawMax > 0 ? rawMax : 1;
-		const w = 640;
+		const w = Math.max(320, Math.round(chartWidth || 640));
 		const h = 220;
-		const padL = 44;
+		const padL = 52;
 		const padR = 16;
-		const padT = 16;
+		const padT = 12;
 		const padB = 28;
 		const plotW = w - padL - padR;
 		const plotH = h - padT - padB;
+		const labelStep = w < 440 && pts.length > 5 ? 2 : 1;
 		const coords = pts.map((pt, idx) => {
 			const x = pts.length <= 1 ? padL + plotW / 2 : padL + (idx / (pts.length - 1)) * plotW;
 			const y = padT + plotH - (pt[activeMetric] / maxVal) * plotH;
-			return { x, y, label: pt.label, value: pt[activeMetric] };
+			const showLabel = idx === 0 || idx === pts.length - 1 || idx % labelStep === 0;
+			return { x, y, label: pt.label, value: pt[activeMetric], showLabel };
 		});
 		const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
 		const areaPath =
@@ -116,49 +120,34 @@
 
 <div class="an-root {className}">
 	<div class="an-topbar">
-		<div class="an-view-switch" role="group" aria-label="Display mode">
-			<button
-				type="button"
-				class="an-pill"
-				class:active={viewMode === 'chart'}
-				aria-pressed={viewMode === 'chart'}
-				onclick={() => (viewMode = 'chart')}
-			>
-				{m.analytics_view_chart()}
-			</button>
-			<button
-				type="button"
-				class="an-pill"
-				class:active={viewMode === 'table'}
-				aria-pressed={viewMode === 'table'}
-				onclick={() => (viewMode = 'table')}
-			>
-				{m.analytics_view_table()}
-			</button>
-		</div>
+		<Segmented
+			role="group"
+			ariaLabel="Display mode"
+			size="md"
+			value={viewMode}
+			options={[
+				{ value: 'chart', label: m.analytics_view_chart() },
+				{ value: 'table', label: m.analytics_view_table() },
+			]}
+			onchange={(next) => (viewMode = next as 'chart' | 'table')}
+		/>
 
 		<div class="an-controls">
 			<Button variant="ghost" size="sm" iconOnly ariaLabel={m.email_refresh()} onclick={onRetry}>
 				<Icon icon={RefreshCw} size={14} />
 			</Button>
-			<div class="an-range-bar" role="group" aria-label="Time range">
-				{#each ranges as item (item.key)}
-					{@const locked = item.pro && !(analytics?.can_use_extended_ranges ?? false)}
-					<button
-						type="button"
-						class="an-range-btn"
-						class:active={range === item.key}
-						class:locked
-						aria-pressed={range === item.key}
-						onclick={() => onRangeChange?.(item.key)}
-					>
-						<span>{item.label}</span>
-						{#if locked}
-							<Icon icon={Lock} size={12} />
-						{/if}
-					</button>
-				{/each}
-			</div>
+			<Segmented
+				role="group"
+				ariaLabel="Time range"
+				size="md"
+				value={range}
+				options={ranges.map((item) => ({
+					value: item.key,
+					label: item.label,
+					locked: item.pro && !(analytics?.can_use_extended_ranges ?? false),
+				}))}
+				onchange={(next) => onRangeChange?.(next as AnalyticsRangeKey)}
+			/>
 		</div>
 	</div>
 
@@ -201,42 +190,46 @@
 
 		<section class="an-chart-card">
 			{#if viewMode === 'chart'}
-				<svg
-					class="an-svg"
-					viewBox={`0 0 ${chartGeometry.w} ${chartGeometry.h}`}
-					role="img"
-					aria-label="Analytics time series"
-				>
-					{#each chartGeometry.ticks as tick (tick.y)}
-						<line
-							class="an-grid-line"
-							x1={chartGeometry.padL}
-							x2={chartGeometry.w - chartGeometry.padR}
-							y1={tick.y}
-							y2={tick.y}
-						/>
-						<text class="an-axis-text" x={chartGeometry.padL - 8} y={tick.y + 4} text-anchor="end">
-							{tick.label}
-						</text>
-					{/each}
-					{#if chartGeometry.areaPath}
-						<path class="an-area" d={chartGeometry.areaPath} />
-					{/if}
-					{#if chartGeometry.linePath}
-						<path class="an-line" d={chartGeometry.linePath} />
-					{/if}
-					{#each chartGeometry.coords as pt, idx (pt.label + idx)}
-						<circle class="an-point" cx={pt.x} cy={pt.y} r="3" />
-						<text
-							class="an-axis-text"
-							x={pt.x}
-							y={chartGeometry.h - 8}
-							text-anchor={idx === 0 ? 'start' : idx === chartGeometry.coords.length - 1 ? 'end' : 'middle'}
-						>
-							{pt.label}
-						</text>
-					{/each}
-				</svg>
+				<div class="an-chart-frame" bind:clientWidth={chartWidth}>
+					<svg
+						class="an-svg"
+						viewBox={`0 0 ${chartGeometry.w} ${chartGeometry.h}`}
+						role="img"
+						aria-label="Analytics time series"
+					>
+						{#each chartGeometry.ticks as tick (tick.y)}
+							<line
+								class="an-grid-line"
+								x1={chartGeometry.padL}
+								x2={chartGeometry.w - chartGeometry.padR}
+								y1={tick.y}
+								y2={tick.y}
+							/>
+							<text class="an-axis-text" x={chartGeometry.padL - 12} y={tick.y + 4} text-anchor="end">
+								{tick.label}
+							</text>
+						{/each}
+						{#if chartGeometry.areaPath}
+							<path class="an-area" d={chartGeometry.areaPath} />
+						{/if}
+						{#if chartGeometry.linePath}
+							<path class="an-line" d={chartGeometry.linePath} />
+						{/if}
+						{#each chartGeometry.coords as pt, idx (pt.label + idx)}
+							<circle class="an-point" cx={pt.x} cy={pt.y} r="3.5" />
+							{#if pt.showLabel}
+								<text
+									class="an-axis-text"
+									x={pt.x}
+									y={chartGeometry.h - 8}
+									text-anchor={idx === 0 ? 'start' : idx === chartGeometry.coords.length - 1 ? 'end' : 'middle'}
+								>
+									{pt.label}
+								</text>
+							{/if}
+						{/each}
+					</svg>
+				</div>
 			{:else}
 				<div class="an-table-wrap" data-nv-scroll>
 					<table class="an-table">
@@ -313,49 +306,11 @@
 		flex-wrap: wrap;
 	}
 
-	.an-view-switch,
-	.an-range-bar {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 4px;
-		background: var(--nv-surface-2);
-		border: 1px solid var(--nv-border);
-		border-radius: var(--nv-r-sm);
-	}
-
 	.an-controls {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 		flex-wrap: wrap;
-	}
-
-	.an-pill,
-	.an-range-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 4px 10px;
-		border: none;
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		color: var(--nv-text-2);
-		font-size: var(--nv-text-sm);
-		font-weight: 400;
-		cursor: pointer;
-		white-space: nowrap;
-	}
-
-	.an-pill.active,
-	.an-range-btn.active {
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-weight: 500;
-	}
-
-	.an-range-btn.locked {
-		color: var(--nv-text-3);
 	}
 
 	.an-skeleton {
@@ -434,9 +389,14 @@
 		padding: 16px;
 	}
 
+	.an-chart-frame {
+		width: 100%;
+		min-width: 0;
+	}
+
 	.an-svg {
 		width: 100%;
-		height: auto;
+		height: 220px;
 		display: block;
 	}
 
@@ -446,8 +406,8 @@
 	}
 
 	.an-axis-text {
-		fill: var(--nv-text-2);
-		font-size: 11px;
+		fill: var(--nv-text-3);
+		font-size: var(--nv-text-meta);
 		font-family: var(--nv-font-sans);
 		font-variant-numeric: tabular-nums;
 	}
@@ -466,6 +426,8 @@
 
 	.an-point {
 		fill: var(--nv-accent);
+		stroke: var(--nv-surface);
+		stroke-width: 1.5;
 	}
 
 	.an-table-wrap {

@@ -1,8 +1,25 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import '$lib/ui/tokens.css';
 import type { ProjectAnalyticsOverview } from '$lib/adapters/api';
 import AnalyticsPanel from './AnalyticsPanel.svelte';
+
+const hosts: HTMLElement[] = [];
+
+function inRoot(width = 1200, theme: 'light' | 'dark' = 'light'): HTMLElement {
+	const host = document.createElement('div');
+	host.setAttribute('data-nv-root', '');
+	host.setAttribute('data-theme', theme);
+	host.style.width = `${width}px`;
+	document.body.append(host);
+	hosts.push(host);
+	return host;
+}
+
+afterEach(() => {
+	while (hosts.length) hosts.pop()?.remove();
+});
 
 const sampleAnalytics: ProjectAnalyticsOverview = {
 	range: '7d',
@@ -60,5 +77,29 @@ describe('AnalyticsPanel', () => {
 			},
 		});
 		await expect.element(page.getByText(/no data available/i).first()).toBeVisible();
+	});
+
+	it('keeps compact fixed chart height and 1:1 viewBox scaling without bloated axis text on wide screens', async () => {
+		await page.viewport(1440, 900);
+		const host = inRoot(1200, 'light');
+		await render(AnalyticsPanel, {
+			target: host,
+			props: {
+				analytics: sampleAnalytics,
+			},
+		});
+
+		const svg = host.querySelector('.an-svg') as SVGSVGElement;
+		expect(svg).not.toBeNull();
+		const rect = svg.getBoundingClientRect();
+		expect(rect.height).toBeLessThanOrEqual(240);
+		expect(rect.height).toBeGreaterThanOrEqual(180);
+
+		const vbParts = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number);
+		expect(vbParts[2]).toBeGreaterThanOrEqual(1000);
+		expect(Math.abs(vbParts[2] - rect.width)).toBeLessThanOrEqual(4);
+
+		const axisText = svg.querySelector('.an-axis-text') as SVGTextElement;
+		expect(parseFloat(getComputedStyle(axisText).fontSize)).toBe(12);
 	});
 });

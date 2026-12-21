@@ -22,6 +22,7 @@
 	import Input from '$lib/ui/primitives/Input.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import Tabs from '$lib/ui/primitives/Tabs.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
@@ -156,27 +157,19 @@
 <div class="em-root {className}">
 	<input bind:this={csvInput} type="file" accept=".csv,text/csv" class="em-hidden" onchange={handleCsvFile} />
 
-	<div class="em-tabs" role="tablist" aria-label={m.email_title()}>
-		{#each [
-			{ id: 'verify', label: m.email_tab_verify() },
-			{ id: 'send', label: m.email_tab_send() },
-			{ id: 'receive', label: m.email_tab_receive() },
-			{ id: 'history', label: m.email_tab_history() },
-			{ id: 'suppressions', label: m.email_tab_suppressions() },
-			{ id: 'reputation', label: m.email_tab_reputation() },
-		] as tab (tab.id)}
-			<button
-				type="button"
-				role="tab"
-				class="em-tab"
-				class:active={activeTab === tab.id}
-				aria-selected={activeTab === tab.id}
-				onclick={() => (activeTab = tab.id as EmailTab)}
-			>
-				{tab.label}
-			</button>
-		{/each}
-	</div>
+	<Tabs
+		ariaLabel={m.email_title()}
+		value={activeTab}
+		options={[
+			{ value: 'verify', label: m.email_tab_verify() },
+			{ value: 'send', label: m.email_tab_send() },
+			{ value: 'receive', label: m.email_tab_receive() },
+			{ value: 'history', label: m.email_tab_history() },
+			{ value: 'suppressions', label: m.email_tab_suppressions() },
+			{ value: 'reputation', label: m.email_tab_reputation() },
+		]}
+		onchange={(next) => (activeTab = next as EmailTab)}
+	/>
 
 	{#if loading && !overview}
 		<div class="em-skeleton">
@@ -568,38 +561,6 @@
 
 	.em-hidden {
 		display: none;
-	}
-
-	.em-tabs {
-		display: flex;
-		align-items: center;
-		gap: 20px;
-		border-bottom: 1px solid var(--nv-border);
-		overflow-x: auto;
-	}
-
-	.em-tab {
-		background: transparent;
-		border: none;
-		border-bottom: 2px solid transparent;
-		padding: 12px 0;
-		margin-bottom: -1px;
-		font-size: var(--nv-text-md);
-		font-weight: 400;
-		color: var(--nv-text-2);
-		cursor: pointer;
-		white-space: nowrap;
-		transition: color 140ms var(--nv-ease-out), border-color 140ms var(--nv-ease-out);
-	}
-
-	.em-tab:hover {
-		color: var(--nv-text);
-	}
-
-	.em-tab.active {
-		color: var(--nv-text);
-		font-weight: 500;
-		border-bottom-color: var(--nv-text);
 	}
 
 	.em-skeleton {
