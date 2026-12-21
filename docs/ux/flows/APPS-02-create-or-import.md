@@ -1,13 +1,13 @@
 # APPS-02 — Create a new app or import a repo
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** APPS
 - **Routes:** `/(app)/projects`
 - **Backend:** `projects.rs`, `project_import.rs`, `github.rs`
 - **Preview:** `/redesign?view=apps`
 - **Flow:** `docs/ux/flows/APPS-02-create-or-import.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want to start a web app, deck or video from a prompt or template, or import an existing GitHub repo, so that I can begin from where I am.
@@ -54,6 +54,6 @@ As a builder, I want to start a web app, deck or video from a prompt or template
 - GitHub import inspection is omitted from the static `/redesign` preview; production calls `project_import.rs`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light in the preview
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light in the preview
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

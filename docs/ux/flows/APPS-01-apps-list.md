@@ -1,13 +1,13 @@
 # APPS-01 — Find and open my apps
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** APPS
 - **Routes:** `/(app)/projects`
 - **Backend:** `projects.rs`
 - **Preview:** `/redesign?view=apps`
 - **Flow:** `docs/ux/flows/APPS-01-apps-list.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want to see all my apps with their status and filter them, so that I get to the one I need fast.
@@ -54,6 +54,6 @@ As a builder, I want to see all my apps with their status and filter them, so th
 - Route-local: workspace filtering, sorting, and `ProjectCard` data mapping inside `/(app)/projects`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light in the preview
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light in the preview
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

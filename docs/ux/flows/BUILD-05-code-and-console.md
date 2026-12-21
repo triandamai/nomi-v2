@@ -1,13 +1,13 @@
 # BUILD-05 — Read the code and the live logs
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_sandbox.rs`, `project_edit.rs`, `project_runtime.rs`
 - **Preview:** `/redesign?view=build&tool=code`
 - **Flow:** `docs/ux/flows/BUILD-05-code-and-console.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a technical builder, I want to browse files, see the running app's logs and ask Koda about a file, so that I understand and steer the build.
@@ -60,6 +60,6 @@ As a technical builder, I want to browse files, see the running app's logs and a
 - Live logs poll `GET /api/projects/:id/sandbox/logs?offset=` for sandboxed apps and `GET /api/projects/:id/deploy/logs?tail=40` for published runtime logs; errors are detected from real log lines without synthetic entries.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light in the preview
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light in the preview
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

@@ -1,13 +1,13 @@
 # BUILD-04 — Review and export a video
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `design_studio.rs`, `project_export.rs`
 - **Preview:** `/redesign?view=build`
 - **Flow:** `docs/ux/flows/BUILD-04-video-studio.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want Sora to make a short video I can play scene by scene and export as MP4, so that I can post it.
@@ -58,6 +58,6 @@ As a builder, I want Sora to make a short video I can play scene by scene and ex
 - **Omitted until backend lands:** a "Files" history list of previously rendered MP4 exports is intentionally omitted (never faked) because `GET /api/sessions/:id/design/exports` is not built yet (recorded in `frontend-new/BACKEND_TODO.md` under *A design's exports, listed*).
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

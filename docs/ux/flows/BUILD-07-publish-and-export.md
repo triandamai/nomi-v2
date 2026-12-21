@@ -1,13 +1,13 @@
 # BUILD-07 — Publish, roll back, or take my code with me
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `deploy.rs`, `custom_domains.rs`, `project_versions.rs`, `project_export.rs`, `domain.rs`
 - **Preview:** `/redesign?view=build&tool=deployments`
 - **Flow:** `docs/ux/flows/BUILD-07-publish-and-export.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want to publish to *.apps.nomi.build or my own domain, roll back to any version and export the full repo at any time, so that the app is live and still mine.
@@ -67,6 +67,6 @@ As a builder, I want to publish to *.apps.nomi.build or my own domain, roll back
 - `/redesign` shows a static placeholder change count; production reads real `unpublished_changes` from `GET /projects/[id]/deploy`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light in the preview
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light in the preview
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

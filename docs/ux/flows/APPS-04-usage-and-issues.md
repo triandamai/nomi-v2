@@ -1,13 +1,13 @@
 # APPS-04 — Check traffic, usage and problems of a live app
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** APPS
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_usage.rs`, `project_issues.rs`, `usage.rs`
 - **Preview:** `/redesign?view=build&tool=monitor`
 - **Flow:** `docs/ux/flows/APPS-04-usage-and-issues.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As the owner of a live app, I want traffic, resource use and runtime problems in one place, so that I know it is healthy and what it costs.
@@ -62,6 +62,6 @@ As the owner of a live app, I want traffic, resource use and runtime problems in
 - Runtime traffic, uptime, container CPU/memory, logs, and grouped runtime errors map directly to `GET /api/projects/:id/deploy/metrics?range=1h|24h|7d`, `GET /api/projects/:id/deploy/usage`, and `GET /api/projects/:id/deploy/logs?tail=40`. The UI shows only real backend data and never fabricates synthetic crash stack traces.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

@@ -1,13 +1,13 @@
 # BUILD-09 — Take turns with Koda and approve publishes together
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `turn_queue.rs`, `publish_requests.rs`, `realtime.rs`
 - **Preview:** `/redesign?view=build`
 - **Flow:** `docs/ux/flows/BUILD-09-turn-queue-and-requests.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a team sharing one app, I want prompts to Koda to queue in order and publishing to need an owner's approval, so that we never overwrite each other.
@@ -60,6 +60,6 @@ As a team sharing one app, I want prompts to Koda to queue in order and publishi
 - **Omitted until backend lands:** ephemeral teammate cursor-chat bubbles next to live cursors are intentionally omitted (never stubbed or faked) because `ProjectClientFrame` in `backend/crates/nomi-server/src/routes/project_presence.rs` supports only `where | typing | cursor | focus | follow_sync` (recorded in `frontend-new/BACKEND_TODO.md` under *Ephemeral teammate cursor-chat bubbles*).
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

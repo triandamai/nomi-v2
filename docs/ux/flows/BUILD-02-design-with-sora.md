@@ -1,13 +1,13 @@
 # BUILD-02 — Compare and pick a design with Sora
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/chat/[id]/design`
 - **Backend:** `design_studio.rs`, `design_bridge.js`
 - **Preview:** `/redesign?view=build&tool=design`
 - **Flow:** `docs/ux/flows/BUILD-02-design-with-sora.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want Sora to show a few design directions I can compare, revise and send to Koda, so that the app looks right before code is written.
@@ -58,6 +58,6 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 - Route-local: `/(app)/chat/[id]/design/+page.server.ts` sets `v4: true` and `+page.svelte` wraps `DesignStudio` in `[data-nv-root][data-theme={theme}]`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
+- [x] Desktop, tablet and mobile in dark and light
 - [x] Every state above reachable and covered by Chromium component tests (`src/lib/design/DesignStudio.svelte.test.ts`)
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Production route on `$lib/ui` with a Playwright e2e

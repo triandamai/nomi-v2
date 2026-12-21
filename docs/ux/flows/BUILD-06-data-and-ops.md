@@ -1,13 +1,13 @@
 # BUILD-06 — Inspect data, secrets and health
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_database.rs`, `project_database_edit.rs`, `project_secrets.rs`, `project_relay.rs`, `project_usage.rs`
 - **Preview:** `/redesign?view=build&tool=database`
 - **Flow:** `docs/ux/flows/BUILD-06-data-and-ops.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder with a stateful app, I want to see and edit database tables, manage secrets and check health, so that I can run the app without a terminal.
@@ -59,6 +59,6 @@ As a builder with a stateful app, I want to see and edit database tables, manage
 - Monitor figures in `/redesign` do not vary by range; production calls `project_usage.rs` and `deploy/metrics`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light in the preview
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light in the preview
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

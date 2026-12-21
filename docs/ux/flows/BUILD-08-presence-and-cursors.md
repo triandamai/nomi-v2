@@ -1,13 +1,13 @@
 # BUILD-08 — See who is here and where they are looking
 
-- **Status:** `designed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_presence.rs`, `realtime.rs`, `project_members.rs`
 - **Preview:** `/redesign?view=build`
 - **Flow:** `docs/ux/flows/BUILD-08-presence-and-cursors.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a team building together, I want to see teammates' avatars and live, name-tagged cursors on the preview and canvas, and follow one of them, so that we work like in Figma.
@@ -58,6 +58,6 @@ As a team building together, I want to see teammates' avatars and live, name-tag
 - Live follow-line in Code view, Design canvas camera, and Preview viewport are powered by live WebSocket `Focus` frames. Cold REST `GET /api/projects/:id/presence` stores only `view` and `path` (not `line`), recorded in `frontend-new/BACKEND_TODO.md`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
-- [ ] Every state above reachable and checked
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e
