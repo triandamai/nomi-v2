@@ -737,6 +737,7 @@
 	function selectStageView(next: PaneView) {
 		ws.sheet = null;
 		ws.view = next;
+		if (next !== 'code') consoleOpen = false;
 		chatOpen = true;
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
@@ -751,8 +752,14 @@
 	}
 
 	function toggleConsoleFromRail() {
-		if (ws.sheet) ws.sheet = null;
-		consoleOpen = !consoleOpen;
+		if (ws.sheet || ws.view !== 'code') {
+			ws.sheet = null;
+			ws.view = 'code';
+			chatOpen = true;
+			consoleOpen = true;
+		} else {
+			consoleOpen = !consoleOpen;
+		}
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
 	}
@@ -1045,10 +1052,6 @@
 	}
 
 	function closeDesktopSheet() {
-		if (ws.sheet === 'people' || ws.sheet === 'environment') {
-			ws.sheet = 'settings';
-			return;
-		}
 		ws.sheet = null;
 		chatOpen = true;
 	}
@@ -4111,7 +4114,7 @@
 									{/if}
 								</div>
 
-								{#if ws.view !== 'terminal'}
+								{#if ws.view === 'code'}
 									<div class="ws-console-dock">
 										<BuildConsole
 											bind:open={consoleOpen}

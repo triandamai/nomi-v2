@@ -382,11 +382,17 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('separator', { name: 'Resize chat' })).toBeVisible();
 		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
 
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await tick();
 		const consoleBtn = container.querySelector('.bc-bar') as HTMLButtonElement | null;
 		expect(consoleBtn).not.toBeNull();
 		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('false');
 		await userEvent.click(consoleBtn!);
 		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('true');
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await tick();
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
 
 		const presenceBtn = page.getByRole('button', { name: 'People here: Sari Wulandari' });
 		await expect.element(presenceBtn).toBeVisible();
@@ -721,12 +727,20 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await secretsBtn.click();
 		await expect.element(secretsBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+		await tick();
+		expect(container.querySelector('.ws-inline-panel')).toBeNull();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
 
 		await teamBtn.click();
 		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
-		await tools.getByRole('button', { name: 'Preview' }).click();
+		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
 		await tick();
+		expect(container.querySelector('.ws-inline-panel')).toBeNull();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
 
 		const rootEl = container.querySelector('[data-nv-root]') as HTMLElement;
 		const themeBtn = container.querySelector('button[aria-label="Switch to light theme"]') as HTMLButtonElement | null;
@@ -917,6 +931,9 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await userEvent.keyboard('{Escape}');
 		expect(appCard?.getAttribute('aria-expanded')).toBe('false');
 
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await tick();
 		const consoleDockWrap = container.querySelector('.ws-console-dock') as HTMLElement;
 		const bcDock = container.querySelector('.bc-dock') as HTMLElement;
 		const bcBar = container.querySelector('.bc-bar') as HTMLElement;
@@ -1014,21 +1031,27 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			},
 		});
 
-		const consoleTitle = container.querySelector('.ws-console-dock .bc-title') as HTMLElement | null;
-		expect(consoleTitle).not.toBeNull();
-		expect(consoleTitle!.textContent?.trim()).toBe('Console');
-		expect(consoleTitle!.textContent).not.toMatch(/dev server|sandbox/i);
-
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
 		expect(container.querySelector('.pvs-url-pill .pvs-deploy')).toBeNull();
 
 		const codeTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement;
 		await userEvent.click(codeTab);
 		await tick();
 
+		const consoleTitle = container.querySelector('.ws-console-dock .bc-title') as HTMLElement | null;
+		expect(consoleTitle).not.toBeNull();
+		expect(consoleTitle!.textContent?.trim()).toBe('Console');
+		expect(consoleTitle!.textContent).not.toMatch(/dev server|sandbox/i);
+
 		const consoleDock = container.querySelector('.ws-console-dock') as HTMLElement;
 		const dockRect = consoleDock.getBoundingClientRect();
 		expect(dockRect.height).toBeGreaterThanOrEqual(36);
 		expect(dockRect.bottom).toBeLessThanOrEqual(801);
+
+		const designTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(3)') as HTMLButtonElement;
+		await userEvent.click(designTab);
+		await tick();
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
 
 		await page.viewport(390, 844);
 		await new Promise((r) => setTimeout(r, 60));
