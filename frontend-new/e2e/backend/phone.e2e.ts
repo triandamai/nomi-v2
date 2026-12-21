@@ -228,16 +228,11 @@ test('Projects on a phone: the header, New project from its sheet, the card’s 
 	await expect(page.getByText('No projects match “zzz-nothing”')).toBeVisible();
 	await page.getByRole('button', { name: 'Clear search' }).last().click();
 	await expect(search).toHaveValue('');
-	await expect(page.getByRole('tab', { name: /^All/ })).toHaveText(/^All\s*1$/);
+	await expect(page.getByRole('radio', { name: /^All/ })).toHaveText(/^All\s*1$/);
 
-	await page.getByRole('button', { name: /^Workspace: / }).click();
-	const spaces = page.getByRole('dialog', { name: 'Workspaces' });
-	await expect(spaces.getByRole('button', { name: 'Create workspace' })).toBeVisible();
-	await page.keyboard.press('Escape');
-
-	// The project's own screen asks Koda from the pen's ask bar (kB2Dt).
-	await page.getByRole('article').first().getByRole('heading', { level: 3 }).getByRole('button').click();
-	await expect(page.getByRole('textbox', { name: 'Ask Koda to change something' })).toBeVisible();
+	// Tapping the project card title opens its workspace directly.
+	await page.getByRole('article').first().getByRole('heading', { level: 3 }).getByRole('link').click();
+	await expect(page).toHaveURL(new RegExp(`/projects/${original}$`));
 });
 
 test('a chat’s controls on a phone: your message’s sheet and editing, a reply’s sheet and dislike, share, delete', async ({ page, context }) => {

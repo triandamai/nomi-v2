@@ -67,7 +67,7 @@ test('a project opens in its workspace: chat, files and the preview', async ({ p
 	await page.getByRole('radio', { name: 'Preview' }).click();
 	const preview = page.frameLocator(`iframe[src^="/projects/${id}/preview/~"]`);
 	await expect(preview.getByRole('heading', { name: 'Warung Kopi Bu Siti' })).toBeVisible();
-	await page.getByRole('radio', { name: 'Phone' }).click();
+	await page.getByRole('button', { name: 'Mobile preview' }).click();
 	await expect(page.frameLocator(`iframe[src^="/projects/${id}/preview/~"]`).getByRole('heading', { name: 'Warung Kopi Bu Siti' })).toBeVisible();
 
 	// The backend's links, and the Projects card, lead here.

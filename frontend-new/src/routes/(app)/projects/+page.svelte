@@ -151,6 +151,7 @@
 	let moveValue = $state<string>();
 
 	let deleting = $state<ProjectCardData | null>(null);
+	let deleteConfirm = $state('');
 	let busy = $state(false);
 
 	let renamingId = $state<string | null>(null);
@@ -498,6 +499,7 @@
 		busy = false;
 		if (!result.ok) return failed(result.message);
 		deleting = null;
+		deleteConfirm = '';
 		toasts.show({ kind: 'success', title: m.projects_deleted({ name }) });
 		await invalidate('app:projects');
 	}
@@ -577,7 +579,10 @@
 			onexport: workspaceLink(card, 'export'),
 			onsettings: workspaceLink(card, 'settings'),
 			...(card.url && { ontakedown: workspaceLink(card, 'takedown') }),
-			ondelete: () => (deleting = card),
+			ondelete: () => {
+				deleteConfirm = '';
+				deleting = card;
+			},
 		};
 	}
 
@@ -976,46 +981,60 @@
 									{/if}
 								</label>
 
-								<Popover bind:open={sortOpen} align="end" ariaLabel={m.projects_sort_by()}>
-									{#snippet trigger()}
-										<button
-											type="button"
-											class="sort-btn"
-											aria-label={m.projects_sort_button({ label: sortLabel(sort) })}
-											aria-haspopup="menu"
-											aria-expanded={sortOpen}
-											onclick={() => (sortOpen = !sortOpen)}
-										>
-											<Icon icon={ArrowUpDown} size={14} />
-											<span class="sort-label">{sortLabel(sort)}</span>
-											<Icon icon={ChevronDown} size={12} />
-										</button>
-									{/snippet}
-									{#snippet content()}
-										<div role="menu" aria-label={m.projects_sort_by()} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
-											<p class="pj-menu-title" role="presentation">{m.projects_sort_by()}</p>
-											{#each SORT_OPTIONS as opt (opt)}
-												<button
-													type="button"
-													role="menuitemradio"
-													aria-checked={opt === sort}
-													class="pj-menu-item"
-													data-chosen={opt === sort}
-													onclick={() => {
-														sort = opt;
-														sortOpen = false;
-													}}
-												>
-													<span class="pj-menu-ic"><Icon icon={SORT_ICON[opt]} size={14} /></span>
-													<span class="pj-menu-label">{sortLabel(opt)}</span>
-													{#if opt === sort}
-														<span class="pj-menu-check"><Icon icon={Check} size={14} /></span>
-													{/if}
-												</button>
-											{/each}
-										</div>
-									{/snippet}
-								</Popover>
+								{#if phone.current}
+									<button
+										type="button"
+										class="sort-btn"
+										aria-label={m.projects_phone_sort()}
+										aria-haspopup="dialog"
+										onclick={() => (phoneSheet = { kind: 'sort' })}
+									>
+										<Icon icon={ArrowUpDown} size={14} />
+										<span class="sort-label">{sortLabel(sort)}</span>
+										<Icon icon={ChevronDown} size={12} />
+									</button>
+								{:else}
+									<Popover bind:open={sortOpen} align="end" ariaLabel={m.projects_sort_by()}>
+										{#snippet trigger()}
+											<button
+												type="button"
+												class="sort-btn"
+												aria-label={m.projects_sort_button({ label: sortLabel(sort) })}
+												aria-haspopup="menu"
+												aria-expanded={sortOpen}
+												onclick={() => (sortOpen = !sortOpen)}
+											>
+												<Icon icon={ArrowUpDown} size={14} />
+												<span class="sort-label">{sortLabel(sort)}</span>
+												<Icon icon={ChevronDown} size={12} />
+											</button>
+										{/snippet}
+										{#snippet content()}
+											<div role="menu" aria-label={m.projects_sort_by()} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
+												<p class="pj-menu-title" role="presentation">{m.projects_sort_by()}</p>
+												{#each SORT_OPTIONS as opt (opt)}
+													<button
+														type="button"
+														role="menuitemradio"
+														aria-checked={opt === sort}
+														class="pj-menu-item"
+														data-chosen={opt === sort}
+														onclick={() => {
+															sort = opt;
+															sortOpen = false;
+														}}
+													>
+														<span class="pj-menu-ic"><Icon icon={SORT_ICON[opt]} size={14} /></span>
+														<span class="pj-menu-label">{sortLabel(opt)}</span>
+														{#if opt === sort}
+															<span class="pj-menu-check"><Icon icon={Check} size={14} /></span>
+														{/if}
+													</button>
+												{/each}
+											</div>
+										{/snippet}
+									</Popover>
+								{/if}
 							</div>
 						</div>
 
@@ -1605,13 +1624,38 @@
 		open={deleting !== null}
 		title={m.projects_delete_title({ name: deleting?.name ?? '' })}
 		size="sm"
-		onclose={() => (deleting = null)}
+		onclose={() => {
+			deleting = null;
+			deleteConfirm = '';
+		}}
 	>
 		<p class="dlg-body">{m.projects_delete_body()}</p>
+		{#if phone.current && deleting}
+			<Input
+				label={m.projects_delete_sheet_field({ name: deleting.name })}
+				bind:value={deleteConfirm}
+				autocomplete="off"
+			/>
+		{/if}
 		{#snippet footer()}
 			<div class="dlg-two">
-				<Button variant="secondary" onclick={() => (deleting = null)}>{m.action_cancel()}</Button>
-				<Button variant="danger" loading={busy} onclick={remove}>{m.projects_delete()}</Button>
+				<Button
+					variant="secondary"
+					onclick={() => {
+						deleting = null;
+						deleteConfirm = '';
+					}}
+				>
+					{m.action_cancel()}
+				</Button>
+				<Button
+					variant="danger"
+					loading={busy}
+					disabled={phone.current && deleting !== null && deleteConfirm.trim() !== deleting.name}
+					onclick={remove}
+				>
+					{m.projects_delete()}
+				</Button>
 			</div>
 		{/snippet}
 	</Dialog>
