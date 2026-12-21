@@ -13,6 +13,7 @@
 		defaultWidth?: number;
 		stageMin?: number;
 		mobilePane?: SplitMobilePane;
+		leadingCollapsed?: boolean;
 		resizeLabel?: string;
 		leadingLabel?: string;
 		trailingLabel?: string;
@@ -30,6 +31,7 @@
 		defaultWidth = 420,
 		stageMin = 420,
 		mobilePane = 'leading',
+		leadingCollapsed = false,
 		resizeLabel = m.ws_resize(),
 		leadingLabel = m.workspace_chat(),
 		trailingLabel = m.workspace_preview(),
@@ -141,6 +143,7 @@
 	bind:clientWidth={available}
 	class={`sp-shell ${className}`.trim()}
 	data-split-dragging={dragging ? 'true' : undefined}
+	data-leading-collapsed={leadingCollapsed ? 'true' : undefined}
 	style:--sp-leading-w={`${appliedWidth}px`}
 >
 	<section
@@ -209,6 +212,11 @@
 	.sp-trailing {
 		flex: 1;
 		background: var(--nv-rail);
+	}
+
+	.sp-shell[data-leading-collapsed='true'] .sp-leading,
+	.sp-shell[data-leading-collapsed='true'] .sp-divider {
+		display: none;
 	}
 
 	.sp-divider {

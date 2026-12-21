@@ -443,6 +443,29 @@ async fn run_agent_turn_in_reply(
         Some((project_id, name)) => format!("{system_prompt}\n\n{}", crate::chat_project::prompt_line(*project_id, name)),
         None => system_prompt,
     };
+    let latest_turn_query = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == LlmRole::User)
+        .and_then(|m| {
+            m.content.iter().find_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .unwrap_or("");
+    let system_prompt = match crate::project_crew_context::prompt_for_turn(
+        &mut **conn,
+        user_id,
+        chat_project.as_ref().map(|(id, _)| *id),
+        agent.agent_type().as_ref(),
+        latest_turn_query,
+    )
+    .await
+    {
+        Some(block) => format!("{system_prompt}\n\n{block}"),
+        None => system_prompt,
+    };
     // In an issue's own chat: which issue, who has it, and what else runs beside it.
     let system_prompt = match crate::issue_chat::prompt_for(&mut **conn, session_id).await {
         Some(issue) => format!("{system_prompt}\n\n{issue}"),

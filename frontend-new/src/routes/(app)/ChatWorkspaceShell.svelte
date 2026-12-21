@@ -50,6 +50,7 @@
 	import type { Theme } from '$lib/theme';
 	import '$lib/ui/tokens.css';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
+	import AppSpine, { type AppSpineActive } from '$lib/ui/blocks/AppSpine.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
@@ -215,6 +216,19 @@
 	);
 
 	const path = $derived(page.url.pathname);
+	const activeSpine = $derived<AppSpineActive>(
+		path === '/'
+			? 'home'
+			: path.startsWith('/chat')
+				? 'chats'
+				: path.startsWith('/projects')
+					? 'projects'
+					: path.startsWith('/inbox')
+						? 'inbox'
+						: path.startsWith('/settings')
+							? 'settings'
+							: 'none',
+	);
 	const activeCrewQuery = $derived(page.url.searchParams.get('crew'));
 	const activeAgentQuery = $derived(page.url.searchParams.get('agent'));
 	const leaving = $derived(new Set(header.leaving.map((id) => `/chat/${id}`)));
@@ -1182,97 +1196,27 @@
 			onBackdropClick={isAppsHub ? () => (railOpen = false) : undefined}
 		>
 		{#snippet spine()}
-			<div class="cws-spine-group">
-				<a href="/" class="cws-brand" aria-label={m.app_name()} title={m.app_name()}>
-					{#if streaming}
-						<span class="cws-brand-halo" aria-hidden="true"></span>
-					{/if}
-					<Mascot agent="nomi" size={32} live mood={streaming ? 'thinking' : 'idle'} />
-				</a>
-				<a
-					href="/"
-					class="cws-spine-btn"
-					data-active={path === '/'}
-					aria-label={m.nav_home()}
-					title={m.nav_home()}
-					aria-current={path === '/' ? 'page' : undefined}
-				>
-					<Icon icon={House} size={16} />
-				</a>
-				<a
-					href="/chats"
-					class="cws-spine-btn"
-					data-active={path.startsWith('/chat')}
-					aria-label={m.nav_chats()}
-					title={m.nav_chats()}
-					aria-current={path.startsWith('/chats') ? 'page' : undefined}
-				>
-					<Icon icon={MessageSquare} size={16} />
-				</a>
-				<a
-					href="/projects"
-					class="cws-spine-btn"
-					data-active={path.startsWith('/projects')}
-					aria-label={m.nav_projects()}
-					title={m.nav_projects()}
-					aria-current={path.startsWith('/projects') ? 'page' : undefined}
-				>
-					<Icon icon={Layers} size={16} />
-				</a>
-				<a
-					href="/inbox"
-					class="cws-spine-btn"
-					data-active={path.startsWith('/inbox')}
-					aria-label={m.nav_inbox()}
-					title={m.nav_inbox()}
-					aria-current={path.startsWith('/inbox') ? 'page' : undefined}
-				>
-					<Icon icon={Inbox} size={16} />
-					{#if unread > 0}
-						<span class="cws-badge" aria-label="{unread} unread">{unread}</span>
-					{/if}
-				</a>
-			</div>
-
-			<div class="cws-spine-group">
-				<button type="button" class="cws-spine-btn" aria-label="Search (Cmd+K)" title="Search (⌘K)" onclick={openSearch}>
-					<Icon icon={Search} size={16} />
-				</button>
-				<button
-					type="button"
-					class="cws-spine-btn"
-					aria-label={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-					title={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-					aria-pressed={railOpen}
-					onclick={() => (railOpen = !railOpen)}
-				>
-					<Icon icon={PanelLeft} size={16} />
-				</button>
-				<button
-					type="button"
-					class="cws-spine-btn"
-					aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-					title={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-					onclick={toggleTheme}
-				>
-					<Icon icon={resolvedTheme === 'dark' ? Sun : Moon} size={16} />
-				</button>
-				<a
-					href="/settings"
-					class="cws-spine-btn"
-					data-active={path.startsWith('/settings')}
-					aria-label={m.nav_settings()}
-					title={m.nav_settings()}
-					aria-current={path.startsWith('/settings') ? 'page' : undefined}
-				>
-					<Icon icon={Settings} size={16} />
-				</a>
-				{#if personName}
-					<a href="/settings" class="cws-avatar" aria-label={personName} title={personName}>
-						{initials}
-					</a>
-				{/if}
-			</div>
+			<AppSpine
+				active={activeSpine}
+				{streaming}
+				{unread}
+				{railOpen}
+				theme={resolvedTheme}
+				{personName}
+				{initials}
+				labels={{
+					appName: m.app_name(),
+					home: m.nav_home(),
+					chats: m.nav_chats(),
+					projects: m.nav_projects(),
+					inbox: m.nav_inbox(),
+					settings: m.nav_settings(),
+					search: 'Search (Cmd+K)',
+				}}
+				onSearch={openSearch}
+				onToggleRail={() => (railOpen = !railOpen)}
+				onToggleTheme={toggleTheme}
+			/>
 		{/snippet}
 
 		{#snippet rail()}
@@ -1918,120 +1862,6 @@
 			background: transparent;
 			pointer-events: none;
 		}
-	}
-
-	.cws-spine-group {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.cws-brand {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 38px;
-		height: 38px;
-		border-radius: 11px;
-		margin-bottom: 6px;
-		text-decoration: none;
-		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.cws-brand:hover {
-		transform: scale(1.05);
-	}
-
-	.cws-brand:active {
-		transform: scale(0.95);
-	}
-
-	.cws-brand-halo {
-		position: absolute;
-		inset: -6px;
-		border-radius: 999px;
-		background: conic-gradient(
-			from 0deg in oklab,
-			var(--nv-aura-1),
-			var(--nv-aura-2),
-			var(--nv-aura-4),
-			var(--nv-aura-5),
-			var(--nv-aura-3)
-		);
-		filter: blur(11px);
-		opacity: 0.9;
-		pointer-events: none;
-	}
-
-	.cws-spine-btn {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 34px;
-		height: 34px;
-		border-radius: 9px;
-		border: 1px solid transparent;
-		background: transparent;
-		color: var(--nv-text-3);
-		text-decoration: none;
-		cursor: pointer;
-		transition:
-			background var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) ease;
-	}
-
-	.cws-spine-btn:hover {
-		background: var(--nv-surface-hover);
-		color: var(--nv-text);
-	}
-
-	.cws-spine-btn[data-active='true'] {
-		background: var(--nv-surface);
-		border-color: var(--nv-border);
-		color: var(--nv-text);
-		box-shadow: var(--nv-specular);
-	}
-
-	.cws-spine-btn:active {
-		transform: scale(0.94);
-	}
-
-	.cws-badge {
-		position: absolute;
-		top: 2px;
-		right: 2px;
-		min-width: 15px;
-		height: 15px;
-		padding: 0 4px;
-		border-radius: 999px;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font-size: 10px;
-		font-weight: var(--nv-weight-medium, 500);
-		line-height: 15px;
-		text-align: center;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.cws-avatar {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 30px;
-		height: 30px;
-		margin-top: 4px;
-		border-radius: 999px;
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: 11px;
-		font-weight: var(--nv-weight-medium, 500);
-		text-decoration: none;
 	}
 
 	.cws-rail {

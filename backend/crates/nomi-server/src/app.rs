@@ -839,6 +839,66 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::project_analytics::get_analytics),
         )
         .route(
+            "/api/projects/:id/roadmap",
+            get(crate::routes::project_roadmap::get_roadmap),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives",
+            post(crate::routes::project_roadmap::create_initiative),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives/:init_id",
+            patch(crate::routes::project_roadmap::update_initiative)
+                .delete(crate::routes::project_roadmap::delete_initiative),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives/:init_id/milestones",
+            post(crate::routes::project_roadmap::create_milestone),
+        )
+        .route(
+            "/api/projects/:id/roadmap/milestones/:ms_id",
+            patch(crate::routes::project_roadmap::update_milestone)
+                .delete(crate::routes::project_roadmap::delete_milestone),
+        )
+        .route(
+            "/api/projects/:id/personalize",
+            get(crate::routes::project_crew_context::get_personalize)
+                .put(crate::routes::project_crew_context::save_personalize),
+        )
+        .route(
+            "/api/projects/:id/memory/docs",
+            get(crate::routes::project_crew_context::list_memory_docs)
+                .post(crate::routes::project_crew_context::create_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id",
+            put(crate::routes::project_crew_context::update_memory_doc)
+                .delete(crate::routes::project_crew_context::delete_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id/history",
+            get(crate::routes::project_crew_context::memory_doc_history),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id/restore/:rev_id",
+            post(crate::routes::project_crew_context::restore_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/skills",
+            get(crate::routes::project_skills::list_skills)
+                .post(crate::routes::project_skills::create_skill),
+        )
+        .route(
+            "/api/projects/:id/skills/:skill_id",
+            patch(crate::routes::project_skills::update_skill)
+                .delete(crate::routes::project_skills::delete_skill),
+        )
+        .route(
+            "/api/projects/:id/settings",
+            get(crate::routes::project_settings::get_settings)
+                .put(crate::routes::project_settings::update_settings),
+        )
+        .route(
             "/api/projects/:id/issues",
             get(crate::routes::project_issues::list_issues).post(crate::routes::project_issues::create_issue),
         )

@@ -2947,6 +2947,405 @@ const server = createServer((req, res) => {
 				});
 			}
 
+			// ── Roadmap ───────────────────────────────────────────────────────────────────────
+			const ensureRoadmap = () => {
+				if (project.roadmap) return project.roadmap;
+				project.roadmap = [
+					{
+						id: 'init-1',
+						title: 'Kopi Kita Ordering App',
+						status: 'in_progress',
+						product_notes:
+							'Point-of-sale and QRIS menu for Warung Kopi Bu Siti.\nTouch-friendly layout for counter tablets and customer phones.\nDaily sales summary and quick out-of-stock toggles.',
+						engineering_notes: 'Keep checkout under two taps and persist orders in Postgres.',
+						position: 0,
+						milestones: [
+							{ id: 'ms-1', initiative_id: 'init-1', title: 'Menu and register', status: 'completed', position: 0, created_at: '2026-12-16T08:00:00Z', updated_at: '2026-12-18T10:00:00Z' },
+							{ id: 'ms-2', initiative_id: 'init-1', title: 'Order history and receipts', status: 'completed', position: 1, created_at: '2026-12-17T08:00:00Z', updated_at: '2026-12-19T10:00:00Z' },
+							{ id: 'ms-3', initiative_id: 'init-1', title: 'Sales reports', status: 'not_started', position: 2, created_at: '2026-12-18T08:00:00Z', updated_at: '2026-12-18T08:00:00Z' },
+						],
+						created_at: '2026-12-16T08:00:00Z',
+						updated_at: '2026-12-19T10:00:00Z',
+					},
+				];
+				return project.roadmap;
+			};
+			const formatInit = (item) => ({
+				...item,
+				completed_count: item.milestones.filter((m) => m.status === 'completed').length,
+				total_count: item.milestones.length,
+			});
+			if (rest === 'roadmap' && req.method === 'GET') {
+				return sendJson(res, 200, { initiatives: ensureRoadmap().map(formatInit) });
+			}
+			if (rest === 'roadmap/initiatives' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const title = String(body.title || '').trim();
+					if (!title) return sendJson(res, 400, { error: 'Title is required.' });
+					const list = ensureRoadmap();
+					const nowIso = new Date().toISOString();
+					const created = {
+						id: `init-${Date.now()}`,
+						title,
+						status: body.status || 'draft',
+						product_notes: String(body.product_notes || ''),
+						engineering_notes: String(body.engineering_notes || ''),
+						position: list.length,
+						milestones: [],
+						created_at: nowIso,
+						updated_at: nowIso,
+					};
+					list.push(created);
+					sendJson(res, 201, formatInit(created));
+				});
+				return;
+			}
+			const initMatch = /^roadmap\/initiatives\/([^/]+)$/.exec(rest);
+			if (initMatch) {
+				const initId = decodeURIComponent(initMatch[1]);
+				const list = ensureRoadmap();
+				const item = list.find((i) => i.id === initId);
+				if (!item) return sendJson(res, 404, { error: 'Initiative not found.' });
+				if (req.method === 'PATCH') {
+					readJsonBody(req, (body) => {
+						if (typeof body.title === 'string' && body.title.trim()) item.title = body.title.trim();
+						if (typeof body.status === 'string') item.status = body.status;
+						if (typeof body.product_notes === 'string') item.product_notes = body.product_notes;
+						if (typeof body.engineering_notes === 'string') item.engineering_notes = body.engineering_notes;
+						item.updated_at = new Date().toISOString();
+						sendJson(res, 200, formatInit(item));
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					project.roadmap = list.filter((i) => i.id !== initId);
+					return res.writeHead(204).end();
+				}
+			}
+			const msCreateMatch = /^roadmap\/initiatives\/([^/]+)\/milestones$/.exec(rest);
+			if (msCreateMatch && req.method === 'POST') {
+				const initId = decodeURIComponent(msCreateMatch[1]);
+				const item = ensureRoadmap().find((i) => i.id === initId);
+				if (!item) return sendJson(res, 404, { error: 'Initiative not found.' });
+				readJsonBody(req, (body) => {
+					const title = String(body.title || '').trim();
+					if (!title) return sendJson(res, 400, { error: 'Milestone title is required.' });
+					const nowIso = new Date().toISOString();
+					const ms = {
+						id: `ms-${Date.now()}`,
+						initiative_id: initId,
+						title,
+						status: body.status || 'not_started',
+						position: item.milestones.length,
+						created_at: nowIso,
+						updated_at: nowIso,
+					};
+					item.milestones.push(ms);
+					sendJson(res, 201, ms);
+				});
+				return;
+			}
+			const msMatch = /^roadmap\/milestones\/([^/]+)$/.exec(rest);
+			if (msMatch) {
+				const msId = decodeURIComponent(msMatch[1]);
+				const list = ensureRoadmap();
+				let owner = null;
+				let ms = null;
+				for (const it of list) {
+					const found = it.milestones.find((m) => m.id === msId);
+					if (found) {
+						owner = it;
+						ms = found;
+						break;
+					}
+				}
+				if (!owner || !ms) return sendJson(res, 404, { error: 'Milestone not found.' });
+				if (req.method === 'PATCH') {
+					readJsonBody(req, (body) => {
+						if (typeof body.title === 'string' && body.title.trim()) ms.title = body.title.trim();
+						if (typeof body.status === 'string') ms.status = body.status;
+						ms.updated_at = new Date().toISOString();
+						sendJson(res, 200, ms);
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					owner.milestones = owner.milestones.filter((m) => m.id !== msId);
+					return res.writeHead(204).end();
+				}
+			}
+
+			// ── Personalize ───────────────────────────────────────────────────────────────────
+			const ensurePersonalize = () => {
+				if (project.personalize) return project.personalize;
+				project.personalize = {
+					personal: { content: 'Keep explanations concise and use plain everyday language.', updated_at: '2026-12-19T08:00:00Z' },
+					organization: { content: 'Use Kopi Kita Studio tone and Indonesian Rupiah (Rp) pricing.', updated_at: '2026-12-19T08:00:00Z' },
+					app: { content: 'Prioritize fast mobile counter checkout and clear QRIS receipts.', updated_at: '2026-12-20T09:00:00Z' },
+					max_chars: 10000,
+					can_edit_personalize: true,
+					plan_slug: 'pro',
+					plan_name: 'Pro',
+				};
+				return project.personalize;
+			};
+			if (rest === 'personalize') {
+				if (req.method === 'GET') return sendJson(res, 200, ensurePersonalize());
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const st = ensurePersonalize();
+						const scope = String(body.scope || '');
+						if (!['personal', 'organization', 'app'].includes(scope)) {
+							return sendJson(res, 400, { error: 'Invalid scope.' });
+						}
+						st[scope] = { content: String(body.content || ''), updated_at: new Date().toISOString() };
+						sendJson(res, 200, st);
+					});
+					return;
+				}
+			}
+
+			// ── Memory Docs ───────────────────────────────────────────────────────────────────
+			const ensureMemoryDocs = () => {
+				if (project.memoryDocs) return project.memoryDocs;
+				project.memoryDocs = [
+					{
+						id: 'mem-app-1',
+						scope: 'app',
+						filename: 'MEMORY.md',
+						content: 'Always keep the content clear and minimal.\nDisplay prices in IDR with no decimals.\nHighlight daily signature drinks first.',
+						updated_at: '2026-12-20T09:30:00Z',
+						revisions: [
+							{ id: 'rev-1', document_id: 'mem-app-1', content: 'Always keep the content clear and minimal.', created_at: '2026-12-18T11:00:00Z' },
+						],
+					},
+					{
+						id: 'mem-org-1',
+						scope: 'organization',
+						filename: 'MEMORY.md',
+						content: 'Kopi Kita Studio builds neighborhood cafe web apps in Jakarta.\nDefault locale is Bahasa Indonesia with English fallback.',
+						updated_at: '2026-12-19T14:00:00Z',
+						revisions: [],
+					},
+				];
+				return project.memoryDocs;
+			};
+			const formatDoc = (doc) => ({
+				id: doc.id,
+				scope: doc.scope,
+				filename: doc.filename,
+				content: doc.content,
+				line_count: doc.content ? doc.content.split(/\r?\n/).length : 0,
+				updated_at: doc.updated_at,
+			});
+			if (rest === 'memory/docs') {
+				if (req.method === 'GET') {
+					return sendJson(res, 200, { docs: ensureMemoryDocs().map(formatDoc), max_lines: 75 });
+				}
+				if (req.method === 'POST') {
+					readJsonBody(req, (body) => {
+						const docs = ensureMemoryDocs();
+						const scope = body.scope === 'organization' ? 'organization' : 'app';
+						let filename = String(body.filename || '').trim();
+						if (!filename) return sendJson(res, 400, { error: 'Filename is required.' });
+						if (!filename.toLowerCase().endsWith('.md')) filename = `${filename}.md`;
+						const created = {
+							id: `mem-${Date.now()}`,
+							scope,
+							filename,
+							content: String(body.content || ''),
+							updated_at: new Date().toISOString(),
+							revisions: [],
+						};
+						docs.push(created);
+						sendJson(res, 201, formatDoc(created));
+					});
+					return;
+				}
+			}
+			const memDocMatch = /^memory\/docs\/([^/]+)$/.exec(rest);
+			if (memDocMatch) {
+				const docId = decodeURIComponent(memDocMatch[1]);
+				const docs = ensureMemoryDocs();
+				const doc = docs.find((d) => d.id === docId);
+				if (!doc) return sendJson(res, 404, { error: 'Memory file not found.' });
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const next = String(body.content || '');
+						if (next !== doc.content) {
+							doc.revisions.unshift({
+								id: `rev-${Date.now()}`,
+								document_id: doc.id,
+								content: doc.content,
+								created_at: new Date().toISOString(),
+							});
+						}
+						doc.content = next;
+						doc.updated_at = new Date().toISOString();
+						sendJson(res, 200, formatDoc(doc));
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					if (doc.filename.toLowerCase() === 'memory.md') {
+						return sendJson(res, 400, { error: 'MEMORY.md cannot be deleted.' });
+					}
+					project.memoryDocs = docs.filter((d) => d.id !== docId);
+					return res.writeHead(204).end();
+				}
+			}
+			const memHistMatch = /^memory\/docs\/([^/]+)\/history$/.exec(rest);
+			if (memHistMatch && req.method === 'GET') {
+				const doc = ensureMemoryDocs().find((d) => d.id === decodeURIComponent(memHistMatch[1]));
+				if (!doc) return sendJson(res, 404, { error: 'Memory file not found.' });
+				return sendJson(res, 200, {
+					revisions: doc.revisions.map((r) => ({
+						...r,
+						line_count: r.content ? r.content.split(/\r?\n/).length : 0,
+					})),
+				});
+			}
+			const memRestoreMatch = /^memory\/docs\/([^/]+)\/restore\/([^/]+)$/.exec(rest);
+			if (memRestoreMatch && req.method === 'POST') {
+				const doc = ensureMemoryDocs().find((d) => d.id === decodeURIComponent(memRestoreMatch[1]));
+				if (!doc) return sendJson(res, 404, { error: 'Memory file not found.' });
+				const rev = doc.revisions.find((r) => r.id === decodeURIComponent(memRestoreMatch[2]));
+				if (!rev) return sendJson(res, 404, { error: 'Revision not found.' });
+				doc.revisions.unshift({
+					id: `rev-${Date.now()}`,
+					document_id: doc.id,
+					content: doc.content,
+					created_at: new Date().toISOString(),
+				});
+				doc.content = rev.content;
+				doc.updated_at = new Date().toISOString();
+				return sendJson(res, 200, formatDoc(doc));
+			}
+
+			// ── App Skills ────────────────────────────────────────────────────────────────────
+			const ensureSkills = () => {
+				if (project.skills) return project.skills;
+				project.skills = [
+					{
+						id: 'skill-1',
+						slug: 'qris-checkout-guard',
+						name: 'QRIS Checkout Guard',
+						description: 'Verify totals, tax, and receipt numbering on every checkout change.',
+						target_agent: 'koda',
+						instructions: 'Before finishing any checkout change, validate item totals, QRIS payload length, and printable receipt fields.',
+						enabled: true,
+						created_at: '2026-12-18T08:00:00Z',
+						updated_at: '2026-12-19T12:00:00Z',
+					},
+					{
+						id: 'skill-2',
+						slug: 'cafe-copy-voice',
+						name: 'Cafe Copy Voice',
+						description: 'Keep buttons, headings, and empty states warm and concise.',
+						target_agent: 'all',
+						instructions: 'Write short everyday copy for busy cafe staff. Avoid jargon or technical error codes.',
+						enabled: true,
+						created_at: '2026-12-19T09:00:00Z',
+						updated_at: '2026-12-19T09:00:00Z',
+					},
+				];
+				return project.skills;
+			};
+			if (rest === 'skills') {
+				if (req.method === 'GET') return sendJson(res, 200, { skills: ensureSkills() });
+				if (req.method === 'POST') {
+					readJsonBody(req, (body) => {
+						const name = String(body.name || '').trim();
+						if (!name) return sendJson(res, 400, { error: 'Skill name is required.' });
+						const nowIso = new Date().toISOString();
+						const created = {
+							id: `skill-${Date.now()}`,
+							slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'skill',
+							name,
+							description: String(body.description || '').trim(),
+							target_agent: body.target_agent || 'all',
+							instructions: String(body.instructions || ''),
+							enabled: body.enabled !== false,
+							created_at: nowIso,
+							updated_at: nowIso,
+						};
+						ensureSkills().unshift(created);
+						sendJson(res, 201, created);
+					});
+					return;
+				}
+			}
+			const skillMatch = /^skills\/([^/]+)$/.exec(rest);
+			if (skillMatch) {
+				const skillId = decodeURIComponent(skillMatch[1]);
+				const list = ensureSkills();
+				const item = list.find((s) => s.id === skillId);
+				if (!item) return sendJson(res, 404, { error: 'Skill not found.' });
+				if (req.method === 'PATCH') {
+					readJsonBody(req, (body) => {
+						if (typeof body.name === 'string' && body.name.trim()) item.name = body.name.trim();
+						if (typeof body.description === 'string') item.description = body.description.trim();
+						if (typeof body.target_agent === 'string') item.target_agent = body.target_agent;
+						if (typeof body.instructions === 'string') item.instructions = body.instructions;
+						if (typeof body.enabled === 'boolean') item.enabled = body.enabled;
+						item.updated_at = new Date().toISOString();
+						sendJson(res, 200, item);
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					project.skills = list.filter((s) => s.id !== skillId);
+					return res.writeHead(204).end();
+				}
+			}
+
+			// ── General App Settings ──────────────────────────────────────────────────────────
+			const ensureGeneralSettings = () => {
+				if (project.generalSettings) return project.generalSettings;
+				project.generalSettings = {
+					id: project.id,
+					name: project.name,
+					slug: project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+					show_nomi_badge: true,
+					can_hide_badge: false,
+					analytics_mode: 'on',
+					notification_prefs: {
+						deploy_alerts: true,
+						crew_questions: true,
+						seo_audit_alerts: false,
+					},
+					plan_slug: 'free',
+					plan_name: 'Free',
+				};
+				return project.generalSettings;
+			};
+			if (rest === 'settings') {
+				if (req.method === 'GET') return sendJson(res, 200, ensureGeneralSettings());
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const st = ensureGeneralSettings();
+						if (typeof body.name === 'string' && body.name.trim()) {
+							st.name = body.name.trim();
+							project.name = st.name;
+						}
+						if (typeof body.slug === 'string' && body.slug.trim()) {
+							st.slug = body.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+						}
+						if (typeof body.show_nomi_badge === 'boolean') st.show_nomi_badge = body.show_nomi_badge;
+						if (['on', 'gdpr', 'off'].includes(body.analytics_mode)) st.analytics_mode = body.analytics_mode;
+						if (body.notification_prefs && typeof body.notification_prefs === 'object') {
+							st.notification_prefs = {
+								deploy_alerts: Boolean(body.notification_prefs.deploy_alerts),
+								crew_questions: Boolean(body.notification_prefs.crew_questions),
+								seo_audit_alerts: Boolean(body.notification_prefs.seo_audit_alerts),
+							};
+						}
+						sendJson(res, 200, st);
+					});
+					return;
+				}
+			}
+
 			if (rest === 'showcase') {
 				if (req.method === 'GET') return sendJson(res, 200, project.showcase);
 				if (req.method === 'PUT') {

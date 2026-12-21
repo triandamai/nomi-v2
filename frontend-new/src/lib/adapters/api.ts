@@ -838,3 +838,113 @@ export type ProjectIssue = {
 /** Backlog, Ready to dev, Done and Closed every project has (fixed); the rest are the project's own. */
 export type BoardColumn = { id: string; name: string; position: number; fixed: 'backlog' | 'ready' | 'done' | 'closed' | null; issues: ProjectIssue[] };
 export type IssueBoard = { columns: BoardColumn[] };
+
+export type RoadmapInitiativeStatus = 'draft' | 'in_progress' | 'completed' | 'archived';
+export type RoadmapMilestoneStatus = 'not_started' | 'in_progress' | 'completed';
+
+export type RoadmapMilestone = {
+	id: string;
+	initiative_id: string;
+	title: string;
+	status: RoadmapMilestoneStatus;
+	position: number;
+	created_at: string;
+	updated_at: string;
+};
+
+export type RoadmapInitiative = {
+	id: string;
+	title: string;
+	status: RoadmapInitiativeStatus;
+	product_notes: string;
+	engineering_notes: string;
+	position: number;
+	completed_count: number;
+	total_count: number;
+	milestones: RoadmapMilestone[];
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectRoadmapOverview = {
+	initiatives: RoadmapInitiative[];
+};
+
+export type PersonalizeScope = 'personal' | 'organization' | 'app';
+
+export type PersonalizeScopeState = {
+	content: string;
+	updated_at: string | null;
+};
+
+export type ProjectPersonalizeOverview = {
+	personal: PersonalizeScopeState;
+	organization: PersonalizeScopeState;
+	app: PersonalizeScopeState;
+	max_chars: number;
+	can_edit_personalize: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
+
+export type MemoryDocScope = 'app' | 'organization';
+
+export type MemoryDocRecord = {
+	id: string;
+	scope: MemoryDocScope;
+	filename: string;
+	content: string;
+	line_count: number;
+	updated_at: string;
+};
+
+export type ProjectMemoryDocsOverview = {
+	docs: MemoryDocRecord[];
+	max_lines: number;
+};
+
+export type MemoryDocRevision = {
+	id: string;
+	document_id: string;
+	content: string;
+	line_count: number;
+	created_at: string;
+};
+
+export type ProjectSkillTarget = 'all' | 'koda' | 'sora' | 'dana' | 'kala';
+
+export type ProjectSkillRecord = {
+	id: string;
+	slug: string;
+	name: string;
+	description: string;
+	target_agent: ProjectSkillTarget;
+	instructions: string;
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectSkillsOverview = {
+	skills: ProjectSkillRecord[];
+};
+
+export type ProjectAnalyticsMode = 'on' | 'gdpr' | 'off';
+
+export type ProjectNotificationPrefs = {
+	deploy_alerts: boolean;
+	crew_questions: boolean;
+	seo_audit_alerts: boolean;
+};
+
+export type ProjectGeneralSettings = {
+	id: string;
+	name: string;
+	slug: string;
+	show_nomi_badge: boolean;
+	can_hide_badge: boolean;
+	analytics_mode: ProjectAnalyticsMode;
+	notification_prefs: ProjectNotificationPrefs;
+	plan_slug: string;
+	plan_name: string;
+};

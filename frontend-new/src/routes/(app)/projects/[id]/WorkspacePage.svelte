@@ -6,6 +6,7 @@
 		Activity,
 		AlertTriangle,
 		BarChart3,
+		Brain,
 		Check,
 		ChevronDown,
 		ChevronLeft,
@@ -23,30 +24,29 @@
 		Globe,
 		History,
 		Hourglass,
-		House,
 		Image,
-		Inbox,
 		KeyRound,
-		Layers,
 		LayoutGrid,
 		Link,
+		ListChecks,
 		Mail,
 		MessageSquare,
-		Moon,
 		Palette,
-		PanelLeft,
+		PanelLeftClose,
+		PanelLeftOpen,
 		Plus,
 		Presentation,
 		Rocket,
 		Search,
 		Settings,
 		Share2,
+		SlidersHorizontal,
 		Sparkles,
 		SquareKanban,
 		SquareTerminal,
-		Sun,
 		Trash2,
 		Users,
+		Wand2,
 		X,
 	} from '@lucide/svelte';
 	import { goto, invalidate, replaceState } from '$app/navigation';
@@ -68,6 +68,7 @@
 	import Input from '$lib/ui/primitives/Input.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import WorkspaceModeSwitch from '$lib/ui/blocks/WorkspaceModeSwitch.svelte';
+	import AppSpine from '$lib/ui/blocks/AppSpine.svelte';
 	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
@@ -104,6 +105,11 @@
 	import EmailPanel from './panels/EmailPanel.svelte';
 	import ShowcasePanel from './panels/ShowcasePanel.svelte';
 	import AnalyticsPanel from './panels/AnalyticsPanel.svelte';
+	import RoadmapPanel from './panels/RoadmapPanel.svelte';
+	import PersonalizePanel from './panels/PersonalizePanel.svelte';
+	import MemoryPanel from './panels/MemoryPanel.svelte';
+	import SkillsPanel from './panels/SkillsPanel.svelte';
+	import AppMoreSettingsPanel from './panels/AppMoreSettingsPanel.svelte';
 	import SecretsPanel from './panels/SecretsPanel.svelte';
 	import TeamSettingsPanel from './panels/TeamSettingsPanel.svelte';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
@@ -222,6 +228,7 @@
 	);
 	let compactPlaceholder = $state(typeof window !== 'undefined' && window.innerWidth <= 380);
 	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 320 : 350);
+	let chatOpen = $state(true);
 	let tabletPane = $state<'leading' | 'trailing'>('leading');
 	let dropping = $state(false);
 	let consoleOpen = $state(false);
@@ -294,6 +301,14 @@
 
 	const FROM_MOBILE_SETTINGS: PhoneSheet[] = [
 		'branding',
+		'media',
+		'email',
+		'showcase',
+		'analytics',
+		'roadmap',
+		'personalize',
+		'skills',
+		'memory',
 		'people',
 		'environment',
 		'transfer',
@@ -325,6 +340,10 @@
 			next === 'email' ||
 			next === 'showcase' ||
 			next === 'analytics' ||
+			next === 'roadmap' ||
+			next === 'personalize' ||
+			next === 'skills' ||
+			next === 'memory' ||
 			next === 'monitor' ||
 			next === 'usage' ||
 			next === 'database' ||
@@ -644,7 +663,27 @@
 
 	const appVersionLabel = $derived(`v${ws.liveNumber ?? ws.project.version}`);
 
-	const railOpsTools = $derived([
+	const peopleCount = $derived(
+		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
+	);
+	const railAppTools = $derived([
+		{ id: 'branding' as ToolSheet, label: m.workspace_branding(), icon: Sparkles, count: 0 },
+		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
+		{ id: 'media' as ToolSheet, label: m.tool_media(), icon: Image, count: 0 },
+		{ id: 'email' as ToolSheet, label: m.tool_email(), icon: Mail, count: 0 },
+		...(data.address
+			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
+			: []),
+		{ id: 'showcase' as ToolSheet, label: m.tool_showcase(), icon: Presentation, count: 0 },
+		{ id: 'analytics' as ToolSheet, label: m.tool_analytics(), icon: BarChart3, count: 0 },
+	]);
+	const railCrewTools = $derived([
+		{ id: 'roadmap' as ToolSheet, label: m.ws_tool_roadmap(), icon: ListChecks, count: 0 },
+		{ id: 'personalize' as ToolSheet, label: m.ws_tool_personalize(), icon: SlidersHorizontal, count: 0 },
+		{ id: 'skills' as ToolSheet, label: m.ws_tool_skills(), icon: Wand2, count: 0 },
+		{ id: 'memory' as ToolSheet, label: m.ws_tool_memory(), icon: Brain, count: 0 },
+	]);
+	const railAdvancedTools = $derived([
 		...(data.database
 			? [{ id: 'database' as ToolSheet, label: m.workspace_database(), icon: Database, count: 0 }]
 			: []),
@@ -659,28 +698,6 @@
 				]
 			: []),
 		{ id: 'issues' as ToolSheet, label: m.workspace_issues(), icon: SquareKanban, count: 0 },
-		...(ws.deploy
-			? [{ id: 'monitor' as ToolSheet, label: m.workspace_monitor(), icon: Activity, count: 0 }]
-			: []),
-		{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins, count: 0 },
-	]);
-
-	const peopleCount = $derived(
-		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
-	);
-	const railShipTools = $derived([
-		{ id: 'branding' as ToolSheet, label: m.workspace_branding(), icon: Sparkles, count: 0 },
-		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
-		{ id: 'media' as ToolSheet, label: m.tool_media(), icon: Image, count: 0 },
-		{ id: 'email' as ToolSheet, label: m.tool_email(), icon: Mail, count: 0 },
-		...(data.address
-			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
-			: []),
-		{ id: 'showcase' as ToolSheet, label: m.tool_showcase(), icon: Presentation, count: 0 },
-		{ id: 'analytics' as ToolSheet, label: m.tool_analytics(), icon: BarChart3, count: 0 },
-		...(ws.people
-			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
-			: []),
 		...(ws.secrets
 			? [
 					{
@@ -691,6 +708,13 @@
 					},
 				]
 			: []),
+		...(ws.deploy
+			? [{ id: 'monitor' as ToolSheet, label: m.workspace_monitor(), icon: Activity, count: 0 }]
+			: []),
+		...(ws.people
+			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
+			: []),
+		{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins, count: 0 },
 		{ id: 'settings' as ToolSheet, label: `App ${m.project_settings()}`, icon: Settings, count: 0 },
 	]);
 
@@ -938,6 +962,30 @@
 					title: m.analytics_title(),
 					subtitle: ws.project.name,
 					icon: BarChart3,
+				};
+			case 'roadmap':
+				return {
+					title: m.roadmap_title(),
+					subtitle: ws.project.name,
+					icon: ListChecks,
+				};
+			case 'personalize':
+				return {
+					title: m.personalize_title(),
+					subtitle: ws.project.name,
+					icon: SlidersHorizontal,
+				};
+			case 'skills':
+				return {
+					title: m.skills_title(),
+					subtitle: ws.project.name,
+					icon: Wand2,
+				};
+			case 'memory':
+				return {
+					title: m.memory_title(),
+					subtitle: ws.project.name,
+					icon: Brain,
 				};
 			case 'monitor':
 				return {
@@ -2235,6 +2283,91 @@
 		</Dialog>
 
 		<Dialog
+			open={mobileSheet === 'roadmap'}
+			title={m.roadmap_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('roadmap')}
+		>
+			<RoadmapPanel
+				data={ws.roadmapData}
+				loading={ws.roadmapLoading}
+				failed={ws.roadmapFailed}
+				busy={ws.roadmapBusy}
+				canEdit={ws.canEditSeo}
+				onretry={() => void ws.loadRoadmap()}
+				oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
+				onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
+				ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
+				oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
+				onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
+				ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
+				onaskkoda={(init, ms) => {
+					closeMobileSheet('roadmap');
+					ws.askKodaToBuildMilestone(init, ms);
+				}}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'personalize'}
+			title={m.personalize_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('personalize')}
+		>
+			<PersonalizePanel
+				data={ws.personalizeData}
+				loading={ws.personalizeLoading}
+				failed={ws.personalizeFailed}
+				savingScope={ws.personalizeSaving}
+				canEdit={ws.canEditSeo}
+				onretry={() => void ws.loadPersonalize()}
+				onsave={(scope, content) => ws.savePersonalize(scope, content)}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'skills'}
+			title={m.skills_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('skills')}
+		>
+			<SkillsPanel
+				data={ws.skillsData}
+				loading={ws.skillsLoading}
+				failed={ws.skillsFailed}
+				busy={ws.skillsBusy}
+				canEdit={ws.canEditSeo}
+				onretry={() => void ws.loadSkills()}
+				oncreate={(input) => ws.createSkill(input)}
+				onupdate={(id, patch) => ws.updateSkill(id, patch)}
+				ondelete={(id) => ws.deleteSkill(id)}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'memory'}
+			title={m.memory_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('memory')}
+		>
+			<MemoryPanel
+				data={ws.memoryDocsData}
+				loading={ws.memoryDocsLoading}
+				failed={ws.memoryDocsFailed}
+				saving={ws.memorySaving}
+				history={ws.memoryHistory}
+				historyLoading={ws.memoryHistoryLoading}
+				canEdit={ws.canEditSeo}
+				onretry={() => void ws.loadMemoryDocs()}
+				oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
+				onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
+				ondelete={(docId) => ws.deleteMemoryDoc(docId)}
+				onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
+				onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
+			/>
+		</Dialog>
+
+		<Dialog
 			open={mobileSheet === 'monitor'}
 			title={m.workspace_monitor()}
 			subtitle={m.monitor_today()}
@@ -2367,6 +2500,27 @@
 				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('analytics')}>
 					<Icon icon={BarChart3} size={16} />
 					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_analytics()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<p class="ws-m-kicker">{m.ws_group_crew()}</p>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('roadmap')}>
+					<Icon icon={ListChecks} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_roadmap()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('personalize')}>
+					<Icon icon={SlidersHorizontal} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_personalize()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('skills')}>
+					<Icon icon={Wand2} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_skills()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('memory')}>
+					<Icon icon={Brain} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_memory()}</span></span>
 					<Icon icon={ChevronRight} size={15} />
 				</button>
 				{#if ws.people}
@@ -3040,61 +3194,25 @@
 			onBackdropClick={() => (railOpen = false)}
 		>
 			{#snippet spine()}
-				<div class="ws-spine-group">
-					<a href="/" class="ws-spine-brand" aria-label={m.app_name()} title={m.app_name()}>
-						<Mascot agent="nomi" size={32} live mood={kodaMood === 'thinking' ? 'thinking' : 'idle'} />
-					</a>
-					<a href="/" class="ws-spine-btn" aria-label={m.nav_home()} title={m.nav_home()}>
-						<Icon icon={House} size={16} />
-					</a>
-					<a href="/chats" class="ws-spine-btn" aria-label={m.nav_chats()} title={m.nav_chats()}>
-						<Icon icon={MessageSquare} size={16} />
-					</a>
-					<a
-						href="/projects"
-						class="ws-spine-btn"
-						data-active="true"
-						aria-label={m.workspace_back()}
-						title={m.workspace_back()}
-					>
-						<Icon icon={Layers} size={16} />
-					</a>
-					<a href="/inbox" class="ws-spine-btn" aria-label={m.nav_inbox()} title={m.nav_inbox()}>
-						<Icon icon={Inbox} size={16} />
-						{#if data.unread > 0}
-							<span class="ws-spine-badge" aria-label={`${data.unread} unread`}>{data.unread}</span>
-						{/if}
-					</a>
-				</div>
-				<div class="ws-spine-group">
-					<button
-						type="button"
-						class="ws-spine-btn"
-						aria-label={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-						title={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-						aria-pressed={railOpen}
-						onclick={() => (railOpen = !railOpen)}
-					>
-						<Icon icon={PanelLeft} size={16} />
-					</button>
-					<button
-						type="button"
-						class="ws-spine-btn"
-						aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-						title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-						onclick={toggleWorkspaceTheme}
-					>
-						<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
-					</button>
-					<a href="/settings" class="ws-spine-btn" aria-label={m.nav_settings()} title={m.nav_settings()}>
-						<Icon icon={Settings} size={16} />
-					</a>
-					{#if ws.myName}
-						<a href="/settings" class="ws-spine-avatar" aria-label={ws.myName} title={ws.myName}>
-							{ws.initials}
-						</a>
-					{/if}
-				</div>
+				<AppSpine
+					active="projects"
+					streaming={kodaMood === 'thinking'}
+					unread={data.unread}
+					{railOpen}
+					theme={theme === 'dark' ? 'dark' : 'light'}
+					personName={ws.myName}
+					initials={ws.initials}
+					labels={{
+						appName: m.app_name(),
+						home: m.nav_home(),
+						chats: m.nav_chats(),
+						projects: m.workspace_back(),
+						inbox: m.nav_inbox(),
+						settings: m.nav_settings(),
+					}}
+					onToggleRail={() => (railOpen = !railOpen)}
+					onToggleTheme={toggleWorkspaceTheme}
+				/>
 			{/snippet}
 
 			{#snippet rail()}
@@ -3206,9 +3324,10 @@
 					</div>
 
 					<div class="ws-rail-section ws-rail-section-sep">
-						<span class="sr-only">Data & Ops</span>
+						<span class="ws-rail-group-label">{m.ws_group_app()}</span>
+						<span class="sr-only">Publish &amp; Ownership</span>
 						<div class="ws-rail-list">
-							{#each railOpsTools as tool (tool.id)}
+							{#each railAppTools as tool (tool.id)}
 								<button
 									type="button"
 									class="ws-tool-row"
@@ -3227,9 +3346,31 @@
 					</div>
 
 					<div class="ws-rail-section ws-rail-section-sep">
-						<span class="sr-only">Publish & Ownership</span>
+						<span class="ws-rail-group-label">{m.ws_group_crew()}</span>
 						<div class="ws-rail-list">
-							{#each railShipTools as tool (tool.id)}
+							{#each railCrewTools as tool (tool.id)}
+								<button
+									type="button"
+									class="ws-tool-row"
+									data-active={isToolActive(tool.id) ? 'true' : undefined}
+									aria-pressed={isToolActive(tool.id)}
+									onclick={() => selectRailTool(tool.id)}
+								>
+									<Icon icon={tool.icon} size={15} />
+									<span>{tool.label}</span>
+									{#if tool.count > 0}
+										<span class="ws-tool-pill">{tool.count}</span>
+									{/if}
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div class="ws-rail-section ws-rail-section-sep">
+						<span class="ws-rail-group-label">{m.ws_group_advanced()}</span>
+						<span class="sr-only">Data &amp; Ops</span>
+						<div class="ws-rail-list">
+							{#each railAdvancedTools as tool (tool.id)}
 								<button
 									type="button"
 									class="ws-tool-row"
@@ -3308,6 +3449,18 @@
 						</div>
 
 						{#if ws.deploy && !ws.projectRenaming}
+							{#if !isSinglePaneTablet}
+								<button
+									type="button"
+									class="ws-icon-mini"
+									aria-label={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
+									title={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
+									aria-pressed={chatOpen}
+									onclick={() => (chatOpen = !chatOpen)}
+								>
+									<Icon icon={chatOpen ? PanelLeftClose : PanelLeftOpen} size={14} />
+								</button>
+							{/if}
 							<button
 								type="button"
 								class="ws-icon-mini ws-history-btn"
@@ -3443,6 +3596,7 @@
 					defaultWidth={350}
 					stageMin={360}
 					mobilePane={tabletPane}
+					leadingCollapsed={!isSinglePaneTablet && !chatOpen}
 					onActiveChange={(active) => (splitHandleActive = active)}
 					leadingLabel={m.workspace_chat()}
 					trailingLabel={m.workspace_preview()}
@@ -3507,14 +3661,28 @@
 												<p class="ws-inline-sub">{activeSheetMeta.subtitle}</p>
 											</div>
 										</div>
-										<button
-											type="button"
-											class="ws-inline-close"
-											aria-label={m.action_close()}
-											onclick={closeDesktopSheet}
-										>
-											<Icon icon={X} size={16} />
-										</button>
+										<div class="ws-inline-head-actions">
+											{#if !isSinglePaneTablet}
+												<button
+													type="button"
+													class="ws-chat-pill-btn"
+													aria-label={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
+													aria-pressed={!chatOpen}
+													onclick={() => (chatOpen = !chatOpen)}
+												>
+													<Icon icon={chatOpen ? PanelLeftClose : PanelLeftOpen} size={14} />
+													<span>{chatOpen ? m.ws_chat_close() : m.ws_chat_open()}</span>
+												</button>
+											{/if}
+											<button
+												type="button"
+												class="ws-inline-close"
+												aria-label={m.action_close()}
+												onclick={closeDesktopSheet}
+											>
+												<Icon icon={X} size={16} />
+											</button>
+										</div>
 									</div>
 
 									<div class="ws-inline-body" data-nv-scroll>
@@ -3635,7 +3803,10 @@
 												onRetry={() => void ws.loadSeoAudit()}
 												onRunAudit={(auditType) => void ws.runSeoAudit(auditType)}
 												onSaveAutopilot={(patch) => void ws.saveSeoAutopilot(patch)}
-												onAskKoda={(check) => ws.askKodaToFixSeoCheck(check)}
+												onAskKoda={(check) => {
+													chatOpen = true;
+													ws.askKodaToFixSeoCheck(check);
+												}}
 											/>
 										{:else if ws.sheet === 'media'}
 											<FilesMediaPanel
@@ -3689,6 +3860,63 @@
 												failed={ws.analyticsFailed}
 												onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
 												onRangeChange={(next) => void ws.loadAnalytics(next)}
+											/>
+										{:else if ws.sheet === 'roadmap'}
+											<RoadmapPanel
+												data={ws.roadmapData}
+												loading={ws.roadmapLoading}
+												failed={ws.roadmapFailed}
+												busy={ws.roadmapBusy}
+												canEdit={ws.canEditSeo}
+												onretry={() => void ws.loadRoadmap()}
+												oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
+												onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
+												ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
+												oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
+												onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
+												ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
+												onaskkoda={(init, ms) => {
+													chatOpen = true;
+													ws.askKodaToBuildMilestone(init, ms);
+												}}
+											/>
+										{:else if ws.sheet === 'personalize'}
+											<PersonalizePanel
+												data={ws.personalizeData}
+												loading={ws.personalizeLoading}
+												failed={ws.personalizeFailed}
+												savingScope={ws.personalizeSaving}
+												canEdit={ws.canEditSeo}
+												onretry={() => void ws.loadPersonalize()}
+												onsave={(scope, content) => ws.savePersonalize(scope, content)}
+											/>
+										{:else if ws.sheet === 'skills'}
+											<SkillsPanel
+												data={ws.skillsData}
+												loading={ws.skillsLoading}
+												failed={ws.skillsFailed}
+												busy={ws.skillsBusy}
+												canEdit={ws.canEditSeo}
+												onretry={() => void ws.loadSkills()}
+												oncreate={(input) => ws.createSkill(input)}
+												onupdate={(id, patch) => ws.updateSkill(id, patch)}
+												ondelete={(id) => ws.deleteSkill(id)}
+											/>
+										{:else if ws.sheet === 'memory'}
+											<MemoryPanel
+												data={ws.memoryDocsData}
+												loading={ws.memoryDocsLoading}
+												failed={ws.memoryDocsFailed}
+												saving={ws.memorySaving}
+												history={ws.memoryHistory}
+												historyLoading={ws.memoryHistoryLoading}
+												canEdit={ws.canEditSeo}
+												onretry={() => void ws.loadMemoryDocs()}
+												oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
+												onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
+												ondelete={(docId) => ws.deleteMemoryDoc(docId)}
+												onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
+												onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
 											/>
 										{:else if ws.sheet === 'monitor' && ws.deploy}
 											<MonitorUsagePanel
@@ -3745,9 +3973,37 @@
 												onOpenTableInQuery={ws.openTableInQuery}
 												onOpenSecrets={() => (ws.sheet = 'environment')}
 											/>
-										{:else if ws.sheet === 'people' || ws.sheet === 'settings'}
+										{:else if ws.sheet === 'settings'}
+											<AppMoreSettingsPanel
+												data={ws.generalSettings}
+												loading={ws.generalSettingsLoading}
+												failed={ws.generalSettingsFailed}
+												saving={ws.generalSettingsSaving}
+												canEdit={ws.canEditSeo}
+												canAdmin={ws.projectAdmin}
+												published={Boolean(ws.liveUrl)}
+												onretry={() => void ws.loadGeneralSettings()}
+												onsave={(patch) => ws.saveGeneralSettings(patch)}
+												onopenpermissions={() => (ws.sheet = 'people')}
+												onopenexport={() => void ws.openExport()}
+												onopentransfer={() => {
+													ws.sheet = 'people';
+													ws.openDialog('transfer');
+												}}
+												onopensecrets={() => (ws.sheet = 'environment')}
+												onopendomain={() => (ws.sheet = 'domain')}
+												onopentakedown={() => {
+													ws.sheet = 'people';
+													ws.openDialog('takedown');
+												}}
+												onopendelete={() => {
+													ws.sheet = 'people';
+													ws.openDialog('delete');
+												}}
+											/>
+										{:else if ws.sheet === 'people'}
 											<TeamSettingsPanel
-												mode={ws.sheet === 'people' ? 'people' : 'settings'}
+												mode="people"
 												projectId={ws.project.id}
 												projectName={ws.project.name}
 												orgName={ws.project.org_name}
@@ -4076,105 +4332,6 @@
 		background: var(--nv-bg);
 	}
 
-	.ws-spine-group {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.ws-spine-brand {
-		position: relative;
-		display: inline-flex;
-		width: 38px;
-		height: 38px;
-		margin-bottom: 8px;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--nv-r-sm);
-		text-decoration: none;
-		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.ws-spine-brand:active {
-		transform: scale(0.96);
-	}
-
-	.ws-spine-btn {
-		position: relative;
-		display: inline-flex;
-		width: 34px;
-		height: 34px;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid transparent;
-		background: transparent;
-		color: var(--nv-text-3);
-		text-decoration: none;
-		cursor: pointer;
-		touch-action: manipulation;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.ws-spine-btn[data-active='true'] {
-		border-color: var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		box-shadow: var(--nv-specular);
-	}
-
-	.ws-spine-btn:not(:disabled):active {
-		transform: scale(0.96);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-spine-btn:hover {
-			background: var(--nv-surface-hover);
-			color: var(--nv-text);
-		}
-	}
-
-	.ws-spine-badge {
-		position: absolute;
-		top: 2px;
-		right: 2px;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 15px;
-		height: 15px;
-		padding: 0 4px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font-size: 10px;
-		font-weight: var(--nv-weight-medium, 500);
-		line-height: 1;
-		text-align: center;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.ws-spine-avatar {
-		display: inline-flex;
-		width: 30px;
-		height: 30px;
-		margin-top: 4px;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: 11px;
-		font-weight: var(--nv-weight-medium, 500);
-		text-decoration: none;
-	}
-
 	.ws-rail-head {
 		display: flex;
 		height: var(--nv-topbar-h);
@@ -4393,6 +4550,48 @@
 	.ws-rail-section-sep {
 		padding-top: 12px;
 		border-top: 1px solid var(--nv-border);
+	}
+
+	.ws-rail-group-label {
+		padding: 0 8px 4px;
+		font-size: var(--nv-text-sm);
+		font-weight: 400;
+		color: var(--nv-text-3);
+	}
+
+	.ws-inline-head-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		flex-shrink: 0;
+	}
+
+	.ws-chat-pill-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		padding: 0 10px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-sm);
+		font-family: inherit;
+		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-chat-pill-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
 	}
 
 	.ws-rail-list {

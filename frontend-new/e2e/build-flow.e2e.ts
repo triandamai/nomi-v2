@@ -402,9 +402,8 @@ for (const width of [390, 320]) {
 			await signIn(context, width === 390 ? 'light' : 'dark');
 			await page.goto('/projects', { waitUntil: 'networkidle' });
 			await page.waitForTimeout(300);
-			const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
-			await expect(mobileNav).toBeVisible();
-			await expect(mobileNav.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
+			await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toHaveCount(0);
+			await expect(page.getByRole('button', { name: /Open navigation|Menu/i }).first()).toBeVisible();
 			await expectNoOverflow(page);
 			await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-apps.png`);
 
