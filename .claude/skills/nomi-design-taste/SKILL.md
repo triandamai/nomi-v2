@@ -64,7 +64,7 @@ Concrete design judgments learned directly from iterative visual reviews across 
 
 ## 5. Mobile-Native Ergonomics & Gestures
 
-- **1:1 finger-tracking slide navigation everywhere:** The Muse-style left drawer opens with an open-drawer-right icon and tracks horizontal swipes 1:1 smoothly across **every** screen (Home, Chat, Projects — generous edge/content touch target, never Home-only).
+- **1:1 finger-tracking slide navigation everywhere (zero bottom tab bars):** The Muse-style left drawer opens with a top-left `PanelLeftOpen` button and tracks horizontal swipes 1:1 smoothly across **every** screen (Home, Crew, Projects, Inbox, Settings — generous edge/content touch target, never Home-only). Never add a bottom `MobileTabBar` on Nomi mobile screens.
 - **Bottom drawers & sheets over cramped desktop popovers:**
   - Recent conversations on mobile Home live in a swipe-up/swipe-down **bottom drawer** using scannable **chat cards** (not tiny cramped pills).
   - Mobile pickers (like Model Picker) open as swipe-down-to-close **bottom sheets** (not floating desktop popovers that can glitch or re-open on trigger tap).

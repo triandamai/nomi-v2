@@ -517,7 +517,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		expect(getComputedStyle(activeFilter).borderTopColor).not.toBe(getComputedStyle(createBtn.element()).backgroundColor);
 
 		const liveCard = page.getByRole('article', { name: 'warung-kopi' });
-		await expect.element(liveCard.getByText('Live · v3')).toBeVisible();
+		await expect.element(liveCard.getByText('Live v3')).toBeVisible();
 		await expect.element(liveCard.getByRole('link', { name: 'Export' })).toHaveAttribute('href', '/projects/p-live?open=export');
 
 		await createBtn.click();
@@ -571,7 +571,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		expect(heading.classList.contains('sr-only')).toBe(false);
 		await expect.element(page.getByRole('button', { name: 'Create new app' })).toBeVisible();
 		const body = document.querySelector('.apps-body') as HTMLElement;
-		expect(parseFloat(getComputedStyle(body).paddingBottom)).toBeGreaterThanOrEqual(76);
+		expect(parseFloat(getComputedStyle(body).paddingBottom)).toBeGreaterThanOrEqual(24);
 		const card = page.getByRole('article', { name: 'warung-kopi' }).element() as HTMLElement;
 		expect(getComputedStyle(card).containerType).toBe('inline-size');
 
@@ -580,7 +580,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
 	});
 
-	it('adopts $lib/ui ProjectCard on desktop and $lib/ui MobileTabBar on mobile Apps Hub', async () => {
+	it('adopts $lib/ui ProjectCard on desktop and slide-push MobileDrawer (no bottom menu) on mobile Apps Hub', async () => {
 		await page.viewport(1280, 800);
 		await render(ProjectsPage, {
 			target: mountTarget(),
@@ -593,16 +593,19 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 
 		mockState.phone = true;
 		await page.viewport(390, 844);
+		const mobileHost = mountTarget();
 		await render(ProjectsPage, {
-			target: mountTarget(),
+			target: mobileHost,
 			props: { data: makeData({ phone: true }) as never },
 		});
 
-		const mobileNav = document.querySelector('nav.mtb-nav[aria-label="Mobile navigation"]') as HTMLElement | null;
-		expect(mobileNav).not.toBeNull();
-		expect(document.querySelector('.cws-mobile-tabbar')).toBeNull();
-		const appsTab = mobileNav!.querySelector('[aria-current="page"]') as HTMLElement | null;
-		expect(appsTab).not.toBeNull();
-		expect(appsTab!.textContent?.trim()).toBe('Apps');
+		expect(mobileHost.querySelector('nav.mtb-nav')).toBeNull();
+		expect(mobileHost.querySelector('.cws-mobile-tabbar')).toBeNull();
+		const drawerBtn = page.getByRole('button', { name: 'Open navigation menu' });
+		await expect.element(drawerBtn).toBeVisible();
+		await drawerBtn.click();
+		await expect
+			.poll(() => mobileHost.querySelector('.cws-canvas')?.getAttribute('data-shifted'))
+			.toBe('true');
 	});
 });

@@ -50,7 +50,6 @@
 	import type { Theme } from '$lib/theme';
 	import '$lib/ui/tokens.css';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
-	import MobileTabBar, { type MobileTabId } from '$lib/ui/shells/MobileTabBar.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
@@ -216,17 +215,6 @@
 	);
 
 	const path = $derived(page.url.pathname);
-	const activeMobileTab = $derived<MobileTabId>(
-		path.startsWith('/projects')
-			? 'apps'
-			: path.startsWith('/inbox')
-				? 'inbox'
-				: path.startsWith('/settings')
-					? 'settings'
-					: path.startsWith('/chat')
-						? 'crew'
-						: 'home',
-	);
 	const activeCrewQuery = $derived(page.url.searchParams.get('crew'));
 	const activeAgentQuery = $derived(page.url.searchParams.get('agent'));
 	const leaving = $derived(new Set(header.leaving.map((id) => `/chat/${id}`)));
@@ -1192,7 +1180,6 @@
 			{railOpen}
 			{topbar}
 			onBackdropClick={isAppsHub ? () => (railOpen = false) : undefined}
-			bottomBar={isAppsHub ? mobileTabbar : undefined}
 		>
 		{#snippet spine()}
 			<div class="cws-spine-group">
@@ -1884,20 +1871,6 @@
 		</div>
 	{/if}
 </div>
-
-{#snippet mobileTabbar()}
-	<MobileTabBar
-		active={activeMobileTab}
-		inboxBadge={unread}
-		hrefs={{
-			home: '/',
-			crew: '/chats',
-			apps: '/projects',
-			inbox: '/inbox',
-			settings: '/settings',
-		}}
-	/>
-{/snippet}
 
 <style>
 	.cws-root {

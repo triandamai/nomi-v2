@@ -24,6 +24,7 @@
 		Image,
 		LayoutDashboard,
 		NotebookText,
+		PanelLeftOpen,
 		Pencil,
 		Plus,
 		RectangleHorizontal,
@@ -751,6 +752,17 @@
 		<div class="apps-pane" data-nv-scroll>
 				<header class="apps-head">
 					<div class="apps-head-copy">
+						<button
+							type="button"
+							class="apps-mobile-drawer"
+							aria-label="Open navigation menu"
+							onclick={() => (drawerOpen = true)}
+						>
+							<Icon icon={PanelLeftOpen} size={18} />
+							{#if data.unread > 0}
+								<span class="apps-unread-dot" aria-label="{data.unread} unread"></span>
+							{/if}
+						</button>
 						<h1>{m.nav_projects()}</h1>
 					</div>
 					{#if workspaces.length > 1 || (orgId && data.list && cards.length > 0)}
@@ -1878,8 +1890,36 @@
 	}
 
 	.apps-head-copy {
+		display: flex;
+		align-items: center;
+		gap: 12px;
 		flex: 1 1 220px;
 		min-width: 0;
+	}
+
+	.apps-mobile-drawer {
+		display: none;
+		position: relative;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: 999px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		cursor: pointer;
+	}
+
+	.apps-unread-dot {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		width: 8px;
+		height: 8px;
+		border-radius: 999px;
+		background: var(--nv-accent);
 	}
 
 	.apps-head h1 {
@@ -2975,15 +3015,19 @@
 
 	@media (max-width: 768px) {
 		.apps-head {
-			padding: 16px 16px 12px;
+			padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+		}
+
+		.apps-mobile-drawer {
+			display: inline-flex;
 		}
 
 		.apps-head h1 {
-			font-size: 20px;
+			font-size: var(--nv-text-lg);
 		}
 
 		.apps-body {
-			padding: 16px 16px max(84px, calc(76px + env(safe-area-inset-bottom, 0px)));
+			padding: 16px 16px max(24px, env(safe-area-inset-bottom, 0px));
 			gap: 16px;
 		}
 
