@@ -3816,28 +3816,23 @@
 	}
 
 	.cv-root[data-pane='true'] :global([data-nv-composer])::before {
-		inset: -1px;
-		filter: blur(6px);
+		inset: -3px;
+		filter: blur(12px);
+		opacity: 0.24;
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer]:focus-within)::before {
+		opacity: 0.48;
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer][data-active='true'])::before {
+		opacity: 0.55;
 	}
 
 	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]:not([data-composer-layout='stacked'])),
 	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked']:focus-within),
 	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked'][data-active='true']) {
 		box-shadow: var(--nv-shadow-card);
-	}
-
-	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer])::before {
-		inset: 0;
-		filter: blur(4px);
-		opacity: 0;
-	}
-
-	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]:focus-within)::before {
-		opacity: 0.28;
-	}
-
-	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-active='true'])::before {
-		opacity: 0.34;
 	}
 
 	.cv-root :global(.ac-stop-btn svg) {

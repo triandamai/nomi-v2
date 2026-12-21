@@ -644,12 +644,15 @@
 
 	.ac-pill-shell[data-composer-layout='stacked'] {
 		border-radius: var(--nv-r-lg);
-		padding: 1px;
+		padding: 1.5px;
 	}
 
 	.ac-pill-shell[data-composer-layout='stacked']:not(:focus-within):not([data-active='true']) {
-		background: var(--nv-border-strong);
 		box-shadow: none;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked']::before {
+		opacity: 0.24;
 	}
 
 	@media (forced-colors: active) {
@@ -664,7 +667,7 @@
 		flex-direction: column;
 		gap: 8px;
 		padding: 12px;
-		border-radius: calc(var(--nv-r-lg) - 1px);
+		border-radius: calc(var(--nv-r-lg) - 1.5px);
 		background: var(--nv-surface);
 	}
 

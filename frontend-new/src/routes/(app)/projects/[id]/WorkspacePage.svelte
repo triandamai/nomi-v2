@@ -3325,6 +3325,7 @@
 			{/snippet}
 
 			{#snippet topbar()}
+				{#if !ws.sheet}
 				<header
 					class="ws-topbar"
 					data-chat-open={chatOpen && !isSinglePaneTablet ? 'true' : 'false'}
@@ -3514,6 +3515,7 @@
 						</PreviewBar>
 					</div>
 				</header>
+				{/if}
 			{/snippet}
 
 			<div class="ws-split-wrap" bind:clientWidth={splitAvailWidth}>
@@ -3581,6 +3583,16 @@
 								>
 									<div class="ws-inline-head">
 										<div class="ws-inline-title-wrap">
+											<button
+												type="button"
+												class="ws-tools-trigger"
+												data-rail-open={railOpen ? 'true' : undefined}
+												aria-label="Workspace tools"
+												aria-expanded={railOpen}
+												onclick={() => (railOpen = !railOpen)}
+											>
+												<Icon icon={LayoutGrid} size={15} />
+											</button>
 											<span class="ws-inline-ic" aria-hidden="true">
 												<Icon icon={activeSheetMeta.icon} size={16} />
 											</span>
@@ -4847,13 +4859,15 @@
 	}
 
 	.ws-inline-head {
+		box-sizing: border-box;
 		display: flex;
-		min-height: 48px;
+		height: var(--nv-topbar-h);
+		min-height: 52px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 8px 20px;
+		padding: 0 20px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}

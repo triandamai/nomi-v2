@@ -725,6 +725,8 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await teamBtn.click();
 		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+		await tools.getByRole('button', { name: 'Preview' }).click();
+		await tick();
 
 		const rootEl = container.querySelector('[data-nv-root]') as HTMLElement;
 		const themeBtn = container.querySelector('button[aria-label="Switch to light theme"]') as HTMLButtonElement | null;
@@ -755,7 +757,8 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 
 		const composerShell = container.querySelector('[data-nv-composer]') as HTMLElement;
 		const beforeStyle = getComputedStyle(composerShell, '::before');
-		expect(beforeStyle.filter).toBe('blur(4px)');
+		expect(beforeStyle.filter).toBe('blur(12px)');
+		expect(parseFloat(beforeStyle.opacity)).toBeGreaterThan(0);
 
 		const sendBtn = container.querySelector('.ac-send-btn') as HTMLButtonElement;
 		expect(sendBtn.disabled).toBe(true);
@@ -969,7 +972,9 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		if (issuesNavBtn) {
 			await userEvent.click(issuesNavBtn);
 			await tick();
-			expect(pb!.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
+			expect(container.querySelector('.ws-topbar')).toBeNull();
+			await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+			await tick();
 		}
 
 		const titleBtn = container.querySelector('.ws-title-btn') as HTMLButtonElement;
@@ -1204,6 +1209,11 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			0.5,
 		);
 
+		const composerShell = container.querySelector('[data-nv-composer]') as HTMLElement | null;
+		expect(composerShell).not.toBeNull();
+		expect(getComputedStyle(composerShell!).backgroundImage).toContain('gradient');
+		expect(getComputedStyle(composerShell!).paddingTop).toBe('1.5px');
+
 		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
 			(el) => el.textContent?.trim() === 'Code',
 		) as HTMLButtonElement;
@@ -1214,14 +1224,29 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(getComputedStyle(filesCap!).textTransform).toBe('none');
 		expect(Number(getComputedStyle(filesCap!).fontWeight)).toBeLessThanOrEqual(500);
 
+		const chatCloseBtn = topbarLeft.querySelector('button[aria-pressed="true"]') as HTMLButtonElement | null;
+		expect(chatCloseBtn).not.toBeNull();
+		await userEvent.click(chatCloseBtn!);
+		await tick();
+		expect(topbar.getAttribute('data-chat-open')).toBe('false');
+		expect(getComputedStyle(topbarLeft).borderInlineEndWidth).toBe('0px');
+		await userEvent.click(chatCloseBtn!);
+		await tick();
+		expect(topbar.getAttribute('data-chat-open')).toBe('true');
+
 		const skillsNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
 			(el) => el.textContent?.trim() === 'Skills',
 		) as HTMLButtonElement;
 		await userEvent.click(skillsNavBtn);
 		await tick();
 
-		expect(topbar.getAttribute('data-chat-open')).toBe('false');
-		expect(getComputedStyle(topbarLeft).borderInlineEndWidth).toBe('0px');
+		expect(container.querySelector('.ws-topbar')).toBeNull();
+		const inlineHead = container.querySelector('.ws-inline-head') as HTMLElement | null;
+		expect(inlineHead).not.toBeNull();
+		expect(Math.abs(inlineHead!.getBoundingClientRect().top - stage.getBoundingClientRect().top)).toBeLessThanOrEqual(
+			0.5,
+		);
+		expect(Math.round(inlineHead!.getBoundingClientRect().height)).toBe(52);
 		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 		const skillsHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
 			(h) => h.textContent?.trim() === 'Skills',
@@ -1235,10 +1260,16 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await userEvent.click(personalizeNavBtn);
 		await tick();
 
+		expect(container.querySelector('.ws-topbar')).toBeNull();
 		const personalizeHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
 			(h) => h.textContent?.trim() === 'Personalize',
 		);
 		expect(personalizeHeadings).toHaveLength(1);
 		expect(container.querySelector('.pz-sub')).toBeNull();
+
+		const closePanelBtn = container.querySelector('.ws-inline-close') as HTMLButtonElement;
+		await userEvent.click(closePanelBtn);
+		await tick();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 	});
 });
