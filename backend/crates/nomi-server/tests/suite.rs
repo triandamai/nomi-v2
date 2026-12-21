@@ -101,6 +101,8 @@ mod playground_routes;
 mod plan_run_routes;
 #[path = "suite/project_activity_routes.rs"]
 mod project_activity_routes;
+#[path = "suite/project_builder_routes.rs"]
+mod project_builder_routes;
 #[path = "suite/project_database_edit_routes.rs"]
 mod project_database_edit_routes;
 #[path = "suite/project_presence_routes.rs"]

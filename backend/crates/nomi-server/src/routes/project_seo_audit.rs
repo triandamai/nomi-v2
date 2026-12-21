@@ -1047,7 +1047,7 @@ pub async fn run_audit(
         ));
     }
 
-    let (project_name, files_version): (String, i32) = sqlx::query_as(
+    let (project_name, files_version): (String, i64) = sqlx::query_as(
         "SELECT name, COALESCE(files_version, 1) FROM projects WHERE id = $1",
     )
     .bind(project_id)
@@ -1055,7 +1055,7 @@ pub async fn run_audit(
     .await
     .map_err(internal("failed to load project"))?;
 
-    let published: Option<(Option<String>, Option<i32>)> = sqlx::query_as(
+    let published: Option<(Option<String>, Option<i64>)> = sqlx::query_as(
         "SELECT url, files_version FROM project_publishes \
          WHERE project_id = $1 AND environment = 'production' AND status = 'succeeded' \
          ORDER BY created_at DESC LIMIT 1",
@@ -1064,14 +1064,16 @@ pub async fn run_audit(
     .fetch_optional(&state.pool)
     .await
     .map_err(internal("failed to load publish status"))?;
-    let (live_url, published_version) = published.unwrap_or((None, None));
+    let (live_url, published_version) = published
+        .map(|(u, v)| (u, v.map(|n| n.clamp(0, i32::MAX as i64) as i32)))
+        .unwrap_or((None, None));
 
     let seo = load_seo(&state.pool, project_id)
         .await
         .map_err(internal("failed to load project SEO settings"))?;
 
     let files: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT path, size_bytes FROM project_files WHERE project_id = $1 ORDER BY path LIMIT 250",
+        "SELECT path, size_bytes::bigint FROM project_files WHERE project_id = $1 ORDER BY path LIMIT 250",
     )
     .bind(project_id)
     .fetch_all(&state.pool)
@@ -1114,7 +1116,7 @@ pub async fn run_audit(
     )
     .bind(project_id)
     .bind(&audit_type)
-    .bind(files_version.max(1))
+    .bind(files_version.clamp(1, i32::MAX as i64) as i32)
     .bind(published_version)
     .bind(evaluated.performance_score)
     .bind(evaluated.accessibility_score)
