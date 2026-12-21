@@ -91,7 +91,7 @@
 
 	const PATH = '/projects';
 	const newAppFormId = $props.id();
-	const SORT_OPTIONS: ProjectSort[] = ['updated', 'name', 'status', 'created'];
+	const SORT_OPTIONS: ProjectSort[] = ['updated', 'status', 'name', 'created'];
 	const SORT_ICON = { updated: Clock, status: CircleAlert, name: ArrowDownAZ, created: Calendar } as const;
 
 	const TAB_EMPTY: Record<ProjectFilter, { title: () => string; body: () => string }> = {
