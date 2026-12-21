@@ -406,3 +406,56 @@ async fn maps_http_errors_and_redacts_api_token() {
         }
     }
 }
+
+#[tokio::test]
+async fn create_encodes_labels_with_colon_and_normalizes_base_url() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "labels": [
+                "nomi-project:550e8400-e29b-41d4-a716-446655440000",
+                "nomi-role:cloudflare-build"
+            ]
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "spr-9",
+            "name": "nomi-build-1",
+            "status": "running",
+            "labels": [
+                "nomi-project:550e8400-e29b-41d4-a716-446655440000",
+                "nomi-role:cloudflare-build"
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut labels = BTreeMap::new();
+    labels.insert("nomi_role".to_string(), "cloudflare-build".to_string());
+    labels.insert("nomi_project".to_string(), "550e8400-e29b-41d4-a716-446655440000".to_string());
+
+    let p = FlySpritesProvider::new(
+        FlySpritesConfig {
+            base_url: format!("{}/v1/", server.uri()),
+            api_token: "tok".to_string(),
+            image: None,
+        },
+        reqwest::Client::new(),
+    );
+    let info = p
+        .create(CreateSpec {
+            size: Size::Small,
+            ttl: Ttl::Seconds(1800),
+            from_snapshot: None,
+            idempotency_key: "build-1".to_string(),
+            labels,
+        })
+        .await
+        .expect("create succeeds with normalized base_url and colon labels");
+    assert_eq!(
+        info.labels.get("nomi-project").map(String::as_str),
+        Some("550e8400-e29b-41d4-a716-446655440000")
+    );
+    assert_eq!(info.labels.get("nomi-role").map(String::as_str), Some("cloudflare-build"));
+}
