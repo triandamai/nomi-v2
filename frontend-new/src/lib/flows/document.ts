@@ -102,6 +102,11 @@ export function validateNomiFlow(rawJson: string): string[] {
 		if (!VALID_PLATFORMS.has(frame.platform)) {
 			errors.push(`Frame "${frame.id}" has invalid platform "${String(frame.platform)}"`);
 		}
+		if (frame.agents !== undefined) {
+			if (!Array.isArray(frame.agents) || !frame.agents.every((a) => typeof a === 'string' && a.trim().length > 0)) {
+				errors.push(`Frame "${frame.id}" agents must be an array of non-empty crew IDs`);
+			}
+		}
 		if (frame.captures) {
 			for (const [mode, rel] of Object.entries(frame.captures)) {
 				if (rel && !rel.startsWith('docs/ux/flows/captures/')) {
@@ -130,6 +135,23 @@ export function validateNomiFlow(rawJson: string): string[] {
 			}
 			if (!VALID_KINDS.has(edge.kind)) {
 				errors.push(`Edge "${edge.id}" has invalid kind "${String(edge.kind)}"`);
+			}
+			if (edge.fromHotspot !== undefined) {
+				const hs = edge.fromHotspot;
+				if (
+					!hs ||
+					typeof hs !== 'object' ||
+					typeof hs.rx !== 'number' ||
+					!Number.isFinite(hs.rx) ||
+					hs.rx < 0 ||
+					hs.rx > 1 ||
+					typeof hs.ry !== 'number' ||
+					!Number.isFinite(hs.ry) ||
+					hs.ry < 0 ||
+					hs.ry > 1
+				) {
+					errors.push(`Edge "${edge.id}" has invalid fromHotspot coordinates (rx, ry must be within 0..1)`);
+				}
 			}
 		}
 	}
@@ -221,7 +243,7 @@ export function resizeFrame(doc: NomiFlowDocument, frameId: string, width: numbe
 export function updateFrame(
 	doc: NomiFlowDocument,
 	frameId: string,
-	patch: Partial<Pick<FlowFrame, 'name' | 'x' | 'y' | 'width' | 'height' | 'state' | 'viewport' | 'platform' | 'liveRoute' | 'caption' | 'captures'>>,
+	patch: Partial<Pick<FlowFrame, 'name' | 'x' | 'y' | 'width' | 'height' | 'state' | 'viewport' | 'platform' | 'liveRoute' | 'agents' | 'caption' | 'captures'>>,
 ): NomiFlowDocument {
 	const next = cloneFlowDocument(doc);
 	const frame = next.frames.find((f) => f.id === frameId);
@@ -323,7 +345,7 @@ export function addEdge(
 export function updateEdge(
 	doc: NomiFlowDocument,
 	edgeId: string,
-	patch: Partial<Pick<FlowEdge, 'label' | 'kind' | 'fromSide' | 'toSide'>>,
+	patch: Partial<Pick<FlowEdge, 'label' | 'kind' | 'fromSide' | 'toSide' | 'fromHotspot'>>,
 ): NomiFlowDocument {
 	const next = cloneFlowDocument(doc);
 	const edge = next.edges.find((e) => e.id === edgeId);

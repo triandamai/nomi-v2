@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "CHAT-08",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "chat-08-main",
@@ -35,7 +35,7 @@
     },
     {
       "id": "chat-08-public",
-      "name": "2 · Public shared page",
+      "name": "2 · Public shared page (Logged out OK)",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -92,8 +92,13 @@
       "toFrameId": "chat-08-public",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Open shared link",
-      "kind": "happy"
+      "label": "Create link",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.653,
+        "ry": 0.779,
+        "targetLabel": "Copy link"
+      }
     },
     {
       "id": "chat-08-e2",
@@ -101,8 +106,13 @@
       "toFrameId": "chat-08-report",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Report page",
-      "kind": "error"
+      "label": "Report this page",
+      "kind": "error",
+      "fromHotspot": {
+        "rx": 0.592,
+        "ry": 0.954,
+        "targetLabel": "Report this page"
+      }
     },
     {
       "id": "chat-08-e3",

@@ -2,28 +2,22 @@
   "version": 1,
   "storyId": "BUILD-02",
   "route": "/(app)/chat/[id]/design",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "build-02-primary",
-      "title": "BUILD-02 — Compare and pick a design with Sora",
+      "id": "build-02-main",
+      "title": "BUILD-02 — Compare 3 Visual Directions with Sora → Handoff to Koda",
       "frameIds": [
         "build-02-desktop",
+        "build-02-handoff",
         "build-02-mobile"
-      ]
-    },
-    {
-      "id": "build-02-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "build-02-empty",
-        "build-02-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-02-desktop",
-      "name": "BUILD-02 / Desktop · Populated",
+      "name": "1 · Sora 3-Direction Design Studio",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -31,76 +25,81 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/chat/[id]/design",
-      "caption": "Sora runs `generate_visual_directions` and opens the Design Studio with 3 side-by-side artboards (`Design 1`, `Design 2`, `Design 3`)."
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111/design",
+      "agents": [
+        "sora"
+      ],
+      "caption": "Compare Design 1, Design 2, Design 3 side by side, swap palettes (0 LLM), and select direction.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-02/sora-studio-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-02/sora-studio-desktop-light.webp"
+      }
+    },
+    {
+      "id": "build-02-handoff",
+      "name": "2 · Koda Builds Selected Direction",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/p1",
+      "agents": [
+        "sora",
+        "koda"
+      ],
+      "caption": "Atomic design-system.json handoff dispatches Koda to build the approved design.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
+      }
     },
     {
       "id": "build-02-mobile",
-      "name": "BUILD-02 / Mobile · 390px",
-      "x": 1420,
-      "y": 0,
+      "name": "Mobile · Sora Direction Picker (390px)",
+      "x": 0,
+      "y": 940,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/chat/[id]/design",
-      "caption": "User zooms/inspects on canvas and clicks the radio card for their preferred direction (e.g. `Design 2`)."
-    },
-    {
-      "id": "build-02-empty",
-      "name": "BUILD-02 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/chat/[id]/design",
-      "caption": "Centered calm prompt explaining Sora's previews will appear here once she starts designing."
-    },
-    {
-      "id": "build-02-error",
-      "name": "BUILD-02 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/chat/[id]/design",
-      "caption": "Inline `role=\"alert\"` banner inside the Direction Picker bar if `select-and-build` fails, or retryable canvas error card if `.pen` fails to load."
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111/design",
+      "agents": [
+        "sora"
+      ],
+      "caption": "390px horizontal direction picker with 44px Build with Design CTA.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-02/sora-studio-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-02/sora-studio-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "build-02-e1",
       "fromFrameId": "build-02-desktop",
-      "toFrameId": "build-02-mobile",
+      "toFrameId": "build-02-handoff",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Build with Design 2 →",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.917,
+        "ry": 0.213,
+        "targetLabel": "Build with Design 2"
+      }
     },
     {
       "id": "build-02-e2",
-      "fromFrameId": "build-02-empty",
-      "toFrameId": "build-02-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "build-02-e3",
       "fromFrameId": "build-02-desktop",
-      "toFrameId": "build-02-error",
+      "toFrameId": "build-02-mobile",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
+      "label": "Mobile viewport",
+      "kind": "branch"
     }
   ]
 }

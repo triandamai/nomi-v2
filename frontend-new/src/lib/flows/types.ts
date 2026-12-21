@@ -6,6 +6,12 @@ export type FlowPlatform = 'web' | 'native';
 export type FlowTheme = 'dark' | 'light';
 export type StoryStatus = 'proposed' | 'designed' | 'building' | 'shipped' | 'deprecated';
 
+export interface FlowEdgeHotspot {
+	rx: number;
+	ry: number;
+	targetLabel?: string;
+}
+
 export interface FlowEdge {
 	id: string;
 	fromFrameId: string;
@@ -14,6 +20,7 @@ export interface FlowEdge {
 	toSide: FlowEdgeSide;
 	label: string;
 	kind: FlowEdgeKind;
+	fromHotspot?: FlowEdgeHotspot;
 }
 
 export interface FlowSection {
@@ -75,6 +82,7 @@ export interface FlowFrame {
 	viewport: FlowViewport;
 	platform: FlowPlatform;
 	liveRoute?: string;
+	agents?: string[];
 	caption?: string;
 	captures?: FlowFrameCaptures;
 }

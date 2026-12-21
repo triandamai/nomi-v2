@@ -2,21 +2,22 @@
   "version": 1,
   "storyId": "CHAT-10",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "chat-10-main",
-      "title": "CHAT-10 — Artifact & File Responses",
+      "title": "CHAT-10 — Artifact, Studio & Build Responses",
       "frameIds": [
         "chat-10-chat",
-        "chat-10-shared"
+        "chat-10-shared",
+        "chat-10-build"
       ]
     }
   ],
   "frames": [
     {
       "id": "chat-10-chat",
-      "name": "1 · Reply with generated file",
+      "name": "1 · Reply with crew-generated artifact",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,7 +26,11 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
-      "caption": "Crew attaches summary files directly inside the reply.",
+      "agents": [
+        "maya",
+        "dana"
+      ],
+      "caption": "Crew attaches generated CSV/PDF files and ProjectLink cards directly inside replies.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
         "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
@@ -42,10 +47,33 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/shared/qa-share-token",
+      "agents": [
+        "maya"
+      ],
       "caption": "Made-by-crew CSV and PDF artifacts with clean size/page metadata.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-08/shared-public-dark.webp",
         "light": "docs/ux/flows/captures/CHAT-08/shared-public-light.webp"
+      }
+    },
+    {
+      "id": "chat-10-build",
+      "name": "3 · Open built app in Workspace",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/p1",
+      "agents": [
+        "koda"
+      ],
+      "caption": "ProjectLink card opens the live Build workspace directly.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
       }
     }
   ],
@@ -56,8 +84,22 @@
       "toFrameId": "chat-10-shared",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Share with files",
-      "kind": "happy"
+      "label": "Open file artifact",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.365,
+        "ry": 0.928,
+        "targetLabel": "Attach a file"
+      }
+    },
+    {
+      "id": "chat-10-e2",
+      "fromFrameId": "chat-10-shared",
+      "toFrameId": "chat-10-build",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Open app workspace",
+      "kind": "branch"
     }
   ]
 }

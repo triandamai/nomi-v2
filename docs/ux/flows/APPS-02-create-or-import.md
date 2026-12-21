@@ -25,8 +25,8 @@ As a builder, I want to start a web app, deck or video from a prompt or template
 | State | Behaviour |
 |---|---|
 | **Empty** | Three choices with one-line descriptions. |
-| **Loading** | Not designed yet: creating the app. |
-| **Error** | Not designed yet: plan limit reached, import failed. |
+| **Loading** | Primary button enters busy state while creating the project or while **Koda** scans an imported GitHub repository structure. |
+| **Error** | Plain-language `StateBanner` when monthly app limit is reached (with plan link `SET-05`) or GitHub repository access fails. |
 | **Populated** | Three app types. |
 | **Mobile** | Dialog becomes a bottom sheet. |
 

@@ -25,8 +25,8 @@ As a builder, I want to pick my default model and thinking level or use my own A
 | State | Behaviour |
 |---|---|
 | **Empty** | No keys yet: only Nomi-credit models. |
-| **Loading** | Not designed yet: verifying a key. |
-| **Error** | Not designed yet: invalid key, provider down. |
+| **Loading** | Verify & Save button shows busy spinner while testing the provider API key and fetching available models. |
+| **Error** | Plain-language `StateBanner` when a key is rejected or the provider endpoint is unreachable, keeping the key masked and never exposing raw status codes. |
 | **Populated** | Key "sk-proj-••••••••8a2f". |
 | **Mobile** | One column. |
 

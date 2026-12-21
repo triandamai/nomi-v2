@@ -2,28 +2,23 @@
   "version": 1,
   "storyId": "SET-06",
   "route": "/(app)/settings/workspaces",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "set-06-primary",
-      "title": "SET-06 — Manage a workspace, export my data or delete my account",
+      "id": "set-06-main",
+      "title": "SET-06 — Workspaces, UU PDP Full Data Export (nomi-data.zip) & Account Deletion",
       "frameIds": [
-        "set-06-desktop",
+        "set-06-list",
+        "set-06-detail",
+        "set-06-export",
         "set-06-mobile"
-      ]
-    },
-    {
-      "id": "set-06-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "set-06-empty",
-        "set-06-error"
       ]
     }
   ],
   "frames": [
     {
-      "id": "set-06-desktop",
-      "name": "SET-06 / Desktop · Populated",
+      "id": "set-06-list",
+      "name": "1 · Workspaces Directory (/settings/workspaces)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -32,75 +27,96 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/workspaces",
-      "caption": "Open /settings/workspaces with real Indonesian builder context."
+      "caption": "All personal and team workspaces with roles and project counts.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-06/workspaces-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-06/workspaces-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-06-detail",
+      "name": "2 · Team Members & Roles (/settings/workspaces/org-2)",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/workspaces/org-2",
+      "caption": "Invite teammates, adjust owner/admin/member roles, and manage pending invites.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-06/workspace-detail-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-06/workspace-detail-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-06-export",
+      "name": "3 · UU PDP Data Export & 30-Day Grace Deletion (/settings/legal)",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/legal",
+      "caption": "Download async nomi-data.zip archive or initiate 30-day restorable account deletion.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-07/legal-settings-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-07/legal-settings-desktop-light.webp"
+      }
     },
     {
       "id": "set-06-mobile",
-      "name": "SET-06 / Mobile · 390px",
+      "name": "Mobile · Workspace Members (390px)",
       "x": 1420,
-      "y": 0,
+      "y": 940,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/settings/workspaces",
-      "caption": "Complete the primary action and review feedback."
-    },
-    {
-      "id": "set-06-empty",
-      "name": "SET-06 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/settings/workspaces",
-      "caption": "Not designed yet."
-    },
-    {
-      "id": "set-06-error",
-      "name": "SET-06 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/settings/workspaces",
-      "caption": "Not designed yet."
+      "liveRoute": "/settings/workspaces/org-2",
+      "caption": "390px mobile workspace member management.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-06/workspaces-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SET-06/workspaces-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "set-06-e1",
-      "fromFrameId": "set-06-desktop",
-      "toFrameId": "set-06-mobile",
+      "fromFrameId": "set-06-list",
+      "toFrameId": "set-06-detail",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Open Warung Kopi Team",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.911,
+        "ry": 0.431,
+        "targetLabel": "Create a workspace For a team, a client or a side bu"
+      }
     },
     {
       "id": "set-06-e2",
-      "fromFrameId": "set-06-empty",
-      "toFrameId": "set-06-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
+      "fromFrameId": "set-06-detail",
+      "toFrameId": "set-06-export",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Export data / Delete account",
+      "kind": "branch"
     },
     {
       "id": "set-06-e3",
-      "fromFrameId": "set-06-desktop",
-      "toFrameId": "set-06-error",
+      "fromFrameId": "set-06-detail",
+      "toFrameId": "set-06-mobile",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
+      "label": "Mobile viewport",
+      "kind": "branch"
     }
   ]
 }

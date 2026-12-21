@@ -25,9 +25,9 @@ As a technical builder, I want to browse files, see the running app's logs and a
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: app with no files yet. |
-| **Loading** | Not designed yet: file loading. |
-| **Error** | Not designed yet: file failed to load. The console always says "0 errors" in the preview. |
+| **Empty** | Fresh project before Koda scaffolds files displays an empty file tree state inviting the first build prompt. |
+| **Loading** | Skeleton shimmer in the file tree and code pane while reading file contents from `ProjectStore`. |
+| **Error** | Plain-language inline error banner with Retry if a file fails to load, and live error count badge on `BuildConsole` when runtime exceptions appear. |
 | **Populated** | File tree and code view for the Warung Kopi app. |
 | **Mobile** | Code is one of the tools in the mobile tools sheet; one column. |
 
