@@ -175,6 +175,23 @@ export async function runDatabaseQuery(
 export const retryRelaySetup = (event: ApiEvent, id: string, source: 'development' | 'production') =>
 	send(event, `/api/projects/${encodeURIComponent(id)}/relay/retry?source=${source}`, 'POST');
 
+export type AutoconfigDevDbOutcome =
+	| { ok: true; connected: boolean; already_connected: boolean; url: string }
+	| { ok: false; status: number; message: string };
+
+export async function autoconfigDevDatabase(event: ApiEvent, id: string): Promise<AutoconfigDevDbOutcome> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, `/api/projects/${encodeURIComponent(id)}/relay/autoconfig`, { method: 'POST' });
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	const data = (await response.json()) as { connected: boolean; already_connected: boolean; url: string };
+	return { ok: true, ...data };
+}
+
 /** A workspace a project can move to (`/transfer/orgs?q=`); never the one it's in, nor a personal one. */
 export type TransferTarget = { id: string; name: string; is_personal: boolean; owner_name: string | null; my_role: string | null };
 

@@ -28,6 +28,7 @@
 		relay: RelayView | null;
 		relayLoading: boolean;
 		relayRetrying: boolean;
+		dbAutoconfiguring?: boolean;
 		editingRows: boolean;
 		browsed: { table: { schema: string; name: string }; rows: QueryResult } | null;
 		dbKey: string[] | null;
@@ -43,6 +44,7 @@
 		onSaveCell: (row: number, column: number, value: string) => Promise<boolean>;
 		onRefresh: () => void;
 		onRetryRelay: () => void;
+		onAutoconfigDevDb?: () => void;
 		onQuerySqlChange: (sql: string) => void;
 		onRunQuery: (overrideSql?: string) => void;
 		onOpenTableInQuery: (tableName: string) => void;
@@ -60,6 +62,7 @@
 		relay,
 		relayLoading,
 		relayRetrying,
+		dbAutoconfiguring = false,
 		editingRows,
 		browsed,
 		dbKey,
@@ -75,6 +78,7 @@
 		onSaveCell,
 		onRefresh,
 		onRetryRelay,
+		onAutoconfigDevDb,
 		onQuerySqlChange,
 		onRunQuery,
 		onOpenTableInQuery,
@@ -181,7 +185,12 @@
 			{/if}
 		</div>
 		{#if canRead}
-			<IconButton icon={RefreshCw} label={m.database_refresh()} variant="outline" iconSize={14} disabled={dbLoading || relayLoading} onclick={onRefresh} />
+			<div class="flex flex-wrap items-center gap-2">
+				{#if source === 'development' && !relayReady && onAutoconfigDevDb}
+					<Button variant="secondary" label={m.database_autoconfig_button()} loading={dbAutoconfiguring} onclick={onAutoconfigDevDb} />
+				{/if}
+				<IconButton icon={RefreshCw} label={m.database_refresh()} variant="outline" iconSize={14} disabled={dbLoading || relayLoading} onclick={onRefresh} />
+			</div>
 		{/if}
 	</div>
 
@@ -189,7 +198,12 @@
 		{#if relaySetup.state === 'failed'}
 			<div class="flex flex-col items-start gap-2">
 				<Notice kind="error" text={m.database_relay_failed()} detail={relaySetup.error ?? undefined} />
-				<Button variant="secondary" label={m.database_relay_retry()} loading={relayRetrying} onclick={onRetryRelay} />
+				<div class="flex flex-wrap items-center gap-2">
+					<Button variant="secondary" label={m.database_relay_retry()} loading={relayRetrying} onclick={onRetryRelay} />
+					{#if source === 'development' && onAutoconfigDevDb}
+						<Button variant="secondary" label={m.database_autoconfig_button()} loading={dbAutoconfiguring} onclick={onAutoconfigDevDb} />
+					{/if}
+				</div>
 			</div>
 		{:else}
 			<Notice
