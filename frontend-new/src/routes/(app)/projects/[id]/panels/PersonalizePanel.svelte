@@ -33,9 +33,9 @@
 
 	$effect(() => {
 		if (data && !hydrated) {
-			personalText = data.personal.content;
-			orgText = data.organization.content;
-			appText = data.app.content;
+			personalText = data.personal?.content ?? '';
+			orgText = data.organization?.content ?? '';
+			appText = data.app?.content ?? '';
 			hydrated = true;
 		}
 	});
@@ -63,11 +63,6 @@
 </script>
 
 <div class="pz-root">
-	<div class="pz-head">
-		<h2 class="pz-title">{m.personalize_title()}</h2>
-		<p class="pz-sub">{m.personalize_subtitle()}</p>
-	</div>
-
 	{#if loading && !data}
 		<div class="pz-stack">
 			<Skeleton shape="card" height="180px" />
@@ -89,7 +84,7 @@
 				title: m.personalize_personal_title(),
 				hint: m.personalize_personal_hint(),
 				value: personalText,
-				saved: data?.personal.content ?? '',
+				saved: data?.personal?.content ?? '',
 				mode: personalMode,
 				setMode: (v: EditorMode) => (personalMode = v),
 				setValue: (v: string) => (personalText = v),
@@ -99,7 +94,7 @@
 				title: m.personalize_org_title(),
 				hint: m.personalize_org_hint(),
 				value: orgText,
-				saved: data?.organization.content ?? '',
+				saved: data?.organization?.content ?? '',
 				mode: orgMode,
 				setMode: (v: EditorMode) => (orgMode = v),
 				setValue: (v: string) => (orgText = v),
@@ -109,7 +104,7 @@
 				title: m.personalize_app_title(),
 				hint: m.personalize_app_hint(),
 				value: appText,
-				saved: data?.app.content ?? '',
+				saved: data?.app?.content ?? '',
 				mode: appMode,
 				setMode: (v: EditorMode) => (appMode = v),
 				setValue: (v: string) => (appText = v),
@@ -219,25 +214,6 @@
 		flex-direction: column;
 		gap: 16px;
 		color: var(--nv-text);
-	}
-
-	.pz-head {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.pz-title {
-		margin: 0;
-		font-size: var(--nv-text-lg);
-		font-weight: 500;
-		color: var(--nv-text);
-	}
-
-	.pz-sub {
-		margin: 0;
-		font-size: var(--nv-text-sm);
-		color: var(--nv-text-3);
 	}
 
 	.pz-stack {

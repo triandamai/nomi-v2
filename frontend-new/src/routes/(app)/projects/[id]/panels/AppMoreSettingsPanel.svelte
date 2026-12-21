@@ -173,7 +173,6 @@
 				{#if section === 'general'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_general()}</h2>
-						<p class="ms-sub">{m.settings_general_sub()}</p>
 					</div>
 
 					<section class="ms-section">
@@ -301,7 +300,6 @@
 				{:else if section === 'notifications'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_notifications()}</h2>
-						<p class="ms-sub">{m.settings_notif_sub()}</p>
 					</div>
 					<div class="ms-card">
 						<div class="ms-row">
@@ -356,7 +354,6 @@
 				{:else if section === 'permissions'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_permissions()}</h2>
-						<p class="ms-sub">{m.settings_sec_permissions_hint()}</p>
 					</div>
 					<div class="ms-card">
 						<div class="ms-row">
@@ -372,7 +369,6 @@
 				{:else if section === 'export'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_export()}</h2>
-						<p class="ms-sub">{m.settings_sec_export_hint()}</p>
 					</div>
 					<div class="ms-card">
 						<div class="ms-row">
@@ -388,7 +384,6 @@
 				{:else if section === 'transfer'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_transfer()}</h2>
-						<p class="ms-sub">{m.projects_phone_move_sub()}</p>
 					</div>
 					<div class="ms-card">
 						<div class="ms-row">
@@ -404,7 +399,6 @@
 				{:else if section === 'security'}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_security()}</h2>
-						<p class="ms-sub">{m.settings_general_sub()}</p>
 					</div>
 					<div class="ms-card">
 						<div class="ms-row">
@@ -429,7 +423,6 @@
 				{:else}
 					<div class="ms-head">
 						<h2 class="ms-title">{m.settings_nav_danger()}</h2>
-						<p class="ms-sub">{m.settings_general_sub()}</p>
 					</div>
 					<div class="ms-card ms-danger-card">
 						{#if published}
@@ -538,12 +531,6 @@
 		font-size: var(--nv-text-lg);
 		font-weight: 500;
 		color: var(--nv-text);
-	}
-
-	.ms-sub {
-		margin: 0;
-		font-size: var(--nv-text-sm);
-		color: var(--nv-text-3);
 	}
 
 	.ms-section {

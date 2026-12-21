@@ -115,9 +115,15 @@
 		margin-block: var(--nv-shell-inset);
 		margin-inline-end: var(--nv-shell-inset);
 		border-radius: var(--nv-r-lg);
-		border: 1px solid transparent;
+		border: 0;
 		background: var(--nv-bg);
 		box-shadow: var(--nv-panel-shadow);
+	}
+
+	@media (forced-colors: active) {
+		.as-stage {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.as-stage[data-rail='false'] {

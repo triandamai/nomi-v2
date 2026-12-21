@@ -277,6 +277,23 @@ function setupFetch(overrides?: {
 		if (url.includes('/export/summary')) {
 			return new Response(JSON.stringify({ files: 2, bytes: 2048, database: 'none', env: ['QRIS_KEY'] }), { status: 200 });
 		}
+		if (url.includes('/skills')) {
+			return new Response(JSON.stringify({ skills: [] }), { status: 200 });
+		}
+		if (url.includes('/personalize')) {
+			return new Response(
+				JSON.stringify({
+					personal: { content: '', updated_at: null },
+					organization: { content: '', updated_at: null },
+					app: { content: '', updated_at: null },
+					max_chars: 10000,
+					can_edit_personalize: true,
+					plan_slug: 'pro',
+					plan_name: 'Pro',
+				}),
+				{ status: 200 },
+			);
+		}
 		if (url.includes('/transfer')) {
 			return new Response(JSON.stringify([]), { status: 200 });
 		}
@@ -913,11 +930,10 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const tools = page.getByRole('navigation', { name: 'Project tools' });
 		await tools.getByRole('button', { name: /^Secrets/ }).click();
 		const inlineTitle = container.querySelector('.ws-inline-title') as HTMLElement;
-		const inlineSub = container.querySelector('.ws-inline-sub') as HTMLElement | null;
 		expect(inlineTitle.textContent?.trim()).toBe('Secrets');
 		expect(getComputedStyle(inlineTitle).fontSize).toBe('17px');
 		expect(getComputedStyle(inlineTitle).fontWeight).toBe('500');
-		expect(inlineSub?.textContent?.trim().length).toBeGreaterThan(0);
+		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 	});
@@ -1155,5 +1171,74 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		divider.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
 		await tick();
 		expect(topbar.getAttribute('data-split-active')).toBeNull();
+	});
+
+	it('enforces 0px hairline seam continuity, flush 1px split divider, no orphan divider on collapse, and zero redundant panel titles/subtitles or uppercase Code labels', async () => {
+		await page.viewport(1440, 900);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+		await tick();
+
+		const stage = container.querySelector('.as-stage') as HTMLElement;
+		const topbar = container.querySelector('.ws-topbar') as HTMLElement;
+		const topbarLeft = container.querySelector('.ws-topbar-left') as HTMLElement;
+		const divider = container.querySelector('.sp-divider') as HTMLElement;
+		const trailing = container.querySelector('.sp-trailing') as HTMLElement;
+
+		expect(getComputedStyle(stage).borderTopWidth).toBe('0px');
+		expect(getComputedStyle(stage).borderLeftWidth).toBe('0px');
+		expect(topbarLeft.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			topbar.getBoundingClientRect().bottom - 0.5,
+		);
+		expect(Math.round(divider.getBoundingClientRect().width)).toBe(1);
+		expect(Math.abs(trailing.getBoundingClientRect().left - divider.getBoundingClientRect().right)).toBeLessThanOrEqual(
+			0.5,
+		);
+
+		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Code',
+		) as HTMLButtonElement;
+		await userEvent.click(codeNavBtn);
+		await tick();
+		const filesCap = container.querySelector('.cb-side-caps') as HTMLElement | null;
+		expect(filesCap).not.toBeNull();
+		expect(getComputedStyle(filesCap!).textTransform).toBe('none');
+		expect(Number(getComputedStyle(filesCap!).fontWeight)).toBeLessThanOrEqual(500);
+
+		const skillsNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Skills',
+		) as HTMLButtonElement;
+		await userEvent.click(skillsNavBtn);
+		await tick();
+
+		expect(topbar.getAttribute('data-chat-open')).toBe('false');
+		expect(getComputedStyle(topbarLeft).borderInlineEndWidth).toBe('0px');
+		expect(container.querySelector('.ws-inline-sub')).toBeNull();
+		const skillsHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
+			(h) => h.textContent?.trim() === 'Skills',
+		);
+		expect(skillsHeadings).toHaveLength(1);
+		expect(container.querySelector('.sk-sub')).toBeNull();
+
+		const personalizeNavBtn = Array.from(
+			container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row'),
+		).find((el) => el.textContent?.trim() === 'Personalize') as HTMLButtonElement;
+		await userEvent.click(personalizeNavBtn);
+		await tick();
+
+		const personalizeHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
+			(h) => h.textContent?.trim() === 'Personalize',
+		);
+		expect(personalizeHeadings).toHaveLength(1);
+		expect(container.querySelector('.pz-sub')).toBeNull();
 	});
 });

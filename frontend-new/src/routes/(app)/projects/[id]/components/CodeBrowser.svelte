@@ -1193,8 +1193,8 @@
 	}
 
 	.cb-side-caps {
-		text-transform: uppercase;
-		font-weight: 600;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.cb-branch {

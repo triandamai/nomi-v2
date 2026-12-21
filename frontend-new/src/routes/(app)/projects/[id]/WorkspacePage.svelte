@@ -893,117 +893,97 @@
 			: '',
 	);
 
-	const activeSheetMeta = $derived.by<{ title: string; subtitle: string; icon: typeof Settings } | null>(() => {
+	const activeSheetMeta = $derived.by<{ title: string; icon: typeof Settings } | null>(() => {
 		if (!ws.sheet) return null;
 		switch (ws.sheet) {
 			case 'deployments':
 				return {
 					title: m.workspace_deployments(),
-					subtitle: 'Every version is saved and can be restored in one click.',
 					icon: History,
 				};
 			case 'issues':
 				return {
 					title: m.workspace_issues(),
-					subtitle: 'Send any item directly to Koda to implement.',
 					icon: SquareKanban,
 				};
 			case 'domain':
 				return {
 					title: m.workspace_domain(),
-					subtitle: ws.liveUrl
-						? `Web address and HTTPS security for ${ws.project.name}.`
-						: `Manage domains and addresses for ${ws.project.name}.`,
 					icon: Link,
 				};
 			case 'branding':
 				return {
 					title: m.workspace_branding(),
-					subtitle: m.branding_subtitle(),
 					icon: Sparkles,
 				};
 			case 'seo':
 				return {
 					title: m.seo_audit_title(),
-					subtitle: ws.project.name,
 					icon: Search,
 				};
 			case 'media':
 				return {
 					title: m.media_title(),
-					subtitle: ws.project.name,
 					icon: Image,
 				};
 			case 'email':
 				return {
 					title: m.email_title(),
-					subtitle: ws.project.name,
 					icon: Mail,
 				};
 			case 'showcase':
 				return {
 					title: m.showcase_title(),
-					subtitle: ws.project.name,
 					icon: Presentation,
 				};
 			case 'analytics':
 				return {
 					title: m.analytics_title(),
-					subtitle: ws.project.name,
 					icon: BarChart3,
 				};
 			case 'roadmap':
 				return {
 					title: m.roadmap_title(),
-					subtitle: ws.project.name,
 					icon: ListChecks,
 				};
 			case 'personalize':
 				return {
 					title: m.personalize_title(),
-					subtitle: ws.project.name,
 					icon: SlidersHorizontal,
 				};
 			case 'skills':
 				return {
 					title: m.skills_title(),
-					subtitle: ws.project.name,
 					icon: Wand2,
 				};
 			case 'memory':
 				return {
 					title: m.memory_title(),
-					subtitle: ws.project.name,
 					icon: Brain,
 				};
 			case 'usage':
 				return {
 					title: m.workspace_usage(),
-					subtitle: `Token and compute usage for ${ws.project.name}.`,
 					icon: Coins,
 				};
 			case 'database':
 				return {
 					title: m.workspace_database(),
-					subtitle: `Manage tables and records for ${ws.project.name}.`,
 					icon: Database,
 				};
 			case 'people':
 				return {
 					title: m.people_title(),
-					subtitle: `Manage access for ${ws.project.name}.`,
 					icon: Users,
 				};
 			case 'environment':
 				return {
 					title: 'Secrets',
-					subtitle: `Manage encrypted secrets for ${ws.project.name}.`,
 					icon: KeyRound,
 				};
 			case 'settings':
 				return {
 					title: m.project_settings(),
-					subtitle: `Manage ${ws.project.name} directly without leaving your workspace.`,
 					icon: Settings,
 				};
 		}
@@ -2178,7 +2158,6 @@
 		<Dialog
 			open={mobileSheet === 'branding'}
 			title={m.workspace_branding()}
-			subtitle={m.branding_subtitle()}
 			onclose={() => closeMobileSheet('branding')}
 		>
 			<BrandingPanel
@@ -2215,7 +2194,6 @@
 		<Dialog
 			open={mobileSheet === 'seo'}
 			title={m.seo_audit_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('seo')}
 		>
 			<SeoAuditPanel
@@ -2238,7 +2216,6 @@
 		<Dialog
 			open={mobileSheet === 'media'}
 			title={m.media_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('media')}
 		>
 			<FilesMediaPanel
@@ -2258,7 +2235,6 @@
 		<Dialog
 			open={mobileSheet === 'email'}
 			title={m.email_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('email')}
 		>
 			<EmailPanel
@@ -2283,7 +2259,6 @@
 		<Dialog
 			open={mobileSheet === 'showcase'}
 			title={m.showcase_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('showcase')}
 		>
 			<ShowcasePanel
@@ -2303,7 +2278,6 @@
 		<Dialog
 			open={mobileSheet === 'analytics'}
 			title={m.analytics_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('analytics')}
 		>
 			<AnalyticsPanel
@@ -2319,7 +2293,6 @@
 		<Dialog
 			open={mobileSheet === 'roadmap'}
 			title={m.roadmap_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('roadmap')}
 		>
 			<RoadmapPanel
@@ -2345,7 +2318,6 @@
 		<Dialog
 			open={mobileSheet === 'personalize'}
 			title={m.personalize_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('personalize')}
 		>
 			<PersonalizePanel
@@ -2362,7 +2334,6 @@
 		<Dialog
 			open={mobileSheet === 'skills'}
 			title={m.skills_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('skills')}
 		>
 			<SkillsPanel
@@ -2381,7 +2352,6 @@
 		<Dialog
 			open={mobileSheet === 'memory'}
 			title={m.memory_title()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('memory')}
 		>
 			<MemoryPanel
@@ -2404,7 +2374,6 @@
 		<Dialog
 			open={mobileSheet === 'usage'}
 			title={m.workspace_usage()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('usage')}
 		>
 			<MonitorUsagePanel
@@ -2420,7 +2389,6 @@
 		<Dialog
 			open={mobileSheet === 'issues'}
 			title={m.workspace_issues()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('issues')}
 		>
 			<IssuesPanel
@@ -2482,7 +2450,6 @@
 		<Dialog
 			open={mobileSheet === 'settings'}
 			title={m.project_settings()}
-			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('settings')}
 		>
 			<div class="ws-m-sheet-list">
@@ -3360,7 +3327,8 @@
 			{#snippet topbar()}
 				<header
 					class="ws-topbar"
-					data-split-active={splitHandleActive ? 'true' : undefined}
+					data-chat-open={chatOpen && !isSinglePaneTablet ? 'true' : 'false'}
+					data-split-active={splitHandleActive && chatOpen ? 'true' : undefined}
 					style:--ws-chat-w={`${topbarChatWidth}px`}
 				>
 					<div class="ws-topbar-left">
@@ -3616,10 +3584,7 @@
 											<span class="ws-inline-ic" aria-hidden="true">
 												<Icon icon={activeSheetMeta.icon} size={16} />
 											</span>
-											<div class="ws-inline-copy">
-												<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
-												<p class="ws-inline-sub">{activeSheetMeta.subtitle}</p>
-											</div>
+											<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
 										</div>
 										<button
 											type="button"
@@ -4602,8 +4567,10 @@
 	.ws-topbar {
 		position: relative;
 		z-index: 50;
+		box-sizing: border-box;
 		display: grid;
 		grid-template-columns: calc(var(--ws-chat-w, 350px) + 1px) minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr);
 		height: var(--nv-topbar-h);
 		min-height: 52px;
 		flex-shrink: 0;
@@ -4613,6 +4580,26 @@
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 		min-width: 0;
+	}
+
+	.ws-topbar[data-chat-open='false'] {
+		grid-template-columns: auto minmax(0, 1fr);
+		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
+		backdrop-filter: blur(12px);
+	}
+
+	.ws-topbar[data-chat-open='false'] .ws-topbar-left {
+		border-inline-end: 0;
+		background: transparent;
+	}
+
+	.ws-topbar[data-chat-open='false'] .ws-topbar-left::after {
+		display: none;
+	}
+
+	.ws-topbar[data-chat-open='false'] .ws-topbar-right {
+		background: transparent;
+		backdrop-filter: none;
 	}
 
 	.ws-topbar-left {
@@ -4861,12 +4848,12 @@
 
 	.ws-inline-head {
 		display: flex;
-		min-height: 60px;
+		min-height: 48px;
 		flex-shrink: 0;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 16px 20px;
+		padding: 8px 20px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}
@@ -4875,23 +4862,14 @@
 		display: flex;
 		min-width: 0;
 		flex: 1;
-		align-items: flex-start;
-		gap: 12px;
+		align-items: center;
+		gap: 8px;
 	}
 
 	.ws-inline-ic {
 		display: inline-flex;
 		flex-shrink: 0;
-		margin-top: 4px;
 		color: var(--nv-text-2);
-	}
-
-	.ws-inline-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 0;
 	}
 
 	.ws-inline-title {
@@ -4901,14 +4879,6 @@
 		line-height: 1.25;
 		letter-spacing: -0.015em;
 		color: var(--nv-text);
-	}
-
-	.ws-inline-sub {
-		margin: 0;
-		font-size: 13px;
-		line-height: 1.4;
-		color: var(--nv-text-2);
-		overflow-wrap: anywhere;
 	}
 
 	.ws-inline-close {

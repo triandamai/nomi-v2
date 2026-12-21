@@ -140,10 +140,6 @@
 
 <div class="sk-root">
 	<div class="sk-head">
-		<div class="sk-head-copy">
-			<h2 class="sk-title">{m.skills_title()}</h2>
-			<p class="sk-sub">{m.skills_subtitle()}</p>
-		</div>
 		<div class="sk-head-actions">
 			<div class="sk-filter">
 				<Select
@@ -302,30 +298,10 @@
 
 	.sk-head {
 		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 12px;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
 		flex-wrap: wrap;
-	}
-
-	.sk-head-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-	}
-
-	.sk-title {
-		margin: 0;
-		font-size: var(--nv-text-lg);
-		font-weight: 500;
-		color: var(--nv-text);
-	}
-
-	.sk-sub {
-		margin: 0;
-		font-size: var(--nv-text-sm);
-		color: var(--nv-text-3);
 	}
 
 	.sk-head-actions {

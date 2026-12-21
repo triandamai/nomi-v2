@@ -529,6 +529,7 @@
 
 	.pb-shell[data-surface='flush'] .pb-desk {
 		height: 100%;
+		min-height: 0;
 		flex-wrap: nowrap;
 		gap: 8px;
 		padding: 0 12px;

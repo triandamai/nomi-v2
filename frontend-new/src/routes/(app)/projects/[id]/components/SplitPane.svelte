@@ -221,8 +221,9 @@
 
 	.sp-divider {
 		position: relative;
+		z-index: 6;
 		display: flex;
-		width: 5px;
+		width: 1px;
 		flex-shrink: 0;
 		align-items: stretch;
 		justify-content: flex-start;
@@ -234,6 +235,14 @@
 		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;
 		transition: border-color var(--nv-dur-fast) ease;
+	}
+
+	.sp-divider::before {
+		position: absolute;
+		inset-block: 0;
+		inset-inline: -4px;
+		content: '';
+		cursor: col-resize;
 	}
 
 	.sp-rail {
