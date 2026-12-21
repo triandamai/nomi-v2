@@ -770,6 +770,7 @@
 			relay={ws.relay}
 			relayLoading={ws.relayLoading}
 			relayRetrying={ws.relayRetrying}
+			dbAutoconfiguring={ws.dbAutoconfiguring}
 			editingRows={false}
 			browsed={ws.browsed}
 			dbKey={null}
@@ -784,6 +785,7 @@
 			onSaveCell={ws.saveCell}
 			onRefresh={() => void ws.refreshDatabase()}
 			onRetryRelay={() => void ws.retryRelay()}
+			onAutoconfigDevDb={() => void ws.autoconfigDevDatabase()}
 			onQuerySqlChange={(sql) => (ws.querySql = sql)}
 			onRunQuery={(sql) => void ws.runQuery(sql)}
 			onOpenTableInQuery={ws.openTableInQuery}

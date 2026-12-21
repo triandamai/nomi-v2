@@ -349,22 +349,68 @@ pub struct FlyPublishJob {
 }
 
 pub async fn execute_publish_job(job: FlyPublishJob) {
-    let timeout_secs = crate::configuration::build_runner_settings_for(
+    let build_settings = crate::configuration::build_runner_settings_for(
         &job.pool,
         Some(&job.signing_key),
     )
-    .await
-    .timeout_secs;
+    .await;
+    let fallback_files = job.files.clone();
+    let fallback_public_env = job.public_env.clone();
     let build_req = BuildRequest {
         project_id: job.project_id,
         stack: job.stack.clone(),
         files: job.files,
         public_env: job.public_env,
-        timeout: Duration::from_secs(timeout_secs),
+        timeout: Duration::from_secs(build_settings.timeout_secs),
     };
 
     let artifact = match job.runner.build_node_project(&build_req).await {
         Ok(art) => art,
+        Err(BuildError::Unavailable(reason))
+            if job.shipyard.is_some()
+                && build_settings
+                    .order
+                    .contains(&nomi_settings::config::BuildRunnerKind::Shipyard) =>
+        {
+            let shipyard = job.shipyard.as_ref().expect("checked is_some");
+            match crate::routes::deploy::fallback_publish_to_shipyard(
+                &job.pool,
+                &job.storage,
+                &job.http,
+                shipyard,
+                job.publish_id,
+                job.project_id,
+                &job.environment,
+                fallback_files,
+                &fallback_public_env,
+            )
+            .await
+            {
+                Ok(()) => {
+                    tracing::info!(
+                        publish_id = %job.publish_id,
+                        project_id = %job.project_id,
+                        %reason,
+                        "build runners unavailable; fell back to Shipyard integration publish"
+                    );
+                    return;
+                }
+                Err(fallback_err) => {
+                    let combined = format!("{reason}; Shipyard integration fallback failed: {fallback_err}");
+                    let failure = PublishFailure {
+                        service: "web".to_string(),
+                        deployment_id: job.publish_id.to_string(),
+                        step: "build_runner".to_string(),
+                        phase: "build".to_string(),
+                        message: combined.clone(),
+                        tail: Vec::new(),
+                        runtime_logs: Vec::new(),
+                    };
+                    record_failure(&job.pool, job.publish_id, job.project_id, &job.environment, &combined, &failure).await;
+                    return;
+                }
+            }
+        }
         Err(err) => {
             let (why, failure) = match err {
                 BuildError::CompileFailed {

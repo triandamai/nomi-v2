@@ -566,10 +566,12 @@
         "read_logs",
         "list_tables",
         "query_database",
-        "request_access"
+        "request_access",
+        "autoconfig_dev_database"
       ],
       "own_needs_approval": {
         "app_status": false,
+        "autoconfig_dev_database": false,
         "list_tables": false,
         "query_database": false,
         "read_logs": false,
@@ -1360,6 +1362,21 @@
         },
         "required": [
           "questions"
+        ],
+        "type": "object"
+      }
+    },
+    "autoconfig_dev_database": {
+      "description": "Auto-configure and connect a project's development database to the shared dev Relay instance when the project needs a database but isn't connected yet. Safe to run idempotently.",
+      "input_schema": {
+        "properties": {
+          "project_id": {
+            "description": "The project's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
         ],
         "type": "object"
       }
@@ -4557,6 +4574,10 @@
     },
     "ask_user": {
       "gateable": false,
+      "quiet": false
+    },
+    "autoconfig_dev_database": {
+      "gateable": true,
       "quiet": false
     },
     "browse_reference": {

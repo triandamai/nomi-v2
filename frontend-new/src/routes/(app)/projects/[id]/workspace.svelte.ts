@@ -556,6 +556,7 @@ export class Workspace {
 	relay = $state<RelayView | null>(null);
 	relayLoading = $state(false);
 	relayRetrying = $state(false);
+	dbAutoconfiguring = $state(false);
 	querySql = $state('');
 	queryRunning = $state(false);
 	queryResult = $state<QueryResult | null>(null);
@@ -598,6 +599,19 @@ export class Workspace {
 			return;
 		}
 		await this.loadDatabase(this.dbSource, this.dbTable);
+	};
+	autoconfigDevDatabase = async () => {
+		if (this.dbAutoconfiguring) return;
+		this.dbAutoconfiguring = true;
+		const response = await fetch(`/projects/${this.project.id}/database/autoconfig`, { method: 'POST' }).catch(() => null);
+		this.dbAutoconfiguring = false;
+		if (!response?.ok) {
+			const body = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.database_autoconfig_failed(), detail: body?.error || undefined });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.database_autoconfig_success() });
+		await this.loadDatabase('development', this.dbTable);
 	};
 	runQuery = async (overrideSql?: string) => {
 		const sql = (overrideSql ?? this.querySql).trim();
