@@ -32,6 +32,16 @@ pub async fn overview(
     Query(query): Query<SourceQuery>,
 ) -> Result<Json<Value>, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
+    if query.source == Source::Development {
+        crate::relay_backend::maybe_autoconfig_shared_dev_db(
+            &state.pool,
+            &state.http_client,
+            &state.settings_key,
+            &state.project_storage,
+            project_id,
+        )
+        .await;
+    }
     if !on_relay(&state.pool, project_id).await? {
         return Ok(Json(json!({ "backend": "drizzle" })));
     }
@@ -80,6 +90,14 @@ pub async fn run_query(
 /// `GET /api/projects/:id/relay/preview`: the dev backend's address and anon key (and, for the
 /// project's admins, its service key), which the preview gets as `PUBLIC_NOMI_URL` and friends.
 pub async fn preview(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<PreviewAccess>, ApiError> {
+    crate::relay_backend::maybe_autoconfig_shared_dev_db(
+        &state.pool,
+        &state.http_client,
+        &state.settings_key,
+        &state.project_storage,
+        project_id,
+    )
+    .await;
     // The preview is opened once and can't show "waking", so it waits for a sleeping backend.
     if let Some(shipyard) = state.shipyard.as_ref() {
         let deps = crate::relay_backend::Deps { pool: &state.pool, http: &state.http_client, shipyard, settings_key: &state.settings_key };
@@ -112,4 +130,28 @@ pub async fn retry(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(StatusCode::ACCEPTED)
+}
+
+/// `POST /api/projects/:id/relay/autoconfig`: connects or re-links the project's development
+/// database to the shared dev Relay instance (admins only, idempotent).
+pub async fn autoconfig(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    require_admin(&state.pool, project_id, claims.sub).await?;
+    let outcome = crate::relay_backend::autoconfig_shared_dev_db(
+        &state.pool,
+        &state.http_client,
+        &state.settings_key,
+        project_id,
+    )
+    .await
+    .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
+    Ok(Json(json!({
+        "connected": true,
+        "already_connected": outcome.already_connected,
+        "url": outcome.url,
+        "relay_project_id": outcome.relay_project_id,
+    })))
 }

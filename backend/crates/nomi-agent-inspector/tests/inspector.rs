@@ -175,7 +175,7 @@ fn iris_asks_before_seeing_and_says_why() {
     assert_eq!(agent.intent_label(), "inspector");
     assert!(!agent.system_prompt().is_empty());
     assert!(agent.intent_description().contains("logs"));
-    assert_eq!(agent.tools().len(), 5);
+    assert_eq!(agent.tools().len(), 6);
     assert_eq!(
         agent.describe_action("request_access", &json!({"permission": "read_data", "reason": " to check the signup bug "}), Locale::En).as_deref(),
         Some("Let Iris see the values in the app's database in this project: to check the signup bug")

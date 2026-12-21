@@ -76,6 +76,12 @@ pub trait ProjectOps: Send + Sync {
     /// Runs one read-only statement on the project's `source` database (admins only): writes
     /// are refused by the database itself.
     async fn query(&self, user_id: Uuid, project_id: Uuid, source: DataSource, sql: &str) -> Result<QueryRows, String>;
+
+    /// Auto-configures and connects the project's development database to the shared dev Relay
+    /// instance when missing or disconnected (admins only).
+    async fn autoconfig_dev_database(&self, _user_id: Uuid, _project_id: Uuid) -> Result<String, String> {
+        Err(NOT_SET_UP.to_string())
+    }
 }
 
 /// For tests and setups without Shipyard: every call says publishing isn't available.

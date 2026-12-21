@@ -814,3 +814,131 @@ async fn free_tier_prod_relay_sleeps_when_idle_while_paid_tier_stays_always_on(p
         READY
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn opening_or_autoconfiguring_project_connects_missing_dev_database_to_shared_dev_relay(
+    pool: PgPool,
+) {
+    let shared_relay = MockServer::start().await;
+    let relay_project_id = Uuid::new_v4();
+
+    Mock::given(method("POST"))
+        .and(path("/v1/projects"))
+        .and(header("authorization", "Bearer shared-dev-secret"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": relay_project_id,
+            "name": "Coffee POS",
+            "environments": [
+                {
+                    "name": "dev",
+                    "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
+                    "anon_key": "anon-dev-key",
+                    "service_key": "svc-dev-key"
+                }
+            ]
+        })))
+        .mount(&shared_relay)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/v1/projects/[^/]+$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": relay_project_id,
+            "name": "Coffee POS",
+            "environments": [
+                {
+                    "name": "dev",
+                    "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
+                    "anon_key": "anon-dev-key",
+                    "service_key": "svc-dev-key"
+                }
+            ]
+        })))
+        .mount(&shared_relay)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/v1/projects/[^/]+/environments/dev/describe$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tables": [],
+            "buckets": [],
+            "realtime": [],
+            "auth": { "methods": ["email"], "missing_secrets": [] }
+        })))
+        .mount(&shared_relay)
+        .await;
+
+    let state = test_state(pool.clone());
+    let router = build_router(state.clone());
+    let (admin_token, admin_id) = login_admin(router.clone(), &pool, "autoconfig@example.com").await;
+
+    let (st, _) = request(
+        router.clone(),
+        "PUT",
+        "/api/admin/configuration/relay",
+        &admin_token,
+        Some(json!({
+            "values": {
+                "shared_dev_url": shared_relay.uri(),
+                "shared_dev_control_key": "shared-dev-secret"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // Project 1: manually click "Connect dev database" via POST /api/projects/:id/relay/autoconfig.
+    let project_1 = seed_sveltekit_project(&state, admin_id).await;
+    let (st, body) = request(
+        router.clone(),
+        "POST",
+        &format!("/api/projects/{project_1}/relay/autoconfig"),
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "autoconfig failed: {body}");
+    assert_eq!(body["connected"], json!(true));
+    assert_eq!(body["already_connected"], json!(false));
+
+    let stack_1 = nomi_server::project_relays::stack(&pool, project_1, "dev")
+        .await
+        .unwrap()
+        .expect("dev relay stack should be created");
+    assert_eq!(stack_1.state, nomi_server::project_relays::READY);
+    assert_eq!(stack_1.url.as_deref(), Some(shared_relay.uri().as_str()));
+
+    // Project 2: project has a DB dependency in package.json but no dev relay row yet ->
+    // opening GET /api/projects/:id/relay?source=development auto-configures it.
+    let project_2 = seed_sveltekit_project(&state, admin_id).await;
+    state
+        .project_storage
+        .put_bytes(
+            &project_file_key(project_2, "package.json"),
+            br#"{"name":"pos","dependencies":{"@nomi-relay/sdk":"^0.1.5"}}"#.to_vec(),
+            "application/json",
+        )
+        .await
+        .unwrap();
+
+    let (st, overview) = request(
+        router.clone(),
+        "GET",
+        &format!("/api/projects/{project_2}/relay?source=development"),
+        &admin_token,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "overview auto-config failed: {overview}");
+    assert_eq!(overview["backend"], json!("relay"));
+    assert!(
+        overview.get("setup").is_none(),
+        "expected ready relay overview after auto-config, got {overview}"
+    );
+
+    let stack_2 = nomi_server::project_relays::stack(&pool, project_2, "dev")
+        .await
+        .unwrap()
+        .expect("dev relay stack should be auto-configured on open");
+    assert_eq!(stack_2.state, nomi_server::project_relays::READY);
+}
