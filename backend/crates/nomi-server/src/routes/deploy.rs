@@ -641,6 +641,120 @@ pub(crate) async fn start_publish(
     send_publish(state, &target, &app, environment, manifest, source, None, user_id, agent).await
 }
 
+/// Falls back an in-flight Cloudflare/Fly publish to Shipyard's Nomi integration
+/// (`POST /openapi/v1/integration/orgs/{org}/apps/{app}/envs/{env}/publish`), updating the
+/// existing `project_publishes` row in place so Shipyard webhooks and status polling complete it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn fallback_publish_to_shipyard(
+    pool: &sqlx::PgPool,
+    storage: &nomi_storage::ProjectStore,
+    http: &reqwest::Client,
+    shipyard: &nomi_shipyard::ShipyardConfig,
+    publish_id: Uuid,
+    project_id: Uuid,
+    environment: &str,
+    mut files: Vec<(String, Vec<u8>)>,
+    public_env: &[(String, String)],
+) -> Result<(), String> {
+    let target = nomi_shipyard_side::load_target(pool, project_id)
+        .await
+        .map_err(|e| format!("failed to load project for Shipyard fallback: {e}"))?
+        .ok_or_else(|| "project not found for Shipyard fallback".to_string())?;
+
+    if !files.iter().any(|(p, _)| p == "Dockerfile") {
+        let dockerfile = manifest::dockerfile(&target.stack, &files);
+        files.push(("Dockerfile".to_string(), dockerfile.into_bytes()));
+    }
+    if !public_env.is_empty() && !files.iter().any(|(p, _)| p == ".env.production") {
+        let mut env_prod = String::new();
+        for (k, v) in public_env {
+            env_prod.push_str(&format!("{k}={v}\n"));
+        }
+        files.push((".env.production".to_string(), env_prod.into_bytes()));
+    }
+
+    let database = manifest::detect_database(&files);
+    let secrets = crate::routes::project_secrets::names(pool, project_id)
+        .await
+        .map_err(|(_, msg)| msg)?;
+    let mut manifest = manifest::build(database, &secrets);
+    if database == manifest::Database::None
+        && crate::project_relays::stack(pool, project_id, "production")
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+    {
+        manifest["database"] = json!({ "engine": "postgres" });
+    }
+    manifest::label(&mut manifest, &project_id.to_string(), &target.stack, target.files_version);
+
+    let client = Shipyard::new(http, shipyard);
+    let app = nomi_shipyard_side::ensure_app(pool, &client, &target)
+        .await
+        .map_err(|e| format!("Shipyard ensure_app failed: {e}"))?;
+
+    if let Some(base) = crate::configuration::apps_base_domain_for(pool).await {
+        let label = match nomi_shipyard_side::service_host(&client, &target.org_key(), &app, environment, manifest::WEB_SERVICE).await {
+            Some(host) => nomi_shipyard_side::first_label(&host).to_string(),
+            None => manifest::web_label(&app, environment),
+        };
+        let label = crate::routes::domain::apply_domain_suffix(&label);
+        manifest::set_domain(&mut manifest, &label, Some(&base));
+    }
+
+    let source = nomi_shipyard::bundle::zip(&files)
+        .map_err(|e| format!("failed to archive project for Shipyard fallback: {e}"))?;
+    let source_key = format!("publishes/{project_id}/{publish_id}.zip");
+    storage
+        .put_bytes(&source_key, source.clone(), "application/zip")
+        .await
+        .map_err(|e| format!("failed to store source archive for Shipyard fallback: {e}"))?;
+
+    let accepted = match storage.presign_get(&source_key, std::time::Duration::from_secs(900)).await {
+        Ok(Some(source_url)) => {
+            client
+                .publish_from_url(&target.org_key(), &app, environment, &manifest, &source_url)
+                .await
+        }
+        Ok(None) => {
+            client
+                .publish(&target.org_key(), &app, environment, &manifest, Some(source))
+                .await
+        }
+        Err(e) => {
+            tracing::warn!(%source_key, error = %e, "failed to presign fallback archive; using multipart upload");
+            client
+                .publish(&target.org_key(), &app, environment, &manifest, Some(source))
+                .await
+        }
+    }
+    .map_err(|e| format!("Shipyard publish failed: {e}"))?;
+
+    sqlx::query(
+        "UPDATE project_publishes \
+         SET deploy_provider = 'shipyard', shipyard_publish_id = $2, url = COALESCE($3, url), \
+             manifest = $4, source_key = $5, build_runner = 'shipyard' \
+         WHERE id = $1 AND status = 'running'",
+    )
+    .bind(publish_id)
+    .bind(&accepted.publish_id)
+    .bind(&accepted.url)
+    .bind(&manifest)
+    .bind(&source_key)
+    .execute(pool)
+    .await
+    .map_err(|e| format!("failed to update publish row for Shipyard fallback: {e}"))?;
+
+    let _ = sqlx::query("UPDATE projects SET deploy_provider = 'shipyard' WHERE id = $1")
+        .bind(project_id)
+        .execute(pool)
+        .await;
+
+    crate::project_events::changed(project_id, "publish.updated");
+    Ok(())
+}
+
 /// `POST /api/projects/:id/deploy/publishes/:publish_id/rollback`: publishes that publish's
 /// source and manifest again, to its environment.
 pub async fn rollback(
