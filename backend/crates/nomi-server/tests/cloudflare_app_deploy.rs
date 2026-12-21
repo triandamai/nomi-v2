@@ -816,6 +816,154 @@ async fn free_tier_prod_relay_sleeps_when_idle_while_paid_tier_stays_always_on(p
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn cloudflare_publish_falls_back_to_shipyard_integration_when_build_runners_unavailable(
+    pool: PgPool,
+) {
+    let shipyard_server = MockServer::start().await;
+    let cf_server = MockServer::start().await;
+
+    Mock::given(method("PUT"))
+        .and(path_regex(r"^/orgs/[^/]+$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "id": "org-1", "name": "Test Org", "created": false }
+        })))
+        .mount(&shipyard_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path_regex(r"^/orgs/[^/]+/apps/[^/]+$"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "data": { "key": "coffee-pos", "name": "Coffee POS", "created": true }
+        })))
+        .mount(&shipyard_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/envs/production$"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "data": null,
+            "error": { "code": "NOT_FOUND", "message": "not published yet" }
+        })))
+        .mount(&shipyard_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/envs/production/publish$"))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({
+            "data": {
+                "publish_id": "ship-pub-fallback-1",
+                "app": "coffee-pos",
+                "environment": "production",
+                "status": "running",
+                "url": "https://coffee-pos.nomiapp.wb.id"
+            }
+        })))
+        .expect(1)
+        .mount(&shipyard_server)
+        .await;
+
+    let mut state = test_state(pool.clone());
+    state.shipyard = Some(nomi_shipyard::ShipyardConfig {
+        base_url: shipyard_server.uri(),
+        key: "ship_int_test_key".to_string(),
+        reveal_key: None,
+        webhook_secret: None,
+    });
+    let router = build_router(state.clone());
+    let (admin_token, admin_id) = login_admin(router.clone(), &pool, "cf-fallback@example.com").await;
+
+    let (st, _) = request(
+        router.clone(),
+        "PUT",
+        "/api/admin/configuration/domains",
+        &admin_token,
+        Some(json!({ "values": { "apps_base_domain": "nomiapp.wb.id" } })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _) = request(
+        router.clone(),
+        "PUT",
+        "/api/admin/configuration/hosting",
+        &admin_token,
+        Some(json!({
+            "values": {
+                "provider": "cloudflare",
+                "cf_account_id": "acc-1",
+                "cf_api_token": "cf-tok-1",
+                "cf_dispatch_namespace": "nomi-apps",
+                "cf_kv_namespace_id": "kv-1",
+                "cf_api_base": cf_server.uri()
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // Enable Fly (no token configured -> Unavailable) and Shipyard fallback (no shipyard_builder_url).
+    let (st, _) = request(
+        router.clone(),
+        "PUT",
+        "/api/admin/configuration/build_runner",
+        &admin_token,
+        Some(json!({
+            "values": {
+                "primary": "fly",
+                "boat_enabled": "off",
+                "nirvana_enabled": "off",
+                "fly_enabled": "on",
+                "shipyard_enabled": "on"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let project_id = seed_sveltekit_project(&state, admin_id).await;
+
+    let (st, created) = request(
+        router.clone(),
+        "POST",
+        &format!("/api/projects/{project_id}/deploy/publish"),
+        &admin_token,
+        Some(json!({ "environment": "production" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::ACCEPTED, "publish start failed: {created}");
+    let publish_id = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
+
+    // Poll DB briefly until the background job falls back to Shipyard integration publish.
+    let mut matched = false;
+    for _ in 0..40 {
+        let row: (String, Option<String>, Option<String>, String) = sqlx::query_as(
+            "SELECT deploy_provider, shipyard_publish_id, build_runner, status \
+             FROM project_publishes WHERE id = $1",
+        )
+        .bind(publish_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if row.0 == "shipyard" && row.1.as_deref() == Some("ship-pub-fallback-1") {
+            assert_eq!(row.2.as_deref(), Some("shipyard"));
+            assert_eq!(row.3, "running");
+            matched = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        matched,
+        "expected Cloudflare publish to fall back to Shipyard integration publish"
+    );
+
+    let project_provider: String =
+        sqlx::query_scalar("SELECT deploy_provider FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(project_provider, "shipyard");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn opening_or_autoconfiguring_project_connects_missing_dev_database_to_shared_dev_relay(
     pool: PgPool,
 ) {

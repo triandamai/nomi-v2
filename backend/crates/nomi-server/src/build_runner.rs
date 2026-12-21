@@ -939,6 +939,7 @@ impl AppBuildRunner for FlyBuildRunner {
 pub struct ShipyardBuildRunner {
     pool: PgPool,
     http: reqwest::Client,
+    #[allow(dead_code)]
     shipyard: Option<ShipyardConfig>,
     settings_key: Option<[u8; 32]>,
     fixed_endpoint: Option<(String, String)>,
@@ -990,20 +991,9 @@ impl ShipyardBuildRunner {
         {
             return Ok((url.trim_end_matches('/').to_string(), key));
         }
-        let Some(settings_key) = self.settings_key.as_ref() else {
-            return Err(BuildError::Unavailable(
-                "Shipyard build runner has no settings key to provision".to_string(),
-            ));
-        };
-        crate::shipyard_builder::ensure_endpoint(
-            &self.pool,
-            &self.http,
-            self.shipyard.as_ref(),
-            settings_key,
-            None,
-        )
-        .await
-        .map_err(BuildError::Unavailable)
+        Err(BuildError::Unavailable(
+            "Shipyard build runner endpoint not configured; falling back to Shipyard integration publish".to_string(),
+        ))
     }
 
     async fn invoke_build_tar(&self, req: &BuildRequest) -> Result<Vec<u8>, BuildError> {
@@ -1506,6 +1496,44 @@ mod tests {
             err,
             BuildError::CompileFailed { runner: "shipyard", .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn shipyard_build_runner_without_explicit_url_returns_unavailable_without_provisioning() {
+        let shipyard_server = MockServer::start().await;
+        // Must NEVER attempt to provision nomi-build-runner during a publish fallback.
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&shipyard_server)
+            .await;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://nomi:nomi@127.0.0.1:1/nomi")
+            .expect("lazy pool");
+        let runner = ShipyardBuildRunner::new(
+            pool,
+            reqwest::Client::new(),
+            Some(ShipyardConfig {
+                base_url: shipyard_server.uri(),
+                key: "ship_int_test".to_string(),
+                reveal_key: None,
+                webhook_secret: None,
+            }),
+            Some([7u8; 32]),
+        );
+        let req = BuildRequest {
+            project_id: Uuid::new_v4(),
+            stack: "react".to_string(),
+            files: vec![("package.json".to_string(), b"{}".to_vec())],
+            public_env: Vec::new(),
+            timeout: Duration::from_secs(30),
+        };
+        let err = runner.build(&req).await.unwrap_err();
+        assert!(
+            matches!(err, BuildError::Unavailable(_)),
+            "expected Unavailable when no explicit shipyard_builder_url is set, got {err:?}"
+        );
     }
 
     struct StubRunner {
