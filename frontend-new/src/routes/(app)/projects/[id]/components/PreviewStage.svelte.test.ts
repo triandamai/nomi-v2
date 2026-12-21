@@ -312,4 +312,37 @@ describe('PreviewStage polish & device frames', () => {
 			host.remove();
 		}
 	});
+
+	it('keeps mobile 430px address bar controls inside the bar without clipping and fills mobile iframe 100% width', async () => {
+		await page.viewport(430, 932);
+		const host = inRoot(430, 700, 'dark');
+		await render(PreviewStage, {
+			target: host,
+			props: {
+				title: 'Warung Kopi Menu',
+				frameUrl: 'about:blank',
+				shownUrl: 'warung-kopi-menu.apps.nomi.build',
+				liveLabel: 'Live',
+				mobileLayout: true,
+				device: 'phone',
+				showAddressBar: true,
+				showDeviceSwitch: true,
+			},
+		});
+
+		const bar = host.querySelector('.pvs-bar') as HTMLElement;
+		const devGroup = host.querySelector('.pvs-device-group') as HTMLElement;
+		const iframe = host.querySelector('iframe') as HTMLIFrameElement;
+		expect(bar).not.toBeNull();
+		expect(devGroup).not.toBeNull();
+		expect(iframe).not.toBeNull();
+
+		const barRect = bar.getBoundingClientRect();
+		const devRect = devGroup.getBoundingClientRect();
+		const frameRect = iframe.getBoundingClientRect();
+		expect(devRect.top).toBeGreaterThanOrEqual(barRect.top);
+		expect(devRect.bottom).toBeLessThanOrEqual(barRect.bottom);
+		expect(Math.round(frameRect.width)).toBe(430);
+		host.remove();
+	});
 });

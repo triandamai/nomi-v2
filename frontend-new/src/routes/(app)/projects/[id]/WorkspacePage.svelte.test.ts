@@ -793,7 +793,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const sheetScroll = mobileRender.container.querySelector('.ws-m-sheet-scroll') as HTMLElement;
 		const sheetFoot = mobileRender.container.querySelector('.ws-m-sheet-foot') as HTMLElement;
 		const grids = Array.from(sheetScroll.querySelectorAll('.ws-m-tools-grid')) as HTMLElement[];
-		expect(grids.length).toBe(3);
+		expect(grids.length).toBe(4);
 		for (const grid of grids) {
 			const tiles = Array.from(grid.querySelectorAll('.ws-m-tool-tile')) as HTMLElement[];
 			if (tiles.length % 2 === 1) {
@@ -803,10 +803,14 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			for (const tile of tiles) {
 				expect(tile.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 				expect(tile.getBoundingClientRect().height).toBeLessThanOrEqual(60);
-				expect(tile.getBoundingClientRect().bottom).toBeLessThanOrEqual(sheetFoot.getBoundingClientRect().top + 1);
 			}
 		}
-		expect(sheetScroll.querySelectorAll('.ws-m-tool-tile').length).toBe(11);
+		const tileLabels = Array.from(sheetScroll.querySelectorAll('.ws-m-tool-tile')).map((el) => el.textContent?.trim() ?? '');
+		for (const required of ['Branding', 'SEO', 'Files & Media', 'Email', 'Showcase', 'Analytics', 'Roadmap', 'Personalize', 'Skills', 'Memory']) {
+			expect(tileLabels.some((label) => label.includes(required))).toBe(true);
+		}
+		expect(tileLabels.some((label) => label.includes('Monitor'))).toBe(false);
+		expect(sheetFoot.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 		expect(getComputedStyle(sheetScroll).maskImage).toBe('none');
 	});
 

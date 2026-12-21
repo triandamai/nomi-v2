@@ -29,7 +29,6 @@ export type PhoneSheet =
 	| 'personalize'
 	| 'skills'
 	| 'memory'
-	| 'monitor'
 	| 'database'
 	| 'settings'
 	| 'visibility'

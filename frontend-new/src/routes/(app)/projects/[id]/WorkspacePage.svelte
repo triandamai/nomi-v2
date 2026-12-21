@@ -3,7 +3,6 @@
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
-		Activity,
 		AlertTriangle,
 		BarChart3,
 		Brain,
@@ -300,15 +299,6 @@
 	let rollingTo = $state<{ id: string; number: number } | null>(null);
 
 	const FROM_MOBILE_SETTINGS: PhoneSheet[] = [
-		'branding',
-		'media',
-		'email',
-		'showcase',
-		'analytics',
-		'roadmap',
-		'personalize',
-		'skills',
-		'memory',
 		'people',
 		'environment',
 		'transfer',
@@ -344,7 +334,6 @@
 			next === 'personalize' ||
 			next === 'skills' ||
 			next === 'memory' ||
-			next === 'monitor' ||
 			next === 'usage' ||
 			next === 'database' ||
 			next === 'settings' ||
@@ -708,9 +697,6 @@
 					},
 				]
 			: []),
-		...(ws.deploy
-			? [{ id: 'monitor' as ToolSheet, label: m.workspace_monitor(), icon: Activity, count: 0 }]
-			: []),
 		...(ws.people
 			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
 			: []),
@@ -751,12 +737,15 @@
 	function selectStageView(next: PaneView) {
 		ws.sheet = null;
 		ws.view = next;
+		chatOpen = true;
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
 	}
 
 	function selectRailTool(id: ToolSheet) {
-		ws.sheet = ws.sheet === id ? null : id;
+		const next = ws.sheet === id ? null : id;
+		ws.sheet = next;
+		chatOpen = next === null;
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
 	}
@@ -987,12 +976,6 @@
 					subtitle: ws.project.name,
 					icon: Brain,
 				};
-			case 'monitor':
-				return {
-					title: m.workspace_monitor(),
-					subtitle: `Live requests and runtime health for ${ws.project.name}.`,
-					icon: Activity,
-				};
 			case 'usage':
 				return {
 					title: m.workspace_usage(),
@@ -1087,6 +1070,7 @@
 			return;
 		}
 		ws.sheet = null;
+		chatOpen = true;
 	}
 
 	function startInlineRename() {
@@ -1946,7 +1930,65 @@
 						</div>
 
 						<div class="ws-m-sheet-group">
-							<span class="ws-m-kicker">Data & Ops</span>
+							<span class="ws-m-kicker">{m.ws_group_app()}</span>
+							<div class="ws-m-tools-grid">
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('branding')}>
+									<Icon icon={Sparkles} size={16} />
+									<span>{m.workspace_branding()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('seo')}>
+									<Icon icon={Search} size={16} />
+									<span>{m.workspace_seo()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('media')}>
+									<Icon icon={Image} size={16} />
+									<span>{m.tool_media()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('email')}>
+									<Icon icon={Mail} size={16} />
+									<span>{m.tool_email()}</span>
+								</button>
+								{#if data.address}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('domain')}>
+										<Icon icon={Globe} size={16} />
+										<span>{m.workspace_domain()}</span>
+									</button>
+								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('showcase')}>
+									<Icon icon={Presentation} size={16} />
+									<span>{m.tool_showcase()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('analytics')}>
+									<Icon icon={BarChart3} size={16} />
+									<span>{m.tool_analytics()}</span>
+								</button>
+							</div>
+						</div>
+
+						<div class="ws-m-sheet-group">
+							<span class="ws-m-kicker">{m.ws_group_crew()}</span>
+							<div class="ws-m-tools-grid">
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('roadmap')}>
+									<Icon icon={ListChecks} size={16} />
+									<span>{m.ws_tool_roadmap()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('personalize')}>
+									<Icon icon={SlidersHorizontal} size={16} />
+									<span>{m.ws_tool_personalize()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('skills')}>
+									<Icon icon={Wand2} size={16} />
+									<span>{m.ws_tool_skills()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('memory')}>
+									<Icon icon={Brain} size={16} />
+									<span>{m.ws_tool_memory()}</span>
+								</button>
+							</div>
+						</div>
+
+						<div class="ws-m-sheet-group">
+							<span class="ws-m-kicker">{m.ws_group_advanced()}</span>
 							<div class="ws-m-tools-grid">
 								{#if data.database}
 									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('database')}>
@@ -1965,40 +2007,32 @@
 									<Icon icon={SquareKanban} size={16} />
 									<span>{m.workspace_issues()}</span>
 								</button>
-								{#if ws.deploy}
-									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('monitor')}>
-										<Icon icon={Activity} size={16} />
-										<span>{m.workspace_monitor()}</span>
+								{#if ws.secrets}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('environment')}>
+										<Icon icon={KeyRound} size={16} />
+										<span>Secrets</span>
+										{#if ws.secrets.secrets.length}<span class="ws-m-tile-pill">{ws.secrets.secrets.length}</span>{/if}
+									</button>
+								{/if}
+								{#if ws.people}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('people')}>
+										<Icon icon={Users} size={16} />
+										<span>Team &amp; Access</span>
+										{#if peopleCount}<span class="ws-m-tile-pill">{peopleCount}</span>{/if}
 									</button>
 								{/if}
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('usage')}>
 									<Icon icon={Coins} size={16} />
 									<span>{m.workspace_usage()}</span>
 								</button>
-							</div>
-							{#if ws.site && !data.database}
-								<p class="ws-m-note">{m.pb_no_database()}</p>
-							{/if}
-						</div>
-
-						<div class="ws-m-sheet-group">
-							<span class="ws-m-kicker">Publish & Ownership</span>
-							<div class="ws-m-tools-grid">
-								{#if data.address}
-									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('domain')}>
-										<Icon icon={Globe} size={16} />
-										<span>{m.workspace_domain()}</span>
-									</button>
-								{/if}
-								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('seo')}>
-									<Icon icon={Search} size={16} />
-									<span>{m.workspace_seo()}</span>
-								</button>
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('settings')}>
 									<Icon icon={Settings} size={16} />
 									<span>{m.project_settings()}</span>
 								</button>
 							</div>
+							{#if ws.site && !data.database}
+								<p class="ws-m-note">{m.pb_no_database()}</p>
+							{/if}
 						</div>
 					</div>
 
@@ -2368,31 +2402,6 @@
 		</Dialog>
 
 		<Dialog
-			open={mobileSheet === 'monitor'}
-			title={m.workspace_monitor()}
-			subtitle={m.monitor_today()}
-			onclose={() => closeMobileSheet('monitor')}
-		>
-			<MonitorUsagePanel
-				mode="monitor"
-				liveUrl={ws.liveUrl}
-				site={ws.site}
-				range={ws.range}
-				monitoring={ws.monitoring}
-				monitorLoading={Boolean(ws.liveUrl && !ws.monitoring && !ws.monitorFailed)}
-				monitorFailed={ws.monitorFailed}
-				timeZone={ws.time.timeZone}
-				now={ws.now}
-				onRangeChange={(next) => (ws.range = next)}
-				onRetryMonitor={() => void ws.loadMonitoring(ws.range)}
-				onPublish={() => {
-					shutMobileSheet();
-					ws.confirming = true;
-				}}
-			/>
-		</Dialog>
-
-		<Dialog
 			open={mobileSheet === 'usage'}
 			title={m.workspace_usage()}
 			subtitle={ws.project.name}
@@ -2477,76 +2486,27 @@
 			onclose={() => closeMobileSheet('settings')}
 		>
 			<div class="ws-m-sheet-list">
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('branding')}>
-					<Icon icon={Sparkles} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_branding()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('media')}>
-					<Icon icon={Image} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_media()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('email')}>
-					<Icon icon={Mail} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_email()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('showcase')}>
-					<Icon icon={Presentation} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_showcase()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('analytics')}>
-					<Icon icon={BarChart3} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_analytics()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<p class="ws-m-kicker">{m.ws_group_crew()}</p>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('roadmap')}>
-					<Icon icon={ListChecks} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_roadmap()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('personalize')}>
-					<Icon icon={SlidersHorizontal} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_personalize()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('skills')}>
-					<Icon icon={Wand2} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_skills()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('memory')}>
-					<Icon icon={Brain} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.ws_tool_memory()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				{#if ws.people}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('people')}>
-						<Icon icon={Users} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.people_title()}</span></span>
-						<span class="ws-m-row-end">{m.pb_people_count({ count: peopleCount })}</span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				{#if ws.secrets}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('environment')}>
-						<Icon icon={KeyRound} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.env_title()}</span></span>
-						<span class="ws-m-row-end">{m.pb_variables({ count: ws.secrets.secrets.length })}</span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				{#if ws.liveUrl && data.showcase}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('visibility')}>
-						<Icon icon={Eye} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.pb_visibility_row()}</span></span>
-						<span class="ws-m-row-end">{ws.showcased ? m.pb_public() : m.bshare_unlisted()}</span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
+				<AppMoreSettingsPanel
+					data={ws.generalSettings}
+					loading={ws.generalSettingsLoading}
+					failed={ws.generalSettingsFailed}
+					saving={ws.generalSettingsSaving}
+					canEdit={ws.canEditSeo}
+					canAdmin={ws.projectAdmin}
+					published={Boolean(ws.liveUrl)}
+					onretry={() => void ws.loadGeneralSettings()}
+					onsave={(patch) => ws.saveGeneralSettings(patch)}
+					onopenpermissions={() => openMobileSheet('people')}
+					onopenexport={() => {
+						shutMobileSheet();
+						void ws.openExport();
+					}}
+					onopentransfer={() => openMobileSheet('transfer')}
+					onopensecrets={() => openMobileSheet('environment')}
+					onopendomain={() => openMobileSheet('domain')}
+					onopentakedown={() => openMobileSheet('takedown')}
+					onopendelete={() => openMobileSheet('delete')}
+				/>
 				{#if ws.projectAdmin}
 					<p class="ws-m-kicker">{m.settings_ownership()}</p>
 					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('transfer')}>
@@ -3661,28 +3621,14 @@
 												<p class="ws-inline-sub">{activeSheetMeta.subtitle}</p>
 											</div>
 										</div>
-										<div class="ws-inline-head-actions">
-											{#if !isSinglePaneTablet}
-												<button
-													type="button"
-													class="ws-chat-pill-btn"
-													aria-label={chatOpen ? m.ws_chat_close() : m.ws_chat_open()}
-													aria-pressed={!chatOpen}
-													onclick={() => (chatOpen = !chatOpen)}
-												>
-													<Icon icon={chatOpen ? PanelLeftClose : PanelLeftOpen} size={14} />
-													<span>{chatOpen ? m.ws_chat_close() : m.ws_chat_open()}</span>
-												</button>
-											{/if}
-											<button
-												type="button"
-												class="ws-inline-close"
-												aria-label={m.action_close()}
-												onclick={closeDesktopSheet}
-											>
-												<Icon icon={X} size={16} />
-											</button>
-										</div>
+										<button
+											type="button"
+											class="ws-inline-close"
+											aria-label={m.action_close()}
+											onclick={closeDesktopSheet}
+										>
+											<Icon icon={X} size={16} />
+										</button>
 									</div>
 
 									<div class="ws-inline-body" data-nv-scroll>
@@ -3917,21 +3863,6 @@
 												ondelete={(docId) => ws.deleteMemoryDoc(docId)}
 												onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
 												onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
-											/>
-										{:else if ws.sheet === 'monitor' && ws.deploy}
-											<MonitorUsagePanel
-												mode="monitor"
-												liveUrl={ws.liveUrl}
-												site={ws.site}
-												range={ws.range}
-												monitoring={ws.monitoring}
-												monitorLoading={Boolean(ws.liveUrl && !ws.monitoring && !ws.monitorFailed)}
-												monitorFailed={ws.monitorFailed}
-												timeZone={ws.time.timeZone}
-												now={ws.now}
-												onRangeChange={(next) => (ws.range = next)}
-												onRetryMonitor={() => void ws.loadMonitoring(ws.range)}
-												onPublish={() => (ws.confirming = true)}
 											/>
 										{:else if ws.sheet === 'usage'}
 											<MonitorUsagePanel
@@ -4557,41 +4488,6 @@
 		font-size: var(--nv-text-sm);
 		font-weight: 400;
 		color: var(--nv-text-3);
-	}
-
-	.ws-inline-head-actions {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		flex-shrink: 0;
-	}
-
-	.ws-chat-pill-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: 32px;
-		padding: 0 10px;
-		border: 1px solid var(--nv-border);
-		border-radius: var(--nv-r-sm);
-		background: var(--nv-surface);
-		color: var(--nv-text-2);
-		font-size: var(--nv-text-sm);
-		font-family: inherit;
-		cursor: pointer;
-		white-space: nowrap;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-chat-pill-btn:hover {
-			background: var(--nv-surface-hover);
-			border-color: var(--nv-border-strong);
-			color: var(--nv-text);
-		}
 	}
 
 	.ws-rail-list {
@@ -5734,10 +5630,12 @@
 
 	.ws-m-sheet-foot {
 		display: grid;
+		flex-shrink: 0;
 		width: 100%;
 		grid-auto-flow: column;
 		grid-auto-columns: minmax(0, 1fr);
 		gap: 8px;
+		padding-top: 8px;
 	}
 
 	.ws-m-sheet-foot[data-count='1'] {
@@ -5746,6 +5644,7 @@
 
 	.ws-m-sheet-foot :global(.nv-btn) {
 		width: 100%;
+		min-height: 44px;
 	}
 
 	.ws-m-file-stage {

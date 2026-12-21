@@ -984,7 +984,7 @@
 
 	.pvs-mobile-frame {
 		position: relative;
-		display: flex;
+		display: block;
 		width: 100%;
 		max-width: 100%;
 		min-width: 0;
@@ -996,6 +996,15 @@
 		outline: none;
 		background: var(--nv-surface);
 		box-shadow: none;
+	}
+
+	.pvs-mobile-frame .pvs-full-frame {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		min-width: 100%;
+		max-width: 100%;
 	}
 
 	.pvs-mobile-desktop-wrap {
@@ -1309,6 +1318,18 @@
 	}
 
 	@media (max-width: 640px), (pointer: coarse) {
+		.pvs-bar {
+			height: auto;
+			min-height: 56px;
+			padding: 8px 12px;
+			gap: 8px;
+		}
+
+		.pvs-device-group {
+			padding: 2px;
+			gap: 2px;
+		}
+
 		.pvs-url-pill {
 			min-height: 40px;
 		}

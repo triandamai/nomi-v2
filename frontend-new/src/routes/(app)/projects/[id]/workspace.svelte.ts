@@ -81,7 +81,6 @@ export type ToolSheet =
 	| 'personalize'
 	| 'skills'
 	| 'memory'
-	| 'monitor'
 	| 'usage'
 	| 'database'
 	| 'settings'
@@ -148,13 +147,6 @@ export class Workspace {
 			url.searchParams.delete('open');
 			url.searchParams.delete('file');
 			void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
-		});
-		$effect(() => {
-			if (this.sheet !== 'monitor' || !this.liveUrl) return;
-			const asked = this.range;
-			void this.loadMonitoring(asked);
-			const timer = setInterval(() => !document.hidden && void this.loadMonitoring(asked), 30_000);
-			return () => clearInterval(timer);
 		});
 		// The Issues sheet reads the board when it opens, and again while it's open (the crew moves cards too).
 		$effect(() => {

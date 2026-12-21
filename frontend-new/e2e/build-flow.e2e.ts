@@ -245,10 +245,12 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-issues.png');
 
-		await openTool(page, 'Monitor');
-		await expect(page.getByRole('region', { name: 'Monitor' }).or(page.getByRole('dialog', { name: 'Monitor' })).first()).toBeVisible();
+		await expect(page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Monitor' })).toHaveCount(0);
+
+		await openTool(page, 'Analytics');
+		await expect(page.getByRole('region', { name: 'Analytics' }).or(page.getByRole('dialog', { name: 'Analytics' })).first()).toBeVisible();
 		await waitSettled(page);
-		await capture(page, 'desktop-dark-workspace-monitor.png');
+		await capture(page, 'desktop-dark-workspace-analytics.png');
 
 		await openTool(page, 'Domain');
 		await expect(page.getByRole('region', { name: 'Domain' }).or(page.getByText('menu.kopikita.id')).first()).toBeVisible();
