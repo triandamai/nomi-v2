@@ -70,6 +70,7 @@
 	let editorMode = $state<'rich' | 'markdown' | 'preview'>('rich');
 	let fileInput = $state<HTMLInputElement>();
 	let lastSyncedKey = '';
+	const descriptionId = $props.id();
 
 	$effect(() => {
 		if (!showcase) return;
@@ -212,8 +213,8 @@
 				</div>
 
 				<div class="sc-editor">
-					<span class="sc-field-label">{m.showcase_description_label()}</span>
-					<div class="sc-editor-box">
+					<label class="sc-field-label" for={descriptionId}>{m.showcase_description_label()}</label>
+					<div class="sc-editor-box" data-mono={editorMode === 'markdown' ? 'true' : undefined}>
 						<div class="sc-editor-bar">
 							<div class="sc-format-btns">
 								<button type="button" class="sc-fmt-btn" aria-label="Bold" onclick={() => wrapSelection('**')}>
@@ -255,6 +256,7 @@
 							</div>
 						{:else}
 							<Textarea
+								id={descriptionId}
 								rows={5}
 								placeholder={m.showcase_description_placeholder()}
 								bind:value={description}
@@ -317,6 +319,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
+		width: 100%;
+		max-width: 960px;
 		color: var(--nv-text);
 		font-family: var(--nv-font-sans);
 	}
@@ -412,7 +416,40 @@
 	.sc-editor-box {
 		border: 1px solid var(--nv-border);
 		border-radius: var(--nv-r-md);
+		background: var(--nv-bg);
 		overflow: hidden;
+		transition:
+			border-color var(--nv-dur-fast) ease,
+			box-shadow var(--nv-dur-fast) ease;
+	}
+
+	.sc-editor-box:focus-within {
+		border-color: var(--nv-accent);
+		box-shadow: 0 0 0 3px var(--nv-accent-soft);
+	}
+
+	.sc-editor-box :global(.nv-ta-field) {
+		gap: 0;
+	}
+
+	.sc-editor-box :global(.nv-ta) {
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+		padding: 12px;
+		display: block;
+	}
+
+	.sc-editor-box :global(.nv-ta:focus-visible) {
+		border: 0;
+		outline: none;
+		box-shadow: none;
+	}
+
+	.sc-editor-box[data-mono='true'] :global(.nv-ta) {
+		font-family: var(--nv-font-mono);
+		font-size: var(--nv-text-meta);
 	}
 
 	.sc-editor-bar {
@@ -422,7 +459,7 @@
 		gap: 8px;
 		padding: 8px 12px;
 		background: var(--nv-surface-2);
-		border-bottom: 1px solid var(--nv-border);
+		border-block-end: 1px solid var(--nv-border);
 		flex-wrap: wrap;
 	}
 
@@ -443,11 +480,16 @@
 		background: transparent;
 		color: var(--nv-text-2);
 		cursor: pointer;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
 	}
 
-	.sc-fmt-btn:hover {
-		background: var(--nv-surface);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.sc-fmt-btn:hover {
+			background: var(--nv-surface);
+			color: var(--nv-text);
+		}
 	}
 
 	.sc-preview-pane {
@@ -546,9 +588,11 @@
 		transition: background 140ms var(--nv-ease-out), color 140ms var(--nv-ease-out);
 	}
 
-	.sc-shot-add:hover {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.sc-shot-add:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
 	}
 
 	@container (max-width: 560px) {

@@ -186,6 +186,13 @@
 	function keyboardScroll(node: HTMLElement) {
 		node.tabIndex = 0;
 	}
+
+	function checkedSegments(raw: string): string[] {
+		return raw
+			.split(/\s*·\s*/)
+			.map((part) => part.trim())
+			.filter(Boolean);
+	}
 </script>
 
 <section
@@ -210,14 +217,19 @@
 					<h3 class="dm-sec-title">{m.domain_addresses()}</h3>
 					<div class="dm-card">
 						<div class="dm-addr-row">
-							<span class="dm-addr-host">{address.hostname}</span>
+							<bdi class="dm-addr-host">{address.hostname}</bdi>
 							<div class="dm-addr-end">
 								{#if liveUrl}
 									<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
 								{/if}
+								{#if address.can_edit && !renaming}
+									<Button variant="secondary" size="sm" onclick={onStartRenaming}>
+										<span>{m.domain_change()}</span>
+									</Button>
+								{/if}
 								{#if address.url}
 									<Button variant="ghost" size="sm" iconOnly href={address.url} target="_blank" ariaLabel={m.workspace_open_tab()}>
-										<Icon icon={ExternalLink} size={13} />
+										<Icon icon={ExternalLink} size={14} />
 									</Button>
 								{/if}
 							</div>
@@ -225,40 +237,93 @@
 
 						{#if address.pending_hostname}
 							<div class="dm-addr-row">
-								<span class="dm-addr-host">{address.pending_hostname}</span>
+								<bdi class="dm-addr-host">{address.pending_hostname}</bdi>
 								<Badge tone="warn">{m.domain_next_publish()}</Badge>
 							</div>
 						{/if}
 
-						{#each ownDomains as own (own.hostname)}
-							{@const shown = domainView(own, timeZone)}
-							<div class="dm-addr-row">
-								<span class="dm-addr-host">{own.hostname}</span>
-								<div class="dm-addr-end">
-									<Badge tone={shown.state.tone === 'live' ? 'accent' : 'warn'} dot={shown.state.tone === 'live'}>
-										{shown.state.label}
-									</Badge>
-									{#if own.primary}
-										<Badge tone="neutral">{m.domain_primary_tag()}</Badge>
+						{#if renaming}
+							<div class="dm-rename-inline">
+								<div class="dm-form-body">
+									<div class="dm-sub-row">
+										<Input
+											label={m.domain_field()}
+											bind:value={subdomainName}
+											autocomplete="off"
+											placeholder="warung-kopi"
+											error={subdomainCheck.state === 'taken'
+												? sanitizeUiError(subdomainCheck.message, m.domain_taken())
+												: undefined}
+											helper={subdomainCheck.state === 'checking'
+												? m.domain_checking()
+												: subdomainCheck.state === 'available'
+													? m.domain_available()
+													: undefined}
+											oninput={(val) => onSubdomainInput?.(val)}
+										/>
+										<span class="dm-suffix">.{baseSuffix}</span>
+									</div>
+
+									{#if subdomainCheck.state === 'taken' && subdomainCheck.suggestions?.length}
+										<div class="dm-suggest-wrap">
+											<span class="dm-meta">{m.domain_free_instead()}</span>
+											<div class="dm-suggest-row">
+												{#each subdomainCheck.suggestions as suggestion (suggestion)}
+													<button
+														type="button"
+														class="dm-suggest-chip"
+														onclick={() => {
+															subdomainName = suggestion;
+															onPickSuggestion?.(suggestion);
+														}}
+													>
+														{suggestion}
+													</button>
+												{/each}
+											</div>
+										</div>
 									{/if}
+
+									<p class="dm-note">{m.domain_rename_note()}</p>
+								</div>
+
+								<div class="dm-card-foot" data-count="2">
+									<Button variant="ghost" size="sm" onclick={onCancelRenaming}>
+										<span>{m.action_cancel()}</span>
+									</Button>
+									<Button
+										variant="primary"
+										size="sm"
+										loading={savingSubdomain}
+										disabled={!subdomainName.trim() || subdomainCheck.state === 'taken' || subdomainCheck.state === 'checking'}
+										onclick={onSaveSubdomain}
+									>
+										<span>{m.domain_save()}</span>
+									</Button>
 								</div>
 							</div>
-						{/each}
+						{/if}
 					</div>
 				</div>
 
 				{#each ownDomains as own (own.hostname)}
 					{@const shown = domainView(own, timeZone)}
+					{@const checkedParts = checkedSegments(shown.checked)}
 					{@const actionCount = 1 + (address.can_edit && shown.canMakePrimary ? 1 : 0) + (address.can_edit ? 1 : 0)}
 					<section class="dm-card" aria-label={own.hostname}>
 						<div class="dm-dns-head">
 							<div class="dm-dns-titles">
-								<span class="dm-addr-host">{own.hostname}</span>
+								<bdi class="dm-addr-host">{own.hostname}</bdi>
 								<span class="dm-dns-sub">{m.domain_registrar()}</span>
 							</div>
-							<Badge tone={shown.state.tone === 'live' ? 'accent' : 'warn'} dot={shown.state.tone === 'live'}>
-								{shown.state.label}
-							</Badge>
+							<div class="dm-addr-end">
+								{#if own.primary}
+									<Badge tone="neutral">{m.domain_primary_tag()}</Badge>
+								{/if}
+								<Badge tone={shown.state.tone === 'live' ? 'accent' : 'warn'} dot={shown.state.tone === 'live'}>
+									{shown.state.label}
+								</Badge>
+							</div>
 						</div>
 
 						<div
@@ -274,7 +339,7 @@
 										<th scope="col">{m.domain_col_type()}</th>
 										<th scope="col">{m.domain_col_name()}</th>
 										<th scope="col">{m.domain_col_value()}</th>
-										<th scope="col">{m.domain_col_status()}</th>
+										<th scope="col" class="dm-th-status">{m.domain_col_status()}</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -289,7 +354,7 @@
 											<td class="dm-val-cell" data-cell="value">
 												<span class="dm-col-label" aria-hidden="true">{m.domain_col_value()}</span>
 												<div class="dm-val-inner">
-													<span class="dm-mono dm-val-text">{rec.value}</span>
+													<bdi class="dm-mono dm-val-text">{rec.value}</bdi>
 													<button
 														type="button"
 														class="dm-copy-btn"
@@ -299,16 +364,16 @@
 													>
 														<span class="dm-copy-stack" aria-hidden="true">
 															<span class="dm-copy-glyph" data-shown={copiedKey !== copyId ? 'true' : undefined}>
-																<Icon icon={Copy} size={13} />
+																<Icon icon={Copy} size={14} />
 															</span>
 															<span class="dm-copy-glyph" data-shown={copiedKey === copyId ? 'true' : undefined}>
-																<Icon icon={Check} size={13} />
+																<Icon icon={Check} size={14} />
 															</span>
 														</span>
 													</button>
 												</div>
 											</td>
-											<td data-cell="status">
+											<td class="dm-td-status" data-cell="status">
 												<Badge tone={rec.found ? 'accent' : 'warn'} dot>
 													{rec.found ? m.domain_found() : m.domain_waiting()}
 												</Badge>
@@ -320,16 +385,24 @@
 						</div>
 
 						<div class="dm-dns-meta">
-							<span class="dm-meta">{shown.checked}</span>
+							{#if checkedParts.length}
+								<div class="dm-checked-row">
+									{#each checkedParts as part, index (`${part}-${index}`)}
+										<span class="dm-meta">{part}</span>
+									{/each}
+								</div>
+							{/if}
 							<p class="dm-note">{shown.note}</p>
 						</div>
 
 						<div class="dm-card-foot" data-count={actionCount}>
 							{#if address.can_edit}
-								<Button variant="ghost" size="sm" onclick={() => onRequestRemoveDomain?.(own.hostname)}>
-									<Icon icon={Trash2} size={13} />
-									<span>{m.domain_remove()}</span>
-								</Button>
+								<div class="dm-foot-lead">
+									<Button variant="ghost" size="sm" onclick={() => onRequestRemoveDomain?.(own.hostname)}>
+										<Icon icon={Trash2} size={14} />
+										<span>{m.domain_remove()}</span>
+									</Button>
+								</div>
 							{/if}
 							{#if address.can_edit && shown.canMakePrimary}
 								<Button
@@ -347,114 +420,48 @@
 								loading={domainBusy === `domainCheck:${own.hostname}`}
 								onclick={() => onCheckDomain?.(own.hostname)}
 							>
-								<Icon icon={RefreshCw} size={13} />
+								<Icon icon={RefreshCw} size={14} />
 								<span>{m.domain_check_now()}</span>
 							</Button>
 						</div>
 					</section>
 				{/each}
-
-				{#if renaming}
-					<div class="dm-card">
-						<div class="dm-form-body">
-							<div class="dm-sub-row">
-								<Input
-									label={m.domain_field()}
-									bind:value={subdomainName}
-									autocomplete="off"
-									placeholder="warung-kopi"
-									error={subdomainCheck.state === 'taken'
-										? sanitizeUiError(subdomainCheck.message, m.domain_taken())
-										: undefined}
-									helper={subdomainCheck.state === 'checking'
-										? m.domain_checking()
-										: subdomainCheck.state === 'available'
-											? m.domain_available()
-											: undefined}
-									oninput={(val) => onSubdomainInput?.(val)}
-								/>
-								<span class="dm-suffix">.{baseSuffix}</span>
-							</div>
-
-							{#if subdomainCheck.state === 'taken' && subdomainCheck.suggestions?.length}
-								<div class="dm-suggest-wrap">
-									<span class="dm-meta">{m.domain_free_instead()}</span>
-									<div class="dm-suggest-row">
-										{#each subdomainCheck.suggestions as suggestion (suggestion)}
-											<button
-												type="button"
-												class="dm-suggest-chip"
-												onclick={() => {
-													subdomainName = suggestion;
-													onPickSuggestion?.(suggestion);
-												}}
-											>
-												{suggestion}
-											</button>
-										{/each}
-									</div>
-								</div>
-							{/if}
-
-							<p class="dm-note">{m.domain_rename_note()}</p>
-						</div>
-
-						<div class="dm-card-foot" data-count="2">
-							<Button variant="ghost" size="sm" onclick={onCancelRenaming}>
-								<span>{m.action_cancel()}</span>
-							</Button>
-							<Button
-								variant="primary"
-								size="sm"
-								loading={savingSubdomain}
-								disabled={!subdomainName.trim() || subdomainCheck.state === 'taken' || subdomainCheck.state === 'checking'}
-								onclick={onSaveSubdomain}
-							>
-								<span>{m.domain_save()}</span>
-							</Button>
-						</div>
-					</div>
-				{:else if address.can_edit}
-					<div class="dm-single-action">
-						<Button variant="secondary" size="sm" onclick={onStartRenaming}>
-							<span>{m.domain_change()}</span>
-						</Button>
-					</div>
-				{/if}
 			{/if}
 
 			{#if address?.can_edit}
 				<section class="dm-card" aria-labelledby="dm-own-domain-heading">
 					<div class="dm-form-body">
-						<h3 id="dm-own-domain-heading" class="dm-card-title">{m.domain_add_title()}</h3>
-						<p class="dm-note">{liveUrl ? m.domain_add_body() : m.domain_add_live_first()}</p>
+						<div class="dm-card-head-copy">
+							<h3 id="dm-own-domain-heading" class="dm-card-title">{m.domain_add_title()}</h3>
+							<p class="dm-note">{liveUrl ? m.domain_add_body() : m.domain_add_live_first()}</p>
+						</div>
+						{#if liveUrl}
+							<form onsubmit={handleAddDomainSubmit} class="dm-add-inline">
+								<div class="dm-add-input-col">
+									<Input
+										name="hostname"
+										label={m.domain_add_field()}
+										bind:value={newDomain}
+										placeholder="warungkopi.id"
+										autocomplete="off"
+										oninput={(val) => onNewDomainInput?.(val)}
+									/>
+								</div>
+								<div class="dm-add-submit">
+									<Button
+										type="submit"
+										variant="primary"
+										size="md"
+										loading={domainBusy?.startsWith('domainAdd:') ?? false}
+										disabled={!newDomain.trim()}
+									>
+										<Icon icon={Plus} size={14} />
+										<span>{m.domain_add()}</span>
+									</Button>
+								</div>
+							</form>
+						{/if}
 					</div>
-					{#if liveUrl}
-						<form onsubmit={handleAddDomainSubmit} class="dm-add-form">
-							<div class="dm-add-field">
-								<Input
-									name="hostname"
-									label={m.domain_add_field()}
-									bind:value={newDomain}
-									placeholder="warungkopi.id"
-									autocomplete="off"
-									oninput={(val) => onNewDomainInput?.(val)}
-								/>
-							</div>
-							<div class="dm-card-foot" data-count="1">
-								<Button
-									type="submit"
-									variant="primary"
-									size="sm"
-									loading={domainBusy?.startsWith('domainAdd:') ?? false}
-									disabled={!newDomain.trim()}
-								>
-									<Icon icon={Plus} size={13} />
-									<span>{m.domain_add()}</span>
-								</Button>
-							</div>
-						</form>
-					{/if}
 				</section>
 			{/if}
 
@@ -642,16 +649,18 @@
 		container-type: inline-size;
 		display: flex;
 		width: 100%;
+		max-width: 960px;
 		min-width: 0;
 		flex-direction: column;
-		gap: 14px;
+		gap: 20px;
 		color: var(--nv-text);
+		font-family: var(--nv-font-sans);
 	}
 
 	.dm-loading {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.dm-sec {
@@ -663,11 +672,10 @@
 
 	.dm-sec-title {
 		margin: 0;
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--nv-text-3);
+		font-size: var(--nv-text-body);
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--nv-text-2);
 	}
 
 	.dm-card {
@@ -685,20 +693,21 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
-		padding: 12px 14px;
-		border-bottom: 1px solid var(--nv-border);
+		gap: 12px;
+		padding: 16px;
+		border-block-end: 1px solid var(--nv-border);
 	}
 
 	.dm-addr-row:last-child {
-		border-bottom: 0;
+		border-block-end: 0;
 	}
 
 	.dm-addr-host {
 		min-width: 0;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-family: var(--nv-font-sans);
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: 500;
+		line-height: 1.4;
 		color: var(--nv-text);
 		overflow-wrap: anywhere;
 	}
@@ -707,7 +716,11 @@
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
+	}
+
+	.dm-rename-inline {
+		border-block-start: 1px solid var(--nv-border);
 	}
 
 	.dm-dns-head {
@@ -715,20 +728,21 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
-		padding: 12px 14px;
-		border-bottom: 1px solid var(--nv-border);
+		gap: 12px;
+		padding: 16px;
+		border-block-end: 1px solid var(--nv-border);
 	}
 
 	.dm-dns-titles {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 4px;
 		min-width: 0;
 	}
 
 	.dm-dns-sub {
 		font-size: var(--nv-text-meta);
+		line-height: 1.4;
 		color: var(--nv-text-3);
 	}
 
@@ -748,20 +762,27 @@
 
 	.dm-table th,
 	.dm-table td {
-		padding: 9px 12px;
+		padding: 12px 16px;
 		text-align: start;
-		border-bottom: 1px solid var(--nv-border);
+		border-block-end: 1px solid var(--nv-border);
 		white-space: nowrap;
 	}
 
 	.dm-table th {
-		background: var(--nv-rail);
+		background: var(--nv-surface-2);
 		color: var(--nv-text-3);
-		font-weight: 600;
+		font-weight: 500;
+		line-height: 1.35;
+	}
+
+	.dm-table th.dm-th-status,
+	.dm-table td.dm-td-status {
+		text-align: end;
 	}
 
 	.dm-mono {
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-family: var(--nv-font-mono);
+		font-size: var(--nv-text-meta);
 		color: var(--nv-text);
 	}
 
@@ -799,7 +820,10 @@
 		touch-action: manipulation;
 		user-select: none;
 		-webkit-user-select: none;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
 	}
 
 	.dm-copy-btn[data-copied='true'] {
@@ -827,26 +851,43 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 12px 14px;
+		padding: 12px 16px;
+	}
+
+	.dm-checked-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 12px;
 	}
 
 	.dm-meta {
 		font-size: var(--nv-text-meta);
+		line-height: 1.45;
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 	}
 
 	.dm-note {
 		margin: 0;
+		max-width: 64ch;
 		font-size: var(--nv-text-meta);
-		line-height: 1.45;
+		line-height: 1.5;
 		color: var(--nv-text-2);
+		text-wrap: pretty;
+	}
+
+	.dm-card-head-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
 	}
 
 	.dm-card-title {
 		margin: 0;
-		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-size: var(--nv-text-body);
+		font-weight: 500;
+		line-height: 1.35;
 		color: var(--nv-text);
 		text-wrap: balance;
 	}
@@ -854,17 +895,26 @@
 	.dm-form-body {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
-		padding: 14px;
+		gap: 16px;
+		padding: 16px;
 	}
 
-	.dm-add-form {
+	.dm-add-inline {
 		display: flex;
-		flex-direction: column;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 12px;
 	}
 
-	.dm-add-field {
-		padding: 0 14px 14px;
+	.dm-add-input-col {
+		flex: 1 1 280px;
+		max-width: 440px;
+		min-width: 0;
+	}
+
+	.dm-add-submit {
+		display: flex;
+		flex-shrink: 0;
 	}
 
 	.dm-sub-row {
@@ -883,11 +933,11 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 36px;
-		padding: 0 10px;
+		padding-inline: 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-rail);
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		background: var(--nv-surface-2);
+		font-family: var(--nv-font-mono);
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-2);
 	}
@@ -895,54 +945,54 @@
 	.dm-suggest-wrap {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.dm-suggest-row {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.dm-suggest-chip {
 		display: inline-flex;
 		align-items: center;
 		min-height: 32px;
-		padding: 0 10px;
+		padding-inline: 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-family: var(--nv-font-mono);
 		font-size: var(--nv-text-meta);
 		cursor: pointer;
 		touch-action: manipulation;
-	}
-
-	.dm-single-action {
-		display: flex;
-		justify-content: flex-start;
 	}
 
 	.dm-card-foot,
 	.dm-dlg-foot {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
 		justify-content: flex-end;
 		gap: 8px;
 		width: 100%;
 	}
 
 	.dm-card-foot {
-		padding: 10px 14px;
-		border-top: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		padding: 12px 16px;
+		border-block-start: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+	}
+
+	.dm-foot-lead {
+		margin-inline-end: auto;
 	}
 
 	.dm-seo-form {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
+		gap: 16px;
 	}
 
 	.dm-og-large,
@@ -996,18 +1046,18 @@
 		flex: 1;
 		flex-direction: column;
 		justify-content: center;
-		gap: 3px;
-		padding: 10px 14px;
-		border-top: 1px solid var(--nv-border);
+		gap: 4px;
+		padding: 12px 16px;
+		border-block-start: 1px solid var(--nv-border);
 	}
 
 	.dm-og-compact .dm-og-copy {
-		border-top: 0;
+		border-block-start: 0;
 		border-inline-start: 1px solid var(--nv-border);
 	}
 
 	.dm-og-host {
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-family: var(--nv-font-sans);
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-3);
 		overflow: hidden;
@@ -1017,7 +1067,8 @@
 
 	.dm-og-title {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: 500;
+		line-height: 1.35;
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1026,6 +1077,7 @@
 
 	.dm-og-desc {
 		font-size: var(--nv-text-meta);
+		line-height: 1.45;
 		color: var(--nv-text-2);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
@@ -1042,7 +1094,7 @@
 
 	.dm-field-head {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: 500;
 		color: var(--nv-text-2);
 	}
 
@@ -1057,7 +1109,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.dm-sr-only {
@@ -1092,6 +1144,11 @@
 			border-color: var(--nv-border-strong);
 			color: var(--nv-text);
 		}
+	}
+
+	.dm-root :global(.nv-badge[data-tone='warn']) {
+		background: var(--nv-warn-soft);
+		color: var(--nv-warn);
 	}
 
 	.dm-root :global(.nv-btn[data-variant='primary']:disabled) {
@@ -1138,7 +1195,7 @@
 			display: flex;
 			flex-direction: column;
 			gap: 8px;
-			padding: 12px 14px;
+			padding: 12px 16px;
 		}
 
 		.dm-table tr {
@@ -1150,7 +1207,7 @@
 				'value value';
 			align-items: center;
 			gap: 8px;
-			padding: 10px 12px;
+			padding: 12px;
 			border-radius: var(--nv-r-md);
 			border: 1px solid var(--nv-border);
 			background: var(--nv-bg);
@@ -1158,7 +1215,7 @@
 
 		.dm-table td {
 			padding: 0;
-			border-bottom: 0;
+			border-block-end: 0;
 			white-space: normal;
 			min-width: 0;
 		}
@@ -1168,24 +1225,25 @@
 			justify-self: start;
 			display: inline-flex;
 			align-items: center;
-			padding: 2px 7px;
+			padding: 4px 8px;
 			border-radius: var(--nv-r-xs);
 			border: 1px solid var(--nv-border);
 			background: var(--nv-surface-2);
 			font-size: var(--nv-text-meta);
-			font-weight: 600;
+			font-weight: 500;
 		}
 
 		.dm-table td[data-cell='status'] {
 			grid-area: status;
 			justify-self: end;
+			text-align: end;
 		}
 
 		.dm-table td[data-cell='name'] {
 			grid-area: name;
 			display: flex;
 			flex-direction: column;
-			gap: 2px;
+			gap: 4px;
 		}
 
 		.dm-table td[data-cell='value'] {
@@ -1197,11 +1255,9 @@
 
 		.dm-col-label {
 			display: block;
-			font-family: inherit;
-			font-size: 11px;
-			font-weight: 600;
-			text-transform: uppercase;
-			letter-spacing: 0.04em;
+			font-family: var(--nv-font-sans);
+			font-size: var(--nv-text-meta);
+			font-weight: 500;
 			color: var(--nv-text-3);
 		}
 
@@ -1234,6 +1290,28 @@
 			font-size: 16px;
 		}
 
+		.dm-add-inline {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.dm-add-input-col {
+			flex: 0 0 auto;
+			max-width: none;
+		}
+
+		.dm-add-submit {
+			width: 100%;
+		}
+
+		.dm-add-submit :global(.nv-btn) {
+			width: 100%;
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+
 		.dm-sub-row {
 			flex-direction: column;
 			align-items: stretch;
@@ -1261,9 +1339,8 @@
 			min-height: 44px;
 		}
 
-		.dm-single-action {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr);
+		.dm-foot-lead {
+			margin-inline-end: 0;
 		}
 
 		.dm-card-foot[data-count='1'] {
@@ -1289,20 +1366,32 @@
 
 		.dm-card-foot :global(.nv-btn),
 		.dm-dlg-foot :global(.nv-btn),
-		.dm-single-action :global(.nv-btn),
 		.dm-banner-actions :global(.nv-btn) {
+			width: 100%;
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
 		}
 
-		.dm-addr-end :global(.nv-btn) {
+		.dm-addr-end {
+			width: 100%;
+			justify-content: flex-end;
+		}
+
+		.dm-addr-end :global(.nv-btn[data-icon-only='true']) {
 			min-width: 44px;
 			min-height: 44px;
 			width: 44px;
 			height: 44px;
 			border-radius: var(--nv-r-md);
+		}
+
+		.dm-addr-end :global(.nv-btn:not([data-icon-only='true'])) {
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
 		}
 
 		.dm-root :global(.nv-seg-opt) {

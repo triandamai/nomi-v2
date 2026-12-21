@@ -25,7 +25,7 @@ describe('SkillsPanel', () => {
 		const oncreate = vi.fn().mockResolvedValue(null);
 		const onupdate = vi.fn().mockResolvedValue(true);
 
-		render(SkillsPanel, {
+		const { container } = await render(SkillsPanel, {
 			data: sample,
 			loading: false,
 			failed: false,
@@ -37,6 +37,7 @@ describe('SkillsPanel', () => {
 			ondelete: vi.fn().mockResolvedValue(true),
 		});
 
+		expect(getComputedStyle(container.querySelector('.sk-head') as HTMLElement).justifyContent).toBe('space-between');
 		await expect.element(page.getByText('QRIS Checkout Guard')).toBeVisible();
 		await userEvent.click(page.getByRole('button', { name: 'Add skill' }));
 		await userEvent.fill(page.getByRole('textbox', { name: 'Skill name' }), 'Accessibility Gate');

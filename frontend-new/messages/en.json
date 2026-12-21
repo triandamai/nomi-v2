@@ -284,6 +284,8 @@
 	"ws_expand": "Expand",
 	"ws_sheet_hint": "esc closes · preview keeps running",
 	"code_ask_file": "Ask {name} about this file",
+	"code_ask_line_short": "Ask {name}",
+	"code_ask_line_single": "Ask {name} about line {n}",
 	"code_ask_lines": "Ask {name} about lines {range}",
 	"code_line": "Line {n}",
 	"code_readonly": "Read-only. Ask {name} in the chat to change anything; every change is a commit you can roll back.",

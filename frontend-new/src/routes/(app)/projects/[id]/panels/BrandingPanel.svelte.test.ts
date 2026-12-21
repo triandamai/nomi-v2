@@ -62,8 +62,14 @@ describe('BrandingPanel (FE + BE branding flow)', () => {
 
 		const browserTab = page.getByRole('tab', { name: 'Browser tab' });
 		const socialTab = page.getByRole('tab', { name: 'Social media' });
-		const themeTab = page.getByRole('tab', { name: 'Theme' });
 		const badgeTab = page.getByRole('tab', { name: 'Built with Nomi badge' });
+
+		const allTabs = Array.from(target.querySelectorAll('[role="tab"]')).map((el) => el.textContent?.trim());
+		expect(allTabs).toEqual(['Browser tab', 'Social media', 'Built with Nomi badge']);
+
+		const formEl = target.querySelector('.br-form') as HTMLElement;
+		expect(parseFloat(getComputedStyle(formEl).maxWidth)).toBe(960);
+		expect(target.querySelector('.br-icon-card')).not.toBeNull();
 
 		await expect.element(browserTab).toHaveAttribute('aria-selected', 'true');
 		expect(target.querySelector('[data-branding-browser-tab]')?.textContent).toContain('Warung Kopi Menu');
@@ -77,11 +83,7 @@ describe('BrandingPanel (FE + BE branding flow)', () => {
 		await expect.element(socialTab).toHaveAttribute('aria-selected', 'true');
 		expect(target.querySelector('[data-branding-social-card]')?.textContent).toContain('Warung Kopi Bu Siti');
 		expect(target.querySelector('[data-branding-social-card]')?.textContent).toContain('warung-kopi-menu.apps.nomi.build');
-
-		await userEvent.click(themeTab);
-		await expect.element(themeTab).toHaveAttribute('aria-selected', 'true');
-		await userEvent.click(page.getByRole('radio', { name: 'Dark' }));
-		expect(target.querySelector('[data-branding-theme-preview]')?.getAttribute('data-preview-mode')).toBe('dark');
+		expect(target.querySelector('.br-chat-bubble')).toBeNull();
 
 		await userEvent.click(badgeTab);
 		await expect.element(badgeTab).toHaveAttribute('aria-selected', 'true');
@@ -96,7 +98,6 @@ describe('BrandingPanel (FE + BE branding flow)', () => {
 			expect.objectContaining({
 				title: 'Tablet Till',
 				og_title: 'Warung Kopi Bu Siti',
-				branding_theme: 'dark',
 				show_nomi_badge: false,
 			}),
 		);

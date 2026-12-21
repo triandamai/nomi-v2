@@ -140,21 +140,19 @@
 
 <div class="sk-root">
 	<div class="sk-head">
-		<div class="sk-head-actions">
-			<div class="sk-filter">
-				<Select
-					options={targetOptions}
-					value={targetFilter}
-					onchange={(v) => (targetFilter = v as ProjectSkillTarget)}
-				/>
-			</div>
-			{#if canEdit}
-				<Button variant="primary" size="sm" onclick={() => openCreate()}>
-					<Icon icon={Plus} size={14} />
-					{m.skills_add()}
-				</Button>
-			{/if}
+		<div class="sk-filter">
+			<Select
+				options={targetOptions}
+				value={targetFilter}
+				onchange={(v) => (targetFilter = v as ProjectSkillTarget)}
+			/>
 		</div>
+		{#if canEdit}
+			<Button variant="primary" size="sm" onclick={() => openCreate()}>
+				<Icon icon={Plus} size={14} />
+				{m.skills_add()}
+			</Button>
+		{/if}
 	</div>
 
 	{#if loading && !data}
@@ -299,15 +297,9 @@
 	.sk-head {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
-		gap: 8px;
+		justify-content: space-between;
+		gap: 12px;
 		flex-wrap: wrap;
-	}
-
-	.sk-head-actions {
-		display: flex;
-		align-items: center;
-		gap: 8px;
 	}
 
 	.sk-filter {
@@ -457,7 +449,7 @@
 	}
 
 	@container (max-width: 440px) {
-		.sk-head-actions {
+		.sk-head {
 			width: 100%;
 		}
 

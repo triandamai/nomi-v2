@@ -644,6 +644,49 @@ describe('DomainSeoPanel', () => {
 		expect(emptyDomHost.textContent).not.toMatch(RAW_ERROR_CODE_RE);
 	});
 
+	it('enforces minimal Nomi typography, zero middle dots, calm warning badges, and integrated Change address placement', async () => {
+		await page.viewport(1280, 800);
+		const domHost = inRoot(1160, 'light');
+		await render(DomainSeoPanel, {
+			target: domHost,
+			props: {
+				mode: 'domain',
+				address: SAMPLE_ADDRESS,
+				ownDomains: SAMPLE_OWN_DOMAINS,
+				liveUrl: SAMPLE_ADDRESS.url,
+			},
+		});
+
+		const root = domHost.querySelector('.dm-root') as HTMLElement;
+		expect(root.getBoundingClientRect().width).toBeLessThanOrEqual(964);
+
+		const secTitle = domHost.querySelector('.dm-sec-title') as HTMLElement;
+		expect(getComputedStyle(secTitle).textTransform).toBe('none');
+		expect(Number(getComputedStyle(secTitle).fontWeight)).toBeLessThanOrEqual(500);
+
+		const hostEl = domHost.querySelector('.dm-addr-host') as HTMLElement;
+		expect(Number(getComputedStyle(hostEl).fontWeight)).toBeLessThanOrEqual(500);
+		expect(getComputedStyle(hostEl).fontFamily.toLowerCase()).not.toContain('mono');
+
+		const thEl = domHost.querySelector('.dm-table th') as HTMLElement;
+		expect(Number(getComputedStyle(thEl).fontWeight)).toBeLessThanOrEqual(500);
+
+		const cardTitle = domHost.querySelector('.dm-card-title') as HTMLElement;
+		expect(Number(getComputedStyle(cardTitle).fontWeight)).toBeLessThanOrEqual(500);
+
+		expect(domHost.textContent).not.toContain('·');
+
+		const hostHeaders = Array.from(domHost.querySelectorAll('.dm-addr-host')).filter(
+			(el) => el.textContent?.trim() === 'kopikita.id',
+		);
+		expect(hostHeaders.length).toBe(1);
+
+		const changeBtn = page.getByRole('button', { name: 'Change address' }).element() as HTMLElement;
+		const addrCard = domHost.querySelector('.dm-sec .dm-card') as HTMLElement;
+		expect(addrCard.contains(changeBtn)).toBe(true);
+		domHost.remove();
+	});
+
 	it('renders stacked DNS record cards with unclipped values, copy buttons >=38px, status pills, and neutral disabled button at <=520px', async () => {
 		for (const [vpW, vpH, hostW, theme] of [
 			[820, 1180, 450, 'dark'],

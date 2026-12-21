@@ -46,7 +46,6 @@
 		GitBranch,
 		Link,
 		Lock,
-		MessageSquare,
 		Pencil,
 		Save,
 		Trash2,
@@ -83,7 +82,7 @@
 		followTone?: PeerCursorTone;
 		cursors?: CodeBrowserCursor[];
 		onOpen?: (index: number) => void;
-		onAskFile: () => void;
+		onAskFile?: () => void;
 		onAskLines: (from: number, to: number) => void;
 		onSave?: (path: string, content: string) => Promise<boolean> | boolean | void;
 		onCreate?: (path: string) => Promise<boolean> | boolean | void;
@@ -115,7 +114,6 @@
 		followTone = 'teal',
 		cursors = [],
 		onOpen,
-		onAskFile,
 		onAskLines,
 		onSave,
 		onCreate,
@@ -385,6 +383,22 @@
 			range = [line, line];
 		}
 		onFocusLine?.(line);
+	}
+
+	function handleRowClick(event: MouseEvent, line: number) {
+		if (typeof window !== 'undefined' && window.getSelection()?.toString()) return;
+		pickLine(line, event.shiftKey);
+	}
+
+	function askFromLine(line: number) {
+		if (range && line >= range[0] && line <= range[1]) {
+			onAskLines(range[0], range[1]);
+			return;
+		}
+		anchor = line;
+		range = [line, line];
+		onFocusLine?.(line);
+		onAskLines(line, line);
 	}
 
 	function handleLineKeyDown(event: KeyboardEvent, line: number) {
@@ -872,13 +886,6 @@
 						</Button>
 					{/if}
 				{/if}
-
-				{#if path}
-					<Button variant="secondary" size="sm" class="cb-ask-btn" onclick={onAskFile}>
-						<span class="cb-ask-ic" aria-hidden="true"><Icon icon={MessageSquare} size={13} /></span>
-						<span>{m.code_ask_file({ name: 'Koda' })}</span>
-					</Button>
-				{/if}
 			</div>
 		</header>
 
@@ -1028,7 +1035,11 @@
 								>
 									{n}
 								</button>
-								<span class="cb-code-text">
+								<span
+									class="cb-code-text"
+									role="presentation"
+									onclick={(event) => handleRowClick(event, n)}
+								>
 									{#each line as token, part (part)}<span class="cb-tok" data-token={token.kind}>{token.text}</span>{/each}
 								</span>
 								{#if followLine === n && followName}
@@ -1036,6 +1047,18 @@
 										{followName}
 									</span>
 								{/if}
+								<button
+									type="button"
+									class="cb-line-ask"
+									aria-label={m.code_ask_line_single({ name: 'Koda', n: String(n) })}
+									onclick={(event) => {
+										event.stopPropagation();
+										askFromLine(n);
+									}}
+								>
+									<Mascot agent="koda" size={16} live={false} />
+									<span>{m.code_ask_line_short({ name: 'Koda' })}</span>
+								</button>
 							</span>
 						{/each}
 					</code>
@@ -1052,7 +1075,11 @@
 							onclick={() => range && onAskLines(range[0], range[1])}
 						>
 							<Mascot agent="koda" size={16} live />
-							<span>{m.code_ask_lines({ name: 'Koda', range: rangeLabel })}</span>
+							<span>
+								{range[0] === range[1]
+									? m.code_ask_line_single({ name: 'Koda', n: String(range[0]) })
+									: m.code_ask_lines({ name: 'Koda', range: rangeLabel })}
+							</span>
 						</button>
 					</div>
 				{/if}
@@ -1603,10 +1630,14 @@
 	}
 
 	.cb-code-row {
+		position: relative;
 		display: flex;
+		min-width: 100%;
 		min-height: 24px;
-		align-items: flex-start;
-		padding-inline-end: 16px;
+		align-items: center;
+		padding-inline-end: 12px;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
 	}
 
 	.cb-code-row[data-selected='true'] {
@@ -1615,6 +1646,62 @@
 
 	.cb-code-row[data-followed='true'] {
 		background: color-mix(in oklab, var(--nv-info-soft) 80%, transparent);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cb-code-row:not([data-selected='true']):hover {
+			background: color-mix(in oklab, var(--nv-accent) 7%, transparent);
+		}
+
+		.cb-code-row:hover .cb-ln-btn {
+			color: var(--nv-accent-text);
+		}
+	}
+
+	.cb-line-ask {
+		position: sticky;
+		right: 12px;
+		z-index: 3;
+		display: inline-flex;
+		height: 22px;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 4px;
+		margin-inline-start: auto;
+		padding: 0 8px;
+		border: 1px solid var(--nv-accent);
+		border-radius: var(--nv-r-pill);
+		background: color-mix(in oklab, var(--nv-accent-soft) 90%, var(--nv-bg));
+		color: var(--nv-accent-text);
+		font-family: var(--nv-font-sans, inherit);
+		font-size: 11px;
+		font-weight: var(--nv-weight-medium, 500);
+		line-height: 1;
+		white-space: nowrap;
+		cursor: pointer;
+		opacity: 0;
+		transition:
+			opacity var(--nv-dur-fast) ease,
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.cb-code-row:hover .cb-line-ask,
+	.cb-code-row:focus-within .cb-line-ask,
+	.cb-code-row[data-selected='true'] .cb-line-ask {
+		opacity: 1;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cb-line-ask:hover {
+			background: var(--nv-accent);
+			color: var(--nv-accent-ink);
+		}
+	}
+
+	.cb-line-ask:active {
+		transform: scale(0.96);
 	}
 
 	.cb-ln-btn {
@@ -1651,7 +1738,7 @@
 
 	.cb-ln-btn[data-selected='true'] {
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -1990,15 +2077,6 @@
 		}
 	}
 
-	.cb-head-actions :global(.cb-ask-btn) {
-		border-color: var(--nv-accent);
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-		font-weight: 600;
-		box-shadow: none;
-	}
-
-	.cb-ask-ic,
 	.cb-copy-label,
 	.cb-edit-label {
 		display: inline-flex;
@@ -2014,8 +2092,7 @@
 		.cb-meta,
 		.cb-wrap-label,
 		.cb-copy-label,
-		.cb-edit-label,
-		.cb-ask-ic {
+		.cb-edit-label {
 			display: none;
 		}
 
@@ -2057,13 +2134,6 @@
 			background: transparent;
 			color: var(--nv-text-3);
 			box-shadow: none;
-		}
-
-		.cb-head-actions :global(.cb-ask-btn) {
-			height: 28px;
-			padding: 0 12px;
-			border-radius: 8px;
-			font-size: 12px;
 		}
 	}
 
@@ -2266,10 +2336,6 @@
 			white-space: normal;
 			line-height: 1.25;
 			text-align: center;
-		}
-
-		.cb-head-actions :global(.cb-ask-btn) {
-			grid-column: 1 / -1;
 		}
 
 		.cb-selection-cta {

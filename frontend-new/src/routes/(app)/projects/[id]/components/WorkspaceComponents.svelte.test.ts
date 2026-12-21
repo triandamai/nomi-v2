@@ -309,8 +309,13 @@ describe('CodeBrowser', () => {
 		await userEvent.click(page.elementLocator(copyBtn));
 		expect(Math.round(copyBtn.getBoundingClientRect().width)).toBe(copyW);
 
-		await userEvent.click(page.getByRole('button', { name: 'Ask Koda about this file' }));
-		expect(onAskFile).toHaveBeenCalledTimes(1);
+		expect(host.querySelector('.cb-ask-btn')).toBeNull();
+		const line2AskBtn = host.querySelector('[data-line="2"] .cb-line-ask') as HTMLButtonElement | null;
+		expect(line2AskBtn).not.toBeNull();
+		expect(line2AskBtn?.getAttribute('aria-label')).toBe('Ask Koda about line 2');
+		expect(getComputedStyle(line2AskBtn!).cursor).toBe('pointer');
+		await userEvent.click(page.elementLocator(line2AskBtn!));
+		expect(onAskLines).toHaveBeenCalledWith(2, 2);
 
 		const line2 = page.getByRole('button', { name: 'Line 2', exact: true });
 		(line2.element() as HTMLElement).focus();
@@ -347,8 +352,9 @@ describe('CodeBrowser', () => {
 
 			const pickerBtn = page.getByRole('button', { name: /Files/i });
 			expect(pickerBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-			const askBtn = page.getByRole('button', { name: 'Ask Koda about this file' });
-			expect(askBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			expect(host.textContent).not.toContain('Ask Koda about this file');
+			const editBtn = page.getByRole('button', { name: 'Edit' });
+			expect(editBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 
 			await userEvent.click(page.getByRole('button', { name: 'Edit' }));
@@ -598,7 +604,7 @@ describe('Audit #44 regressions (CodeBrowser mobile edit & header, ChatView pane
 		expect(delBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 		expect(delBtn!.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
 		expect(headActions.querySelector('button[aria-label="Delete file"]')).toBeNull();
-		expect(headActions.children.length).toBe(3);
+		expect(headActions.children.length).toBe(2);
 
 		host.remove();
 
@@ -862,7 +868,7 @@ describe('Code Chat & Queue polish regressions', () => {
 			}
 
 			const actionBtns = Array.from(headActions.querySelectorAll('button')) as HTMLElement[];
-			expect(actionBtns.length).toBeGreaterThanOrEqual(3);
+			expect(actionBtns.length).toBeGreaterThanOrEqual(2);
 			for (let i = 0; i < actionBtns.length; i++) {
 				for (let j = i + 1; j < actionBtns.length; j++) {
 					const a = actionBtns[i].getBoundingClientRect();
@@ -1218,8 +1224,12 @@ describe('Code Chat & Queue polish regressions', () => {
 		const foot = codeHost.querySelector('.cb-foot') as HTMLElement;
 		expect(getComputedStyle(foot).display).toBe('none');
 
-		const askBtn = codeHost.querySelector('.cb-ask-btn') as HTMLElement;
-		expect(getComputedStyle(askBtn).borderTopColor).not.toBe(getComputedStyle(codeHost.querySelector('.cb-copy-btn')!).borderTopColor);
+		expect(codeHost.querySelector('.cb-ask-btn')).toBeNull();
+		const lineAskBtn = codeHost.querySelector('.cb-line-ask') as HTMLElement | null;
+		expect(lineAskBtn).not.toBeNull();
+		expect(getComputedStyle(lineAskBtn!).borderTopColor).not.toBe(
+			getComputedStyle(codeHost.querySelector('.cb-copy-btn')!).borderTopColor,
+		);
 		codeHost.remove();
 
 		const pvHost = inRoot(740, 640, 'light');

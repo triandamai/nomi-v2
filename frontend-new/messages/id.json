@@ -284,6 +284,8 @@
 	"ws_expand": "Perbesar",
 	"ws_sheet_hint": "esc menutup · pratinjau tetap berjalan",
 	"code_ask_file": "Tanya {name} tentang file ini",
+	"code_ask_line_short": "Tanya {name}",
+	"code_ask_line_single": "Tanya {name} tentang baris {n}",
 	"code_ask_lines": "Tanya {name} tentang baris {range}",
 	"code_line": "Baris {n}",
 	"code_readonly": "Hanya baca. Minta {name} di chat untuk mengubah apa pun; setiap perubahan adalah commit yang bisa kamu batalkan.",

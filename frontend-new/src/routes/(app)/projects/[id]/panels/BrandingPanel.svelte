@@ -7,13 +7,12 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
-	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
-	export type BrandingTab = 'browser' | 'social' | 'theme' | 'badge';
+	export type BrandingTab = 'browser' | 'social' | 'badge';
 
 	export type BrandingPanelProps = {
 		tabTitle?: string;
@@ -43,15 +42,6 @@
 		onSave?: (payload: ProjectSeoInput) => void;
 		class?: string;
 	};
-
-	const ACCENT_PRESETS: { label: string; hex: string }[] = [
-		{ label: 'Emerald', hex: '#10b981' },
-		{ label: 'Blue', hex: '#2563eb' },
-		{ label: 'Violet', hex: '#7c3aed' },
-		{ label: 'Amber', hex: '#d97706' },
-		{ label: 'Rose', hex: '#e11d48' },
-		{ label: 'Ink', hex: '#18181b' },
-	];
 
 	const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -94,7 +84,6 @@
 	const tabs = $derived<{ id: BrandingTab; label: string }[]>([
 		{ id: 'browser', label: m.branding_tab_browser() },
 		{ id: 'social', label: m.branding_tab_social() },
-		{ id: 'theme', label: m.branding_tab_theme() },
 		{ id: 'badge', label: m.branding_tab_badge() },
 	]);
 
@@ -239,7 +228,7 @@
 								disabled={!canEdit || iconUploading}
 								onchange={handleIconChange}
 							/>
-							<div class="br-dropzone">
+							<div class="br-icon-card">
 								<div class="br-icon-preview">
 									{#if effectiveIcon}
 										<img src={effectiveIcon} alt="" class="br-icon-img" />
@@ -247,32 +236,34 @@
 										<Mascot agent="nomi" size={32} live={false} />
 									{/if}
 								</div>
-								<p class="br-drop-hint">{m.branding_tab_icon_hint()}</p>
-								{#if canEdit}
-									<div class="br-drop-actions">
-										<Button
-											variant="secondary"
-											size="sm"
-											loading={iconUploading}
-											onclick={() => iconInput?.click()}
-										>
-											<Icon icon={Upload} size={13} />
-											<span>
-												{iconUploading
-													? m.branding_tab_icon_uploading()
-													: effectiveIcon
-														? m.branding_tab_icon_replace()
-														: m.branding_tab_icon_upload()}
-											</span>
-										</Button>
-										{#if effectiveIcon}
-											<Button variant="ghost" size="sm" onclick={handleRemoveIcon}>
-												<Icon icon={Trash2} size={13} />
-												<span>{m.branding_tab_icon_remove()}</span>
+								<div class="br-icon-meta">
+									<p class="br-drop-hint">{m.branding_tab_icon_hint()}</p>
+									{#if canEdit}
+										<div class="br-icon-actions">
+											<Button
+												variant="secondary"
+												size="sm"
+												loading={iconUploading}
+												onclick={() => iconInput?.click()}
+											>
+												<Icon icon={Upload} size={13} />
+												<span>
+													{iconUploading
+														? m.branding_tab_icon_uploading()
+														: effectiveIcon
+															? m.branding_tab_icon_replace()
+															: m.branding_tab_icon_upload()}
+												</span>
 											</Button>
-										{/if}
-									</div>
-								{/if}
+											{#if effectiveIcon}
+												<Button variant="ghost" size="sm" onclick={handleRemoveIcon}>
+													<Icon icon={Trash2} size={13} />
+													<span>{m.branding_tab_icon_remove()}</span>
+												</Button>
+											{/if}
+										</div>
+									{/if}
+								</div>
 							</div>
 						</div>
 					</div>
@@ -298,6 +289,9 @@
 									<span class="br-tab-plus" aria-hidden="true">
 										<Icon icon={Plus} size={13} />
 									</span>
+								</div>
+								<div class="br-browser-url" aria-hidden="true">
+									<span class="br-url-pill">{previewHost}</span>
 								</div>
 								<div class="br-browser-body"></div>
 							</div>
@@ -388,92 +382,11 @@
 									{/if}
 								</div>
 								<div class="br-social-meta">
-									<strong class="br-social-title">{effectiveLinkTitle}</strong>
+									<span class="br-social-title">{effectiveLinkTitle}</span>
 									<p class="br-social-desc">{effectiveLinkDescription}</p>
 									<span class="br-social-host">{previewHost}</span>
 								</div>
 							</article>
-							<div class="br-chat-bubble">{m.branding_social_bubble()}</div>
-						</div>
-					</div>
-				</div>
-			{:else if activeTab === 'theme'}
-				<div class="br-grid" role="tabpanel" aria-label={m.branding_tab_theme()}>
-					<div class="br-col">
-						<div class="br-field">
-							<span class="br-label">{m.branding_theme_mode_label()}</span>
-							<Segmented
-								ariaLabel={m.branding_theme_mode_label()}
-								size="sm"
-								options={[
-									{ value: 'system', label: m.branding_theme_system() },
-									{ value: 'light', label: m.branding_theme_light() },
-									{ value: 'dark', label: m.branding_theme_dark() },
-								]}
-								value={themeMode}
-								onchange={(next) => {
-									if (!canEdit) return;
-									themeMode = next === 'light' || next === 'dark' ? next : 'system';
-								}}
-							/>
-						</div>
-
-						<div class="br-field">
-							<span class="br-label">{m.branding_accent_label()}</span>
-							<div class="br-swatches" role="radiogroup" aria-label={m.branding_accent_label()}>
-								{#each ACCENT_PRESETS as swatch (swatch.hex)}
-									<button
-										type="button"
-										role="radio"
-										class="br-swatch"
-										aria-label={swatch.label}
-										aria-checked={safeAccent.toLowerCase() === swatch.hex}
-										data-active={safeAccent.toLowerCase() === swatch.hex ? 'true' : undefined}
-										disabled={!canEdit}
-										onclick={() => (accentColor = swatch.hex)}
-									>
-										<span class="br-swatch-dot" style:background-color={swatch.hex}></span>
-									</button>
-								{/each}
-							</div>
-							<Input
-								label={m.branding_accent_custom()}
-								placeholder="#10b981"
-								bind:value={accentColor}
-								disabled={!canEdit}
-							/>
-							<p class="br-drop-hint">{m.branding_accent_hint()}</p>
-						</div>
-					</div>
-
-					<div class="br-col">
-						<span class="br-label">{m.branding_preview_label()}</span>
-						<div class="br-stage" data-nv-dot-canvas="">
-							<div
-								class="br-theme-window"
-								data-branding-theme-preview=""
-								data-preview-mode={themeMode}
-								data-theme={themeMode === 'light' || themeMode === 'dark' ? themeMode : undefined}
-								style:--br-accent={safeAccent}
-							>
-								<div class="br-theme-top">
-									<div class="br-theme-brand">
-										<span class="br-theme-dot"></span>
-										<span class="br-theme-title">{effectiveTabTitle}</span>
-									</div>
-									<span class="br-theme-cta">Open</span>
-								</div>
-								<div class="br-theme-body">
-									<div class="br-theme-card">
-										<span class="br-theme-line br-theme-line-lg"></span>
-										<span class="br-theme-line br-theme-line-sm"></span>
-									</div>
-									<div class="br-theme-row">
-										<span class="br-theme-pill"></span>
-										<span class="br-theme-line br-theme-line-md"></span>
-									</div>
-								</div>
-							</div>
 						</div>
 					</div>
 				</div>
@@ -584,13 +497,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 24px;
+		width: 100%;
+		max-width: 960px;
 		min-width: 0;
 	}
 
 	.br-tabs {
 		display: flex;
 		align-items: center;
-		gap: 20px;
+		gap: 24px;
 		border-bottom: 1px solid var(--nv-border);
 		overflow-x: auto;
 		scrollbar-width: none;
@@ -607,14 +522,16 @@
 		border: none;
 		background: transparent;
 		color: var(--nv-text-2);
-		font: 500 13px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
 		white-space: nowrap;
 		cursor: pointer;
 		transition: color var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.br-tab:hover {
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.br-tab:hover {
+			color: var(--nv-text);
+		}
 	}
 
 	.br-tab[data-active='true'] {
@@ -625,8 +542,7 @@
 	.br-tab[data-active='true']::after {
 		content: '';
 		position: absolute;
-		left: 0;
-		right: 0;
+		inset-inline: 0;
 		bottom: -1px;
 		height: 2px;
 		border-radius: var(--nv-r-pill);
@@ -635,8 +551,8 @@
 
 	.br-grid {
 		display: grid;
-		grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-		gap: 24px;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 32px;
 		align-items: start;
 		min-width: 0;
 	}
@@ -644,7 +560,7 @@
 	.br-col {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 20px;
 		min-width: 0;
 	}
 
@@ -663,7 +579,7 @@
 
 	.br-sec-hint {
 		margin: 0;
-		font: 400 var(--nv-text-sm) / 1.45 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.45 var(--nv-font-sans);
 		color: var(--nv-text-2);
 	}
 
@@ -675,7 +591,7 @@
 	}
 
 	.br-label {
-		font: 500 13px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text);
 	}
 
@@ -688,6 +604,33 @@
 		white-space: nowrap;
 	}
 
+	.br-icon-card {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 16px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-md);
+		background: var(--nv-surface);
+		min-width: 0;
+	}
+
+	.br-icon-meta {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 8px;
+		text-align: start;
+	}
+
+	.br-icon-actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
 	.br-dropzone {
 		display: flex;
 		flex-direction: column;
@@ -696,7 +639,7 @@
 		gap: 12px;
 		padding: 20px 16px;
 		border: 1px dashed var(--nv-border-strong);
-		border-radius: var(--nv-r-lg);
+		border-radius: var(--nv-r-md);
 		background: var(--nv-surface);
 		text-align: center;
 	}
@@ -704,7 +647,8 @@
 	.br-icon-preview {
 		width: 48px;
 		height: 48px;
-		border-radius: var(--nv-r-md);
+		flex-shrink: 0;
+		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface-2);
 		display: grid;
@@ -722,8 +666,9 @@
 		width: 100%;
 		max-width: 240px;
 		aspect-ratio: 1200 / 630;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-sm);
+		outline: 1px solid var(--nv-img-outline);
+		outline-offset: -1px;
 		overflow: hidden;
 		background: var(--nv-surface-2);
 	}
@@ -741,13 +686,13 @@
 	}
 
 	.br-drop-title {
-		font: 500 13px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text);
 	}
 
 	.br-drop-hint {
 		margin: 0;
-		font: 400 12px/1.4 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.4 var(--nv-font-sans);
 		color: var(--nv-text-3);
 	}
 
@@ -760,28 +705,28 @@
 	}
 
 	.br-stage {
-		padding: 24px 16px 0;
+		padding: 20px 20px 0;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-accent) 12%, var(--nv-surface-2));
+		background: var(--nv-surface-2);
 		overflow: hidden;
 	}
 
 	.br-browser-window {
 		display: flex;
 		flex-direction: column;
-		border-radius: var(--nv-r-lg) var(--nv-r-lg) 0 0;
+		border-radius: var(--nv-r-md) var(--nv-r-md) 0 0;
 		border: 1px solid var(--nv-border-strong);
 		border-bottom: none;
 		background: var(--nv-surface);
 		overflow: hidden;
-		box-shadow: var(--nv-shadow-sm);
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.br-browser-window-tall {
-		margin-bottom: 16px;
+		margin-bottom: 20px;
 		border-bottom: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-lg);
+		border-radius: var(--nv-r-md);
 	}
 
 	.br-browser-bar {
@@ -789,8 +734,31 @@
 		align-items: flex-end;
 		gap: 8px;
 		padding: 8px 12px 0;
-		background: var(--nv-surface-2);
+		background: var(--nv-rail);
 		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.br-browser-url {
+		display: flex;
+		align-items: center;
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.br-url-pill {
+		display: inline-flex;
+		min-width: 0;
+		max-width: 100%;
+		align-items: center;
+		padding: 4px 12px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.2 var(--nv-font-sans);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.br-traffic {
@@ -805,18 +773,7 @@
 		width: 8px;
 		height: 8px;
 		border-radius: var(--nv-r-pill);
-	}
-
-	.br-dot[data-tone='close'] {
-		background: var(--nv-danger);
-	}
-
-	.br-dot[data-tone='min'] {
-		background: var(--nv-warn);
-	}
-
-	.br-dot[data-tone='max'] {
-		background: var(--nv-accent);
+		background: var(--nv-border-strong);
 	}
 
 	.br-browser-tab {
@@ -824,9 +781,9 @@
 		align-items: center;
 		gap: 8px;
 		min-width: 0;
-		max-width: 200px;
+		max-width: 240px;
 		padding: 8px 12px;
-		border-radius: var(--nv-r-md) var(--nv-r-md) 0 0;
+		border-radius: var(--nv-r-sm) var(--nv-r-sm) 0 0;
 		border: 1px solid var(--nv-border);
 		border-bottom: none;
 		background: var(--nv-surface);
@@ -836,13 +793,13 @@
 	.br-tab-fav {
 		width: 16px;
 		height: 16px;
-		border-radius: var(--nv-r-sm);
+		border-radius: 4px;
 		object-fit: contain;
 		flex-shrink: 0;
 	}
 
 	.br-tab-text {
-		font: 500 12px/1.2 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-sm) / 1.2 var(--nv-font-sans);
 		color: var(--nv-text);
 		white-space: nowrap;
 		overflow: hidden;
@@ -857,13 +814,13 @@
 	}
 
 	.br-browser-body {
-		height: 76px;
+		height: 88px;
 		background: var(--nv-surface);
 	}
 
 	.br-badge-canvas {
 		position: relative;
-		height: 132px;
+		height: 140px;
 		padding: 16px;
 		display: grid;
 		place-items: center;
@@ -871,31 +828,31 @@
 	}
 
 	.br-badge-placeholder {
-		font: 400 12px/1.4 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.4 var(--nv-font-sans);
 		color: var(--nv-text-3);
 	}
 
 	.br-nomi-pill {
 		position: absolute;
-		right: 12px;
+		inset-inline-end: 12px;
 		bottom: 12px;
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 6px 10px;
+		gap: 4px;
+		padding: 4px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-text);
 		color: var(--nv-bg);
-		font: 500 11px/1 var(--nv-font-sans);
-		box-shadow: var(--nv-shadow-sm);
+		font: var(--nv-weight-medium, 500) var(--nv-text-sm) / 1.2 var(--nv-font-sans);
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.br-social-wrap {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-		align-items: flex-end;
+		align-items: stretch;
 	}
 
 	.br-social-card {
@@ -904,7 +861,7 @@
 		border-radius: var(--nv-r-lg);
 		background: var(--nv-surface);
 		overflow: hidden;
-		box-shadow: var(--nv-shadow-sm);
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.br-social-media {
@@ -924,12 +881,14 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		outline: 1px solid var(--nv-img-outline);
+		outline-offset: -1px;
 		display: block;
 	}
 
 	.br-social-hero {
-		font: 500 20px/1.2 var(--nv-font-sans);
-		letter-spacing: -0.02em;
+		font: var(--nv-weight-medium, 500) var(--nv-text-lg) / 1.25 var(--nv-font-sans);
+		letter-spacing: -0.015em;
 		color: var(--nv-text);
 		text-align: center;
 		max-width: 90%;
@@ -938,7 +897,7 @@
 
 	.br-social-stamp {
 		position: absolute;
-		right: 12px;
+		inset-inline-end: 12px;
 		bottom: 12px;
 		display: flex;
 		flex-direction: column;
@@ -950,12 +909,12 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		font: 500 11px/1.2 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-sm) / 1.2 var(--nv-font-sans);
 		color: var(--nv-text-2);
 	}
 
 	.br-social-stamp-host {
-		font: 400 10px/1.2 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.2 var(--nv-font-sans);
 		color: var(--nv-text-3);
 	}
 
@@ -967,7 +926,7 @@
 	}
 
 	.br-social-title {
-		font: 500 13px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -976,7 +935,7 @@
 
 	.br-social-desc {
 		margin: 0;
-		font: 400 12px/1.45 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.45 var(--nv-font-sans);
 		color: var(--nv-text-2);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
@@ -986,152 +945,8 @@
 	}
 
 	.br-social-host {
-		font: 400 11px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-regular, 400) var(--nv-text-sm) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text-3);
-	}
-
-	.br-chat-bubble {
-		padding: 8px 14px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font: 500 12px/1.3 var(--nv-font-sans);
-	}
-
-	.br-swatches {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-
-	.br-swatch {
-		width: 32px;
-		height: 32px;
-		padding: 4px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		display: grid;
-		place-items: center;
-		cursor: pointer;
-		transition: border-color var(--nv-dur-fast) var(--nv-ease-out), transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.br-swatch[data-active='true'] {
-		border-color: var(--nv-text);
-		box-shadow: 0 0 0 1px var(--nv-text);
-	}
-
-	.br-swatch:active:not(:disabled) {
-		transform: scale(0.95);
-	}
-
-	.br-swatch-dot {
-		width: 100%;
-		height: 100%;
-		border-radius: var(--nv-r-pill);
-		display: block;
-	}
-
-	.br-theme-window {
-		margin-bottom: 16px;
-		border: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-lg);
-		background: var(--nv-bg);
-		color: var(--nv-text);
-		overflow: hidden;
-		box-shadow: var(--nv-shadow-sm);
-	}
-
-	.br-theme-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 12px 16px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-	}
-
-	.br-theme-brand {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-	}
-
-	.br-theme-dot {
-		width: 10px;
-		height: 10px;
-		border-radius: var(--nv-r-pill);
-		background: var(--br-accent, var(--nv-accent));
-		flex-shrink: 0;
-	}
-
-	.br-theme-title {
-		font: 500 12px/1.2 var(--nv-font-sans);
-		color: var(--nv-text);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.br-theme-cta {
-		padding: 4px 10px;
-		border-radius: var(--nv-r-pill);
-		background: var(--br-accent, var(--nv-accent));
-		color: var(--nv-accent-ink);
-		font: 500 11px/1.2 var(--nv-font-sans);
-		flex-shrink: 0;
-	}
-
-	.br-theme-body {
-		padding: 16px;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.br-theme-card {
-		padding: 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.br-theme-row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.br-theme-pill {
-		width: 24px;
-		height: 8px;
-		border-radius: var(--nv-r-pill);
-		background: var(--br-accent, var(--nv-accent));
-	}
-
-	.br-theme-line {
-		height: 8px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-surface-2);
-	}
-
-	.br-theme-line-lg {
-		width: 68%;
-	}
-
-	.br-theme-line-md {
-		width: 48%;
-	}
-
-	.br-theme-line-sm {
-		width: 40%;
 	}
 
 	.br-toggle-card {
@@ -1146,7 +961,7 @@
 	}
 
 	.br-toggle-copy {
-		font: 500 13px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-md) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text);
 	}
 
@@ -1161,14 +976,14 @@
 	}
 
 	.br-upgrade-meta {
-		font: 500 12px/1.3 var(--nv-font-sans);
+		font: var(--nv-weight-medium, 500) var(--nv-text-sm) / 1.3 var(--nv-font-sans);
 		color: var(--nv-text-2);
 	}
 
 	.br-foot {
 		display: flex;
 		justify-content: flex-end;
-		padding-top: 8px;
+		padding-top: 16px;
 		border-top: 1px solid var(--nv-border);
 	}
 
@@ -1181,6 +996,11 @@
 	}
 
 	@container (max-width: 440px) {
+		.br-icon-card {
+			flex-direction: column;
+			align-items: flex-start;
+		}
+
 		.br-foot {
 			display: grid;
 			grid-template-columns: 1fr;
