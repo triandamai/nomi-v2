@@ -2,31 +2,21 @@
   "version": 1,
   "storyId": "APPS-01",
   "route": "/(app)/projects",
-  "previewUrl": "/redesign?view=apps",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "apps-01-primary",
-      "title": "APPS-01 — Find and open my apps",
+      "id": "apps-01-main",
+      "title": "APPS-01 — Apps Hub",
       "frameIds": [
         "apps-01-desktop",
-        "apps-01-tablet",
         "apps-01-mobile"
-      ]
-    },
-    {
-      "id": "apps-01-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "apps-01-empty",
-        "apps-01-loading",
-        "apps-01-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "apps-01-desktop",
-      "name": "APPS-01 / Desktop · Populated",
+      "name": "1 · Apps list (Desktop)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -35,25 +25,16 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "ChatWorkspaceShell (54px spine + 256px sidebar) with 3-column v4 ProjectCard grid, All/Live/Building counts, and search."
-    },
-    {
-      "id": "apps-01-tablet",
-      "name": "APPS-01 / Tablet · 820px",
-      "x": 1400,
-      "y": 0,
-      "width": 820,
-      "height": 1180,
-      "state": "populated",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Collapsed overlay sidebar drawer with 2-column v4 ProjectCard grid and filter toolbar."
+      "caption": "Unified v4 Apps Hub on AppShell with simplified ProjectCard grid and filter controls.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/apps-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-desktop-light.webp"
+      }
     },
     {
       "id": "apps-01-mobile",
-      "name": "APPS-01 / Mobile · 390px",
-      "x": 2340,
+      "name": "2 · Apps list (Mobile 390px)",
+      "x": 1420,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -61,84 +42,22 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "1-column ProjectCard list, drawer top bar, bottom search pill, and adaptive card footers."
-    },
-    {
-      "id": "apps-01-empty",
-      "name": "APPS-01 / Empty state",
-      "x": 0,
-      "y": 1300,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Zero apps or no filter match shows StateBanner (empty) with Create new app or Clear filters."
-    },
-    {
-      "id": "apps-01-loading",
-      "name": "APPS-01 / Loading state",
-      "x": 1400,
-      "y": 1300,
-      "width": 820,
-      "height": 1180,
-      "state": "loading",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Matching Skeleton card placeholders keep the grid and toolbar anchored with zero CLS."
-    },
-    {
-      "id": "apps-01-error",
-      "name": "APPS-01 / Error state",
-      "x": 2340,
-      "y": 1300,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Plain human StateBanner (error) with Try again — zero raw HTTP status codes."
+      "caption": "390px mobile Apps Hub with slide-push drawer and adaptive full-width card actions.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/apps-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "apps-01-e1",
       "fromFrameId": "apps-01-desktop",
-      "toFrameId": "apps-01-tablet",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Tablet viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "apps-01-e2",
-      "fromFrameId": "apps-01-tablet",
       "toFrameId": "apps-01-mobile",
       "fromSide": "right",
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "apps-01-e3",
-      "fromFrameId": "apps-01-empty",
-      "toFrameId": "apps-01-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First app created",
-      "kind": "happy"
-    },
-    {
-      "id": "apps-01-e4",
-      "fromFrameId": "apps-01-desktop",
-      "toFrameId": "apps-01-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Load fails",
-      "kind": "error"
     }
   ]
 }

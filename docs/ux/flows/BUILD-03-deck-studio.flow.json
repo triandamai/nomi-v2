@@ -2,31 +2,20 @@
   "version": 1,
   "storyId": "BUILD-03",
   "route": "/(app)/projects/[id]",
-  "previewUrl": "/redesign?view=build",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "build-03-primary",
-      "title": "BUILD-03 — Review and export a deck",
+      "id": "build-03-main",
+      "title": "BUILD-03 — Deck Studio",
       "frameIds": [
-        "build-03-desktop",
-        "build-03-tablet",
-        "build-03-mobile"
-      ]
-    },
-    {
-      "id": "build-03-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "build-03-empty",
-        "build-03-loading",
-        "build-03-error"
+        "build-03-desktop"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-03-desktop",
-      "name": "BUILD-03 / Desktop · Populated",
+      "name": "1 · Pitch deck studio",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -34,111 +23,13 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "TopBar + 160px thumbnail rail + 16:9 slide stage with notes + 360px Sora chat pane."
-    },
-    {
-      "id": "build-03-tablet",
-      "name": "BUILD-03 / Tablet · 820px",
-      "x": 1400,
-      "y": 0,
-      "width": 820,
-      "height": 1180,
-      "state": "populated",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Thumbnail rail beside 16:9 slide stage; Sora chat opens in a collapsible sheet/drawer."
-    },
-    {
-      "id": "build-03-mobile",
-      "name": "BUILD-03 / Mobile · 390px",
-      "x": 2340,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Single-column deck view, horizontal thumbnails, 50/50 Export + Approve footer, and Ask Sora bar."
-    },
-    {
-      "id": "build-03-empty",
-      "name": "BUILD-03 / Empty state",
-      "x": 0,
-      "y": 1300,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Before first deck version, StateBanner (empty) with bare Sora mascot invites first prompt."
-    },
-    {
-      "id": "build-03-loading",
-      "name": "BUILD-03 / Loading state",
-      "x": 1400,
-      "y": 1300,
-      "width": 820,
-      "height": 1180,
-      "state": "loading",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "16:9 Skeleton slides while drafting; ProgressBlock tracks PDF/PPTX export generation."
-    },
-    {
-      "id": "build-03-error",
-      "name": "BUILD-03 / Error state",
-      "x": 2340,
-      "y": 1300,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Plain human Toast or StateBanner (error) with Try again — zero raw HTTP codes."
+      "liveRoute": "/projects/cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "caption": "Slide review, speaker notes, and export inside the unified v4 Build Workspace.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-03/deck-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-03/deck-desktop-light.webp"
+      }
     }
   ],
-  "edges": [
-    {
-      "id": "build-03-e1",
-      "fromFrameId": "build-03-desktop",
-      "toFrameId": "build-03-tablet",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Tablet viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-03-e2",
-      "fromFrameId": "build-03-tablet",
-      "toFrameId": "build-03-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-03-e3",
-      "fromFrameId": "build-03-empty",
-      "toFrameId": "build-03-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "Deck drafted",
-      "kind": "happy"
-    },
-    {
-      "id": "build-03-e4",
-      "fromFrameId": "build-03-desktop",
-      "toFrameId": "build-03-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Export or slide fails",
-      "kind": "error"
-    }
-  ]
+  "edges": []
 }

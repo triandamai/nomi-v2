@@ -2,31 +2,21 @@
   "version": 1,
   "storyId": "BUILD-09",
   "route": "/(app)/projects/[id]",
-  "previewUrl": "/redesign?view=build",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "build-09-primary",
-      "title": "BUILD-09 — Take turns with Koda and approve publishes together",
+      "id": "build-09-main",
+      "title": "BUILD-09 — Turn Queue & Publish Requests",
       "frameIds": [
-        "build-09-desktop",
-        "build-09-tablet",
-        "build-09-mobile"
-      ]
-    },
-    {
-      "id": "build-09-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "build-09-empty",
-        "build-09-loading",
-        "build-09-error"
+        "build-09-workspace",
+        "build-09-publish"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-09-desktop",
-      "name": "BUILD-09 / Desktop · Populated",
+      "id": "build-09-workspace",
+      "name": "1 · Collaborative chat & queue",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -34,111 +24,40 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "TurnQueueTray docked above PromptComposer plus ApprovalCard publish requests for project admins."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Shared Build Workspace chat with Koda turn coordination.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
+      }
     },
     {
-      "id": "build-09-tablet",
-      "name": "BUILD-09 / Tablet · 820px",
-      "x": 1400,
+      "id": "build-09-publish",
+      "name": "2 · Publish approval flow",
+      "x": 1420,
       "y": 0,
-      "width": 820,
-      "height": 1180,
-      "state": "populated",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Chat-docked queue strip beside inline ~450px Workspace Stage and centered publish-request Dialog."
-    },
-    {
-      "id": "build-09-mobile",
-      "name": "BUILD-09 / Mobile · 390px",
-      "x": 2340,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Single >=44px queue summary pill opening Dialog sheet with Move first / Remove and 50/50 request footers."
-    },
-    {
-      "id": "build-09-empty",
-      "name": "BUILD-09 / Empty state",
-      "x": 0,
-      "y": 1300,
       "width": 1280,
       "height": 800,
-      "state": "empty",
+      "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Idle queue collapses to zero height; empty Requests panel shows plain StateBanner (empty)."
-    },
-    {
-      "id": "build-09-loading",
-      "name": "BUILD-09 / Loading state",
-      "x": 1400,
-      "y": 1300,
-      "width": 820,
-      "height": 1180,
-      "state": "loading",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Clicked Move first, Remove, Approve, or Decline sets aria-busy only on that action button."
-    },
-    {
-      "id": "build-09-error",
-      "name": "BUILD-09 / Error state",
-      "x": 2340,
-      "y": 1300,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Plain human Toast or StateBanner (error) and list resync — zero raw HTTP codes."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Review and approve publish changes with teammates.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-dialog-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-dialog-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "build-09-e1",
-      "fromFrameId": "build-09-desktop",
-      "toFrameId": "build-09-tablet",
+      "fromFrameId": "build-09-workspace",
+      "toFrameId": "build-09-publish",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Tablet viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-09-e2",
-      "fromFrameId": "build-09-tablet",
-      "toFrameId": "build-09-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-09-e3",
-      "fromFrameId": "build-09-empty",
-      "toFrameId": "build-09-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "Ask queued or requested",
+      "label": "Request publish",
       "kind": "happy"
-    },
-    {
-      "id": "build-09-e4",
-      "fromFrameId": "build-09-desktop",
-      "toFrameId": "build-09-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Action fails or stale",
-      "kind": "error"
     }
   ]
 }

@@ -2,31 +2,21 @@
   "version": 1,
   "storyId": "BUILD-05",
   "route": "/(app)/projects/[id]",
-  "previewUrl": "/redesign?view=build&tool=code",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "build-05-primary",
-      "title": "BUILD-05 — Read the code and the live logs",
+      "id": "build-05-main",
+      "title": "BUILD-05 — Code Browser & Console",
       "frameIds": [
         "build-05-desktop",
-        "build-05-tablet",
         "build-05-mobile"
-      ]
-    },
-    {
-      "id": "build-05-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "build-05-empty",
-        "build-05-loading",
-        "build-05-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-05-desktop",
-      "name": "BUILD-05 / Desktop · Populated",
+      "name": "1 · Code view with line Ask Koda & Console",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -34,111 +24,40 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "CodeBrowser inline inside Workspace Stage (file tree + highlighted lines) with collapsed BuildConsole dock."
-    },
-    {
-      "id": "build-05-tablet",
-      "name": "BUILD-05 / Tablet · 820px",
-      "x": 1400,
-      "y": 0,
-      "width": 820,
-      "height": 1180,
-      "state": "populated",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Collapsed overlay drawer with inline ~450px Workspace Stage and trapped data-nv-scroll code lines."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "File tree, hover line Ask Koda cursor pill, and Code-only collapsible Console dock.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-05/code-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-05/code-desktop-light.webp"
+      }
     },
     {
       "id": "build-05-mobile",
-      "name": "BUILD-05 / Mobile · 390px",
-      "x": 2340,
+      "name": "2 · Code view (Mobile 390px)",
+      "x": 1420,
       "y": 0,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Single-column file picker above code pane; BuildConsole opens as a bottom drawer."
-    },
-    {
-      "id": "build-05-empty",
-      "name": "BUILD-05 / Empty state",
-      "x": 0,
-      "y": 1300,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "App with no source files shows StateBanner (empty); BuildConsole shows quiet no-logs line."
-    },
-    {
-      "id": "build-05-loading",
-      "name": "BUILD-05 / Loading state",
-      "x": 1400,
-      "y": 1300,
-      "width": 820,
-      "height": 1180,
-      "state": "loading",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Line-shaped Skeleton placeholders render while /projects/[id]/file loads and highlights."
-    },
-    {
-      "id": "build-05-error",
-      "name": "BUILD-05 / Error state",
-      "x": 2340,
-      "y": 1300,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Plain human StateBanner (error) with Try again, or live error pill + Ask Koda to fix in BuildConsole."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "390px mobile Code browser with file picker and touch-safe editing.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-05/code-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-05/code-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "build-05-e1",
       "fromFrameId": "build-05-desktop",
-      "toFrameId": "build-05-tablet",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Tablet viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-05-e2",
-      "fromFrameId": "build-05-tablet",
       "toFrameId": "build-05-mobile",
       "fromSide": "right",
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "build-05-e3",
-      "fromFrameId": "build-05-empty",
-      "toFrameId": "build-05-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First files created",
-      "kind": "happy"
-    },
-    {
-      "id": "build-05-e4",
-      "fromFrameId": "build-05-desktop",
-      "toFrameId": "build-05-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "File load or log error",
-      "kind": "error"
     }
   ]
 }

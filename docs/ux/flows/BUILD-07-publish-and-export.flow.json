@@ -2,31 +2,21 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "previewUrl": "/redesign?view=build&tool=deployments",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "build-07-primary",
-      "title": "BUILD-07 — Publish, roll back, or take my code with me",
+      "id": "build-07-main",
+      "title": "BUILD-07 — Publish, Rollback & Export",
       "frameIds": [
-        "build-07-desktop",
-        "build-07-tablet",
-        "build-07-mobile"
-      ]
-    },
-    {
-      "id": "build-07-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "build-07-empty",
-        "build-07-loading",
-        "build-07-error"
+        "build-07-publish",
+        "build-07-deployments"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-07-desktop",
-      "name": "BUILD-07 / Desktop · Populated",
+      "id": "build-07-publish",
+      "name": "1 · Confirm Publish dialog",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -34,111 +24,40 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Inline DeploymentsPanel with Live badge, 1-click Roll back, Domain/SEO, and Publish/Export dialogs."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Review change summary and publish live with one click.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-dialog-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-dialog-light.webp"
+      }
     },
     {
-      "id": "build-07-tablet",
-      "name": "BUILD-07 / Tablet · 820px",
-      "x": 1400,
+      "id": "build-07-deployments",
+      "name": "2 · Deployments & Rollback",
+      "x": 1420,
       "y": 0,
-      "width": 820,
-      "height": 1180,
-      "state": "populated",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Collapsed overlay drawer with inline ~450px Workspace Stage and viewport-capped publish dialog."
-    },
-    {
-      "id": "build-07-mobile",
-      "name": "BUILD-07 / Mobile · 390px",
-      "x": 2340,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Emerald Publish in 2-row PreviewBar; Deployments, Domain, and Export in bottom Dialog sheets."
-    },
-    {
-      "id": "build-07-empty",
-      "name": "BUILD-07 / Empty state",
-      "x": 0,
-      "y": 1300,
       "width": 1280,
       "height": 800,
-      "state": "empty",
+      "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Never-published app shows StateBanner (empty) with Publish now; Export ZIP stays available."
-    },
-    {
-      "id": "build-07-loading",
-      "name": "BUILD-07 / Loading state",
-      "x": 1400,
-      "y": 1300,
-      "width": 820,
-      "height": 1180,
-      "state": "loading",
-      "viewport": "tablet",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "ProgressBlock shows live publish elapsed time and explicit Stop publish action."
-    },
-    {
-      "id": "build-07-error",
-      "name": "BUILD-07 / Error state",
-      "x": 2340,
-      "y": 1300,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Plain human StateBanner (error) or Waiting/Found DNS rows — zero raw HTTP codes."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Version timeline with live marker and one-click rollback.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/panel-deployments-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/panel-deployments-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "build-07-e1",
-      "fromFrameId": "build-07-desktop",
-      "toFrameId": "build-07-tablet",
+      "fromFrameId": "build-07-publish",
+      "toFrameId": "build-07-deployments",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Tablet viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-07-e2",
-      "fromFrameId": "build-07-tablet",
-      "toFrameId": "build-07-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "build-07-e3",
-      "fromFrameId": "build-07-empty",
-      "toFrameId": "build-07-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First publish succeeds",
+      "label": "View history",
       "kind": "happy"
-    },
-    {
-      "id": "build-07-e4",
-      "fromFrameId": "build-07-desktop",
-      "toFrameId": "build-07-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Publish or DNS fails",
-      "kind": "error"
     }
   ]
 }
