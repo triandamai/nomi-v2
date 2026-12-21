@@ -96,6 +96,10 @@
 	--nv-text-sm: 12px;
 	--nv-text-md: 14px;
 	--nv-text-lg: 18px;
+	--nv-text-title: 16px;
+	--nv-text-body: 14.5px;
+	--nv-text-control: 14px;
+	--nv-text-meta: 12.5px;
 }
 
 [data-nv-root][data-theme='light'] {

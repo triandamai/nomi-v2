@@ -2461,22 +2461,26 @@
 					{/if}
 					{@const liveActivities = turn.activities ?? []}
 					{#if mainThinking || liveActivities.length > 0}
-						<ThinkingTimeline
-							working={!turn.reply.text && working}
-							defaultOpen={!turn.reply.text && working}
-							elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
-							steps={[
-								...liveActivities,
-								...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
-							]}
-						/>
+						<div class={!turn.reply.text && working ? 'cv-v4-live-step' : undefined}>
+							<ThinkingTimeline
+								working={!turn.reply.text && working}
+								defaultOpen={!turn.reply.text && working}
+								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
+								steps={[
+									...liveActivities,
+									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
+								]}
+							/>
+						</div>
 					{:else if !turn.reply.text && working}
-						<ThinkingTimeline
-							working
-							defaultOpen
-							elapsed={elapsed || '1s'}
-							steps={[{ tool: phaseLabel, kind: 'think' }]}
-						/>
+						<div class="cv-v4-live-step">
+							<ThinkingTimeline
+								working
+								defaultOpen
+								elapsed={elapsed || '1s'}
+								steps={[{ tool: phaseLabel, kind: 'think' }]}
+							/>
+						</div>
 					{/if}
 					{#if turn.reply.text}
 						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
@@ -2889,6 +2893,10 @@
 		color: var(--nv-text-2);
 		font-size: 11px;
 		font-weight: 500;
+	}
+
+	.cv-v4-live-step {
+		display: contents;
 	}
 
 	.cv-v4-rmeta {

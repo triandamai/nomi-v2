@@ -416,7 +416,7 @@ export const SOURCE_OF_TRUTH_ORDER = [
 	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
 	{ rank: '3', source: 'http://localhost:5175/flows, /ds & /redesign', role: 'Live Screenshot-Captured Flow Book (.flow.json + Dark/Light WebP screenshots via npm run flows:snap), interactive Design System Portal, and full redesigned app preview.' },
 	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story (.md + .flow.json + WebP captures, zero .pen files) per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Add one with node scripts/new-user-story.mjs.' },
-	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the 51 pre-bundled design skills in .claude/skills/ (32 core skills symlinked in .agents/skills/).' },
+	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the 52 pre-bundled design skills in .claude/skills/ (33 core skills symlinked in .agents/skills/).' },
 ];
 
 export const UX_GATES = [
@@ -469,6 +469,7 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'nomi-interface-craft', group: 'nomi', use: 'Judgment and v4 values learned from the Interfaces magazine: when to animate, motion tokens, multi-step flows, sheets, gates, forms and the hand-off checklist.' },
 	{ name: 'nomi-design-taste', group: 'nomi', use: 'Product-owner design taste distilled from visual reviews: pure-white aura surfaces, zero shadow/scrim slide drawers, Crew terminology, optical centering, and minimalist OG/card craft.' },
 	{ name: 'final-visual-gate', group: 'nomi', use: 'Zero-tolerance final visual, alignment, overflow, and interactive QA gate across Desktop, Tablet, Mobile, and 320px reflow in Light and Dark modes.' },
+	{ name: 'attention-to-detail', group: 'nomi', use: 'Pixel-level seam hygiene, 0px hairline T-junctions, flush split-pane borders, zero redundant copy, and 2x zoomed seam inspection in Dark and Light modes.' },
 	{ name: 'build-design', group: 'nomi', use: 'Turn a Figma frame or a design image into UI built from $lib/ui tokens and components.' },
 	{ name: 'better-interface', group: 'craft', use: 'One ranked review of a screen or flow across accessibility, layout, writing, type, colour, UI and motion.' },
 	{ name: 'better-accessibility', group: 'craft', use: 'Keyboard and focus, ARIA, accessible names, forms, announcements, motion and zoom against WCAG 2.2.' },
@@ -552,10 +553,10 @@ export const USER_STORIES = {
 	index: 'docs/ux/INDEX.md',
 	total: 51,
 	byStatus: [
-		{ status: 'proposed', count: 16, meaning: 'Story and acceptance agreed; no design yet.' },
-		{ status: 'designed', count: 15, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
+		{ status: 'proposed', count: 9, meaning: 'Story and acceptance agreed; no design yet.' },
+		{ status: 'designed', count: 9, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
 		{ status: 'building', count: 8, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
-		{ status: 'shipped', count: 12, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
+		{ status: 'shipped', count: 25, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
 		{ status: 'deprecated', count: 0, meaning: 'Replaced by another story.' },
 	],
 	byDomain: [
@@ -745,7 +746,7 @@ export const AGENT_HARNESS_STEPS = [
 	{
 		step: '3',
 		title: 'Use the pre-bundled skills & code-first gates',
-		detail: 'Opening the repo auto-loads AGENTS.md and all 51 bundled skills in .claude/skills/ (32 core skills symlinked into .agents/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
+		detail: 'Opening the repo auto-loads AGENTS.md and all 52 bundled skills in .claude/skills/ (33 core skills symlinked into .agents/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
 	},
 	{
 		step: '4',
@@ -792,7 +793,7 @@ Repo rules:
 		whenToUse: `Use for any UI, user story, or Design System PR in frontend-new/. The ${DESIGN_SKILLS.length} design skills load on clone.`,
 		prompt: `Role: Nomi Design Engineer (code-first).
 Read first: AGENTS.md, docs/ux/INDEX.md (user stories), frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
-Skills: the ${DESIGN_SKILLS.length} design skills (nomi-design-taste, final-visual-gate, design-system, nomi-interface-craft, nomi-ui-flows, bahasa-indonesia-plain, sora-train, 19 Interfaces.dev, 16 Emil Kowalski, 2 Taste Skill 2.6, and 7 REA-Web) are bundled in .claude/skills/ (32 core skills symlinked in .agents/skills/). Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
+Skills: the ${DESIGN_SKILLS.length} design skills (attention-to-detail, nomi-design-taste, final-visual-gate, design-system, nomi-interface-craft, nomi-ui-flows, bahasa-indonesia-plain, sora-train, 19 Interfaces.dev, 16 Emil Kowalski, 2 Taste Skill 2.6, and 7 REA-Web) are bundled in .claude/skills/ (33 core skills symlinked in .agents/skills/). Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
 
 Track the work on Portal:
 - Call nomi_start_task before writing code and use the branch it returns. Put "Closes KAN-<n>" in the PR body and call nomi_link_pr right after opening the PR. No MCP client: scripts/nomi-task.sh.

@@ -267,7 +267,7 @@
 	"export_repo": "Repo",
 	"export_db": "Database backup",
 	"export_env": "Secret names",
-	"export_env_note": "Secret values are not exported. Set them again wherever you deploy.",
+	"export_env_note": "Env var values are not exported. Set them again wherever you deploy.",
 	"export_github": "Push to GitHub",
 	"export_zip": "Download zip",
 	"firstrun_title": "What should we call you?",

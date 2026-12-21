@@ -932,8 +932,12 @@
 			gap: 8px;
 		}
 
+		.pb-shell[data-surface='flush'] .pb-tabs {
+			padding: 2px;
+		}
+
 		.pb-shell[data-surface='flush'] .pb-tab {
-			padding: 0 8px;
+			padding: 0 6px;
 			gap: 4px;
 			font-size: var(--nv-text-sm);
 		}
