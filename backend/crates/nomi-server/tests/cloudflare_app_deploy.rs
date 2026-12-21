@@ -822,48 +822,59 @@ async fn opening_or_autoconfiguring_project_connects_missing_dev_database_to_sha
     let shared_relay = MockServer::start().await;
     let relay_project_id = Uuid::new_v4();
 
-    Mock::given(method("POST"))
-        .and(path("/v1/projects"))
+    Mock::given(method("PUT"))
+        .and(path_regex(r"^/control/projects/[^/]+$"))
         .and(header("authorization", "Bearer shared-dev-secret"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
-            "id": relay_project_id,
-            "name": "Coffee POS",
-            "environments": [
-                {
-                    "name": "dev",
-                    "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
-                    "anon_key": "anon-dev-key",
-                    "service_key": "svc-dev-key"
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "id": relay_project_id,
+                "name": "Coffee POS",
+                "environments": {
+                    "dev": {
+                        "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
+                        "anon_key": "anon-dev-key",
+                        "service_key": "svc-dev-key"
+                    }
                 }
-            ]
+            },
+            "error": null
         })))
         .mount(&shared_relay)
         .await;
 
     Mock::given(method("GET"))
-        .and(path_regex(r"^/v1/projects/[^/]+$"))
+        .and(path_regex(r"^/control/projects/[^/]+$"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": relay_project_id,
-            "name": "Coffee POS",
-            "environments": [
-                {
-                    "name": "dev",
-                    "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
-                    "anon_key": "anon-dev-key",
-                    "service_key": "svc-dev-key"
+            "data": {
+                "id": relay_project_id,
+                "name": "Coffee POS",
+                "environments": {
+                    "dev": {
+                        "url": format!("{}/p/{relay_project_id}", shared_relay.uri()),
+                        "anon_key": "anon-dev-key",
+                        "service_key": "svc-dev-key"
+                    }
                 }
-            ]
+            },
+            "error": null
         })))
         .mount(&shared_relay)
         .await;
 
     Mock::given(method("GET"))
-        .and(path_regex(r"^/v1/projects/[^/]+/environments/dev/describe$"))
+        .and(path_regex(r"^/control/projects/[^/]+/environments/dev/schema$"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "tables": [],
-            "buckets": [],
-            "realtime": [],
-            "auth": { "methods": ["email"], "missing_secrets": [] }
+            "data": { "tables": [] },
+            "error": null
+        })))
+        .mount(&shared_relay)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/control/projects/[^/]+/environments/dev/auth$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "providers": ["email"] },
+            "error": null
         })))
         .mount(&shared_relay)
         .await;
