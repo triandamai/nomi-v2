@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import type { ProjectAnalyticsOverview } from '$lib/adapters/api';
+import AnalyticsPanel from './AnalyticsPanel.svelte';
+
+const sampleAnalytics: ProjectAnalyticsOverview = {
+	range: '7d',
+	visitors: 275,
+	pageviews: 660,
+	bounce_rate: 31.4,
+	avg_duration_secs: 112,
+	series: [
+		{ timestamp: '2026-12-14T00:00:00Z', label: 'Dec 14', visitors: 20, pageviews: 48, bounce_rate: 35, avg_duration_secs: 90 },
+		{ timestamp: '2026-12-21T00:00:00Z', label: 'Dec 21', visitors: 46, pageviews: 110, bounce_rate: 28, avg_duration_secs: 120 },
+	],
+	pages: [
+		{ path: '/', views: 340, visitors: 190 },
+		{ path: '/menu', views: 185, visitors: 120 },
+	],
+	referrers: [
+		{ name: 'Direct', visitors: 115, share: 41.8 },
+		{ name: 'Instagram', visitors: 85, share: 30.9 },
+	],
+	can_use_extended_ranges: false,
+	plan_slug: 'free',
+	plan_name: 'Free',
+};
+
+describe('AnalyticsPanel', () => {
+	it('renders the 4 KPI selector cards, switches range, toggles chart/table, and lists pages and referrers', async () => {
+		const onRangeChange = vi.fn();
+		render(AnalyticsPanel, {
+			analytics: sampleAnalytics,
+			onRangeChange,
+		});
+
+		await expect.element(page.getByText('275')).toBeVisible();
+		await expect.element(page.getByText('660')).toBeVisible();
+		await expect.element(page.getByText('/menu')).toBeVisible();
+		await expect.element(page.getByText('Instagram')).toBeVisible();
+
+		await page.getByRole('button', { name: /24 hours/i }).click();
+		expect(onRangeChange).toHaveBeenCalledWith('24h');
+
+		await page.getByRole('button', { name: /table/i }).click();
+		await expect.element(page.getByRole('table')).toBeVisible();
+	});
+
+	it('renders calm empty states when there is no traffic yet', async () => {
+		render(AnalyticsPanel, {
+			analytics: {
+				...sampleAnalytics,
+				visitors: 0,
+				pageviews: 0,
+				bounce_rate: 0,
+				avg_duration_secs: 0,
+				pages: [],
+				referrers: [],
+			},
+		});
+		await expect.element(page.getByText(/no data available/i).first()).toBeVisible();
+	});
+});

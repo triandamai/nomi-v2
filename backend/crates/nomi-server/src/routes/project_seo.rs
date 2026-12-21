@@ -325,7 +325,7 @@ pub async fn apply_seo_update(
     })
 }
 
-async fn user_plan_info(pool: &PgPool, user_id: Uuid, is_admin: bool) -> (bool, String, String) {
+pub(crate) async fn user_plan_info(pool: &PgPool, user_id: Uuid, is_admin: bool) -> (bool, String, String) {
     match nomi_usage::plans::subscription_for(pool, user_id).await {
         Ok(sub) => {
             let can_hide = is_admin || can_hide_badge_for_plan(&sub.plan.slug);

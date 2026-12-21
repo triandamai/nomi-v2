@@ -682,7 +682,19 @@ const buildProjects = new Map([
 			waiting_on_you: 1,
 			unpublished_changes: 2,
 			access: 'org',
-			showcase: { showcase: false, blurb: 'Fast mobile menu for neighbourhood coffee counters.', url: 'https://warung-kopi-menu.apps.nomi.build', can_edit: true },
+			showcase: {
+				showcase: false,
+				blurb: 'Fast mobile menu for neighbourhood coffee counters.',
+				url: 'https://warung-kopi-menu.apps.nomi.build',
+				can_edit: true,
+				remixable: false,
+				name: 'Warung Kopi Bu Siti',
+				subtitle: 'Fast mobile menu for neighbourhood coffee counters.',
+				category: 'Food & Beverage',
+				description: 'Order specialty iced coffee, manual brews, and warm snacks straight from the counter with QRIS checkout.',
+				screenshots: [],
+				profile_url: 'nomi.build/@mario',
+			},
 			seo: {
 				title: 'Warung Kopi Bu Siti — Daily Menu',
 				description: 'Fresh iced coffee and warm snacks ready to order.',
@@ -2496,16 +2508,483 @@ const server = createServer((req, res) => {
 				return sendJson(res, 200, { ok: true });
 			}
 
+			if (rest === 'seo/audit' && req.method === 'GET') {
+				const ensureSeoAudit = () => {
+					if (project.seoAudit) return project.seoAudit;
+					const checks = [
+						{ id: 'home-reachability', title: 'Home page reachability', group: 'seo', severity: 'critical', status: 'pass', summary: 'Your published home page responds cleanly.', recommendation: null, fix_prompt: null },
+						{ id: 'indexability', title: 'Indexability', group: 'seo', severity: 'critical', status: 'pass', summary: 'No blocking noindex tags found.', recommendation: null, fix_prompt: null },
+						{ id: 'ai-crawler-access', title: 'AI crawler access', group: 'seo', severity: 'medium', status: 'warn', summary: 'No robots.txt file found to guide search and AI crawlers.', recommendation: 'Add a robots.txt file allowing public routes.', fix_prompt: 'Add a public/robots.txt file allowing search and AI crawlers on public pages.' },
+						{ id: 'not-found-pages', title: 'Not-found pages', group: 'best_practices', severity: 'medium', status: 'warn', summary: 'No dedicated 404 or not-found page detected.', recommendation: 'Add a friendly 404 page with a link back home.', fix_prompt: 'Create a clean 404 page with plain copy and a link back home.' },
+						{ id: 'content-in-html', title: 'Content in the HTML', group: 'seo', severity: 'high', status: 'pass', summary: 'Meaningful content is rendered inside the initial HTML.', recommendation: null, fix_prompt: null },
+						{ id: 'core-page-metadata', title: 'Core page metadata', group: 'seo', severity: 'critical', status: 'pass', summary: 'Both page title and meta description are configured.', recommendation: null, fix_prompt: null },
+						{ id: 'social-preview-title', title: 'Social preview title', group: 'seo', severity: 'medium', status: 'pass', summary: 'OpenGraph title is set for shared links.', recommendation: null, fix_prompt: null },
+						{ id: 'title-description-uniqueness', title: 'Title and description uniqueness', group: 'seo', severity: 'medium', status: 'pass', summary: 'Title and description are distinct across primary views.', recommendation: null, fix_prompt: null },
+						{ id: 'mobile-viewport', title: 'Mobile viewport', group: 'accessibility', severity: 'critical', status: 'pass', summary: 'Responsive viewport meta tag is present.', recommendation: null, fix_prompt: null },
+						{ id: 'secure-connection', title: 'Secure connection', group: 'best_practices', severity: 'critical', status: 'pass', summary: 'Published app is served over HTTPS.', recommendation: null, fix_prompt: null },
+						{ id: 'broken-links', title: 'Broken links', group: 'seo', severity: 'high', status: 'pass', summary: 'No empty or broken placeholder links detected.', recommendation: null, fix_prompt: null },
+						{ id: 'form-field-labels', title: 'Form field labels', group: 'accessibility', severity: 'high', status: 'pass', summary: 'Form controls include labels or aria-label attributes.', recommendation: null, fix_prompt: null },
+						{ id: 'button-link-names', title: 'Button and link names', group: 'accessibility', severity: 'high', status: 'pass', summary: 'Interactive buttons and links carry readable labels.', recommendation: null, fix_prompt: null },
+						{ id: 'core-web-vitals', title: 'Core Web Vitals', group: 'performance', severity: 'high', status: 'pass', summary: 'Asset sizes and loading priorities are friendly to LCP and CLS.', recommendation: null, fix_prompt: null },
+						{ id: 'crawler-rules', title: 'Crawler rules', group: 'seo', severity: 'medium', status: 'warn', summary: 'No robots.txt file found.', recommendation: 'Add a robots.txt referencing your sitemap.', fix_prompt: 'Add a robots.txt file that allows indexing and points to /sitemap.xml.' },
+						{ id: 'sitemap', title: 'Sitemap', group: 'seo', severity: 'medium', status: 'warn', summary: 'No sitemap.xml found in project files.', recommendation: 'Generate a sitemap.xml listing all public routes.', fix_prompt: 'Add a sitemap.xml listing all public pages of the app.' },
+						{ id: 'one-main-heading', title: 'One main heading', group: 'accessibility', severity: 'medium', status: 'pass', summary: 'Page has one clear h1 heading.', recommendation: null, fix_prompt: null },
+						{ id: 'structured-data', title: 'Structured data fits the page type', group: 'seo', severity: 'low', status: 'info', summary: 'No JSON-LD structured data found.', recommendation: 'Add schema.org JSON-LD matching your app type.', fix_prompt: 'Add a valid schema.org JSON-LD script in head.' },
+						{ id: 'image-alt-text', title: 'Image alt text', group: 'accessibility', severity: 'high', status: 'pass', summary: 'Images in HTML include alt attributes.', recommendation: null, fix_prompt: null },
+						{ id: 'page-language', title: 'Page language', group: 'accessibility', severity: 'high', status: 'pass', summary: 'Document html element sets a lang attribute.', recommendation: null, fix_prompt: null },
+						{ id: 'valid-aria', title: 'Valid ARIA', group: 'accessibility', severity: 'medium', status: 'pass', summary: 'No invalid ARIA role syntax detected.', recommendation: null, fix_prompt: null },
+						{ id: 'zoom-allowed', title: 'Zoom allowed', group: 'accessibility', severity: 'high', status: 'pass', summary: 'Pinch-to-zoom is allowed for low-vision visitors.', recommendation: null, fix_prompt: null },
+						{ id: 'main-image-eager', title: 'Main image loads eagerly', group: 'performance', severity: 'medium', status: 'pass', summary: 'Above-the-fold hero imagery loads eagerly.', recommendation: null, fix_prompt: null },
+						{ id: 'social-tags', title: 'Social tags', group: 'seo', severity: 'medium', status: 'warn', summary: 'Upload a preview banner to complete social cards.', recommendation: 'Upload a 1200x630 banner in Branding.', fix_prompt: 'Add complete og:title, og:description, and og:image tags in head.' },
+						{ id: 'redirect-chains', title: 'Redirect chains', group: 'performance', severity: 'low', status: 'pass', summary: 'No client-side redirect chains detected.', recommendation: null, fix_prompt: null },
+						{ id: 'image-alt-quality', title: 'Image alt text quality', group: 'accessibility', severity: 'low', status: 'pass', summary: 'Image descriptions look concise and specific.', recommendation: null, fix_prompt: null },
+						{ id: 'page-landmarks', title: 'Page landmarks', group: 'accessibility', severity: 'medium', status: 'pass', summary: 'Semantic landmarks organize the layout.', recommendation: null, fix_prompt: null },
+						{ id: 'heading-order', title: 'Heading order', group: 'accessibility', severity: 'medium', status: 'pass', summary: 'Heading levels follow a logical hierarchy.', recommendation: null, fix_prompt: null },
+						{ id: 'title-description-quality', title: 'Title and description quality', group: 'seo', severity: 'medium', status: 'pass', summary: 'Title length is 34 characters.', recommendation: null, fix_prompt: null },
+						{ id: 'trust-pages', title: 'Trust pages', group: 'best_practices', severity: 'low', status: 'info', summary: 'No privacy, terms, or contact page detected.', recommendation: 'Add Contact and Privacy links in the footer.', fix_prompt: 'Add footer links for Contact and Privacy policy.' },
+						{ id: 'social-preview-image', title: 'Social preview image', group: 'seo', severity: 'medium', status: 'warn', summary: 'No social preview banner image configured.', recommendation: 'Upload a 1200x630 banner in Branding.', fix_prompt: 'Add a 1200x630 OpenGraph preview image in head.' },
+						{ id: 'html-foundations', title: 'HTML foundations', group: 'best_practices', severity: 'high', status: 'pass', summary: 'Valid HTML5 doctype and UTF-8 charset present.', recommendation: null, fix_prompt: null },
+						{ id: 'distinct-link-text', title: 'Distinct link text', group: 'accessibility', severity: 'low', status: 'pass', summary: 'Links use descriptive labels.', recommendation: null, fix_prompt: null },
+						{ id: 'image-weight', title: 'Image weight', group: 'performance', severity: 'medium', status: 'pass', summary: 'All image assets are lightweight (under 500 KB).', recommendation: null, fix_prompt: null },
+					];
+					const initialRun = {
+						id: 'audit-1',
+						audit_type: 'quick',
+						code_version: 3,
+						published_version: 2,
+						performance_score: 96,
+						accessibility_score: 98,
+						best_practices_score: 92,
+						seo_score: 84,
+						checks_total: checks.length,
+						checks_passed: checks.filter((c) => c.status === 'pass').length,
+						checks_warned: checks.filter((c) => c.status === 'warn' || c.status === 'info').length,
+						checks_failed: checks.filter((c) => c.status === 'fail').length,
+						changes_summary: 'Initial audit',
+						checks,
+						created_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+					};
+					project.seoAudit = {
+						latest: initialRun,
+						history: [initialRun],
+						autopilot: {
+							quick_audit_enabled: true,
+							standard_audit_enabled: false,
+							comprehensive_audit_enabled: false,
+							auto_fix_mode: 'off',
+							auto_publish_fixes: false,
+						},
+						can_use_paid_audits: false,
+						plan_slug: 'free',
+						plan_name: 'Free',
+					};
+					return project.seoAudit;
+				};
+				return sendJson(res, 200, ensureSeoAudit());
+			}
+			if (rest === 'seo/audit/run' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const current = project.seoAudit ?? {
+						latest: null,
+						history: [],
+						autopilot: { quick_audit_enabled: true, standard_audit_enabled: false, comprehensive_audit_enabled: false, auto_fix_mode: 'off', auto_publish_fixes: false },
+						can_use_paid_audits: false,
+						plan_slug: 'free',
+						plan_name: 'Free',
+					};
+					const baseChecks = current.latest?.checks ?? [];
+					const nextRun = {
+						id: `audit-${Date.now()}`,
+						audit_type: body.audit_type || 'quick',
+						code_version: (current.latest?.code_version ?? 2) + 1,
+						published_version: current.latest?.published_version ?? 2,
+						performance_score: 97,
+						accessibility_score: 98,
+						best_practices_score: 94,
+						seo_score: 88,
+						checks_total: baseChecks.length || 34,
+						checks_passed: baseChecks.filter((c) => c.status === 'pass').length,
+						checks_warned: baseChecks.filter((c) => c.status === 'warn' || c.status === 'info').length,
+						checks_failed: baseChecks.filter((c) => c.status === 'fail').length,
+						changes_summary: current.history.length ? '+1 passed' : 'Initial audit',
+						checks: baseChecks,
+						created_at: new Date().toISOString(),
+					};
+					current.latest = nextRun;
+					current.history = [nextRun, ...current.history].slice(0, 20);
+					project.seoAudit = current;
+					sendJson(res, 200, current);
+				});
+				return;
+			}
+			if (rest === 'seo/audit/autopilot' && req.method === 'PUT') {
+				readJsonBody(req, (body) => {
+					if (!project.seoAudit) {
+						project.seoAudit = {
+							latest: null,
+							history: [],
+							autopilot: { quick_audit_enabled: true, standard_audit_enabled: false, comprehensive_audit_enabled: false, auto_fix_mode: 'off', auto_publish_fixes: false },
+							can_use_paid_audits: false,
+							plan_slug: 'free',
+							plan_name: 'Free',
+						};
+					}
+					project.seoAudit.autopilot = {
+						...project.seoAudit.autopilot,
+						...('quick_audit_enabled' in body ? { quick_audit_enabled: Boolean(body.quick_audit_enabled) } : {}),
+						...('standard_audit_enabled' in body ? { standard_audit_enabled: Boolean(body.standard_audit_enabled) } : {}),
+						...('comprehensive_audit_enabled' in body ? { comprehensive_audit_enabled: Boolean(body.comprehensive_audit_enabled) } : {}),
+						...('auto_fix_mode' in body ? { auto_fix_mode: String(body.auto_fix_mode) } : {}),
+						...('auto_publish_fixes' in body ? { auto_publish_fixes: Boolean(body.auto_publish_fixes) } : {}),
+					};
+					sendJson(res, 200, project.seoAudit.autopilot);
+				});
+				return;
+			}
+
+			// ── Files & Media ─────────────────────────────────────────────────────────────────
+			const ensureMedia = () => {
+				if (project.mediaItems) return project.mediaItems;
+				project.mediaItems = [
+					{
+						id: 'm-folder-1',
+						folder: '',
+						name: 'menu-photos',
+						is_folder: true,
+						content_type: 'inode/directory',
+						category: 'folder',
+						size_bytes: 0,
+						public_url: null,
+						created_at: '2026-12-17T08:00:00Z',
+					},
+					{
+						id: 'm-img-1',
+						folder: '',
+						name: 'kopi-susu-hero.svg',
+						is_folder: false,
+						content_type: 'image/svg+xml',
+						category: 'image',
+						size_bytes: 18420,
+						public_url: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#18201c"/><circle cx="160" cy="100" r="52" fill="#10b981" opacity="0.22"/><rect x="130" y="72" width="60" height="58" rx="12" fill="#10b981"/></svg>'),
+						created_at: '2026-12-18T09:12:00Z',
+					},
+					{
+						id: 'm-doc-1',
+						folder: '',
+						name: 'catering-price-list.pdf',
+						is_folder: false,
+						content_type: 'application/pdf',
+						category: 'document',
+						size_bytes: 248900,
+						public_url: '/hooks/sites/' + project.id + '/media/m-doc-1/catering-price-list.pdf',
+						created_at: '2026-12-16T14:30:00Z',
+					},
+					{
+						id: 'm-img-2',
+						folder: 'menu-photos',
+						name: 'es-kopi-gula-aren.svg',
+						is_folder: false,
+						content_type: 'image/svg+xml',
+						category: 'image',
+						size_bytes: 14200,
+						public_url: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#1f1b17"/><circle cx="160" cy="100" r="46" fill="#d97706" opacity="0.3"/></svg>'),
+						created_at: '2026-12-17T08:15:00Z',
+					},
+				];
+				return project.mediaItems;
+			};
+			if (rest === 'media' && req.method === 'GET') {
+				const folder = (parsed.searchParams.get('folder') || '').replace(/^\/+|\/+$/g, '');
+				const all = ensureMedia();
+				const items = all
+					.filter((i) => i.folder === folder)
+					.sort((a, b) => Number(b.is_folder) - Number(a.is_folder) || Date.parse(b.created_at) - Date.parse(a.created_at));
+				const total_bytes = all.filter((i) => !i.is_folder).reduce((acc, i) => acc + i.size_bytes, 0);
+				return sendJson(res, 200, { folder, items, total_bytes, count: items.length });
+			}
+			if (rest === 'media/folders' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const all = ensureMedia();
+					const folder = String(body.folder || '').replace(/^\/+|\/+$/g, '');
+					const name = String(body.name || '').trim();
+					if (!name) return sendJson(res, 400, { error: 'Folder name is required' });
+					const item = {
+						id: `m-folder-${Date.now()}`,
+						folder,
+						name,
+						is_folder: true,
+						content_type: 'inode/directory',
+						category: 'folder',
+						size_bytes: 0,
+						public_url: null,
+						created_at: new Date().toISOString(),
+					};
+					all.unshift(item);
+					sendJson(res, 201, item);
+				});
+				return;
+			}
+			if (rest === 'media/upload' && req.method === 'POST') {
+				const chunks = [];
+				req.on('data', (c) => chunks.push(c));
+				req.on('end', () => {
+					const buf = Buffer.concat(chunks);
+					const all = ensureMedia();
+					const name = decodeURIComponent(String(req.headers['x-file-name'] || `file-${Date.now()}.bin`));
+					const folder = String(req.headers['x-folder-path'] || '').replace(/^\/+|\/+$/g, '');
+					const ct = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim();
+					const category = ct.startsWith('image/') ? 'image' : ct.startsWith('video/') || ct.startsWith('audio/') ? 'media' : ct === 'application/pdf' || ct.startsWith('text/') ? 'document' : 'other';
+					const id = `m-${Date.now()}`;
+					const public_url = ct.startsWith('image/') ? `data:${ct};base64,${buf.toString('base64')}` : `/hooks/sites/${project.id}/media/${id}/${encodeURIComponent(name)}`;
+					const item = { id, folder, name, is_folder: false, content_type: ct, category, size_bytes: buf.length, public_url, created_at: new Date().toISOString() };
+					all.unshift(item);
+					sendJson(res, 201, item);
+				});
+				return;
+			}
+			if (rest === 'media/bulk-delete' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const ids = new Set(Array.isArray(body.ids) ? body.ids : []);
+					project.mediaItems = ensureMedia().filter((i) => !ids.has(i.id));
+					res.writeHead(204).end();
+				});
+				return;
+			}
+			const mediaDeleteMatch = /^media\/([^/]+)$/.exec(rest);
+			if (mediaDeleteMatch && req.method === 'DELETE') {
+				const targetId = decodeURIComponent(mediaDeleteMatch[1]);
+				project.mediaItems = ensureMedia().filter((i) => i.id !== targetId);
+				return res.writeHead(204).end();
+			}
+
+			// ── Email ─────────────────────────────────────────────────────────────────────────
+			const ensureEmail = () => {
+				if (project.emailState) return project.emailState;
+				project.emailState = {
+					identities: [],
+					messages: [],
+					suppressions: [],
+				};
+				return project.emailState;
+			};
+			const emailReputation = (messages) => {
+				const sent = messages.length;
+				if (!sent) return { sent: 0, delivered: 0, bounced: 0, complained: 0, delivery_rate: 0, bounce_rate: 0, complaint_rate: 0 };
+				const delivered = messages.filter((m) => m.status === 'delivered' || m.status === 'queued').length;
+				const bounced = messages.filter((m) => m.status === 'bounced').length;
+				const complained = messages.filter((m) => m.status === 'complained').length;
+				return {
+					sent,
+					delivered,
+					bounced,
+					complained,
+					delivery_rate: Math.round((delivered / sent) * 1000) / 10,
+					bounce_rate: Math.round((bounced / sent) * 1000) / 10,
+					complaint_rate: Math.round((complained / sent) * 1000) / 10,
+				};
+			};
+			if (rest === 'email' && req.method === 'GET') {
+				const st = ensureEmail();
+				return sendJson(res, 200, { ...st, reputation: emailReputation(st.messages) });
+			}
+			if (rest === 'email/identities' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const st = ensureEmail();
+					const kind = body.kind === 'domain' ? 'domain' : 'address';
+					const value = String(body.value || '').trim().toLowerCase();
+					if (!value) return sendJson(res, 400, { error: 'Enter a valid email address or domain.' });
+					if (st.identities.some((i) => i.kind === kind && i.value === value)) {
+						return sendJson(res, 409, { error: 'That sender is already added.' });
+					}
+					const token = Math.random().toString(36).slice(2, 12);
+					const item = {
+						id: `eid-${Date.now()}`,
+						kind,
+						value,
+						status: 'pending',
+						dns_records: kind === 'domain'
+							? [
+								{ record_type: 'TXT', host: value, value: `nomi-verify=${token}` },
+								{ record_type: 'TXT', host: value, value: 'v=spf1 include:_spf.nomi.build ~all' },
+								{ record_type: 'CNAME', host: `nomi._domainkey.${value}`, value: 'dkim.nomi.build' },
+								{ record_type: 'TXT', host: `_dmarc.${value}`, value: 'v=DMARC1; p=none' },
+							]
+							: [],
+						verified_at: null,
+						created_at: new Date().toISOString(),
+					};
+					st.identities.unshift(item);
+					sendJson(res, 201, item);
+				});
+				return;
+			}
+			const emailVerifyMatch = /^email\/identities\/([^/]+)\/verify$/.exec(rest);
+			if (emailVerifyMatch && req.method === 'POST') {
+				const st = ensureEmail();
+				const item = st.identities.find((i) => i.id === decodeURIComponent(emailVerifyMatch[1]));
+				if (!item) return sendJson(res, 404, { error: 'Sender not found.' });
+				item.status = 'verified';
+				item.verified_at = new Date().toISOString();
+				return sendJson(res, 200, item);
+			}
+			const emailIdentityDel = /^email\/identities\/([^/]+)$/.exec(rest);
+			if (emailIdentityDel && req.method === 'DELETE') {
+				const st = ensureEmail();
+				st.identities = st.identities.filter((i) => i.id !== decodeURIComponent(emailIdentityDel[1]));
+				return res.writeHead(204).end();
+			}
+			if (rest === 'email/send' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const st = ensureEmail();
+					const from = String(body.from_address || '').trim().toLowerCase();
+					const to = String(body.to_address || '').trim().toLowerCase();
+					const subject = String(body.subject || '').trim();
+					if (!from || !to || !subject) return sendJson(res, 400, { error: 'Fill in From, To, and Subject.' });
+					if (st.suppressions.some((s) => s.email === to)) {
+						return sendJson(res, 409, { error: `${to} is on your suppression list.` });
+					}
+					const msg = {
+						id: `em-${Date.now()}`,
+						from_address: from,
+						to_address: to,
+						subject,
+						status: 'delivered',
+						error_reason: null,
+						created_at: new Date().toISOString(),
+					};
+					st.messages.unshift(msg);
+					sendJson(res, 201, msg);
+				});
+				return;
+			}
+			if (rest === 'email/suppressions' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const st = ensureEmail();
+					const email = String(body.email || '').trim().toLowerCase();
+					if (!email || !email.includes('@')) return sendJson(res, 400, { error: 'Enter a valid email address.' });
+					const item = {
+						id: `sup-${Date.now()}`,
+						email,
+						reason: body.reason || 'manual',
+						created_at: new Date().toISOString(),
+					};
+					st.suppressions = [item, ...st.suppressions.filter((s) => s.email !== email)];
+					sendJson(res, 201, item);
+				});
+				return;
+			}
+			if (rest === 'email/suppressions/import' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const st = ensureEmail();
+					const lines = String(body.csv || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+					let imported = 0;
+					for (const line of lines) {
+						const [rawEmail, rawReason] = line.split(',').map((s) => s.trim().replace(/^"|"$/g, ''));
+						if (!rawEmail || !rawEmail.includes('@')) continue;
+						const email = rawEmail.toLowerCase();
+						if (!st.suppressions.some((s) => s.email === email)) {
+							st.suppressions.unshift({ id: `sup-${Date.now()}-${imported}`, email, reason: rawReason || 'manual', created_at: new Date().toISOString() });
+							imported += 1;
+						}
+					}
+					sendJson(res, 200, { imported, skipped: Math.max(0, lines.length - imported) });
+				});
+				return;
+			}
+			if (rest === 'email/suppressions/export' && req.method === 'GET') {
+				const st = ensureEmail();
+				const csv = ['address,reason,suppressed_at', ...st.suppressions.map((s) => `${s.email},${s.reason},${s.created_at}`)].join('\n') + '\n';
+				return res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="suppressions.csv"' }).end(csv);
+			}
+			const supDel = /^email\/suppressions\/([^/]+)$/.exec(rest);
+			if (supDel && req.method === 'DELETE') {
+				const st = ensureEmail();
+				st.suppressions = st.suppressions.filter((s) => s.id !== decodeURIComponent(supDel[1]));
+				return res.writeHead(204).end();
+			}
+
+			// ── Analytics ─────────────────────────────────────────────────────────────────────
+			if (rest === 'analytics' && req.method === 'GET') {
+				const range = parsed.searchParams.get('range') || '7d';
+				const now = Date.now();
+				const labels = range === '24h'
+					? ['6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM', '12 AM', '3 AM']
+					: ['Dec 14', 'Dec 15', 'Dec 16', 'Dec 17', 'Dec 18', 'Dec 19', 'Dec 20', 'Dec 21'];
+				const vData = range === '24h' ? [4, 12, 24, 18, 31, 22, 9, 6] : [18, 24, 21, 35, 42, 38, 51, 46];
+				const pData = vData.map((v) => Math.round(v * 2.4));
+				const series = labels.map((label, idx) => ({
+					timestamp: new Date(now - (labels.length - 1 - idx) * 86400_000).toISOString(),
+					label,
+					visitors: vData[idx],
+					pageviews: pData[idx],
+					bounce_rate: Math.max(18, 44 - idx * 2),
+					avg_duration_secs: 84 + idx * 7,
+				}));
+				const visitors = vData.reduce((a, b) => a + b, 0);
+				const pageviews = pData.reduce((a, b) => a + b, 0);
+				return sendJson(res, 200, {
+					range,
+					visitors,
+					pageviews,
+					bounce_rate: 31.4,
+					avg_duration_secs: 112,
+					series,
+					pages: [
+						{ path: '/', views: Math.round(pageviews * 0.52), visitors: Math.round(visitors * 0.68) },
+						{ path: '/menu', views: Math.round(pageviews * 0.28), visitors: Math.round(visitors * 0.44) },
+						{ path: '/order', views: Math.round(pageviews * 0.14), visitors: Math.round(visitors * 0.24) },
+						{ path: '/hours', views: Math.round(pageviews * 0.06), visitors: Math.round(visitors * 0.12) },
+					],
+					referrers: [
+						{ name: 'Direct', visitors: Math.round(visitors * 0.42), share: 42.0 },
+						{ name: 'Instagram', visitors: Math.round(visitors * 0.31), share: 31.0 },
+						{ name: 'WhatsApp', visitors: Math.round(visitors * 0.18), share: 18.0 },
+						{ name: 'Google search', visitors: Math.round(visitors * 0.09), share: 9.0 },
+					],
+					can_use_extended_ranges: false,
+					plan_slug: 'free',
+					plan_name: 'Free',
+				});
+			}
+
 			if (rest === 'showcase') {
 				if (req.method === 'GET') return sendJson(res, 200, project.showcase);
 				if (req.method === 'PUT') {
 					readJsonBody(req, (body) => {
 						project.showcase.showcase = Boolean(body.showcase);
 						if ('blurb' in body) project.showcase.blurb = body.blurb ?? null;
+						if ('remixable' in body) project.showcase.remixable = Boolean(body.remixable);
+						if ('name' in body && body.name) project.showcase.name = String(body.name).trim();
+						if ('subtitle' in body) project.showcase.subtitle = body.subtitle ?? null;
+						if ('category' in body && body.category) project.showcase.category = String(body.category);
+						if ('description' in body) project.showcase.description = body.description ?? null;
 						sendJson(res, 200, project.showcase);
 					});
 					return;
 				}
+			}
+			if (rest === 'showcase/screenshots' && req.method === 'POST') {
+				const chunks = [];
+				req.on('data', (c) => chunks.push(c));
+				req.on('end', () => {
+					const buf = Buffer.concat(chunks);
+					const ct = String(req.headers['content-type'] || 'image/png').split(';')[0].trim();
+					if (!Array.isArray(project.showcase.screenshots)) project.showcase.screenshots = [];
+					if (project.showcase.screenshots.length >= 6) return sendJson(res, 400, { error: 'Maximum 6 screenshots.' });
+					project.showcase.screenshots.push({
+						id: `shot-${Date.now()}`,
+						url: `data:${ct};base64,${buf.toString('base64')}`,
+						alt: null,
+					});
+					sendJson(res, 201, project.showcase);
+				});
+				return;
+			}
+			const shotDel = /^showcase\/screenshots\/([^/]+)$/.exec(rest);
+			if (shotDel && req.method === 'DELETE') {
+				const shotId = decodeURIComponent(shotDel[1]);
+				project.showcase.screenshots = (project.showcase.screenshots || []).filter((s) => s.id !== shotId);
+				return sendJson(res, 200, project.showcase);
 			}
 
 			if (rest === 'sandbox' && req.method === 'GET') {

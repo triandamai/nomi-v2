@@ -5,6 +5,7 @@
 	import {
 		Activity,
 		AlertTriangle,
+		BarChart3,
 		Check,
 		ChevronDown,
 		ChevronLeft,
@@ -23,16 +24,19 @@
 		History,
 		Hourglass,
 		House,
+		Image,
 		Inbox,
 		KeyRound,
 		Layers,
 		LayoutGrid,
 		Link,
+		Mail,
 		MessageSquare,
 		Moon,
 		Palette,
 		PanelLeft,
 		Plus,
+		Presentation,
 		Rocket,
 		Search,
 		Settings,
@@ -95,6 +99,11 @@
 	import IssuesPanel from './panels/IssuesPanel.svelte';
 	import DomainSeoPanel from './panels/DomainSeoPanel.svelte';
 	import BrandingPanel from './panels/BrandingPanel.svelte';
+	import SeoAuditPanel from './panels/SeoAuditPanel.svelte';
+	import FilesMediaPanel from './panels/FilesMediaPanel.svelte';
+	import EmailPanel from './panels/EmailPanel.svelte';
+	import ShowcasePanel from './panels/ShowcasePanel.svelte';
+	import AnalyticsPanel from './panels/AnalyticsPanel.svelte';
 	import SecretsPanel from './panels/SecretsPanel.svelte';
 	import TeamSettingsPanel from './panels/TeamSettingsPanel.svelte';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
@@ -312,6 +321,10 @@
 			next === 'domain' ||
 			next === 'branding' ||
 			next === 'seo' ||
+			next === 'media' ||
+			next === 'email' ||
+			next === 'showcase' ||
+			next === 'analytics' ||
 			next === 'monitor' ||
 			next === 'usage' ||
 			next === 'database' ||
@@ -657,10 +670,14 @@
 	);
 	const railShipTools = $derived([
 		{ id: 'branding' as ToolSheet, label: m.workspace_branding(), icon: Sparkles, count: 0 },
+		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
+		{ id: 'media' as ToolSheet, label: m.tool_media(), icon: Image, count: 0 },
+		{ id: 'email' as ToolSheet, label: m.tool_email(), icon: Mail, count: 0 },
 		...(data.address
 			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
 			: []),
-		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
+		{ id: 'showcase' as ToolSheet, label: m.tool_showcase(), icon: Presentation, count: 0 },
+		{ id: 'analytics' as ToolSheet, label: m.tool_analytics(), icon: BarChart3, count: 0 },
 		...(ws.people
 			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
 			: []),
@@ -894,9 +911,33 @@
 				};
 			case 'seo':
 				return {
-					title: m.seo_sheet_title(),
-					subtitle: `Search metadata and share preview for ${ws.project.name}.`,
+					title: m.seo_audit_title(),
+					subtitle: ws.project.name,
 					icon: Search,
+				};
+			case 'media':
+				return {
+					title: m.media_title(),
+					subtitle: ws.project.name,
+					icon: Image,
+				};
+			case 'email':
+				return {
+					title: m.email_title(),
+					subtitle: ws.project.name,
+					icon: Mail,
+				};
+			case 'showcase':
+				return {
+					title: m.showcase_title(),
+					subtitle: ws.project.name,
+					icon: Presentation,
+				};
+			case 'analytics':
+				return {
+					title: m.analytics_title(),
+					subtitle: ws.project.name,
+					icon: BarChart3,
 				};
 			case 'monitor':
 				return {
@@ -2091,29 +2132,105 @@
 
 		<Dialog
 			open={mobileSheet === 'seo'}
-			title={m.seo_sheet_title()}
+			title={m.seo_audit_title()}
 			subtitle={ws.project.name}
 			onclose={() => closeMobileSheet('seo')}
 		>
-			<DomainSeoPanel
-				mode="seo"
-				bind:seoTitle={ws.seoTitle}
-				bind:seoDescription={ws.seoDescription}
-				bind:seoOgTitle={ws.seoOgTitle}
-				bind:seoOgDescription={ws.seoOgDescription}
-				bind:seoOgImageUrl={ws.seoOgImageUrl}
-				bind:seoTwitterCard={ws.seoTwitterCard}
-				fallbackTitle={ws.project.name}
-				fallbackDescription={ws.project.description ?? ''}
-				previewHost={ws.liveUrl
-					? ws.liveUrl.replace(/^https?:\/\//, '')
-					: (ws.address?.hostname ?? 'your-app.nomi.app')}
-				canEditSeo={ws.canEditSeo}
-				seoSaving={ws.seoSaving}
-				seoUploading={ws.seoUploading}
-				onUploadSeoBanner={(file) => void ws.uploadSeoBanner(file)}
-				onRemoveSeoBanner={() => void ws.removeSeoBanner()}
-				onSaveSeo={(seo) => void ws.saveSeo(seo)}
+			<SeoAuditPanel
+				overview={ws.seoAudit}
+				loading={ws.seoAuditLoading}
+				failed={ws.seoAuditFailed}
+				running={ws.seoAuditRunning}
+				savingAutopilot={ws.seoAutopilotSaving}
+				canEdit={ws.canEditSeo}
+				onRetry={() => void ws.loadSeoAudit()}
+				onRunAudit={(auditType) => void ws.runSeoAudit(auditType)}
+				onSaveAutopilot={(patch) => void ws.saveSeoAutopilot(patch)}
+				onAskKoda={(check) => {
+					closeMobileSheet('seo');
+					ws.askKodaToFixSeoCheck(check);
+				}}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'media'}
+			title={m.media_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('media')}
+		>
+			<FilesMediaPanel
+				media={ws.mediaList}
+				loading={ws.mediaLoading}
+				failed={ws.mediaFailed}
+				uploading={ws.mediaUploading}
+				canEdit={ws.canEditSeo}
+				onRetry={() => void ws.loadMedia(ws.mediaFolder)}
+				onOpenFolder={(folder) => void ws.loadMedia(folder)}
+				onUpload={(files) => void ws.uploadMediaFiles(files)}
+				onCreateFolder={(name) => ws.createMediaFolder(name)}
+				onDelete={(ids) => void ws.deleteMediaItems(ids)}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'email'}
+			title={m.email_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('email')}
+		>
+			<EmailPanel
+				projectId={ws.project.id}
+				overview={ws.emailOverview}
+				loading={ws.emailLoading}
+				failed={ws.emailFailed}
+				busy={ws.emailBusy}
+				canEdit={ws.canEditSeo}
+				onRetry={() => void ws.loadEmail()}
+				onRefresh={() => void ws.loadEmail()}
+				onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
+				onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
+				onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
+				onSendEmail={(input) => ws.sendProjectEmail(input)}
+				onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
+				onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
+				onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'showcase'}
+			title={m.showcase_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('showcase')}
+		>
+			<ShowcasePanel
+				showcase={ws.showcaseDetail ?? data.showcase}
+				fallbackName={ws.project.name}
+				loading={ws.showcaseLoading}
+				failed={ws.showcaseFailed}
+				saving={ws.showcaseSaving}
+				uploading={ws.showcaseUploading}
+				onRetry={() => void ws.loadShowcaseDetail()}
+				onSave={(input) => ws.saveShowcaseDetail(input)}
+				onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
+				onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
+			/>
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'analytics'}
+			title={m.analytics_title()}
+			subtitle={ws.project.name}
+			onclose={() => closeMobileSheet('analytics')}
+		>
+			<AnalyticsPanel
+				analytics={ws.analyticsData}
+				range={ws.analyticsRange}
+				loading={ws.analyticsLoading}
+				failed={ws.analyticsFailed}
+				onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
+				onRangeChange={(next) => void ws.loadAnalytics(next)}
 			/>
 		</Dialog>
 
@@ -2230,6 +2347,26 @@
 				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('branding')}>
 					<Icon icon={Sparkles} size={16} />
 					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_branding()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('media')}>
+					<Icon icon={Image} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_media()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('email')}>
+					<Icon icon={Mail} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_email()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('showcase')}>
+					<Icon icon={Presentation} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_showcase()}</span></span>
+					<Icon icon={ChevronRight} size={15} />
+				</button>
+				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('analytics')}>
+					<Icon icon={BarChart3} size={16} />
+					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.tool_analytics()}</span></span>
 					<Icon icon={ChevronRight} size={15} />
 				</button>
 				{#if ws.people}
@@ -3488,25 +3625,70 @@
 												onSave={(payload) => void ws.saveBranding(payload)}
 											/>
 										{:else if ws.sheet === 'seo'}
-											<DomainSeoPanel
-												mode="seo"
-												bind:seoTitle={ws.seoTitle}
-												bind:seoDescription={ws.seoDescription}
-												bind:seoOgTitle={ws.seoOgTitle}
-												bind:seoOgDescription={ws.seoOgDescription}
-												bind:seoOgImageUrl={ws.seoOgImageUrl}
-												bind:seoTwitterCard={ws.seoTwitterCard}
-												fallbackTitle={ws.project.name}
-												fallbackDescription={ws.project.description ?? ''}
-												previewHost={ws.liveUrl
-													? ws.liveUrl.replace(/^https?:\/\//, '')
-													: (ws.address?.hostname ?? 'your-app.nomi.app')}
-												canEditSeo={ws.canEditSeo}
-												seoSaving={ws.seoSaving}
-												seoUploading={ws.seoUploading}
-												onUploadSeoBanner={(file) => void ws.uploadSeoBanner(file)}
-												onRemoveSeoBanner={() => void ws.removeSeoBanner()}
-												onSaveSeo={(seo) => void ws.saveSeo(seo)}
+											<SeoAuditPanel
+												overview={ws.seoAudit}
+												loading={ws.seoAuditLoading}
+												failed={ws.seoAuditFailed}
+												running={ws.seoAuditRunning}
+												savingAutopilot={ws.seoAutopilotSaving}
+												canEdit={ws.canEditSeo}
+												onRetry={() => void ws.loadSeoAudit()}
+												onRunAudit={(auditType) => void ws.runSeoAudit(auditType)}
+												onSaveAutopilot={(patch) => void ws.saveSeoAutopilot(patch)}
+												onAskKoda={(check) => ws.askKodaToFixSeoCheck(check)}
+											/>
+										{:else if ws.sheet === 'media'}
+											<FilesMediaPanel
+												media={ws.mediaList}
+												loading={ws.mediaLoading}
+												failed={ws.mediaFailed}
+												uploading={ws.mediaUploading}
+												canEdit={ws.canEditSeo}
+												onRetry={() => void ws.loadMedia(ws.mediaFolder)}
+												onOpenFolder={(folder) => void ws.loadMedia(folder)}
+												onUpload={(files) => void ws.uploadMediaFiles(files)}
+												onCreateFolder={(name) => ws.createMediaFolder(name)}
+												onDelete={(ids) => void ws.deleteMediaItems(ids)}
+											/>
+										{:else if ws.sheet === 'email'}
+											<EmailPanel
+												projectId={ws.project.id}
+												overview={ws.emailOverview}
+												loading={ws.emailLoading}
+												failed={ws.emailFailed}
+												busy={ws.emailBusy}
+												canEdit={ws.canEditSeo}
+												onRetry={() => void ws.loadEmail()}
+												onRefresh={() => void ws.loadEmail()}
+												onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
+												onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
+												onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
+												onSendEmail={(input) => ws.sendProjectEmail(input)}
+												onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
+												onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
+												onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
+											/>
+										{:else if ws.sheet === 'showcase'}
+											<ShowcasePanel
+												showcase={ws.showcaseDetail ?? data.showcase}
+												fallbackName={ws.project.name}
+												loading={ws.showcaseLoading}
+												failed={ws.showcaseFailed}
+												saving={ws.showcaseSaving}
+												uploading={ws.showcaseUploading}
+												onRetry={() => void ws.loadShowcaseDetail()}
+												onSave={(input) => ws.saveShowcaseDetail(input)}
+												onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
+												onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
+											/>
+										{:else if ws.sheet === 'analytics'}
+											<AnalyticsPanel
+												analytics={ws.analyticsData}
+												range={ws.analyticsRange}
+												loading={ws.analyticsLoading}
+												failed={ws.analyticsFailed}
+												onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
+												onRangeChange={(next) => void ws.loadAnalytics(next)}
 											/>
 										{:else if ws.sheet === 'monitor' && ws.deploy}
 											<MonitorUsagePanel
