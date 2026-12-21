@@ -14,6 +14,25 @@ use nomi_realtime::{MqttPublisher, StreamEnvelope};
 // word" and add a short sentence around the label instead — find_by_intent_label's whole-word
 // fallback handles that, but only if the label isn't truncated out of the response first.
 const INTENT_CLASSIFICATION_MAX_TOKENS: u32 = 20;
+const ROUTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn complete_router_with_timeout(
+    provider: &dyn LlmProvider,
+    request: LlmRequest,
+    timeout: std::time::Duration,
+) -> Option<nomi_llm::LlmResponse> {
+    match tokio::time::timeout(timeout, nomi_llm::complete(provider, request)).await {
+        Ok(Ok(response)) => Some(response),
+        Ok(Err(err)) => {
+            tracing::warn!(error = %err, "intent classification failed; falling back to default agent");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(timeout_ms = timeout.as_millis() as u64, "intent classification timed out; falling back to default agent");
+            None
+        }
+    }
+}
 
 /// Classifies `text` against every built-in agent in `registry` plus every currently-active
 /// dynamic agent (fetched fresh from the DB, no cache), returning the matching agent — built-in
@@ -26,6 +45,33 @@ pub async fn classify_intent(
     text: &str,
 ) -> Arc<dyn SubAgent> {
     classify_intent_for(conn, provider, registry, catalog, None, text).await
+}
+
+/// Short casual greetings and acknowledgements that never need a specialist LLM router call.
+pub(crate) fn is_casual_chitchat(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 || trimmed.contains('@') || trimmed.contains("http://") || trimmed.contains("https://") {
+        return false;
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    matches!(
+        cleaned.as_str(),
+        "hi" | "hello" | "hey" | "heyy" | "yo" | "sup" | "ping" | "test" | "testing"
+            | "halo" | "hallo" | "hai" | "hei" | "p"
+            | "pagi" | "siang" | "sore" | "malam"
+            | "selamat pagi" | "selamat siang" | "selamat sore" | "selamat malam"
+            | "good morning" | "good afternoon" | "good evening" | "good night" | "morning" | "gm"
+            | "ok" | "okay" | "oke" | "okey" | "sip" | "siap" | "mantap" | "nice" | "cool" | "great" | "got it"
+            | "thanks" | "thank you" | "thx" | "ty" | "makasih" | "terima kasih" | "makasih ya" | "terima kasih ya"
+            | "bye" | "goodbye" | "dadah" | "see you"
+    )
 }
 
 /// `classify_intent` for `user_id`'s own crew: their own members join the admins' ones, and the
@@ -58,10 +104,11 @@ pub async fn classify_intent_for(
         reasoning_effort: Default::default(),
     };
 
-    let response = match nomi_llm::complete(provider, request).await {
-        Ok(r) => r,
-        Err(_) => return registry.default_agent(),
+    let route_started = std::time::Instant::now();
+    let Some(response) = complete_router_with_timeout(provider, request, ROUTER_TIMEOUT).await else {
+        return registry.default_agent();
     };
+    let route_ms = route_started.elapsed().as_millis() as u64;
 
     let label_text = response
         .content
@@ -77,7 +124,7 @@ pub async fn classify_intent_for(
             tracing::info!(agent = %agent.agent_type(), "classified intent to a switched-off agent; the default agent answers");
             return registry.default_agent();
         }
-        tracing::info!(agent = %agent.agent_type(), display_name = %agent.display_name(), label = %label_text.trim(), "classified intent to built-in agent");
+        tracing::info!(agent = %agent.agent_type(), display_name = %agent.display_name(), label = %label_text.trim(), route_ms, "classified intent to built-in agent");
         return agent;
     }
 
@@ -91,7 +138,7 @@ pub async fn classify_intent_for(
         Some(row) => Arc::new(DynamicAgent::from_row(row.clone(), catalog.clone())) as Arc<dyn SubAgent>,
         None => registry.default_agent(),
     };
-    tracing::info!(agent = %agent.agent_type(), display_name = %agent.display_name(), label = %label_text.trim(), "classified intent to agent");
+    tracing::info!(agent = %agent.agent_type(), display_name = %agent.display_name(), label = %label_text.trim(), route_ms, "classified intent to agent");
     agent
 }
 
@@ -340,4 +387,74 @@ pub async fn announce_switched_off(
     let text = locale.tf("crew.switched_off", &[("name", member)]);
     let default_name = registry.default_agent().display_name().into_owned();
     nomi_agent_core::engine::post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, &default_name, &text, None).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_casual_chitchat;
+
+    #[test]
+    fn fast_paths_short_greetings_and_acknowledgements() {
+        for msg in ["hi", "Hi!", "hello...", "halo", "Selamat pagi!", "thanks!", "terima kasih", "ok", "oke", "sip", "ping"] {
+            assert!(is_casual_chitchat(msg), "expected casual chitchat for {msg:?}");
+        }
+    }
+
+    #[test]
+    fn does_not_fast_path_real_requests_or_mentions() {
+        for msg in [
+            "check my spending this month",
+            "build a landing page",
+            "@Dana hi",
+            "hi can you check Jakarta weather",
+            "https://example.com",
+            "remind me at 5pm",
+        ] {
+            assert!(!is_casual_chitchat(msg), "expected router classification for {msg:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_router_with_timeout_returns_none_when_provider_stalls() {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::time::{Duration, Instant};
+        use nomi_llm::{ContentBlock, LlmError, LlmEventStream, LlmMessage, LlmProvider, LlmRequest, LlmRole};
+
+        struct SlowProvider(Duration);
+
+        impl LlmProvider for SlowProvider {
+            fn complete_stream<'life0, 'async_trait>(
+                &'life0 self,
+                _request: LlmRequest,
+            ) -> Pin<Box<dyn Future<Output = Result<LlmEventStream, LlmError>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                let delay = self.0;
+                Box::pin(async move {
+                    tokio::time::sleep(delay).await;
+                    Err(LlmError::ProviderError("delayed".to_string()))
+                })
+            }
+        }
+
+        let provider = SlowProvider(Duration::from_millis(250));
+        let request = LlmRequest {
+            system: Some("route".to_string()),
+            messages: vec![LlmMessage {
+                role: LlmRole::User,
+                content: vec![ContentBlock::Text { text: "hello world".to_string() }],
+            }],
+            tools: vec![],
+            max_tokens: 20,
+            enable_reasoning: false,
+            reasoning_effort: Default::default(),
+        };
+        let started = Instant::now();
+        let response = super::complete_router_with_timeout(&provider, request, Duration::from_millis(30)).await;
+        assert!(response.is_none());
+        assert!(started.elapsed() < Duration::from_millis(200), "router timeout should return quickly");
+    }
 }

@@ -4,9 +4,25 @@
 
 export type SettledRefresh = { schedule: () => void; cancel: () => void };
 
-export function settledRefresh(run: () => void, navigating: () => boolean, { wait = 400, retry = 100 }: { wait?: number; retry?: number } = {}): SettledRefresh {
+export const isBrowserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+export function whenOnline(run: () => void, online: () => boolean = isBrowserOnline): boolean {
+	if (!online()) return false;
+	run();
+	return true;
+}
+
+export function settledRefresh(
+	run: () => void,
+	navigating: () => boolean,
+	{ wait = 400, retry = 100, online = isBrowserOnline }: { wait?: number; retry?: number; online?: () => boolean } = {},
+): SettledRefresh {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const attempt = () => {
+		if (!online()) {
+			timer = undefined;
+			return;
+		}
 		if (navigating()) {
 			timer = setTimeout(attempt, retry);
 			return;

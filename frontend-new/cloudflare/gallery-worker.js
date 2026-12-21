@@ -248,7 +248,7 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 				const baseBranch = await resolveBaseBranch(repo, token, url.searchParams.get('branch') || '');
 				const commitsRes = await gh(repo, `/commits?sha=${encodeURIComponent(baseBranch)}&per_page=15`, token);
 				if (!commitsRes.ok) {
-					return json({ ok: false, message: 'Could not read deploy history from GitHub.' }, 502);
+					return json({ ok: true, baseBranch, deploys: [], fallback: true }, 200);
 				}
 				const commits = await commitsRes.json();
 				const stagingUrl = env.STAGING_FLOWS_URL || 'https://nomi-gallery-staging.nomi.workers.dev/flows';

@@ -13,7 +13,7 @@
   <link id="theme-link" rel="stylesheet" href="_runtime/html-ppt/themes/obsidian-keynote.css" />
   <style>
     .slide { padding: 96px 120px; gap: 36px; }
-    .eyebrow { font-family: var(--font-mono); font-size: 18px; color: var(--text-2); letter-spacing: 0.08em; text-transform: uppercase; }
+    .meta { font-size: 20px; font-weight: 500; color: var(--text-2); }
     .big-statement { font-family: var(--font-display); font-size: 86px; line-height: 1.02; letter-spacing: -0.035em; max-width: 15ch; margin: 0; }
     .sub { font-size: 30px; color: var(--text-2); max-width: 42ch; line-height: 1.45; margin: 0; }
   </style>
@@ -21,7 +21,7 @@
 <body>
   <div class="deck">
     <section class="slide" data-design-id="slide-1-cover" data-title="Nomi 2.0">
-      <div class="eyebrow">Nomi 2.0 · 26 Jul 2026</div>
+      <div class="meta">Nomi 2.0 · 26 Jul 2026</div>
       <h1 class="big-statement">Build real software. Own every line.</h1>
       <p class="sub">Meet Nomi's crew of specialist agents with full repository export from day one.</p>
       <aside class="notes">Pause after the headline. Contrast ownership and portability with locked-in no-code builders.</aside>

@@ -2,19 +2,29 @@ package ai.nomi.app.screens.reminders
 
 import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.Executor
-import ai.nomi.data.RemindersRepository
-import ai.nomi.network.CreateReminderRequestDto
-import ai.nomi.network.RemindersResponseDto
+import ai.nomi.data.RemindersResponseDto
+import ai.nomi.data.toOverviewDto
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
+import ai.nomi.driver.observeSnapshot
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val SNOOZE_10_MIN = 10L
 private const val SNOOZE_60_MIN = 60L
 private const val SNOOZE_DAY_MIN = 1440L
+private const val COLLECTION_REMINDERS = "reminders"
+private const val SCOPE_ALL = "all"
 
 data class RemindersUiState(
     val loading: Boolean = true,
@@ -25,41 +35,86 @@ data class RemindersUiState(
 )
 
 class RemindersViewModel(
-    private val repository: RemindersRepository,
+    private val driver: ChatCoreDriver,
     private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RemindersUiState())
     val uiState: StateFlow<RemindersUiState> = _uiState.asStateFlow()
 
+    private var hasSyncedOnce = false
+
     init {
+        observeReminders()
         loadReminders()
     }
 
-    fun loadReminders() {
+    private fun observeReminders() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(loading = true, error = null)
-            repository.getReminders().onSuccess { response ->
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    reminders = response,
-                    error = null,
-                )
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: load") { error, _ ->
-                    _uiState.value = _uiState.value.copy(loading = false, error = error.message)
-                    errorCenter?.report(error, onRetry = ::loadReminders)
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Reminders,
+                    extract = { (it as? SnapshotData.Reminders)?.value },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.DomainCollectionUpdated -> payload.collection == COLLECTION_REMINDERS
+                            is DomainEvent.SynchronizationCompleted ->
+                                payload.scope == SCOPE_ALL || payload.scope == COLLECTION_REMINDERS
+                            is DomainEvent.AccountChanged,
+                            is DomainEvent.UserAuthenticated,
+                            is DomainEvent.WorkspaceChanged,
+                            -> true
+                            else -> false
+                        }
+                    },
+                ).collect { snapshot ->
+                    val overview = snapshot.toOverviewDto()
+                    if (overview != null || snapshot.lastUpdatedMs != null || hasSyncedOnce) {
+                        _uiState.update { current ->
+                            current.copy(
+                                loading = false,
+                                reminders = overview ?: current.reminders,
+                                error = if (overview != null) null else current.error,
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Executor.handle(e, context = "reminders: observe") { error, _ ->
+                    _uiState.update { it.copy(loading = false, error = error.message) }
                 }
             }
         }
     }
 
+    fun loadReminders() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(loading = it.reminders == null, error = null) }
+            val outcome = Executor.run(
+                context = "reminders: load",
+                onError = { error, _ ->
+                    hasSyncedOnce = true
+                    _uiState.update { it.copy(loading = false, error = error.message) }
+                    errorCenter?.report(error, onRetry = ::loadReminders)
+                },
+            ) {
+                driver.execute(CoreCommand.Refresh(SyncScope.Reminders))
+            }
+            if (outcome != null) {
+                hasSyncedOnce = true
+                _uiState.update { it.copy(loading = false) }
+            }
+        }
+    }
+
     fun openCreateSheet() {
-        _uiState.value = _uiState.value.copy(createSheetOpen = true)
+        _uiState.update { it.copy(createSheetOpen = true) }
     }
 
     fun closeCreateSheet() {
-        _uiState.value = _uiState.value.copy(createSheetOpen = false)
+        _uiState.update { it.copy(createSheetOpen = false) }
     }
 
     fun createReminder(
@@ -69,60 +124,67 @@ class RemindersViewModel(
         notes: String?,
     ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(saving = true)
-            val req = CreateReminderRequestDto(
-                title = title.trim(),
-                dueAt = dueAt,
-                recurrence = recurrence?.takeIf { it.isNotBlank() },
-                notes = notes?.takeIf { it.isNotBlank() },
-            )
-            repository.createReminder(req).onSuccess {
-                _uiState.value = _uiState.value.copy(saving = false, createSheetOpen = false)
-                loadReminders()
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: create") { error, _ ->
-                    _uiState.value = _uiState.value.copy(saving = false, error = error.message)
+            _uiState.update { it.copy(saving = true) }
+            val outcome = Executor.run(
+                context = "reminders: create",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(saving = false, error = error.message) }
                     errorCenter?.report(error) { createReminder(title, dueAt, recurrence, notes) }
-                }
+                },
+            ) {
+                driver.execute(
+                    CoreCommand.CreateReminder(
+                        title = title.trim(),
+                        dueAt = dueAt,
+                        recurrence = recurrence?.takeIf { it.isNotBlank() },
+                        note = notes?.takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
+            if (outcome != null) {
+                _uiState.update { it.copy(saving = false, createSheetOpen = false) }
             }
         }
     }
 
     fun markDone(id: String) {
         viewModelScope.launch {
-            repository.markDone(id).onSuccess {
-                loadReminders()
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: mark done") { error, _ ->
-                    _uiState.value = _uiState.value.copy(error = error.message)
+            Executor.run(
+                context = "reminders: mark done",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(error = error.message) }
                     errorCenter?.report(error) { markDone(id) }
-                }
+                },
+            ) {
+                driver.execute(CoreCommand.CompleteReminder(reminderId = id))
             }
         }
     }
 
     fun cancelReminder(id: String) {
         viewModelScope.launch {
-            repository.cancelReminder(id).onSuccess {
-                loadReminders()
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: cancel") { error, _ ->
-                    _uiState.value = _uiState.value.copy(error = error.message)
+            Executor.run(
+                context = "reminders: cancel",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(error = error.message) }
                     errorCenter?.report(error) { cancelReminder(id) }
-                }
+                },
+            ) {
+                driver.execute(CoreCommand.CancelReminder(reminderId = id))
             }
         }
     }
 
     fun snooze(id: String, minutes: Long) {
         viewModelScope.launch {
-            repository.snooze(id, minutes).onSuccess {
-                loadReminders()
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: snooze") { error, _ ->
-                    _uiState.value = _uiState.value.copy(error = error.message)
+            Executor.run(
+                context = "reminders: snooze",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(error = error.message) }
                     errorCenter?.report(error) { snooze(id, minutes) }
-                }
+                },
+            ) {
+                driver.execute(CoreCommand.SnoozeReminder(reminderId = id, until = minutes.toString()))
             }
         }
     }
@@ -133,13 +195,14 @@ class RemindersViewModel(
 
     fun cancelScheduledTask(id: String) {
         viewModelScope.launch {
-            repository.cancelScheduledTask(id).onSuccess {
-                loadReminders()
-            }.onFailure { throwable ->
-                Executor.handle(throwable, context = "reminders: cancel scheduled task") { error, _ ->
-                    _uiState.value = _uiState.value.copy(error = error.message)
+            Executor.run(
+                context = "reminders: cancel scheduled task",
+                onError = { error, _ ->
+                    _uiState.update { it.copy(error = error.message) }
                     errorCenter?.report(error) { cancelScheduledTask(id) }
-                }
+                },
+            ) {
+                driver.execute(CoreCommand.CancelScheduledTask(taskId = id))
             }
         }
     }

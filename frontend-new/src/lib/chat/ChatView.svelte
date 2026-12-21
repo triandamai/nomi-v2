@@ -19,6 +19,7 @@
 	import { formatGroupName, getGroupChat, mentionedAgents, rememberGroupChat, renameGroupChat } from '$lib/chat/dmThreads';
 	import { startChat } from '$lib/chat/start';
 	import { later } from '$lib/chat/later';
+	import { whenOnline } from '$lib/live/settle';
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
@@ -105,12 +106,15 @@
 		onactivity?: () => void;
 		/** Optional raw chat-event observer so parent workspaces can react without opening a duplicate socket. */
 		onevent?: (event: ChatEvent) => void;
+		/** Optional files and draft text queued by a parent workspace (for example, annotated preview sketches). */
+		pendingAttachments?: { id: string; files: File[]; text?: string } | null;
+		onAttachmentsHandled?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -551,7 +555,7 @@
 			}
 			case 'SessionRenamed':
 				header.title = event.title;
-				void invalidate('app:shell');
+				whenOnline(() => void invalidate('app:shell'));
 				break;
 			case 'SessionDeleted':
 				if (!later.pending(chatId)) void goto('/chats', { replaceState: true });
@@ -567,14 +571,16 @@
 				opened(resumed) {
 					// Nothing missed is replayed: what happened meanwhile comes with a reload.
 					if (resumed && !turn.end) turn = idleTurn();
-				void readCrewAtWork();
-					void invalidate('chat:page');
+					whenOnline(() => {
+						void readCrewAtWork();
+						void invalidate('chat:page');
+					});
 					onactivity?.();
 				},
 				event: onEvent,
 				lost(code) {
 					if (code === 4401) header.signedOutDraft = '';
-					else void invalidate('chat:page');
+					else whenOnline(() => void invalidate('chat:page'));
 				},
 			},
 		});
@@ -1549,6 +1555,24 @@
 	// What's in the composer is kept as it changes (an empty one keeps nothing).
 	$effect(() => saveDraft(chatId, { text: draft, files: uploads.uploaded }));
 
+	let lastAttachmentBatchId: string | null = null;
+	$effect(() => {
+		const batch = pendingAttachments;
+		if (!batch || batch.id === lastAttachmentBatchId) return;
+		lastAttachmentBatchId = batch.id;
+		untrack(() => {
+			if (batch.files.length > 0) {
+				removedLine = null;
+				uploads.add(batch.files);
+			}
+			if (batch.text) {
+				draft = draft.trim() ? `${batch.text}\n\n${draft}` : batch.text;
+			}
+			onAttachmentsHandled?.();
+			void tick().then(() => field?.focus());
+		});
+	});
+
 	// The viewer (G12): a sent file opened beside the chat (a PDF at page 1, the browser's own
 	// reader drawing it), a photo in the lightbox; anything else downloads.
 	type Viewer = { file: SentFile; trigger: HTMLElement | null; status: 'loading' | 'ready' | 'error'; pages: number | null; page: number; started: number; code: string | null; attempt: number };
@@ -2099,10 +2123,10 @@
 						{:else if phone && retried && firstOfTurn && message.created_at > retried.after}
 							{@render v4Note(m.phone_retried_note({ seconds: String(retried.seconds) }), Hourglass, 'start', true)}
 						{/if}
-						{#if entry.reasoning.length > 0}
+						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
 							<ThinkingTimeline
 								elapsed={v4ThinkingElapsed(message.id)}
-								steps={v4ThinkingSteps(entry.reasoning)}
+								steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
 							/>
 						{/if}
 						{#if !entry.thinkingOnly}
@@ -2435,18 +2459,24 @@
 					{:else if retrying}
 						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
 					{/if}
-					{#if mainThinking}
+					{@const liveActivities = turn.activities ?? []}
+					{#if mainThinking || liveActivities.length > 0}
 						<ThinkingTimeline
 							working={!turn.reply.text && working}
+							defaultOpen={!turn.reply.text && working}
 							elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
-							steps={v4ThinkingSteps([mainThinking])}
+							steps={[
+								...liveActivities,
+								...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
+							]}
 						/>
 					{:else if !turn.reply.text && working}
-						<div class="cv-v4-live-step" role="status" aria-live="polite">
-							<span class="cv-v4-pulse-dot" aria-hidden="true"></span>
-							<span>{phaseLabel}</span>
-							{#if elapsed}<span class="cv-v4-step-time">{elapsed}</span>{/if}
-						</div>
+						<ThinkingTimeline
+							working
+							defaultOpen
+							elapsed={elapsed || '1s'}
+							steps={[{ tool: phaseLabel, kind: 'think' }]}
+						/>
 					{/if}
 					{#if turn.reply.text}
 						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
@@ -3414,14 +3444,6 @@
 			background: var(--nv-surface-2);
 			color: var(--nv-text);
 		}
-	}
-
-	.cv-v4-live-step {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		color: var(--nv-text-2);
 	}
 
 	.cv-v4-pulse-dot {

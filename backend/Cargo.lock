@@ -3687,6 +3687,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomi-fly"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "hex",
+ "hmac 0.12.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "thiserror 1.0.69",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "nomi-i18n"
 version = "0.1.0"
 dependencies = [
@@ -3747,8 +3765,11 @@ dependencies = [
 name = "nomi-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "rand 0.8.7",
  "reqwest",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "wiremock",
 ]
@@ -3866,6 +3887,7 @@ dependencies = [
  "nomi-auth",
  "nomi-cloudflare",
  "nomi-embedding",
+ "nomi-fly",
  "nomi-i18n",
  "nomi-legal",
  "nomi-llm",
@@ -3944,6 +3966,21 @@ dependencies = [
 [[package]]
 name = "nomi-skills"
 version = "0.1.0"
+
+[[package]]
+name = "nomi-sora-lab"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nomi-agent-core",
+ "nomi-agent-design",
+ "resvg",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "nomi-soul"

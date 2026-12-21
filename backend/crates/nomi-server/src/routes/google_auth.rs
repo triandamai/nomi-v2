@@ -39,7 +39,10 @@ fn sign_in_error(e: SignInError) -> (StatusCode, String) {
             return (StatusCode::INTERNAL_SERVER_ERROR, "Google sign-in failed. Try again.".to_string());
         }
         SignInError::LinkedElsewhere => StatusCode::CONFLICT,
-        SignInError::BetaClosed => StatusCode::FORBIDDEN,
+        SignInError::BetaClosed
+        | SignInError::RegistrationDisabled
+        | SignInError::LoginDisabled
+        | SignInError::AuthRestricted => StatusCode::FORBIDDEN,
         _ => StatusCode::BAD_REQUEST,
     };
     (status, e.to_string())
@@ -138,14 +141,16 @@ async fn finish_response(state: &AppState, headers: &axum::http::HeaderMap, fini
 pub async fn callback(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<CallbackRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
     // `finish` trades the code with the address kept for this state.
     let config = sign_in_config(None).await?;
-    let finished = google_sign_in::finish(&state.pool, &state.http_client, &config, &req.code, &req.state).await.map_err(sign_in_error)?;
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    let finished = google_sign_in::finish_with_policy(&state.pool, &state.http_client, &config, &req.code, &req.state, &policy).await.map_err(sign_in_error)?;
     finish_response(&state, &headers, finished).await
 }
 
 /// Public: native sign-in with a Google-issued OIDC ID token.
 pub async fn id_token(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<IdTokenRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
     let config = sign_in_config(None).await?;
-    let finished = google_sign_in::finish_id_token(
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    let finished = google_sign_in::finish_id_token_with_policy(
         &state.pool,
         &state.http_client,
         &config,
@@ -153,6 +158,7 @@ pub async fn id_token(State(state): State<AppState>, headers: axum::http::Header
         req.nonce.as_deref(),
         req.invite_code,
         req.attribution,
+        &policy,
     )
     .await
     .map_err(sign_in_error)?;

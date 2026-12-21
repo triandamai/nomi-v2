@@ -1,15 +1,15 @@
 ---
 name: nomi-interface-craft
-description: Nomi's interface craft rules, learned from all 21 issues of the Interfaces magazine (interfaces.dev) and mapped onto v4 `$lib/ui` tokens and Svelte 5. Use before building or reviewing any v4 screen, form, transition, sheet or gesture, above all multi-step flows (sign-in, verify, onboarding, consent), and whenever you are deciding whether something should animate at all.
+description: Nomi's interface craft rules, learned from all 21 issues of the Interfaces magazine (interfaces.dev) and REA-Web's micro-interactions, web-animations, and interactive-showcases disciplines, mapped onto v4 `$lib/ui` tokens and Svelte 5. Use before building or reviewing any v4 screen, form, transition, sheet, showcase, or gesture, above all multi-step flows (sign-in, verify, onboarding, consent), and whenever you are deciding whether something should animate at all.
 ---
 
 # Interface craft for Nomi v4
 
 Three layers, read in this order:
 
-1. `DESIGN.md` (repo root) is Nomi's authoritative Design Agent constitution blending Nomi tokens, Interfaces.dev (21 issues), and Emil Kowalski's 16 web-craft skills.
+1. `DESIGN.md` (repo root) is Nomi's authoritative Design Agent constitution blending Nomi tokens, Interfaces.dev (21 issues), Emil Kowalski's web-craft skills, Taste Skill 2.6, and REA-Web.
 2. `design-system` says where things live: layers, tokens, the component index and the "not X, use Y" list.
-3. This skill holds the Svelte 5 judgment calls and Nomi v4 values; the `better-*`, `emil-design-eng`, `mobile-native`, `apple-design`, `animate`, `interrupt-ui`, `fix-layout-shift`, `viewport-audit`, and `interface-review` skills carry the detailed workflows.
+3. This skill holds the Svelte 5 judgment calls and Nomi v4 values; `better-*`, `emil-design-eng`, `mobile-native`, `apple-design`, `animate`, `interrupt-ui`, `fix-layout-shift`, `micro-interactions`, `web-animations`, `interactive-showcases`, `viewport-audit`, and `interface-review` carry the detailed workflows.
 
 The magazine is paid. Never paste its text, code or demos into the repo. Write the rule in our own words and link the issue (sources at the end).
 
@@ -24,7 +24,7 @@ The magazine is paid. Never paste its text, code or demos into the repo. Write t
 - **Ask for building blocks, not pictures.** "AuthCard on the code step, OtpInput, padding 16" gets the right result. "Make it look like this screenshot" changes everything. (#21)
 - **Review every animation slowed down** to 0.25× and 0.125× (Chrome DevTools → Animations panel) before calling it done. Speed hides clipped labels, empty frames and one-pixel jumps. (#10)
 
-## 2. Motion values
+## 2. Motion values, State-Table Discipline & Cheapest-Tool Ladder
 
 | What moves | Duration | Easing | Starts from |
 | --- | --- | --- | --- |
@@ -55,10 +55,39 @@ The magazine is paid. Never paste its text, code or demos into the repo. Write t
   - never `left`/`top`, never `transition: all`, never `scale(0)` entrances (start from `0.95–0.98`);
   - never drive a child's `transform` via a parent CSS variable during drags;
   - turn transitions off during a theme switch.
-- **Mobile-native & touch craft (Emil + Apple HIG):**
+- **Mobile-native & touch craft (Emil + `apple-design`):**
   - gate all hover rules behind `@media (hover: hover) and (pointer: fine)`;
   - set `touch-action: manipulation`, `-webkit-tap-highlight-color: transparent`, and `user-select: none` on controls (never on message/body text);
-  - inside `@container (max-width: 440px)`, upgrade card footer buttons to `min-height: 44px; font-size: 13.5px; border-radius: var(--nv-r-md)` with full-width single/stacked CTAs or equal 50/50 secondary+primary pairs (see `.agents/rules/mobile-adaptive-components.md`).
+  - inside `@container (max-width: 440px)`, upgrade card footer buttons to `min-height: 44px; font-size: var(--nv-text-control); border-radius: var(--nv-r-md)` with 100% single CTAs, 50/50 secondary+primary pairs, or 3+ buttons as 2 secondary 50/50 on row 1 above a full-width primary on row 2 preserving DOM order = visual order (see `.claude/rules/mobile-adaptive-components.md`).
+
+### Micro-interactions state-table discipline (`micro-interactions`)
+
+Inventory every interactive element type in the build once (primary/secondary button, text/nav/card link, icon button, input, select, checkbox, switch, tab, accordion trigger, menu item, copy button) and specify all five states explicitly, labeling `Source` in strict evidence order (`observed` → `inferred` → `default`):
+
+| Element | Rest | Hover | Press | Focus-visible | Disabled | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| Primary button (`variant="primary"`) | `--nv-accent` fill | `@media (hover: hover)` subtle shift, `--nv-dur-fast` `ease` | `scale(0.97)` on pointer-down, zero delay (`< 100ms`) | Instant `2px solid var(--nv-accent)` ring | Reduced contrast/opacity, zero hover or press | default |
+
+- **Box-stability rule:** An element's box never changes size between states (no hover padding/border jump that shifts neighbors; copy buttons swap icon rather than label).
+- **Keyboard silence:** Never animate items triggered solely by keyboard typing or shortcut sequences.
+- **Verification:** Confirm press feedback `< 100ms` via Event Timing API, capture real `Tab` focus rings (especially `:has(:focus-visible)` containers), and confirm the resting page matches static layout parity.
+
+### Cheapest-tool ladder & resting-layout invariant (`web-animations`)
+
+Always choose the first option in this ladder that solves the motion — never add a library just because an external reference used one:
+
+| Need | Cheapest tool |
+| --- | --- |
+| Hover, press, focus, toggle, micro-feedback | CSS transitions naming exact properties |
+| Entrance on load; marquee, pulse, float | CSS `@keyframes` (`animation-fill-mode: both`, or `infinite` paused off-screen & on hover/focus) |
+| Public-page reveal when scrolled into view | One shared `IntersectionObserver` toggling a CSS class once (app shell routes skip scroll reveals) |
+| Progress tied to scroll position | CSS scroll-driven animation (`animation-timeline: view()`) inside `@supports` with a static fallback |
+| Counter, typewriter | Small client block using `requestAnimationFrame` |
+| Springs, layout animation, exit, shared-element moves | Svelte `Spring` / `Tween` / `crossfade()` / `animate:flip` (or `motion` only outside Svelte) |
+| Pinned scroll scenes or complex timeline choreography | GSAP + ScrollTrigger only when clearly required and dependency approved |
+
+- **Visible without JS:** Content is complete and readable with JavaScript disabled. Hide elements before a reveal only after script readiness is confirmed (e.g. `html.js-ready`), never leaving blank sections if JS fails or stalls.
+- **Resting state = static layout:** Every animation ends at its exact resting static layout with zero leftover transforms; reveals fire once unless specified otherwise.
 
 ## 3. Svelte 5 equivalents
 
@@ -75,7 +104,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 | `whileTap`, `whileHover` | `:active`, and `:hover` inside `@media (hover: hover)` |
 | `whileInView` | We don't do scroll reveals inside the app |
 
-## 4. Flow patterns
+## 4. Flow patterns & Interactive Showcases
 
 ### Multi-step card: sign-in, then verify (#11)
 
@@ -111,7 +140,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 
 ### Bottom sheets (`Dialog` and `Popover` on a phone)
 
-- **Open and close:** the sheet rises over `--nv-dur-sheet` while the backdrop fades over `--nv-dur-menu`. The exit is shorter.
+- **Open and close:** the sheet rises over `--nv-dur-sheet` while the backdrop fades over `--nv-dur-menu`. The exit is shorter. (Modal `Dialog`/`Popover` bottom sheets only — Muse-style left slide-push navigation drawers translate main content at `scale(1)` with zero dark scrim and zero edge drop shadow.)
 - **Drag to dismiss:**
   - y axis only; it takes over after about 3 px;
   - it starts from the handle or header, or from content already scrolled to the top;
@@ -133,6 +162,26 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 - Actions revealed one by one as the distance grows.
 - Always a non-drag way to the same actions.
 
+### Interactive showcases (`interactive-showcases`)
+
+A static picture of an operable widget is never a showcase. Every interactive section (tabs, FAQ accordions, carousels, pricing toggles, comparison sliders, copyable code, scripted demos) must be built as **real accessible DOM**:
+
+| Showcase | Element and roles | Keyboard contract |
+| --- | --- | --- |
+| Feature or code switcher | `role="tablist"`, `role="tab"`, `role="tabpanel"` | Arrow keys move, Home/End jump, Tab leaves |
+| FAQ / expandable rows | `<button aria-expanded aria-controls>` or `<details>` | Enter and Space toggle |
+| Galleries / testimonials / logos | Scroll-snap list + accessible Previous/Next buttons | Focusable controls, arrow keys when focused |
+| Mode / billing toggle | `role="switch"` or radio group | Space toggles, arrows in radio group |
+| Before / after comparison | `<input type="range">` over two stacked images | Arrow keys move handle |
+| Code sample | `<button>` with `aria-live="polite"` status + constant-width icon swap | Enter and Space |
+| Lightbox / video modal | `<dialog>` with `showModal()` | Escape closes, focus trapped and returned |
+| Video section | `<video>` with WebP poster, controls, `preload="none"` + HLS/206 stream | Native |
+| Scripted product demo | Real DOM timeline with explicit Pause control | Pauses on hover & focus, stops off-screen, static under reduced motion |
+
+- **Tallest-state height reservation (0.00 CLS):** Reserve the height of the tallest state (CSS Grid single-cell `grid-area: 1 / 1` overlay or measured container `min-height`) so switching tabs, accordions, or demo steps never jumps the page.
+- **Server-complete state 1:** Render the default state on the server so the showcase is complete before JS loads and in static screenshots.
+- **Honest states:** Collect real state copy; mark unavailable reference states `inferred` (never invent testimonials, prices, customer names, or metrics). Keep transitions under 300 ms.
+
 ## 5. Forms and input (#14, #15, #18)
 
 - **A real `<form>`:** Enter submits and password managers recognise it. Native elements first.
@@ -143,13 +192,13 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
   - focus the first invalid field.
   - A form-level `role="alert"` only for a failure that blocks everything.
 - **The right keyboard and autofill:** `type="email"` + `autocomplete="email"`, `autocomplete="name"`, `organization`, `url`, `one-time-code`, and `enterkeyhint="next"` or `"go"`.
-- **Never block paste.** Inputs are 16 px or larger on a phone (the `phone` text step), so Safari never zooms. Never set `maximum-scale`.
+- **Never block paste.** Inputs are 16 px or larger on a phone (`@media (pointer: coarse)` / mobile rules), so Safari never zooms. Never set `maximum-scale`.
 - **An error is never color alone:** an icon and a sentence go with it.
 - **Never expose raw error codes in UI (critical):** never render HTTP status numbers, internal backend keys (`429 · too_many_codes`, `410 · expired`, `502 · email_failed`), OAuth provider error slugs, or stack traces inside alerts or error states. State what happened in plain language and what to do next; log technical codes server-side only.
 
 ## 6. Type (#13, #14)
 
-- **Sizes:** use the steps in `app.css` (`text-body`, `text-ui`, `text-caption`, `text-phone*`, `text-heading`), never an ad-hoc size. Nothing below 12 px for text people must read.
+- **Sizes:** use the 5-step `--nv-text-*` tokens in `src/lib/ui/tokens.css` (`--nv-text-kpi`, `--nv-text-title`, `--nv-text-body`, `--nv-text-control`, `--nv-text-meta`), never ad-hoc half-pixel sizes. (Legacy `app.css` classes such as `text-ui`/`text-phone*` apply only to legacy v3 `$lib/ds` routes.) Nothing below 12 px for text people must read.
 - **Spacing:**
   - headings near 1.1 line height, with slightly negative tracking at display sizes;
   - body 1.5–1.6;
@@ -163,6 +212,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
   - every truncated value has a way to see it in full;
   - long URLs and ids get `overflow-wrap: anywhere`;
   - a flex child that holds text gets `min-width: 0`.
+  - Protect narrow `320px` viewports at `20px`/`32px` large-font scaling so prices/currency units don't split awkwardly or clip.
 - **Characters:** typographic quotes and the single ellipsis character (“ ” ’ …) in copy.
 - **Case:** uppercase comes from CSS; the copy stays sentence case.
 - **Fonts:** `font-synthesis: none`, so the browser never fakes a weight or an italic.
@@ -177,7 +227,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 - **Gradients:**
   - interpolate `in oklab`; say so explicitly on radial layers too;
   - `in oklch` only when the hue arc is the point.
-- **Contrast:** check against what is really behind the text. On the aura mist or a photo, small text sits on a solid surface.
+- **Contrast:** check against what is really behind the text. On the aura mist or a photo, small text sits on a solid surface (`--nv-surface`, pure white `oklch(1 0 0)` in Light mode).
 - **Charts:**
   - one OKLCH row built from our hues;
   - marks at 3:1 or more against the surface;
@@ -186,7 +236,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 ## 8. Surfaces and details (#8, #18, #19)
 
 - **Concentric radius:** outer = inner + gap. An `--nv-r-sm` (8 px) control inside 6 px of padding sits in an `--nv-r-lg` (14 px) container.
-- **Depth:** layered shadow tokens (`--nv-panel-shadow`, `--nv-shadow-card`, `--nv-shadow-float`) instead of a hard border on surfaces over imagery or the aura.
+- **Depth:** layered shadow tokens (`--nv-panel-shadow`, `--nv-shadow-card`, `--nv-shadow-float`) instead of a hard border on surfaces over imagery or the aura. On Light mode marketing frames, Aura canvases, and OG cards, pair pure white `--nv-surface` (`oklch(1 0 0)`) with hairline `1px solid var(--nv-border)`.
 - **Images and avatars:**
   - images get `outline: 1px solid var(--nv-img-outline); outline-offset: -1px`;
   - avatars follow the border language of whatever sits next to them.
@@ -201,7 +251,7 @@ The magazine's examples use Motion for React. We don't add Motion. Translate ins
 
 - **Focus:**
   - the `:focus-visible` ring from `tokens.css`; never `outline: none` without a replacement;
-  - `tabindex` only `0` or `-1`.
+  - `tabindex` only `0` or `-1`; verify `:has(:focus-visible)` wrappers with real `Tab` captures.
 - **Hit areas:**
   - 44 px on touch;
   - 32 px or more for desktop icon controls, extended with a pseudo-element;
@@ -229,19 +279,21 @@ On top of that:
 
 - **`class` on a `$lib/ui` component only places it** (margin, grid or flex placement, a width within a layout). It never restyles it (radius, height, padding, color). Need a new look? Add a variant.
 - **A lint message names the fix,** not only the fault.
-- **After a visual change, take screenshots and look at them:** 390 and 1280 wide, plus 820 and 320 for flows. Report what you saw running and what you didn't as two lists; anything unseen is "unverified".
+- **After a visual change, take screenshots and look at them:** 1280, 820, 390, and 320 (plus `20px`/`32px` reflow). Report what you saw running and what you didn't as two lists ending with a `Coverage:` line; anything unseen is "unverified".
 - **Turn repeat corrections into rules:** when the same correction comes up twice, add it to the `design-system` skill.
 
 ## Before you hand off
 
-- [ ] Every animation passes the frequency test, has a reduced-motion form and was watched at 0.125×.
+- [ ] Every interactive element has a complete `Rest / Hover / Press / Focus-visible / Disabled` state table with zero box-size shifts, Event Timing `< 100ms`, and real `Tab` verification.
+- [ ] Every animation passes the frequency test, uses the cheapest tool on the ladder, stays visible without JS, ends at the resting static layout, has a reduced-motion form, and was watched at 0.125×.
 - [ ] Durations and easing come from the `--nv-dur-*` / `--nv-ease-out` tokens. Nothing bounces, nothing uses `transition: all`.
+- [ ] Interactive showcases use real accessible DOM, render state 1 on the server, reserve the tallest state's height for 0.00 CLS, and pause autoplay on hover/focus/off-screen.
 - [ ] Popovers grow from their trigger. Anything toggled can reverse mid-flight.
 - [ ] Forms validate on submit, focus the first invalid field and use the right `autocomplete`, `inputmode` and `enterkeyhint`.
 - [ ] Focus moves on step changes and is trapped in sheets. Back pops a step on a phone. Gates can't be dismissed.
 - [ ] Touch targets are 44 px. Inputs are 16 px or larger on a phone. Every number that changes or lines up is `tabular-nums`.
 - [ ] No color-only signal. Text contrast is checked against the real background, in dark and light.
-- [ ] Screenshots at 1280, 820, 390 and 320. The report separates what was seen from what is unverified.
+- [ ] Screenshots at 1280, 820, 390, and 320 (`20px`/`32px` reflow), ending with a `Coverage:` line separating observed checks from what is unverified.
 
 ## Sources
 

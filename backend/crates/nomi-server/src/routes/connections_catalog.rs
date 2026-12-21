@@ -127,6 +127,11 @@ pub struct McpServer {
     pub name: String,
     pub url: String,
     pub created_at: DateTime<Utc>,
+    pub auth_kind: String,
+    pub connected: bool,
+    /// `ok`, `expired`, or `none`.
+    pub status: String,
+    pub last_used_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -155,6 +160,13 @@ pub const RECOMMENDED_DESIGN_MCP_SERVERS: &[RecommendedMcpServer] = &[
         auth: "oauth",
         built_in: false,
     },
+    RecommendedMcpServer {
+        name: "figma",
+        url: "https://mcp.figma.com/mcp",
+        description: "Read Figma frames, variables, and design tokens",
+        auth: "oauth",
+        built_in: false,
+    },
 ];
 
 #[derive(Serialize)]
@@ -178,18 +190,29 @@ fn server_error<E: std::fmt::Display>(e: E) -> ApiError {
     api_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error")
 }
 
+pub(crate) const MCP_SERVER_SELECT_COLUMNS: &str = "id, name, url, created_at, auth_kind, \
+     (auth_kind = 'none' OR (access_token_encrypted IS NOT NULL AND expired_at IS NULL)) AS connected, \
+     CASE \
+         WHEN auth_kind = 'none' THEN 'none' \
+         WHEN expired_at IS NOT NULL THEN 'expired' \
+         WHEN access_token_encrypted IS NOT NULL THEN 'ok' \
+         ELSE 'none' \
+     END AS status, \
+     last_used_at";
+
 /// `GET /api/connections/mcp`
 pub async fn list_mcp(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
 ) -> Result<Json<McpServers>, ApiError> {
-    let servers = sqlx::query_as(
-        "SELECT id, name, url, created_at FROM mcp_servers WHERE user_id = $1 ORDER BY created_at",
-    )
-    .bind(claims.sub)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(server_error)?;
+    let query = format!(
+        "SELECT {MCP_SERVER_SELECT_COLUMNS} FROM mcp_servers WHERE user_id = $1 ORDER BY created_at"
+    );
+    let servers = sqlx::query_as(&query)
+        .bind(claims.sub)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(server_error)?;
     Ok(Json(McpServers {
         servers,
         recommended: RECOMMENDED_DESIGN_MCP_SERVERS,
@@ -246,16 +269,17 @@ pub async fn add_mcp(
     if count >= MAX_MCP_SERVERS {
         return Err(api_error(StatusCode::CONFLICT, "too_many"));
     }
-    let added: Option<McpServer> = sqlx::query_as(
+    let insert_sql = format!(
         "INSERT INTO mcp_servers (user_id, name, url) VALUES ($1, $2, $3) ON CONFLICT (user_id, url) DO NOTHING \
-         RETURNING id, name, url, created_at",
-    )
-    .bind(claims.sub)
-    .bind(name)
-    .bind(&url)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(server_error)?;
+         RETURNING {MCP_SERVER_SELECT_COLUMNS}"
+    );
+    let added: Option<McpServer> = sqlx::query_as(&insert_sql)
+        .bind(claims.sub)
+        .bind(name)
+        .bind(&url)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(server_error)?;
     let added = added.ok_or_else(|| api_error(StatusCode::CONFLICT, "already_added"))?;
     Ok((StatusCode::CREATED, Json(added)))
 }
@@ -305,5 +329,17 @@ mod tests {
         assert_eq!(check_mcp_url(""), Err("missing_url"));
         assert_eq!(check_mcp_url("file:///etc/passwd"), Err("invalid_url"));
         assert_eq!(check_mcp_url("npx some-server"), Err("invalid_url"));
+    }
+
+    #[test]
+    fn recommended_design_mcp_servers_include_figma_oauth() {
+        let figma = RECOMMENDED_DESIGN_MCP_SERVERS
+            .iter()
+            .find(|s| s.name == "figma")
+            .expect("figma preset missing");
+        assert_eq!(figma.url, "https://mcp.figma.com/mcp");
+        assert_eq!(figma.auth, "oauth");
+        assert!(!figma.built_in);
+        assert_eq!(figma.description, "Read Figma frames, variables, and design tokens");
     }
 }

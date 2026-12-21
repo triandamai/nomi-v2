@@ -28,12 +28,25 @@ pub struct SourceFile {
     pub content: String,
 }
 
+/// Live or static preview target used by visual `review_build` checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectPreviewTarget {
+    PublicUrl(String),
+    LoopbackUrl(String),
+    StaticBundleDir(std::path::PathBuf),
+}
+
 /// Where a review reads the built project from. Optional and replaceable: without one, a review
 /// says the build can't be read.
 #[async_trait]
 pub trait ProjectSource: Send + Sync {
     /// The project's text files, when this person can open the project.
     async fn files(&self, user_id: Uuid, project_id: Uuid) -> Result<Vec<SourceFile>, String>;
+
+    /// Optional live preview URL or static build directory for visual Chromium review.
+    async fn preview_target(&self, _user_id: Uuid, _project_id: Uuid) -> Result<Option<ProjectPreviewTarget>, String> {
+        Ok(None)
+    }
 }
 
 pub type SharedProjectSource = Arc<dyn ProjectSource>;
@@ -87,6 +100,12 @@ impl Check {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
     pub checks: Vec<Check>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_score_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visual_findings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_fix_prompt: Option<String>,
 }
 
 fn first_with(files: &[SourceFile], has: impl Fn(&str) -> bool) -> Option<String> {
@@ -118,7 +137,12 @@ impl Review {
             let quoted = [format!("{ID_ATTRIBUTE}=\"{id}\""), format!("{ID_ATTRIBUTE}='{id}'")];
             checks.push(Check { kind: CheckKind::Element, expected: id.clone(), name, found_in: first_with(files, |content| quoted.iter().any(|q| content.contains(q))) });
         }
-        Self { checks }
+        Self {
+            checks,
+            visual_score_pct: None,
+            visual_findings: Vec::new(),
+            visual_fix_prompt: None,
+        }
     }
 
     /// The checks the build doesn't meet.
@@ -244,5 +268,38 @@ mod tests {
     #[tokio::test]
     async fn without_a_source_the_build_cant_be_read() {
         assert_eq!(NoProjectSource.files(Uuid::nil(), Uuid::nil()).await.unwrap_err(), NOT_READABLE);
+        assert_eq!(NoProjectSource.preview_target(Uuid::nil(), Uuid::nil()).await.unwrap(), None);
+    }
+
+    #[test]
+    fn legacy_review_json_without_visual_fields_deserializes_cleanly() {
+        let legacy = json!({
+            "checks": [
+                { "kind": "color", "expected": "#F6EFE4", "name": "Paper", "found_in": "src/app.css" }
+            ]
+        });
+        let review: Review = serde_json::from_value(legacy).unwrap();
+        assert_eq!(review.visual_score_pct, None);
+        assert!(review.visual_findings.is_empty());
+        assert_eq!(review.visual_fix_prompt, None);
+
+        let reserialized = serde_json::to_value(&review).unwrap();
+        assert!(reserialized.get("visual_score_pct").is_none());
+        assert!(reserialized.get("visual_findings").is_none());
+        assert!(reserialized.get("visual_fix_prompt").is_none());
+
+        let with_visual = Review {
+            checks: review.checks.clone(),
+            visual_score_pct: Some(88),
+            visual_findings: vec!["Mobile overflow 24px".into()],
+            visual_fix_prompt: Some("Clamp wide hero grid".into()),
+        };
+        let encoded = serde_json::to_value(&with_visual).unwrap();
+        assert_eq!(encoded["visual_score_pct"], 88);
+        assert_eq!(encoded["visual_findings"], json!(["Mobile overflow 24px"]));
+        assert_eq!(encoded["visual_fix_prompt"], "Clamp wide hero grid");
+        assert_eq!(serde_json::from_value::<Review>(encoded).unwrap(), with_visual);
+        let target = ProjectPreviewTarget::PublicUrl("https://app.example.com".into());
+        assert!(matches!(target, ProjectPreviewTarget::PublicUrl(_)));
     }
 }

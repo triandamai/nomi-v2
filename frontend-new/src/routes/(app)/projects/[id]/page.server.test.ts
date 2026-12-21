@@ -16,6 +16,7 @@ const presence = await import('./presence/+server');
 const dump = await import('./database/dump/+server');
 const rows = await import('./database/rows/+server');
 const relay = await import('./database/relay/+server');
+const autoconfig = await import('./database/autoconfig/+server');
 const query = await import('./database/query/+server');
 const queue = await import('./queue/+server');
 const queueAsk = await import('./queue/[job]/+server');
@@ -353,6 +354,13 @@ describe('a project’s workspace', () => {
 		const err = await relay.GET({ ...failed.event, url: new URL('http://localhost/projects/p1/database/relay?source=other') } as never);
 		expect([err.status, await err.json()]).toEqual([503, { error: 'relay unreachable', status: 503 }]);
 		expect(failed.api.calls[0].url).toBe('http://api.test/api/projects/p1/relay?source=development');
+	});
+
+	it('auto-configures the shared dev database via POST /projects/[id]/database/autoconfig', async () => {
+		const ok = at(() => json({ connected: true, already_connected: false, url: 'https://dev-relay.test' }), { id: 'p1' });
+		const res = await autoconfig.POST(ok.event as never);
+		expect([res.status, await res.json()]).toEqual([200, { connected: true, already_connected: false, url: 'https://dev-relay.test' }]);
+		expect(ok.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/relay/autoconfig' });
 	});
 
 	it('runs SQL queries and rejects empty input', async () => {

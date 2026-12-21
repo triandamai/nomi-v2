@@ -56,9 +56,10 @@ test('fits on a share host: at most 511 files', () => {
 	expect(files(root).length).toBeLessThanOrEqual(511);
 });
 
-// Every page, in four parts that run side by side.
-for (const part of [0, 1, 2, 3]) {
-	test(`every page loads with a title, without errors, and only from its own files (part ${part + 1} of 4)`, async ({ page }) => {
+// Every page, split into parts that run side by side.
+const PARTS = 8;
+for (let part = 0; part < PARTS; part++) {
+	test(`every page loads with a title, without errors, and only from its own files (part ${part + 1} of ${PARTS})`, async ({ page }) => {
 		test.setTimeout(240_000);
 		const problems: string[] = [];
 		let current = '';
@@ -68,7 +69,7 @@ for (const part of [0, 1, 2, 3]) {
 		});
 		const all = pages(root).filter((path) => path.startsWith('design-system'));
 		expect(all.length).toBeGreaterThan(200);
-		for (const path of all.filter((_, index) => index % 4 === part)) {
+		for (const path of all.filter((_, index) => index % PARTS === part)) {
 			current = path;
 			const response = await page.goto(at(path), { waitUntil: 'networkidle' });
 			if (response?.status() !== 200) problems.push(`${path}: ${response?.status()}`);

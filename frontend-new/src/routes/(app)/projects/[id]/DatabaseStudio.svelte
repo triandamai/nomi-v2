@@ -42,6 +42,7 @@
 		relay: RelayView | null;
 		relayLoading: boolean;
 		relayRetrying: boolean;
+		dbAutoconfiguring?: boolean;
 		editingRows: boolean;
 		browsed: { table: { schema: string; name: string }; rows: QueryResult } | null;
 		dbKey: string[] | null;
@@ -57,6 +58,7 @@
 		onSaveCell: (row: number, column: number, value: string) => Promise<boolean>;
 		onRefresh: () => void;
 		onRetryRelay: () => void;
+		onAutoconfigDevDb?: () => void;
 		onQuerySqlChange: (sql: string) => void;
 		onRunQuery: (overrideSql?: string) => void;
 		onOpenTableInQuery: (tableName: string) => void;
@@ -75,6 +77,7 @@
 		relay,
 		relayLoading,
 		relayRetrying,
+		dbAutoconfiguring = false,
 		editingRows,
 		browsed,
 		dbKey,
@@ -90,6 +93,7 @@
 		onSaveCell,
 		onRefresh,
 		onRetryRelay,
+		onAutoconfigDevDb,
 		onQuerySqlChange,
 		onRunQuery,
 		onOpenTableInQuery,
@@ -351,16 +355,28 @@
 			{/if}
 		</div>
 		{#if canRead}
-			<Button
-				variant="secondary"
-				size="sm"
-				iconOnly
-				ariaLabel={m.database_refresh()}
-				disabled={dbLoading || relayLoading}
-				onclick={onRefresh}
-			>
-				<Icon icon={RefreshCw} size={14} />
-			</Button>
+			<div class="ds-head-actions">
+				{#if source === 'development' && !relayReady && onAutoconfigDevDb}
+					<Button
+						variant="secondary"
+						size="sm"
+						loading={dbAutoconfiguring}
+						onclick={onAutoconfigDevDb}
+					>
+						<span>{m.database_autoconfig_button()}</span>
+					</Button>
+				{/if}
+				<Button
+					variant="secondary"
+					size="sm"
+					iconOnly
+					ariaLabel={m.database_refresh()}
+					disabled={dbLoading || relayLoading}
+					onclick={onRefresh}
+				>
+					<Icon icon={RefreshCw} size={14} />
+				</Button>
+			</div>
 		{/if}
 	</div>
 
@@ -1062,6 +1078,13 @@
 		flex-direction: column;
 		gap: 14px;
 		color: var(--nv-text);
+	}
+
+	.ds-head-actions {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 	}
 
 	.ds-root :global(.nv-seg-opt[data-active='true']) {

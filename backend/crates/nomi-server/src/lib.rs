@@ -8,10 +8,12 @@ pub mod build_runner;
 pub mod chat_events;
 pub mod cloudflare_deploy;
 pub mod code_interactor;
+pub mod deploy_interactor;
 pub mod design_project_source;
 pub mod direction_worker;
 pub mod disposable_email;
 pub mod dns;
+pub mod fly_deploy;
 pub mod github;
 pub mod import_review;
 pub mod routes;
@@ -55,7 +57,7 @@ pub mod user_events;
 /// `relay_ops::ServerRelayOps`.
 /// The registry shares the tool catalog (built once by `build_tool_catalog`, in `AppState.tool_catalog`), for `find_tools` and `create_agent`.
 pub fn build_agent_registry(pool: &sqlx::PgPool, project_storage: nomi_storage::ProjectStore, catalog: std::sync::Arc<nomi_agent_core::ToolCatalog>) -> nomi_agent_core::AgentRegistry {
-    build_agent_registry_inner(pool, project_storage, catalog, None)
+    build_agent_registry_inner(pool, project_storage, catalog, None, None)
 }
 
 /// Same as `build_agent_registry`, plus wires Sora's parallel 3-direction worker with the live
@@ -68,7 +70,7 @@ pub fn build_agent_registry_with_runtime(
     http_client: reqwest::Client,
 ) -> nomi_agent_core::AgentRegistry {
     let worker = direction_worker::ServerDirectionWorker::shared(pool.clone(), settings_key, http_client);
-    build_agent_registry_inner(pool, project_storage, catalog, Some(worker))
+    build_agent_registry_inner(pool, project_storage, catalog, Some(worker), Some(settings_key))
 }
 
 fn build_agent_registry_inner(
@@ -76,13 +78,18 @@ fn build_agent_registry_inner(
     project_storage: nomi_storage::ProjectStore,
     catalog: std::sync::Arc<nomi_agent_core::ToolCatalog>,
     direction_worker: Option<nomi_agent_design::directions_engine::SharedDirectionWorker>,
+    settings_key: Option<[u8; 32]>,
 ) -> nomi_agent_core::AgentRegistry {
     let project_ops = project_ops::ServerProjectOps::shared(pool.clone(), project_storage.clone());
     let relay_ops = relay_ops::ServerRelayOps::shared(pool.clone(), project_storage.clone());
     let project_source = design_project_source::StoreProjectSource::shared(pool.clone(), project_storage.clone());
     let code_interactor = code_interactor::RoutingCodeInteractor::shared(pool.clone(), project_storage.clone());
+    let mcp_ops = match settings_key {
+        Some(key) => mcp_ops::ServerMcpOps::shared_for_sora_with_key(pool.clone(), key),
+        None => mcp_ops::ServerMcpOps::shared_for_sora(pool.clone()),
+    };
     let mut sora = nomi_agent_design::DesignAgent::new()
-        .with_mcp_ops(mcp_ops::ServerMcpOps::shared_for_sora(pool.clone()))
+        .with_mcp_ops(mcp_ops)
         .with_static_publisher(static_publisher::ShipyardStaticPublisher::shared(pool.clone()))
         .with_project_source(project_source);
     if let Some(worker) = direction_worker {

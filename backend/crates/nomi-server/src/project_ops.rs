@@ -266,4 +266,24 @@ impl ProjectOps for ServerProjectOps {
         let result = database::execute_sql(&url, sql, Access::ReadOnly).await.map_err(message)?;
         Ok(QueryRows { columns: result.columns, rows: result.rows, truncated: result.truncated })
     }
+
+    async fn autoconfig_dev_database(&self, user_id: Uuid, project_id: Uuid) -> Result<String, String> {
+        require_admin(&self.pool, project_id, user_id).await.map_err(message)?;
+        let settings_key = self
+            .relay_settings_key
+            .as_ref()
+            .ok_or_else(|| "Relay settings key isn't configured on this Nomi.".to_string())?;
+        let outcome = crate::relay_backend::autoconfig_shared_dev_db(
+            &self.pool,
+            &self.http_client,
+            settings_key,
+            project_id,
+        )
+        .await?;
+        if outcome.already_connected {
+            Ok("The project's development database is already connected to the shared dev Relay instance.".to_string())
+        } else {
+            Ok("Connected the project's development database to the shared dev Relay instance. You can now inspect tables and run queries.".to_string())
+        }
+    }
 }

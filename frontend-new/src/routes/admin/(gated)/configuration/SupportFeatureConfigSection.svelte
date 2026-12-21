@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { Settings2, UserPlus, X } from '@lucide/svelte';
+	import { UserPlus, X } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import type { ConfigSection } from '$lib/admin/api';
+	import { sectionLabel } from '$lib/admin/configuration';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Segmented from '$lib/ds/inputs/Segmented.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
-	import Dialog from '$lib/ds/overlays/Dialog.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
 	import Tag from '$lib/ds/status/Tag.svelte';
 
@@ -34,43 +34,42 @@
 			.map((id) => id.trim())
 			.filter(Boolean);
 
+	const label = $derived(sectionLabel(section.name));
 	const savedMode = $derived<SupportMode>(parseMode(section.fields.find((f) => f.name === 'mode')?.value));
 	const savedWhitelist = $derived<string[]>(parseWhitelist(section.fields.find((f) => f.name === 'whitelist')?.value));
 
-	let open = $state(false);
-	let mode = $state<SupportMode>('off');
-	let whitelist = $state<string[]>([]);
+	const initialMode = () => parseMode(section.fields.find((f) => f.name === 'mode')?.value);
+	const initialWhitelist = () => parseWhitelist(section.fields.find((f) => f.name === 'whitelist')?.value);
+
+	let mode = $state<SupportMode>(initialMode());
+	let whitelist = $state<string[]>(initialWhitelist());
 	let emailById = $state<Record<string, string>>({});
 	let query = $state('');
 	let results = $state<UserOption[]>([]);
 	let searching = $state(false);
 	let saving = $state(false);
+	let fetchedInitial = $state(false);
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-	const modeOptions = [
-		{ value: 'off', label: 'Off' },
-		{ value: 'whitelist', label: 'Whitelist' },
-		{ value: 'on', label: 'On (all users)' },
-	];
+	const modeOptions = $derived([
+		{ value: 'off', label: m.admin_cfg_support_mode_off() },
+		{ value: 'whitelist', label: m.admin_cfg_support_mode_whitelist() },
+		{ value: 'on', label: m.admin_cfg_support_mode_on() },
+	]);
+
+	const modeLabel = (value: SupportMode) => {
+		if (value === 'on') return m.admin_cfg_support_status_on();
+		if (value === 'whitelist') return m.admin_cfg_support_status_whitelist({ count: String(whitelist.length) });
+		return m.admin_cfg_support_status_off();
+	};
 
 	const statusLabel = $derived(
 		savedMode === 'on'
-			? 'On for all users'
+			? m.admin_cfg_support_status_on()
 			: savedMode === 'whitelist'
-				? `Whitelist (${savedWhitelist.length} ${savedWhitelist.length === 1 ? 'user' : 'users'})`
-				: 'Off',
+				? m.admin_cfg_support_status_whitelist({ count: String(savedWhitelist.length) })
+				: m.admin_cfg_support_status_off(),
 	);
-
-	function openDialog() {
-		mode = savedMode;
-		whitelist = [...savedWhitelist];
-		query = '';
-		results = [];
-		open = true;
-		if (mode === 'whitelist') {
-			void searchUsers('');
-		}
-	}
 
 	async function searchUsers(term: string) {
 		searching = true;
@@ -86,6 +85,17 @@
 			searching = false;
 		}
 	}
+
+	$effect(() => {
+		if (canManage && mode === 'whitelist' && !fetchedInitial) {
+			fetchedInitial = true;
+			void searchUsers('');
+		}
+	});
+
+	$effect(() => {
+		return () => clearTimeout(searchTimer);
+	});
 
 	function onQueryInput(next: string) {
 		query = next;
@@ -105,167 +115,136 @@
 	}
 
 	function selectMode(next: string) {
-		const parsed = parseMode(next);
-		mode = parsed;
-		if (parsed === 'whitelist' && results.length === 0) {
-			void searchUsers(query);
-		}
+		mode = parseMode(next);
 	}
 </script>
 
-<FormSection
-	title="Support feature"
-	description="Control who can create workspace support API keys with GenUI catalogs, custom knowledge bases, and webhook delivery."
->
-	{#snippet aside()}
-		<Status kind={savedMode === 'off' ? 'idle' : 'live'} label={statusLabel} />
-	{/snippet}
+{#snippet footer()}
+	<Button variant="inverse" label={m.admin_save()} type="submit" loading={saving} />
+{/snippet}
 
-	<div class="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-border bg-surface p-3.5">
-		<div class="flex flex-col gap-1">
-			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-ui font-medium text-text">Workspace support keys</span>
-				<Tag kind={savedMode === 'off' ? 'neutral' : 'go'} label={statusLabel} />
+<form
+	method="POST"
+	action="?/save"
+	use:enhance={() => {
+		saving = true;
+		return async ({ update }) => {
+			saving = false;
+			await update({ reset: false });
+		};
+	}}
+>
+	<input type="hidden" name="section" value={section.name} />
+	<input type="hidden" name="value_mode" value={mode} />
+	<input type="hidden" name="value_whitelist" value={whitelist.join(',')} />
+
+	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
+		{#snippet aside()}
+			<Status kind={savedMode === 'off' ? 'idle' : 'live'} label={statusLabel} />
+		{/snippet}
+
+		<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+			<div class="flex min-w-0 flex-1 flex-col gap-1">
+				<span class="text-ui font-medium text-text">{m.admin_cfg_support_mode_label()}</span>
+				<p class="text-caption text-text-3">
+					{#if mode === 'on'}
+						{m.admin_cfg_support_desc_on()}
+					{:else if mode === 'whitelist'}
+						{m.admin_cfg_support_status_whitelist({ count: String(whitelist.length) })}
+					{:else}
+						{m.admin_cfg_support_desc_off()}
+					{/if}
+				</p>
 			</div>
-			<p class="text-caption text-text-3">
-				{#if savedMode === 'on'}
-					All workspace owners and admins can generate support keys billed to their account.
-				{:else if savedMode === 'whitelist'}
-					Only whitelisted accounts can generate support keys in their workspace settings.
-				{:else}
-					Disabled for workspace settings. Platform admin support keys remain unaffected.
-				{/if}
-			</p>
-		</div>
 
-		{#if canManage}
-			<Button label="Open config" variant="secondary" iconStart={Settings2} onclick={openDialog} />
-		{/if}
-	</div>
-
-	{#if feedback}
-		<Notice
-			kind={feedback.ok ? 'success' : 'error'}
-			text={feedback.ok ? m.admin_config_saved() : m.admin_config_save_failed()}
-			detail={!feedback.ok ? feedback.detail : undefined}
-		/>
-	{/if}
-</FormSection>
-
-<Dialog
-	bind:open
-	wide
-	title="Support feature configuration"
-	description="Choose whether workspace support keys are off, limited to whitelisted users, or enabled for everyone."
->
-	<form
-		id="support-feature-config-form"
-		method="POST"
-		action="?/save"
-		class="flex flex-col gap-4 pt-2"
-		use:enhance={() => {
-			saving = true;
-			return async ({ result, update }) => {
-				saving = false;
-				await update({ reset: false });
-				if (result.type === 'success') open = false;
-			};
-		}}
-	>
-		<input type="hidden" name="section" value={section.name} />
-		<input type="hidden" name="value_mode" value={mode} />
-		<input type="hidden" name="value_whitelist" value={whitelist.join(',')} />
-
-		<div class="flex flex-col gap-2">
-			<span class="text-caption font-medium text-text-2">Availability mode</span>
-			<Segmented label="Support feature mode" options={modeOptions} value={mode} surface="bg" onchange={selectMode} />
+			{#if canManage}
+				<Segmented label={m.admin_cfg_support_mode_label()} options={modeOptions} value={mode} surface="bg" onchange={selectMode} />
+			{:else}
+				<Tag kind={mode === 'off' ? 'neutral' : 'go'} label={modeLabel(mode)} />
+			{/if}
 		</div>
 
 		{#if mode === 'whitelist'}
-			<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3">
+			<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3.5">
 				<div class="flex flex-col gap-1.5">
-					<span class="text-caption font-medium text-text-2">Whitelisted users ({whitelist.length})</span>
+					<span class="text-caption font-medium text-text-2">
+						{m.admin_cfg_support_whitelist_count({ count: String(whitelist.length) })}
+					</span>
 					{#if whitelist.length === 0}
-						<p class="text-caption text-text-3">No users whitelisted yet. Search below to add users.</p>
+						<p class="text-caption text-text-3">
+							{canManage ? m.admin_cfg_support_whitelist_empty() : m.admin_cfg_support_whitelist_readonly_empty()}
+						</p>
 					{:else}
 						<div class="flex flex-wrap gap-1.5">
 							{#each whitelist as id (id)}
 								<span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-1 text-caption text-text">
 									<span class="max-w-52 truncate font-mono">{emailById[id] ?? id}</span>
-									<button
-										type="button"
-										aria-label="Remove user"
-										class="inline-flex cursor-pointer text-text-3 hover:text-text"
-										onclick={() => removeUser(id)}
-									>
-										<X size={13} />
-									</button>
+									{#if canManage}
+										<button
+											type="button"
+											aria-label="{m.admin_cfg_support_remove_user()} {emailById[id] ?? id}"
+											class="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-text-3 hover:text-text pointer-coarse:size-8"
+											onclick={() => removeUser(id)}
+										>
+											<X size={13} />
+										</button>
+									{/if}
 								</span>
 							{/each}
 						</div>
 					{/if}
 				</div>
 
-				<div class="flex flex-col gap-2 border-t border-border pt-3">
-					<TextField
-						label="Search users by email"
-						placeholder="Type an email address..."
-						bind:value={query}
-						oninput={onQueryInput}
-						autocomplete="off"
-					/>
-					<div class="max-h-44 overflow-y-auto rounded-xs border border-border bg-bg">
-						{#if searching}
-							<p class="px-3 py-2 text-caption text-text-3">Searching…</p>
-						{:else if results.length === 0}
-							<p class="px-3 py-2 text-caption text-text-3">No matching users found.</p>
-						{:else}
-							<ul class="divide-y divide-border">
-								{#each results as user (user.id)}
-									{@const added = whitelist.includes(user.id)}
-									<li class="flex items-center justify-between gap-2 px-3 py-2">
-										<div class="min-w-0">
-											<p class="truncate text-caption font-medium text-text">{user.email}</p>
-											<p class="truncate font-mono text-label text-text-3">{user.id}</p>
-										</div>
-										{#if added}
-											<Tag kind="go" label="Added" />
-										{:else}
-											<Button
-												label="Add"
-												variant="secondary"
-												iconStart={UserPlus}
-												onclick={() => addUser(user)}
-											/>
-										{/if}
-									</li>
-								{/each}
-							</ul>
-						{/if}
+				{#if canManage}
+					<div class="flex flex-col gap-2 border-t border-border pt-3">
+						<TextField
+							label={m.admin_cfg_support_search_label()}
+							placeholder={m.admin_cfg_support_search_placeholder()}
+							bind:value={query}
+							oninput={onQueryInput}
+							autocomplete="off"
+						/>
+						<div class="max-h-56 overflow-y-auto rounded-xs border border-border bg-bg">
+							{#if searching}
+								<p class="px-3 py-2 text-caption text-text-3">{m.admin_cfg_support_searching()}</p>
+							{:else if results.length === 0}
+								<p class="px-3 py-2 text-caption text-text-3">{m.admin_cfg_support_search_empty()}</p>
+							{:else}
+								<ul class="divide-y divide-border">
+									{#each results as user (user.id)}
+										{@const added = whitelist.includes(user.id)}
+										<li class="flex items-center justify-between gap-2 px-3 py-2">
+											<div class="min-w-0">
+												<p class="truncate text-caption font-medium text-text">{user.email}</p>
+												<p class="truncate font-mono text-label text-text-3">{user.id}</p>
+											</div>
+											{#if added}
+												<Tag kind="go" label={m.admin_cfg_support_added()} />
+											{:else}
+												<Button
+													label={m.admin_cfg_support_add()}
+													aria-label="{m.admin_cfg_support_add()} {user.email}"
+													variant="secondary"
+													iconStart={UserPlus}
+													onclick={() => addUser(user)}
+												/>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</div>
 					</div>
-				</div>
+				{/if}
 			</div>
-		{:else if mode === 'on'}
-			<p class="text-caption text-text-3">
-				Every user who owns or administers a workspace will see the Support integration section in their workspace settings.
-			</p>
-		{:else}
-			<p class="text-caption text-text-3">
-				The Support integration section will be hidden from all workspace settings and org key creation will be disabled.
-			</p>
 		{/if}
-	</form>
 
-	{#snippet actions()}
-		<Button variant="secondary" label={m.action_cancel()} onclick={() => (open = false)} />
-		<Button
-			variant="inverse"
-			label={m.admin_save()}
-			loading={saving}
-			onclick={() => {
-				const form = document.getElementById('support-feature-config-form') as HTMLFormElement | null;
-				form?.requestSubmit();
-			}}
-		/>
-	{/snippet}
-</Dialog>
+		{#if feedback}
+			<Notice
+				kind={feedback.ok ? 'success' : 'error'}
+				text={feedback.ok ? m.admin_config_saved() : m.admin_config_save_failed()}
+				detail={!feedback.ok ? feedback.detail : undefined}
+			/>
+		{/if}
+	</FormSection>
+</form>

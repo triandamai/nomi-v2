@@ -15,6 +15,7 @@
 		Lock,
 		MessageSquare,
 		Moon,
+		Palette,
 		PanelLeft,
 		Plus,
 		Search,
@@ -103,6 +104,7 @@
 			{ id: 'nav-cal', group: 'Go to', label: 'Unified Calendar', shortcut: 'G C', kind: 'nav', icon: CalendarDays, run: () => { close(); goto('/calendar'); } },
 			{ id: 'nav-wiki', group: 'Go to', label: 'Team Wiki', shortcut: 'G W', kind: 'nav', icon: Library, run: () => { close(); goto('/wiki'); } },
 			{ id: 'nav-brain', group: 'Go to', label: 'Source Brain', shortcut: 'G B', kind: 'nav', icon: BookOpen, run: () => { close(); goto('/brain'); } },
+			{ id: 'nav-sora-labs', group: 'Go to', label: 'Sora Labs', shortcut: 'G D', kind: 'nav', icon: Palette, run: () => { close(); goto('/sora-labs'); } },
 			{ id: 'nav-team', group: 'Go to', label: 'Team', shortcut: 'G M', kind: 'nav', icon: Users, run: () => { close(); goto('/team'); } },
 			{ id: 'nav-settings', group: 'Go to', label: 'Settings', shortcut: 'G S', kind: 'nav', icon: Settings, run: () => { close(); goto('/settings'); } },
 		];

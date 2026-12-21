@@ -61,6 +61,19 @@ import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
+import {
+	formatCommentPrompt,
+	formatElementContext,
+	formatTextEditPrompt,
+	normalizeRoutePath,
+	parseCommentPin,
+	parseElementSelected,
+	parseTextEdited,
+	type CommentPinPayload,
+	type CommentThread,
+	type PreviewComment,
+	type ToolbarMode,
+} from './previewToolbar';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -762,6 +775,7 @@ export class Workspace {
 	relay = $state<RelayView | null>(null);
 	relayLoading = $state(false);
 	relayRetrying = $state(false);
+	dbAutoconfiguring = $state(false);
 	querySql = $state('');
 	queryRunning = $state(false);
 	queryResult = $state<QueryResult | null>(null);
@@ -804,6 +818,19 @@ export class Workspace {
 			return;
 		}
 		await this.loadDatabase(this.dbSource, this.dbTable);
+	};
+	autoconfigDevDatabase = async () => {
+		if (this.dbAutoconfiguring) return;
+		this.dbAutoconfiguring = true;
+		const response = await fetch(`/projects/${this.project.id}/database/autoconfig`, { method: 'POST' }).catch(() => null);
+		this.dbAutoconfiguring = false;
+		if (!response?.ok) {
+			const body = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.database_autoconfig_failed(), detail: body?.error || undefined });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.database_autoconfig_success() });
+		await this.loadDatabase('development', this.dbTable);
 	};
 	runQuery = async (overrideSql?: string) => {
 		const sql = (overrideSql ?? this.querySql).trim();
@@ -1232,7 +1259,7 @@ export class Workspace {
 		this.followed && this.view === 'preview' && this.followedFocus?.view === 'preview' ? this.followedFocus : null,
 	);
 	codeLine = $state(1);
-	designFocus = $state<{ panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null>(null);
+	designFocus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null = null;
 	previewFocus = $state<{ scrollX: number; scrollY: number; path: string; rx?: number; ry?: number }>({ scrollX: 0, scrollY: 0, path: '/' });
 	publishFocus = (immediate = false) => {
 		if (!this.live) return;
@@ -1293,6 +1320,7 @@ export class Workspace {
 	};
 	reportPreviewMessage = (raw: unknown) => {
 		if (!raw || typeof raw !== 'object') return;
+		if (this.handleToolbarMessage(raw)) return;
 		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
 		if (msg.type !== 'nomi:preview-state') return;
 		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
@@ -1307,6 +1335,159 @@ export class Workspace {
 				this.live?.point('preview', rx, ry);
 			}
 		}
+	};
+
+	// ── Live preview toolbar (T / S / D / C) ──────────────────────────────────────────────────
+	toolbarMode = $state<ToolbarMode>('browse');
+	comments = $state<PreviewComment[]>([]);
+	commentsLoading = $state(false);
+	commentsError = $state<string | null>(null);
+	commentsLoaded = $state(false);
+	pendingPin = $state<CommentPinPayload | null>(null);
+	selectedCommentId = $state<string | null>(null);
+	pendingAttachments = $state<{ id: string; files: File[]; text?: string } | null>(null);
+	#attachmentSeq = 0;
+
+	readonly currentPreviewPath = $derived(normalizeRoutePath(this.previewFocus.path));
+	readonly openCommentsCount = $derived(this.comments.filter((c) => !c.parent_id && c.status === 'open').length);
+
+	setToolbarMode = (mode: ToolbarMode) => {
+		this.toolbarMode = mode;
+		if (mode !== 'comment') {
+			this.pendingPin = null;
+			this.selectedCommentId = null;
+		} else if (!this.commentsLoaded && !this.commentsLoading) {
+			void this.loadComments();
+		}
+	};
+
+	handleToolbarMessage = (raw: unknown): boolean => {
+		const selected = parseElementSelected(raw);
+		if (selected) {
+			this.quote = {
+				file: selected.designId ?? selected.tag,
+				range: selected.selector,
+				snippet: selected.textSnippet,
+				text: formatElementContext(selected),
+			};
+			this.workspaceView = 'chat';
+			this.toolbarMode = 'browse';
+			return true;
+		}
+		const edited = parseTextEdited(raw);
+		if (edited) {
+			this.quote = {
+				file: edited.designId ?? 'text',
+				range: edited.selector,
+				snippet: `${edited.before} → ${edited.after}`,
+				text: formatTextEditPrompt(edited),
+			};
+			this.workspaceView = 'chat';
+			this.toolbarMode = 'browse';
+			return true;
+		}
+		const pin = parseCommentPin(raw);
+		if (pin) {
+			this.selectedCommentId = null;
+			this.pendingPin = pin;
+			if (!this.commentsLoaded && !this.commentsLoading) void this.loadComments();
+			return true;
+		}
+		return false;
+	};
+
+	loadComments = async () => {
+		if (this.commentsLoading) return;
+		this.commentsLoading = true;
+		this.commentsError = null;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`).catch(() => null);
+		this.commentsLoading = false;
+		if (!response?.ok) {
+			this.commentsError = 'Could not load comments. Please try again.';
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as { comments?: PreviewComment[] } | null;
+		this.comments = Array.isArray(body?.comments) ? body.comments : [];
+		this.commentsLoaded = true;
+	};
+
+	createComment = async (input: {
+		parent_id?: string;
+		route_path: string;
+		selector?: string;
+		design_id?: string;
+		x_pct?: number;
+		y_pct?: number;
+		body: string;
+	}): Promise<boolean> => {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: 'Could not save comment. Please try again.' });
+			return false;
+		}
+		const created = (await response.json().catch(() => null)) as PreviewComment | null;
+		if (created?.id) {
+			this.comments = [...this.comments, created];
+			this.commentsLoaded = true;
+			if (!created.parent_id) this.selectedCommentId = created.id;
+		} else {
+			await this.loadComments();
+		}
+		return true;
+	};
+
+	updateCommentStatus = async (commentId: string, status: 'open' | 'resolved') => {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments/${encodeURIComponent(commentId)}`, {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ status }),
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: 'Could not update comment. Please try again.' });
+			return;
+		}
+		const updated = (await response.json().catch(() => null)) as PreviewComment | null;
+		this.comments = this.comments.map((c) => (c.id === commentId ? (updated ?? { ...c, status }) : c));
+	};
+
+	deleteComment = async (commentId: string) => {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments/${encodeURIComponent(commentId)}`, {
+			method: 'DELETE',
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: 'Could not delete comment. Please try again.' });
+			return;
+		}
+		this.comments = this.comments.filter((c) => c.id !== commentId && c.parent_id !== commentId);
+		if (this.selectedCommentId === commentId) this.selectedCommentId = null;
+	};
+
+	sendDrawingToKoda = (file: File) => {
+		this.#attachmentSeq += 1;
+		this.pendingAttachments = {
+			id: `draw-${this.#attachmentSeq}-${Date.now()}`,
+			files: [file],
+			text: `Please update the preview (${this.currentPreviewPath}) based on the attached annotated screenshot.`,
+		};
+		this.workspaceView = 'chat';
+		this.toolbarMode = 'browse';
+	};
+
+	sendCommentToKoda = (thread: CommentThread) => {
+		const route = normalizeRoutePath(thread.root.route_path);
+		this.quote = {
+			file: `Comment #${thread.number}`,
+			range: route,
+			snippet: thread.root.body,
+			text: formatCommentPrompt(thread),
+		};
+		this.workspaceView = 'chat';
+		this.selectedCommentId = null;
+		this.toolbarMode = 'browse';
 	};
 	pointerClock = $state(Date.now());
 	readonly pointers = $derived.by(() => {

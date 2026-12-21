@@ -42,7 +42,13 @@ export async function startWithCode(event: RequestEvent, email: string, from: St
 			if (!response) return startFailure(503, email, 'code', {}, { kind: 'unreachable' });
 		}
 	}
-	if (response.status === 403 && (await readApiError(response.clone())).code === 'beta_closed') redirect(303, `/waitlist?from=${from}&email=${encodeURIComponent(email)}`);
+	if (response.status === 403) {
+		const error = await readApiError(response.clone());
+		if (error.code === 'beta_closed') redirect(303, `/waitlist?from=${from}&email=${encodeURIComponent(email)}`);
+		if (error.code === 'auth_restricted' || error.code === 'registration_disabled' || error.code === 'login_disabled') {
+			return startFailure(403, email, 'code', {}, { kind: error.code });
+		}
+	}
 	if (!response.ok) {
 		const alert = await alertFor(response, 'sign_in_failed');
 		return startFailure(response.status, email, 'code', {}, alert.kind === 'email_failed' ? { ...alert, kind: 'code_email_failed' } : alert);

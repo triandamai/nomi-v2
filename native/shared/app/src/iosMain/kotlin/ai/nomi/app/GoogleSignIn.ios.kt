@@ -1,17 +1,16 @@
 package ai.nomi.app
 
 import ai.nomi.data.NativeGoogleSignInResult
-import ai.nomi.sdk.prepareGoogleSignIn
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CommandResultData
+import ai.nomi.driver.CoreCommand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.koin.compose.koinInject
 import platform.Foundation.NSBundle
 import kotlin.coroutines.resume
 
-/**
- * Bridge registered from Swift (`iOSApp.swift`) so Kotlin/Native can invoke `GoogleSignIn-iOS`
- * natively without cinterop against Swift-only SPM packages.
- */
 interface IosGoogleSignInProvider {
     fun signIn(
         hashedNonce: String,
@@ -28,32 +27,34 @@ private fun hasConfiguredIosClientId(): Boolean {
     return !clientId.isNullOrBlank() && !clientId.startsWith("$(")
 }
 
-/**
- * Native iOS Google Sign-In via `GoogleSignIn-iOS` bridged from `iOSApp.swift`.
- * Generates the OIDC nonce in Rust (`prepareGoogleSignIn`) and returns the Google ID token.
- */
 @Composable
 actual fun rememberGoogleSignIn(): (suspend () -> NativeGoogleSignInResult)? {
     val provider = IosGoogleSignInBridge.provider ?: return null
     if (!hasConfiguredIosClientId()) return null
+    val driver = koinInject<ChatCoreDriver>()
 
-    return remember(provider) {
+    return remember(provider, driver) {
         suspend {
-            val challenge = prepareGoogleSignIn()
-            suspendCancellableCoroutine { cont ->
-                provider.signIn(challenge.hashedNonce) { idToken, cancelled, errorMessage ->
-                    if (!cont.isActive) return@signIn
-                    val result = when {
-                        cancelled -> NativeGoogleSignInResult.Cancelled
-                        !idToken.isNullOrBlank() -> NativeGoogleSignInResult.IdToken(
-                            idToken = idToken,
-                            nonce = null,
-                        )
-                        else -> NativeGoogleSignInResult.Failed(
-                            errorMessage ?: "Google Sign-In failed.",
-                        )
+            val outcome = driver.execute(CoreCommand.BeginGoogleSignIn("native"))
+            val challenge = outcome.result as? CommandResultData.GoogleChallenge
+            if (challenge == null) {
+                NativeGoogleSignInResult.Failed("Couldn't start Google sign-in.")
+            } else {
+                suspendCancellableCoroutine<NativeGoogleSignInResult> { cont ->
+                    provider.signIn(challenge.hashedNonce) { idToken, cancelled, errorMessage ->
+                        if (!cont.isActive) return@signIn
+                        val result = when {
+                            cancelled -> NativeGoogleSignInResult.Cancelled
+                            !idToken.isNullOrBlank() -> NativeGoogleSignInResult.IdToken(
+                                idToken = idToken,
+                                nonce = challenge.nonce,
+                            )
+                            else -> NativeGoogleSignInResult.Failed(
+                                errorMessage ?: "Google Sign-In failed.",
+                            )
+                        }
+                        cont.resume(result)
                     }
-                    cont.resume(result)
                 }
             }
         }

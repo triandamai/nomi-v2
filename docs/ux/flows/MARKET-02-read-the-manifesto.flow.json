@@ -2,29 +2,21 @@
   "version": 1,
   "storyId": "MARKET-02",
   "route": "/(public)/manifesto",
-  "previewUrl": "/manifesto",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "market-02-primary",
-      "title": "MARKET-02 — Read the manifesto as a book",
+      "id": "market-02-main",
+      "title": "MARKET-02 — Read the Nomi Manifesto as a Book",
       "frameIds": [
         "market-02-desktop",
         "market-02-mobile"
-      ]
-    },
-    {
-      "id": "market-02-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "market-02-empty",
-        "market-02-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "market-02-desktop",
-      "name": "MARKET-02 / Desktop · Populated",
+      "name": "1 · Manifesto Book Spread (/manifesto)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -33,11 +25,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/manifesto",
-      "caption": "Reader opens `/manifesto` and sees the closed book on the aura desk."
+      "caption": "Logged-out book spread explaining why software should belong to small businesses.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-02/manifesto-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-02/manifesto-desktop-light.webp"
+      }
     },
     {
       "id": "market-02-mobile",
-      "name": "MARKET-02 / Mobile · 390px",
+      "name": "Mobile · Manifesto Reader (390px)",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -46,33 +42,11 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/manifesto",
-      "caption": "They press \"Open the manifesto\" or swipe; the cover turns."
-    },
-    {
-      "id": "market-02-empty",
-      "name": "MARKET-02 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/manifesto",
-      "caption": "Closed book with the cover and the \"Open the manifesto\" button; the turn hint is hidden."
-    },
-    {
-      "id": "market-02-error",
-      "name": "MARKET-02 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/manifesto",
-      "caption": "Joining from the last page shows the WaitlistForm error and offline messages in place."
+      "caption": "390px single-page book reader.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-02/manifesto-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-02/manifesto-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -84,24 +58,6 @@
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "market-02-e2",
-      "fromFrameId": "market-02-empty",
-      "toFrameId": "market-02-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "market-02-e3",
-      "fromFrameId": "market-02-desktop",
-      "toFrameId": "market-02-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

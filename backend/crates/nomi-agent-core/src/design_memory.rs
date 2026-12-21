@@ -158,6 +158,22 @@ pub fn infer_vertical(text: &str) -> &'static str {
     }
 }
 
+/// Normalizes vertical aliases to one of the canonical vertical slugs, defaulting unknown values to `general`.
+pub fn normalize_vertical(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "general" | "general-ui" | "mobile-app" | "web" | "all" => "general",
+        "fnb" | "coffee" | "cafe" | "restaurant" => "fnb",
+        "fintech" | "banking" | "payments" => "fintech",
+        "saas" => "saas",
+        "devtools" | "dev" | "ide" => "devtools",
+        "clinic" | "health" | "medical" => "clinic",
+        "ecommerce" | "shop" | "retail" => "ecommerce",
+        "hospitality" => "hospitality",
+        "education" => "education",
+        _ => "general",
+    }
+}
+
 /// Trims whitespace, collapses newlines, and clamps a lesson summary to `MAX_SUMMARY_CHARS`.
 pub fn clean_summary(raw: &str) -> Option<String> {
     let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -198,11 +214,7 @@ fn normalize_lesson(lesson: NewDesignLesson) -> Result<NewDesignLesson, String> 
         Scope::User | Scope::Workspace => clean_summary(&lesson.summary),
     }
     .ok_or_else(|| "lesson summary is empty".to_string())?;
-    let vertical = if lesson.vertical.trim().is_empty() {
-        "general".to_string()
-    } else {
-        lesson.vertical.trim().to_lowercase()
-    };
+    let vertical = normalize_vertical(&lesson.vertical).to_string();
     Ok(NewDesignLesson {
         summary,
         vertical,
@@ -360,6 +372,23 @@ pub async fn backfill_missing_embeddings(
         }
     }
     updated
+}
+
+/// Backfills missing embeddings across up to `max_batches` calls, stopping early when a batch updates zero rows.
+pub async fn backfill_all_missing_embeddings(
+    conn: &mut PgConnection,
+    embedder: &dyn EmbeddingProvider,
+    max_batches: usize,
+) -> usize {
+    let mut total = 0usize;
+    for _ in 0..max_batches {
+        let updated = backfill_missing_embeddings(conn, embedder).await;
+        if updated == 0 {
+            break;
+        }
+        total += updated;
+    }
+    total
 }
 
 /// Strengthens lessons that contributed to an approved design (`weight *= 1.15`, capped at `5.0`).
@@ -696,5 +725,142 @@ mod tests {
         let summary = summarize_self_fix("fnb", &[huge]).unwrap();
         assert!(summary.starts_with("On fnb screens, prevent: "));
         assert!(summary.chars().count() <= MAX_SUMMARY_CHARS);
+    }
+
+    #[test]
+    fn normalize_vertical_maps_canonical_aliases_and_fallback() {
+        for canonical in [
+            "general",
+            "fnb",
+            "fintech",
+            "saas",
+            "devtools",
+            "clinic",
+            "ecommerce",
+            "hospitality",
+            "education",
+        ] {
+            assert_eq!(normalize_vertical(canonical), canonical);
+            assert_eq!(normalize_vertical(&format!("  {}  ", canonical.to_uppercase())), canonical);
+        }
+
+        for (alias, expected) in [
+            ("general-ui", "general"),
+            ("mobile-app", "general"),
+            ("web", "general"),
+            ("all", "general"),
+            ("coffee", "fnb"),
+            ("cafe", "fnb"),
+            ("restaurant", "fnb"),
+            ("banking", "fintech"),
+            ("payments", "fintech"),
+            ("dev", "devtools"),
+            ("ide", "devtools"),
+            ("health", "clinic"),
+            ("medical", "clinic"),
+            ("shop", "ecommerce"),
+            ("retail", "ecommerce"),
+            ("  Mobile-App ", "general"),
+            ("", "general"),
+            ("unknown-domain", "general"),
+        ] {
+            assert_eq!(normalize_vertical(alias), expected, "alias: {alias}");
+        }
+    }
+
+    fn split_sql_tuple(tuple: &str) -> Vec<String> {
+        let mut fields = Vec::new();
+        let mut current = String::new();
+        let mut in_quotes = false;
+        let mut chars = tuple.chars().peekable();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '\'' if in_quotes && chars.peek() == Some(&'\'') => {
+                    current.push('\'');
+                    chars.next();
+                }
+                '\'' => in_quotes = !in_quotes,
+                ',' if !in_quotes => {
+                    fields.push(current.trim().to_string());
+                    current.clear();
+                }
+                _ => current.push(ch),
+            }
+        }
+        if !current.trim().is_empty() {
+            fields.push(current.trim().to_string());
+        }
+        fields
+    }
+
+    #[test]
+    fn seed_global_craft_migration_satisfies_schema_and_safety_constraints() {
+        let sql = include_str!("../../../migrations/0195_seed_global_craft_lessons.sql");
+        assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS design_memory_lessons_global_craft_dedup_idx"));
+        assert!(sql.contains("ON design_memory_lessons (vertical, modality, lesson_kind, lower(summary))"));
+        assert!(sql.contains("WHERE scope = 'global_craft' AND user_id IS NULL AND archived_at IS NULL"));
+
+        let canonical_verticals = [
+            "general",
+            "fnb",
+            "fintech",
+            "saas",
+            "devtools",
+            "clinic",
+            "ecommerce",
+            "hospitality",
+            "education",
+        ];
+        let allowed_kinds = ["self_fix", "visual_qa_fix"];
+        let allowed_modalities = ["design", "deck", "video", "asset"];
+        let forbidden = [
+            "kopi teduh",
+            "nusa sehat",
+            "warung",
+            "http://",
+            "https://",
+            "www.",
+            "@",
+            "rp ",
+            "nomi",
+            "sora",
+            "claude",
+            "openai",
+            "anthropic",
+            "gemini",
+        ];
+
+        let mut seen = std::collections::HashSet::new();
+        let mut count = 0usize;
+        for chunk in sql.split("INSERT INTO design_memory_lessons").skip(1) {
+            assert!(chunk.contains("ON CONFLICT DO NOTHING;"), "missing ON CONFLICT DO NOTHING: {chunk}");
+            let start = chunk.find("VALUES (").expect("missing VALUES (") + "VALUES (".len();
+            let end = chunk[start..].find(")\nON CONFLICT").or_else(|| chunk[start..].find(") ON CONFLICT")).expect("missing closing paren before ON CONFLICT");
+            let fields = split_sql_tuple(&chunk[start..start + end]);
+            assert_eq!(fields.len(), 7, "expected 7 fields, got: {fields:?}");
+
+            assert_eq!(fields[0], "global_craft");
+            assert_eq!(fields[1], "NULL");
+            assert!(canonical_verticals.contains(&fields[2].as_str()), "non-canonical vertical: {}", fields[2]);
+            assert!(allowed_modalities.contains(&fields[3].as_str()), "invalid modality: {}", fields[3]);
+            assert!(allowed_kinds.contains(&fields[4].as_str()), "invalid lesson_kind: {}", fields[4]);
+
+            let summary = &fields[5];
+            let len = summary.chars().count();
+            assert!(len > 0 && len <= 260, "summary length {len} out of bounds: {summary}");
+            assert!(len <= MAX_SUMMARY_CHARS);
+
+            let lower = summary.to_ascii_lowercase();
+            for token in forbidden {
+                assert!(!lower.contains(token), "forbidden token '{token}' in summary: {summary}");
+            }
+            assert!(seen.insert(lower), "duplicate summary in migration: {summary}");
+            count += 1;
+        }
+
+        assert_eq!(count, 10, "expected exactly 10 seeded global_craft lessons");
+        assert!(sql.contains("fit_content heights on metric cards"));
+        assert!(sql.contains("Wrap dark reusable component previews"));
+        assert!(sql.contains("mobile 390px primary titles at least 28px"));
     }
 }

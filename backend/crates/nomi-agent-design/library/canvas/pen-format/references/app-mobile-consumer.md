@@ -34,8 +34,8 @@ Key traits to imitate: `390px` width, `20px` outer margins, >= `16px` body text,
           "cornerRadius": 16,
           "fill": "$color-card",
           "children": [
-            { "type": "text", "id": "bill-kicker", "content": "MAKAN MALAM BLOK M · 26 JUL 2026", "fontSize": 11, "fontWeight": 600, "letterSpacing": 0.8, "fill": "$color-muted-foreground" },
-            { "type": "text", "id": "bill-total", "content": "Rp 486.000", "fontFamily": "$font-mono", "fontSize": 38, "fontWeight": 700, "letterSpacing": -1.1, "fill": "$color-foreground" },
+            { "type": "text", "id": "bill-meta", "content": "Makan malam Blok M · 26 Jul 2026", "fontSize": 12, "fontWeight": 500, "fill": "$color-muted-foreground" },
+            { "type": "text", "id": "bill-total", "content": "Rp 486.000", "fontFamily": "$font-mono", "fontSize": 38, "fontWeight": 700, "letterSpacing": -1.1, "tabularNums": true, "fill": "$color-foreground" },
             { "type": "text", "id": "bill-progress", "content": "3 dari 4 orang sudah lunas (Rp 364.500)", "width": "fill_container", "textGrowth": "fixed-width", "fontSize": 16, "lineHeight": 1.45, "fill": "$color-muted-foreground" }
           ]
         },
@@ -56,7 +56,7 @@ Key traits to imitate: `390px` width, `20px` outer margins, >= `16px` body text,
               "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$color-border" },
               "children": [
                 { "type": "text", "id": "budi-name", "content": "Budi Santoso", "fontSize": 16, "fontWeight": 600, "fill": "$color-foreground" },
-                { "type": "text", "id": "budi-status", "content": "Lunas · Rp 121.500", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "fill": "$color-success" }
+                { "type": "text", "id": "budi-status", "content": "Lunas · Rp 121.500", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "tabularNums": true, "fill": "$color-success" }
               ]
             },
             {
@@ -70,7 +70,7 @@ Key traits to imitate: `390px` width, `20px` outer margins, >= `16px` body text,
               "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$color-border" },
               "children": [
                 { "type": "text", "id": "dimas-name", "content": "Dimas Pratama", "fontSize": 16, "fontWeight": 600, "fill": "$color-foreground" },
-                { "type": "text", "id": "dimas-status", "content": "Belum · Rp 121.500", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "fill": "$color-warning" }
+                { "type": "text", "id": "dimas-status", "content": "Belum · Rp 121.500", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "tabularNums": true, "fill": "$color-warning" }
               ]
             }
           ]

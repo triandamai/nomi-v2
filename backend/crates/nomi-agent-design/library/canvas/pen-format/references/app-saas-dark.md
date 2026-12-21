@@ -70,8 +70,8 @@ Key traits to imitate: True neutral obsidian (`#09090B` -> `#141416` -> `#1C1C20
               "cornerRadius": 12,
               "fill": "$color-card",
               "children": [
-                { "type": "text", "id": "kpi-p95-lbl", "content": "P95 LATENCY", "fontSize": 11, "fontWeight": 600, "letterSpacing": 0.9, "fill": "$color-muted-foreground" },
-                { "type": "text", "id": "kpi-p95-val", "content": "42 ms", "fontFamily": "$font-mono", "fontSize": 36, "fontWeight": 700, "letterSpacing": -1.0, "fill": "$color-foreground" },
+                { "type": "text", "id": "kpi-p95-lbl", "content": "P95 latency", "fontSize": 13, "fontWeight": 500, "fill": "$color-muted-foreground" },
+                { "type": "text", "id": "kpi-p95-val", "content": "42 ms", "fontFamily": "$font-mono", "fontSize": 36, "fontWeight": 700, "letterSpacing": -1.0, "tabularNums": true, "fill": "$color-foreground" },
                 { "type": "text", "id": "kpi-p95-delta", "content": "-11 ms vs yesterday", "fontSize": 13, "fontWeight": 500, "fill": "$color-success" }
               ]
             },
@@ -85,8 +85,8 @@ Key traits to imitate: True neutral obsidian (`#09090B` -> `#141416` -> `#1C1C20
               "cornerRadius": 12,
               "fill": "$color-card",
               "children": [
-                { "type": "text", "id": "kpi-err-lbl", "content": "ERROR RATE", "fontSize": 11, "fontWeight": 600, "letterSpacing": 0.9, "fill": "$color-muted-foreground" },
-                { "type": "text", "id": "kpi-err-val", "content": "0.08%", "fontFamily": "$font-mono", "fontSize": 36, "fontWeight": 700, "letterSpacing": -1.0, "fill": "$color-foreground" },
+                { "type": "text", "id": "kpi-err-lbl", "content": "Error rate", "fontSize": 13, "fontWeight": 500, "fill": "$color-muted-foreground" },
+                { "type": "text", "id": "kpi-err-val", "content": "0.08%", "fontFamily": "$font-mono", "fontSize": 36, "fontWeight": 700, "letterSpacing": -1.0, "tabularNums": true, "fill": "$color-foreground" },
                 { "type": "text", "id": "kpi-err-delta", "content": "3 spikes in jkt-edge-2", "fontSize": 13, "fontWeight": 500, "fill": "$color-destructive" }
               ]
             }

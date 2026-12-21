@@ -1,0 +1,461 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use base64::Engine;
+use nomi_sandbox::fly_sprites::{
+    sprite_name_from_key, FlySpritesConfig, FlySpritesProvider, API_VERSION,
+};
+use nomi_sandbox::{
+    CreateSpec, ProcessHandle, ResumeSpec, SandboxError, SandboxId, SandboxProvider, SandboxState,
+    Size, Ttl,
+};
+use serde_json::json;
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn provider(server: &MockServer, token: &str) -> FlySpritesProvider {
+    FlySpritesProvider::new(
+        FlySpritesConfig {
+            base_url: server.uri(),
+            api_token: token.to_string(),
+            image: None,
+        },
+        reqwest::Client::new(),
+    )
+}
+
+fn spec(key: &str) -> CreateSpec {
+    let mut labels = BTreeMap::new();
+    labels.insert("nomi-project".to_string(), "proj-123".to_string());
+    labels.insert("nomi-env".to_string(), "dev".to_string());
+    CreateSpec {
+        size: Size::Small,
+        ttl: Ttl::Seconds(1800),
+        from_snapshot: None,
+        idempotency_key: key.to_string(),
+        labels,
+    }
+}
+
+#[test]
+fn sprite_names_follow_sprites_2_rules() {
+    assert_eq!(sprite_name_from_key("cf-build--ABC_123"), "nomi-cf-build-abc_123");
+    let long = format!("prefix-{}", "a".repeat(90));
+    let name = sprite_name_from_key(&long);
+    assert!(name.len() <= 64);
+    assert!(!name.contains("--"));
+    assert!(name.starts_with(|c: char| c.is_ascii_alphanumeric()));
+    assert!(!name.ends_with(['-', '.', '_']));
+
+    let empty = sprite_name_from_key("!!!");
+    assert!(empty.starts_with("nomi-"));
+    assert!(empty.len() > 5);
+}
+
+#[tokio::test]
+async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempotency() {
+    let server = MockServer::start().await;
+    let ndjson = concat!(
+        r#"{"type":"status","message":"provisioning"}"#,
+        "\n",
+        r#"{"id":"spr-1","name":"nomi-key-1","status":"running","labels":["nomi-project=proj-123","nomi-env=dev"],"url":"https://nomi-key-1-org.sprites.app"}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(header("authorization", "Bearer fm2_secret_token"))
+        .and(header("sprites-api-version", API_VERSION))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("content-type", "application/x-ndjson")
+                .set_body_string(ndjson),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let info = provider(&server, "fm2_secret_token")
+        .create(spec("key-1"))
+        .await
+        .expect("create succeeds");
+    assert_eq!(info.id, SandboxId("nomi-key-1".to_string()));
+    assert_eq!(info.state, SandboxState::Running);
+    assert_eq!(info.labels.get("nomi-project").map(String::as_str), Some("proj-123"));
+    assert_eq!(info.labels.get("nomi-env").map(String::as_str), Some("dev"));
+
+    let conflict_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "error": { "code": "already_exists", "message": "sprite already exists" }
+        })))
+        .mount(&conflict_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites/nomi-key-2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "nomi-key-2",
+            "status": "warm",
+            "labels": ["nomi-project=proj-123"]
+        })))
+        .mount(&conflict_server)
+        .await;
+
+    let existing = provider(&conflict_server, "fm2_secret_token")
+        .create(spec("key-2"))
+        .await
+        .expect("409 resolves via GET");
+    assert_eq!(existing.id, SandboxId("nomi-key-2".to_string()));
+    assert_eq!(existing.state, SandboxState::Stopped);
+}
+
+#[tokio::test]
+async fn create_accepts_flyv1_prefixed_token_and_surfaces_in_band_ndjson_errors() {
+    let server = MockServer::start().await;
+    let err_ndjson = concat!(
+        r#"{"type":"status","message":"starting"}"#,
+        "\n",
+        r#"{"type":"error","error":{"code":"concurrent_sprite_limit_exceeded","message":"limit hit fm2_leak"}}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(header("authorization", "FlyV1 fm2_leak"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(err_ndjson))
+        .mount(&server)
+        .await;
+
+    let err = provider(&server, "FlyV1 fm2_leak")
+        .create(spec("key-err"))
+        .await
+        .expect_err("in-band error frame must fail");
+    assert!(matches!(err, SandboxError::OutOfCapacity { .. }), "got {err:?}");
+    assert!(!err.to_string().contains("fm2_leak"));
+}
+
+#[tokio::test]
+async fn get_resume_stop_delete_and_keep_awake_work() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites/demo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "demo",
+            "status": "suspended",
+            "labels": ["nomi-project=p1"]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "demo",
+            "status": "running",
+            "labels": ["nomi-project=p1"]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/stop"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "warm" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/sprites/demo"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/keep-awake"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "keep_awake_until_ms": 1_797_700_000_000i64
+        })))
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let id = SandboxId("demo".to_string());
+    assert_eq!(p.get(&id).await.unwrap().state, SandboxState::Stopped);
+    assert_eq!(
+        p.resume(&id, ResumeSpec { ttl: Ttl::Seconds(900) }).await.unwrap().state,
+        SandboxState::Running
+    );
+    p.stop(&id, false).await.unwrap();
+    p.delete(&id).await.unwrap();
+    let until = p.extend_auto_stop(&id, Ttl::Seconds(1800)).await.unwrap();
+    assert!(until.as_deref().is_some_and(|s| s.ends_with('Z')));
+}
+
+#[tokio::test]
+async fn exec_parses_single_json_ndjson_and_timeout() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "type": "exec",
+            "exit_status": 0,
+            "stdout": "hello\n",
+            "stderr": ""
+        })))
+        .mount(&server)
+        .await;
+    let out = provider(&server, "tok")
+        .exec(&SandboxId("s1".into()), "echo hello", Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    assert_eq!(out.stdout, "hello\n");
+
+    let stream_server = MockServer::start().await;
+    let stream = concat!(
+        r#"{"type":"stdout","data":"part1 "}"#,
+        "\n",
+        r#"{"type":"stdout","data":"part2"}"#,
+        "\n",
+        r#"{"type":"stderr","data":"warn"}"#,
+        "\n",
+        r#"{"type":"exec","exit_status":7}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(stream))
+        .mount(&stream_server)
+        .await;
+    let out = provider(&stream_server, "tok")
+        .exec(&SandboxId("s1".into()), "cmd", Duration::from_secs(10))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, Some(7));
+    assert_eq!(out.stdout, "part1 part2");
+    assert_eq!(out.stderr, "warn");
+
+    let timeout_server = MockServer::start().await;
+    let timeout_body = concat!(
+        r#"{"type":"stdout","data":"partial"}"#,
+        "\n",
+        r#"{"type":"error","error":{"code":"exec_timeout","message":"timed out"}}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(timeout_body))
+        .mount(&timeout_server)
+        .await;
+    let out = provider(&timeout_server, "tok")
+        .exec(&SandboxId("s1".into()), "sleep 99", Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, None);
+    assert_eq!(out.stdout, "partial");
+}
+
+#[tokio::test]
+async fn list_paginates_and_decodes_labels() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites"))
+        .and(query_param("continuation_token", "tok-2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "sprites": [{ "name": "b", "status": "warm_stopped", "labels": { "nomi-project": "p2" } }],
+            "has_more": false
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites"))
+        .and(query_param("max_results", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "a", "status": "running", "labels": ["nomi-project=p1"] }],
+            "has_more": true,
+            "next_continuation_token": "tok-2"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let all = provider(&server, "tok").list().await.unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].id.0, "a");
+    assert_eq!(all[0].labels.get("nomi-project").map(String::as_str), Some("p1"));
+    assert_eq!(all[1].id.0, "b");
+    assert_eq!(all[1].state, SandboxState::Stopped);
+    assert_eq!(all[1].labels.get("nomi-project").map(String::as_str), Some("p2"));
+}
+
+#[tokio::test]
+async fn write_file_upload_archive_and_expose_port_work() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/sprites/s1/fs/write"))
+        .and(query_param("mkdirParents", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "type": "exec",
+            "exit_status": 0,
+            "stdout": "",
+            "stderr": ""
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/sprites/s1/services/http"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/sprites/s1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "s1",
+            "status": "running",
+            "url": "https://s1-demo.sprites.app"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    p.write_file(&id, "/app/index.html", b"<h1>hi</h1>").await.unwrap();
+    p.upload_archive(&id, "/app", b"fake-tar-gz".to_vec()).await.unwrap();
+    p.delete_file(&id, "/app/old.txt").await.unwrap();
+    let preview = p.expose_port(&id, 5173).await.unwrap();
+    assert_eq!(preview.url, "https://s1-demo.sprites.app");
+}
+
+#[tokio::test]
+async fn detached_process_lifecycle_parses_base64_offsets() {
+    let server = MockServer::start().await;
+    let out_b64 = base64::engine::general_purpose::STANDARD.encode(b"line1\n");
+    let err_b64 = base64::engine::general_purpose::STANDARD.encode(b"oops\n");
+    let status_stdout = format!(
+        "RUNNING=0\nEXIT=0\nOUT_LEN=6\nERR_LEN=5\nOUT_B64={out_b64}\nERR_B64={err_b64}\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "type": "exec",
+            "exit_status": 0,
+            "stdout": status_stdout,
+            "stderr": ""
+        })))
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    let handle = p.exec_detached(&id, "npm run dev").await.unwrap();
+    assert!(!handle.process_id.is_empty());
+
+    let st = p.process_status(&id, &ProcessHandle { process_id: "proc-1".into() }, 0, 0).await.unwrap();
+    assert!(!st.running);
+    assert_eq!(st.exit_code, Some(0));
+    assert_eq!(st.stdout, "line1\n");
+    assert_eq!(st.stderr, "oops\n");
+    assert_eq!(st.stdout_next, 6);
+    assert_eq!(st.stderr_next, 5);
+
+    p.kill_process(&id, &handle).await.unwrap();
+}
+
+#[tokio::test]
+async fn maps_http_errors_and_redacts_api_token() {
+    let cases = vec![
+        (402, "billing", None, "billing"),
+        (404, "missing", None, "not_found"),
+        (429, "rate_limited", Some("12"), "rate"),
+        (429, "org_limit_exceeded", None, "capacity"),
+        (503, "busy", None, "unavailable"),
+    ];
+    for (status, code, retry_after, expected) in cases {
+        let server = MockServer::start().await;
+        let mut resp = ResponseTemplate::new(status).set_body_json(json!({
+            "error": { "code": code, "message": "failed fm2_secret_xyz" }
+        }));
+        if let Some(ra) = retry_after {
+            resp = resp.insert_header("retry-after", ra);
+        }
+        Mock::given(method("GET"))
+            .and(path("/v1/sprites/s1"))
+            .respond_with(resp)
+            .mount(&server)
+            .await;
+
+        let err = provider(&server, "fm2_secret_xyz")
+            .get(&SandboxId("s1".into()))
+            .await
+            .expect_err("must fail");
+        assert!(!err.to_string().contains("fm2_secret_xyz"), "leaked token in {err:?}");
+        match expected {
+            "billing" => assert_eq!(err, SandboxError::BillingRequired),
+            "not_found" => assert_eq!(err, SandboxError::NotFound),
+            "rate" => assert_eq!(
+                err,
+                SandboxError::RateLimited { retry_after: Duration::from_secs(12) }
+            ),
+            "capacity" => assert!(matches!(err, SandboxError::OutOfCapacity { .. })),
+            "unavailable" => assert!(matches!(err, SandboxError::Unavailable(_))),
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn create_encodes_labels_with_colon_and_normalizes_base_url() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "labels": [
+                "nomi-project:550e8400-e29b-41d4-a716-446655440000",
+                "nomi-role:cloudflare-build"
+            ]
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "spr-9",
+            "name": "nomi-build-1",
+            "status": "running",
+            "labels": [
+                "nomi-project:550e8400-e29b-41d4-a716-446655440000",
+                "nomi-role:cloudflare-build"
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut labels = BTreeMap::new();
+    labels.insert("nomi_role".to_string(), "cloudflare-build".to_string());
+    labels.insert("nomi_project".to_string(), "550e8400-e29b-41d4-a716-446655440000".to_string());
+
+    let p = FlySpritesProvider::new(
+        FlySpritesConfig {
+            base_url: format!("{}/v1/", server.uri()),
+            api_token: "tok".to_string(),
+            image: None,
+        },
+        reqwest::Client::new(),
+    );
+    let info = p
+        .create(CreateSpec {
+            size: Size::Small,
+            ttl: Ttl::Seconds(1800),
+            from_snapshot: None,
+            idempotency_key: "build-1".to_string(),
+            labels,
+        })
+        .await
+        .expect("create succeeds with normalized base_url and colon labels");
+    assert_eq!(
+        info.labels.get("nomi-project").map(String::as_str),
+        Some("550e8400-e29b-41d4-a716-446655440000")
+    );
+    assert_eq!(info.labels.get("nomi-role").map(String::as_str), Some("cloudflare-build"));
+}

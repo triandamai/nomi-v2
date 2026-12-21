@@ -79,63 +79,63 @@ sealed interface AppError {
         override val hint = "Check your signal strength and try again."
     }
 
-    /** HTTP 401: invalid credentials or expired token. */
+    /** Authentication rejected: invalid credentials or expired token. */
     data class Unauthorized(
         override val message: String = "Your credentials weren't accepted or your session expired.",
         override val technicalDetails: String? = null,
     ) : AppError {
         override val category = AppErrorCategory.Auth
-        override val code = "HTTP_401"
+        override val code = "AUTH_REQUIRED"
         override val title = "Authentication failed"
         override val hint = "Double-check your email and password, or sign in again."
     }
 
-    /** HTTP 403: authenticated, but not permitted. */
+    /** Authenticated, but not permitted. */
     data class Forbidden(
         override val technicalDetails: String? = null,
     ) : AppError {
         override val category = AppErrorCategory.Auth
-        override val code = "HTTP_403"
+        override val code = "ACCESS_DENIED"
         override val title = "Access denied"
         override val message = "Your account doesn't have permission to perform this action."
         override val hint = "Contact your workspace admin if you think this is a mistake."
     }
 
-    /** HTTP 429: too many requests. */
+    /** Too many requests. */
     data class RateLimited(
         override val technicalDetails: String? = null,
     ) : AppError {
         override val category = AppErrorCategory.Server
-        override val code = "HTTP_429"
+        override val code = "RATE_LIMITED"
         override val title = "Too many attempts"
         override val message = "You've made too many requests in a short time."
         override val hint = "Wait a minute before trying again."
     }
 
-    /** HTTP 5xx: server-side failure or maintenance. */
+    /** Server-side failure or maintenance. */
     data class ServerError(
         val status: Int,
         override val technicalDetails: String? = null,
     ) : AppError {
         override val category = AppErrorCategory.Server
-        override val code = "HTTP_$status"
+        override val code = "SERVICE_UNAVAILABLE"
         override val title = "Nomi is having trouble right now"
         override val message = if (status == 503) {
             "Nomi is temporarily unavailable or under maintenance."
         } else {
-            "Our servers returned an unexpected error (HTTP $status)."
+            "Something went wrong on our side. Please try again in a moment."
         }
         override val hint = "This is on our end. Please try again in a moment."
     }
 
-    /** Other HTTP 4xx refusal from the backend. */
+    /** Request refused by the backend. */
     data class ClientError(
         val status: Int,
         override val message: String,
         override val technicalDetails: String? = null,
     ) : AppError {
         override val category = AppErrorCategory.Generic
-        override val code = "HTTP_$status"
+        override val code = "REQUEST_REFUSED"
         override val title = "Couldn't complete request"
         override val hint = "Review your input and try again."
     }

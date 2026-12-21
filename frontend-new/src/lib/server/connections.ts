@@ -1,5 +1,12 @@
 import { isRedirect } from '@sveltejs/kit';
 import type { ConnectionsOverview, GithubStatus } from '$lib/adapters/api';
+import {
+	DEFAULT_RECOMMENDED_DESIGN_MCP,
+	type CatalogApp,
+	type McpServer,
+	type McpServersPayload,
+	type RecommendedMcpServer,
+} from '$lib/settings/mcpConnections';
 import { apiFetch, type ApiEvent } from './api';
 import type { Outcome } from './chat';
 
@@ -65,5 +72,27 @@ export const disconnectGithub = (event: ApiEvent) => send<void>(event, '/api/con
 
 export const connectHevy = (event: ApiEvent, apiKey: string) => send<unknown>(event, '/api/connections/hevy', 'PUT', { api_key: apiKey });
 export const disconnectHevy = (event: ApiEvent) => send<void>(event, '/api/connections/hevy', 'DELETE');
+
+export async function loadMcpServers(event: ApiEvent): Promise<McpServersPayload> {
+	const raw = await read<Partial<McpServersPayload>>(event, '/api/connections/mcp');
+	const servers = Array.isArray(raw?.servers) ? raw.servers : [];
+	const recommended = Array.isArray(raw?.recommended) && raw.recommended.length ? raw.recommended : DEFAULT_RECOMMENDED_DESIGN_MCP;
+	const callable = typeof raw?.callable === 'boolean' ? raw.callable : true;
+	return { servers: servers as McpServer[], recommended: recommended as RecommendedMcpServer[], callable };
+}
+
+export async function loadConnectionsCatalog(event: ApiEvent): Promise<CatalogApp[]> {
+	const raw = await read<unknown>(event, '/api/connections/catalog');
+	return Array.isArray(raw) ? (raw as CatalogApp[]) : [];
+}
+
+export const startMcpOAuth = (event: ApiEvent, name: string, url: string, origin: string) =>
+	send<{ url: string }>(event, '/api/connections/mcp/oauth/start', 'POST', { name, url, origin });
+export const finishMcpOAuth = (event: ApiEvent, code: string, state: string) =>
+	send<McpServer>(event, '/api/connections/mcp/oauth/callback', 'POST', { code, state });
+export const addMcpServer = (event: ApiEvent, name: string, url: string) =>
+	send<McpServer>(event, '/api/connections/mcp', 'POST', { name, url });
+export const removeMcpServer = (event: ApiEvent, id: string) =>
+	send<void>(event, `/api/connections/mcp/${encodeURIComponent(id)}`, 'DELETE');
 
 export type { Outcome };

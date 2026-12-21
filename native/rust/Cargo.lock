@@ -913,13 +913,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "nomi-sdk"
+name = "nomi-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "nomi-engine"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
  "fastrand",
  "futures-util",
+ "nomi-core",
  "reqwest",
  "ring",
  "rusqlite",
@@ -933,10 +943,21 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
- "uniffi",
  "url",
  "webpki-roots",
  "wiremock",
+]
+
+[[package]]
+name = "nomi-ffi"
+version = "0.1.0"
+dependencies = [
+ "nomi-core",
+ "nomi-engine",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "uniffi",
 ]
 
 [[package]]

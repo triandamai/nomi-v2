@@ -6,7 +6,6 @@
 		fieldLabel,
 		isSandboxProvider,
 		partitionSandboxFields,
-		SANDBOX_PROVIDERS,
 		sandboxProviderEnabled,
 		sandboxProviderLabel,
 		sectionLabel,
@@ -44,6 +43,7 @@
 	const savedProviderEnabled = $derived<Record<SandboxProvider, boolean>>({
 		boat: sandboxProviderEnabled(fieldsByName, 'boat'),
 		nirvana: sandboxProviderEnabled(fieldsByName, 'nirvana'),
+		fly: sandboxProviderEnabled(fieldsByName, 'fly'),
 	});
 	const savedLive = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
 
@@ -57,6 +57,7 @@
 		return {
 			boat: sandboxProviderEnabled(map, 'boat'),
 			nirvana: sandboxProviderEnabled(map, 'nirvana'),
+			fly: sandboxProviderEnabled(map, 'fly'),
 		};
 	};
 
@@ -65,10 +66,15 @@
 	let selectedProvider = $state<SandboxProvider>(initialProvider());
 	let providerEnabled = $state<Record<SandboxProvider, boolean>>(initialProviderEnabled());
 
+	const visibleProviders = $derived.by(() => {
+		const supported = partitioned.providers.filter((group) => group.enabledField !== undefined || group.fields.length > 0);
+		return supported.length > 0 ? supported : partitioned.providers;
+	});
+
 	const providerOptions = $derived(
-		SANDBOX_PROVIDERS.map((id) => ({
-			value: id,
-			label: sandboxProviderLabel(id),
+		visibleProviders.map((group) => ({
+			value: group.spec.id,
+			label: sandboxProviderLabel(group.spec.id),
 		})),
 	);
 
@@ -152,13 +158,15 @@
 			<div class="flex flex-wrap items-center gap-2.5">
 				<span class="text-caption font-medium text-text-2">{m.admin_cfg_sandbox_active_provider()}</span>
 				{#if canManage}
-					<Segmented
-						label={m.admin_cfg_sandbox_active_provider()}
-						options={providerOptions}
-						value={activeProvider}
-						surface="bg"
-						onchange={selectActiveProvider}
-					/>
+					<div class="max-w-full overflow-x-auto">
+						<Segmented
+							label={m.admin_cfg_sandbox_active_provider()}
+							options={providerOptions}
+							value={activeProvider}
+							surface="bg"
+							onchange={selectActiveProvider}
+						/>
+					</div>
 				{:else}
 					<Tag kind="neutral" label={sandboxProviderLabel(activeProvider)} />
 				{/if}
@@ -172,11 +180,13 @@
 		<div class="flex flex-col gap-4">
 			<Tabs label={m.admin_cfg_sandbox_provider_config()} tabs={providerOptions} bind:value={selectedProvider} />
 
-			{#each partitioned.providers as group (group.spec.id)}
+			{#each visibleProviders as group (group.spec.id)}
 				{@const providerName = sandboxProviderLabel(group.spec.id)}
 				{@const isOn = providerEnabled[group.spec.id]}
 				<div class:hidden={selectedProvider !== group.spec.id} class="flex flex-col gap-4">
-					<input type="hidden" name="value_{group.spec.enabledField}" value={isOn ? 'on' : 'off'} />
+					{#if group.enabledField}
+						<input type="hidden" name="value_{group.spec.enabledField}" value={isOn ? 'on' : 'off'} />
+					{/if}
 
 					<div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border bg-surface px-3.5 py-2.5">
 						<div class="flex flex-wrap items-center gap-2">

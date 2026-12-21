@@ -14,7 +14,7 @@
 	import { tabId } from '$lib/device';
 	import { connectActivity } from '$lib/live/activity';
 	import { signedOutTarget } from '$lib/live/leaving';
-	import { settledRefresh } from '$lib/live/settle';
+	import { settledRefresh, whenOnline } from '$lib/live/settle';
 	import { SHORTCUT_KEYS, isTyping, shortcutFor } from '$lib/shortcuts';
 	import { APP_VERSION, VERSION_LABEL } from '$lib/version';
 	import { markSeen } from '$lib/releaseNotes';
@@ -511,7 +511,7 @@
 				resumed: refresh,
 				notification(notification) {
 					unread += 1;
-					if (isInbox) void invalidate('app:inbox');
+					if (isInbox) whenOnline(() => void invalidate('app:inbox'));
 					const link = notification.link;
 					toasts.show({
 						kind: 'info',

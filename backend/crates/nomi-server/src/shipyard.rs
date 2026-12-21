@@ -65,6 +65,8 @@ pub struct ProjectTarget {
     pub shipyard_app: Option<String>,
     pub deploy_provider: String,
     pub cf_script_name: Option<String>,
+    pub fly_app_name: Option<String>,
+    pub fly_machine_id: Option<String>,
     pub user_id: Uuid,
 }
 
@@ -78,7 +80,7 @@ impl ProjectTarget {
 pub async fn load_target(pool: &PgPool, project_id: Uuid) -> Result<Option<ProjectTarget>, sqlx::Error> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.stack, p.files_version, p.version, p.org_id, o.name AS org_name, \
-                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.user_id \
+                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.fly_app_name, p.fly_machine_id, p.user_id \
          FROM projects p JOIN organizations o ON o.id = p.org_id WHERE p.id = $1",
     )
     .bind(project_id)
@@ -114,6 +116,15 @@ pub async fn ensure_app(pool: &PgPool, client: &Shipyard<'_>, target: &ProjectTa
 pub enum EnsureError {
     Shipyard(ShipyardError),
     Db(sqlx::Error),
+}
+
+impl std::fmt::Display for EnsureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EnsureError::Shipyard(e) => write!(f, "{e}"),
+            EnsureError::Db(e) => write!(f, "couldn't update the project record: {e}"),
+        }
+    }
 }
 
 impl From<ShipyardError> for EnsureError {

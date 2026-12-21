@@ -2,7 +2,7 @@
 - **Category:** AI & Agents | **Archetype:** light-editorial | **Mode:** light | **Fonts:** Newsreader, DM Sans
 - **Best For:** AI assistants, calm writing workspaces, warm parchment productivity apps, knowledge tools
 
-A warm-canvas editorial interface for this system product. The system anchors on a tinted cream canvas with serif display headlines, warm coral CTAs, and dark navy product surfaces (code editor mockups, model showcase cards). Brand voltage comes from the...
+A warm-canvas editorial interface for a calm writing assistant. The system anchors on a tinted cream canvas with serif display headlines, warm coral CTAs, and dark navy product surfaces (code editor mockups, model showcase cards). Brand voltage comes from the...
 
 ## Measured Tokens (`:root`)
 ```css
@@ -42,5 +42,5 @@ A warm-canvas editorial interface for this system product. The system anchors on
 - Anchor every page on the cream canvas. Pure white reads as "any other AI tool"; the warm tint is the brand differentiator.
 - Use Newsreader serif for every display headline. Pair with DM Sans sans body. Negative letter-spacing on display sizes is non-negotiable.
 - Reserve `{colors.primary}` (coral) for primary CTAs and full-bleed `{component.callout-card-coral}` moments. Don't paint accent moments coral elsewhere.
-- Use `{component.product-mockup-card-dark}` and `{component.code-window-card}` to show actual this system product chrome. Don't paint marketing illustrations of code when you can show...
+- Use `{component.product-mockup-card-dark}` and `{component.code-window-card}` to show actual product chrome rather than abstract illustrations of code.
 - Pair `{component.feature-card}` (cream) with `{component.product-mockup-card-dark}` (navy) in alternating bands. The cream-to-dark rhythm is the brand's pacing mechanism.

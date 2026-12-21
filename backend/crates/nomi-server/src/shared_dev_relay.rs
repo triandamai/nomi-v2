@@ -13,8 +13,7 @@ use nomi_relay_client::{Relay, RelayConfig};
 use nomi_settings::config as app_config;
 use nomi_settings::crypto::{decrypt, encrypt};
 use nomi_shipyard::manifest::{
-    self, secret_name, DEFAULT_RELAY_VERSION, SECRET_CONTROL_KEY, SECRET_ENCRYPTION_KEY, SECRET_FUNCTIONS_SECRET, SECRET_PGRST_PASSWORD, SHARED_DEV_APP, SHARED_DEV_APP_NAME, SHARED_DEV_ORG,
-    SHARED_DEV_ORG_NAME,
+    self, DEFAULT_RELAY_VERSION, SHARED_DEV_APP, SHARED_DEV_APP_NAME, SHARED_DEV_ORG, SHARED_DEV_ORG_NAME,
 };
 use nomi_shipyard::{Shipyard, ShipyardConfig};
 use serde::Serialize;
@@ -23,8 +22,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::relay_backend::{
-    clip, describe, images, new_control_key, relay_settings, resolve_env_url, save_settings_with_retry, wait_for_relay, Deps, DEV, POLL_EVERY, PUBLISH_WAIT, STALE_AFTER_SECS, STEP_APP,
-    STEP_DEPLOY, STEP_IMAGES, STEP_SECRETS, STEP_SETUP, STEP_WAIT,
+    clip, describe, ensure_relay_secrets, images, new_control_key, relay_settings, resolve_env_url, save_settings_with_retry, wait_for_relay, Deps, DEV, POLL_EVERY, PUBLISH_WAIT, STALE_AFTER_SECS,
+    STEP_APP, STEP_DEPLOY, STEP_IMAGES, STEP_SECRETS, STEP_SETUP, STEP_WAIT,
 };
 
 pub const NOT_PROVISIONED: &str = "not_provisioned";
@@ -347,7 +346,7 @@ async fn wait_for_publish(client: &Shipyard<'_>, org: &str, app: &str, publish_i
             Err(nomi_shipyard::ShipyardError::NotFound(_) | nomi_shipyard::ShipyardError::Unavailable(_)) => {
                 tracing::debug!(app, publish_id, "shared dev Relay publish not visible yet on Shipyard; waiting");
             }
-            Err(e) => return Err(format!("{e:?}")),
+            Err(e) => return Err(e.to_string()),
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("it took longer than ten minutes to start".to_string());
@@ -375,19 +374,16 @@ async fn provision(deps: &Deps<'_>, updated_by: Option<Uuid>) -> Result<(), Fail
         .map_err(fail(STEP_APP))?;
 
     at(deps.pool, STEP_APP).await?;
-    client.put_org(org, SHARED_DEV_ORG_NAME).await.map_err(|e| Failed { step: STEP_APP, message: format!("{e:?}") })?;
-    client.put_app(org, app, SHARED_DEV_APP_NAME, false).await.map_err(|e| Failed { step: STEP_APP, message: format!("{e:?}") })?;
+    client.put_org(org, SHARED_DEV_ORG_NAME).await.map_err(fail(STEP_APP))?;
+    client.put_app(org, app, SHARED_DEV_APP_NAME, false).await.map_err(fail(STEP_APP))?;
 
     at(deps.pool, STEP_SECRETS).await?;
+    let key = control_key(deps.pool, deps.settings_key)
+        .await
+        .map_err(fail(STEP_SECRETS))?
+        .ok_or_else(|| Failed { step: STEP_SECRETS, message: "the shared development Relay's key is missing".to_string() })?;
+    ensure_relay_secrets(&client, org, app, DEV, &key).await.map_err(fail(STEP_SECRETS))?;
     if !secrets_made(deps.pool).await.map_err(fail(STEP_SECRETS))? {
-        let key = control_key(deps.pool, deps.settings_key)
-            .await
-            .map_err(fail(STEP_SECRETS))?
-            .ok_or_else(|| Failed { step: STEP_SECRETS, message: "the shared development Relay's key is missing".to_string() })?;
-        client.set_secret(org, app, &secret_name(SECRET_CONTROL_KEY, DEV), Some(&key), None).await.map_err(fail(STEP_SECRETS))?;
-        for name in [SECRET_ENCRYPTION_KEY, SECRET_PGRST_PASSWORD, SECRET_FUNCTIONS_SECRET] {
-            client.generate_secret(org, app, &secret_name(name, DEV), "hex32", None).await.map_err(fail(STEP_SECRETS))?;
-        }
         mark_secrets_made(deps.pool).await.map_err(fail(STEP_SECRETS))?;
     }
 

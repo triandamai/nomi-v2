@@ -12,7 +12,10 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::stream::{self, StreamExt};
 use futures_util::FutureExt;
-use nomi_sandbox::{BoatConfig, BoatProvider, NirvanaConfig, NirvanaProvider, SandboxId, SandboxProvider};
+use nomi_sandbox::{
+    BoatConfig, BoatProvider, FlySpritesConfig, FlySpritesProvider, NirvanaConfig, NirvanaProvider,
+    SandboxId, SandboxProvider,
+};
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -281,6 +284,14 @@ fn build_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> Arc<dyn
         SandboxBackend::Boat => Arc::new(BoatProvider::new(BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone())),
         SandboxBackend::Nirvana { vm_id, image } => Arc::new(NirvanaProvider::new(
             NirvanaConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone(), sandbox_vm_id: vm_id.clone(), image: image.clone() },
+            http_client.clone(),
+        )),
+        SandboxBackend::Fly { image } => Arc::new(FlySpritesProvider::new(
+            FlySpritesConfig {
+                base_url: cfg.api_base.clone(),
+                api_token: cfg.api_key.clone(),
+                image: image.clone(),
+            },
             http_client.clone(),
         )),
     }

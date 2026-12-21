@@ -7,50 +7,52 @@ import ai.nomi.data.ProjectIssueInfo
 import ai.nomi.data.ProjectIssueList
 import ai.nomi.data.ProjectPublishInfo
 import ai.nomi.data.ProjectTeam
-import ai.nomi.designsystem.component.ButtonGroupOption
 import ai.nomi.designsystem.component.NomiAvatar
-import ai.nomi.designsystem.component.NomiButton
-import ai.nomi.designsystem.component.NomiButtonGroup
-import ai.nomi.designsystem.component.NomiButtonSize
-import ai.nomi.designsystem.component.NomiButtonVariant
-import ai.nomi.designsystem.component.NomiFilterChip
-import ai.nomi.designsystem.component.NomiLoadingIndicator
-import ai.nomi.designsystem.component.NomiTextField
 import ai.nomi.designsystem.ds.Crew
-import ai.nomi.designsystem.ds.Ds
-import ai.nomi.designsystem.ds.DsButton
 import ai.nomi.designsystem.ds.DsIcon
-import ai.nomi.designsystem.ds.DsIconButton
-import ai.nomi.designsystem.ds.DsIconButtonVariant
-import ai.nomi.designsystem.ds.DsMotion
-import ai.nomi.designsystem.ds.DsShapes
-import ai.nomi.designsystem.ds.DsStatus
-import ai.nomi.designsystem.ds.EmptyState
 import ai.nomi.designsystem.ds.Mascot
-import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.ds.StepState
 import ai.nomi.designsystem.ds.builds.BuildingStep
 import ai.nomi.designsystem.ds.builds.CodeView
 import ai.nomi.designsystem.ds.builds.DeviceBar
-import ai.nomi.designsystem.ds.builds.ExportPanel
 import ai.nomi.designsystem.ds.builds.PhoneFrame
 import ai.nomi.designsystem.ds.builds.PreviewBuilding
 import ai.nomi.designsystem.ds.builds.TermLine
 import ai.nomi.designsystem.ds.builds.TermLineKind
 import ai.nomi.designsystem.ds.builds.Terminal
 import ai.nomi.designsystem.ds.chat.codeTokens
-import ai.nomi.designsystem.ds.mobile.NavBar
-import ai.nomi.designsystem.ds.mobile.PhoneButton
-import ai.nomi.designsystem.ds.mobile.PhoneButtonVariant
-import ai.nomi.designsystem.ds.mobile.ProjectNav
-import ai.nomi.designsystem.ds.mobile.PublishReady
-import ai.nomi.designsystem.ds.mobile.SheetHeader
-import ai.nomi.designsystem.ds.mobile.SheetRow
-import ai.nomi.designsystem.ds.mobile.WorkspaceSwitch
-import ai.nomi.designsystem.ds.mobile.WorkspaceView
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.ds.projects.PhoneAskBar
+import ai.nomi.designsystem.generated.NomiV4Colors
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvBadge
+import ai.nomi.designsystem.v4.NvBadgeTone
+import ai.nomi.designsystem.v4.NvBuildConsole
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvCard
+import ai.nomi.designsystem.v4.NvChoiceChips
+import ai.nomi.designsystem.v4.NvInput
+import ai.nomi.designsystem.v4.NvModalSurface
+import ai.nomi.designsystem.v4.NvMotion
+import ai.nomi.designsystem.v4.NvPreviewBar
+import ai.nomi.designsystem.v4.NvSegment
+import ai.nomi.designsystem.v4.NvSegmented
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvSkeleton
+import ai.nomi.designsystem.v4.NvStateBanner
+import ai.nomi.designsystem.v4.NvStateKind
+import ai.nomi.designsystem.v4.NvTextarea
+import ai.nomi.designsystem.v4.NvToolTile
+import ai.nomi.designsystem.v4.NvToolsGridContent
+import ai.nomi.designsystem.v4.NvTopBar
+import ai.nomi.designsystem.v4.NvTouchFloor
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.nvCardSurface
+import ai.nomi.designsystem.v4.nvDotCanvas
+import ai.nomi.designsystem.v4.tabular
 import ai.nomi.feature.chat.ChatScreen
 import ai.nomi.feature.chat.ChatViewModel
 import ai.nomi.feature.chat.formatBytes
@@ -65,7 +67,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,10 +75,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -86,10 +91,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -103,15 +107,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -119,9 +126,7 @@ import org.koin.core.parameter.parametersOf
 
 const val PROJECT_WORKSPACE_TAG = "project_workspace"
 
-/** Keeps a project's tools view model apart from the workspace's on the same entry. */
 private const val TOOLS_KEY_PREFIX = "tools:"
-
 private const val TAB_CHAT = "chat"
 private const val TAB_PREVIEW = "preview"
 private const val TAB_CODE = "code"
@@ -130,35 +135,39 @@ private const val TAB_TERMINAL = "terminal"
 private const val PROJECT_PLACEHOLDER = "Ask Koda to build or change something"
 private const val URL_SCHEME = "://"
 private const val FILL = 1f
-private const val TITLE_WEIGHT = 700
-
-private val BarPaddingH = 4.dp
-private val BarPaddingV = 4.dp
-private val ToolInnerGap = 6.dp
-private val NoticePaddingV = 8.dp
 private const val ISSUE_BODY_LINES = 2
-private val ToolsGap = 8.dp
-private val ToolPaddingH = 12.dp
+private const val STATUS_READY = "ready"
+private const val PUBLISH_FAILED = "failed"
+private const val DATE_LENGTH = 10
+private const val KIND_BUG = "bug"
+private const val SEVERITY_MEDIUM = "medium"
+private const val DEVICE_DESKTOP = "desktop"
+private const val DEVICE_PHONE = "phone"
+
+private val BuilderPaneWidth = 350.dp
+private val FileTreeWidth = 220.dp
+private val Hairline = 1.dp
 private val PanePadding = 16.dp
 private val SectionGap = 12.dp
 private val RowGap = 10.dp
 private val RowPaddingV = 10.dp
-private val FileGlyph = 18.dp
+private val FileGlyph = 16.dp
 private val CodePadding = 12.dp
-private val CardPadding = 16.dp
-private val SheetPaddingBottom = 24.dp
+private val SheetPaddingBottom = 20.dp
 private val MemberAvatar = 36.dp
-private val EmptyMaxWidth = 320.dp
-private val Hairline = 1.dp
 private val PhoneWidth = 300.dp
-private val PreviewMascot = 48.dp
+private val DesktopPreviewMaxWidth = 780.dp
+private val PreviewMascot = 40.dp
 private val EmptyGlyph = 28.dp
 private val PreviewBottomClearance = 84.dp
-/** Inside the phone frame the page is white, whatever the theme. */
-private val PhoneInk = androidx.compose.ui.graphics.Color(0xFF111111)
-private val PhoneInkSoft = androidx.compose.ui.graphics.Color(0xFF5F6368)
+private val PhoneInk = Color(NomiV4Colors.light.text)
+private val PhoneInkSoft = Color(NomiV4Colors.light.text2)
 
-/** Which tool sheet is open over the workspace. */
+private val ISSUE_KINDS = listOf("bug" to "Bug", "feature" to "Feature", "task" to "Task")
+private val ISSUE_SEVERITIES = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "critical" to "Critical")
+private val ErrorWords = Regex("\\b(error|fatal|panic|exception|failed)\\b", RegexOption.IGNORE_CASE)
+private val WarnWords = Regex("\\b(warn|warning)\\b", RegexOption.IGNORE_CASE)
+
 enum class ProjectSheet { Tools, Issues, Deploy, Domain, Monitor, Database, Members, Settings, Export }
 
 const val PROJECT_TAB_CHAT = TAB_CHAT
@@ -167,10 +176,8 @@ const val PROJECT_TAB_CODE = TAB_CODE
 const val PROJECT_TAB_DESIGN = TAB_DESIGN
 const val PROJECT_TAB_TERMINAL = TAB_TERMINAL
 
-/**
- * A chat as it opens: a project's chat in its workspace (like the web's project page, on a phone), anything else as
- * the chat itself. Projects already seen open straight into the workspace.
- */
+data class TerminalLog(val lines: Loadable<List<String>>, val note: String? = null)
+
 @Composable
 fun ChatDestination(
     workspace: ProjectWorkspaceViewModel,
@@ -185,8 +192,8 @@ fun ChatDestination(
         ProjectLookup.Unknown -> if (knownProject) 0 else 1
         ProjectLookup.NotAProject -> 1
     }
-    val enter = fadeIn(DsMotion.effects())
-    val exit = fadeOut(DsMotion.fast())
+    val enter = fadeIn(NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut))
+    val exit = fadeOut(NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut))
     AnimatedContent(
         targetState = stage,
         transitionSpec = { enter togetherWith exit },
@@ -216,6 +223,8 @@ private fun ProjectWorkspace(
     val file by viewModel.file.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(TAB_CHAT) }
     var sheet by rememberSaveable { mutableStateOf<ProjectSheet?>(null) }
+    var wideTool by rememberSaveable { mutableStateOf<ProjectSheet?>(null) }
+    var consoleOpen by rememberSaveable { mutableStateOf(false) }
     val tools: ProjectToolsViewModel = koinViewModel(key = "$TOOLS_KEY_PREFIX${project.id}") {
         parametersOf(project.id, project.name, project.relay)
     }
@@ -227,126 +236,182 @@ private fun ProjectWorkspace(
         is Loadable.Failed -> TerminalLog(Loadable.Failed(loaded.message))
         is Loadable.Ready -> TerminalLog(Loadable.Ready(loaded.value.logLines), loaded.value.logNote)
     }
+    val wide = !isPhoneLayout()
+    val readyDeploy = (deploy as? Loadable.Ready)?.value
+
     LaunchedEffect(left) {
-        // Moved to another organization or deleted: nothing left to show here.
         if (left) onBack()
     }
 
-    ProjectWorkspaceContent(
-        project = project,
-        deploy = deploy,
-        notice = notice,
-        openFile = file,
-        tab = tab,
-        onTabChange = { tab = it },
-        onBack = onBack,
-        onPublish = viewModel::publish,
-        onRetryDeploy = viewModel::refreshDeploy,
-        onOpenTool = { which ->
-            sheet = which
-            when (which) {
-                ProjectSheet.Tools -> Unit
-                ProjectSheet.Issues -> viewModel.refreshIssues()
-                ProjectSheet.Export -> Unit
-                ProjectSheet.Deploy -> viewModel.refreshDeploy()
-                ProjectSheet.Members -> viewModel.refreshTeam()
-                ProjectSheet.Domain -> tools.loadAddress()
-                ProjectSheet.Monitor -> tools.loadHealth()
-                ProjectSheet.Database -> tools.loadData()
-                ProjectSheet.Settings -> tools.loadSettings()
-            }
-        },
-        onDismissNotice = viewModel::noticeShown,
-        onOpenFile = viewModel::openFile,
-        onCloseFile = viewModel::closeFile,
-        modifier = modifier,
-        terminal = terminal,
-        onLoadTerminal = { tools.loadHealth() },
-        onAskKoda = { text ->
-            // Into the chat's composer to finish and send, like the web's code quote.
-            chat.onDraftChange(text)
-            tab = TAB_CHAT
-        },
-        onExport = { sheet = ProjectSheet.Export },
-    ) {
-        ChatScreen(chat, embedded = true, placeholder = PROJECT_PLACEHOLDER)
+    fun loadForTool(which: ProjectSheet) {
+        when (which) {
+            ProjectSheet.Tools -> Unit
+            ProjectSheet.Issues -> viewModel.refreshIssues()
+            ProjectSheet.Export -> Unit
+            ProjectSheet.Deploy -> viewModel.refreshDeploy()
+            ProjectSheet.Members -> viewModel.refreshTeam()
+            ProjectSheet.Domain -> tools.loadAddress()
+            ProjectSheet.Monitor -> tools.loadHealth()
+            ProjectSheet.Database -> tools.loadData()
+            ProjectSheet.Settings -> tools.loadSettings()
+        }
     }
 
-    sheet?.let { which ->
-        val readyDeploy = (deploy as? Loadable.Ready)?.value
-        ModalBottomSheet(
-            onDismissRequest = { sheet = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = if (which == ProjectSheet.Tools) Ds.surface else MaterialTheme.colorScheme.surfaceContainerLow,
-            dragHandle = if (which == ProjectSheet.Tools) null else ({ androidx.compose.material3.BottomSheetDefaults.DragHandle() }),
+    if (wide) {
+        WideProjectWorkspace(
+            project = project,
+            deploy = deploy,
+            notice = notice,
+            openFile = file,
+            tab = tab,
+            wideTool = wideTool,
+            consoleOpen = consoleOpen,
+            terminal = terminal,
+            onTabChange = { next ->
+                wideTool = null
+                tab = next
+            },
+            onBack = onBack,
+            onPublish = viewModel::publish,
+            onRetryDeploy = viewModel::refreshDeploy,
+            onOpenTool = { which ->
+                loadForTool(which)
+                if (which == ProjectSheet.Tools) {
+                    sheet = ProjectSheet.Tools
+                } else {
+                    wideTool = which
+                    sheet = null
+                }
+            },
+            onCloseWideTool = { wideTool = null },
+            onToggleConsole = {
+                val next = !consoleOpen
+                consoleOpen = next
+                if (next) tools.loadHealth()
+            },
+            onDismissNotice = viewModel::noticeShown,
+            onOpenFile = viewModel::openFile,
+            onCloseFile = viewModel::closeFile,
+            onAskKoda = { text -> chat.onDraftChange(text) },
+            wideToolContent = { active ->
+                ToolBody(
+                    which = active,
+                    project = project,
+                    deploy = deploy,
+                    readyDeploy = readyDeploy,
+                    viewModel = viewModel,
+                    tools = tools,
+                    webUrl = webUrl,
+                    onClose = { wideTool = null },
+                )
+            },
+            modifier = modifier,
         ) {
-            if (which == ProjectSheet.Tools) {
-                ProjectToolsMenuSheet(
+            ChatScreen(chat, embedded = true, placeholder = PROJECT_PLACEHOLDER)
+        }
+
+        if (sheet == ProjectSheet.Tools) {
+            NvModalSurface(
+                onDismiss = { sheet = null },
+                title = project.name,
+                subtitle = workspaceSubtitle(project, readyDeploy),
+            ) {
+                ToolsGridBody(
                     project = project,
                     deploy = readyDeploy,
-                    onClose = { sheet = null },
                     onOpenTool = { next ->
-                        sheet = next
-                        when (next) {
-                            ProjectSheet.Tools -> Unit
-                            ProjectSheet.Issues -> viewModel.refreshIssues()
-                            ProjectSheet.Export -> Unit
-                            ProjectSheet.Deploy -> viewModel.refreshDeploy()
-                            ProjectSheet.Members -> viewModel.refreshTeam()
-                            ProjectSheet.Domain -> tools.loadAddress()
-                            ProjectSheet.Monitor -> tools.loadHealth()
-                            ProjectSheet.Database -> tools.loadData()
-                            ProjectSheet.Settings -> tools.loadSettings()
-                        }
+                        sheet = null
+                        loadForTool(next)
+                        wideTool = next
                     },
                     onOpenScreen = { next ->
                         sheet = null
-                        if (next == TAB_TERMINAL) tools.loadHealth()
-                        tab = next
+                        wideTool = null
+                        if (next == TAB_TERMINAL) {
+                            consoleOpen = true
+                            tools.loadHealth()
+                        } else {
+                            tab = next
+                        }
                     },
                 )
-            } else {
-                Column(Modifier.fillMaxWidth().padding(horizontal = PanePadding).padding(bottom = SheetPaddingBottom).navigationBarsPadding()) {
-                    when (which) {
-                        ProjectSheet.Tools -> Unit
-                        ProjectSheet.Issues -> IssuesSheet(project, viewModel)
-                        ProjectSheet.Export -> ExportSheet(project, webUrl, onClose = { sheet = null })
-                        ProjectSheet.Deploy -> DeploySheet(deploy, onPublish = viewModel::publish, onRetry = viewModel::refreshDeploy)
-                        ProjectSheet.Members -> MembersSheet(viewModel)
-                        ProjectSheet.Domain -> {
-                            val state by tools.address.collectAsStateWithLifecycle()
-                            DomainSheet(state, onEdit = tools::editAddress, onSave = tools::saveAddress, onRetry = tools::loadAddress)
-                        }
-                        ProjectSheet.Monitor -> {
-                            val state by tools.health.collectAsStateWithLifecycle()
-                            MonitorSheet(state, onRange = { tools.loadHealth(it) }, onRetry = { tools.loadHealth() })
-                        }
-                        ProjectSheet.Database -> {
-                            val state by tools.data.collectAsStateWithLifecycle()
-                            DatabaseSheet(
-                                state,
-                                relay = project.relay,
-                                onSource = { tools.loadData(it) },
-                                onSql = tools::editQuery,
-                                onRun = tools::runQuery,
-                                onRetry = { tools.loadData() },
-                                onRetrySetup = tools::retryRelay,
-                            )
-                        }
-                        ProjectSheet.Settings -> {
-                            val state by tools.settings.collectAsStateWithLifecycle()
-                            SettingsSheet(
-                                state,
-                                projectName = project.name,
-                                canPublish = readyDeploy?.canPublish == true,
-                                onBlurb = tools::editBlurb,
-                                onShowcase = tools::setShowcase,
-                                onTakeOffline = tools::takeOffline,
-                                onSearch = tools::searchTargets,
-                                onTransfer = tools::transfer,
-                                onDelete = tools::delete,
-                            )
-                        }
+            }
+        }
+    } else {
+        ProjectWorkspaceContent(
+            project = project,
+            deploy = deploy,
+            notice = notice,
+            openFile = file,
+            tab = tab,
+            onTabChange = { tab = it },
+            onBack = onBack,
+            onPublish = viewModel::publish,
+            onRetryDeploy = viewModel::refreshDeploy,
+            onOpenTool = { which ->
+                sheet = which
+                loadForTool(which)
+            },
+            onDismissNotice = viewModel::noticeShown,
+            onOpenFile = viewModel::openFile,
+            onCloseFile = viewModel::closeFile,
+            modifier = modifier,
+            terminal = terminal,
+            onLoadTerminal = { tools.loadHealth() },
+            onAskKoda = { text ->
+                chat.onDraftChange(text)
+                tab = TAB_CHAT
+            },
+            onExport = { sheet = ProjectSheet.Export },
+        ) {
+            ChatScreen(chat, embedded = true, placeholder = PROJECT_PLACEHOLDER)
+        }
+
+        sheet?.let { which ->
+            ModalBottomSheet(
+                onDismissRequest = { sheet = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Nv.elevated,
+                shape = NvShapes.sheet,
+                dragHandle = {
+                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(36.dp).height(4.dp).background(Nv.borderStrong, NvShapes.pill))
+                    }
+                },
+            ) {
+                if (which == ProjectSheet.Tools) {
+                    ProjectToolsMenuSheet(
+                        project = project,
+                        deploy = readyDeploy,
+                        onClose = { sheet = null },
+                        onOpenTool = { next ->
+                            sheet = next
+                            loadForTool(next)
+                        },
+                        onOpenScreen = { next ->
+                            sheet = null
+                            if (next == TAB_TERMINAL) tools.loadHealth()
+                            tab = next
+                        },
+                    )
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PanePadding)
+                            .padding(bottom = SheetPaddingBottom)
+                            .navigationBarsPadding(),
+                    ) {
+                        ToolBody(
+                            which = which,
+                            project = project,
+                            deploy = deploy,
+                            readyDeploy = readyDeploy,
+                            viewModel = viewModel,
+                            tools = tools,
+                            webUrl = webUrl,
+                            onClose = { sheet = null },
+                        )
                     }
                 }
             }
@@ -354,16 +419,283 @@ private fun ProjectWorkspace(
     }
 }
 
-/** The project's deploy logs for the Terminal tab: loading, the lines, or why they couldn't load. */
-data class TerminalLog(val lines: Loadable<List<String>>, val note: String? = null)
+@Composable
+private fun ColumnScope.ToolBody(
+    which: ProjectSheet,
+    project: ProjectInfo,
+    deploy: Loadable<ProjectDeployInfo>,
+    readyDeploy: ProjectDeployInfo?,
+    viewModel: ProjectWorkspaceViewModel,
+    tools: ProjectToolsViewModel,
+    webUrl: String,
+    onClose: () -> Unit,
+) {
+    when (which) {
+        ProjectSheet.Tools -> Unit
+        ProjectSheet.Issues -> IssuesSheet(project, viewModel)
+        ProjectSheet.Export -> ExportSheet(project, webUrl, onClose = onClose)
+        ProjectSheet.Deploy -> DeploySheet(deploy, onPublish = viewModel::publish, onRetry = viewModel::refreshDeploy)
+        ProjectSheet.Members -> MembersSheet(viewModel)
+        ProjectSheet.Domain -> {
+            val state by tools.address.collectAsStateWithLifecycle()
+            DomainSheet(state, onEdit = tools::editAddress, onSave = tools::saveAddress, onRetry = tools::loadAddress)
+        }
+        ProjectSheet.Monitor -> {
+            val state by tools.health.collectAsStateWithLifecycle()
+            MonitorSheet(state, onRange = { tools.loadHealth(it) }, onRetry = { tools.loadHealth() })
+        }
+        ProjectSheet.Database -> {
+            val state by tools.data.collectAsStateWithLifecycle()
+            DatabaseSheet(
+                state,
+                relay = project.relay,
+                onSource = { tools.loadData(it) },
+                onSql = tools::editQuery,
+                onRun = tools::runQuery,
+                onRetry = { tools.loadData() },
+                onRetrySetup = tools::retryRelay,
+            )
+        }
+        ProjectSheet.Settings -> {
+            val state by tools.settings.collectAsStateWithLifecycle()
+            SettingsSheet(
+                state,
+                projectName = project.name,
+                canPublish = readyDeploy?.canPublish == true,
+                onBlurb = tools::editBlurb,
+                onShowcase = tools::setShowcase,
+                onTakeOffline = tools::takeOffline,
+                onSearch = tools::searchTargets,
+                onTransfer = tools::transfer,
+                onDelete = tools::delete,
+            )
+        }
+    }
+}
 
-/**
- * The project's workspace on a phone (matching frontend-new `PhoneWorkspace.svelte`):
- * - Main view (`Chat | Preview`): `ProjectNav` (back, name + live status, Publish pill, `···` tools menu)
- *   above a two-way `WorkspaceSwitch` (`Chat | Preview`).
- * - Pushed screens (`Code`, `Design`, `Terminal`): opened from the `···` Tools bottom sheet, with their
- *   own `NavBar` and Back button returning to the workspace.
- */
+@Composable
+private fun WideProjectWorkspace(
+    project: ProjectInfo,
+    deploy: Loadable<ProjectDeployInfo>,
+    notice: String?,
+    openFile: OpenFile?,
+    tab: String,
+    wideTool: ProjectSheet?,
+    consoleOpen: Boolean,
+    terminal: TerminalLog,
+    onTabChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onPublish: () -> Unit,
+    onRetryDeploy: () -> Unit,
+    onOpenTool: (ProjectSheet) -> Unit,
+    onCloseWideTool: () -> Unit,
+    onToggleConsole: () -> Unit,
+    onDismissNotice: () -> Unit,
+    onOpenFile: (String) -> Unit,
+    onCloseFile: () -> Unit,
+    onAskKoda: (String) -> Unit,
+    wideToolContent: @Composable ColumnScope.(ProjectSheet) -> Unit,
+    modifier: Modifier = Modifier,
+    chat: @Composable () -> Unit,
+) {
+    val ready = (deploy as? Loadable.Ready)?.value
+    val stageTab = when {
+        wideTool != null -> ""
+        tab == TAB_CHAT || tab == TAB_TERMINAL -> TAB_PREVIEW
+        else -> tab
+    }
+    val consoleLines = when (val loaded = terminal.lines) {
+        Loadable.Loading -> if (consoleOpen) listOf("Loading logs…") else emptyList()
+        is Loadable.Failed -> listOf("Error: ${loaded.message}")
+        is Loadable.Ready -> loaded.value.ifEmpty { listOf(terminal.note ?: "No logs yet. They show once the app is published.") }
+    }
+    val consoleErrors = consoleLines.count { !it.contains("0 error", ignoreCase = true) && ErrorWords.containsMatchIn(it) }
+    val publishAction = if (ready != null && (ready.canPublish || ready.publishes.firstOrNull()?.status == PUBLISH_FAILED)) onPublish else null
+    val publishLabel = when {
+        ready?.publishing == true -> "Publishing…"
+        ready?.publishes?.firstOrNull()?.status == PUBLISH_FAILED -> "Retry"
+        else -> "Publish"
+    }
+    val deployVersion = ready?.publishes?.size?.takeIf { it > 0 }?.let { "#$it" }
+
+    Row(
+        modifier
+            .fillMaxSize()
+            .background(Nv.bg)
+            .safeDrawingPadding()
+            .testTag(PROJECT_WORKSPACE_TAG),
+    ) {
+        Column(
+            Modifier
+                .width(BuilderPaneWidth)
+                .fillMaxHeight()
+                .background(Nv.bg),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(NvShapes.sm)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .semantics { contentDescription = "Back" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsIcon(Lucide.ChevronLeft, 18.dp, Nv.text2)
+                }
+                Mascot(Crew.Koda, 20.dp, working = project.status == "building")
+                Text(
+                    text = project.name,
+                    style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                    color = Nv.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(FILL),
+                )
+                if (deployVersion != null) {
+                    Box(
+                        Modifier
+                            .clip(NvShapes.xs)
+                            .background(Nv.surface2)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = deployVersion,
+                            style = NvType.monoSm.tabular().copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            color = Nv.text2,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(NvShapes.sm)
+                        .clickable(role = Role.Button) { onOpenTool(ProjectSheet.Deploy) }
+                        .semantics { contentDescription = "Deployments" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsIcon(Lucide.Clock, 15.dp, Nv.text2)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(Hairline).background(Nv.border))
+            Box(Modifier.weight(FILL).fillMaxWidth()) {
+                chat()
+            }
+        }
+
+        Box(Modifier.width(Hairline).fillMaxHeight().background(Nv.border))
+
+        Column(
+            Modifier
+                .weight(FILL)
+                .fillMaxHeight()
+                .background(Nv.bg),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                NvPreviewBar(
+                    tabs = listOf(
+                        NvSegment(TAB_PREVIEW, "Preview", icon = Lucide.Eye),
+                        NvSegment(TAB_CODE, "Code", icon = Lucide.Code),
+                        NvSegment(TAB_DESIGN, "Design", icon = Lucide.Sparkles),
+                    ),
+                    selectedTab = stageTab,
+                    onSelectTab = onTabChange,
+                    publishLabel = publishLabel,
+                    onPublish = publishAction,
+                    publishEnabled = ready?.publishing != true,
+                    subtitle = workspaceStatusLine(project, ready),
+                    onTools = { onOpenTool(ProjectSheet.Tools) },
+                    onToggleConsole = onToggleConsole,
+                    consoleOpen = consoleOpen,
+                    consoleErrors = consoleErrors,
+                )
+            }
+            AnimatedVisibility(
+                visible = notice != null,
+                enter = expandVertically(NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut)) + fadeIn(),
+                exit = shrinkVertically(NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut)) + fadeOut(),
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    NvStateBanner(
+                        kind = NvStateKind.Error,
+                        title = notice.orEmpty(),
+                        actionLabel = "Dismiss",
+                        onAction = onDismissNotice,
+                    )
+                }
+            }
+            Box(Modifier.weight(FILL).fillMaxWidth()) {
+                if (wideTool != null) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .nvCardSurface(shape = NvShapes.lg, fill = Nv.surface, borderColor = Nv.border, showSpecular = true)
+                            .padding(16.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NvButton(
+                                label = "Back to Preview",
+                                onClick = onCloseWideTool,
+                                variant = NvButtonVariant.Ghost,
+                                size = NvButtonSize.Sm,
+                                leadingIcon = Lucide.ChevronLeft,
+                            )
+                            NvBadge(label = project.name, tone = NvBadgeTone.Neutral)
+                        }
+                        Box(Modifier.fillMaxWidth().height(Hairline).background(Nv.border))
+                        Column(
+                            Modifier.weight(FILL).fillMaxWidth().padding(top = 14.dp),
+                        ) {
+                            wideToolContent(wideTool)
+                        }
+                    }
+                } else {
+                    val active = if (tab == TAB_CHAT || tab == TAB_TERMINAL) TAB_PREVIEW else tab
+                    val enter = fadeIn(NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut))
+                    val exit = fadeOut(NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut))
+                    AnimatedContent(
+                        targetState = active,
+                        transitionSpec = { enter togetherWith exit },
+                        label = "wide-stage-tab",
+                    ) { shown ->
+                        when (shown) {
+                            TAB_CODE -> WideCodePane(project.files, openFile, onOpenFile, onCloseFile, onAskKoda)
+                            TAB_DESIGN -> DesignPane(project)
+                            else -> PreviewPane(
+                                project = project,
+                                deploy = deploy,
+                                onPublish = onPublish,
+                                onRetry = onRetryDeploy,
+                                onAsk = {},
+                                wide = true,
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)) {
+                NvBuildConsole(
+                    lines = consoleLines,
+                    expanded = consoleOpen,
+                    onToggle = onToggleConsole,
+                    errorCount = consoleErrors,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ProjectWorkspaceContent(
     project: ProjectInfo,
@@ -388,68 +720,90 @@ fun ProjectWorkspaceContent(
 ) {
     val ready = (deploy as? Loadable.Ready)?.value
     val isPushed = tab == TAB_CODE || tab == TAB_DESIGN || tab == TAB_TERMINAL
-    Column(modifier.fillMaxSize().background(Ds.bg).testTag(PROJECT_WORKSPACE_TAG)) {
-        Column(Modifier.statusBarsPadding()) {
+    Column(modifier.fillMaxSize().background(Nv.bg).testTag(PROJECT_WORKSPACE_TAG)) {
+        Column(Modifier.statusBarsPadding().background(Nv.bg)) {
             when {
-                tab == TAB_CODE && openFile != null -> NavBar(
+                tab == TAB_CODE && openFile != null -> NvTopBar(
                     title = openFile.path.substringAfterLast('/'),
-                    who = Crew.Koda to "Read only",
+                    subtitle = "Read only",
                     onBack = onCloseFile,
+                    leading = { Mascot(Crew.Koda, 18.dp) },
                 )
-                tab == TAB_CODE -> NavBar(
+                tab == TAB_CODE -> NvTopBar(
                     title = "Code",
-                    who = Crew.Koda to "Read only",
+                    subtitle = "Read only",
                     onBack = { onTabChange(TAB_CHAT) },
+                    leading = { Mascot(Crew.Koda, 18.dp) },
                 )
-                tab == TAB_DESIGN -> NavBar(
+                tab == TAB_DESIGN -> NvTopBar(
                     title = "Design",
-                    who = Crew.Sora to "Read only",
+                    subtitle = "Read only",
                     onBack = { onTabChange(TAB_CHAT) },
+                    leading = { Mascot(Crew.Sora, 18.dp) },
                 )
-                tab == TAB_TERMINAL -> NavBar(
+                tab == TAB_TERMINAL -> NvTopBar(
                     title = "Terminal",
-                    who = Crew.Koda to "What Koda ran",
+                    subtitle = "What Koda ran",
                     onBack = { onTabChange(TAB_CHAT) },
+                    leading = { Mascot(Crew.Koda, 18.dp) },
                 )
                 else -> {
-                    ProjectNav(
+                    NvPhoneProjectNav(
                         project = project.name,
                         status = workspaceStatusLine(project, ready),
-                        publish = ready.toPublishReady(),
+                        publishState = ready.toPublishKind(),
                         live = ready?.url != null,
                         onBack = onBack,
                         onMenu = { onOpenTool(ProjectSheet.Tools) },
                         onPublish = if (ready != null && (ready.canPublish || ready.publishes.firstOrNull()?.status == PUBLISH_FAILED)) onPublish else null,
                     )
-                    WorkspaceSwitch(
-                        value = if (tab == TAB_PREVIEW) WorkspaceView.Preview else WorkspaceView.Chat,
-                        onChange = { next ->
-                            onTabChange(if (next == WorkspaceView.Preview) TAB_PREVIEW else TAB_CHAT)
-                        },
+                    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)) {
+                        NvSegmented(
+                            items = listOf(
+                                NvSegment(TAB_CHAT, "Chat", icon = Lucide.Message),
+                                NvSegment(TAB_PREVIEW, "Preview", icon = Lucide.Eye),
+                            ),
+                            selectedId = if (tab == TAB_PREVIEW) TAB_PREVIEW else TAB_CHAT,
+                            onSelect = onTabChange,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(Hairline).background(Nv.border))
+                }
+            }
+            AnimatedVisibility(
+                visible = notice != null,
+                enter = expandVertically(NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut)) + fadeIn(),
+                exit = shrinkVertically(NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut)) + fadeOut(),
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    NvStateBanner(
+                        kind = NvStateKind.Error,
+                        title = notice.orEmpty(),
+                        actionLabel = "Dismiss",
+                        onAction = onDismissNotice,
                     )
                 }
             }
-            AnimatedVisibility(notice != null, enter = expandVertically(DsMotion.spatial()) + fadeIn(), exit = shrinkVertically(DsMotion.fast()) + fadeOut()) {
-                Text(
-                    notice.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer)
-                        .clickable(onClickLabel = "Dismiss", onClick = onDismissNotice)
-                        .padding(horizontal = PanePadding, vertical = NoticePaddingV),
-                )
-            }
         }
-        // The bar above already sits below the status bar. Tabs cross-fade like the web's pane.
         Box(Modifier.weight(FILL).consumeWindowInsets(WindowInsets.statusBars)) {
-            val fadeIn = fadeIn(DsMotion.effects())
-            val fadeOut = fadeOut(DsMotion.fast())
-            AnimatedContent(if (isPushed) tab else if (tab == TAB_PREVIEW) TAB_PREVIEW else TAB_CHAT, transitionSpec = { fadeIn togetherWith fadeOut }, label = "project-tab") { shown ->
+            val fadeInSpec = fadeIn(NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut))
+            val fadeOutSpec = fadeOut(NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut))
+            AnimatedContent(
+                targetState = if (isPushed) tab else if (tab == TAB_PREVIEW) TAB_PREVIEW else TAB_CHAT,
+                transitionSpec = { fadeInSpec togetherWith fadeOutSpec },
+                label = "project-tab",
+            ) { shown ->
                 when (shown) {
                     TAB_CHAT -> chat()
-                    TAB_PREVIEW -> PreviewPane(project, deploy, onPublish = onPublish, onRetry = onRetryDeploy, onAsk = { onTabChange(TAB_CHAT) })
+                    TAB_PREVIEW -> PreviewPane(
+                        project = project,
+                        deploy = deploy,
+                        onPublish = onPublish,
+                        onRetry = onRetryDeploy,
+                        onAsk = { onTabChange(TAB_CHAT) },
+                        wide = false,
+                    )
                     TAB_DESIGN -> DesignPane(project)
                     TAB_TERMINAL -> TerminalPane(project, terminal, onRetry = onLoadTerminal, onAskKoda = onAskKoda)
                     else -> CodePane(project.files, openFile, onOpenFile, onCloseFile, onAskKoda)
@@ -459,12 +813,94 @@ fun ProjectWorkspaceContent(
     }
 }
 
-private fun ProjectDeployInfo?.toPublishReady(): PublishReady = when {
-    this == null -> PublishReady.Idle
-    publishing -> PublishReady.Publishing
-    publishes.firstOrNull()?.status == PUBLISH_FAILED -> PublishReady.Failed
-    canPublish -> PublishReady.Ready
-    else -> PublishReady.Idle
+private enum class NvPublishKind { Idle, Ready, Publishing, Failed }
+
+private fun ProjectDeployInfo?.toPublishKind(): NvPublishKind = when {
+    this == null -> NvPublishKind.Idle
+    publishing -> NvPublishKind.Publishing
+    publishes.firstOrNull()?.status == PUBLISH_FAILED -> NvPublishKind.Failed
+    canPublish -> NvPublishKind.Ready
+    else -> NvPublishKind.Idle
+}
+
+@Composable
+private fun NvPhoneProjectNav(
+    project: String,
+    status: String,
+    publishState: NvPublishKind,
+    live: Boolean,
+    onBack: () -> Unit,
+    onMenu: () -> Unit,
+    onPublish: (() -> Unit)?,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(Nv.bg)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(NvTouchFloor)
+                .clip(NvShapes.sm)
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = "Back" },
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(Lucide.ChevronLeft, 22.dp, Nv.text)
+        }
+        Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = project,
+                style = NvType.control.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
+                color = Nv.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (live) Nv.accent else Nv.text3))
+                Text(
+                    text = status,
+                    style = NvType.meta.tabular(),
+                    color = Nv.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        val clickable = (publishState == NvPublishKind.Ready || publishState == NvPublishKind.Failed) && onPublish != null
+        val (pubLabel, pubVariant, pubIcon) = when (publishState) {
+            NvPublishKind.Ready -> Triple("Publish", NvButtonVariant.Primary, Lucide.Rocket)
+            NvPublishKind.Publishing -> Triple("Publishing…", NvButtonVariant.Secondary, Lucide.Loader)
+            NvPublishKind.Failed -> Triple("Retry", NvButtonVariant.Danger, Lucide.CircleAlert)
+            NvPublishKind.Idle -> Triple("Up to date", NvButtonVariant.Secondary, Lucide.Check)
+        }
+        NvButton(
+            label = pubLabel,
+            onClick = { onPublish?.invoke() },
+            variant = pubVariant,
+            size = NvButtonSize.Sm,
+            enabled = clickable,
+            loading = publishState == NvPublishKind.Publishing,
+            leadingIcon = pubIcon,
+        )
+        Box(
+            Modifier
+                .size(NvTouchFloor)
+                .clip(NvShapes.sm)
+                .clickable(role = Role.Button, onClick = onMenu)
+                .semantics { contentDescription = "Project options" },
+            contentAlignment = Alignment.Center,
+        ) {
+            DsIcon(Lucide.Ellipsis, 20.dp, Nv.text2)
+        }
+    }
 }
 
 private fun workspaceStatusLine(project: ProjectInfo, deploy: ProjectDeployInfo?): String = when {
@@ -476,11 +912,12 @@ private fun workspaceStatusLine(project: ProjectInfo, deploy: ProjectDeployInfo?
     else -> statusLabel(project.status)
 }
 
-/**
- * The `···` Workspace Tools bottom sheet (matching frontend-new `PhoneWorkspace.svelte`):
- * Deployments, Domain, Monitor & cost, Database/Relay, Issues, Settings; then Under the hood
- * (Code, Design, Terminal); then Share and Export buttons.
- */
+private fun workspaceSubtitle(project: ProjectInfo, deploy: ProjectDeployInfo?): String = buildString {
+    append(if (project.stack.isNotBlank()) project.stack else "Web app")
+    append(" · ")
+    append(workspaceStatusLine(project, deploy))
+}
+
 @Composable
 internal fun ProjectToolsMenuSheet(
     project: ProjectInfo,
@@ -489,107 +926,81 @@ internal fun ProjectToolsMenuSheet(
     onOpenTool: (ProjectSheet) -> Unit,
     onOpenScreen: (String) -> Unit,
 ) {
-    val liveHost = deploy?.url?.substringAfter(URL_SCHEME)?.trimEnd('/')
-    val subtitle = buildString {
-        append(if (project.stack.isNotBlank()) project.stack else "Web app")
-        append(" · ")
-        append(workspaceStatusLine(project, deploy))
-    }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = SheetPaddingBottom)) {
-        SheetHeader(title = project.name, subtitle = subtitle, onClose = onClose)
-        Column(Modifier.fillMaxWidth()) {
-            SheetRow(
-                icon = Lucide.Rocket,
-                label = "Deployments",
-                meta = deploy?.publishes?.size?.takeIf { it > 0 }?.toString(),
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Deploy) },
-            )
-            SheetRow(
-                icon = Lucide.Link,
-                label = "Domain",
-                meta = liveHost ?: "Free address",
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Domain) },
-            )
-            SheetRow(
-                icon = Lucide.Activity,
-                label = "Monitor & cost",
-                meta = "Traffic & logs",
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Monitor) },
-            )
-            SheetRow(
-                icon = Lucide.Database,
-                label = if (project.relay) "Relay database" else "Database",
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Database) },
-            )
-            SheetRow(
-                icon = Lucide.Alert,
-                label = "Issues",
-                meta = if (project.openIssues > 0) "${project.openIssues} open" else null,
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Issues) },
-            )
-            SheetRow(
-                icon = Lucide.Settings,
-                label = "Settings",
-                more = true,
-                onClick = { onOpenTool(ProjectSheet.Settings) },
-            )
-            Text(
-                "UNDER THE HOOD",
-                style = Ds.labelCaps,
-                color = Ds.text3,
-                modifier = Modifier.padding(start = PanePadding, end = PanePadding, top = SectionGap, bottom = BarPaddingV),
-            )
-            SheetRow(
-                icon = Lucide.Code,
-                label = "Code",
-                meta = if (project.files.isNotEmpty()) "${project.files.size} files" else "Read only",
-                more = true,
-                onClick = { onOpenScreen(TAB_CODE) },
-            )
-            SheetRow(
-                icon = Lucide.Sparkles,
-                label = "Design",
-                meta = "Read only",
-                more = true,
-                onClick = { onOpenScreen(TAB_DESIGN) },
-            )
-            SheetRow(
-                icon = Lucide.Terminal,
-                label = "Terminal",
-                meta = "What Koda ran",
-                more = true,
-                onClick = { onOpenScreen(TAB_TERMINAL) },
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = PanePadding).padding(top = SectionGap),
-                horizontalArrangement = Arrangement.spacedBy(ToolsGap),
-            ) {
-                PhoneButton(
-                    label = "Share",
-                    icon = Lucide.Share,
-                    variant = PhoneButtonVariant.Secondary,
-                    onClick = { onOpenTool(ProjectSheet.Members) },
-                    modifier = Modifier.weight(FILL),
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = SheetPaddingBottom),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Mascot(Crew.Koda, 20.dp)
+            Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = project.name,
+                    style = NvType.title,
+                    color = Nv.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                PhoneButton(
-                    label = "Export",
-                    icon = Lucide.Download,
-                    variant = PhoneButtonVariant.Secondary,
-                    onClick = { onOpenTool(ProjectSheet.Export) },
-                    modifier = Modifier.weight(FILL),
+                Text(
+                    text = workspaceSubtitle(project, deploy),
+                    style = NvType.meta.tabular(),
+                    color = Nv.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(NvShapes.sm)
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = "Close" },
+                contentAlignment = Alignment.Center,
+            ) {
+                DsIcon(Lucide.X, 16.dp, Nv.text2)
+            }
         }
+        ToolsGridBody(
+            project = project,
+            deploy = deploy,
+            onOpenTool = onOpenTool,
+            onOpenScreen = onOpenScreen,
+        )
     }
 }
 
-private const val STATUS_READY = "ready"
-private const val PUBLISH_FAILED = "failed"
+@Composable
+private fun ToolsGridBody(
+    project: ProjectInfo,
+    deploy: ProjectDeployInfo?,
+    onOpenTool: (ProjectSheet) -> Unit,
+    onOpenScreen: (String) -> Unit,
+) {
+    val dbLabel = if (project.relay) "Relay database" else "Database"
+    val tiles = listOf(
+        NvToolTile("deploy", "Deployments", Lucide.Rocket, badge = deploy?.publishes?.size ?: 0) { onOpenTool(ProjectSheet.Deploy) },
+        NvToolTile("domain", "Domain", Lucide.Link) { onOpenTool(ProjectSheet.Domain) },
+        NvToolTile("monitor", "Monitor & cost", Lucide.Activity) { onOpenTool(ProjectSheet.Monitor) },
+        NvToolTile("database", dbLabel, Lucide.Database) { onOpenTool(ProjectSheet.Database) },
+        NvToolTile("issues", "Issues", Lucide.Alert, badge = project.openIssues.toInt()) { onOpenTool(ProjectSheet.Issues) },
+        NvToolTile("settings", "Settings", Lucide.Settings) { onOpenTool(ProjectSheet.Settings) },
+        NvToolTile("code", "Code", Lucide.Code) { onOpenScreen(TAB_CODE) },
+        NvToolTile("design", "Design", Lucide.Sparkles) { onOpenScreen(TAB_DESIGN) },
+        NvToolTile("terminal", "Terminal", Lucide.Terminal) { onOpenScreen(TAB_TERMINAL) },
+    )
+    NvToolsGridContent(
+        tiles = tiles,
+        onShare = { onOpenTool(ProjectSheet.Members) },
+        onExport = { onOpenTool(ProjectSheet.Export) },
+    )
+}
 
 private fun statusLabel(status: String) = when (status) {
     "planning" -> "Planning"
@@ -599,22 +1010,22 @@ private fun statusLabel(status: String) = when (status) {
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
-/** The Design pushed screen: Sora's design canvas state for the project. */
 @Composable
 private fun DesignPane(project: ProjectInfo) {
-    Box(Modifier.fillMaxSize().padding(PanePadding), contentAlignment = Alignment.Center) {
-        EmptyState(
-            Lucide.Sparkles,
-            "Design for ${project.name}",
-            "Ask Sora in chat to prepare visual directions and artboards for this project.",
+    Box(
+        Modifier.fillMaxSize().background(Nv.bg).padding(PanePadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        NvStateBanner(
+            kind = NvStateKind.Empty,
+            title = "Design for ${project.name}",
+            body = "Ask Sora in chat to prepare visual directions and artboards for this project.",
+            mascot = Crew.Sora,
+            modifier = Modifier.widthIn(max = 420.dp),
         )
     }
 }
 
-/**
- * The Preview tab: the web's address bar (where it runs, open in the browser) and device bar, then the app in a
- * phone frame: live, being published (its steps), or not yet published, with the floating Ask bar.
- */
 @Composable
 private fun PreviewPane(
     project: ProjectInfo,
@@ -622,12 +1033,24 @@ private fun PreviewPane(
     onPublish: () -> Unit,
     onRetry: () -> Unit,
     onAsk: () -> Unit,
+    wide: Boolean,
 ) {
     val uri = LocalUriHandler.current
-    Box(Modifier.fillMaxSize()) {
+    var device by rememberSaveable { mutableStateOf(if (wide) DEVICE_DESKTOP else DEVICE_PHONE) }
+
+    Box(Modifier.fillMaxSize().nvDotCanvas()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = PanePadding, end = PanePadding, top = PanePadding, bottom = PreviewBottomClearance),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = PanePadding,
+                    end = PanePadding,
+                    top = PanePadding,
+                    bottom = if (wide) PanePadding else PreviewBottomClearance,
+                ),
             verticalArrangement = Arrangement.spacedBy(SectionGap),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (deploy) {
                 Loadable.Loading -> CenteredLoading("Loading preview")
@@ -635,58 +1058,185 @@ private fun PreviewPane(
                 is Loadable.Ready -> {
                     val info = deploy.value
                     val url = info.url
-                    AddressBar(
-                        status = when {
-                            info.publishing -> "Publishing"
-                            url != null -> "Live"
-                            else -> "Stopped"
-                        },
-                        running = url != null,
-                        address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: "not published",
-                        onOpen = url?.let { { runCatching { uri.openUri(it) } } },
-                    )
-                    DeviceBar("Phone", onDevice = {})
+                    Row(
+                        Modifier.fillMaxWidth().widthIn(max = DesktopPreviewMaxWidth),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AddressBar(
+                            status = when {
+                                info.publishing -> "Publishing"
+                                url != null -> "Live"
+                                else -> "Stopped"
+                            },
+                            running = url != null,
+                            address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: "not published",
+                            onOpen = url?.let { { runCatching { uri.openUri(it) } } },
+                            modifier = Modifier.weight(FILL),
+                        )
+                        if (wide) {
+                            NvSegmented(
+                                items = listOf(
+                                    NvSegment(DEVICE_DESKTOP, "Desktop", icon = Lucide.Monitor),
+                                    NvSegment(DEVICE_PHONE, "Phone", icon = Lucide.Smartphone),
+                                ),
+                                selectedId = device,
+                                onSelect = { device = it },
+                                modifier = Modifier.width(196.dp),
+                            )
+                        }
+                    }
+                    if (!wide) {
+                        DeviceBar("Phone", onDevice = {})
+                    }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        PhoneFrame(width = PhoneWidth) {
-                            when {
-                                info.publishing -> PreviewBuilding(
-                                    listOf(
-                                        BuildingStep("Writing code", StepState.Done),
-                                        BuildingStep("Building", StepState.Running),
-                                        BuildingStep("Publishing", StepState.Waiting),
-                                    ),
-                                )
-                                url != null -> LivePreview(project, url, info.publishes.firstOrNull(), onOpen = { runCatching { uri.openUri(url) } })
-                                else -> NotPublished(info, onPublish)
+                        if (wide && device == DEVICE_DESKTOP) {
+                            NvCard(
+                                modifier = Modifier.fillMaxWidth().widthIn(max = DesktopPreviewMaxWidth),
+                                elevation = ai.nomi.designsystem.v4.NvCardElevation.Panel,
+                                contentPadding = PaddingValues(28.dp),
+                            ) {
+                                when {
+                                    info.publishing -> PreviewBuilding(
+                                        listOf(
+                                            BuildingStep("Writing code", StepState.Done),
+                                            BuildingStep("Building", StepState.Running),
+                                            BuildingStep("Publishing", StepState.Waiting),
+                                        ),
+                                    )
+                                    url != null -> DesktopLivePreview(project, url, info.publishes.firstOrNull()) {
+                                        runCatching { uri.openUri(url) }
+                                    }
+                                    else -> DesktopNotPublished(info, onPublish)
+                                }
+                            }
+                        } else {
+                            PhoneFrame(width = PhoneWidth) {
+                                when {
+                                    info.publishing -> PreviewBuilding(
+                                        listOf(
+                                            BuildingStep("Writing code", StepState.Done),
+                                            BuildingStep("Building", StepState.Running),
+                                            BuildingStep("Publishing", StepState.Waiting),
+                                        ),
+                                    )
+                                    url != null -> LivePreview(project, url, info.publishes.firstOrNull()) {
+                                        runCatching { uri.openUri(url) }
+                                    }
+                                    else -> NotPublished(info, onPublish)
+                                }
                             }
                         }
                     }
-                    info.backendSetupStep?.let { step -> Text("Setting up its backend: $step", style = Ds.caption, color = Ds.text2) }
-                    info.backendSetupError?.let { Text(it, style = Ds.caption, color = Ds.danger) }
+                    info.backendSetupStep?.let { step ->
+                        Text("Setting up its backend: $step", style = NvType.meta, color = Nv.text2)
+                    }
+                    info.backendSetupError?.let { err ->
+                        NvStateBanner(kind = NvStateKind.Error, title = "Backend setup issue", body = err)
+                    }
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(PanePadding).navigationBarsPadding()) {
-            PhoneAskBar(onAsk = onAsk)
+        if (!wide) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(PanePadding).navigationBarsPadding()) {
+                PhoneAskBar(onAsk = onAsk)
+            }
         }
     }
 }
 
-/** `PreviewAddressBar`: where the preview runs (a dot for running), the address, and open in the browser. */
 @Composable
-private fun AddressBar(status: String, running: Boolean, address: String, onOpen: (() -> Unit)?) {
+private fun AddressBar(
+    status: String,
+    running: Boolean,
+    address: String,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        Modifier.fillMaxWidth().clip(DsShapes.full).background(Ds.surface).border(Hairline, Ds.border, DsShapes.full).padding(start = ToolPaddingH, end = BarPaddingH),
+        modifier
+            .heightIn(min = 38.dp)
+            .nvCardSurface(shape = NvShapes.pill, fill = Nv.surface, borderColor = Nv.border, showSpecular = false)
+            .padding(start = 8.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ToolInnerGap),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DsStatus(if (running) StatusKind.Live else StatusKind.Idle, status, small = true)
-        Text(address, style = Ds.mono, color = Ds.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(FILL))
-        if (onOpen != null) DsIconButton(Lucide.ExternalLink, "Open in the browser", onOpen, variant = DsIconButtonVariant.Ghost, small = true)
+        NvBadge(
+            label = status,
+            tone = if (running) NvBadgeTone.Accent else NvBadgeTone.Neutral,
+            dot = true,
+        )
+        Text(
+            text = address,
+            style = NvType.monoSm,
+            color = Nv.text2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(FILL),
+        )
+        if (onOpen != null) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(NvShapes.pill)
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .semantics { contentDescription = "Open in the browser" },
+                contentAlignment = Alignment.Center,
+            ) {
+                DsIcon(Lucide.ExternalLink, 14.dp, Nv.text2)
+            }
+        }
     }
 }
 
-/** The live app in the frame: its name, address, latest publish, and open it. */
+@Composable
+private fun DesktopLivePreview(project: ProjectInfo, url: String, latest: ProjectPublishInfo?, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Mascot(Crew.Koda, PreviewMascot)
+        Text(project.name, style = NvType.title.copy(fontSize = 20.sp, lineHeight = 24.sp), color = Nv.text)
+        Text(url.substringAfter(URL_SCHEME).trimEnd('/'), style = NvType.mono, color = Nv.text2)
+        latest?.let { NvBadge(label = publishLabel(it.status), tone = NvBadgeTone.Accent, dot = true) }
+        NvButton(
+            label = "Open the app",
+            onClick = onOpen,
+            variant = NvButtonVariant.Primary,
+            size = NvButtonSize.Md,
+            trailingIcon = Lucide.ExternalLink,
+        )
+    }
+}
+
+@Composable
+private fun DesktopNotPublished(info: ProjectDeployInfo, onPublish: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        DsIcon(Lucide.Rocket, EmptyGlyph, Nv.text3)
+        Text("Not published yet", style = NvType.title, color = Nv.text)
+        Text(
+            if (info.canPublish) "Publish to put it online and see it here." else "A project admin can publish it.",
+            style = NvType.meta,
+            color = Nv.text2,
+            textAlign = TextAlign.Center,
+        )
+        if (info.canPublish) {
+            NvButton(
+                label = "Publish",
+                onClick = onPublish,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Md,
+                leadingIcon = Lucide.Rocket,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ColumnScope.LivePreview(project: ProjectInfo, url: String, latest: ProjectPublishInfo?, onOpen: () -> Unit) {
     Column(
@@ -695,10 +1245,10 @@ private fun ColumnScope.LivePreview(project: ProjectInfo, url: String, latest: P
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Mascot(Crew.Koda, PreviewMascot)
-        Text(project.name, style = MaterialTheme.typography.titleMedium, color = PhoneInk)
-        Text(url.substringAfter(URL_SCHEME).trimEnd('/'), style = Ds.mono, color = PhoneInkSoft)
-        latest?.let { Text(publishLabel(it.status), style = Ds.caption, color = PhoneInkSoft) }
-        DsButton("Open the app", onOpen, iconEnd = Lucide.ExternalLink)
+        Text(project.name, style = NvType.title, color = PhoneInk)
+        Text(url.substringAfter(URL_SCHEME).trimEnd('/'), style = NvType.monoSm, color = PhoneInkSoft)
+        latest?.let { Text(publishLabel(it.status), style = NvType.meta, color = PhoneInkSoft) }
+        NvButton(label = "Open the app", onClick = onOpen, trailingIcon = Lucide.ExternalLink)
     }
 }
 
@@ -710,26 +1260,29 @@ private fun ColumnScope.NotPublished(info: ProjectDeployInfo, onPublish: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DsIcon(Lucide.Rocket, EmptyGlyph, PhoneInkSoft)
-        Text("Not published yet", style = MaterialTheme.typography.titleSmall, color = PhoneInk)
+        Text("Not published yet", style = NvType.title, color = PhoneInk)
         Text(
             if (info.canPublish) "Publish to put it online and see it here." else "A project admin can publish it.",
-            style = Ds.caption,
+            style = NvType.meta,
             color = PhoneInkSoft,
             textAlign = TextAlign.Center,
         )
-        if (info.canPublish) DsButton("Publish", onPublish, iconStart = Lucide.Rocket)
+        if (info.canPublish) {
+            NvButton(label = "Publish", onClick = onPublish, leadingIcon = Lucide.Rocket)
+        }
     }
 }
 
-/** The Terminal tab: the app's latest logs, read-only, with asking Koda to fix what failed. */
 @Composable
 private fun TerminalPane(project: ProjectInfo, log: TerminalLog, onRetry: () -> Unit, onAskKoda: (String) -> Unit) {
-    Box(Modifier.fillMaxSize().padding(PanePadding)) {
+    Box(Modifier.fillMaxSize().background(Nv.bg).padding(PanePadding)) {
         when (val lines = log.lines) {
             Loadable.Loading -> CenteredLoading("Loading logs")
             is Loadable.Failed -> RetryNote(lines.message, onRetry)
             is Loadable.Ready -> {
-                val shown = lines.value.map(::termLine).ifEmpty { listOf(TermLine(TermLineKind.Out, log.note ?: "No logs yet. They show once the app is published.")) }
+                val shown = lines.value.map(::termLine).ifEmpty {
+                    listOf(TermLine(TermLineKind.Out, log.note ?: "No logs yet. They show once the app is published."))
+                }
                 val failed = shown.any { it.kind == TermLineKind.Error }
                 Terminal(
                     run = "logs · ${project.name}",
@@ -737,15 +1290,16 @@ private fun TerminalPane(project: ProjectInfo, log: TerminalLog, onRetry: () -> 
                     lines = shown,
                     modifier = Modifier.fillMaxSize(),
                     failureTitle = if (failed) "The app logged errors" else null,
-                    onFix = if (failed) ({ onAskKoda("The app is logging errors. Look at its latest logs and fix what's failing.") }) else null,
+                    onFix = if (failed) {
+                        { onAskKoda("The app is logging errors. Look at its latest logs and fix what's failing.") }
+                    } else {
+                        null
+                    },
                 )
             }
         }
     }
 }
-
-private val ErrorWords = Regex("\\b(error|fatal|panic|exception|failed)\\b", RegexOption.IGNORE_CASE)
-private val WarnWords = Regex("\\b(warn|warning)\\b", RegexOption.IGNORE_CASE)
 
 private fun termLine(text: String): TermLine = TermLine(
     when {
@@ -758,14 +1312,116 @@ private fun termLine(text: String): TermLine = TermLine(
     text.removePrefix("$ "),
 )
 
-/**
- * The Code tab: the project's files; one opens in the design system's code view, read-only, where a file or the
- * lines picked can be taken to Koda in the chat.
- */
 @Composable
-private fun CodePane(files: List<ProjectFileEntry>, current: OpenFile?, onOpen: (String) -> Unit, onClose: () -> Unit, onAskKoda: (String) -> Unit) {
+private fun WideCodePane(
+    files: List<ProjectFileEntry>,
+    current: OpenFile?,
+    onOpen: (String) -> Unit,
+    onClose: () -> Unit,
+    onAskKoda: (String) -> Unit,
+) {
+    if (files.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Nv.bg).padding(PanePadding), contentAlignment = Alignment.Center) {
+            NvStateBanner(
+                kind = NvStateKind.Empty,
+                title = "No files yet",
+                body = "Koda writes the project's files as it builds.",
+                mascot = Crew.Koda,
+                modifier = Modifier.widthIn(max = 420.dp),
+            )
+        }
+        return
+    }
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .nvCardSurface(shape = NvShapes.lg, fill = Nv.surface, borderColor = Nv.border, showSpecular = true),
+    ) {
+        LazyColumn(
+            Modifier.width(FileTreeWidth).fillMaxHeight().background(Nv.rail),
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            item {
+                Text(
+                    text = "FILES · ${files.size}",
+                    style = NvType.meta.tabular().copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = Nv.text3,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            items(files, key = { it.path }) { file ->
+                val selected = current?.path == file.path
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .clip(NvShapes.sm)
+                        .background(if (selected) Nv.surface2 else Color.Transparent)
+                        .clickable(role = Role.Button) { onOpen(file.path) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DsIcon(Lucide.FileCode, 14.dp, if (selected) Nv.accentText else Nv.text3)
+                    Text(
+                        text = file.path.substringAfterLast('/'),
+                        style = NvType.monoSm,
+                        color = if (selected) Nv.text else Nv.text2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(FILL),
+                    )
+                }
+            }
+        }
+        Box(Modifier.width(Hairline).fillMaxHeight().background(Nv.border))
+        Box(Modifier.weight(FILL).fillMaxHeight().padding(CodePadding)) {
+            if (current == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    NvStateBanner(
+                        kind = NvStateKind.Empty,
+                        title = "Select a file",
+                        body = "Pick any file from the tree to inspect or quote it to Koda.",
+                        mascot = Crew.Koda,
+                        modifier = Modifier.widthIn(max = 360.dp),
+                    )
+                }
+            } else {
+                when (val text = current.text) {
+                    Loadable.Loading -> CenteredLoading("Loading file")
+                    is Loadable.Failed -> RetryNote(text.message) { onOpen(current.path) }
+                    is Loadable.Ready -> {
+                        val lines = remember(text.value) { codeTokens(text.value) }
+                        CodeView(
+                            tree = emptyList(),
+                            path = current.path.substringAfterLast('/'),
+                            lines = lines,
+                            onAsk = { onAskKoda("About `${current.path}`: ") },
+                            onAskLines = { from, to ->
+                                onAskKoda("About `${current.path}` lines ${if (from == to) "$from" else "$from–$to"}: ")
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            meta = "read-only",
+                            showTree = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodePane(
+    files: List<ProjectFileEntry>,
+    current: OpenFile?,
+    onOpen: (String) -> Unit,
+    onClose: () -> Unit,
+    onAskKoda: (String) -> Unit,
+) {
     if (current != null) {
-        Column(Modifier.fillMaxSize().padding(top = BarPaddingV)) {
+        Column(Modifier.fillMaxSize().background(Nv.bg).padding(top = 6.dp)) {
             when (val text = current.text) {
                 Loadable.Loading -> CenteredLoading("Loading file")
                 is Loadable.Failed -> RetryNote(text.message) { onOpen(current.path) }
@@ -789,41 +1445,63 @@ private fun CodePane(files: List<ProjectFileEntry>, current: OpenFile?, onOpen: 
         return
     }
     if (files.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(PanePadding), contentAlignment = Alignment.Center) {
-            EmptyState(Lucide.FileCode, "No files yet", "Koda writes the project's files as it builds.")
+        Box(Modifier.fillMaxSize().background(Nv.bg).padding(PanePadding), contentAlignment = Alignment.Center) {
+            NvStateBanner(
+                kind = NvStateKind.Empty,
+                title = "No files yet",
+                body = "Koda writes the project's files as it builds.",
+                mascot = Crew.Koda,
+            )
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = BarPaddingV)) {
-        item { Text("FILES · ${files.size}", style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = PanePadding, vertical = BarPaddingV)) }
+    LazyColumn(
+        Modifier.fillMaxSize().background(Nv.bg),
+        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        item {
+            Text(
+                text = "FILES · ${files.size}",
+                style = NvType.meta.tabular().copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                color = Nv.text3,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
         items(files, key = { it.path }) { file ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast())
+                    .animateItem(
+                        fadeInSpec = NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut),
+                        placementSpec = NvMotion.tween(NvMotion.baseMs, NvMotion.easeOut),
+                        fadeOutSpec = NvMotion.tween(NvMotion.fastMs, NvMotion.easeOut),
+                    )
+                    .nvCardSurface(shape = NvShapes.md, fill = Nv.surface, borderColor = Nv.border, showSpecular = false)
                     .clickable(role = Role.Button, onClickLabel = "Open ${file.path}") { onOpen(file.path) }
-                    .padding(horizontal = PanePadding, vertical = RowPaddingV),
+                    .padding(horizontal = 12.dp, vertical = RowPaddingV),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(RowGap),
             ) {
-                DsIcon(Lucide.FileCode, FileGlyph, Ds.text3)
+                DsIcon(Lucide.FileCode, FileGlyph, Nv.text3)
                 Column(Modifier.weight(FILL)) {
-                    Text(file.path.substringAfterLast('/'), style = Ds.mono, color = Ds.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(file.path.substringAfterLast('/'), style = NvType.monoSm, color = Nv.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val folder = file.path.substringBeforeLast('/', missingDelimiterValue = "")
-                    if (folder.isNotEmpty()) Text(folder, style = Ds.caption, color = Ds.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (folder.isNotEmpty()) {
+                        Text(folder, style = NvType.meta, color = Nv.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                Text(formatBytes(file.sizeBytes), style = Ds.label, color = Ds.text3)
+                Text(formatBytes(file.sizeBytes), style = NvType.meta.tabular(), color = Nv.text3)
             }
         }
     }
 }
 
-/** Exporting the project (`ExportDialog`): its repo, database and env names; download the zip or push to GitHub. */
 @Composable
 internal fun ExportSheet(project: ProjectInfo, webUrl: String, onClose: () -> Unit) {
     val uri = LocalUriHandler.current
     val bytes = project.files.sumOf { it.sizeBytes }
-    ExportPanel(
+    NvExportPanel(
         project = project.name,
         repo = "${project.files.size} files · ${formatBytes(bytes)}",
         database = if (project.relay) "Relay · schema and data" else "PostgreSQL · schema and data",
@@ -833,19 +1511,22 @@ internal fun ExportSheet(project: ProjectInfo, webUrl: String, onClose: () -> Un
     )
 }
 
-private const val KIND_BUG = "bug"
-private const val SEVERITY_MEDIUM = "medium"
-private val ISSUE_KINDS = listOf("bug" to "Bug", "feature" to "Feature", "task" to "Task")
-private val ISSUE_SEVERITIES = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "critical" to "Critical")
-
-/** `IssuesPanel.svelte`: open or closed issues, each closed or reopened in place, and a form to file one. */
 @Composable
 private fun ColumnScope.IssuesSheet(project: ProjectInfo, viewModel: ProjectWorkspaceViewModel) {
     val issues by viewModel.issues.collectAsStateWithLifecycle()
     val closed by viewModel.showClosed.collectAsStateWithLifecycle()
     var filing by rememberSaveable { mutableStateOf(false) }
+
     SheetTitle("Issues", project.name) {
-        if (!filing) NomiButton(onClick = { filing = true }, variant = NomiButtonVariant.Tonal) { Text("New issue") }
+        if (!filing) {
+            NvButton(
+                label = "New issue",
+                onClick = { filing = true },
+                variant = NvButtonVariant.Secondary,
+                size = NvButtonSize.Sm,
+                leadingIcon = Lucide.Plus,
+            )
+        }
     }
     if (filing) {
         NewIssueForm(
@@ -858,25 +1539,28 @@ private fun ColumnScope.IssuesSheet(project: ProjectInfo, viewModel: ProjectWork
         return
     }
     val counts = (issues as? Loadable.Ready<ProjectIssueList>)?.value
-    NomiButtonGroup(
-        options = listOf(
-            ButtonGroupOption("open", counts?.let { "Open (${it.open})" } ?: "Open"),
-            ButtonGroupOption("closed", counts?.let { "Closed (${it.closed})" } ?: "Closed"),
+    NvSegmented(
+        items = listOf(
+            NvSegment("open", "Open", badge = counts?.open?.toInt() ?: 0),
+            NvSegment("closed", "Closed", badge = counts?.closed?.toInt() ?: 0),
         ),
-        selected = if (closed) "closed" else "open",
+        selectedId = if (closed) "closed" else "open",
         onSelect = { viewModel.showClosedIssues(it == "closed") },
-        modifier = Modifier.fillMaxWidth().padding(vertical = NoticePaddingV),
+        modifier = Modifier.fillMaxWidth().padding(bottom = SectionGap),
     )
     when (val list = issues) {
         Loadable.Loading -> CenteredLoading("Loading issues")
         is Loadable.Failed -> RetryNote(list.message, viewModel::refreshIssues)
         is Loadable.Ready -> if (list.value.issues.isEmpty()) {
-            EmptyNote(if (closed) "No closed issues" else "No open issues", "Bugs and to-dos for this project show up here.") {}
+            NvStateBanner(
+                kind = NvStateKind.Empty,
+                title = if (closed) "No closed issues" else "No open issues",
+                body = "Bugs and to-dos for this project show up here.",
+            )
         } else {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 list.value.issues.forEach { issue ->
                     IssueRow(issue, onToggle = { viewModel.setIssueOpen(issue.number, !issue.open) })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }
@@ -885,70 +1569,128 @@ private fun ColumnScope.IssuesSheet(project: ProjectInfo, viewModel: ProjectWork
 
 @Composable
 private fun IssueRow(issue: ProjectIssueInfo, onToggle: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(vertical = RowPaddingV), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RowGap)) {
-        Column(Modifier.weight(FILL)) {
-            Text(issue.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = colors.onSurface)
-            if (issue.body.isNotBlank()) {
-                Text(issue.body, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = ISSUE_BODY_LINES, overflow = TextOverflow.Ellipsis)
+    NvCard(contentPadding = PaddingValues(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(RowGap),
+        ) {
+            Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(issue.title, style = NvType.control.copy(fontWeight = FontWeight.SemiBold), color = Nv.text)
+                if (issue.body.isNotBlank()) {
+                    Text(
+                        text = issue.body,
+                        style = NvType.meta,
+                        color = Nv.text2,
+                        maxLines = ISSUE_BODY_LINES,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val meta = listOfNotNull("#${issue.number}", issue.kind.replaceFirstChar { it.uppercase() }, issue.severity, issue.createdBy).joinToString(" · ")
+                Text(meta, style = NvType.meta.tabular(), color = Nv.text3)
             }
-            val meta = listOfNotNull("#${issue.number}", issue.kind.replaceFirstChar { it.uppercase() }, issue.severity, issue.createdBy).joinToString(" · ")
-            Text(meta, style = NomiTheme.metaStyle, color = colors.onSurfaceVariant)
-        }
-        NomiButton(onClick = onToggle, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) {
-            Text(if (issue.open) "Close" else "Reopen")
+            NvButton(
+                label = if (issue.open) "Close" else "Reopen",
+                onClick = onToggle,
+                variant = NvButtonVariant.Ghost,
+                size = NvButtonSize.Sm,
+            )
         }
     }
 }
 
 @Composable
-private fun NewIssueForm(onFile: (title: String, body: String, kind: String, severity: String) -> Unit, onCancel: () -> Unit) {
+private fun NewIssueForm(
+    onFile: (title: String, body: String, kind: String, severity: String) -> Unit,
+    onCancel: () -> Unit,
+) {
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(KIND_BUG) }
     var severity by rememberSaveable { mutableStateOf(SEVERITY_MEDIUM) }
+
     Column(verticalArrangement = Arrangement.spacedBy(SectionGap)) {
-        NomiTextField(value = title, onValueChange = { title = it }, label = "Title", modifier = Modifier.fillMaxWidth())
-        NomiTextField(value = body, onValueChange = { body = it }, label = "Details", singleLine = false, modifier = Modifier.fillMaxWidth())
-        ChoiceRow(ISSUE_KINDS, kind) { kind = it }
-        ChoiceRow(ISSUE_SEVERITIES, severity) { severity = it }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ToolsGap, Alignment.End)) {
-            NomiButton(onClick = onCancel, variant = NomiButtonVariant.Text) { Text("Cancel") }
-            NomiButton(onClick = { onFile(title, body, kind, severity) }, enabled = title.isNotBlank()) { Text("File issue") }
+        NvInput(value = title, onValueChange = { title = it }, label = "Title", placeholder = "Short summary")
+        NvTextarea(value = body, onValueChange = { body = it }, label = "Details", placeholder = "Steps or context")
+        NvChoiceChips(
+            items = ISSUE_KINDS.map { NvSegment(it.first, it.second) },
+            selectedId = kind,
+            onSelect = { kind = it },
+        )
+        NvChoiceChips(
+            items = ISSUE_SEVERITIES.map { NvSegment(it.first, it.second) },
+            selectedId = severity,
+            onSelect = { severity = it },
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NvButton(label = "Cancel", onClick = onCancel, variant = NvButtonVariant.Ghost)
+            NvButton(
+                label = "File issue",
+                onClick = { onFile(title, body, kind, severity) },
+                variant = NvButtonVariant.Primary,
+                enabled = title.isNotBlank(),
+            )
         }
     }
 }
 
 @Composable
-private fun ChoiceRow(choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
-        choices.forEach { (value, label) -> NomiFilterChip(label = label, selected = value == selected, onClick = { onSelect(value) }) }
-    }
-}
-
-/** `DeployPanel.svelte`: the live address, Publish, and the publishes so far. */
-@Composable
-private fun ColumnScope.DeploySheet(deploy: Loadable<ProjectDeployInfo>, onPublish: () -> Unit, onRetry: () -> Unit) {
+private fun ColumnScope.DeploySheet(
+    deploy: Loadable<ProjectDeployInfo>,
+    onPublish: () -> Unit,
+    onRetry: () -> Unit,
+) {
     val ready = (deploy as? Loadable.Ready)?.value
     SheetTitle("Deploy", ready?.url?.substringAfter(URL_SCHEME) ?: "Not published yet") {
         if (ready?.canPublish == true) {
-            NomiButton(onClick = onPublish, enabled = !ready.publishing) { Text(if (ready.publishing) "Publishing…" else "Publish") }
+            NvButton(
+                label = if (ready.publishing) "Publishing…" else "Publish",
+                onClick = onPublish,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Sm,
+                enabled = !ready.publishing,
+                loading = ready.publishing,
+                leadingIcon = Lucide.Rocket,
+            )
         }
     }
     when (deploy) {
         Loadable.Loading -> CenteredLoading("Loading publishes")
         is Loadable.Failed -> RetryNote(deploy.message, onRetry)
         is Loadable.Ready -> if (deploy.value.publishes.isEmpty()) {
-            EmptyNote("No publishes yet", "Each publish shows here with how it went.") {}
+            NvStateBanner(
+                kind = NvStateKind.Empty,
+                title = "No publishes yet",
+                body = "Each publish shows here with how it went.",
+            )
         } else {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                deploy.value.publishes.forEach { publish ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = RowPaddingV)) {
-                        Text(publishLabel(publish.status), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
-                        PublishLine(publish)
-                        publish.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                deploy.value.publishes.forEachIndexed { index, publish ->
+                    val deployNumber = deploy.value.publishes.size - index
+                    val tone = when (publish.status) {
+                        "succeeded" -> NvBadgeTone.Accent
+                        "failed" -> NvBadgeTone.Danger
+                        "running" -> NvBadgeTone.Warn
+                        else -> NvBadgeTone.Neutral
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NvCard(contentPadding = PaddingValues(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Deploy #$deployNumber", style = NvType.control.tabular().copy(fontWeight = FontWeight.SemiBold), color = Nv.text)
+                                NvBadge(label = publishLabel(publish.status), tone = tone, dot = true)
+                            }
+                            PublishLine(publish)
+                            publish.error?.let { Text(it, style = NvType.meta, color = Nv.danger) }
+                        }
+                    }
                 }
             }
         }
@@ -958,11 +1700,8 @@ private fun ColumnScope.DeploySheet(deploy: Loadable<ProjectDeployInfo>, onPubli
 @Composable
 private fun PublishLine(publish: ProjectPublishInfo) {
     val meta = listOfNotNull(publishLabel(publish.status), publish.createdBy, publish.createdAt.take(DATE_LENGTH)).joinToString(" · ")
-    Text(meta, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(meta, style = NvType.meta.tabular(), color = Nv.text3)
 }
-
-/** `YYYY-MM-DD` at the start of an RFC 3339 timestamp. */
-private const val DATE_LENGTH = 10
 
 private fun publishLabel(status: String) = when (status) {
     "running" -> "Publishing"
@@ -971,7 +1710,6 @@ private fun publishLabel(status: String) = when (status) {
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
-/** `MembersPanel.svelte`: who works on the project. */
 @Composable
 private fun ColumnScope.MembersSheet(viewModel: ProjectWorkspaceViewModel) {
     val team by viewModel.team.collectAsStateWithLifecycle()
@@ -980,19 +1718,27 @@ private fun ColumnScope.MembersSheet(viewModel: ProjectWorkspaceViewModel) {
     when (val loaded = team) {
         Loadable.Loading -> CenteredLoading("Loading members")
         is Loadable.Failed -> RetryNote(loaded.message, viewModel::refreshTeam)
-        is Loadable.Ready -> Column(Modifier.verticalScroll(rememberScrollState())) {
-            loaded.value.people.forEach { person ->
-                Row(Modifier.fillMaxWidth().padding(vertical = RowPaddingV), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RowGap)) {
-                    NomiAvatar(name = person.name, avatarUrl = person.avatarUrl, size = MemberAvatar)
-                    Column(Modifier.weight(FILL)) {
-                        Text(person.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                        person.email?.let { Text(it, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        is Loadable.Ready -> NvCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                loaded.value.people.forEachIndexed { index, person ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = RowPaddingV),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RowGap),
+                    ) {
+                        NomiAvatar(name = person.name, avatarUrl = person.avatarUrl, size = MemberAvatar)
+                        Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(person.name, style = NvType.control.copy(fontWeight = FontWeight.Medium), color = Nv.text)
+                            person.email?.let { Text(it, style = NvType.meta, color = Nv.text3) }
+                        }
+                        NvBadge(
+                            label = if (person.isOwner) "Owner" else person.role.replaceFirstChar { it.uppercase() },
+                            tone = if (person.isOwner) NvBadgeTone.Accent else NvBadgeTone.Neutral,
+                        )
                     }
-                    Text(
-                        if (person.isOwner) "Owner" else person.role.replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (index < loaded.value.people.lastIndex) {
+                        Box(Modifier.fillMaxWidth().height(Hairline).background(Nv.border))
+                    }
                 }
             }
         }
@@ -1001,51 +1747,53 @@ private fun ColumnScope.MembersSheet(viewModel: ProjectWorkspaceViewModel) {
 
 @Composable
 private fun SheetTitle(title: String, subtitle: String, actions: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(bottom = SectionGap), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(FILL)) {
-            Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(TITLE_WEIGHT)), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.semantics { heading() })
-            Text(subtitle, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = SectionGap),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = NvType.title.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                color = Nv.text,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = subtitle,
+                style = NvType.meta,
+                color = Nv.text3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         actions()
     }
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(CardPadding),
-        verticalArrangement = Arrangement.spacedBy(RowGap),
-        content = content,
+private fun RetryNote(message: String, onRetry: () -> Unit) {
+    NvStateBanner(
+        kind = NvStateKind.Error,
+        title = "Something went wrong",
+        body = message,
+        actionLabel = "Try again",
+        onAction = onRetry,
     )
 }
 
 @Composable
-private fun EmptyNote(title: String, body: String, action: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = PanePadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(RowGap),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight(TITLE_WEIGHT)), color = MaterialTheme.colorScheme.onSurface)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = EmptyMaxWidth))
-        action()
-    }
-}
-
-@Composable
-private fun RetryNote(message: String, onRetry: () -> Unit) {
-    EmptyNote("Something went wrong", message) {
-        NomiButton(onClick = onRetry, variant = NomiButtonVariant.Tonal) { Text("Try again") }
-    }
-}
-
-@Composable
 private fun CenteredLoading(label: String) {
-    Box(Modifier.fillMaxWidth().padding(PanePadding), contentAlignment = Alignment.Center) {
-        NomiLoadingIndicator(contentDescription = label)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .nvCardSurface(shape = NvShapes.lg, fill = Nv.surface, borderColor = Nv.border, showSpecular = false)
+            .semantics { contentDescription = label }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NvSkeleton(Modifier.fillMaxWidth(0.4f), height = 14.dp)
+        NvSkeleton(Modifier.fillMaxWidth(0.9f), height = 12.dp)
+        NvSkeleton(Modifier.fillMaxWidth(0.7f), height = 12.dp)
     }
 }

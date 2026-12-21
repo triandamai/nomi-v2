@@ -62,6 +62,9 @@ export const actions: Actions = {
 			redirect(303, isNew ? withRedirect('/first-run', pending.redirectTo) : pending.redirectTo || '/');
 		}
 		const error = await readApiError(response);
+		if (error.code === 'login_disabled' || error.code === 'registration_disabled' || error.code === 'auth_restricted') {
+			return failure(403, { problem: error.code });
+		}
 		if (error.code === 'wrong_code') return failure(400, { problem: 'wrong_code', attemptsLeft: error.attemptsLeft ?? 0 });
 		if (error.code === 'too_many_attempts') return failure(410, { problem: 'locked' });
 		if (error.code === 'expired' || response.status === 410) return failure(410, { problem: 'expired' });
@@ -78,6 +81,9 @@ export const actions: Actions = {
 			return { resent: true, resendIn: challenge.resend_in, sendsLeft: challenge.sends_left };
 		}
 		const error = await readApiError(response);
+		if (error.code === 'login_disabled' || error.code === 'registration_disabled' || error.code === 'auth_restricted') {
+			return failure(403, { problem: error.code });
+		}
 		if (error.code === 'wait') return failure(429, { problem: 'wait', seconds: error.seconds ?? 60 });
 		if (error.code === 'too_many_codes') return failure(429, { problem: 'too_many_codes', sendsLeft: 0 });
 		if (error.code === 'expired' || response.status === 410 || response.status === 404) return failure(410, { problem: 'expired' });

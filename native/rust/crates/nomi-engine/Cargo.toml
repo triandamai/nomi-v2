@@ -1,0 +1,37 @@
+[package]
+name = "nomi-engine"
+description = "The Nomi client engine (domain state, SQLite, outbox, sync, networking, workers)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+nomi-core = { path = "../nomi-core" }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+rusqlite.workspace = true
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+rustls.workspace = true
+ring.workspace = true
+webpki-roots.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+bytes.workspace = true
+fastrand.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }

@@ -1,4 +1,4 @@
-import { GitHubError, github, repoUrl } from '$lib/server/github';
+import { formatGitHubError, GitHubError, github, repoUrl } from '$lib/server/github';
 import { listBranchInfo } from '$lib/server/releases';
 import type { PageServerLoad } from './$types';
 
@@ -12,7 +12,7 @@ export const load: PageServerLoad = ({ depends }) => {
 	const branches = listBranchInfo(gh).then(
 		(list) => ({ list, error: null as string | null }),
 		(error) => {
-			if (error instanceof GitHubError) return { list: [], error: `GitHub said: ${error.message}` };
+			if (error instanceof GitHubError) return { list: [], error: formatGitHubError(error) };
 			console.error(error);
 			return { list: [], error: LOAD_FAILED };
 		},

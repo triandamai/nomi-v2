@@ -46,6 +46,7 @@
 		return {
 			boat: buildRunnerEnabled(map, 'boat'),
 			nirvana: buildRunnerEnabled(map, 'nirvana'),
+			fly: buildRunnerEnabled(map, 'fly'),
 			shipyard: buildRunnerEnabled(map, 'shipyard'),
 		};
 	};
@@ -54,13 +55,20 @@
 	let runnerEnabled = $state<Record<BuildRunnerKind, boolean>>(readInitialEnabled());
 	let provisioning = $state(false);
 
-	const activeChain = $derived(computeBuildRunnerOrder(primaryRunner, runnerEnabled));
+	const availableRunners = $derived.by(() => {
+		const supported = BUILD_RUNNER_KINDS.filter((id) => fieldsByName.has(`${id}_enabled`));
+		return supported.length > 0 ? supported : [...BUILD_RUNNER_KINDS];
+	});
+
+	const activeChain = $derived(
+		computeBuildRunnerOrder(primaryRunner, runnerEnabled).filter((id) => availableRunners.includes(id)),
+	);
 	const chainSummary = $derived(
 		activeChain.length > 0 ? activeChain.map((k) => buildRunnerLabel(k)).join(' → ') : m.admin_cfg_build_runner_none_enabled(),
 	);
 
 	const primaryOptions = $derived(
-		BUILD_RUNNER_KINDS.map((id) => ({
+		availableRunners.map((id) => ({
 			value: id,
 			label: buildRunnerLabel(id),
 		})),
@@ -68,7 +76,7 @@
 
 	const extraFields = $derived(
 		section.fields.filter(
-			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'shipyard_enabled'].includes(f.name),
+			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'fly_enabled', 'shipyard_enabled'].includes(f.name),
 		),
 	);
 
@@ -94,9 +102,9 @@
 <form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
 	<input type="hidden" name="section" value={section.name} />
 	<input type="hidden" name="value_primary" value={primaryRunner} />
-	<input type="hidden" name="value_boat_enabled" value={runnerEnabled.boat ? 'on' : 'off'} />
-	<input type="hidden" name="value_nirvana_enabled" value={runnerEnabled.nirvana ? 'on' : 'off'} />
-	<input type="hidden" name="value_shipyard_enabled" value={runnerEnabled.shipyard ? 'on' : 'off'} />
+	{#each availableRunners as kind (kind)}
+		<input type="hidden" name="value_{kind}_enabled" value={runnerEnabled[kind] ? 'on' : 'off'} />
+	{/each}
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
 		{#snippet aside()}
@@ -110,22 +118,24 @@
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<span class="text-ui font-medium text-text">{fieldLabel(section.name, 'primary')}</span>
 				{#if canManage}
-					<Segmented
-						label={fieldLabel(section.name, 'primary')}
-						options={primaryOptions}
-						value={primaryRunner}
-						surface="bg"
-						onchange={(next) => {
-							if (isBuildRunnerKind(next)) primaryRunner = next;
-						}}
-					/>
+					<div class="max-w-full overflow-x-auto">
+						<Segmented
+							label={fieldLabel(section.name, 'primary')}
+							options={primaryOptions}
+							value={primaryRunner}
+							surface="bg"
+							onchange={(next) => {
+								if (isBuildRunnerKind(next)) primaryRunner = next;
+							}}
+						/>
+					</div>
 				{:else}
 					<Tag kind="neutral" label={buildRunnerLabel(primaryRunner)} />
 				{/if}
 			</div>
 
-			<div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
-				{#each BUILD_RUNNER_KINDS as kind (kind)}
+			<div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+				{#each availableRunners as kind (kind)}
 					<div class="flex items-center justify-between gap-2 rounded-sm border border-border bg-bg px-3 py-2">
 						<span class="text-ui text-text">{buildRunnerLabel(kind)}</span>
 						<Toggle
@@ -178,7 +188,7 @@
 
 		{#if shipyardBuilder}
 			<div class="flex flex-col gap-3 border-t border-border pt-4">
-				<div class="flex flex-wrap items-start justify-between gap-3 rounded-sm border border-border bg-surface p-3.5">
+				<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3.5 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-1 flex-col gap-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="text-ui font-medium text-text">{m.admin_cfg_build_runner_shipyard_title()}</span>

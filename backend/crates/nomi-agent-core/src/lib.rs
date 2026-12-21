@@ -1,5 +1,6 @@
 pub mod agent_permissions;
 pub mod attachments;
+pub mod brand_kit;
 pub use nomi_tools_background as background;
 pub mod chat_episodes;
 pub mod chat_files;

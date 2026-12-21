@@ -25,6 +25,35 @@ pub async fn apps_base_domain_for(pool: &sqlx::PgPool) -> Option<String> {
     }
 }
 
+pub fn auth_access_from_section(section: &config::Section) -> nomi_auth::access::AuthAccessPolicy {
+    let disable_registration = section.get("disable_registration").as_deref() == Some("on");
+    let disable_login = section.get("disable_login").as_deref() == Some("on");
+    let allowed_domains = config::parse_domain_list(section.get("allowed_domains").as_deref());
+    nomi_auth::access::AuthAccessPolicy::new(disable_registration, disable_login, allowed_domains)
+}
+
+/// Pool-isolated read of `AUTH_ACCESS` merged with process env vars (no shared cache so toggles
+/// take effect immediately across replicas and parallel `sqlx::test` pools stay isolated).
+pub async fn auth_access_for(pool: &sqlx::PgPool) -> nomi_auth::access::AuthAccessPolicy {
+    match config::load(pool, None, &config::AUTH_ACCESS).await {
+        Ok(saved) => auth_access_from_section(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(error) => {
+            tracing::warn!(error = %error, "failed to load auth_access config; falling back to environment");
+            let mut pairs = Vec::new();
+            if let Ok(v) = std::env::var("AUTH_DISABLE_REGISTRATION") {
+                pairs.push(("disable_registration", v));
+            }
+            if let Ok(v) = std::env::var("AUTH_DISABLE_LOGIN") {
+                pairs.push(("disable_login", v));
+            }
+            if let Ok(v) = std::env::var("AUTH_ALLOWED_DOMAINS") {
+                pairs.push(("allowed_domains", v));
+            }
+            auth_access_from_section(&config::Section::from_pairs(pairs))
+        }
+    }
+}
+
 /// Xendit payment gateway configuration as saved in Admin → Configuration or environment.
 pub async fn xendit_config() -> Option<nomi_payment::xendit::XenditConfig> {
     let xendit = config::current(&config::XENDIT).await;
@@ -93,6 +122,7 @@ pub enum SandboxBackend {
     #[default]
     Boat,
     Nirvana { vm_id: String, image: String },
+    Fly { image: Option<String> },
 }
 
 impl SandboxBackend {
@@ -100,6 +130,7 @@ impl SandboxBackend {
         match self {
             SandboxBackend::Boat => "boat",
             SandboxBackend::Nirvana { .. } => "nirvana",
+            SandboxBackend::Fly { .. } => "fly",
         }
     }
 }
@@ -161,6 +192,18 @@ fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, S
             };
             let base = section.get("nirvana_api_base").unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
             Some((backend, base, section.get("nirvana_api_key")?))
+        }
+        config::SandboxProvider::Fly => {
+            let image = section
+                .get("fly_image")
+                .map(|i| i.trim().to_string())
+                .filter(|i| !i.is_empty());
+            let base = section
+                .get("fly_api_base")
+                .map(|b| b.trim().to_string())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| nomi_sandbox::fly_sprites::DEFAULT_API_BASE.to_string());
+            Some((SandboxBackend::Fly { image }, base, section.get("fly_api_token")?))
         }
         config::SandboxProvider::Boat => Some((SandboxBackend::Boat, section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string()), section.get("api_key")?)),
     }
@@ -268,6 +311,47 @@ pub async fn cloudflare_credentials() -> Option<nomi_cloudflare::CloudflareAppsC
     cloudflare_from_section(&section, false)
 }
 
+pub fn fly_from_section(
+    section: &config::Section,
+    require_active_provider: bool,
+) -> Option<nomi_fly::FlyAppsConfig> {
+    if require_active_provider && config::hosting_provider(section) != config::HostingProvider::Fly {
+        return None;
+    }
+    let api_token = section.get("fly_api_token")?.trim().to_string();
+    let org_slug = section.get("fly_org_slug")?.trim().to_string();
+    if api_token.is_empty() || org_slug.is_empty() {
+        return None;
+    }
+    let mut cfg = nomi_fly::FlyAppsConfig::new(api_token, org_slug);
+    if let Some(region) = section.get("fly_region") {
+        cfg = cfg.with_region(region);
+    }
+    if let Some(prefix) = section.get("fly_app_prefix") {
+        cfg = cfg.with_app_prefix(prefix);
+    }
+    if let Some(image) = section.get("fly_runtime_image") {
+        cfg = cfg.with_runtime_image(image);
+    }
+    if let Some(mem) = section.number("fly_memory_mb") {
+        cfg = cfg.with_memory_mb(mem);
+    }
+    if let Some(base) = section.get("fly_api_base").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        cfg = cfg.with_api_base(base);
+    }
+    Some(cfg)
+}
+
+pub async fn fly_hosting_config() -> Option<nomi_fly::FlyAppsConfig> {
+    let section = config::current(&config::HOSTING).await;
+    fly_from_section(&section, true)
+}
+
+pub async fn fly_credentials() -> Option<nomi_fly::FlyAppsConfig> {
+    let section = config::current(&config::HOSTING).await;
+    fly_from_section(&section, false)
+}
+
 #[derive(Debug, Clone)]
 pub struct BuildRunnerSettings {
     pub order: Vec<config::BuildRunnerKind>,
@@ -325,6 +409,35 @@ pub fn nirvana_credentials_from_sandbox(section: &config::Section) -> Option<(St
     Some((base, key, vm_id, image))
 }
 
+pub fn fly_credentials_from_sandbox(
+    section: &config::Section,
+) -> Option<(String, String, Option<String>, nomi_sandbox::Size)> {
+    let token = section.get("fly_api_token")?.trim().to_string();
+    if token.is_empty() {
+        return None;
+    }
+    let base = section
+        .get("fly_api_base")
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| nomi_sandbox::fly_sprites::DEFAULT_API_BASE.to_string());
+    let image = section
+        .get("fly_image")
+        .map(|i| i.trim().to_string())
+        .filter(|i| !i.is_empty());
+    let size = match section.get("size").as_deref() {
+        Some("default") => nomi_sandbox::Size::Default,
+        Some("large") => nomi_sandbox::Size::Large,
+        _ => nomi_sandbox::Size::Small,
+    };
+    Some((base, token, image, size))
+}
+
+pub async fn fly_runner_credentials() -> Option<(String, String, Option<String>, nomi_sandbox::Size)> {
+    let section = config::current(&config::SANDBOX).await;
+    fly_credentials_from_sandbox(&section)
+}
+
 pub async fn hosting_provider_for(
     pool: &sqlx::PgPool,
     settings_key: Option<&[u8; 32]>,
@@ -356,6 +469,30 @@ pub async fn cloudflare_credentials_for(
     match config::load(pool, key, &config::HOSTING).await {
         Ok(saved) => cloudflare_from_section(&saved.with_env(|k| std::env::var(k).ok()), false),
         Err(_) => cloudflare_credentials().await,
+    }
+}
+
+pub async fn fly_hosting_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<nomi_fly::FlyAppsConfig> {
+    let key_fallback = config::settings_key();
+    let key = settings_key.or(key_fallback.as_ref());
+    match config::load(pool, key, &config::HOSTING).await {
+        Ok(saved) => fly_from_section(&saved.with_env(|k| std::env::var(k).ok()), true),
+        Err(_) => fly_hosting_config().await,
+    }
+}
+
+pub async fn fly_credentials_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<nomi_fly::FlyAppsConfig> {
+    let key_fallback = config::settings_key();
+    let key = settings_key.or(key_fallback.as_ref());
+    match config::load(pool, key, &config::HOSTING).await {
+        Ok(saved) => fly_from_section(&saved.with_env(|k| std::env::var(k).ok()), false),
+        Err(_) => fly_credentials().await,
     }
 }
 
@@ -402,6 +539,20 @@ pub async fn nirvana_runner_credentials_for(
 pub async fn nirvana_runner_credentials() -> Option<(String, String, String, String)> {
     let section = config::current(&config::SANDBOX).await;
     nirvana_credentials_from_sandbox(&section)
+}
+
+pub async fn fly_runner_credentials_for(
+    pool: Option<&sqlx::PgPool>,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<(String, String, Option<String>, nomi_sandbox::Size)> {
+    if let Some(pool) = pool {
+        let key_fallback = config::settings_key();
+        let key = settings_key.or(key_fallback.as_ref());
+        if let Ok(saved) = config::load(pool, key, &config::SANDBOX).await {
+            return fly_credentials_from_sandbox(&saved.with_env(|k| std::env::var(k).ok()));
+        }
+    }
+    fly_runner_credentials().await
 }
 
 #[cfg(test)]
@@ -473,6 +624,26 @@ mod tests {
         let cfg = sandbox_from_section(&nirvana_on_while_boat_off).unwrap();
         assert_eq!(cfg.backend.name(), "nirvana");
         assert_eq!(cfg.api_key, "nirvana-key");
+
+        let fly_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "off"),
+            ("fly_api_token", "fm2_tok"),
+        ]);
+        assert!(sandbox_from_section(&fly_off).is_none());
+
+        let fly_on = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_image", "ubuntu:24.04"),
+        ]);
+        let fly_cfg = sandbox_from_section(&fly_on).unwrap();
+        assert_eq!(fly_cfg.backend.name(), "fly");
+        assert_eq!(fly_cfg.api_key, "fm2_tok");
+        assert_eq!(fly_cfg.api_base, nomi_sandbox::fly_sprites::DEFAULT_API_BASE);
     }
 
     #[test]
@@ -498,6 +669,28 @@ mod tests {
         assert_eq!(parsed.kv_namespace_id.as_deref(), Some("kv-1"));
         assert_eq!(parsed.zone_id.as_deref(), Some("zone-1"));
 
+        let fly_off = config::Section::from_pairs([
+            ("provider", "shipyard"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_org_slug", "personal"),
+        ]);
+        assert!(fly_from_section(&fly_off, true).is_none());
+        assert!(fly_from_section(&fly_off, false).is_some());
+
+        let fly_on = config::Section::from_pairs([
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_org_slug", "acme"),
+            ("fly_region", "nrt"),
+            ("fly_app_prefix", "nomi-prod"),
+            ("fly_memory_mb", "512"),
+        ]);
+        let fly_parsed = fly_from_section(&fly_on, true).unwrap();
+        assert_eq!(fly_parsed.org_slug, "acme");
+        assert_eq!(fly_parsed.region, "nrt");
+        assert_eq!(fly_parsed.app_prefix, "nomi-prod");
+        assert_eq!(fly_parsed.memory_mb, 512);
+
         let br = build_runner_from_section(&config::Section::from_pairs([
             ("primary", "shipyard"),
             ("boat_enabled", "off"),
@@ -506,7 +699,11 @@ mod tests {
         ]));
         assert_eq!(
             br.order,
-            vec![config::BuildRunnerKind::Shipyard, config::BuildRunnerKind::Nirvana]
+            vec![
+                config::BuildRunnerKind::Shipyard,
+                config::BuildRunnerKind::Nirvana,
+                config::BuildRunnerKind::Fly,
+            ]
         );
         assert_eq!(br.timeout_secs, 420);
         assert_eq!(br.shipyard_builder_url.as_deref(), Some("https://builder.shipyard.test"));
@@ -515,8 +712,10 @@ mod tests {
             ("api_key", "boat-k"),
             ("nirvana_api_key", "nirv-k"),
             ("nirvana_vm_id", "vm-9"),
+            ("fly_api_token", "fm2_sb"),
         ]);
         assert!(boat_credentials_from_sandbox(&sb).is_some());
         assert!(nirvana_credentials_from_sandbox(&sb).is_some());
+        assert!(fly_credentials_from_sandbox(&sb).is_some());
     }
 }

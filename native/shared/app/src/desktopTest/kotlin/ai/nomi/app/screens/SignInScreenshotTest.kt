@@ -3,7 +3,7 @@ package ai.nomi.app.screens
 import ai.nomi.feature.auth.SignInActions
 import ai.nomi.feature.auth.SignInContent
 import ai.nomi.feature.auth.SignInUiState
-import ai.nomi.network.VerificationInfo
+import ai.nomi.data.VerificationInfo
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Rule
 import kotlin.test.Test
@@ -14,7 +14,7 @@ class SignInScreenshotTest {
     private val filled = SignInUiState(email = "ana@nomi.test", password = "secret")
     private val code = SignInUiState(
         email = "ana@nomi.test",
-        challenge = VerificationInfo("c1", "login", "a***@nomi.test", 600, 60, 3),
+        challenge = VerificationInfo("a***@nomi.test", 600, 60, 3),
         code = "1234",
     )
 

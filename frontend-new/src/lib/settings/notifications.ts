@@ -52,3 +52,31 @@ export function withChannel(settings: NotificationSettings, key: string, channel
 		),
 	};
 }
+
+export type PendingQuiet = { active: boolean; hours: NotificationSettings['quiet_hours'] };
+
+/** Overlays in-flight channel and quiet-hours edits so an earlier `invalidate` never resets a newer click. */
+export function withPendingNotifications(
+	settings: NotificationSettings | null,
+	pendingChannels: Record<string, boolean>,
+	pendingQuiet: PendingQuiet,
+): NotificationSettings | null {
+	if (!settings) return null;
+	let next = settings;
+	for (const [cell, on] of Object.entries(pendingChannels)) {
+		const sep = cell.lastIndexOf(':');
+		const key = cell.slice(0, sep);
+		const channel = cell.slice(sep + 1) as NotificationChannel;
+		next = withChannel(next, key, channel, on);
+	}
+	return pendingQuiet.active ? { ...next, quiet_hours: pendingQuiet.hours } : next;
+}
+
+/** Keeps only pending channel overrides whose own save is still in flight after a refresh settles. */
+export function pruneSettledPending(pending: Record<string, boolean>, saving: Record<string, boolean>): Record<string, boolean> {
+	const next: Record<string, boolean> = {};
+	for (const [cell, on] of Object.entries(pending)) {
+		if (saving[cell]) next[cell] = on;
+	}
+	return next;
+}

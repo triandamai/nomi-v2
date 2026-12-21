@@ -7,6 +7,8 @@ import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.shape.agentIdentity
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvShapes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,21 +74,18 @@ fun notchPalette(): CompanionPalette {
     )
 }
 
-/** The bubble's palette: the theme's card surface. */
+/** The bubble's palette: the v4 elevated card surface. */
 @Composable
-fun surfacePalette(): CompanionPalette {
-    val colors = MaterialTheme.colorScheme
-    return CompanionPalette(
-        surface = colors.surfaceContainerLowest,
-        content = colors.onSurface,
-        muted = colors.onSurfaceVariant,
-        field = colors.surfaceContainerHigh,
-        chip = colors.surfaceContainerLow,
-        accent = colors.primary,
-        onAccent = colors.onPrimary,
-        error = colors.error,
-    )
-}
+fun surfacePalette(): CompanionPalette = CompanionPalette(
+    surface = Nv.elevated,
+    content = Nv.text,
+    muted = Nv.text3,
+    field = Nv.surface2,
+    chip = Nv.surface2,
+    accent = Nv.accent,
+    onAccent = Nv.accentInk,
+    error = Nv.danger,
+)
 
 private val HeaderAvatar = 30.dp
 private val CrewAvatar = 22.dp
@@ -99,7 +97,6 @@ private val RowPaddingH = 10.dp
 private val RowPaddingV = 8.dp
 private val PillPaddingH = 8.dp
 private val PillPaddingV = 3.dp
-private val CardCorner = 14.dp
 private const val FILL = 1f
 private const val TITLE_WEIGHT = 700
 private const val BODY_MAX_LINES = 3
@@ -225,7 +222,7 @@ private fun LatestEventCard(card: CompanionCard, palette: CompanionPalette, onOp
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(CardCorner))
+            .clip(NvShapes.lg)
             .background(containerColor)
             .clickable(role = Role.Button, onClick = { onOpenLink(card.link) })
             .padding(horizontal = RowPaddingH, vertical = RowPaddingV),
@@ -268,7 +265,7 @@ private fun ActiveAgentsSection(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(CardCorner))
+                    .clip(NvShapes.lg)
                     .background(palette.chip)
                     .clickable(role = Role.Button, onClick = onClick)
                     .padding(horizontal = RowPaddingH, vertical = RowPaddingV),
@@ -313,7 +310,7 @@ private fun QuietActivityRow(palette: CompanionPalette) {
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(CardCorner))
+            .clip(NvShapes.lg)
             .background(palette.chip)
             .padding(horizontal = RowPaddingH, vertical = RowPaddingV),
     ) {

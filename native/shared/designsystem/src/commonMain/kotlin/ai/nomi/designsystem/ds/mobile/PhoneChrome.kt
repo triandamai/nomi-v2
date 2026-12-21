@@ -15,9 +15,13 @@ import ai.nomi.designsystem.ds.targetHeight
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.tabular
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -26,8 +30,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +51,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // Phone chrome (frontend-new `ds/chrome/{TabBar,LargeTitle,PhoneBackBar,ThemePickerButton}.svelte`), in dp (1 Tailwind unit = 4).
 private val TabBarSide = 12.dp
@@ -55,6 +64,11 @@ private val TabHeight = 42.dp
 private val TabGap = 3.dp
 private val TabPadY = 2.dp
 private val TabGlyph = 22.dp
+private val TabBadgeHeight = 15.dp
+private val TabBadgePadX = 4.dp
+private val TabBadgeOffsetX = 8.dp
+private val TabBadgeOffsetY = (-4).dp
+private const val TAB_BADGE_MAX = 99
 private val TitlePadStart = 20.dp
 private val TitlePadTop = 4.dp
 private val TitlePadBottom = 10.dp
@@ -104,7 +118,7 @@ const val THEME_MODE_LIGHT = "light"
 const val THEME_MODE_DARK = "dark"
 
 /** One tab of the [TabBar]; [key] tells it from the others in [onSelect]. */
-data class Tab(val key: Any, val label: String, val icon: NomiGlyph, val current: Boolean = false)
+data class Tab(val key: Any, val label: String, val icon: NomiGlyph, val current: Boolean = false, val badge: Int = 0)
 
 /**
  * A phone's way around the app: 50 tall on the ground over a top stroke, five equal tabs, each its 22 icon over its name at 10,
@@ -137,7 +151,37 @@ private fun RowScope.TabItem(tab: Tab, onSelect: (Tab) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(TabGap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        DsIcon(tab.icon, TabGlyph, tint)
+        Box(contentAlignment = Alignment.Center) {
+            DsIcon(tab.icon, TabGlyph, tint)
+            if (tab.badge > 0) {
+                val countText = if (tab.badge > TAB_BADGE_MAX) "$TAB_BADGE_MAX+" else tab.badge.toString()
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = TabBadgeOffsetX, y = TabBadgeOffsetY)
+                        .height(TabBadgeHeight)
+                        .widthIn(min = TabBadgeHeight)
+                        .clip(NvShapes.pill)
+                        .background(Nv.accent, NvShapes.pill)
+                        .padding(horizontal = TabBadgePadX)
+                        .semantics { contentDescription = "${tab.badge} unread" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = countText,
+                        style = TextStyle(
+                            fontFamily = NomiTheme.families.sans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            color = Nv.accentInk,
+                        ).tabular(),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
         DsText(tab.label, Ds.micro.copy(fontFamily = NomiTheme.families.sans), tint, singleLine = true, weight = if (tab.current) FontWeight.SemiBold else null)
     }
 }

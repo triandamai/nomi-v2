@@ -134,6 +134,7 @@ mod tests {
     #[test]
     fn removes_the_secret_everywhere() {
         assert_eq!(redact("bad key boat_k1 (boat_k1)", "boat_k1"), "bad key [redacted] ([redacted])");
+        assert_eq!(redact("fly err fm2_secret_tok!", "fm2_secret_tok"), "fly err [redacted]!");
         assert_eq!(redact("nothing", ""), "nothing");
     }
 }

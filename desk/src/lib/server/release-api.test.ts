@@ -13,4 +13,18 @@ describe('releaseErrors', () => {
 		expect(CLOUDFLARE_REPLACED_STATUSES).not.toContain(res.status);
 		expect(await res.json()).toEqual({ message: 'GitHub said: Resource not accessible by personal access token' });
 	});
+
+	it('returns 429 with retry-after when GitHub rate limits requests', async () => {
+		const resetAt = Date.now() + 120_000;
+		const res = await releaseErrors(async () => {
+			throw new GitHubError(403, 'GitHub API rate limit reached. Try again in 2 min (at 16:20 UTC).', { rateLimited: true, resetAt });
+		});
+		expect(res.status).toBe(429);
+		expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+		expect(await res.json()).toEqual({
+			message: 'GitHub API rate limit reached. Try again in 2 min (at 16:20 UTC).',
+			rateLimited: true,
+			resetAt,
+		});
+	});
 });

@@ -11,7 +11,9 @@ use async_trait::async_trait;
 use base64::Engine;
 use flate2::read::GzDecoder;
 use nomi_cloudflare::BuildArtifact;
+use nomi_fly::FlyBuildArtifact;
 use nomi_sandbox::boat::{BoatConfig, BoatProvider};
+use nomi_sandbox::fly_sprites::{FlySpritesConfig, FlySpritesProvider};
 use nomi_sandbox::nirvana::{NirvanaConfig, NirvanaProvider};
 use nomi_sandbox::plan::build_archive;
 use nomi_sandbox::{CreateSpec, SandboxId, SandboxProvider, Size, Ttl};
@@ -54,6 +56,12 @@ pub enum BuildError {
 pub trait AppBuildRunner: Send + Sync {
     fn kind(&self) -> BuildRunnerKind;
     async fn build(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError>;
+    async fn build_node(&self, _req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
+        Err(BuildError::Unavailable(format!(
+            "{} build runner does not support Node bundle builds",
+            self.kind().name()
+        )))
+    }
 }
 
 /// Prepares a project's source files for a Cloudflare Workers + Static Assets build without
@@ -153,6 +161,94 @@ pub fn prepare_cloudflare_files(
                     let rewritten = src
                         .replace("@sveltejs/adapter-node", "@sveltejs/adapter-cloudflare")
                         .replace("@sveltejs/adapter-auto", "@sveltejs/adapter-cloudflare");
+                    map.insert(config_name.to_string(), rewritten.into_bytes());
+                }
+            }
+        }
+    }
+
+    map.into_iter().collect()
+}
+
+/// Prepares a project's source files for a Node/static build targeting Fly.io Machines:
+/// writes `.env.production` for `PUBLIC_*`/`VITE_*` values and ensures SvelteKit uses
+/// `@sveltejs/adapter-node`.
+pub fn prepare_node_files(
+    stack: &str,
+    files: &[(String, Vec<u8>)],
+    public_env: &[(String, String)],
+) -> Vec<(String, Vec<u8>)> {
+    let mut map: BTreeMap<String, Vec<u8>> = files
+        .iter()
+        .map(|(p, b)| (p.trim_start_matches('/').to_string(), b.clone()))
+        .collect();
+
+    if !public_env.is_empty() {
+        let mut env_lines = String::new();
+        if let Some(existing) = map.get(".env.production") {
+            env_lines.push_str(&String::from_utf8_lossy(existing));
+            if !env_lines.ends_with('\n') && !env_lines.is_empty() {
+                env_lines.push('\n');
+            }
+        }
+        for (k, v) in public_env {
+            let escaped = v.replace('\\', "\\\\").replace('"', "\\\"");
+            env_lines.push_str(&format!("{k}=\"{escaped}\"\n"));
+        }
+        map.insert(".env.production".to_string(), env_lines.into_bytes());
+    }
+
+    if stack == "sveltekit" {
+        let mut added_dep = false;
+        if let Some(pkg_bytes) = map.get("package.json").cloned() {
+            if let Ok(mut pkg) = serde_json::from_slice::<Value>(&pkg_bytes) {
+                let kit_ver = pkg
+                    .pointer("/devDependencies/@sveltejs~1kit")
+                    .or_else(|| pkg.pointer("/dependencies/@sveltejs~1kit"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("^3.0.0");
+                let is_kit_2 = kit_ver.trim_start_matches(['^', '~', '=', ' ']).starts_with("2.");
+                let has_node_adapter = pkg
+                    .pointer("/devDependencies/@sveltejs~1adapter-node")
+                    .is_some()
+                    || pkg
+                        .pointer("/dependencies/@sveltejs~1adapter-node")
+                        .is_some();
+
+                if !has_node_adapter {
+                    if !pkg.get("devDependencies").is_some_and(Value::is_object) {
+                        pkg["devDependencies"] = json!({});
+                    }
+                    if let Some(dev_deps) = pkg["devDependencies"].as_object_mut() {
+                        let version = if is_kit_2 { "^5.2.0" } else { "^6.0.0" };
+                        dev_deps.insert("@sveltejs/adapter-node".to_string(), json!(version));
+                        added_dep = true;
+                    }
+                    if let Ok(serialized) = serde_json::to_vec_pretty(&pkg) {
+                        map.insert("package.json".to_string(), serialized);
+                    }
+                }
+            }
+        }
+        if added_dep {
+            map.remove("package-lock.json");
+        }
+
+        for config_name in [
+            "vite.config.ts",
+            "vite.config.js",
+            "vite.config.mts",
+            "svelte.config.js",
+        ] {
+            if let Some(bytes) = map.get(config_name).cloned() {
+                let src = String::from_utf8_lossy(&bytes);
+                if !src.contains("@sveltejs/adapter-node")
+                    && (src.contains("@sveltejs/adapter-cloudflare")
+                        || src.contains("@sveltejs/adapter-auto"))
+                {
+                    let rewritten = src
+                        .replace("@sveltejs/adapter-cloudflare", "@sveltejs/adapter-node")
+                        .replace("@sveltejs/adapter-auto", "@sveltejs/adapter-node");
                     map.insert(config_name.to_string(), rewritten.into_bytes());
                 }
             }
@@ -393,6 +489,174 @@ async fn execute_sandbox_steps(
     Ok(artifact)
 }
 
+async fn run_node_in_sandbox_provider(
+    provider: &dyn SandboxProvider,
+    runner_name: &'static str,
+    size: Size,
+    req: &BuildRequest,
+) -> Result<FlyBuildArtifact, BuildError> {
+    let tar_gz = build_archive(&req.files)
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} source archive failed: {e}")))?;
+
+    let mut labels = BTreeMap::new();
+    labels.insert("nomi_role".to_string(), "fly-build".to_string());
+    labels.insert("nomi_project".to_string(), req.project_id.to_string());
+
+    let handle = provider
+        .create(CreateSpec {
+            size,
+            ttl: Ttl::Seconds(DEFAULT_RUNNER_AUTO_STOP_SECS),
+            from_snapshot: None,
+            idempotency_key: format!("fly-build-{}", Uuid::new_v4()),
+            labels,
+        })
+        .await
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} create failed: {e}")))?;
+
+    let sandbox_id = handle.id.clone();
+    let result = execute_node_sandbox_steps(provider, &sandbox_id, runner_name, tar_gz, req).await;
+
+    if let Err(e) = provider.delete(&sandbox_id).await {
+        tracing::warn!(runner = runner_name, sandbox = %sandbox_id.0, error = %e, "failed to delete ephemeral build sandbox");
+    }
+
+    result
+}
+
+async fn execute_node_sandbox_steps(
+    provider: &dyn SandboxProvider,
+    sandbox_id: &SandboxId,
+    runner_name: &'static str,
+    tar_gz: Vec<u8>,
+    req: &BuildRequest,
+) -> Result<FlyBuildArtifact, BuildError> {
+    provider
+        .exec(
+            sandbox_id,
+            &format!("rm -rf {BUILD_WORK_DIR} {BUILD_OUT_TAR} && mkdir -p {BUILD_WORK_DIR}"),
+            Duration::from_secs(20),
+        )
+        .await
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} mkdir failed: {e}")))?;
+
+    provider
+        .upload_archive(sandbox_id, BUILD_WORK_DIR, tar_gz)
+        .await
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} upload failed: {e}")))?;
+
+    let has_package_json = req
+        .files
+        .iter()
+        .any(|(p, _)| p.trim_start_matches('/') == "package.json");
+
+    if has_package_json {
+        let mut install = provider
+            .exec(
+                sandbox_id,
+                &format!("cd {BUILD_WORK_DIR} && npm install --no-audit --no-fund"),
+                req.timeout,
+            )
+            .await
+            .map_err(|e| BuildError::Unavailable(format!("{runner_name} exec install failed: {e}")))?;
+
+        let combined = format!("{}\n{}", install.stdout, install.stderr);
+        if needs_forced_install(install.exit_code, &combined) {
+            install = provider
+                .exec(
+                    sandbox_id,
+                    &format!("cd {BUILD_WORK_DIR} && npm install --force --no-audit --no-fund"),
+                    req.timeout,
+                )
+                .await
+                .map_err(|e| {
+                    BuildError::Unavailable(format!("{runner_name} exec forced install failed: {e}"))
+                })?;
+        }
+
+        if install.exit_code != Some(0) {
+            let out = format!("{}\n{}", install.stdout, install.stderr);
+            return Err(BuildError::CompileFailed {
+                runner: runner_name,
+                message: format!(
+                    "npm install exited with code {}",
+                    install.exit_code.unwrap_or(-1)
+                ),
+                log_tail: tail_lines(&out, 30),
+            });
+        }
+
+        let mut env_pairs = vec![
+            "DEPLOY_TARGET='node'".to_string(),
+            "NODE_ENV='production'".to_string(),
+            "CI='1'".to_string(),
+        ];
+        for (k, v) in &req.public_env {
+            env_pairs.push(format!("{k}={}", shell_quote(v)));
+        }
+        let build_cmd = format!(
+            "cd {BUILD_WORK_DIR} && env {} npm run build",
+            env_pairs.join(" ")
+        );
+        let built = provider
+            .exec(sandbox_id, &build_cmd, req.timeout)
+            .await
+            .map_err(|e| BuildError::Unavailable(format!("{runner_name} exec build failed: {e}")))?;
+
+        if built.exit_code != Some(0) {
+            let out = format!("{}\n{}", built.stdout, built.stderr);
+            return Err(BuildError::CompileFailed {
+                runner: runner_name,
+                message: format!(
+                    "npm run build exited with code {}",
+                    built.exit_code.unwrap_or(-1)
+                ),
+                log_tail: tail_lines(&out, 30),
+            });
+        }
+    }
+
+    let pack_script = format!(
+        "cd {BUILD_WORK_DIR} && \
+         if [ -f build/index.js ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='build package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
+         elif [ -f dist/server/entry.mjs ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='dist package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
+         elif [ -d dist ]; then ITEMS=dist; \
+         elif [ -d build ]; then ITEMS=build; \
+         else exit 42; fi && \
+         tar -czf {BUILD_OUT_TAR} $ITEMS && base64 {BUILD_OUT_TAR} | tr -d '\\n\\r '"
+    );
+    let packed = provider
+        .exec(sandbox_id, &pack_script, Duration::from_secs(90))
+        .await
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} pack output failed: {e}")))?;
+
+    if packed.exit_code == Some(42) {
+        return Err(BuildError::CompileFailed {
+            runner: runner_name,
+            message: "build finished without creating build/index.js, dist/server/entry.mjs, dist, or build".to_string(),
+            log_tail: tail_lines(&packed.stderr, 20),
+        });
+    }
+    if packed.exit_code != Some(0) {
+        return Err(BuildError::Unavailable(format!(
+            "{runner_name} archiving build output failed: {}",
+            packed.stderr.trim()
+        )));
+    }
+
+    let tar_bytes = base64::engine::general_purpose::STANDARD
+        .decode(packed.stdout.trim().as_bytes())
+        .map_err(|e| BuildError::Unavailable(format!("{runner_name} invalid base64 archive: {e}")))?;
+    let mut artifact = FlyBuildArtifact::from_tar_gz(&req.stack, tar_bytes).map_err(|e| {
+        BuildError::CompileFailed {
+            runner: runner_name,
+            message: e,
+            log_tail: Vec::new(),
+        }
+    })?;
+    artifact.runner_used = Some(runner_name.to_string());
+    Ok(artifact)
+}
+
 /// Build runner #1: executes Cloudflare builds inside an ephemeral Boat sandbox (`BoatProvider`).
 pub struct BoatBuildRunner {
     pool: Option<PgPool>,
@@ -459,10 +723,33 @@ impl AppBuildRunner for BoatBuildRunner {
         );
         run_in_sandbox_provider(&provider, "boat", size, req).await
     }
+
+    async fn build_node(&self, req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
+        if let Some((provider, size)) = &self.override_provider {
+            return run_node_in_sandbox_provider(provider.as_ref(), "boat", *size, req).await;
+        }
+        let Some((api_base, api_key, size)) = crate::configuration::boat_runner_credentials_for(
+            self.pool.as_ref(),
+            self.settings_key.as_ref(),
+        )
+        .await
+        else {
+            return Err(BuildError::Unavailable(
+                "Boat build runner has no API key configured".to_string(),
+            ));
+        };
+        let provider = BoatProvider::new(
+            BoatConfig {
+                base_url: api_base,
+                api_key,
+            },
+            self.http.clone(),
+        );
+        run_node_in_sandbox_provider(&provider, "boat", size, req).await
+    }
 }
 
-/// Build runner #2: executes Cloudflare builds inside an ephemeral Nirvana sandbox
-/// (`NirvanaProvider`).
+/// Build runner #2: executes builds inside an ephemeral Nirvana sandbox (`NirvanaProvider`).
 pub struct NirvanaBuildRunner {
     pool: Option<PgPool>,
     settings_key: Option<[u8; 32]>,
@@ -531,14 +818,128 @@ impl AppBuildRunner for NirvanaBuildRunner {
         );
         run_in_sandbox_provider(&provider, "nirvana", Size::Small, req).await
     }
+
+    async fn build_node(&self, req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
+        if let Some(provider) = &self.override_provider {
+            return run_node_in_sandbox_provider(provider.as_ref(), "nirvana", Size::Small, req)
+                .await;
+        }
+        let Some((api_base, api_key, vm_id, image)) =
+            crate::configuration::nirvana_runner_credentials_for(
+                self.pool.as_ref(),
+                self.settings_key.as_ref(),
+            )
+            .await
+        else {
+            return Err(BuildError::Unavailable(
+                "Nirvana build runner has no API key or VM ID configured".to_string(),
+            ));
+        };
+        let provider = NirvanaProvider::new(
+            NirvanaConfig {
+                base_url: api_base,
+                api_key,
+                sandbox_vm_id: vm_id,
+                image,
+            },
+            self.http.clone(),
+        );
+        run_node_in_sandbox_provider(&provider, "nirvana", Size::Small, req).await
+    }
 }
 
-/// Build runner #3: executes Cloudflare builds inside Nomi's Shipyard sandbox build container
-/// (`nomi-platform / nomi-build-runner`), so `npm run build` succeeds even when Boat and Nirvana
-/// are disabled or unavailable.
+/// Build runner #3: executes builds inside an ephemeral Fly.io Sprite (`FlySpritesProvider`).
+pub struct FlyBuildRunner {
+    pool: Option<PgPool>,
+    settings_key: Option<[u8; 32]>,
+    http: reqwest::Client,
+    override_provider: Option<(Arc<dyn SandboxProvider>, Size)>,
+}
+
+impl FlyBuildRunner {
+    pub fn new(http: reqwest::Client) -> Self {
+        Self {
+            pool: None,
+            settings_key: None,
+            http,
+            override_provider: None,
+        }
+    }
+
+    pub fn with_db(pool: PgPool, settings_key: Option<[u8; 32]>, http: reqwest::Client) -> Self {
+        Self {
+            pool: Some(pool),
+            settings_key,
+            http,
+            override_provider: None,
+        }
+    }
+
+    pub fn with_provider(provider: Arc<dyn SandboxProvider>, size: Size) -> Self {
+        Self {
+            pool: None,
+            settings_key: None,
+            http: reqwest::Client::new(),
+            override_provider: Some((provider, size)),
+        }
+    }
+
+    async fn resolve_provider(&self) -> Result<(FlySpritesProvider, Size), BuildError> {
+        let Some((api_base, api_token, image, size)) =
+            crate::configuration::fly_runner_credentials_for(
+                self.pool.as_ref(),
+                self.settings_key.as_ref(),
+            )
+            .await
+        else {
+            return Err(BuildError::Unavailable(
+                "Fly.io Sprites build runner has no API token configured".to_string(),
+            ));
+        };
+        Ok((
+            FlySpritesProvider::new(
+                FlySpritesConfig {
+                    base_url: api_base,
+                    api_token,
+                    image,
+                },
+                self.http.clone(),
+            ),
+            size,
+        ))
+    }
+}
+
+#[async_trait]
+impl AppBuildRunner for FlyBuildRunner {
+    fn kind(&self) -> BuildRunnerKind {
+        BuildRunnerKind::Fly
+    }
+
+    async fn build(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
+        if let Some((provider, size)) = &self.override_provider {
+            return run_in_sandbox_provider(provider.as_ref(), "fly", *size, req).await;
+        }
+        let (provider, size) = self.resolve_provider().await?;
+        run_in_sandbox_provider(&provider, "fly", size, req).await
+    }
+
+    async fn build_node(&self, req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
+        if let Some((provider, size)) = &self.override_provider {
+            return run_node_in_sandbox_provider(provider.as_ref(), "fly", *size, req).await;
+        }
+        let (provider, size) = self.resolve_provider().await?;
+        run_node_in_sandbox_provider(&provider, "fly", size, req).await
+    }
+}
+
+/// Build runner #4: executes builds inside Nomi's Shipyard sandbox build container
+/// (`nomi-platform / nomi-build-runner`), so `npm run build` succeeds even when Boat, Nirvana,
+/// and Fly.io Sprites are disabled or unavailable.
 pub struct ShipyardBuildRunner {
     pool: PgPool,
     http: reqwest::Client,
+    #[allow(dead_code)]
     shipyard: Option<ShipyardConfig>,
     settings_key: Option<[u8; 32]>,
     fixed_endpoint: Option<(String, String)>,
@@ -590,30 +991,12 @@ impl ShipyardBuildRunner {
         {
             return Ok((url.trim_end_matches('/').to_string(), key));
         }
-        let Some(settings_key) = self.settings_key.as_ref() else {
-            return Err(BuildError::Unavailable(
-                "Shipyard build runner has no settings key to provision".to_string(),
-            ));
-        };
-        crate::shipyard_builder::ensure_endpoint(
-            &self.pool,
-            &self.http,
-            self.shipyard.as_ref(),
-            settings_key,
-            None,
-        )
-        .await
-        .map_err(BuildError::Unavailable)
-    }
-}
-
-#[async_trait]
-impl AppBuildRunner for ShipyardBuildRunner {
-    fn kind(&self) -> BuildRunnerKind {
-        BuildRunnerKind::Shipyard
+        Err(BuildError::Unavailable(
+            "Shipyard build runner endpoint not configured; falling back to Shipyard integration publish".to_string(),
+        ))
     }
 
-    async fn build(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
+    async fn invoke_build_tar(&self, req: &BuildRequest) -> Result<Vec<u8>, BuildError> {
         let (base_url, key) = self.resolve_endpoint().await?;
         let tar_gz = build_archive(&req.files).map_err(|e| {
             BuildError::Unavailable(format!("Shipyard source archive failed: {e}"))
@@ -688,9 +1071,20 @@ impl AppBuildRunner for ShipyardBuildRunner {
                     "Shipyard build runner returned no artifact_tar_b64".to_string(),
                 )
             })?;
-        let out_tar = base64::engine::general_purpose::STANDARD
+        base64::engine::general_purpose::STANDARD
             .decode(tar_b64.as_bytes())
-            .map_err(|e| BuildError::Unavailable(format!("decode artifact_tar_b64: {e}")))?;
+            .map_err(|e| BuildError::Unavailable(format!("decode artifact_tar_b64: {e}")))
+    }
+}
+
+#[async_trait]
+impl AppBuildRunner for ShipyardBuildRunner {
+    fn kind(&self) -> BuildRunnerKind {
+        BuildRunnerKind::Shipyard
+    }
+
+    async fn build(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
+        let out_tar = self.invoke_build_tar(req).await?;
         let extracted = unpack_tar_gz(&out_tar)
             .map_err(|e| BuildError::Unavailable(format!("unpack Shipyard tar.gz: {e}")))?;
         let mut artifact = BuildArtifact::from_built_files(&req.stack, extracted).map_err(|e| {
@@ -703,11 +1097,24 @@ impl AppBuildRunner for ShipyardBuildRunner {
         artifact.runner_used = Some("shipyard".to_string());
         Ok(artifact)
     }
+
+    async fn build_node(&self, req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
+        let out_tar = self.invoke_build_tar(req).await?;
+        let mut artifact = FlyBuildArtifact::from_tar_gz(&req.stack, out_tar).map_err(|e| {
+            BuildError::CompileFailed {
+                runner: "shipyard",
+                message: e,
+                log_tail: Vec::new(),
+            }
+        })?;
+        artifact.runner_used = Some("shipyard".to_string());
+        Ok(artifact)
+    }
 }
 
 /// Orchestrates build execution across the admin-configured priority order (`Boat`, `Nirvana`,
-/// `Shipyard`), automatically falling back when a runner returns `BuildError::Unavailable` and
-/// halting immediately on user code compile errors (`BuildError::CompileFailed`).
+/// `Fly`, `Shipyard`), automatically falling back when a runner returns `BuildError::Unavailable`
+/// and halting immediately on user code compile errors (`BuildError::CompileFailed`).
 pub struct RoutingBuildRunner {
     pool: Option<PgPool>,
     settings_key: Option<[u8; 32]>,
@@ -728,6 +1135,7 @@ impl RoutingBuildRunner {
             runners: vec![
                 Arc::new(BoatBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
                 Arc::new(NirvanaBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
+                Arc::new(FlyBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
                 Arc::new(ShipyardBuildRunner::new(pool, http, shipyard, settings_key)),
             ],
             explicit_order: None,
@@ -744,6 +1152,26 @@ impl RoutingBuildRunner {
             runners,
             explicit_order: Some(order),
         }
+    }
+
+    async fn resolve_order(&self) -> Result<Vec<BuildRunnerKind>, BuildError> {
+        let order = match &self.explicit_order {
+            Some(order) => order.clone(),
+            None => match &self.pool {
+                Some(pool) => {
+                    crate::configuration::build_runner_settings_for(pool, self.settings_key.as_ref())
+                        .await
+                        .order
+                }
+                None => crate::configuration::build_runner_settings().await.order,
+            },
+        };
+        if order.is_empty() {
+            return Err(BuildError::Unavailable(
+                "All build runners are disabled in Admin → Configuration → Build Runner".to_string(),
+            ));
+        }
+        Ok(order)
     }
 
     pub async fn build_project(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
@@ -766,24 +1194,7 @@ impl RoutingBuildRunner {
             timeout: req.timeout,
         };
 
-        let order = match &self.explicit_order {
-            Some(order) => order.clone(),
-            None => match &self.pool {
-                Some(pool) => {
-                    crate::configuration::build_runner_settings_for(pool, self.settings_key.as_ref())
-                        .await
-                        .order
-                }
-                None => crate::configuration::build_runner_settings().await.order,
-            },
-        };
-
-        if order.is_empty() {
-            return Err(BuildError::Unavailable(
-                "All build runners are disabled in Admin → Configuration → Build Runner".to_string(),
-            ));
-        }
-
+        let order = self.resolve_order().await?;
         let mut unavailable_reasons = Vec::new();
         for kind in order {
             let Some(runner) = self.runners.iter().find(|r| r.kind() == kind) else {
@@ -802,6 +1213,64 @@ impl RoutingBuildRunner {
                         project_id = %req.project_id,
                         %reason,
                         "build runner unavailable; falling back to next configured runner"
+                    );
+                    unavailable_reasons.push(format!("{}: {reason}", kind.name()));
+                }
+                Err(compile_err @ BuildError::CompileFailed { .. }) => {
+                    return Err(compile_err);
+                }
+            }
+        }
+
+        Err(BuildError::Unavailable(format!(
+            "No configured build runner succeeded ({})",
+            unavailable_reasons.join("; ")
+        )))
+    }
+
+    pub async fn build_node_project(
+        &self,
+        req: &BuildRequest,
+    ) -> Result<FlyBuildArtifact, BuildError> {
+        if is_zero_build_static(&req.stack, &req.files) {
+            let mut artifact = FlyBuildArtifact::static_only(req.files.clone()).map_err(|e| {
+                BuildError::CompileFailed {
+                    runner: "static",
+                    message: e,
+                    log_tail: Vec::new(),
+                }
+            })?;
+            artifact.runner_used = Some("static".to_string());
+            return Ok(artifact);
+        }
+
+        let prepared = BuildRequest {
+            project_id: req.project_id,
+            stack: req.stack.clone(),
+            files: prepare_node_files(&req.stack, &req.files, &req.public_env),
+            public_env: req.public_env.clone(),
+            timeout: req.timeout,
+        };
+
+        let order = self.resolve_order().await?;
+        let mut unavailable_reasons = Vec::new();
+        for kind in order {
+            let Some(runner) = self.runners.iter().find(|r| r.kind() == kind) else {
+                continue;
+            };
+            match runner.build_node(&prepared).await {
+                Ok(mut artifact) => {
+                    if artifact.runner_used.is_none() {
+                        artifact.runner_used = Some(kind.name().to_string());
+                    }
+                    return Ok(artifact);
+                }
+                Err(BuildError::Unavailable(reason)) => {
+                    tracing::warn!(
+                        runner = kind.name(),
+                        project_id = %req.project_id,
+                        %reason,
+                        "node build runner unavailable; falling back to next configured runner"
                     );
                     unavailable_reasons.push(format!("{}: {reason}", kind.name()));
                 }
@@ -1029,6 +1498,44 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn shipyard_build_runner_without_explicit_url_returns_unavailable_without_provisioning() {
+        let shipyard_server = MockServer::start().await;
+        // Must NEVER attempt to provision nomi-build-runner during a publish fallback.
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&shipyard_server)
+            .await;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://nomi:nomi@127.0.0.1:1/nomi")
+            .expect("lazy pool");
+        let runner = ShipyardBuildRunner::new(
+            pool,
+            reqwest::Client::new(),
+            Some(ShipyardConfig {
+                base_url: shipyard_server.uri(),
+                key: "ship_int_test".to_string(),
+                reveal_key: None,
+                webhook_secret: None,
+            }),
+            Some([7u8; 32]),
+        );
+        let req = BuildRequest {
+            project_id: Uuid::new_v4(),
+            stack: "react".to_string(),
+            files: vec![("package.json".to_string(), b"{}".to_vec())],
+            public_env: Vec::new(),
+            timeout: Duration::from_secs(30),
+        };
+        let err = runner.build(&req).await.unwrap_err();
+        assert!(
+            matches!(err, BuildError::Unavailable(_)),
+            "expected Unavailable when no explicit shipyard_builder_url is set, got {err:?}"
+        );
+    }
+
     struct StubRunner {
         kind: BuildRunnerKind,
         calls: AtomicUsize,
@@ -1127,5 +1634,95 @@ mod tests {
         };
         let static_art = halt_router.build_project(&static_req).await.unwrap();
         assert_eq!(static_art.runner_used.as_deref(), Some("static"));
+    }
+
+    #[test]
+    fn prepares_sveltekit_files_for_node_adapter_and_writes_public_env() {
+        let files = vec![
+            (
+                "package.json".to_string(),
+                br#"{"name":"app","scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"^3.0.1","@sveltejs/adapter-cloudflare":"^8.0.4"}}"#.to_vec(),
+            ),
+            ("package-lock.json".to_string(), b"{}".to_vec()),
+            (
+                "vite.config.ts".to_string(),
+                b"import adapter from '@sveltejs/adapter-cloudflare';\nexport default { plugins: [sveltekit({ adapter: adapter() })] };".to_vec(),
+            ),
+        ];
+        let prepared = prepare_node_files(
+            "sveltekit",
+            &files,
+            &[("PUBLIC_NOMI_URL".into(), "https://kopi.relay.test".into())],
+        );
+        let map: BTreeMap<String, String> = prepared
+            .into_iter()
+            .map(|(k, v)| (k, String::from_utf8(v).unwrap()))
+            .collect();
+        assert!(map["package.json"].contains("\"@sveltejs/adapter-node\""));
+        assert!(!map.contains_key("package-lock.json"));
+        assert!(map["vite.config.ts"].contains("@sveltejs/adapter-node"));
+        assert!(map[".env.production"].contains("PUBLIC_NOMI_URL=\"https://kopi.relay.test\""));
+    }
+
+    #[tokio::test]
+    async fn fly_build_runner_executes_cloudflare_and_node_builds_and_cleans_up() {
+        let fake = Arc::new(FakeProvider::new());
+        let cf_tar = build_archive(&[
+            (".svelte-kit/cloudflare/_worker.js".to_string(), b"export default {};".to_vec()),
+            (".svelte-kit/cloudflare/app.css".to_string(), b"body{}".to_vec()),
+        ])
+        .unwrap();
+        fake.on_exec(
+            "base64",
+            ExecOutput {
+                exit_code: Some(0),
+                stdout: base64::engine::general_purpose::STANDARD.encode(&cf_tar),
+                stderr: String::new(),
+            },
+        );
+        let runner = FlyBuildRunner::with_provider(fake.clone(), Size::Small);
+        let req = BuildRequest {
+            project_id: Uuid::new_v4(),
+            stack: "sveltekit".to_string(),
+            files: vec![("package.json".to_string(), b"{}".to_vec())],
+            public_env: Vec::new(),
+            timeout: Duration::from_secs(60),
+        };
+        let cf_art = runner.build(&req).await.unwrap();
+        assert_eq!(cf_art.runner_used.as_deref(), Some("fly"));
+        assert!(fake.calls().iter().any(|c| c.starts_with("delete")));
+
+        let node_fake = Arc::new(FakeProvider::new());
+        let node_tar = build_archive(&[
+            ("build/index.js".to_string(), b"console.log('hi');".to_vec()),
+            ("package.json".to_string(), b"{}".to_vec()),
+        ])
+        .unwrap();
+        node_fake.on_exec(
+            "base64",
+            ExecOutput {
+                exit_code: Some(0),
+                stdout: base64::engine::general_purpose::STANDARD.encode(&node_tar),
+                stderr: String::new(),
+            },
+        );
+        let node_runner = FlyBuildRunner::with_provider(node_fake.clone(), Size::Small);
+        let node_art = node_runner.build_node(&req).await.unwrap();
+        assert_eq!(node_art.runner_used.as_deref(), Some("fly"));
+        assert_eq!(node_art.kind, nomi_fly::FlyArtifactKind::NodeSsr);
+        assert_eq!(node_art.entrypoint.as_deref(), Some("build/index.js"));
+        assert!(node_fake.calls().iter().any(|c| c.starts_with("delete")));
+
+        let static_router = RoutingBuildRunner::with_runners(vec![], vec![BuildRunnerKind::Fly]);
+        let static_req = BuildRequest {
+            project_id: Uuid::new_v4(),
+            stack: "static".to_string(),
+            files: vec![("index.html".to_string(), b"<h1>Fast</h1>".to_vec())],
+            public_env: Vec::new(),
+            timeout: Duration::from_secs(10),
+        };
+        let static_node = static_router.build_node_project(&static_req).await.unwrap();
+        assert_eq!(static_node.runner_used.as_deref(), Some("static"));
+        assert_eq!(static_node.kind, nomi_fly::FlyArtifactKind::Static);
     }
 }

@@ -18,6 +18,7 @@ RUN node scripts/link-ds.mjs && npm run build
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+ENV BODY_SIZE_LIMIT=10485760
 COPY desk/package.json desk/package-lock.json desk/.npmrc ./
 # Only the database driver is needed at runtime; the app is bundled into build/.
 RUN npm ci --omit=dev --ignore-scripts

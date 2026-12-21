@@ -2,15 +2,30 @@ import { describe, expect, it } from 'vitest';
 import type { ConfigField } from './api';
 import {
 	BUILD_RUNNER_KINDS,
+	CONFIG_GROUP_KEYS,
+	DEFAULT_AUTH_ALLOWED_DOMAINS,
+	HOSTING_PROVIDERS,
+	SECTION_NAME,
 	TESTABLE,
+	authAccessToggleOn,
 	buildRunnerEnabled,
 	buildRunnerLabel,
 	computeBuildRunnerOrder,
 	fieldLabel,
+	formatAllowedDomains,
+	groupConfigSections,
+	groupLabel,
+	hostingProviderLabel,
+	partitionHostingFields,
 	partitionSandboxFields,
+	parseAllowedDomains,
 	sandboxProviderEnabled,
 	sandboxProviderLabel,
+	sectionHref,
 	sectionLabel,
+	sectionNameFromSlug,
+	sectionSlug,
+	summarizeSection,
 } from './configuration';
 
 const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField => ({
@@ -33,11 +48,14 @@ describe('configuration labels', () => {
 		expect(fieldLabel('sandbox', 'provider')).toBe('Provider');
 		expect(fieldLabel('sandbox', 'boat_enabled')).toBe('boat.dev enabled');
 		expect(fieldLabel('sandbox', 'nirvana_enabled')).toBe('Nirvana enabled');
+		expect(fieldLabel('sandbox', 'fly_enabled')).toBe('Fly.io Sprites enabled');
 		expect(fieldLabel('sandbox', 'api_key')).toBe('boat.dev key');
 		expect(fieldLabel('sandbox', 'nirvana_api_key')).toBe('Nirvana key');
 		expect(fieldLabel('sandbox', 'nirvana_vm_id')).toBe('Nirvana Sandbox VM id');
+		expect(fieldLabel('sandbox', 'fly_api_token')).toBe('Fly.io Sprites token');
 		expect(sandboxProviderLabel('boat')).toBe('boat.dev');
 		expect(sandboxProviderLabel('nirvana')).toBe('Nirvana');
+		expect(sandboxProviderLabel('fly')).toBe('Fly.io');
 	});
 
 	it('names the no-login demo’s switch, budget and clean-up', () => {
@@ -58,7 +76,7 @@ describe('sandbox configuration helpers', () => {
 	it('partitions sandbox fields into global controls, providers, and shared settings', () => {
 		const fields = [
 			field('enabled', { kind: 'choice', choices: ['off', 'on'] }),
-			field('provider', { kind: 'choice', choices: ['boat', 'nirvana'] }),
+			field('provider', { kind: 'choice', choices: ['boat', 'nirvana', 'fly'] }),
 			field('boat_enabled', { kind: 'choice', choices: ['off', 'on'] }),
 			field('api_base', { env: 'BOAT_API_BASE' }),
 			field('api_key', { kind: 'secret', env: 'BOAT_API_KEY' }),
@@ -67,15 +85,20 @@ describe('sandbox configuration helpers', () => {
 			field('nirvana_api_key', { kind: 'secret', env: 'NIRVANA_API_KEY' }),
 			field('nirvana_vm_id'),
 			field('nirvana_image'),
+			field('fly_enabled', { kind: 'choice', choices: ['off', 'on'] }),
+			field('fly_api_base', { env: 'FLY_SPRITES_API_BASE' }),
+			field('fly_api_token', { kind: 'secret', env: 'FLY_SPRITES_API_TOKEN' }),
+			field('fly_image'),
 			field('size', { kind: 'choice', choices: ['small', 'default', 'large'] }),
 			field('idle_stop_secs', { kind: 'number' }),
 		];
 		const partitioned = partitionSandboxFields(fields);
 		expect(partitioned.enabled?.name).toBe('enabled');
 		expect(partitioned.provider?.name).toBe('provider');
-		expect(partitioned.providers.map((p) => p.spec.id)).toEqual(['boat', 'nirvana']);
+		expect(partitioned.providers.map((p) => p.spec.id)).toEqual(['boat', 'nirvana', 'fly']);
 		expect(partitioned.providers[0].fields.map((f) => f.name)).toEqual(['api_base', 'api_key']);
 		expect(partitioned.providers[1].fields.map((f) => f.name)).toEqual(['nirvana_api_base', 'nirvana_api_key', 'nirvana_vm_id', 'nirvana_image']);
+		expect(partitioned.providers[2].fields.map((f) => f.name)).toEqual(['fly_api_base', 'fly_api_token', 'fly_image']);
 		expect(partitioned.shared.map((f) => f.name)).toEqual(['size', 'idle_stop_secs']);
 	});
 
@@ -85,12 +108,17 @@ describe('sandbox configuration helpers', () => {
 			['api_key', field('api_key', { kind: 'secret', source: 'saved', set: true })],
 			['nirvana_enabled', field('nirvana_enabled', { source: 'none', value: null, set: false })],
 			['nirvana_api_key', field('nirvana_api_key', { kind: 'secret', source: 'saved', set: true })],
+			['fly_enabled', field('fly_enabled', { source: 'none', value: null, set: false })],
+			['fly_api_token', field('fly_api_token', { kind: 'secret', source: 'saved', set: true })],
 		]);
 		expect(sandboxProviderEnabled(map, 'boat')).toBe(false);
 		expect(sandboxProviderEnabled(map, 'nirvana')).toBe(true);
+		expect(sandboxProviderEnabled(map, 'fly')).toBe(true);
 
 		map.set('nirvana_api_key', field('nirvana_api_key', { kind: 'secret', source: 'none', set: false }));
+		map.set('fly_enabled', field('fly_enabled', { source: 'saved', value: 'off', set: true }));
 		expect(sandboxProviderEnabled(map, 'nirvana')).toBe(false);
+		expect(sandboxProviderEnabled(map, 'fly')).toBe(false);
 	});
 });
 
@@ -98,23 +126,141 @@ describe('hosting and build runner configuration helpers', () => {
 	it('marks hosting as testable and names hosting and build runner fields', () => {
 		expect(TESTABLE).toContain('hosting');
 		expect(sectionLabel('hosting').title).toBe('App hosting');
+		expect(HOSTING_PROVIDERS).toEqual(['shipyard', 'cloudflare', 'fly']);
+		expect(hostingProviderLabel('shipyard')).toBe('Shipyard');
+		expect(hostingProviderLabel('cloudflare')).toBe('Cloudflare');
+		expect(hostingProviderLabel('fly')).toBe('Fly.io');
 		expect(fieldLabel('hosting', 'cf_dispatch_namespace')).toBe('Workers for Platforms dispatch namespace');
+		expect(fieldLabel('hosting', 'fly_org_slug')).toBe('Fly.io organization slug');
 		expect(sectionLabel('build_runner').title).toBe('App build runner');
-		expect(BUILD_RUNNER_KINDS).toEqual(['boat', 'nirvana', 'shipyard']);
+		expect(BUILD_RUNNER_KINDS).toEqual(['boat', 'nirvana', 'fly', 'shipyard']);
+		expect(buildRunnerLabel('fly')).toBe('Fly.io');
 		expect(buildRunnerLabel('shipyard')).toBe('Shipyard');
 		expect(fieldLabel('relay', 'shared_dev_url')).toBe('Shared dev Relay address');
 		expect(fieldLabel('relay', 'shared_dev_control_key')).toBe('Shared dev Relay control key');
+	});
+
+	it('partitions hosting fields cleanly by provider', () => {
+		const partitioned = partitionHostingFields([
+			field('provider', { kind: 'choice', choices: ['shipyard', 'cloudflare', 'fly'] }),
+			field('cf_account_id'),
+			field('cf_api_token', { kind: 'secret' }),
+			field('fly_api_token', { kind: 'secret' }),
+			field('fly_org_slug'),
+			field('fly_region'),
+		]);
+		expect(partitioned.provider?.name).toBe('provider');
+		expect(partitioned.byProvider.cloudflare.map((f) => f.name)).toEqual(['cf_account_id', 'cf_api_token']);
+		expect(partitioned.byProvider.fly.map((f) => f.name)).toEqual(['fly_api_token', 'fly_org_slug', 'fly_region']);
+		expect(partitioned.byProvider.shipyard).toEqual([]);
 	});
 
 	it('orders primary build runner followed by enabled fallbacks', () => {
 		const map = new Map<string, ConfigField>([
 			['boat_enabled', field('boat_enabled', { source: 'saved', value: 'off', set: true })],
 			['nirvana_enabled', field('nirvana_enabled', { source: 'none', value: null, set: false })],
+			['fly_enabled', field('fly_enabled', { source: 'saved', value: 'on', set: true })],
 			['shipyard_enabled', field('shipyard_enabled', { source: 'saved', value: 'on', set: true })],
 		]);
 		expect(buildRunnerEnabled(map, 'boat')).toBe(false);
 		expect(buildRunnerEnabled(map, 'nirvana')).toBe(true);
+		expect(buildRunnerEnabled(map, 'fly')).toBe(true);
 		expect(buildRunnerEnabled(map, 'shipyard')).toBe(true);
-		expect(computeBuildRunnerOrder('shipyard', { boat: false, nirvana: true, shipyard: true })).toEqual(['shipyard', 'nirvana']);
+		expect(computeBuildRunnerOrder('shipyard', { boat: false, nirvana: true, fly: true, shipyard: true })).toEqual([
+			'shipyard',
+			'nirvana',
+			'fly',
+		]);
+	});
+});
+
+describe('configuration routing, grouping, and summaries', () => {
+	it('maps section names to canonical kebab-case slugs and URLs and back', () => {
+		expect(SECTION_NAME.test('agent_loop')).toBe(true);
+		expect(sectionSlug('agent_loop')).toBe('agent-loop');
+		expect(sectionSlug('smtp')).toBe('smtp');
+		expect(sectionHref('build_runner')).toBe('/admin/configuration/build-runner');
+
+		expect(sectionNameFromSlug('agent-loop')).toBe('agent_loop');
+		expect(sectionNameFromSlug('agent_loop')).toBe('agent_loop');
+		expect(sectionNameFromSlug('build-runner')).toBe('build_runner');
+		expect(sectionNameFromSlug('smtp')).toBe('smtp');
+
+		expect(sectionNameFromSlug('')).toBeNull();
+		expect(sectionNameFromSlug('../users')).toBeNull();
+		expect(sectionNameFromSlug('Agent-loop')).toBeNull();
+		expect(sectionNameFromSlug('-lead')).toBeNull();
+		expect(sectionNameFromSlug('trail-')).toBeNull();
+		expect(sectionNameFromSlug('double--dash')).toBeNull();
+		expect(sectionNameFromSlug('a'.repeat(33))).toBeNull();
+	});
+
+	it('groups known sections in canonical order and places unknown ones under other', () => {
+		expect(CONFIG_GROUP_KEYS).toEqual(['core', 'auth', 'runtime', 'features', 'payments', 'other']);
+		expect(groupLabel('core')).toBe('Core & storage');
+		expect(groupLabel('runtime')).toBe('Runtime & hosting');
+		expect(groupLabel('other')).toBe('Other');
+
+		const grouped = groupConfigSections([
+			{ name: 'billing' },
+			{ name: 'future_beta' },
+			{ name: 'smtp' },
+			{ name: 'storage' },
+			{ name: 'relay' },
+			{ name: 'future_alpha' },
+		]);
+		expect(grouped).toEqual([
+			{ key: 'core', sections: [{ name: 'storage' }, { name: 'smtp' }] },
+			{ key: 'runtime', sections: [{ name: 'relay' }] },
+			{ key: 'payments', sections: [{ name: 'billing' }] },
+			{ key: 'other', sections: [{ name: 'future_beta' }, { name: 'future_alpha' }] },
+		]);
+	});
+
+	it('summarizes saved, environment, and configured counts per section', () => {
+		expect(
+			summarizeSection({
+				name: 'storage',
+				fields: [
+					field('bucket', { source: 'saved', set: true, value: 'nomi' }),
+					field('region', { source: 'environment', set: true, value: 'ap-southeast-1' }),
+					field('secret_access_key', { kind: 'secret', source: 'saved', set: true }),
+					field('endpoint_url', { source: 'none', set: false }),
+				],
+			}),
+		).toEqual({ total: 4, saved: 2, env: 1, configured: 3 });
+	});
+});
+
+describe('auth access configuration helpers', () => {
+	it('slugs, routes, groups, and labels auth_access first under auth', () => {
+		expect(sectionSlug('auth_access')).toBe('auth-access');
+		expect(sectionHref('auth_access')).toBe('/admin/configuration/auth-access');
+		expect(sectionNameFromSlug('auth-access')).toBe('auth_access');
+		expect(groupConfigSections([{ name: 'github' }, { name: 'auth_access' }, { name: 'google' }])).toEqual([
+			{ key: 'auth', sections: [{ name: 'auth_access' }, { name: 'google' }, { name: 'github' }] },
+		]);
+		expect(sectionLabel('auth_access').title).toBe('Sign-in & registration access');
+		expect(fieldLabel('auth_access', 'disable_registration')).toBe('Disable new user registration');
+		expect(fieldLabel('auth_access', 'disable_login')).toBe('Disable user sign-in');
+		expect(fieldLabel('auth_access', 'allowed_domains')).toBe('Allowed email domains (exceptions)');
+	});
+
+	it('parses, formats, defaults allowed domains, and reads toggle values', () => {
+		expect(DEFAULT_AUTH_ALLOWED_DOMAINS).toBe('nomi.build');
+		expect(parseAllowedDomains(null)).toEqual(['nomi.build']);
+		expect(parseAllowedDomains('')).toEqual(['nomi.build']);
+		expect(parseAllowedDomains(' , ')).toEqual(['nomi.build']);
+		expect(parseAllowedDomains(' @Nomi.Build., partner.id , nomi.build ')).toEqual(['nomi.build', 'partner.id']);
+		expect(formatAllowedDomains(' @Nomi.Build., partner.id , nomi.build ')).toBe('nomi.build, partner.id');
+		expect(formatAllowedDomains(' , ')).toBe('');
+
+		const fields = new Map<string, ConfigField>([
+			['disable_registration', field('disable_registration', { value: 'on' })],
+			['disable_login', field('disable_login', { value: 'off' })],
+		]);
+		expect(authAccessToggleOn(fields, 'disable_registration')).toBe(true);
+		expect(authAccessToggleOn(fields, 'disable_login')).toBe(false);
+		expect(authAccessToggleOn(new Map(), 'disable_registration')).toBe(false);
 	});
 });

@@ -27,9 +27,9 @@ As a builder, I want one inbox for crew approvals, reminders and updates, with t
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: all caught up. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet. |
+| **Empty** | Calm `"All caught up"` empty state with Nomi mascot and quick-reminder shortcut when no unread updates or pending approvals remain. |
+| **Loading** | Skeleton `InboxRow` items while unread notifications, pending approvals, and scheduled reminders load. |
+| **Error** | Plain-language `StateBanner` with Retry if notifications or approval actions fail to load. |
 | **Populated** | "Bayar invoice Roastery Malabar · Rp 1.150.000", "Rekap mingguan BCA selesai · Rp 1.850.000 bersih". |
 | **Mobile** | 100% `$lib/ui/` mobile Inbox inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Inbox` · `[✓✓]` `[+]` topbar, sideways snap-scrolling filter tabs, Needs you cards, Today/Coming up timeline rows, Earlier disclosure, and v4 `Dialog` quick-reminder and row-action sheets (no bottom tab bar). |
 

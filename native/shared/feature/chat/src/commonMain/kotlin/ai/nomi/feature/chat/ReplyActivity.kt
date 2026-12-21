@@ -1,14 +1,12 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.Message
-import ai.nomi.designsystem.ds.StepState
-import ai.nomi.designsystem.ds.chat.Reasoning
-import ai.nomi.designsystem.ds.chat.ThoughtStep
-import ai.nomi.designsystem.ds.chat.ThoughtSteps
+import ai.nomi.designsystem.v4.NvStepKind
+import ai.nomi.designsystem.v4.NvThinkingTimeline
+import ai.nomi.designsystem.v4.NvTimelineStep
 import ai.nomi.feature.chat.blocks.ContentBlock
+import ai.nomi.feature.chat.blocks.FileAction
 import ai.nomi.feature.chat.blocks.parseContentBlocks
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -62,28 +59,88 @@ fun thoughtOf(message: Message): String? {
 }
 
 /**
- * A message as the thread shows it (`groupReasoning`): an agent's thinking steps fold into the reply they led to.
- * [thinkingOnly]: thinking whose reply hasn't landed (still working, or stopped), shown where it began.
+ * A message as the thread shows it (`groupReasoning`): an agent's thinking and standalone file-change steps fold into
+ * the reply they led to. [thinkingOnly]: activity whose reply hasn't landed (still working, or stopped), shown where it began.
  */
-data class ThreadEntry(val message: Message, val thinking: List<String> = emptyList(), val thinkingOnly: Boolean = false)
+data class ThreadEntry(
+    val message: Message,
+    val thinking: List<String> = emptyList(),
+    val thinkingOnly: Boolean = false,
+    val foldedSteps: List<ReplyStep> = emptyList(),
+)
+
+private fun lineCount(text: String?): Int = if (text.isNullOrEmpty()) 0 else text.count { it == '\n' } + 1
+
+private fun diffSummary(next: String?, prev: String?): String {
+    if (prev == null) return "+${lineCount(next)} -0"
+    val oldLines = prev.split('\n')
+    val newLines = (next ?: "").split('\n')
+    val counts = HashMap<String, Int>()
+    for (line in oldLines) counts[line] = (counts[line] ?: 0) + 1
+    var common = 0
+    for (line in newLines) {
+        val c = counts[line] ?: 0
+        if (c > 0) {
+            common++
+            counts[line] = c - 1
+        }
+    }
+    return "+${newLines.size - common} -${oldLines.size - common}"
+}
+
+/** Converts a standalone file-change assistant message into timeline steps, or null if it has other content. */
+fun fileStepsOf(message: Message): List<ReplyStep>? {
+    if (message.role != ROLE_ASSISTANT) return null
+    val blocks = parseContentBlocks(message.contentJson)
+    if (blocks.isEmpty() || blocks.any { it !is ContentBlock.FileChange }) return null
+    return blocks.filterIsInstance<ContentBlock.FileChange>().map { change ->
+        when (change.action) {
+            FileAction.Created -> ReplyStep("write_file", change.path, ok = true, output = diffSummary(change.content, null))
+            FileAction.Updated -> ReplyStep("edit_file", change.path, ok = true, output = diffSummary(change.content, change.previousContent))
+            FileAction.Deleted -> ReplyStep("delete_file", change.path, ok = true, output = "+0 -${lineCount(change.previousContent)}")
+        }
+    }
+}
+
+private data class PendingActivity(
+    val thinking: MutableList<String>,
+    val steps: MutableList<ReplyStep>,
+    val first: Message,
+)
 
 fun groupThinking(messages: List<Message>): List<ThreadEntry> {
     val entries = mutableListOf<ThreadEntry>()
-    // Thinking waiting for its reply, per agent (display name; null is Nomi): the steps and the first one.
-    val pending = LinkedHashMap<String?, Pair<MutableList<String>, Message>>()
+    // Thinking and file-change activity waiting for its reply, per agent (display name; null is Nomi).
+    val pending = LinkedHashMap<String?, PendingActivity>()
     for (message in messages) {
         val agent = message.agentDisplayName
+        if (message.thinkingOnly) {
+            val steps = message.thinking.ifEmpty { listOfNotNull(thoughtOf(message)) }
+            entries += ThreadEntry(message, steps, thinkingOnly = true)
+            continue
+        }
         val thought = thoughtOf(message)
         if (thought != null) {
-            pending.getOrPut(agent) { mutableListOf<String>() to message }.first += thought
+            pending.getOrPut(agent) { PendingActivity(mutableListOf(), mutableListOf(), message) }.thinking += thought
+            continue
+        }
+        val fileSteps = fileStepsOf(message)
+        if (fileSteps != null) {
+            pending.getOrPut(agent) { PendingActivity(mutableListOf(), mutableListOf(), message) }.steps += fileSteps
             continue
         }
         val waiting = if (message.role == ROLE_ASSISTANT) pending.remove(agent) else null
-        entries += ThreadEntry(message, waiting?.first.orEmpty())
+        val combined = buildList {
+            if (waiting != null) addAll(waiting.thinking)
+            for (step in message.thinking) {
+                if (step !in this) add(step)
+            }
+        }
+        entries += ThreadEntry(message, combined, foldedSteps = waiting?.steps.orEmpty())
     }
-    for ((steps, first) in pending.values) {
-        val at = entries.indexOfFirst { it.message.createdAt > first.createdAt }.takeIf { it >= 0 } ?: entries.size
-        entries.add(at, ThreadEntry(first, steps, thinkingOnly = true))
+    for (item in pending.values) {
+        val at = entries.indexOfFirst { it.message.createdAt > item.first.createdAt }.takeIf { it >= 0 } ?: entries.size
+        entries.add(at, ThreadEntry(item.first, item.thinking, thinkingOnly = true, foldedSteps = item.steps))
     }
     return entries
 }
@@ -150,30 +207,94 @@ private fun agentLabel(agentType: String): String = agentType.replaceFirstChar {
 
 /** `reasoning_thinking`: the reasoning's label while it runs, and when how long it took isn't known. */
 private const val THINKING = "Thinking"
+private const val THINKING_LIVE = "Thinking…"
 private const val PARAGRAPH_BREAK = "\n\n"
 private const val ONE_STEP = 1
-private val ActivityGap = 12.dp
+private val DiffSummaryPattern = Regex("""(?:^|\s)\+(\d+)\s+-(\d+)(?:\s|$)""")
+private val EditTools = setOf("edit_file", "write_file", "write_files")
+private val SearchTools = setOf("web_search", "read_web_page", "search_files")
+private val ReadTools = setOf(
+    "read_file",
+    "read_attachment",
+    "list_files",
+    "list_transactions",
+    "list_reminders",
+    "summarize_budget",
+    "list_personality_versions",
+    "list_recent_agent_activity",
+)
+private val ActionEditTools = EditTools + setOf(
+    "delete_file",
+    "create_project",
+    "create_reminder",
+    "cancel_reminder",
+    "set_personality",
+    "rollback_personality",
+)
+
+private fun stepKindOf(tool: String): NvStepKind = when (tool) {
+    in SearchTools -> NvStepKind.Search
+    in ReadTools -> NvStepKind.Read
+    in ActionEditTools -> NvStepKind.Edit
+    "run_command" -> NvStepKind.Command
+    else -> NvStepKind.Think
+}
+
+private fun parseDiffCounts(step: ReplyStep): Pair<Int?, Int?> {
+    if (step.tool !in EditTools) return null to null
+    val match = step.detail?.let(DiffSummaryPattern::find)
+        ?: step.output?.let(DiffSummaryPattern::find)
+        ?: return null to null
+    return match.groupValues[1].toIntOrNull() to match.groupValues[2].toIntOrNull()
+}
 
 /**
- * How a reply came about, drawn by the design system: the thinking as [Reasoning] (live while no reply has landed), then
- * the tools used as [ThoughtSteps], each done or failed. Nothing is drawn when there was neither.
+ * How a reply came about, rendered via v4 [NvThinkingTimeline] with borderless shimmer trigger, aligned 18dp rail,
+ * semantic tool icons, optional diff counts, and emerald Finished marker.
  */
 @Composable
 fun ActivityDisclosure(thinking: List<String>, steps: List<ReplyStep>, live: Boolean, modifier: Modifier = Modifier) {
     if (thinking.isEmpty() && steps.isEmpty() && !live) return
-    var thoughtOpen by rememberSaveable(thinking.size) { mutableStateOf(false) }
-    var stepsOpen by rememberSaveable(steps.size) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ActivityGap)) {
-        if (thinking.isNotEmpty() || live) {
-            Reasoning(THINKING, thinking.joinToString(PARAGRAPH_BREAK), thoughtOpen, { thoughtOpen = !thoughtOpen }, live = live)
+    var open by rememberSaveable(live, thinking.size, steps.size) { mutableStateOf(live) }
+    val timelineSteps = buildList {
+        if (thinking.isNotEmpty()) {
+            add(
+                NvTimelineStep(
+                    id = "think-0",
+                    kind = NvStepKind.Think,
+                    label = THINKING,
+                    detail = thinking.joinToString(PARAGRAPH_BREAK),
+                    active = live && steps.isEmpty(),
+                ),
+            )
         }
-        if (steps.isNotEmpty()) {
-            ThoughtSteps(
-                label = if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps",
-                steps = steps.map { ThoughtStep(stepLabel(it), if (it.ok) StepState.Done else StepState.Failed, it.detail) },
-                open = stepsOpen,
-                onToggle = { stepsOpen = !stepsOpen },
+        steps.forEachIndexed { index, step ->
+            val (added, removed) = parseDiffCounts(step)
+            add(
+                NvTimelineStep(
+                    id = "step-$index-${step.tool}",
+                    kind = stepKindOf(step.tool),
+                    label = stepLabel(step),
+                    detail = step.detail ?: step.output?.takeIf { !step.ok }?.take(160),
+                    addedLines = added,
+                    removedLines = removed,
+                    chips = if (!step.ok) listOf("Failed") else emptyList(),
+                    active = live && index == steps.lastIndex,
+                ),
             )
         }
     }
+    val summary = when {
+        live -> THINKING_LIVE
+        steps.isNotEmpty() -> if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps"
+        else -> THINKING
+    }
+    NvThinkingTimeline(
+        summary = summary,
+        steps = timelineSteps,
+        expanded = open,
+        onToggle = { open = !open },
+        modifier = modifier.fillMaxWidth(),
+        running = live,
+    )
 }

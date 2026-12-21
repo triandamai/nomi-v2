@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "HOME-01",
   "route": "/(app)",
-  "capturedAt": "2026-12-17T06:45:12.373Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "home-01-desktop",
@@ -33,7 +33,11 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "caption": "Sidebar with crew grid + groups, greeting, PromptComposer, and active chats/apps.",
+      "agents": [
+        "nomi",
+        "rena"
+      ],
+      "caption": "Sidebar with crew grid + groups, greeting, PromptComposer, and Today strip.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-01/home-desktop-dark.webp",
         "light": "docs/ux/flows/captures/HOME-01/home-desktop-light.webp"
@@ -50,7 +54,13 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "caption": "Clicking @ opens crew mention picker to route or start a group chat.",
+      "agents": [
+        "nomi",
+        "dana",
+        "koda",
+        "sora"
+      ],
+      "caption": "Clicking @ opens crew mention picker to route directly or start a group chat.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-01/home-mention-dark.webp",
         "light": "docs/ux/flows/captures/HOME-01/home-mention-light.webp"
@@ -67,6 +77,9 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/",
+      "agents": [
+        "nomi"
+      ],
       "caption": "390px home with Continue strip and sticky composer.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-01/home-mobile-dark.webp",
@@ -98,8 +111,13 @@
       "toFrameId": "home-01-mention",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Type @ or click @",
-      "kind": "happy"
+      "label": "Mention crew",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.765,
+        "ry": 0.493,
+        "targetLabel": "Mention crew"
+      }
     },
     {
       "id": "home-01-e2",
@@ -107,8 +125,13 @@
       "toFrameId": "home-01-drawer",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Tap menu",
-      "kind": "branch"
+      "label": "Open menu",
+      "kind": "branch",
+      "fromHotspot": {
+        "rx": 0.113,
+        "ry": 0.034,
+        "targetLabel": "Open navigation menu"
+      }
     }
   ]
 }

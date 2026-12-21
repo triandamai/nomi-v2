@@ -58,6 +58,42 @@ pub fn wants_to_publish(text: &str) -> bool {
     matches!(text.as_str(), "publish" | "deploy") || PUBLISH.iter().any(|p| has_phrase(&text, p))
 }
 
+/// UI surface terms indicating a prompt describes a visual interface to design.
+const DESIGN_SURFACES: &[&str] = &[
+    "landing", "homepage", "dashboard", "web app", "webapp", "mobile app", "aplikasi",
+    "halaman", "pos", "kasir", "saas", "storefront", "checkout", "portal", "website",
+];
+
+/// Style, aesthetic, or vertical domain signals that make a design prompt concrete enough
+/// to skip discovery and jump straight into visual direction exploration.
+const DESIGN_STYLE_OR_DOMAIN: &[&str] = &[
+    "editorial", "minimal", "dark", "light", "warm", "swiss", "modern", "clean", "luxury",
+    "bento", "kopi", "coffee", "cafe", "klinik", "clinic", "fintech", "wallet", "hotel",
+    "bakery", "roti", "resto", "restaurant", "dental", "invoice", "analytics", "crm",
+];
+
+/// Non-UI engineering markers that require Rena's planning even when a domain keyword appears.
+const NON_UI_REQUEST: &[&str] = &[
+    "cli", "command line", "command-line", "script", "scraper", "bot", "chatbot",
+    "cron", "daemon", "webhook", "microservice", "rest api", "graphql", "grpc",
+    "api server", "database schema", "migration", "backend",
+];
+
+/// True when the prompt provides enough screen-type and style/domain detail for Sora to jump
+/// straight into `generate_visual_directions` without waiting for Rena's discovery plan.
+pub fn is_specific_design_prompt(text: &str) -> bool {
+    if text.split_whitespace().count() < 7 {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    if NON_UI_REQUEST.iter().any(|t| has_phrase(&lower, t)) {
+        return false;
+    }
+    let has_surface = DESIGN_SURFACES.iter().any(|t| if *t == "pos" { has_phrase(&lower, t) } else { lower.contains(t) });
+    let has_style_or_domain = DESIGN_STYLE_OR_DOMAIN.iter().any(|t| lower.contains(t));
+    has_surface && has_style_or_domain
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +113,30 @@ mod tests {
         assert!(!has_phrase("happy", "app"));
         assert!(!has_phrase("websites are fun", "website"));
         assert!(has_phrase("a web app.", "web app"));
+    }
+
+    #[test]
+    fn specific_design_prompts_require_length_surface_style_and_ui_intent() {
+        for text in [
+            "Bikin landing page kopi specialty gaya warm editorial untuk brand Kopi Teduh",
+            "Design a clean minimal fintech wallet dashboard with dark mode option",
+            "Build a modern dental clinic website with warm minimal photography layout",
+            "bikinin aplikasi kasir POS modern untuk kedai kopi lokal",
+        ] {
+            assert!(is_specific_design_prompt(text), "expected specific design prompt: {text}");
+        }
+        for text in [
+            "Help me build an app",
+            "Design something cool",
+            "Create a web app to track my habits",
+            "bikinin aplikasi kasir dong",
+            "Write a CLI script to export clean invoice analytics for my SaaS",
+            "Build a backend REST API service for our modern hotel bookings",
+            "Create a telegram bot for our minimal coffee shop orders",
+            "Build a postgres repository layer for our modern bakery brand",
+            "Write a Python scraper script for a luxury hotel website",
+        ] {
+            assert!(!is_specific_design_prompt(text), "expected non-fast-track prompt: {text}");
+        }
     }
 }

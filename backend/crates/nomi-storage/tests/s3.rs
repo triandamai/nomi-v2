@@ -290,3 +290,67 @@ async fn s3_multipart_uploads_and_range_reads_round_trip() {
     s3.fail("DELETE", "NoSuchUpload", 404);
     store.abort_multipart_upload("public/videos/x.mp4", "up-missing").await.unwrap();
 }
+
+#[tokio::test]
+async fn s3_config_lists_heads_and_reads_bytes() {
+    use wiremock::{matchers::method, Mock, MockServer, Request, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("HEAD"))
+        .respond_with(|req: &Request| {
+            if req.url.path().ends_with("/avatars/u1/a.png") {
+                ResponseTemplate::new(200)
+                    .insert_header("content-length", "4")
+                    .insert_header("content-type", "image/png")
+            } else {
+                ResponseTemplate::new(404)
+            }
+        })
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(|req: &Request| {
+            if req.url.query_pairs().any(|(k, _)| k == "list-type") {
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/xml")
+                    .set_body_string("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>nomi-test</Name><Prefix></Prefix><KeyCount>2</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>avatars/u1/</Key><Size>0</Size></Contents><Contents><Key>avatars/u1/a.png</Key><Size>4</Size></Contents></ListBucketResult>")
+            } else if req.url.path().ends_with("/avatars/u1/a.png") {
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "image/png")
+                    .set_body_bytes(vec![1u8, 2, 3, 4])
+            } else {
+                ResponseTemplate::new(404)
+                    .insert_header("content-type", "application/xml")
+                    .set_body_string("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>NoSuchKey</Code><Message>missing</Message></Error>")
+            }
+        })
+        .mount(&server)
+        .await;
+
+    let endpoint = server.uri();
+    let config = build_from(|field| match field {
+        "bucket" => Some("nomi-test".to_string()),
+        "region" => Some("us-east-1".to_string()),
+        "access_key_id" => Some("AKIAIOSFODNN7EXAMPLE".to_string()),
+        "secret_access_key" => Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_string()),
+        "endpoint_url" => Some(endpoint.clone()),
+        _ => None,
+    })
+    .await
+    .unwrap();
+
+    let objects = config.list_objects("", None).await.unwrap();
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].key, "avatars/u1/a.png");
+    assert_eq!(objects[0].size_bytes, 4);
+
+    let meta = config.head_object("avatars/u1/a.png").await.unwrap().unwrap();
+    assert_eq!(meta.size_bytes, 4);
+    assert_eq!(meta.content_type.as_deref(), Some("image/png"));
+    assert_eq!(config.head_object("avatars/u1/missing.png").await.unwrap(), None);
+
+    let (bytes, ct) = config.get_object_bytes("avatars/u1/a.png").await.unwrap().unwrap();
+    assert_eq!(bytes, vec![1u8, 2, 3, 4]);
+    assert_eq!(ct.as_deref(), Some("image/png"));
+    assert_eq!(config.get_object_bytes("avatars/u1/missing.png").await.unwrap(), None);
+}

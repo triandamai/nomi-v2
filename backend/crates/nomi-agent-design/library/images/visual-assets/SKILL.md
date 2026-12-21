@@ -24,7 +24,7 @@ Read alongside `pen-format`, `image-art-direction`, and `sora-critique` before `
    - Metadata / brand mark: `18-22px`.
 3. **Use a dark linear gradient scrim (`#00000000` -> `#000000CC`)** whenever white text sits over photography.
 4. **Keep marketplace & promo cards clean and premium:** max 1 concise badge (e.g. tasting notes or `250g · Arabika Gayo`), never starburst discount stickers or cluttered corner ribbons.
-5. **Maintain visual continuity across carousel slides:** same ground/palette, same font pairing, consistent slide counter (`01 / 03`), and varied focal composition per slide.
+5. **Maintain visual continuity across carousel slides:** same ground/palette, same font pairing, consistent slide counter (`1 / 3`), and varied focal composition per slide.
 
 ## References (Read One Matching Your Asset Type)
 - `ig-carousel` (3-slide 1080x1350 editorial IG carousel `.pen` exemplar)

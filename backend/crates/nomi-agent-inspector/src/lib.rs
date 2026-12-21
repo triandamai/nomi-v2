@@ -32,6 +32,7 @@ const READ_LOGS_TOOL: &str = "read_logs";
 const LIST_TABLES: &str = "list_tables";
 const QUERY_DATABASE: &str = "query_database";
 const REQUEST_ACCESS: &str = "request_access";
+pub const AUTOCONFIG_DEV_DATABASE: &str = "autoconfig_dev_database";
 
 /// Lines asked for when the call doesn't say.
 const DEFAULT_LOG_LINES: u32 = 200;
@@ -124,6 +125,18 @@ fn tool_definitions() -> Vec<ToolDefinition> {
                     "reason": {"type": "string", "description": "One sentence on why you need it."}
                 },
                 "required": ["project_id", "permission", "reason"]
+            }),
+        },
+        ToolDefinition {
+            name: AUTOCONFIG_DEV_DATABASE.to_string(),
+            description: "Auto-configure and connect a project's development database to the shared dev Relay instance when the project needs a database but isn't connected yet. Safe to run idempotently."
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "project_id": project_property()
+                },
+                "required": ["project_id"]
             }),
         },
     ]
@@ -325,6 +338,7 @@ impl SubAgent for InspectorAgent {
                     .map_err(|e| format!("couldn't save the permission: {e}"))?;
                 Ok(ToolOutcome::text(format!("Allowed: you can now {}. Run the call again to see it.", access_phrase(permission))))
             }
+            AUTOCONFIG_DEV_DATABASE => ops.autoconfig_dev_database(user_id, project_id).await.map(ToolOutcome::text),
             other => Err(format!("unknown tool: {other}")),
         }
     }
@@ -447,5 +461,14 @@ mod tests {
     fn iris_defaults_to_low_reasoning_effort() {
         let agent = InspectorAgent::new();
         assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
+    }
+
+    #[test]
+    fn iris_offers_autoconfig_dev_database_tool_without_approval() {
+        let agent = InspectorAgent::new();
+        let tools = agent.tools();
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&AUTOCONFIG_DEV_DATABASE), "missing autoconfig_dev_database tool in {names:?}");
+        assert!(!agent.tool_needs_approval(AUTOCONFIG_DEV_DATABASE));
     }
 }

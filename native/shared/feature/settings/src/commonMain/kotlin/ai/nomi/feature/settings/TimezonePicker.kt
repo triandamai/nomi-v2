@@ -1,18 +1,23 @@
 package ai.nomi.feature.settings
 
-import ai.nomi.designsystem.component.NomiListPanel
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvCard
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvType
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -40,68 +46,85 @@ val CommonTimezones = listOf(
     "Australia/Sydney",
 )
 
-private val RowHorizontalPadding = 14.dp
-private val RowVerticalPadding = 12.dp
-private val ChevronSize = 18.dp
-private const val FILL = 1f
+private val RowPadH = 16.dp
+private val RowPadV = 12.dp
+private val RowGap = 12.dp
+private val MinRowHeight = 44.dp
+private val ChevronSize = 16.dp
 
-/** The "Time zone" row of General: the current zone (or the unset line) and a menu of zones to choose from. */
 @Composable
 fun TimezonePicker(
     currentTimezone: String,
     onSelectTimezone: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val unset = currentTimezone.isBlank()
-    NomiListPanel(modifier) {
+    NvCard(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
         var expanded by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = true }
-                    .padding(horizontal = RowHorizontalPadding, vertical = RowVerticalPadding),
+                    .heightIn(min = MinRowHeight)
+                    .clickable(role = Role.Button) { expanded = true }
+                    .padding(horizontal = RowPadH, vertical = RowPadV),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(RowGap),
             ) {
-                Column(Modifier.weight(FILL)) {
+                DsIcon(Lucide.Globe, 16.dp, Nv.text2)
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        "Time zone", // general_zone
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.onSurface,
+                        text = "Time zone",
+                        style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                        color = Nv.text,
                     )
                     Text(
-                        "Used for reminders and your activity.", // general_zone_body
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+                        text = "Used for reminders and your activity.",
+                        style = NvType.meta,
+                        color = Nv.text3,
                     )
                     Text(
-                        if (unset) "Not chosen yet: reminders use UTC until you choose one." // general_zone_unset
-                        else currentTimezone,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (unset) colors.onSurfaceVariant else colors.primary,
+                        text = if (unset) "Not chosen yet: reminders use UTC until you choose one." else currentTimezone,
+                        style = if (unset) NvType.meta else NvType.monoSm.copy(fontWeight = FontWeight.Medium),
+                        color = if (unset) Nv.text3 else Nv.accentText,
                     )
                 }
-                NomiIcon(
-                    NomiIcons.ChevronDown,
-                    contentDescription = "Choose your time zone", // general_zone_choose
-                    tint = colors.onSurfaceVariant,
+                DsIcon(
+                    glyph = Lucide.ChevronDown,
                     size = ChevronSize,
+                    tint = Nv.text2,
+                    contentDescription = "Choose your time zone",
                 )
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                shape = NvShapes.md,
+                containerColor = Nv.elevated,
+                border = BorderStroke(1.dp, Nv.borderStrong),
+            ) {
                 CommonTimezones.forEach { tz ->
                     val selected = tz == currentTimezone
                     DropdownMenuItem(
                         text = {
                             Text(
-                                tz,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                text = tz,
+                                style = NvType.control.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 ),
-                                color = if (selected) colors.primary else colors.onSurface,
+                                color = if (selected) Nv.accentText else Nv.text,
                             )
+                        },
+                        trailingIcon = if (selected) {
+                            { DsIcon(Lucide.Check, 14.dp, Nv.accentText) }
+                        } else {
+                            null
                         },
                         onClick = {
                             expanded = false

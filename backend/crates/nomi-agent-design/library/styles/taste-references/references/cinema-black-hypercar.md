@@ -2,7 +2,7 @@
 - **Category:** Enterprise & Automotive | **Archetype:** dark-technical | **Mode:** dark | **Fonts:** Inter Tight, JetBrains Mono
 - **Best For:** ultra-luxury showcases, cinema-black austerity, monumental display typography
 
-An austere luxury-automotive interface that uses near-pure black canvas, white uppercase letterspaced display, and full-bleed automotive photography as the only voltage. The system runs three custom this system typefaces — Display, Text Regular, and this...
+An austere luxury-automotive interface that uses near-pure black canvas, white uppercase letterspaced display, and full-bleed automotive photography as the only voltage. The system pairs three custom roles — Display, Text Regular, and Monospace.
 
 ## Measured Tokens (`:root`)
 ```css
@@ -33,13 +33,13 @@ An austere luxury-automotive interface that uses near-pure black canvas, white u
 
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** none: `0px`, pill: `9999px`, full: `9999px`.
-- None. this system is the only luxury-auto brand without a single decorative element. There is no this system, no badge, no heritage emblem on the marketing site outside the wordmark itself.
+- None. This reference avoids decorative elements entirely—no badge or heritage emblem appears outside the wordmark itself.
 - **Tokens:** `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.md}` 16px · `{spacing.lg}` 24px · `{spacing.xl}` 40px · `{spacing.xxl}` 64px · `{spacing.section}`...
-- **Section padding:** `{spacing.section}` (120px) — longer than most marketing sites because this system bands are mostly photography with minimal text. The empty space frames the cars.
+- **Section padding:** `{spacing.section}` (120px) — longer than most marketing sites because the bands are mostly photography with minimal text. The empty space frames the vehicle.
 
 ## Do & Avoid
 - Anchor every page with full-bleed automotive photography. The cars are the brand voltage; chrome backs off entirely.
 - Keep all display headlines in UPPERCASE Display with 2-4px letter-spacing. The wordmark gets 6px.
-- Use Display for headlines, Text Regular (serif!) for body, this system Monospace for buttons + captions + nav. The trinity is unbreakable.
+- Pair `Inter Tight` for headlines, serif body only when supplied/requested, and `JetBrains Mono` for compact controls/metadata.
 - Keep `{component.button-primary}` transparent with a 1px white outline. The transparent pill IS the brand button.
 - Use weight 400 everywhere. Bold breaks the brand voice — the system has no bold weight role.

@@ -1315,9 +1315,8 @@ pub async fn send_message(
 /// chat list does too. Best effort: a missed event is caught up the next time the chat loads.
 pub(crate) async fn announce_sent(pool: &sqlx::PgPool, user_id: Uuid, session_id: Uuid, title: Option<String>, message_ids: impl IntoIterator<Item = Uuid>) {
     let Some(publisher) = crate::project_events::publisher() else { return };
-    let chat_topic = format!("chat/{session_id}/stream");
     for message_id in message_ids {
-        if let Err(e) = publisher.try_publish_to(&chat_topic, &nomi_realtime::StreamEnvelope::MessageCreated { message_id }) {
+        if let Err(e) = publisher.publish(session_id, &nomi_realtime::StreamEnvelope::MessageCreated { message_id }).await {
             tracing::debug!(error = %e, %session_id, "couldn't announce a sent message");
         }
     }
@@ -1328,7 +1327,7 @@ pub(crate) async fn announce_sent(pool: &sqlx::PgPool, user_id: Uuid, session_id
         .ok()
         .flatten();
     let chat_updated = nomi_realtime::UserEnvelope::ChatUpdated { session_id, project_id, title };
-    if let Err(e) = publisher.try_publish_to(&nomi_realtime::user_topic(user_id), &chat_updated) {
+    if let Err(e) = publisher.publish_to_user(user_id, &chat_updated).await {
         tracing::debug!(error = %e, %session_id, "couldn't tell the person's other devices about a chat");
     }
 }
@@ -1765,21 +1764,20 @@ pub async fn resolve_approval(
     nomi_turn::approval::enqueue_with(&mut tx, message_id, &req.decision, remember, &extras)
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to queue approval decision"))?;
-    // A deny shows at once, but the turn carries on only after the undo window.
-    if req.decision == "deny" {
-        sqlx::query(
-            "UPDATE messages SET content_blocks = jsonb_set(jsonb_set(content_blocks, '{0,status}', '\"denied\"'), '{0,decided_at}', to_jsonb(now())) \
-             WHERE id = $1 AND content_blocks->0->>'status' = 'pending'",
-        )
-        .bind(message_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to record the decision"))?;
-    }
+    // Reflect both approve and deny immediately on the approval card so native and web clients
+    // update right away instead of waiting for the background resume worker to finish the tool.
+    let status_value = if req.decision == "approve" { "\"approved\"" } else { "\"denied\"" };
+    sqlx::query(
+        "UPDATE messages SET content_blocks = jsonb_set(jsonb_set(content_blocks, '{0,status}', $2::jsonb), '{0,decided_at}', to_jsonb(now())) \
+         WHERE id = $1 AND content_blocks->0->>'status' = 'pending'",
+    )
+    .bind(message_id)
+    .bind(status_value)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to record the decision"))?;
     tx.commit().await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to queue approval decision"))?;
-    if req.decision == "deny" {
-        crate::chat_events::message_updated(claims.sub, session_id, message_id);
-    }
+    crate::chat_events::message_updated(claims.sub, session_id, message_id);
 
     Ok(StatusCode::ACCEPTED)
 }

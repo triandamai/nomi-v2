@@ -40,5 +40,5 @@ An analysis of this design language — a bright, paper-white documentation bran
 - Use `{colors.primary}` pills for the one main action in a section and pair them with a `{colors.surface-muted}` pill for the alternative.
 - Keep all buttons, badges and chips fully rounded (`{rounded.pill}` for buttons, `{rounded.full}` for badges).
 - Reserve `{colors.accent}` for highlight words, badges, eyebrows, stat figures and the featured pricing outline.
-- Set headlines in General Sans 500 with negative tracking; never bold them.
-- Introduce sections with this system Plex Mono uppercase eyebrow in orange.
+- Set headlines in `Inter` 500 with negative tracking; never bold them.
+- The reference used orange mono uppercase section labels; prefer sentence-case headings and whitespace unless reconstructing an exact reference.

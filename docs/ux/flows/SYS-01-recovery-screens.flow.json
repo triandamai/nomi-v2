@@ -2,28 +2,21 @@
   "version": 1,
   "storyId": "SYS-01",
   "route": "/maintenance",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "sys-01-primary",
-      "title": "SYS-01 — Recover from maintenance, errors and limits",
+      "id": "sys-01-main",
+      "title": "SYS-01 — Honest Maintenance & Recovery Screens",
       "frameIds": [
         "sys-01-desktop",
         "sys-01-mobile"
-      ]
-    },
-    {
-      "id": "sys-01-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "sys-01-empty",
-        "sys-01-error"
       ]
     }
   ],
   "frames": [
     {
       "id": "sys-01-desktop",
-      "name": "SYS-01 / Desktop · Populated",
+      "name": "1 · Scheduled Maintenance (/maintenance)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -32,11 +25,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/maintenance",
-      "caption": "Open /maintenance with real Indonesian builder context."
+      "caption": "Shows expected return time in local timezone and one-click Check again.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SYS-01/maintenance-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SYS-01/maintenance-desktop-light.webp"
+      }
     },
     {
       "id": "sys-01-mobile",
-      "name": "SYS-01 / Mobile · 390px",
+      "name": "Mobile · Maintenance Recovery (390px)",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -45,33 +42,11 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/maintenance",
-      "caption": "Complete the primary action and review feedback."
-    },
-    {
-      "id": "sys-01-empty",
-      "name": "SYS-01 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/maintenance",
-      "caption": "Not designed yet."
-    },
-    {
-      "id": "sys-01-error",
-      "name": "SYS-01 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/maintenance",
-      "caption": "Not designed yet."
+      "caption": "390px calm recovery card.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SYS-01/maintenance-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SYS-01/maintenance-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -83,24 +58,6 @@
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
-    },
-    {
-      "id": "sys-01-e2",
-      "fromFrameId": "sys-01-empty",
-      "toFrameId": "sys-01-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "sys-01-e3",
-      "fromFrameId": "sys-01-desktop",
-      "toFrameId": "sys-01-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

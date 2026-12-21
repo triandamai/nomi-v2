@@ -49,6 +49,8 @@ jobs:
         run: npm ci
 
       - name: Type check
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run check
 
       # The old frontend keeps copies of this design system (frontend/src/lib/dsParity.test.ts):
@@ -204,11 +206,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          sparse-checkout: backend
+          sparse-checkout: |
+            backend
+            scaffolds
 
       - name: Compute backend binary cache key
         id: bin-key
-        run: echo "key=nomi-orchestrator-v1-${{ runner.os }}-1.99.1-${{ hashFiles('backend/Cargo.toml', 'backend/Cargo.lock', 'backend/crates/**', 'backend/migrations/**', 'backend/.cargo/config.toml') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=nomi-orchestrator-v1-${{ runner.os }}-1.99.1-${{ hashFiles('backend/Cargo.toml', 'backend/Cargo.lock', 'backend/crates/**', 'backend/migrations/**', 'backend/.cargo/config.toml', 'scaffolds/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Check backend binary cache
         id: bin-cache

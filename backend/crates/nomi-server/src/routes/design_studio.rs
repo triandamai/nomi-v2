@@ -426,12 +426,40 @@ pub async fn select_and_build(
     ))
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct SwapPaletteRequest {
+    pub version: Option<i32>,
+    #[serde(default)]
+    pub screen_id: Option<String>,
+    #[serde(default)]
+    pub palette_id: Option<String>,
+    #[serde(default)]
+    pub palette: Option<nomi_agent_design::palette_swap::PaletteTokens>,
+    #[serde(default)]
+    pub brand_kit_id: Option<Uuid>,
+}
+
 #[derive(Serialize)]
 pub struct SwapPaletteOutcome {
     pub version: i32,
     pub palette_id: String,
     pub palette_name: String,
     pub updated_tokens: usize,
+}
+
+fn brand_kit_palette_to_tokens(
+    palette: &nomi_agent_core::brand_kit::BrandKitPalette,
+) -> Result<nomi_agent_design::palette_swap::PaletteTokens, String> {
+    let valid = nomi_agent_core::brand_kit::validate_palette_hexes(palette)?;
+    nomi_agent_design::palette_swap::PaletteTokens {
+        bg: valid.bg,
+        surface: valid.surface,
+        ink: valid.ink,
+        muted: valid.muted,
+        accent: valid.accent,
+        border: valid.border,
+    }
+    .validate()
 }
 
 /// `POST /api/sessions/:id/design/swap-palette`: instant, zero-LLM `$color-*` / `$d{slot}-*`
@@ -444,29 +472,53 @@ pub async fn swap_palette(
 ) -> Result<(StatusCode, Json<SwapPaletteOutcome>), Refused> {
     studio_access(&state, claims.sub, session_id).await?;
     let version = version_of(&input)?;
-    let screen_id = input
-        .get("screen_id")
-        .and_then(serde_json::Value::as_str)
+    let req: SwapPaletteRequest = serde_json::from_value(input.clone()).map_err(|_| {
+        refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "palette needs bg, surface, ink, muted, accent, and border hex colors",
+        )
+    })?;
+    let screen_id = req
+        .screen_id
+        .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    let (palette_id, palette_name, tokens) = if let Some(preset_id) = input
-        .get("palette_id")
-        .and_then(serde_json::Value::as_str)
+    let (palette_id, palette_name, tokens) = if let Some(kit_id) = req.brand_kit_id {
+        let org_id: Uuid = sqlx::query_scalar("SELECT org_id FROM sessions WHERE id = $1")
+            .bind(session_id)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(unavailable)?
+            .ok_or_else(|| refused(StatusCode::NOT_FOUND, "session not found"))?;
+        crate::routes::orgs::require_member(&state.pool, claims.sub, org_id)
+            .await
+            .map_err(|(status, why)| refused(status, why))?;
+        let kit = nomi_agent_core::brand_kit::get_by_id(&state.pool, org_id, kit_id)
+            .await
+            .map_err(unavailable)?
+            .ok_or_else(|| refused(StatusCode::NOT_FOUND, "brand kit not found"))?;
+        let tokens = brand_kit_palette_to_tokens(&kit.palette)
+            .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+        (format!("brand-kit:{kit_id}"), kit.name, tokens)
+    } else if let Some(preset_id) = req
+        .palette_id
+        .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
         let preset = nomi_agent_design::palette_swap::find_preset(preset_id)
             .ok_or_else(|| refused(StatusCode::UNPROCESSABLE_ENTITY, "unknown palette_id preset"))?;
         (preset.id.to_string(), preset.name.to_string(), preset.tokens)
-    } else if let Some(custom) = input.get("palette") {
-        let parsed: nomi_agent_design::palette_swap::PaletteTokens = serde_json::from_value(custom.clone())
-            .map_err(|_| refused(StatusCode::UNPROCESSABLE_ENTITY, "palette needs bg, surface, ink, muted, accent, and border hex colors"))?;
-        let valid = parsed.validate().map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+    } else if let Some(custom) = req.palette {
+        let valid = custom.validate().map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
         ("custom".to_string(), "Custom Palette".to_string(), valid)
     } else {
-        return Err(refused(StatusCode::UNPROCESSABLE_ENTITY, "palette_id or palette is required"));
+        return Err(refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "palette_id, palette, or brand_kit_id is required",
+        ));
     };
 
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
@@ -1108,5 +1160,38 @@ mod tests {
         assert_eq!(hit.headers().get("x-export-cache").unwrap(), "hit");
         let miss = export_response(vec![1, 2], "application/pdf", "deck-v3.pdf", false);
         assert_eq!(miss.headers().get("x-export-cache").unwrap(), "miss");
+    }
+
+    #[test]
+    fn swap_palette_request_supports_optional_brand_kit_id_and_converts_palette() {
+        let kit_id = Uuid::new_v4();
+        let req: SwapPaletteRequest = serde_json::from_value(serde_json::json!({
+            "version": 2,
+            "brand_kit_id": kit_id,
+        }))
+        .unwrap();
+        assert_eq!(req.version, Some(2));
+        assert_eq!(req.brand_kit_id, Some(kit_id));
+
+        let legacy: SwapPaletteRequest = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "palette_id": "clean-swiss",
+        }))
+        .unwrap();
+        assert_eq!(legacy.brand_kit_id, None);
+        assert_eq!(legacy.palette_id.as_deref(), Some("clean-swiss"));
+
+        let tokens = brand_kit_palette_to_tokens(&nomi_agent_core::brand_kit::BrandKitPalette {
+            bg: "#faf7f2".into(),
+            surface: "#ffffff".into(),
+            ink: "#1c1917".into(),
+            muted: "#6b6560".into(),
+            accent: "#b45309".into(),
+            border: "#e7e0d6".into(),
+            dark: None,
+        })
+        .unwrap();
+        assert_eq!(tokens.accent, "#B45309");
+        assert!(brand_kit_palette_to_tokens(&nomi_agent_core::brand_kit::BrandKitPalette::default()).is_err());
     }
 }
