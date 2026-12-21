@@ -25,9 +25,9 @@ As a builder, I want to see all my apps with their status and filter them, so th
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: no apps yet, and no filter match (the grid is blank). |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet. |
+| **Empty** | Workspace with zero apps shows a calm starter card with **Create new app** and **Import from GitHub**; zero search/filter matches show `"No apps match …"` with **Clear filters**. |
+| **Loading** | Skeleton 3-column `ProjectCard` grid while workspace projects and live deploy badges load. |
+| **Error** | Plain-language `StateBanner` with Retry if loading the project list fails. |
 | **Populated** | Warung Kopi Menu (Live · v3), Laundry Bu Ani Tracker (building), Deck Promo Kopi Susu (Live · v2). |
 | **Mobile** | 100% `$lib/ui/` mobile Apps screen inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · centered `[● Workspace ▾]` pill · `[⇅]` `[+]` topbar, filter tabs, single-column v4 app cards, bottom-docked search pill, v4 detail view with `Ask Koda` bar, and v4 `Dialog` sheets (New app, Sort, Workspace, Rename, Stop, Publish, typed-name Delete, Move). |
 

@@ -28,9 +28,9 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Empty cart: "Tap any drink to start an order." Not designed yet: brand-new app before the first build. |
-| **Loading** | Thinking timeline while Koda works. Not designed yet: preview booting. |
-| **Error** | Not designed yet: build failed, sandbox down, preview crashed. |
+| **Empty** | Brand-new app before the first build shows Koda's calm starter stage while sandbox/WebContainer prepares; inside the Warung Kopi POS preview, an empty cart reads "Tap any drink to start an order." |
+| **Loading** | Thinking timeline streams real tool actions while Koda writes code and the preview stage shows a calm booting state. |
+| **Error** | Plain-language `StateBanner` when a build fails, sandbox is unreachable, or preview crashes, offering one-click **Ask Koda to fix** and Retry without raw HTTP codes. |
 | **Populated** | Warung Kopi POS with Es Kopi Susu Gula Aren Rp 24.000, Matcha Oat Latte Rp 32.000. |
 | **Mobile** | Mobile bar with Back, tools sheet and Publish; Chat | Preview switch; console button. |
 

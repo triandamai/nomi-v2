@@ -24,8 +24,8 @@ As a user, I want to set my name, photo, language (Bahasa Indonesia or English),
 | State | Behaviour |
 |---|---|
 | **Empty** | Profile with only the email from sign-up. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet: save failed, username taken. |
+| **Loading** | Save button shows busy loading indicator while updating profile details or syncing preferences. |
+| **Error** | Plain-language inline error (e.g. username already taken or network interruption) while preserving every typed field. |
 | **Populated** | Budi Santoso, Bahasa Indonesia, dark theme. |
 | **Mobile** | 100% `$lib/ui/` mobile Settings index inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Settings` · theme toggle circle, Profile card, Plan usage meter card, grouped Account/AI/Workspace/Legal cards, and full-width `Log out` action (no bottom tab bar). |
 

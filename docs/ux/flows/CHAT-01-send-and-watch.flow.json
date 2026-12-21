@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "CHAT-01",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "chat-01-main",
@@ -26,6 +26,9 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/new?agent=money",
+      "agents": [
+        "dana"
+      ],
       "caption": "Clean centered mascot intro with persistent memory before first message.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-01/chat-empty-dark.webp",
@@ -43,6 +46,9 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "agents": [
+        "dana"
+      ],
       "caption": "Clean borderless top bar, user bubble + Dana reply, and PromptComposer.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
@@ -60,6 +66,9 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "agents": [
+        "dana"
+      ],
       "caption": "Native-feeling 390px mobile thread with floating pill header and composer.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
@@ -74,8 +83,13 @@
       "toFrameId": "chat-01-populated",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Send message",
-      "kind": "happy"
+      "label": "Send",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.884,
+        "ry": 0.926,
+        "targetLabel": "Send"
+      }
     },
     {
       "id": "chat-01-e2",

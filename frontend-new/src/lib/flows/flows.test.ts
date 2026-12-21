@@ -203,4 +203,40 @@ describe('orthogonal flow arrow router', () => {
 		]);
 		expect(curved).toContain('Q ');
 	});
+
+	it('validates frame crew IDs and routes UI-anchored tap-target hotspot arrows', () => {
+		const doc = createStarterFlowForStory({
+			id: 'BUILD-07',
+			slug: 'publish-and-export',
+			title: 'Publish, roll back, or take my code with me',
+			domain: 'BUILD',
+			routes: ['/(app)/projects/[id]'],
+		});
+		doc.frames[0].agents = ['koda', 'rena'];
+		doc.edges[0].fromHotspot = { rx: 0.8, ry: 0.25, targetLabel: 'Publish' };
+		expect(validateNomiFlow(JSON.stringify(doc))).toEqual([]);
+
+		doc.edges[0].fromHotspot = { rx: 1.4, ry: -0.1 };
+		expect(validateNomiFlow(JSON.stringify(doc)).some((e) => e.includes('fromHotspot'))).toBe(true);
+
+		const a = { x: 0, y: 0, width: 1000, height: 800 };
+		const b = { x: 1140, y: 0, width: 1000, height: 800 };
+		const routed = routeFlowEdge(
+			{
+				id: 'e-hot',
+				fromFrameId: 'a',
+				toFrameId: 'b',
+				fromSide: 'right',
+				toSide: 'left',
+				label: 'Publish live',
+				kind: 'happy',
+				fromHotspot: { rx: 0.8, ry: 0.25, targetLabel: 'Publish' },
+			},
+			a,
+			b,
+		);
+		expect(routed.hasHotspot).toBe(true);
+		expect(routed.start).toEqual({ x: 800, y: 200 });
+		expect(routed.end).toEqual({ x: 1140, y: 400 });
+	});
 });

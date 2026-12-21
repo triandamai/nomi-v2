@@ -127,7 +127,7 @@
 	// Chat: who new chats start with (Home's To) and whether Enter sends, through /preferences.
 	const starters = $derived([
 		{ value: '', label: 'Nomi' },
-		...mentionOptions(data.crew.rows).flatMap((option) => {
+		...mentionOptions(data.crew.rows.filter((row) => row.agent)).flatMap((option) => {
 			const type = option.kind === 'crew' && option.agent !== 'nomi' ? agentTypeOf(option.agent) : undefined;
 			return type ? [{ value: type, label: option.name }] : [];
 		}),

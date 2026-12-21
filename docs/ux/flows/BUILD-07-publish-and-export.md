@@ -26,9 +26,9 @@ As a builder, I want to publish to *.apps.nomi.build or my own domain, roll back
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: never published. |
-| **Loading** | Not designed yet: publishing in progress. |
-| **Error** | Not designed yet: publish failed, domain not verified. |
+| **Empty** | Never-published app shows its reserved `warungkopi.apps.nomi.build` address, version `v1` summary, and primary **Publish** + **Export code** actions. |
+| **Loading** | Publish dialog and deploy status strip stream real build/dispatch progress (`Cloudflare Workers for Platforms` or `Shipyard`) while `.zip` / GitHub export shows active packaging progress. |
+| **Error** | Plain-language recovery banner when a publish fails (with **Ask Koda to fix**), custom DNS verification is still propagating, or GitHub token needs reconnecting (`SET-04`). |
 | **Populated** | Version list with Roll back; domain and team panels. |
 | **Mobile** | Publish in the mobile bar; tools sheet for Deployments and Domain. |
 

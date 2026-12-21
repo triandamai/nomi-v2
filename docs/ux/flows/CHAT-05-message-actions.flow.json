@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "CHAT-05",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
       "id": "chat-05-main",
@@ -75,7 +75,12 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Resend & review reply",
-      "kind": "happy"
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.377,
+        "ry": 0.671,
+        "targetLabel": "Good reply"
+      }
     },
     {
       "id": "chat-05-e2",

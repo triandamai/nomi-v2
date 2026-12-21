@@ -4,7 +4,7 @@
 - **Domain:** SYS
 - **Routes:** `/maintenance`
 - **Backend:** `maintenance.rs`
-- **Preview:** none yet
+- **Preview:** `/maintenance`
 - **Flow:** `docs/ux/flows/SYS-01-recovery-screens.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
@@ -18,31 +18,38 @@ As a user hitting maintenance, a 404 or 500, or a credit or rate limit, I want a
 - Limits say which limit, when it resets and how to raise it.
 
 ## Happy path
-Not designed yet.
+1. When scheduled maintenance is active (`GET /api/maintenance` returns `enabled: true`), requests route cleanly to `/maintenance` showing Nomi's calm status card, plain-language reason, and expected return time in the user's local timezone.
+2. Click **Check again** to poll `/api/maintenance`; as soon as maintenance ends, `/maintenance` redirects straight back to the workspace.
+3. On not-found or unexpected server errors (`+error.svelte`), the user sees plain human recovery copy (never raw HTTP numbers) with a one-tap return to Home.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet. |
-| **Populated** | Not designed yet. |
-| **Mobile** | Not designed yet. |
+| **Empty** | When maintenance is off (`enabled: false`), visiting `/maintenance` redirects (`307`) immediately to `/` so users never linger on a stale status page. |
+| **Loading** | **Check again** button enters loading spinner while re-checking live platform availability. |
+| **Error** | If the status endpoint itself is unreachable during an outage, the screen stays calm and suggests retrying in a minute without exposing stack traces or `502`/`503` numbers. |
+| **Populated** | Centered Nomi mascot, maintenance message, expected completion timestamp (e.g. `Back around 21:30 WIB`), and **Check again** action. |
+| **Mobile** | Centered single-column recovery card at 390px and 320px with full-width 44px **Check again** CTA. |
 
 ## Viewports
-- Desktop 1280×800: not designed yet.
-- Tablet 820×1180: not designed yet.
-- Mobile 390×844 and 320 reflow: not designed yet.
+- Desktop 1280×800: centered 440px recovery card on `PublicShell` aura background.
+- Tablet 820×1180: same centered recovery card.
+- Mobile 390×844 and 320 reflow: full-width padded recovery card with thumb-friendly button.
 
 ## Components
-None yet.
+- `src/lib/ui/shells/PublicShell.svelte`
+- `src/lib/ui/primitives/Card.svelte`
+- `src/lib/ui/primitives/Badge.svelte`
+- `src/lib/ui/primitives/Button.svelte`
+- `src/lib/ui/blocks/StateBanner.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: none yet.
-- New in `$lib/ui`: none yet.
-- Route-local: none yet.
+- Ported from `$lib/ds`: maintenance and `+error.svelte` recovery cards use `$lib/ui` tokens and plain-language copy rules.
+- New in `$lib/ui`: none.
+- Route-local: `src/routes/maintenance/+page.svelte` and `src/routes/+error.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light
 - [ ] Every state above reachable and checked
+- [ ] Real screenshots captured via `npm run flows:snap` and verified in `/flows`
 - [ ] Production route on `$lib/ui` with a Playwright e2e

@@ -2,29 +2,23 @@
   "version": 1,
   "storyId": "MARKET-01",
   "route": "/(public)/waitlist",
-  "previewUrl": "/waitlist",
+  "capturedAt": "2026-12-21T06:59:04.118Z",
   "sections": [
     {
-      "id": "market-01-primary",
-      "title": "MARKET-01 — Join the waitlist before launch",
+      "id": "market-01-main",
+      "title": "MARKET-01 — Pre-Launch Waitlist, Crew Notes & Launch Quest Leaderboard",
       "frameIds": [
-        "market-01-desktop",
+        "market-01-waitlist",
+        "market-01-joined",
+        "market-01-verified",
         "market-01-mobile"
-      ]
-    },
-    {
-      "id": "market-01-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "market-01-empty",
-        "market-01-error"
       ]
     }
   ],
   "frames": [
     {
-      "id": "market-01-desktop",
-      "name": "MARKET-01 / Desktop · Populated",
+      "id": "market-01-waitlist",
+      "name": "1 · Public Waitlist Landing (/waitlist)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -33,75 +27,104 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/waitlist",
-      "caption": "Hero + Home stage with updated Nomi logo and legal trust note, Crew lineup, adaptive HLS Launch Video stage, Build workspace preview, accessible FAQ section, and closing waitlist CTA with zero Sign-In links."
+      "caption": "Logged-out waitlist hero, launch video stage, FAQ accordion, and 1-step email join.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-01/waitlist-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-01/waitlist-desktop-light.webp"
+      }
+    },
+    {
+      "id": "market-01-joined",
+      "name": "2 · Crew Welcome Notes (/waitlist/joined)",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/waitlist/joined",
+      "agents": [
+        "nomi",
+        "kala",
+        "koda",
+        "rena",
+        "sora",
+        "dana"
+      ],
+      "caption": "Confirmation thread with .ics launch calendar link and typo-fix option.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-01/waitlist-joined-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-01/waitlist-joined-light.webp"
+      }
+    },
+    {
+      "id": "market-01-verified",
+      "name": "3 · Launch Quest & Top-10 Leaderboard (/waitlist/verify/[token])",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/waitlist/verify/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "caption": "Personal referral URL, 4-step milestone track, and 174M token leaderboard podium.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-01/waitlist-verified-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-01/waitlist-verified-light.webp"
+      }
     },
     {
       "id": "market-01-mobile",
-      "name": "MARKET-01 / Mobile · 390px",
-      "x": 1420,
-      "y": 0,
+      "name": "Mobile · Waitlist Landing (390px)",
+      "x": 0,
+      "y": 940,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/waitlist",
-      "caption": "Single-column waitlist on 390px/320px with full-width form, 16:9 launch video stage (44px touch controls), and moved build preview above the closing email CTA."
-    },
-    {
-      "id": "market-01-empty",
-      "name": "MARKET-01 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/waitlist",
-      "caption": "Form idle with helper note; when staging video stage is enabled without a URL yet, LaunchVideoStage shows a calm coming-soon title card with no dead play button."
-    },
-    {
-      "id": "market-01-error",
-      "name": "MARKET-01 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/waitlist",
-      "caption": "Inline form alert (rate limit, offline, invalid email) and video load/offline recovery card with plain human copy, Retry button, and zero raw error codes."
+      "caption": "390px mobile waitlist form and product stages.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/MARKET-01/waitlist-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/MARKET-01/waitlist-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "market-01-e1",
-      "fromFrameId": "market-01-desktop",
-      "toFrameId": "market-01-mobile",
+      "fromFrameId": "market-01-waitlist",
+      "toFrameId": "market-01-joined",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Join the waitlist",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.739,
+        "ry": 0.605,
+        "targetLabel": "Join the waitlist"
+      }
     },
     {
       "id": "market-01-e2",
-      "fromFrameId": "market-01-empty",
-      "toFrameId": "market-01-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
+      "fromFrameId": "market-01-joined",
+      "toFrameId": "market-01-verified",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Verify email link",
       "kind": "happy"
     },
     {
       "id": "market-01-e3",
-      "fromFrameId": "market-01-desktop",
-      "toFrameId": "market-01-error",
+      "fromFrameId": "market-01-waitlist",
+      "toFrameId": "market-01-mobile",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
+      "label": "Mobile viewport",
+      "kind": "branch"
     }
   ]
 }
