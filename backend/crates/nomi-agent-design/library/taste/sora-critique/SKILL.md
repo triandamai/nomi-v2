@@ -47,6 +47,7 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
 - **NO grey-filled secondary buttons in light mode**, **NO solid red destructive triggers on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode padding/radius forks** (dark changes color & black shadow only, never lighter glow shadows).
 - **NO raw default frame names** (`"frame"`) on design-system strips, **NO one-sided accent stripes** (`{"left": 3}`), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
 - **NO vector clipart in photo slots, NO redundant pills on product photos & NO sample-data leaks:** Never substitute geometric vector drawings for F&B/product/portrait photography, never stamp redundant category badges on clean product tiles, never drop Y-axis ticks or inject off-domain indigo bars on neutral dark observability charts, and never leak `"Sample telemetry"` or `"Contoh data"` disclaimers.
+- **NO sparkle/paperclip clichés, initials avatars, shadowed prompt bars, or noisy nav counts:** Skip AI sparkle icons, flat 2-letter monogram circles (`NK`/`RP`), drop shadows on prompt/composer bars, vertical dividers between adjacent options, borders on tiny badges/avatars, floating muted helper sentences outside containers, and `Instrument Serif`.
 
 ## 3. What Is NOT Slop (Restraint Filter — Do Not Flatten Intent)
 Never strip intentional distinctiveness back into generic templates. If unsure whether a choice is slop or a motivated design decision, treat it as a decision:

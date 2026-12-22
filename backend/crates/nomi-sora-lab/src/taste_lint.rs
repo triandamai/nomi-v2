@@ -37,6 +37,8 @@ const NON_PHOTO_GRAPHIC_TOKENS: &[&str] = &[
     "tile", "swatch", "badge", "indicator", "divider", "line", "rule",
 ];
 const VECTOR_PRIMITIVE_TYPES: &[&str] = &["rectangle", "ellipse", "path", "polygon"];
+const SPARKLE_ICON_NAMES: &[&str] = &["sparkle", "sparkles", "wand", "wand-2", "wand-sparkles", "magic"];
+const PROMPT_BAR_TOKENS: &[&str] = &["prompt-bar", "prompt_bar", "prompt bar", "composer", "chat-input", "chat input", "ask-bar", "ask bar"];
 
 fn contains_placeholder(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
@@ -174,9 +176,97 @@ fn is_single_text_button_or_tab(node: &Value) -> Option<(f64, f64)> {
     Some((height, clamped_r))
 }
 
+fn has_drop_shadow(node: &Value) -> bool {
+    let check_obj = |v: &Value| {
+        v.get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.eq_ignore_ascii_case("shadow") || t.eq_ignore_ascii_case("drop-shadow") || t.eq_ignore_ascii_case("drop_shadow"))
+    };
+    if let Some(eff) = node.get("effect") {
+        if check_obj(eff) || eff.as_array().is_some_and(|a| a.iter().any(check_obj)) {
+            return true;
+        }
+    }
+    if let Some(effs) = node.get("effects").and_then(Value::as_array) {
+        if effs.iter().any(check_obj) {
+            return true;
+        }
+    }
+    false
+}
+
 fn check_micro_craft_node(file: &str, node: &Value, node_id: Option<&str>, issues: &mut Vec<TasteLintIssue>) {
-    if node.get("type").and_then(Value::as_str) != Some("frame") {
+    let node_type = node.get("type").and_then(Value::as_str).unwrap_or("");
+
+    // 0. AI sparkle/wand icon cliché (product-design-rules check #11).
+    if node_type == "icon" {
+        if let Some(icon_name) = node.get("icon").and_then(Value::as_str) {
+            let lower = icon_name.trim().to_ascii_lowercase();
+            if SPARKLE_ICON_NAMES.contains(&lower.as_str()) {
+                issues.push(TasteLintIssue {
+                    file: file.to_string(),
+                    node_id: node_id.map(ToString::to_string),
+                    rule: "sparkle_icon_cliche".to_string(),
+                    detail: format!(
+                        "AI sparkle/wand icon cliché `{icon_name}` on `{}` — use a domain-meaningful action icon instead.",
+                        node_id.unwrap_or("unnamed")
+                    ),
+                    penalty: 10,
+                });
+            }
+        }
         return;
+    }
+
+    if node_type != "frame" {
+        return;
+    }
+
+    // 0b. Generic 1-2 uppercase letter initials avatar circle (product-design-rules check #31).
+    let id_lower = node.get("id").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let name_lower = node.get("name").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let combined_label = format!("{id_lower} {name_lower}");
+    if !has_image_fill_recursive(node) {
+        if let (Some(w), Some(h), Some(children)) = (
+            node.get("width").and_then(Value::as_f64),
+            node.get("height").and_then(Value::as_f64),
+            node.get("children").and_then(Value::as_array),
+        ) {
+            let is_round_badge = (w - h).abs() <= 2.0
+                && (24.0..=64.0).contains(&w)
+                && parse_uniform_radius(node).is_some_and(|r| r >= w / 2.0 - 1.0);
+            if is_round_badge && children.len() == 1 && combined_label.contains("avatar") {
+                if let Some(txt) = children[0].get("content").and_then(Value::as_str) {
+                    let trimmed = txt.trim();
+                    if (1..=2).contains(&trimmed.len()) && trimmed.chars().all(|c| c.is_ascii_uppercase()) {
+                        issues.push(TasteLintIssue {
+                            file: file.to_string(),
+                            node_id: node_id.map(ToString::to_string),
+                            rule: "initials_avatar_cliche".to_string(),
+                            detail: format!(
+                                "Initials monogram avatar `{}` (\"{trimmed}\") — use a real `_images/...` portrait or geometric/dithered avatar motif.",
+                                node_id.unwrap_or("unnamed")
+                            ),
+                            penalty: 10,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 0c. Drop shadow on flat AI prompt/composer bar (product-design-rules check #19).
+    if PROMPT_BAR_TOKENS.iter().any(|tok| combined_label.contains(tok)) && has_drop_shadow(node) {
+        issues.push(TasteLintIssue {
+            file: file.to_string(),
+            node_id: node_id.map(ToString::to_string),
+            rule: "floating_prompt_bar_shadow".to_string(),
+            detail: format!(
+                "Prompt/composer bar `{}` has a drop shadow — keep prompt bars flat with a crisp surface/border and concentric send button.",
+                node_id.unwrap_or("unnamed")
+            ),
+            penalty: 10,
+        });
     }
 
     // 1. Floating underline on single-text link frame (fixed height much taller than font size).
@@ -744,5 +834,69 @@ mod tests {
         let seg_hits: Vec<_> = report.issues.iter().filter(|i| i.rule == "non_concentric_segmented_control").collect();
         assert_eq!(seg_hits.len(), 1, "expected 1 non_concentric_segmented_control on bad-seg only, got {seg_hits:?}");
         assert_eq!(seg_hits[0].node_id.as_deref(), Some("bad-seg"));
+    }
+
+    #[test]
+    fn detects_sparkle_icon_initials_avatar_and_shadowed_prompt_bar() {
+        let pen = r##"{
+            "variables": { "bg": { "value": "#FFFFFF" } },
+            "children": [
+                {
+                    "id": "ai-btn",
+                    "type": "frame",
+                    "children": [
+                        { "id": "ai-ic", "type": "icon", "icon": "sparkles", "width": 16, "height": 16 },
+                        { "id": "ok-ic", "type": "icon", "icon": "plus", "width": 16, "height": 16 }
+                    ]
+                },
+                {
+                    "id": "dr-avatar",
+                    "type": "frame",
+                    "width": 44,
+                    "height": 44,
+                    "cornerRadius": 999,
+                    "fill": "#0D7480",
+                    "children": [
+                        { "id": "dr-init", "type": "text", "content": "NK", "fontSize": 14 }
+                    ]
+                },
+                {
+                    "id": "dr-avatar-photo",
+                    "type": "frame",
+                    "width": 44,
+                    "height": 44,
+                    "cornerRadius": 999,
+                    "fill": [{ "type": "image", "src": "_images/drg-nadia.jpg" }]
+                },
+                {
+                    "id": "prompt-bar",
+                    "name": "Prompt bar",
+                    "type": "frame",
+                    "width": 640,
+                    "height": 64,
+                    "cornerRadius": 16,
+                    "fill": "#FFFFFF",
+                    "effect": { "type": "shadow", "color": "#0000001A", "offset": { "x": 0, "y": 4 }, "blur": 16 },
+                    "children": [
+                        { "id": "prompt-txt", "type": "text", "content": "Ask anything...", "fontSize": 14 }
+                    ]
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", pen)]);
+        assert!(!report.passed);
+        assert!(
+            report.issues.iter().any(|i| i.rule == "sparkle_icon_cliche" && i.node_id.as_deref() == Some("ai-ic")),
+            "expected sparkle_icon_cliche, got {:?}",
+            report.issues
+        );
+        let avatar_hits: Vec<_> = report.issues.iter().filter(|i| i.rule == "initials_avatar_cliche").collect();
+        assert_eq!(avatar_hits.len(), 1, "expected 1 initials_avatar_cliche, got {avatar_hits:?}");
+        assert_eq!(avatar_hits[0].node_id.as_deref(), Some("dr-avatar"));
+        assert!(
+            report.issues.iter().any(|i| i.rule == "floating_prompt_bar_shadow" && i.node_id.as_deref() == Some("prompt-bar")),
+            "expected floating_prompt_bar_shadow, got {:?}",
+            report.issues
+        );
     }
 }
