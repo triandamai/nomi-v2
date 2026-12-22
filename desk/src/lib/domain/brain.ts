@@ -416,7 +416,7 @@ export const SOURCE_OF_TRUTH_ORDER = [
 	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
 	{ rank: '3', source: 'http://localhost:5175/flows, /ds & /redesign', role: 'Live Screenshot-Captured Flow Book (.flow.json + Dark/Light WebP screenshots via npm run flows:snap), interactive Design System Portal, and full redesigned app preview.' },
 	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story (.md + .flow.json + WebP captures, zero .pen files) per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Add one with node scripts/new-user-story.mjs.' },
-	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the 52 pre-bundled design skills in .claude/skills/ (33 core skills symlinked in .agents/skills/).' },
+	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the 53 pre-bundled design skills in .claude/skills/ (33 core skills symlinked in .agents/skills/).' },
 ];
 
 export const UX_GATES = [
@@ -491,6 +491,7 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'gestures', group: 'craft', use: 'Build 1:1 interruptible drag, swipe, fling, and bottom-sheet interactions.' },
 	{ name: 'mobile-native', group: 'craft', use: 'Make a web app feel native on phones: hover media guards, tap highlights, dvh, input zoom, and safe areas.' },
 	{ name: 'design-taste-frontend', group: 'craft', use: 'Taste Skill 2.6: brief-specific art direction, distinctive landing, product, portfolio, and dashboard builds, plain language, and local responsive browser check.' },
+	{ name: 'product-design-rules', group: 'craft', use: 'Product design discipline for polished SaaS, consumer apps, dashboards, and AI workspaces: restrained neutrals, surface elevation hierarchy, grounded prompt bars, and anti-cliche UI craft.' },
 	{ name: 'taste-copywriting', group: 'craft', use: 'Write or edit website and interface copy in ordinary, precise language with 3-second hero clarity and action-named controls.' },
 	{ name: 'micro-interactions', group: 'craft', use: 'Add or match hover, press, focus-visible, toggle, copy, and input feedback with lightweight CSS transitions.' },
 	{ name: 'web-animations', group: 'craft', use: 'Add or match page-level load entrances, scroll reveals, staggers, marquees, and counters from measured motion specs.' },
@@ -746,7 +747,7 @@ export const AGENT_HARNESS_STEPS = [
 	{
 		step: '3',
 		title: 'Use the pre-bundled skills & code-first gates',
-		detail: 'Opening the repo auto-loads AGENTS.md and all 52 bundled skills in .claude/skills/ (33 core skills symlinked into .agents/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
+		detail: 'Opening the repo auto-loads AGENTS.md and all 53 bundled skills in .claude/skills/ (33 core skills symlinked into .agents/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
 	},
 	{
 		step: '4',
@@ -793,7 +794,7 @@ Repo rules:
 		whenToUse: `Use for any UI, user story, or Design System PR in frontend-new/. The ${DESIGN_SKILLS.length} design skills load on clone.`,
 		prompt: `Role: Nomi Design Engineer (code-first).
 Read first: AGENTS.md, docs/ux/INDEX.md (user stories), frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
-Skills: the ${DESIGN_SKILLS.length} design skills (attention-to-detail, nomi-design-taste, final-visual-gate, design-system, nomi-interface-craft, nomi-ui-flows, bahasa-indonesia-plain, sora-train, 19 Interfaces.dev, 16 Emil Kowalski, 2 Taste Skill 2.6, and 7 REA-Web) are bundled in .claude/skills/ (33 core skills symlinked in .agents/skills/). Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
+Skills: the ${DESIGN_SKILLS.length} design skills (attention-to-detail, nomi-design-taste, final-visual-gate, design-system, nomi-interface-craft, nomi-ui-flows, bahasa-indonesia-plain, sora-train, product-design-rules, 19 Interfaces.dev, 16 Emil Kowalski, 2 Taste Skill 2.6, and 7 REA-Web) are bundled in .claude/skills/ (33 core skills symlinked in .agents/skills/). Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
 
 Track the work on Portal:
 - Call nomi_start_task before writing code and use the branch it returns. Put "Closes KAN-<n>" in the PR body and call nomi_link_pr right after opening the PR. No MCP client: scripts/nomi-task.sh.
