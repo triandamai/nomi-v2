@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "CHAT-11",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "chat-11-main",
-      "title": "CHAT-11 — Honest Failures, Supervisor Stop & Recovery",
+      "title": "CHAT-11 — Honest Failures & Recovery",
       "frameIds": [
         "chat-11-offline",
         "chat-11-retry"
@@ -25,9 +25,6 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
-      "agents": [
-        "supervisor"
-      ],
       "caption": "Zero raw HTTP status codes — clear human message with draft intact.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-07/chat-offline-desktop-dark.webp",
@@ -45,9 +42,6 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
-      "agents": [
-        "nomi"
-      ],
       "caption": "Recover immediately via Retry or Try another model.",
       "captures": {
         "dark": "docs/ux/flows/captures/CHAT-05/chat-regen-dark.webp",
@@ -63,12 +57,7 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Reconnect & retry",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.877,
-        "ry": 0.178,
-        "targetLabel": "Retry now"
-      }
+      "kind": "happy"
     }
   ]
 }

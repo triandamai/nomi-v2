@@ -42,6 +42,7 @@ pub mod permissions;
 pub mod personal_crew;
 pub use nomi_tools_personality::store as personality;
 pub mod plans;
+pub mod project_crew_context;
 pub mod project_ops;
 pub mod mcp_ops;
 pub mod static_publish;

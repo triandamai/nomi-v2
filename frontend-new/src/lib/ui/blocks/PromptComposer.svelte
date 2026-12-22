@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, Check, Globe, MessageSquare, Mic, Paperclip, Plus, Presentation, X } from '@lucide/svelte';
+	import { ArrowUp, Check, Globe, MessageSquare, Mic, Paperclip, Plus, Presentation, Square, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Popover from '../primitives/Popover.svelte';
 	import ModelPicker, { type ModelOption, type ModelPickerLabels, type ThinkingLevel } from './ModelPicker.svelte';
@@ -20,16 +20,20 @@
 		buildApp?: string;
 		createDeck?: string;
 		askNomi?: string;
+		stop?: string;
+		stopAria?: string;
 	};
 
 	type Props = {
 		value?: string;
 		mode?: ComposerMode;
 		streaming?: boolean;
+		running?: boolean;
 		compact?: boolean;
 		disabled?: boolean;
 		enterSends?: boolean;
 		clearOnSubmit?: boolean;
+		showModes?: boolean;
 		showVoice?: boolean;
 		voiceState?: 'idle' | 'listening';
 		attached?: string[];
@@ -47,6 +51,7 @@
 		oninput?: () => void;
 		onkeydown?: (event: KeyboardEvent) => void;
 		onManageKeys?: () => void;
+		onstop?: () => void;
 		onsubmit?: (payload: { text: string; mode: ComposerMode }) => void;
 	};
 
@@ -54,10 +59,12 @@
 		value = $bindable(''),
 		mode = $bindable<ComposerMode>('auto'),
 		streaming = false,
+		running = false,
 		compact = false,
 		disabled = false,
 		enterSends = true,
 		clearOnSubmit = true,
+		showModes = true,
 		showVoice = true,
 		voiceState = 'idle',
 		attached = $bindable<string[]>([]),
@@ -75,6 +82,7 @@
 		oninput,
 		onkeydown: onKeyDownProp,
 		onManageKeys,
+		onstop,
 		onsubmit,
 	}: Props = $props();
 
@@ -98,11 +106,13 @@
 					: null,
 	);
 
-	const cannotSend = $derived(!value.trim() || streaming || disabled);
+	const isActive = $derived(streaming || running);
+	const showStop = $derived(isActive && Boolean(onstop));
+	const cannotSend = $derived(!value.trim() || isActive || disabled);
 
 	function handleSubmit() {
 		const clean = value.trim();
-		if (!clean || streaming || disabled) return;
+		if (!clean || isActive || disabled) return;
 		onsubmit?.({ text: clean, mode });
 		if (clearOnSubmit) value = '';
 	}
@@ -131,7 +141,7 @@
 	}
 </script>
 
-<div class="pc-root" data-compact={compact} data-nv-composer data-active={streaming}>
+<div class="pc-root" data-compact={compact} data-nv-composer data-active={isActive}>
 	<div class="pc-inner" data-nv-composer-inner>
 		{#if header}
 			{@render header()}
@@ -173,126 +183,139 @@
 					<span>{labels.attach ?? 'Attach'}</span>
 				</button>
 
-				<div class="pc-pills" role="radiogroup" aria-label={labels.modesAria ?? 'Output mode'}>
-					<button
-						type="button"
-						role="radio"
-						aria-checked={mode === 'web'}
-						class="pc-pill"
-						data-active={mode === 'web'}
-						onclick={() => (mode = mode === 'web' ? 'auto' : 'web')}
-					>
-						<Icon icon={Globe} size={12} />
-						<span>{labels.app ?? 'App'}</span>
-					</button>
-					<button
-						type="button"
-						role="radio"
-						aria-checked={mode === 'presentation'}
-						class="pc-pill"
-						data-active={mode === 'presentation'}
-						onclick={() => (mode = mode === 'presentation' ? 'auto' : 'presentation')}
-					>
-						<Icon icon={Presentation} size={12} />
-						<span>{labels.deck ?? 'Deck'}</span>
-					</button>
-					<button
-						type="button"
-						role="radio"
-						aria-checked={mode === 'chat'}
-						class="pc-pill"
-						data-active={mode === 'chat'}
-						onclick={() => (mode = mode === 'chat' ? 'auto' : 'chat')}
-					>
-						<Icon icon={MessageSquare} size={12} />
-						<span>{labels.chat ?? 'Chat'}</span>
-					</button>
-				</div>
+				{#if showModes}
+					<div class="pc-pills" role="radiogroup" aria-label={labels.modesAria ?? 'Output mode'}>
+						<button
+							type="button"
+							role="radio"
+							aria-checked={mode === 'web'}
+							class="pc-pill"
+							data-active={mode === 'web'}
+							onclick={() => (mode = mode === 'web' ? 'auto' : 'web')}
+						>
+							<Icon icon={Globe} size={12} />
+							<span>{labels.app ?? 'App'}</span>
+						</button>
+						<button
+							type="button"
+							role="radio"
+							aria-checked={mode === 'presentation'}
+							class="pc-pill"
+							data-active={mode === 'presentation'}
+							onclick={() => (mode = mode === 'presentation' ? 'auto' : 'presentation')}
+						>
+							<Icon icon={Presentation} size={12} />
+							<span>{labels.deck ?? 'Deck'}</span>
+						</button>
+						<button
+							type="button"
+							role="radio"
+							aria-checked={mode === 'chat'}
+							class="pc-pill"
+							data-active={mode === 'chat'}
+							onclick={() => (mode = mode === 'chat' ? 'auto' : 'chat')}
+						>
+							<Icon icon={MessageSquare} size={12} />
+							<span>{labels.chat ?? 'Chat'}</span>
+						</button>
+					</div>
+				{/if}
 			</div>
 
 			<div class="pc-bar">
 				<div class="pc-bar-lead">
 					<div class="pc-mobile-tools">
-						<Popover bind:open={toolsOpen} align="start" ariaLabel={labels.modesAria ?? 'Attach and mode'}>
-							{#snippet trigger()}
+						{#if showModes}
+							<Popover bind:open={toolsOpen} align="start" ariaLabel={labels.modesAria ?? 'Attach and mode'}>
+								{#snippet trigger()}
+									<button
+										type="button"
+										class="pc-plus-btn"
+										aria-label={labels.attachAria ?? 'Attach file or choose mode'}
+										aria-expanded={toolsOpen}
+										aria-haspopup="dialog"
+										onclick={() => (toolsOpen = !toolsOpen)}
+									>
+										<Icon icon={Plus} size={16} />
+									</button>
+								{/snippet}
+								{#snippet content()}
+									<div class="pc-sheet">
+										<div class="pc-sheet-group">
+											<button type="button" class="pc-sheet-row" onclick={handleAttach}>
+												<span class="pc-sheet-ic"><Icon icon={Paperclip} size={16} /></span>
+												<span class="pc-sheet-label">{labels.attach ?? 'Attach'}</span>
+											</button>
+										</div>
+										<span class="pc-sheet-head">{labels.modesAria ?? 'Output mode'}</span>
+										<div class="pc-sheet-group">
+											<button
+												type="button"
+												class="pc-sheet-row"
+												data-active={mode === 'web'}
+												onclick={() => pickMode('web')}
+											>
+												<span class="pc-sheet-ic"><Icon icon={Globe} size={16} /></span>
+												<span class="pc-sheet-label">{labels.app ?? 'App'}</span>
+												{#if mode === 'web'}
+													<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+												{/if}
+											</button>
+											<button
+												type="button"
+												class="pc-sheet-row"
+												data-active={mode === 'presentation'}
+												onclick={() => pickMode('presentation')}
+											>
+												<span class="pc-sheet-ic"><Icon icon={Presentation} size={16} /></span>
+												<span class="pc-sheet-label">{labels.deck ?? 'Deck'}</span>
+												{#if mode === 'presentation'}
+													<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+												{/if}
+											</button>
+											<button
+												type="button"
+												class="pc-sheet-row"
+												data-active={mode === 'chat'}
+												onclick={() => pickMode('chat')}
+											>
+												<span class="pc-sheet-ic"><Icon icon={MessageSquare} size={16} /></span>
+												<span class="pc-sheet-label">{labels.chat ?? 'Chat'}</span>
+												{#if mode === 'chat'}
+													<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+												{/if}
+											</button>
+										</div>
+									</div>
+								{/snippet}
+							</Popover>
+
+							{#if activeModeLabel}
 								<button
 									type="button"
-									class="pc-plus-btn"
-									aria-label={labels.attachAria ?? 'Attach file or choose mode'}
-									aria-expanded={toolsOpen}
-									aria-haspopup="dialog"
-									onclick={() => (toolsOpen = !toolsOpen)}
+									class="pc-mode-chip"
+									aria-label={`${activeModeLabel}`}
+									onclick={() => (mode = 'auto')}
 								>
-									<Icon icon={Plus} size={16} />
+									{#if mode === 'web'}
+										<Icon icon={Globe} size={12} />
+									{:else if mode === 'presentation'}
+										<Icon icon={Presentation} size={12} />
+									{:else}
+										<Icon icon={MessageSquare} size={12} />
+									{/if}
+									<span class="pc-mode-chip-text">{activeModeLabel}</span>
+									<Icon icon={X} size={12} />
 								</button>
-							{/snippet}
-							{#snippet content()}
-								<div class="pc-sheet">
-									<div class="pc-sheet-group">
-										<button type="button" class="pc-sheet-row" onclick={handleAttach}>
-											<span class="pc-sheet-ic"><Icon icon={Paperclip} size={16} /></span>
-											<span class="pc-sheet-label">{labels.attach ?? 'Attach'}</span>
-										</button>
-									</div>
-									<span class="pc-sheet-head">{labels.modesAria ?? 'Output mode'}</span>
-									<div class="pc-sheet-group">
-										<button
-											type="button"
-											class="pc-sheet-row"
-											data-active={mode === 'web'}
-											onclick={() => pickMode('web')}
-										>
-											<span class="pc-sheet-ic"><Icon icon={Globe} size={16} /></span>
-											<span class="pc-sheet-label">{labels.app ?? 'App'}</span>
-											{#if mode === 'web'}
-												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
-											{/if}
-										</button>
-										<button
-											type="button"
-											class="pc-sheet-row"
-											data-active={mode === 'presentation'}
-											onclick={() => pickMode('presentation')}
-										>
-											<span class="pc-sheet-ic"><Icon icon={Presentation} size={16} /></span>
-											<span class="pc-sheet-label">{labels.deck ?? 'Deck'}</span>
-											{#if mode === 'presentation'}
-												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
-											{/if}
-										</button>
-										<button
-											type="button"
-											class="pc-sheet-row"
-											data-active={mode === 'chat'}
-											onclick={() => pickMode('chat')}
-										>
-											<span class="pc-sheet-ic"><Icon icon={MessageSquare} size={16} /></span>
-											<span class="pc-sheet-label">{labels.chat ?? 'Chat'}</span>
-											{#if mode === 'chat'}
-												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
-											{/if}
-										</button>
-									</div>
-								</div>
-							{/snippet}
-						</Popover>
-
-						{#if activeModeLabel}
+							{/if}
+						{:else}
 							<button
 								type="button"
-								class="pc-mode-chip"
-								aria-label={`${activeModeLabel}`}
-								onclick={() => (mode = 'auto')}
+								class="pc-plus-btn"
+								aria-label={labels.attachAria ?? 'Attach file'}
+								onclick={handleAttach}
 							>
-								{#if mode === 'web'}
-									<Icon icon={Globe} size={12} />
-								{:else if mode === 'presentation'}
-									<Icon icon={Presentation} size={12} />
-								{:else}
-									<Icon icon={MessageSquare} size={12} />
-								{/if}
-								<span class="pc-mode-chip-text">{activeModeLabel}</span>
-								<Icon icon={X} size={12} />
+								<Icon icon={Plus} size={16} />
 							</button>
 						{/if}
 					</div>
@@ -323,18 +346,30 @@
 							<Icon icon={Mic} size={15} />
 						</button>
 					{/if}
-					<button
-						type="button"
-						class="pc-send"
-						disabled={cannotSend}
-						aria-disabled={cannotSend ? 'true' : undefined}
-						aria-busy={streaming}
-						aria-label={ctaLabel}
-						onclick={handleSubmit}
-					>
-						<span class="pc-send-label">{ctaLabel}</span>
-						<Icon icon={ArrowUp} size={15} />
-					</button>
+					{#if showStop}
+						<button
+							type="button"
+							class="pc-stop"
+							aria-label={labels.stopAria ?? labels.stop ?? 'Stop generating'}
+							onclick={() => onstop?.()}
+						>
+							<Icon icon={Square} size={13} />
+							<span class="pc-send-label">{labels.stop ?? 'Stop'}</span>
+						</button>
+					{:else}
+						<button
+							type="button"
+							class="pc-send"
+							disabled={cannotSend}
+							aria-disabled={cannotSend ? 'true' : undefined}
+							aria-busy={isActive}
+							aria-label={ctaLabel}
+							onclick={handleSubmit}
+						>
+							<span class="pc-send-label">{ctaLabel}</span>
+							<Icon icon={ArrowUp} size={15} />
+						</button>
+					{/if}
 				</div>
 			</div>
 		</div>
@@ -345,6 +380,10 @@
 	.pc-root {
 		width: 100%;
 		container-type: inline-size;
+	}
+
+	.pc-root::before {
+		inset: 0;
 	}
 
 	.pc-inner {
@@ -498,7 +537,7 @@
 	.pc-pill[data-active='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-bar {
@@ -552,7 +591,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		flex-shrink: 0;
 		touch-action: manipulation;
@@ -584,7 +623,7 @@
 	.pc-sheet-head {
 		padding: 2px 4px 0;
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		color: var(--nv-text-3);
 	}
@@ -618,7 +657,7 @@
 	.pc-sheet-row[data-active='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-sheet-row:active {
@@ -737,7 +776,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 12.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
@@ -754,7 +793,39 @@
 		cursor: not-allowed;
 	}
 
-	@media (pointer: coarse) {
+	.pc-stop {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		height: 32px;
+		padding-inline: 13px;
+		border-radius: 9px;
+		border: 1px solid color-mix(in oklab, var(--nv-danger) 35%, var(--nv-border));
+		background: var(--nv-danger-soft);
+		color: var(--nv-danger);
+		font-size: var(--nv-text-control);
+		font-weight: var(--nv-weight-medium, 500);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-stop:active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pc-stop:hover {
+			background: color-mix(in oklab, var(--nv-danger) 22%, transparent);
+		}
+	}
+
+	@media (max-width: 768px), (pointer: coarse) {
 		.pc-input {
 			font-size: 16px;
 		}
@@ -763,19 +834,18 @@
 	@container (max-width: 620px) {
 		.pc-inner {
 			gap: 8px;
-			padding: 13px 13px 10px;
+			padding: 12px 12px 8px;
 		}
 
 		.pc-input {
-			font-size: 16px;
 			line-height: 1.42;
 			min-height: 36px;
 			max-height: 132px;
-			padding-inline: 2px;
+			padding-inline: 4px;
 		}
 
 		.pc-foot {
-			padding-top: 2px;
+			padding-top: 0;
 			border-top: 0;
 		}
 
@@ -804,7 +874,8 @@
 			height: 34px;
 		}
 
-		.pc-send {
+		.pc-send,
+		.pc-stop {
 			width: 34px;
 			height: 34px;
 			padding-inline: 0;

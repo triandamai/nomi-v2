@@ -239,7 +239,7 @@
 	.pb-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -413,7 +413,7 @@
 
 	.pb-tl-at {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 	}
@@ -505,7 +505,7 @@
 
 	.pb-pct {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text);
 	}

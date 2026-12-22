@@ -275,6 +275,66 @@ describe('v4 agent response blocks', () => {
 		host.remove();
 	});
 
+	it('renders optional review action and custom aria labels in ApprovalCard with 2-over-1 mobile footer geometry', async () => {
+		await page.viewport(390, 844);
+		for (const width of [360, 320]) {
+			const host = inRoot(width, 'light');
+			const onApprove = vi.fn();
+			const onDeny = vi.fn();
+			const onReview = vi.fn();
+			await render(ApprovalCard, {
+				target: host,
+				props: {
+					agent: 'koda',
+					title: "Sari's change is ready to publish",
+					subtitle: '2 files · asked 14:04',
+					status: 'pending',
+					fields: [
+						{ key: 'Requested by', value: 'Sari Wulandari' },
+						{ key: 'Changed files', value: '2 files' },
+					],
+					approveLabel: 'Publish',
+					denyLabel: 'Decline',
+					denyAriaLabel: 'Decline Sari Wulandari’s request',
+					reviewLabel: 'Review in preview',
+					onApprove,
+					onDeny,
+					onReview,
+				},
+			});
+
+			const card = host.querySelector('section.ap-card') as HTMLElement;
+			expect(card).not.toBeNull();
+			const reviewBtn = page.getByRole('button', { name: 'Review in preview' });
+			const declineBtn = page.getByRole('button', { name: 'Decline Sari Wulandari’s request' });
+			const publishBtn = page.getByRole('button', { name: 'Publish' });
+
+			await expect.element(reviewBtn).toBeVisible();
+			await expect.element(declineBtn).toBeVisible();
+			await expect.element(publishBtn).toBeVisible();
+
+			const declineRect = declineBtn.element().getBoundingClientRect();
+			const reviewRect = reviewBtn.element().getBoundingClientRect();
+			const publishRect = publishBtn.element().getBoundingClientRect();
+
+			expect(declineRect.height).toBeGreaterThanOrEqual(44);
+			expect(reviewRect.height).toBeGreaterThanOrEqual(44);
+			expect(publishRect.height).toBeGreaterThanOrEqual(44);
+			expect(Math.abs(declineRect.width - reviewRect.width)).toBeLessThanOrEqual(2);
+			expect(publishRect.top).toBeGreaterThanOrEqual(declineRect.bottom - 1);
+			expect(publishRect.width).toBeGreaterThan(declineRect.width * 1.6);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+			await userEvent.click(reviewBtn);
+			await userEvent.click(declineBtn);
+			await userEvent.click(publishBtn);
+			expect(onReview).toHaveBeenCalledTimes(1);
+			expect(onDeny).toHaveBeenCalledTimes(1);
+			expect(onApprove).toHaveBeenCalledTimes(1);
+			host.remove();
+		}
+	});
+
 	it('prevents layout shift on CodeDiffCard copy and focuses first invalid field on InteractiveFormCard', async () => {
 		const host = inRoot(390);
 		await render(CodeDiffCard, {

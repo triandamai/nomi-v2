@@ -1,0 +1,1297 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { render } from 'vitest-browser-svelte';
+import { page, userEvent } from 'vitest/browser';
+import '$lib/ui/tokens.css';
+
+const mockLiveState = vi.hoisted(() => ({
+	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
+	pointers: {} as Record<string, { name: string; x: number; y: number; view: string; at: number }>,
+	focuses: {} as Record<string, { view: 'preview' | 'design' | 'code' | 'terminal'; name: string; at: number; path?: string; line?: number; device?: 'desktop' | 'phone'; rx?: number; ry?: number }>,
+}));
+
+vi.mock('$lib/chat/events', () => ({
+	connectChat: () => () => {},
+}));
+
+vi.mock('$lib/projects/live.svelte', () => {
+	class ProjectLive {
+		people: typeof mockLiveState.people;
+		me: string | null = 'u1';
+		pointers: typeof mockLiveState.pointers;
+		focuses: typeof mockLiveState.focuses;
+
+		constructor() {
+			this.people = [...mockLiveState.people];
+			this.pointers = { ...mockLiveState.pointers };
+			this.focuses = { ...mockLiveState.focuses };
+		}
+
+		start() {}
+		stop() {}
+		moveTo() {}
+		point() {}
+		sendFocus() {}
+		requestFollowSync() {}
+		onDeployChange() {
+			return () => {};
+		}
+		onSandboxChange() {
+			return () => {};
+		}
+		onFollowSyncRequest() {
+			return () => {};
+		}
+	}
+	return { ProjectLive };
+});
+
+import { toasts } from '$lib/toasts';
+import WorkspacePage from './WorkspacePage.svelte';
+import type { PageData } from './$types';
+
+type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
+
+function makeData(overrides?: {
+	phone?: boolean;
+	theme?: 'dark' | 'light' | 'system';
+	name?: string;
+	liveUrl?: string | null;
+	preview?: string | null;
+	available?: boolean;
+	role?: 'admin' | 'member' | 'viewer';
+	publishes?: Record<string, unknown>[];
+	unpublishedChanges?: number | null;
+	files?: { path: string; size: number }[];
+	database?: boolean;
+	sandbox?: boolean;
+	hasDesign?: boolean;
+}): WorkspaceData {
+	const name = overrides?.name ?? 'warung-kopi-menu';
+	const liveUrl = overrides && 'liveUrl' in overrides ? overrides.liveUrl : null;
+	const available = overrides?.available ?? true;
+	const role = overrides?.role ?? 'admin';
+	const files =
+		overrides?.files ?? [
+			{ path: 'index.html', size: 120 },
+			{ path: 'menu/items.json', size: 42 },
+		];
+	const publishes = overrides?.publishes ?? [];
+	const preview =
+		overrides && 'preview' in overrides
+			? overrides.preview
+			: 'about:blank';
+
+	return {
+		v4: true,
+		title: name,
+		phone: overrides?.phone ?? false,
+		theme: overrides?.theme ?? 'dark',
+		now: '2026-12-18T10:00:00Z',
+		timeZone: 'Asia/Jakarta',
+		deviceId: 'dev-1',
+		unread: 0,
+		chats: 1,
+		recents: [],
+		workspaces: [],
+		projectsWorkspace: null,
+		person: { id: 'u1', name: 'Mario Prasetyo', email: 'mario@kopi.id', avatar: null },
+		usage: null,
+		crew: {
+			summary: { total: 2, active: 0 },
+			rows: [
+				{ id: 'koda', name: 'Koda', role: 'Builder', state: 'idle' },
+				{ id: 'nomi', name: 'Nomi', role: 'Lead', state: 'idle' },
+			],
+		},
+		releaseNotes: [],
+		legal: null,
+		restored: false,
+		chat: {
+			id: 's1',
+			title: name,
+			meta: 'Project chat',
+			pinned: false,
+			inProjectId: 'p1',
+			chatType: null,
+			parentSessionId: null,
+			parentTitle: null,
+			externalRefId: null,
+			subSessionCount: 0,
+		},
+		subSessions: [],
+		messages: [],
+		hasOlder: false,
+		projects: [],
+		thinking: 'medium',
+		models: { groups: [], current: null },
+		model: null,
+		agentStatus: null,
+		genUiEnabled: false,
+		fromSupport: false,
+		preview,
+		project: {
+			id: 'p1',
+			name,
+			description: 'Kasir dan menu harian Warung Kopi Bu Siti',
+			kind: 'app',
+			session_id: 's1',
+			org_id: 'org-1',
+			org_name: 'Kopi Kita',
+			status: 'ready',
+			stack: 'static',
+			version: 2,
+			files,
+			seo: null,
+		},
+		live: liveUrl ? { url: liveUrl, deploys: 1 } : null,
+		domain: null,
+		deploy: {
+			available,
+			role,
+			url: liveUrl,
+			unpublished_changes: overrides && 'unpublishedChanges' in overrides ? overrides.unpublishedChanges : 2,
+			backend_setup: null,
+			publishes,
+		},
+		address: {
+			hostname: liveUrl ? 'warung-kopi.apps.nomi.build' : null,
+			subdomain: liveUrl ? 'warung-kopi' : null,
+			base_domain: 'apps.nomi.build',
+			url: liveUrl,
+			pending_hostname: null,
+			can_edit: role === 'admin',
+		},
+		people: {
+			me: 'u1',
+			my_role: role,
+			access: 'org',
+			people: [
+				{ user_id: 'u1', name: 'Mario Prasetyo', email: 'mario@kopi.id', avatar_url: null, project_role: 'admin', is_owner: true },
+				{ user_id: 'u2', name: 'Sari Wulandari', email: 'sari@kopi.id', avatar_url: null, project_role: 'member', is_owner: false },
+			],
+		},
+		secrets: {
+			can_edit: role === 'admin',
+			secrets: [{ name: 'QRIS_KEY', updated_at: '2026-12-18T09:00:00Z', updated_by_name: 'Mario Prasetyo' }],
+		},
+		showcase: {
+			showcase: false,
+			can_edit: role === 'admin',
+		},
+		sandbox: overrides?.sandbox ?? false,
+		deviceRun: false,
+		database: overrides?.database ?? true,
+		ownDomains: [],
+		design: overrides?.hasDesign
+			? {
+					directions: {
+						directions: [
+							{ id: 'd1', name: 'Warm Paper', description: 'Clean editorial menu', tokens: { bg: '#fff', fg: '#111', accent: '#10b981' } },
+						],
+					},
+					previews: [
+						{
+							version: 1,
+							kind: 'web',
+							direction_id: 'd1',
+							title: 'Warm Paper',
+							pages: [{ path: 'index.html', title: 'Home' }],
+							elements: [],
+							preview_token: 'ab'.repeat(32),
+							published_url: null,
+							created_at: '2026-12-18T09:00:00Z',
+						},
+					],
+					feedback: [],
+					approval: null,
+				}
+			: { directions: null, previews: [], feedback: [], approval: null },
+	} as unknown as WorkspaceData;
+}
+
+function mountTarget(): HTMLElement {
+	document.body.innerHTML = '';
+	document.body.style.margin = '0';
+	document.body.style.padding = '0';
+	const host = document.createElement('div');
+	host.style.width = '100vw';
+	host.style.height = '100dvh';
+	document.body.append(host);
+	return host;
+}
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+function setupFetch(overrides?: {
+	queue?: unknown[];
+	requests?: unknown[];
+	issues?: { columns: unknown[] };
+	fileText?: string;
+}) {
+	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+		if (url.includes('/queue')) {
+			return new Response(JSON.stringify({ asks: overrides?.queue ?? [] }), { status: 200 });
+		}
+		if (url.includes('/requests')) {
+			return new Response(JSON.stringify({ requests: overrides?.requests ?? [] }), { status: 200 });
+		}
+		if (url.includes('/deploy') && init?.method === 'DELETE') {
+			return new Response(JSON.stringify({ ok: true }), { status: 200 });
+		}
+		if (url.includes('/deploy')) {
+			return new Response(
+				JSON.stringify({ available: true, role: 'admin', url: null, unpublished_changes: 2, backend_setup: null, publishes: [] }),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/file')) {
+			return new Response(
+				JSON.stringify({
+					binary: false,
+					content: overrides?.fileText ?? '<h1>Warung Kopi Bu Siti</h1>\n<p>Kopi susu gula aren</p>\n<p>Es kopi</p>',
+				}),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/issues')) {
+			return new Response(
+				JSON.stringify(
+					overrides?.issues ?? {
+						columns: [
+							{ id: 'ready', fixed: 'ready', name: 'Ready', issues: [] },
+							{ id: 'done', fixed: 'done', name: 'Done', issues: [] },
+						],
+					},
+				),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/database/relay')) {
+			return new Response(JSON.stringify({ backend: 'postgres' }), { status: 200 });
+		}
+		if (url.includes('/database')) {
+			return new Response(JSON.stringify({ tables: [], table: null, rows: null }), { status: 200 });
+		}
+		if (url.includes('/export/summary')) {
+			return new Response(JSON.stringify({ files: 2, bytes: 2048, database: 'none', env: ['QRIS_KEY'] }), { status: 200 });
+		}
+		if (url.includes('/skills')) {
+			return new Response(JSON.stringify({ skills: [] }), { status: 200 });
+		}
+		if (url.includes('/personalize')) {
+			return new Response(
+				JSON.stringify({
+					personal: { content: '', updated_at: null },
+					organization: { content: '', updated_at: null },
+					app: { content: '', updated_at: null },
+					max_chars: 10000,
+					can_edit_personalize: true,
+					plan_slug: 'pro',
+					plan_name: 'Pro',
+				}),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/transfer')) {
+			return new Response(JSON.stringify([]), { status: 200 });
+		}
+		return new Response(JSON.stringify({ ok: true }), { status: 200 });
+	});
+}
+
+beforeEach(() => {
+	mockLiveState.people = [];
+	mockLiveState.pointers = {};
+	mockLiveState.focuses = {};
+	toasts.clear();
+});
+
+afterEach(() => {
+	fetchSpy?.mockRestore();
+	toasts.clear();
+	vi.restoreAllMocks();
+});
+
+describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
+	it('renders desktop 1280x800 v4 split workspace in dark & light with tools, CodeBrowser, DesignStudio, BuildConsole, PresenceStrip, and Publish Stop', async () => {
+		await page.viewport(1280, 800);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+		];
+		mockLiveState.pointers = {
+			u2: { name: 'Sari Wulandari', x: 0.42, y: 0.35, view: 'preview', at: Date.now() },
+		};
+		setupFetch({
+			queue: [
+				{ id: 'q1', text: 'Rename the shop', who: 'Mario Prasetyo', mine: true, state: 'running', created_at: '2026-12-18T10:00:00Z' },
+				{ id: 'q2', text: 'Make Pre-order green', who: 'Mario Prasetyo', mine: true, state: 'next', created_at: '2026-12-18T10:00:05Z' },
+				{ id: 'q3', text: 'Add nasi uduk section', who: 'Sari Wulandari', mine: false, state: 'queued', created_at: '2026-12-18T10:00:10Z' },
+			],
+			requests: [
+				{
+					id: 'req-1',
+					environment: 'production',
+					note: 'Updated menu prices',
+					status: 'pending',
+					requested_by: 'u2',
+					requested_by_name: 'Sari Wulandari',
+					decided_by_name: null,
+					decided_at: null,
+					publish_id: null,
+					created_at: '2026-12-18T10:00:00Z',
+				},
+			],
+		});
+
+		const runningData = makeData({
+			theme: 'dark',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+			hasDesign: true,
+			publishes: [
+				{
+					id: 'pub-2',
+					version: 2,
+					environment: 'production',
+					status: 'running',
+					is_live: false,
+					can_roll_back: false,
+					rollback_of_version: null,
+					created_at: '2026-12-18T09:59:30Z',
+					finished_at: null,
+					created_by: 'Mario Prasetyo',
+					started_by_agent: null,
+					error: null,
+					failure: null,
+				},
+			],
+		});
+
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: runningData },
+		});
+
+		const root = container.querySelector('[data-nv-root]');
+		expect(root).not.toBeNull();
+		expect(root?.getAttribute('data-theme')).toBe('dark');
+
+		await expect.element(page.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/projects');
+		await expect.element(page.getByRole('banner').getByText('warung-kopi-menu', { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('separator', { name: 'Resize chat' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await tick();
+		const consoleBtn = container.querySelector('.bc-bar') as HTMLButtonElement | null;
+		expect(consoleBtn).not.toBeNull();
+		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('false');
+		await userEvent.click(consoleBtn!);
+		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('true');
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await tick();
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+
+		const presenceBtn = page.getByRole('button', { name: 'People here: Sari Wulandari' });
+		await expect.element(presenceBtn).toBeVisible();
+		await presenceBtn.click();
+		await expect.element(page.getByText('In this project · 2')).toBeVisible();
+		await expect.element(page.getByText('Mario Prasetyo (you)')).toBeVisible();
+		await page.getByRole('button', { name: 'Follow' }).click();
+		await expect.element(page.getByText('Following Sari Wulandari · Code · index.html')).toBeVisible();
+		await expect.element(page.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'true');
+		await page.getByRole('button', { name: 'Stop following' }).click();
+
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toHaveAttribute('aria-checked', 'true');
+		expect(container.querySelector('[data-peer-cursor]')).not.toBeNull();
+
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await expect.element(page.getByRole('treeitem', { name: /index\.html/ })).toBeVisible();
+
+		await page.getByRole('radio', { name: 'Design' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Design' })).toHaveAttribute('aria-checked', 'true');
+
+		const chat = page.getByRole('region', { name: 'Chat' });
+		await expect.element(chat.getByRole('region', { name: '3 asks in line' })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: /Do Sari.s first/ })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: 'Review in preview', exact: true })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: 'Decline Sari Wulandari’s request' })).toBeVisible();
+
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		const spine = container.querySelector('aside[aria-label="Primary navigation"]');
+		expect(spine).not.toBeNull();
+		expect(Math.round(spine!.getBoundingClientRect().width)).toBe(54);
+		expect(Math.round(tools.element().getBoundingClientRect().width)).toBe(256);
+		await expect.element(tools.getByRole('tab', { name: 'Crew' })).toBeVisible();
+		await expect.element(tools.getByRole('tab', { name: 'App' })).toHaveAttribute('aria-selected', 'true');
+		await expect.element(tools.getByRole('link', { name: /Create new app/ })).toBeVisible();
+		await expect.element(tools.getByText('Build', { exact: true })).toBeVisible();
+		await expect.element(tools.getByText('Data & Ops', { exact: true })).toBeVisible();
+		await expect.element(tools.getByText('Publish & Ownership', { exact: true })).toBeVisible();
+		await expect.element(tools.getByRole('button', { name: /Export full repo/ })).toBeVisible();
+
+		for (const toolName of ['Deployments', 'Database', 'Issues', 'Domain', 'Settings']) {
+			await tools.getByRole('button', { name: toolName }).click();
+			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'true');
+			expect(container.querySelector('.ws-drawer-scrim')).toBeNull();
+			expect(container.querySelector('.ws-drawer')).toBeNull();
+			await userEvent.keyboard('{Escape}');
+			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'false');
+		}
+
+		const resizeHandle = page.getByRole('separator', { name: 'Resize chat' }).element() as HTMLElement;
+		const beforeWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
+		resizeHandle.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBeGreaterThan(beforeWidth);
+		await userEvent.keyboard('{ArrowLeft}');
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(beforeWidth);
+
+		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
+		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
+		await expect.element(stopBtn).toBeVisible();
+		await stopBtn.click();
+		expect(fetchSpy).toHaveBeenCalledWith(
+			'/projects/p1/deploy?publishId=pub-2',
+			expect.objectContaining({ method: 'DELETE' }),
+		);
+
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('adapts cleanly on tablet 820x1180 in light mode with zero overflow and accessible tools', async () => {
+		await page.viewport(820, 1180);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: makeData({ theme: 'light', liveUrl: 'https://warung-kopi.apps.nomi.build' }) },
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('light');
+		await expect.element(page.getByRole('link', { name: 'Back to projects' })).toBeVisible();
+		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
+		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+
+		const toolsTrigger = page.getByRole('button', { name: 'Workspace tools' });
+		await expect.element(toolsTrigger).toBeVisible();
+		await toolsTrigger.click();
+		const tabletTools = page.getByRole('navigation', { name: 'Project tools' });
+		await expect.element(tabletTools).toBeVisible();
+		expect(Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
+		const scrim = container.querySelector('.as-scrim') as HTMLElement | null;
+		expect(scrim).not.toBeNull();
+		scrim!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+		await tick();
+		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
+
+		await toolsTrigger.click();
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
+		expect(container.querySelector('.ws-drawer-scrim')).toBeNull();
+		await expect.element(page.getByRole('button', { name: 'Close' })).toBeVisible();
+		await page.getByRole('button', { name: 'Close' }).click();
+
+		const headerEl = page.getByRole('banner').element();
+		const headerRight = headerEl.getBoundingClientRect().right;
+		for (const btn of headerEl.querySelectorAll('button')) {
+			const rect = btn.getBoundingClientRect();
+			if (rect.width > 0) expect(rect.right).toBeLessThanOrEqual(headerRight + 1);
+		}
+
+		const paneSwitch = page.getByRole('radiogroup', { name: 'Workspace pane' });
+		await paneSwitch.getByRole('radio', { name: 'Stage' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Code' })).toBeVisible();
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('supports member Ask to publish, Asked to publish, and Take it back with single topbar button', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({
+			requests: [
+				{
+					id: 'req-self',
+					requested_by: 'u1',
+					requested_by_name: 'Mario Prasetyo',
+					environment: 'production',
+					note: 'Ready to go live',
+					status: 'pending',
+					created_at: '2026-12-18T10:00:00Z',
+					decided_by_name: null,
+					decided_at: null,
+					publish_id: null,
+				},
+			],
+		});
+		const memberData = makeData({
+			role: 'member',
+			available: false,
+			liveUrl: null,
+			publishes: [],
+		});
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: memberData },
+		});
+
+		const askedBtn = page.getByRole('button', { name: 'Asked to publish' });
+		await expect.element(askedBtn).toBeVisible();
+		expect(document.querySelectorAll('button').length).toBeGreaterThan(0);
+		await askedBtn.click();
+		await expect.element(page.getByRole('button', { name: 'Take it back' })).toBeVisible();
+	});
+
+	it('shows mobile failed-publish log/fix actions and presence follow banner', async () => {
+		await page.viewport(390, 844);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'preview', path: null },
+		];
+		setupFetch();
+		const failedData = makeData({
+			phone: true,
+			theme: 'dark',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+			publishes: [
+				{
+					id: 'pub-fail',
+					version: 3,
+					environment: 'production',
+					status: 'failed',
+					is_live: false,
+					can_roll_back: false,
+					rollback_of_version: null,
+					summary: 'Failed build',
+					error: 'Missing build entry script',
+					created_at: '2026-12-18T10:05:00Z',
+					finished_at: '2026-12-18T10:06:00Z',
+				},
+			],
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: failedData },
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('dark');
+		const presenceStrip = page.getByRole('button', { name: /Sari Wulandari/ });
+		await expect.element(presenceStrip).toBeVisible();
+		await presenceStrip.click();
+		await page.getByRole('button', { name: 'Follow Sari Wulandari' }).click();
+		await expect.element(page.getByText(/Following Sari Wulandari/)).toBeVisible();
+		await page.getByRole('button', { name: 'Stop' }).click();
+
+		await page.getByRole('radiogroup', { name: 'Chat or preview' }).getByRole('radio', { name: 'Chat' }).click();
+		const alertEl = page.getByRole('alert');
+		await expect.element(alertEl.getByRole('button', { name: 'View log' })).toBeVisible();
+		await alertEl.getByRole('button', { name: 'Fix it' }).click();
+		await expect.element(page.getByLabelText(/Publish log/)).toBeVisible();
+		expect(container.querySelector('.cv-v4-quote-snip')?.textContent).toContain('Missing build entry script');
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+	});
+
+	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					phone: true,
+					theme: 'light',
+					liveUrl: null,
+					available: false,
+					database: false,
+					publishes: [],
+				}),
+			},
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('light');
+		await expect.element(page.getByRole('heading', { level: 1, name: 'warung-kopi-menu' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Project options' })).toBeVisible();
+		expect(document.querySelectorAll('a[aria-label="Back to projects"]').length).toBe(0);
+		expect(document.querySelectorAll('nav[aria-label="Project tools"]').length).toBe(0);
+
+		const switcher = page.getByRole('radiogroup', { name: 'Chat or preview' });
+		await expect.element(switcher.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
+		expect(document.querySelectorAll('textarea[aria-label="Message"]').length).toBe(1);
+		const composer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(parseFloat(getComputedStyle(composer).fontSize)).toBeGreaterThanOrEqual(16);
+
+		const backBtn = page.getByRole('button', { name: 'Back', exact: true }).element();
+		const optsBtn = page.getByRole('button', { name: 'Project options' }).element();
+		expect(backBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(optsBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+		await switcher.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+		await expect.element(page.getByRole('radio', { name: 'Phone' })).toHaveAttribute('aria-checked', 'true');
+
+		const frameEl = container.querySelector('iframe[title="warung-kopi-menu"]') as HTMLIFrameElement;
+		expect(Math.round(frameEl.getBoundingClientRect().width)).toBe(390);
+
+		await page.getByRole('radio', { name: 'Desktop' }).click();
+		await expect.element(page.getByText('1440 px wide, scaled to fit · pinch to zoom')).toBeVisible();
+		const scaledFrame = container.querySelector('iframe[title="warung-kopi-menu"]') as HTMLIFrameElement;
+		expect(scaledFrame.getAttribute('style')).toMatch(/width: 1440px/);
+		const cardEl = scaledFrame.parentElement?.parentElement as HTMLElement;
+		expect(Math.round(cardEl.getBoundingClientRect().height)).toBe(240);
+
+		const askBar = page.getByRole('button', { name: 'Ask Koda for a change…' });
+		expect(askBar.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		await askBar.click();
+		await expect.element(switcher.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
+
+		await page.getByRole('button', { name: 'Project options' }).click();
+		const toolsDlg = page.getByRole('dialog', { name: 'warung-kopi-menu' });
+		await expect.element(toolsDlg.getByText('No Database: this site doesn’t store data.')).toBeVisible();
+		await toolsDlg.getByRole('button', { name: /^Settings/ }).click();
+		const settingsDlg = page.getByRole('dialog', { name: 'Settings' });
+		await expect.element(settingsDlg.getByRole('button', { name: /^Transfer ownership/ })).toBeVisible();
+		expect(settingsDlg.element().querySelectorAll('button').length).toBeGreaterThanOrEqual(3);
+		await settingsDlg.getByRole('button', { name: 'Close' }).click();
+
+		toasts.show({ kind: 'success', title: 'Saved menu changes' });
+		await tick();
+		await expect.element(page.getByText('Saved menu changes')).toBeVisible();
+
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+
+		await page.viewport(320, 568);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+		const compactComposer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(compactComposer.getAttribute('placeholder')).toBe('Ask Koda...');
+		const compactTitle = page.getByRole('heading', { level: 1, name: 'warung-kopi-menu' }).element();
+		expect(compactTitle.getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('chat');
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('stage');
+	});
+
+	it('renders empty state, ?run=device reload link, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					preview: null,
+					liveUrl: null,
+					available: false,
+					publishes: [],
+				}),
+			},
+		});
+
+		await expect.element(page.getByText('Nothing to preview yet')).toBeVisible();
+		expect(container.querySelectorAll('button[aria-label^="Publish"]').length).toBe(0);
+		expect(Array.from(container.querySelectorAll('button')).filter((b) => /^Publish/.test(b.textContent?.trim() ?? '')).length).toBe(0);
+		const deviceAnchor = container.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement | null;
+		expect(deviceAnchor).not.toBeNull();
+		expect(deviceAnchor?.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect(container.textContent).not.toMatch(/\b[45]\d{2}\s*·|\bERR_[A-Z0-9_]+/);
+	});
+
+	it('keeps sidebar active state exact for Secrets/Team & Access, reacts to live data-theme mutations, and polishes tablet 820px and mobile 320px layout', async () => {
+		await page.viewport(1280, 800);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+		];
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.includes('/agent-status')) return new Response('null', { status: 200 });
+			return baseFetch(input, init);
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		const secretsBtn = tools.getByRole('button', { name: /^Secrets/ });
+		const teamBtn = tools.getByRole('button', { name: /^Team & Access/ });
+		const settingsBtn = tools.getByRole('button', { name: /^App Settings/ });
+
+		await secretsBtn.click();
+		await expect.element(secretsBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+		await tick();
+		expect(container.querySelector('.ws-inline-panel')).toBeNull();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+
+		await teamBtn.click();
+		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+		await tick();
+		expect(container.querySelector('.ws-inline-panel')).toBeNull();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+
+		const rootEl = container.querySelector('[data-nv-root]') as HTMLElement;
+		const themeBtn = container.querySelector('button[aria-label="Switch to light theme"]') as HTMLButtonElement | null;
+		expect(themeBtn).not.toBeNull();
+		rootEl.setAttribute('data-theme', 'light');
+		await new Promise((r) => setTimeout(r, 30));
+		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to dark theme');
+		document.documentElement.setAttribute('data-theme', 'dark');
+		await new Promise((r) => setTimeout(r, 30));
+		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to light theme');
+		document.documentElement.removeAttribute('data-theme');
+
+		await page.viewport(820, 1180);
+		await new Promise((r) => setTimeout(r, 60));
+		const resizeHandle = page.getByRole('separator', { name: 'Resize chat' }).element() as HTMLElement;
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(320);
+
+		const psStack = container.querySelector('.ws-bar-trail .ps-stack') as HTMLElement | null;
+		expect(psStack).not.toBeNull();
+		expect(parseFloat(getComputedStyle(psStack!).gap)).toBeGreaterThanOrEqual(8);
+
+		rootEl.setAttribute('data-theme', 'light');
+		await new Promise((r) => setTimeout(r, 40));
+
+		const chatRoot = container.querySelector('.cv-root') as HTMLElement;
+		expect(chatRoot.getAttribute('data-pane')).toBe('true');
+		expect(chatRoot.getAttribute('data-theme')).toBe('light');
+
+		const composerShell = container.querySelector('[data-nv-composer]') as HTMLElement;
+		const beforeStyle = getComputedStyle(composerShell, '::before');
+		expect(beforeStyle.filter).toBe('blur(12px)');
+		expect(parseFloat(beforeStyle.opacity)).toBeGreaterThan(0);
+
+		const sendBtn = container.querySelector('.ac-send-btn') as HTMLButtonElement;
+		expect(sendBtn.disabled).toBe(true);
+		const probe = document.createElement('div');
+		probe.style.background = 'var(--nv-surface-2)';
+		probe.style.color = 'var(--nv-text-3)';
+		rootEl.append(probe);
+		const expectedBg = getComputedStyle(probe).backgroundColor;
+		const expectedFg = getComputedStyle(probe).color;
+		probe.remove();
+		expect(getComputedStyle(sendBtn).backgroundColor).toBe(expectedBg);
+		expect(getComputedStyle(sendBtn).color).toBe(expectedFg);
+
+		const tabletInput = container.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(tabletInput.getAttribute('placeholder')).toBe('Ask Koda...');
+		const inputStyle = getComputedStyle(tabletInput);
+		const measureCtx = document.createElement('canvas').getContext('2d')!;
+		measureCtx.font = `${inputStyle.fontWeight} ${inputStyle.fontSize} ${inputStyle.fontFamily}`;
+		const textWidth = measureCtx.measureText('Ask Koda...').width;
+		const innerInputWidth =
+			tabletInput.getBoundingClientRect().width -
+			parseFloat(inputStyle.paddingLeft) -
+			parseFloat(inputStyle.paddingRight);
+		expect(innerInputWidth).toBeGreaterThanOrEqual(textWidth);
+
+		await page.viewport(320, 844);
+		const mobileRender = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					phone: true,
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+					database: true,
+				}),
+			},
+		});
+
+		const mToolBtn = mobileRender.container.querySelector('.ws-m-tool-btn') as HTMLElement;
+		const mPubBtn = mobileRender.container.querySelector('.ws-m-pub') as HTMLElement;
+		expect(mToolBtn).not.toBeNull();
+		expect(mPubBtn).not.toBeNull();
+		expect(Math.round(mToolBtn.getBoundingClientRect().height)).toBe(38);
+		expect(Math.round(mPubBtn.getBoundingClientRect().height)).toBe(38);
+
+		const mobileScroller = mobileRender.container.querySelector('.cv-v4-m-pane-scroller') as HTMLElement | null;
+		expect(mobileScroller).not.toBeNull();
+		expect(parseFloat(getComputedStyle(mobileScroller!).paddingBottom)).toBeGreaterThanOrEqual(24);
+
+		await page.getByRole('button', { name: 'Project options' }).click();
+		const sheetScroll = mobileRender.container.querySelector('.ws-m-sheet-scroll') as HTMLElement;
+		const sheetFoot = mobileRender.container.querySelector('.ws-m-sheet-foot') as HTMLElement;
+		const grids = Array.from(sheetScroll.querySelectorAll('.ws-m-tools-grid')) as HTMLElement[];
+		expect(grids.length).toBe(4);
+		for (const grid of grids) {
+			const tiles = Array.from(grid.querySelectorAll('.ws-m-tool-tile')) as HTMLElement[];
+			if (tiles.length % 2 === 1) {
+				const last = tiles.at(-1)!;
+				expect(Math.round(last.getBoundingClientRect().width)).toBe(Math.round(grid.getBoundingClientRect().width));
+			}
+			for (const tile of tiles) {
+				expect(tile.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				expect(tile.getBoundingClientRect().height).toBeLessThanOrEqual(60);
+			}
+		}
+		const tileLabels = Array.from(sheetScroll.querySelectorAll('.ws-m-tool-tile')).map((el) => el.textContent?.trim() ?? '');
+		for (const required of ['Branding', 'SEO', 'Files & Media', 'Email', 'Showcase', 'Analytics', 'Roadmap', 'Personalize', 'Skills', 'Memory']) {
+			expect(tileLabels.some((label) => label.includes(required))).toBe(true);
+		}
+		expect(tileLabels.some((label) => label.includes('Monitor'))).toBe(false);
+		expect(sheetFoot.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(getComputedStyle(sheetScroll).maskImage).toBe('none');
+	});
+
+	it('aligns split 52px topbar without ws-chat-head, interactive app switcher, flush 36px console, and Secrets heading', async () => {
+		await page.viewport(1280, 800);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+			{ user_id: 'u3', name: 'Yohan Ong', view: 'preview', path: '' },
+		];
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.includes('/agent-status')) return new Response('null', { status: 200 });
+			return baseFetch(input, init);
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+
+		const headerEl = page.getByRole('banner').element() as HTMLElement;
+		expect(Math.round(headerEl.getBoundingClientRect().height)).toBe(52);
+		expect(container.querySelector('.ws-chat-head')).toBeNull();
+		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+
+		const leftCell = headerEl.querySelector('.ws-topbar-left') as HTMLElement | null;
+		const divider = container.querySelector('.sp-divider') as HTMLElement | null;
+		expect(leftCell).not.toBeNull();
+		expect(divider).not.toBeNull();
+		expect(getComputedStyle(leftCell!).borderInlineEndWidth).toBe('1px');
+		expect(Math.abs(leftCell!.getBoundingClientRect().right - (divider!.getBoundingClientRect().left + 1))).toBeLessThanOrEqual(2);
+
+		const resizeHandle = page.getByRole('separator', { name: 'Resize chat' }).element() as HTMLElement;
+		resizeHandle.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await tick();
+		expect(Math.abs(leftCell!.getBoundingClientRect().right - (divider!.getBoundingClientRect().left + 1))).toBeLessThanOrEqual(2);
+		await userEvent.keyboard('{ArrowLeft}');
+		await tick();
+
+		expect(leftCell!.querySelector('.ws-builder-ver')?.textContent?.trim()).toBe('v1');
+		const historyBtn = leftCell!.querySelector('button[aria-label="Open deployment history"]') as HTMLButtonElement | null;
+		expect(historyBtn).not.toBeNull();
+
+		const rightCell = headerEl.querySelector('.ws-topbar-right') as HTMLElement | null;
+		expect(rightCell).not.toBeNull();
+		for (const label of ['Preview', 'Design', 'Code']) {
+			const radio = page.getByRole('radio', { name: label }).element() as HTMLElement;
+			expect(rightCell!.contains(radio)).toBe(true);
+			expect(radio.querySelector('svg')).not.toBeNull();
+		}
+
+		const shareBtn = page.getByRole('button', { name: 'Share', exact: true }).element() as HTMLElement;
+		const exportBtn = page.getByRole('button', { name: 'Export repo', exact: true }).element() as HTMLElement;
+		expect(Math.round(shareBtn.getBoundingClientRect().width)).toBe(30);
+		expect(Math.round(shareBtn.getBoundingClientRect().height)).toBe(30);
+		expect(Math.round(exportBtn.getBoundingClientRect().width)).toBe(30);
+		expect(Math.round(exportBtn.getBoundingClientRect().height)).toBe(30);
+
+		const headerRight = headerEl.getBoundingClientRect().right;
+		for (const btn of headerEl.querySelectorAll('button')) {
+			const rect = btn.getBoundingClientRect();
+			if (rect.width > 0) expect(rect.right).toBeLessThanOrEqual(headerRight + 1);
+		}
+
+		const appCard = container.querySelector('.ws-app-card') as HTMLButtonElement | null;
+		expect(appCard).not.toBeNull();
+		expect(appCard?.tagName).toBe('BUTTON');
+		expect(appCard?.getAttribute('aria-expanded')).toBe('false');
+		expect(appCard?.querySelector('svg')).not.toBeNull();
+		await userEvent.click(appCard!);
+		expect(appCard?.getAttribute('aria-expanded')).toBe('true');
+		const switcherDialog = page.getByRole('dialog', { name: 'Switch app' });
+		await expect.element(switcherDialog.getByText('warung-kopi-menu')).toBeVisible();
+		await expect.element(switcherDialog.getByRole('link', { name: 'View all apps' })).toHaveAttribute('href', '/projects');
+		await expect.element(switcherDialog.getByRole('link', { name: 'Create new app' })).toHaveAttribute('href', '/projects?new=1');
+		await userEvent.keyboard('{Escape}');
+		expect(appCard?.getAttribute('aria-expanded')).toBe('false');
+
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await tick();
+		const consoleDockWrap = container.querySelector('.ws-console-dock') as HTMLElement;
+		const bcDock = container.querySelector('.bc-dock') as HTMLElement;
+		const bcBar = container.querySelector('.bc-bar') as HTMLElement;
+		expect(getComputedStyle(consoleDockWrap).paddingTop).toBe('0px');
+		expect(getComputedStyle(consoleDockWrap).paddingLeft).toBe('0px');
+		expect(getComputedStyle(bcDock).borderRadius).toBe('0px');
+		expect(getComputedStyle(bcDock).borderTopWidth).toBe('1px');
+		expect(getComputedStyle(bcDock).borderLeftWidth).toBe('0px');
+		expect(Math.round(bcBar.getBoundingClientRect().height)).toBe(36);
+
+		await userEvent.click(historyBtn!);
+		await expect.element(page.getByRole('heading', { level: 2, name: 'Deployments' })).toBeVisible();
+
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		await tools.getByRole('button', { name: /^Secrets/ }).click();
+		const inlineTitle = container.querySelector('.ws-inline-title') as HTMLElement;
+		expect(inlineTitle.textContent?.trim()).toBe('Secrets');
+		expect(getComputedStyle(inlineTitle).fontSize).toBe('17px');
+		expect(getComputedStyle(inlineTitle).fontWeight).toBe('500');
+		expect(container.querySelector('.ws-inline-sub')).toBeNull();
+
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('adopts $lib/ui PreviewBar in Preview|Code|Design order, hides v3/history during inline rename without overlap, and uses mobile 2-row bar at 768px', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+
+		const pb = container.querySelector('.ws-topbar-right .pb-shell[data-surface="flush"]') as HTMLElement | null;
+		expect(pb).not.toBeNull();
+		const radios = Array.from(pb!.querySelectorAll('[role="radio"]')) as HTMLElement[];
+		expect(radios.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
+
+		const verBtn = pb!.querySelector('.pb-ver') as HTMLElement | null;
+		expect(verBtn).not.toBeNull();
+		expect(getComputedStyle(verBtn!).display).not.toBe('none');
+
+		const dbBtn = container.querySelector('nav[aria-label="Project tools"] button[aria-pressed]:has(span)') as HTMLButtonElement | null;
+		const issuesNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] button')).find((b) =>
+			b.textContent?.trim().startsWith('Issues'),
+		) as HTMLButtonElement | undefined;
+		expect(dbBtn).not.toBeNull();
+		if (issuesNavBtn) {
+			await userEvent.click(issuesNavBtn);
+			await tick();
+			expect(container.querySelector('.ws-topbar')).toBeNull();
+			await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+			await tick();
+		}
+
+		const titleBtn = container.querySelector('.ws-title-btn') as HTMLButtonElement;
+		expect(titleBtn).not.toBeNull();
+		await userEvent.click(titleBtn);
+		await tick();
+
+		const leftCell = container.querySelector('.ws-topbar-left') as HTMLElement;
+		expect(leftCell.querySelector('.ws-builder-ver')).toBeNull();
+		expect(leftCell.querySelector('.ws-history-btn')).toBeNull();
+		const renameInput = leftCell.querySelector('.ws-rename-input') as HTMLInputElement;
+		const saveBtn = leftCell.querySelector('.ws-rename-form button[type="submit"]') as HTMLButtonElement;
+		expect(renameInput).not.toBeNull();
+		expect(saveBtn).not.toBeNull();
+		expect(renameInput.getBoundingClientRect().right).toBeLessThanOrEqual(saveBtn.getBoundingClientRect().left + 1);
+		expect(saveBtn.getBoundingClientRect().right).toBeLessThanOrEqual(leftCell.getBoundingClientRect().right + 1);
+
+		await page.viewport(768, 1024);
+		await new Promise((r) => setTimeout(r, 60));
+		const rootAt768 = container.querySelector('[data-nv-root]') as HTMLElement;
+		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
+		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(768);
+	});
+
+	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 1,
+				}),
+			},
+		});
+
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(container.querySelector('.pvs-url-pill .pvs-deploy')).toBeNull();
+
+		const codeTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement;
+		await userEvent.click(codeTab);
+		await tick();
+
+		const consoleTitle = container.querySelector('.ws-console-dock .bc-title') as HTMLElement | null;
+		expect(consoleTitle).not.toBeNull();
+		expect(consoleTitle!.textContent?.trim()).toBe('Console');
+		expect(consoleTitle!.textContent).not.toMatch(/dev server|sandbox/i);
+
+		const consoleDock = container.querySelector('.ws-console-dock') as HTMLElement;
+		const dockRect = consoleDock.getBoundingClientRect();
+		expect(dockRect.height).toBeGreaterThanOrEqual(36);
+		expect(dockRect.bottom).toBeLessThanOrEqual(801);
+
+		const designTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(3)') as HTMLButtonElement;
+		await userEvent.click(designTab);
+		await tick();
+		expect(container.querySelector('.ws-console-dock')).toBeNull();
+
+		await page.viewport(390, 844);
+		await new Promise((r) => setTimeout(r, 60));
+		const toolsBtn = container.querySelector('.ws-m-tool-btn') as HTMLButtonElement;
+		expect(toolsBtn).not.toBeNull();
+		await userEvent.click(toolsBtn);
+		await tick();
+		const buildTiles = Array.from(container.querySelectorAll('.ws-m-sheet-group:first-child .ws-m-tool-tile span')) as HTMLElement[];
+		expect(buildTiles.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
+
+		const closeBtn = container.querySelector('.ws-m-sheet-x') as HTMLButtonElement;
+		expect(closeBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+		expect(closeBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+		const sheet = container.querySelector('.ws-m-sheet') as HTMLElement;
+		const head = container.querySelector('.ws-m-sheet-head') as HTMLElement;
+		const rect = head.getBoundingClientRect();
+		const cx = rect.left + rect.width / 2;
+		const sy = rect.top + 8;
+
+		head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy }));
+		window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 90 }));
+		await tick();
+		expect(sheet.getAttribute('data-swiping')).toBe('true');
+		expect(sheet.style.transform).toContain('translateY(');
+
+		window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 320 }));
+		window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 320 }));
+		await tick();
+		expect(container.querySelector('.ws-m-sheet')).toBeNull();
+	});
+
+	it('keeps 820px tablet topbar non-overlapping with peers and switches cleanly to mobile on live 820 to 768 resize', async () => {
+		await page.viewport(820, 1180);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+			{ user_id: 'u3', name: 'Yohan Ong', view: 'preview', path: '' },
+		];
+		setupFetch({
+			queue: [
+				{
+					job_id: 'job-q-1',
+					text: 'Add promo banner',
+					author: 'Mario Prasetyo',
+					state: 'waiting',
+					created_at: '2026-12-18T10:18:00Z',
+				},
+			],
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+		await new Promise((r) => setTimeout(r, 80));
+
+		const pbLeftChildren = Array.from(
+			container.querySelectorAll('.ws-topbar-right .pb-left > *'),
+		).filter((el) => (el as HTMLElement).getBoundingClientRect().width > 0) as HTMLElement[];
+		const pbRightChildren = Array.from(
+			container.querySelectorAll('.ws-topbar-right .pb-right > *'),
+		).filter((el) => (el as HTMLElement).getBoundingClientRect().width > 0) as HTMLElement[];
+
+		const leftMaxRight = Math.max(...pbLeftChildren.map((el) => el.getBoundingClientRect().right));
+		const rightMinLeft = Math.min(...pbRightChildren.map((el) => el.getBoundingClientRect().left));
+		expect(leftMaxRight).toBeLessThanOrEqual(rightMinLeft + 1);
+
+		const orderedTopbarItems = [...pbLeftChildren, ...pbRightChildren];
+		for (let i = 0; i < orderedTopbarItems.length - 1; i += 1) {
+			const cur = orderedTopbarItems[i].getBoundingClientRect();
+			const next = orderedTopbarItems[i + 1].getBoundingClientRect();
+			expect(cur.right).toBeLessThanOrEqual(next.left + 1);
+		}
+
+		await page.viewport(768, 1024);
+		await new Promise((r) => setTimeout(r, 80));
+		const rootAt768 = container.querySelector('.ws-root') as HTMLElement;
+		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
+		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
+	});
+
+	it('keeps Build Chat @ summon crew popover unclipped, uses 13.5px desktop placeholder, avoids double-active Console rail row, and extends green split highlight through topbar', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const baseData = makeData({
+			theme: 'light',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+		});
+		(baseData as unknown as { crew: { summary: { total: number; active: number }; rows: unknown[] } }).crew = {
+			summary: { total: 3, active: 0 },
+			rows: [
+				{ id: 'koda', agent: 'koda', name: 'Koda', role: 'Builder', state: 'idle' },
+				{ id: 'sora', agent: 'sora', name: 'Sora', role: 'Designer', state: 'idle' },
+				{ id: 'dana', agent: 'dana', name: 'Dana', role: 'Finance', state: 'idle' },
+			],
+		};
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: baseData },
+		});
+		await new Promise((r) => setTimeout(r, 60));
+
+		const desktopInput = container.querySelector('.ac-stacked .ac-input') as HTMLTextAreaElement;
+		expect(parseFloat(getComputedStyle(desktopInput).fontSize)).toBeLessThanOrEqual(13.5);
+
+		const summonBtn = container.querySelector(
+			'.ac-stacked button[aria-label="Bring another crew member into this chat"]',
+		) as HTMLButtonElement | null;
+		expect(summonBtn).toBeNull();
+
+		const barWho = container.querySelector('.ws-bar-who') as HTMLElement;
+		const titleBtn = container.querySelector('.ws-title-btn') as HTMLElement;
+		const topbarActions = container.querySelector('.ws-topbar-actions') as HTMLElement;
+		const pbRight = container.querySelector('.pb-shell[data-surface="flush"] .pb-right') as HTMLElement;
+		expect(getComputedStyle(barWho).gap).toBe('4px');
+		expect(getComputedStyle(titleBtn).paddingLeft).toBe('4px');
+		expect(getComputedStyle(topbarActions).gap).toBe('4px');
+		expect(getComputedStyle(pbRight).gap).toBe('8px');
+
+		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Code',
+		) as HTMLButtonElement;
+		const consoleNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim().startsWith('Console'),
+		) as HTMLButtonElement;
+		await userEvent.click(codeNavBtn);
+		await userEvent.click(consoleNavBtn);
+		await tick();
+		expect(codeNavBtn.getAttribute('data-active')).toBe('true');
+		expect(consoleNavBtn.getAttribute('aria-pressed')).toBe('true');
+		expect(consoleNavBtn.getAttribute('data-active')).toBeNull();
+		expect(consoleNavBtn.querySelector('.ws-tool-pill')?.getAttribute('data-open')).toBe('true');
+
+		const divider = container.querySelector('.sp-divider') as HTMLElement;
+		const topbar = container.querySelector('.ws-topbar') as HTMLElement;
+		divider.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+		await tick();
+		expect(topbar.getAttribute('data-split-active')).toBe('true');
+		divider.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+		await tick();
+		expect(topbar.getAttribute('data-split-active')).toBeNull();
+	});
+
+	it('enforces 0px hairline seam continuity, flush 1px split divider, no orphan divider on collapse, and zero redundant panel titles/subtitles or uppercase Code labels', async () => {
+		await page.viewport(1440, 900);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+		await tick();
+
+		const stage = container.querySelector('.as-stage') as HTMLElement;
+		const topbar = container.querySelector('.ws-topbar') as HTMLElement;
+		const topbarLeft = container.querySelector('.ws-topbar-left') as HTMLElement;
+		const divider = container.querySelector('.sp-divider') as HTMLElement;
+		const trailing = container.querySelector('.sp-trailing') as HTMLElement;
+
+		expect(getComputedStyle(stage).borderTopWidth).toBe('0px');
+		expect(getComputedStyle(stage).borderLeftWidth).toBe('0px');
+		expect(topbarLeft.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			topbar.getBoundingClientRect().bottom - 0.5,
+		);
+		expect(Math.round(divider.getBoundingClientRect().width)).toBe(1);
+		expect(Math.abs(trailing.getBoundingClientRect().left - divider.getBoundingClientRect().right)).toBeLessThanOrEqual(
+			0.5,
+		);
+
+		const composerShell = container.querySelector('[data-nv-composer]') as HTMLElement | null;
+		expect(composerShell).not.toBeNull();
+		expect(getComputedStyle(composerShell!).backgroundImage).toContain('gradient');
+		expect(getComputedStyle(composerShell!).paddingTop).toBe('1.5px');
+
+		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Code',
+		) as HTMLButtonElement;
+		await userEvent.click(codeNavBtn);
+		await tick();
+		const filesCap = container.querySelector('.cb-side-caps') as HTMLElement | null;
+		expect(filesCap).not.toBeNull();
+		expect(getComputedStyle(filesCap!).textTransform).toBe('none');
+		expect(Number(getComputedStyle(filesCap!).fontWeight)).toBeLessThanOrEqual(500);
+
+		const chatCloseBtn = topbarLeft.querySelector('button[aria-pressed="true"]') as HTMLButtonElement | null;
+		expect(chatCloseBtn).not.toBeNull();
+		await userEvent.click(chatCloseBtn!);
+		await tick();
+		expect(topbar.getAttribute('data-chat-open')).toBe('false');
+		expect(getComputedStyle(topbarLeft).borderInlineEndWidth).toBe('0px');
+		await userEvent.click(chatCloseBtn!);
+		await tick();
+		expect(topbar.getAttribute('data-chat-open')).toBe('true');
+
+		const skillsNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Skills',
+		) as HTMLButtonElement;
+		await userEvent.click(skillsNavBtn);
+		await tick();
+
+		expect(container.querySelector('.ws-topbar')).toBeNull();
+		const inlineHead = container.querySelector('.ws-inline-head') as HTMLElement | null;
+		expect(inlineHead).not.toBeNull();
+		expect(Math.abs(inlineHead!.getBoundingClientRect().top - stage.getBoundingClientRect().top)).toBeLessThanOrEqual(
+			0.5,
+		);
+		expect(Math.round(inlineHead!.getBoundingClientRect().height)).toBe(52);
+		expect(container.querySelector('.ws-inline-sub')).toBeNull();
+		const skillsHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
+			(h) => h.textContent?.trim() === 'Skills',
+		);
+		expect(skillsHeadings).toHaveLength(1);
+		expect(container.querySelector('.sk-sub')).toBeNull();
+
+		const personalizeNavBtn = Array.from(
+			container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row'),
+		).find((el) => el.textContent?.trim() === 'Personalize') as HTMLButtonElement;
+		await userEvent.click(personalizeNavBtn);
+		await tick();
+
+		expect(container.querySelector('.ws-topbar')).toBeNull();
+		const personalizeHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
+			(h) => h.textContent?.trim() === 'Personalize',
+		);
+		expect(personalizeHeadings).toHaveLength(1);
+		expect(container.querySelector('.pz-sub')).toBeNull();
+
+		const closePanelBtn = container.querySelector('.ws-inline-close') as HTMLButtonElement;
+		await userEvent.click(closePanelBtn);
+		await tick();
+		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+	});
+});

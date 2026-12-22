@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
-	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -26,112 +26,57 @@
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
 	import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
-	import MessageUser from '$lib/ds/conversation/MessageUser.svelte';
-	import TeammateMessage from '$lib/ds/build/TeammateMessage.svelte';
-	import TeammateBubble from '$lib/ds/mobile/TeammateBubble.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
-	import LiveStep from '$lib/ds/conversation/LiveStep.svelte';
-	import LiveThinking from '$lib/ds/thread/LiveThinking.svelte';
 	import { wordCount, workingFor } from '$lib/chat/thinking';
 	import ReplyText from '$lib/ds/chat/ReplyText.svelte';
-	import FollowUps from '$lib/ds/chat/FollowUps.svelte';
-	import MessageEditor from '$lib/ds/chat/MessageEditor.svelte';
-	import DateDivider from '$lib/ds/chat/DateDivider.svelte';
-	import NewDivider from '$lib/ds/chat/NewDivider.svelte';
-	import JumpToLatest from '$lib/ds/chat/JumpToLatest.svelte';
-	import LoadingOlder from '$lib/ds/chat/LoadingOlder.svelte';
-	import Banner from '$lib/ds/chat/Banner.svelte';
-	import MoveDialog from '$lib/ds/chat/MoveDialog.svelte';
-	import PhoneMoveSheet from '$lib/ds/thread/PhoneMoveSheet.svelte';
-	import ShareDialog from '$lib/ds/chat/ShareDialog.svelte';
 	import ChatShareDialog from '$lib/chat/ChatShareDialog.svelte';
 	import ChatMoveDialog from '$lib/chat/ChatMoveDialog.svelte';
 	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import V4Button from '$lib/ui/primitives/Button.svelte';
+	import V4Prose from '$lib/ui/primitives/Prose.svelte';
+	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import FileChip from '$lib/ui/blocks/FileChip.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Dialog from '$lib/ds/overlays/Dialog.svelte';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import AgentReply from '$lib/ds/thread/AgentReply.svelte';
-	import Prose from '$lib/ds/thread/Prose.svelte';
 	import HighlightedReply from '$lib/chat/HighlightedReply.svelte';
 	import { hasCodeBlocks, hasGenUiCodeView, hasSupportGenUiMeta, isSupportReply } from '$lib/chat/codeHighlight';
-	import ReplyBar, { type Dislike, type RegenerateStyle } from '$lib/ds/thread/ReplyBar.svelte';
-	import ChatReplyBar from '$lib/chat/ChatReplyBar.svelte';
+	import ChatReplyBar, { type V4Dislike as Dislike, type V4RegenerateStyle as RegenerateStyle } from '$lib/chat/ChatReplyBar.svelte';
 	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
-	import TurnNote from '$lib/ds/thread/TurnNote.svelte';
-	import ChatComposer from '$lib/ds/thread/ChatComposer.svelte';
 	import AuraChatComposer, { type ComposerCrewOption } from '$lib/chat/AuraChatComposer.svelte';
 	import MobileChatHeader, { type MobileCrewMember } from '$lib/chat/MobileChatHeader.svelte';
 	import MobileChatActionBar from '$lib/chat/MobileChatActionBar.svelte';
 	import MobileChatSheets, { type MobileSheetState } from '$lib/chat/MobileChatSheets.svelte';
 	import ChatMessageEditor from '$lib/chat/ChatMessageEditor.svelte';
 	import ChatProse from '$lib/chat/ChatProse.svelte';
-	import ChatVisionMenu from '$lib/chat/ChatVisionMenu.svelte';
+	import ChatVisionMenu, { type VisionGroup } from '$lib/chat/ChatVisionMenu.svelte';
 	import ChatFileViewer from '$lib/chat/ChatFileViewer.svelte';
 	import ChatPhotoViewer from '$lib/chat/ChatPhotoViewer.svelte';
 	import ChatMadeFiles, { type MadeFileCard } from '$lib/chat/ChatMadeFiles.svelte';
 	import MobileMessageEditor from '$lib/chat/MobileMessageEditor.svelte';
-	import PhoneComposer from '$lib/ds/thread/PhoneComposer.svelte';
-	import PhoneMessageEditor from '$lib/ds/thread/PhoneMessageEditor.svelte';
-	import PhoneDislikeSheet from '$lib/ds/thread/PhoneDislikeSheet.svelte';
-	import PhoneShareSheet from '$lib/ds/thread/PhoneShareSheet.svelte';
-	import SheetTiles from '$lib/ds/overlays/SheetTiles.svelte';
-	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import { longPress } from '$lib/longPress';
 	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
-	import PhoneUserMessage from '$lib/ds/thread/PhoneMessageBubble.svelte';
-	import ActionBar from '$lib/ds/mobile/ActionBar.svelte';
-	import SheetRow from '$lib/ds/mobile/SheetRow.svelte';
-	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
-	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import { phoneView } from '$lib/phone.svelte';
 	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ThinkingTimeline, { type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
-	import CodeQuote from '$lib/ds/build/CodeQuote.svelte';
-	import PhoneErrorCard from '$lib/ds/thread/PhoneErrorCard.svelte';
-	import PhoneCutNotice from '$lib/ds/thread/PhoneCutNotice.svelte';
-	import PhonePendingMessage from '$lib/ds/thread/PhonePendingMessage.svelte';
-	import PhoneCrewWorking from '$lib/ds/thread/PhoneCrewWorking.svelte';
-	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
-	import PhoneChatFlows from './PhoneChatFlows.svelte';
 	import MobileChatFlows from './MobileChatFlows.svelte';
 	import MobileFileSheets from './MobileFileSheets.svelte';
 	import { PhoneFlows } from './phoneFlows.svelte';
 	import { elapsedBucket, track } from '$lib/analytics/track';
 	import type { ChatPageData } from '$lib/server/chatPage';
 	import type { DeletePreview } from '$lib/server/chat';
-	import DeletedReply from '$lib/ds/chat/DeletedReply.svelte';
 	import { blockedReason, composeMessage, extensionOf, formatBytes, hiddenLine, kindLabel, progressParts, readyCount, seesImages, splitAttachments, visionSplit, type SentFile } from '$lib/chat/attachments';
 	import { ComposerUploads, type Chip } from '$lib/chat/uploads.svelte';
 	import { clearDraft, loadDraft, saveDraft } from '$lib/chat/draft';
 	import { forwardScrollTo } from '$lib/chat/scroll';
-	import ComposerFile from '$lib/ds/thread/ComposerFile.svelte';
-	import ModelFix from '$lib/ds/thread/ModelFix.svelte';
-	import VisionModelMenu, { type VisionGroup } from '$lib/ds/thread/VisionModelMenu.svelte';
-	import SentFiles, { type SentFileItem } from '$lib/ds/thread/SentFiles.svelte';
-	import FileNote from '$lib/ds/thread/FileNote.svelte';
-	import FileViewer from '$lib/ds/thread/FileViewer.svelte';
-	import PhotoViewer from '$lib/ds/thread/PhotoViewer.svelte';
-	import ChatImages from '$lib/ds/thread/ChatImages.svelte';
-	import FileSheetHeader from '$lib/ds/thread/FileSheetHeader.svelte';
 	import type { Shell } from '$lib/server/shell';
 
-	const themeCtx = getThemeContext();
-	const paneTheme = $derived<'dark' | 'light'>(
-		themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
-			? themeCtx.theme
-			: browser && window.matchMedia('(prefers-color-scheme: light)').matches
-				? 'light'
-				: 'dark',
-	);
+	type SentFileItem = { name: string; meta?: string; image?: string; onopen?: () => void };
 
 	// A chat, as its page and a project's workspace show it.
 	// Flow / Chat — Ask → think → answer (ENb07), Message controls (Cf6GO), Like & dislike (HKYo1),
@@ -170,6 +115,36 @@
 		placeholder?: string;
 	};
 	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
+
+	const themeCtx = getThemeContext();
+	let paneRootEl = $state<HTMLDivElement>();
+	let observedAncestorTheme = $state<'dark' | 'light' | null>(null);
+	const rawDataTheme = $derived((data as { theme?: string }).theme);
+	const paneTheme = $derived<'dark' | 'light'>(
+		observedAncestorTheme === 'light' || observedAncestorTheme === 'dark'
+			? observedAncestorTheme
+			: themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
+				? themeCtx.theme
+				: rawDataTheme === 'light' || rawDataTheme === 'dark'
+					? rawDataTheme
+					: browser && (document.documentElement.dataset.theme === 'light' || document.documentElement.dataset.theme === 'dark')
+						? (document.documentElement.dataset.theme as 'dark' | 'light')
+						: browser && window.matchMedia('(prefers-color-scheme: light)').matches
+							? 'light'
+							: 'dark',
+	);
+
+	$effect(() => {
+		if (!pane || !paneRootEl) return;
+		const ancestor = paneRootEl.parentElement?.closest<HTMLElement>('[data-nv-root][data-theme]');
+		if (!ancestor) return;
+		const observer = new MutationObserver(() => {
+			const next = ancestor.dataset.theme;
+			if (next === 'light' || next === 'dark') observedAncestorTheme = next;
+		});
+		observer.observe(ancestor, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => observer.disconnect();
+	});
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -1759,19 +1734,35 @@
 	</p>
 {/snippet}
 
+{#snippet v4CodeQuote()}
+	{#if quote}
+		<div class="cv-v4-quote" role="region" aria-label={m.code_quote_ref({ file: quote.file, range: quote.range })}>
+			<span class="cv-v4-quote-ic" aria-hidden="true"><Icon icon={FileCode} size={14} /></span>
+			<span class="cv-v4-quote-ref">{m.code_quote_ref({ file: quote.file, range: quote.range })}</span>
+			{#if quote.snippet}
+				<span class="cv-v4-quote-snip">{quote.snippet}</span>
+			{/if}
+			<button
+				type="button"
+				class="cv-v4-quote-close"
+				aria-label={m.code_quote_remove()}
+				onclick={() => onunquote?.()}
+			>
+				<Icon icon={X} size={13} />
+			</button>
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet userMessage(message: RenderedMessage, latest: boolean)}
 	{@const total = (message.versions ?? 0) + 1}
 	{@const shown = viewing[message.id] ? versions[message.id]?.[viewing[message.id] - 1] : undefined}
 	{@const parts = splitAttachments(shown?.text ?? message.content)}
-	{#if editing === message.id && phone && !pane}
+	{#if editing === message.id && phone}
 		<MobileMessageEditor value={message.content} version={m.edit_saves_as({ version: total + 1 })} onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
-	{:else if editing === message.id && !pane}
-		<ChatMessageEditor value={message.content} version="{total} / {total + 1}" onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
-	{:else if editing === message.id && phone}
-		<PhoneMessageEditor value={message.content} version={m.edit_saves_as({ version: total + 1 })} onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
 	{:else if editing === message.id}
-		<MessageEditor value={message.content} version="{total} / {total + 1}" onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
-	{:else if phone && !pane}
+		<ChatMessageEditor value={message.content} version="{total} / {total + 1}" onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
+	{:else if phone}
 		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
 		{#if parts.text}
 			<div class={['cv-v4-user', sheet?.kind === 'mine' && sheet.message.id === message.id && 'invisible']} use:longPress={() => (sheet = { kind: 'mine', message, latest: latest && !working && !shown && !parts.files.length })}>
@@ -1782,16 +1773,7 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
-	{:else if phone}
-		{#if parts.files.length}<SentFiles phone files={sentItems(parts.files, clock(message.created_at, time.timeZone))} />{/if}
-		{#if parts.text}
-			<div class={[sheet?.kind === 'mine' && sheet.message.id === message.id && 'invisible']} use:longPress={() => (sheet = { kind: 'mine', message, latest: latest && !working && !shown && !parts.files.length })}>
-				<PhoneUserMessage text={parts.text} />
-			</div>
-		{/if}
-		{#if sentNotes[message.id]}<FileNote icon={ImageOff} mono align="end" text={sentNotes[message.id]} />{/if}
-		{#if lateNotes[message.id]}<TurnNote icon={LogIn} align="end" text={lateNotes[message.id]} />{/if}
-	{:else if !pane}
+	{:else}
 		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
 		{#if parts.text}
 			{@const timeText = sentNotes[message.id] ? undefined : clock(message.edited_at ?? message.created_at, time.timeZone)}
@@ -1826,164 +1808,100 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
-	{:else}
-		{#if parts.files.length}<SentFiles files={sentItems(parts.files, clock(message.created_at, time.timeZone))} />{/if}
-		{#if parts.text}<MessageUser
-			text={parts.text}
-			time={sentNotes[message.id] ? undefined : clock(message.edited_at ?? message.created_at, time.timeZone)}
-			edited={Boolean(message.edited_at) && !shown}
-			version={total > 1 && message.edited_at ? { current: viewing[message.id] || total, total, onprev: () => step(message, (viewing[message.id] || total) - 1), onnext: () => step(message, (viewing[message.id] || total) + 1) } : undefined}
-			onedit={latest && !working && !shown && !parts.files.length && !sentNotes[message.id] ? () => (editing = message.id) : undefined}
-		/>{/if}
-		{#if sentNotes[message.id]}<FileNote icon={ImageOff} mono align="end" text={sentNotes[message.id]} />{/if}
-		{#if lateNotes[message.id]}<TurnNote icon={LogIn} align="end" text={lateNotes[message.id]} />{/if}
 	{/if}
 {/snippet}
 
 {#snippet composerFiles()}
-	{#if !pane}
-		<div class="cv-v4-files-col">
-			{#if chips.length}
-				<div class="cv-v4-files-row">
-					{#each chips as chip (chip.key)}
-						<FileChip
-							name={chip.name}
-							status={chip.status}
-							detail={chipDetail(chip)}
-							progress={chip.progress}
-							thumb={chip.thumb}
-							removeLabel={m.files_remove()}
-							retryLabel={m.files_retry()}
-							moreLabel={m.files_more({ name: chip.name })}
-							onretry={() => uploads.retry(chip.key)}
-							onremove={() => void removeChip(chip)}
-							onmore={phone ? () => (fileSheet = chip) : undefined}
-							onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
-						/>
-					{/each}
-				</div>
-			{/if}
-			{#if fileEstimate && fileEstimate.tokens > 0}
-				<p class="cv-v4-estimate" data-high={fileEstimate.tokens >= fileEstimate.threshold_tokens ? 'true' : undefined}>
-					<span>{formatEstimateLine(fileEstimate)}</span>
-					{#if fileEstimate.tokens >= fileEstimate.threshold_tokens}
-						<span class="cv-v4-estimate-warn">Large file context</span>
-					{/if}
-				</p>
-			{/if}
-			{#if removedLine}{@render v4Note(removedLine, phone ? Check : undefined, 'start')}{/if}
-		</div>
-	{:else}
-		<div class={['flex flex-col', phone ? 'gap-2' : 'gap-1.5']}>
-			{#if chips.length}
-				<div class={['flex items-center overflow-x-auto pt-1.5 pr-1.5', phone ? 'gap-1.5' : 'gap-2']}>
-					{#each chips as chip (chip.key)}
-						<ComposerFile
-							name={chip.name}
-							status={chip.status}
-							detail={chipDetail(chip)}
-							progress={chip.progress}
-							thumb={chip.thumb}
-							{phone}
-							onretry={() => uploads.retry(chip.key)}
-							onremove={() => void removeChip(chip)}
-							onmore={() => (fileSheet = chip)}
-							onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
-						/>
-					{/each}
-				</div>
-			{/if}
-			{#if removedLine}<div class={[phone && 'px-1']}><FileNote icon={phone ? Check : undefined} mono text={removedLine} /></div>{/if}
-		</div>
-	{/if}
+	<div class="cv-v4-files-col">
+		{#if chips.length}
+			<div class="cv-v4-files-row">
+				{#each chips as chip (chip.key)}
+					<FileChip
+						name={chip.name}
+						status={chip.status}
+						detail={chipDetail(chip)}
+						progress={chip.progress}
+						thumb={chip.thumb}
+						removeLabel={m.files_remove()}
+						retryLabel={m.files_retry()}
+						moreLabel={m.files_more({ name: chip.name })}
+						onretry={() => uploads.retry(chip.key)}
+						onremove={() => void removeChip(chip)}
+						onmore={phone ? () => (fileSheet = chip) : undefined}
+						onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
+					/>
+				{/each}
+			</div>
+		{/if}
+		{#if fileEstimate && fileEstimate.tokens > 0}
+			<p class="cv-v4-estimate" data-high={fileEstimate.tokens >= fileEstimate.threshold_tokens ? 'true' : undefined}>
+				<span>{formatEstimateLine(fileEstimate)}</span>
+				{#if fileEstimate.tokens >= fileEstimate.threshold_tokens}
+					<span class="cv-v4-estimate-warn">Large file context</span>
+				{/if}
+			</p>
+		{/if}
+		{#if removedLine}{@render v4Note(removedLine, phone ? Check : undefined, 'start')}{/if}
+	</div>
 {/snippet}
 
 {#snippet modelFix()}
-	{#if !pane}
-		<div class="cv-v4-fix-wrap">
-			<div class="cv-v4-fix" role="alert">
-				<span id="{fixId}-fix" class="cv-v4-fix-text">
-					<Icon icon={ImageOff} size={14} />
-					<span>{phone ? m.files_fix_phone() : m.files_fix()}</span>
-				</span>
-				<div class="cv-v4-fix-acts">
-					<button
-						bind:this={switchButton}
-						type="button"
-						class="cv-v4-fix-primary"
-						onclick={() => (visionOpen = !visionOpen)}
-					>
-						{m.files_switch_model()}
-					</button>
-					<button type="button" class="cv-v4-fix-ghost" onclick={sendTextOnly}>
-						{m.files_send_text_only()}
-					</button>
-				</div>
+	<div class="cv-v4-fix-wrap">
+		<div class="cv-v4-fix" role="alert">
+			<span id="{fixId}-fix" class="cv-v4-fix-text">
+				<Icon icon={ImageOff} size={14} />
+				<span>{phone ? m.files_fix_phone() : m.files_fix()}</span>
+			</span>
+			<div class="cv-v4-fix-acts">
+				<button
+					bind:this={switchButton}
+					type="button"
+					class="cv-v4-fix-primary"
+					onclick={() => (visionOpen = !visionOpen)}
+				>
+					{m.files_switch_model()}
+				</button>
+				<button type="button" class="cv-v4-fix-ghost" onclick={sendTextOnly}>
+					{m.files_send_text_only()}
+				</button>
 			</div>
-			{#if visionOpen && !phone}
-				<div class="absolute right-0 bottom-full z-20 mb-2">
-					<ChatVisionMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
-				</div>
-			{/if}
 		</div>
-	{:else}
-		<div class="relative">
-			<ModelFix {phone} focus labelId="{fixId}-fix" bind:switchButton onswitch={() => (visionOpen = !visionOpen)} ontextonly={sendTextOnly} />
-			{#if visionOpen && !phone}
-				<div class="absolute right-0 bottom-full z-20 mb-2">
-					<VisionModelMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
-				</div>
-			{/if}
-		</div>
-	{/if}
+		{#if visionOpen && !phone}
+			<div class="absolute right-0 bottom-full z-20 mb-2">
+				<ChatVisionMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+			</div>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet fileViewer(open: Viewer)}
 	{@const pages = pagesText(open.pages)}
-	{#if !pane}
-		<ChatFileViewer
-			name={open.file.name}
-			meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
-			status={open.status}
-			step={open.pages ? m.files_opening({ page: String(open.page), pages: String(open.pages) }) : m.files_opening_page({ page: String(open.page) })}
-			elapsed={shortElapsed(viewerNow - open.started)}
-			note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
-			error={open.status === 'error' ? { body: m.files_viewer_error_body({ page: String(open.page) }) } : undefined}
-			{phone}
-			downloadHref="/attachments/{open.file.id}/content?download"
-			onretry={() => void loadViewer()}
-			onclose={() => void closeViewer()}
-		>
-			{#key open.attempt}
-				<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page={open.page}" class="cv-v4-pdf-frame" onload={viewerLoaded}></iframe>
-			{/key}
-		</ChatFileViewer>
-	{:else}
-		<FileViewer
-			name={open.file.name}
-			meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
-			status={open.status}
-			step={open.pages ? m.files_opening({ page: String(open.page), pages: String(open.pages) }) : m.files_opening_page({ page: String(open.page) })}
-			elapsed={shortElapsed(viewerNow - open.started)}
-			note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
-			error={open.status === 'error' ? { body: m.files_viewer_error_body({ page: String(open.page) }), code: '' } : undefined}
-			{phone}
-			downloadHref="/attachments/{open.file.id}/content?download"
-			onretry={() => void loadViewer()}
-			onclose={() => void closeViewer()}
-		>
-			{#key open.attempt}
-				<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page={open.page}" class="min-h-0 w-full flex-1 rounded-sm bg-surface outline -outline-offset-1 outline-border" onload={viewerLoaded}></iframe>
-			{/key}
-		</FileViewer>
-	{/if}
+	<ChatFileViewer
+		name={open.file.name}
+		meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
+		status={open.status}
+		step={open.pages ? m.files_opening({ page: String(open.page), pages: String(open.pages) }) : m.files_opening_page({ page: String(open.page) })}
+		elapsed={shortElapsed(viewerNow - open.started)}
+		note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
+		error={open.status === 'error' ? { body: m.files_viewer_error_body({ page: String(open.page) }) } : undefined}
+		{phone}
+		downloadHref="/attachments/{open.file.id}/content?download"
+		onretry={() => void loadViewer()}
+		onclose={() => void closeViewer()}
+	>
+		{#key open.attempt}
+			<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page={open.page}" class="cv-v4-pdf-frame" onload={viewerLoaded}></iframe>
+		{/key}
+	</ChatFileViewer>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="relative flex h-full w-full min-h-0 flex-1"
+	bind:this={paneRootEl}
+	class="cv-root relative flex h-full w-full min-h-0 flex-1"
 	data-nv-root={pane ? '' : undefined}
 	data-theme={pane ? paneTheme : undefined}
+	data-pane={pane ? 'true' : undefined}
 	ondragenter={onStageDragEnter}
 	ondragover={onStageDragOver}
 	ondragleave={onStageDragLeave}
@@ -2014,11 +1932,55 @@
 		</div>
 	{/if}
 	{#if phone && (!online || backOnline || quota !== null || flows.working.length > 0)}
-		{#if !pane}
-			<div data-phone-banners class="cv-v4-m-banners" data-below-proj={madeProject ? 'true' : undefined}>
+		<div data-phone-banners class="cv-v4-m-banners" data-below-proj={!pane && madeProject ? 'true' : undefined} data-pane={pane ? 'true' : undefined}>
+			{#if !online}
+				<div role="status" class="cv-v4-m-banner" data-tone="warn">
+					<span class="cv-v4-m-banner-text">{m.phone_net_offline()}</span>
+					<button type="button" class="cv-v4-m-banner-act" onclick={() => void flushOutbox()}>{m.banner_retry_now()}</button>
+				</div>
+			{:else if backOnline}
+				<div role="status" class="cv-v4-m-banner" data-tone="accent">
+					<span class="cv-v4-m-banner-text">{pending.length === 0 ? m.banner_online_sent() : m.banner_online()}</span>
+				</div>
+			{:else if quota !== null}
+				<div role="status" class="cv-v4-m-banner" data-tone="warn">
+					<span class="cv-v4-m-banner-text">{m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })}</span>
+					<a href="/settings/plan" class="cv-v4-m-banner-act">{m.phone_credits_usage()}</a>
+				</div>
+			{/if}
+			{#if flows.working.length > 0}
+				<div role="status" class="cv-v4-m-working">
+					<span class="cv-v4-m-work-stack" aria-hidden="true">
+						{#each flows.working as name, index (`${name}-${index}`)}
+							{@const look = lookForName(name)}
+							<span class="cv-v4-m-work-item"><Mascot agent={look.agent} shape={look.shape} tone={look.tone} size={20} live mood="thinking" /></span>
+						{/each}
+					</span>
+					<span class="cv-v4-m-work-label">{m.phone_crew_working({ count: String(flows.working.length) })}</span>
+					<V4Button variant="ghost" size="sm" onclick={() => void stopAll()}>
+						<Square size={12} fill="currentColor" strokeWidth={1.75} />
+						<span>{m.crew_stop_all()}</span>
+					</V4Button>
+				</div>
+			{/if}
+		</div>
+	{/if}
+	<!-- The thread scrolls up and down only: nothing in it may slide it sideways on a phone. -->
+	<div
+		bind:this={scroller}
+		{onscroll}
+		class={[
+			'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain',
+			phone && !pane ? 'cv-v4-m-scroller' : phone ? 'cv-v4-m-pane-scroller px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10',
+		]}
+		data-has-banners={hasMobileTopBanners ? 'true' : undefined}
+	>
+		<!-- On a phone a short thread sits at the bottom, over the composer, as the pen draws it. -->
+		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? (pane ? 'min-h-full justify-end gap-6 pb-6' : 'min-h-full justify-end gap-6 pb-5') : 'gap-8 pb-8']}>
+			{#if !phone}
 				{#if !online}
 					<div role="status" class="cv-v4-m-banner" data-tone="warn">
-						<span class="cv-v4-m-banner-text">{m.phone_net_offline()}</span>
+						<span class="cv-v4-m-banner-text">{m.banner_offline()}</span>
 						<button type="button" class="cv-v4-m-banner-act" onclick={() => void flushOutbox()}>{m.banner_retry_now()}</button>
 					</div>
 				{:else if backOnline}
@@ -2027,87 +1989,18 @@
 					</div>
 				{:else if quota !== null}
 					<div role="status" class="cv-v4-m-banner" data-tone="warn">
-						<span class="cv-v4-m-banner-text">{m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })}</span>
-						<a href="/settings/plan" class="cv-v4-m-banner-act">{m.phone_credits_usage()}</a>
+						<span class="cv-v4-m-banner-text">{m.banner_quota({ percent: quota })}</span>
+						<a href="/settings/plan" class="cv-v4-m-banner-act">{m.banner_see_usage()}</a>
 					</div>
-				{/if}
-				{#if flows.working.length > 0}
-					<div role="status" class="cv-v4-m-working">
-						<span class="cv-v4-m-work-stack" aria-hidden="true">
-							{#each flows.working as name, index (`${name}-${index}`)}
-								{@const look = lookForName(name)}
-								<span class="cv-v4-m-work-item"><Mascot agent={look.agent} shape={look.shape} tone={look.tone} size={20} live mood="thinking" /></span>
-							{/each}
-						</span>
-						<span class="cv-v4-m-work-label">{m.phone_crew_working({ count: String(flows.working.length) })}</span>
-						<V4Button variant="ghost" size="sm" onclick={() => void stopAll()}>
-							<Square size={12} strokeWidth={1.75} />
-							<span>{m.crew_stop_all()}</span>
-						</V4Button>
-					</div>
-				{/if}
-			</div>
-		{:else}
-			<div data-phone-banners class="flex flex-col gap-2 px-4 pt-3">
-				{#if !online}
-					<Banner kind="offline" text={m.phone_net_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
-				{:else if backOnline}
-					<Banner kind="online" text={pending.length === 0 ? m.banner_online_sent() : m.banner_online()} />
-				{:else if quota !== null}
-					<Banner kind="quota" text={m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })} action={{ label: m.phone_credits_usage(), href: '/settings/plan' }} />
-				{/if}
-				{#if flows.working.length > 0}<PhoneCrewWorking crew={flows.working.map((name) => crewIdOf(name))} onstop={() => void stopAll()} />{/if}
-			</div>
-		{/if}
-	{/if}
-	<!-- The thread scrolls up and down only: nothing in it may slide it sideways on a phone. -->
-	<div
-		bind:this={scroller}
-		{onscroll}
-		class={[
-			'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain',
-			phone && !pane ? 'cv-v4-m-scroller' : phone ? 'px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10',
-		]}
-		data-has-banners={hasMobileTopBanners ? 'true' : undefined}
-	>
-		<!-- On a phone a short thread sits at the bottom, over the composer, as the pen draws it. -->
-		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? 'min-h-full justify-end gap-6 pb-5' : 'gap-8 pb-8']}>
-			{#if !phone}
-				{#if !pane}
-					{#if !online}
-						<div role="status" class="cv-v4-m-banner" data-tone="warn">
-							<span class="cv-v4-m-banner-text">{m.banner_offline()}</span>
-							<button type="button" class="cv-v4-m-banner-act" onclick={() => void flushOutbox()}>{m.banner_retry_now()}</button>
-						</div>
-					{:else if backOnline}
-						<div role="status" class="cv-v4-m-banner" data-tone="accent">
-							<span class="cv-v4-m-banner-text">{pending.length === 0 ? m.banner_online_sent() : m.banner_online()}</span>
-						</div>
-					{:else if quota !== null}
-						<div role="status" class="cv-v4-m-banner" data-tone="warn">
-							<span class="cv-v4-m-banner-text">{m.banner_quota({ percent: quota })}</span>
-							<a href="/settings/plan" class="cv-v4-m-banner-act">{m.banner_see_usage()}</a>
-						</div>
-					{/if}
-				{:else}
-					{#if !online}
-						<Banner kind="offline" text={m.banner_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
-					{:else if backOnline}
-						<Banner kind="online" text={pending.length === 0 ? m.banner_online_sent() : m.banner_online()} />
-					{:else if quota !== null}
-						<Banner kind="quota" text={m.banner_quota({ percent: quota })} action={{ label: m.banner_see_usage(), href: '/settings/plan' }} />
-					{/if}
 				{/if}
 			{/if}
 
 			{#if hasOlder}
-				{#if loadingOlder && !pane}
+				{#if loadingOlder}
 					<div class="cv-v4-older-loading" role="status" aria-live="polite">
 						<span class="cv-v4-pulse-dot" aria-hidden="true"></span>
 						<span>Loading earlier messages…</span>
 					</div>
-				{:else if loadingOlder}
-					<LoadingOlder />
 				{:else}
 					<button type="button" class="cv-v4-older-btn" onclick={loadOlder}>
 						{olderFailed ? m.chat_older_failed() : m.chat_load_older()}
@@ -2118,48 +2011,50 @@
 			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.message.id)}
 				{#if entry.type === 'day'}
 					{#if !phone || entries.filter((one) => one.type === 'day').length > 1}
-						{#if !pane}
-							<div class="cv-v4-divider" role="separator" aria-label={entry.label}>
-								<span class="cv-v4-divider-line" aria-hidden="true"></span>
-								<span class="cv-v4-divider-label">{entry.label}</span>
-								<span class="cv-v4-divider-line" aria-hidden="true"></span>
-							</div>
-						{:else}
-							<DateDivider label={entry.label} />
-						{/if}
-					{/if}
-				{:else if entry.type === 'new'}
-					{#if !pane}
-						{@const newLabel = entry.count === 1 ? m.new_divider_one() : m.new_divider({ count: String(entry.count) })}
-						<div class="cv-v4-divider" data-tone="accent" role="separator" aria-label={newLabel}>
+						<div class="cv-v4-divider" role="separator" aria-label={entry.label}>
 							<span class="cv-v4-divider-line" aria-hidden="true"></span>
-							<span class="cv-v4-divider-label">{newLabel}</span>
+							<span class="cv-v4-divider-label">{entry.label}</span>
 							<span class="cv-v4-divider-line" aria-hidden="true"></span>
 						</div>
-					{:else}
-						<NewDivider count={entry.count} />
 					{/if}
+				{:else if entry.type === 'new'}
+					{@const newLabel = entry.count === 1 ? m.new_divider_one() : m.new_divider({ count: String(entry.count) })}
+					<div class="cv-v4-divider" data-tone="accent" role="separator" aria-label={newLabel}>
+						<span class="cv-v4-divider-line" aria-hidden="true"></span>
+						<span class="cv-v4-divider-label">{newLabel}</span>
+						<span class="cv-v4-divider-line" aria-hidden="true"></span>
+					</div>
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
 					{@const next = entries.slice(index + 1).find((one) => one.type !== 'day' && one.type !== 'new')}
 					{@const parts = splitAttachments(entry.message.content)}
-					{@const who = { name: author, initials: initials(author), peer: peerFor(author) }}
+					{@const peerTone = peerFor(author) === 1 ? ('teal' as const) : ('orange' as const)}
 					{@const timeStr = clock(entry.message.created_at, time.timeZone)}
 					{@const to = next && next.type !== 'user' ? (next.message.agent_display_name ?? undefined) : undefined}
 					<div data-message-id={entry.message.id}>
-						{#if phone}
-							<TeammateBubble {who} time={timeStr} {to} text={parts.text || undefined}>
-								{#if parts.files.length}
-									<SentFiles align="start" phone files={sentItems(parts.files, timeStr)} />
-								{/if}
-							</TeammateBubble>
+						{#if parts.files.length}
+							<ChatTurn
+								sender="user"
+								author={{ name: author, initials: initials(author), tone: peerTone }}
+								time={timeStr}
+								{to}
+							>
+								{#snippet body()}
+									{@render v4SentFiles(sentItems(parts.files, timeStr), 'start')}
+									{#if parts.text}
+										<p class="cv-v4-text">{parts.text}</p>
+									{/if}
+								{/snippet}
+							</ChatTurn>
 						{:else}
-							<TeammateMessage {who} time={timeStr} {to} text={parts.text || undefined}>
-								{#if parts.files.length}
-									<SentFiles align="start" files={sentItems(parts.files, timeStr)} />
-								{/if}
-							</TeammateMessage>
+							<ChatTurn
+								sender="user"
+								author={{ name: author, initials: initials(author), tone: peerTone }}
+								time={timeStr}
+								{to}
+								text={parts.text || undefined}
+							/>
 						{/if}
 					</div>
 				{:else if entry.type === 'user'}
@@ -2174,46 +2069,44 @@
 					{#if earlier}
 						{#if firstOfTurn}
 							{#each earlier.replies as reply, at (at)}
-								{#if !pane}
-									{@const eLook = lookForName(reply.agent_display_name)}
-									<article class="cv-v4-reply" aria-label={reply.agent_display_name ?? 'Nomi'}>
-										<div class="cv-v4-rhead">
-											<Mascot agent={eLook.agent} shape={eLook.shape} tone={eLook.tone} size={20} live />
-											<span class="cv-v4-speaker">{reply.agent_display_name ?? 'Nomi'}</span>
-											<span class="cv-v4-role">{v4RoleFor(eLook.agent)}</span>
-											{#if !asked!.edited_at && at === 0}
-												<span class="cv-v4-ver">
-													<button type="button" class="cv-v4-mini" aria-label="Previous version" disabled={viewing[asked!.id] <= 1} onclick={() => step(asked!, viewing[asked!.id] - 1)}>‹</button>
-													<span>{viewing[asked!.id]} / {takes}</span>
-													<button type="button" class="cv-v4-mini" aria-label="Next version" disabled={viewing[asked!.id] >= takes} onclick={() => step(asked!, viewing[asked!.id] + 1)}>›</button>
-												</span>
+								{@const eLook = lookForName(reply.agent_display_name)}
+								<article class="cv-v4-reply" aria-label={reply.agent_display_name ?? 'Nomi'}>
+									<div class="cv-v4-rhead">
+										<Mascot agent={eLook.agent} shape={eLook.shape} tone={eLook.tone} size={20} live />
+										<span class="cv-v4-speaker">{reply.agent_display_name ?? 'Nomi'}</span>
+										<span class="cv-v4-role">{v4RoleFor(eLook.agent)}</span>
+										{#if !asked!.edited_at && at === 0}
+											<span class="cv-v4-ver">
+												<button type="button" class="cv-v4-mini" aria-label="Previous version" disabled={viewing[asked!.id] <= 1} onclick={() => step(asked!, viewing[asked!.id] - 1)}>‹</button>
+												<span>{viewing[asked!.id]} / {takes}</span>
+												<button type="button" class="cv-v4-mini" aria-label="Next version" disabled={viewing[asked!.id] >= takes} onclick={() => step(asked!, viewing[asked!.id] + 1)}>›</button>
+											</span>
+										{/if}
+										<span class="cv-v4-rmeta">{m.version_earlier({ current: viewing[asked!.id], total: takes })}</span>
+									</div>
+									<div class="cv-v4-rbody">
+										{#if pane}
+											{#if reply.content_html?.trim()}
+												<V4Prose html={reply.content_html} />
+											{:else if (reply as { content?: string }).content?.trim()}
+												<p class="cv-v4-stream-text">{(reply as { content?: string }).content}</p>
 											{/if}
-											<span class="cv-v4-rmeta">{m.version_earlier({ current: viewing[asked!.id], total: takes })}</span>
-										</div>
-										<div class="cv-v4-rbody">
+										{:else}
 											<ChatProse {phone} html={reply.content_html} />
-										</div>
-									</article>
-								{:else}
-									<AgentReply agent={crewIdOf(reply.agent_display_name)} name={reply.agent_display_name ?? 'Nomi'} meta={m.version_earlier({ current: viewing[asked!.id], total: takes })} version={!asked!.edited_at && at === 0 ? { current: viewing[asked!.id], total: takes, onprev: () => step(asked!, viewing[asked!.id] - 1), onnext: () => step(asked!, viewing[asked!.id] + 1) } : undefined}>
-										<Prose html={reply.content_html} />
-									</AgentReply>
-								{/if}
+										{/if}
+									</div>
+								</article>
 							{/each}
 						{/if}
 					{:else if message.id in deletedReplies}
 					<div data-message-id={message.id} class="flex flex-col">
-						{#if !pane}
-							<p class="cv-v4-deleted">
-								<span class="cv-v4-deleted-ic" aria-hidden="true"><Trash2 size={14} /></span>
-								<span class="cv-v4-deleted-text">{m.deleted_reply({ name: nameOf(message) })}</span>
-								{#if deletedReplies[message.id] === 'waiting'}
-									<button type="button" class="cv-v4-deleted-undo" onclick={() => undoDeleteReply(message.id)}>{m.action_undo()}</button>
-								{/if}
-							</p>
-						{:else}
-							<DeletedReply name={nameOf(message)} onundo={deletedReplies[message.id] === 'waiting' ? () => undoDeleteReply(message.id) : undefined} />
-						{/if}
+						<p class="cv-v4-deleted">
+							<span class="cv-v4-deleted-ic" aria-hidden="true"><Trash2 size={14} /></span>
+							<span class="cv-v4-deleted-text">{m.deleted_reply({ name: nameOf(message) })}</span>
+							{#if deletedReplies[message.id] === 'waiting'}
+								<button type="button" class="cv-v4-deleted-undo" onclick={() => undoDeleteReply(message.id)}>{m.action_undo()}</button>
+							{/if}
+						</p>
 					</div>
 					{:else}
 					{@const speakerLook = lookForName(message.agent_display_name)}
@@ -2222,47 +2115,22 @@
 					{@const prevEntry = entries[index - 1]}
 					{@const prevSpeaker = prevEntry?.type === 'reply' ? nameOf(prevEntry.message) : null}
 					{@const handoffFrom = !pane && prevSpeaker && prevSpeaker !== speakerName ? prevSpeaker : null}
-					{@const replyMetaStr = replyMeta(
-						message,
-						entry.turnStart,
-						cutOff === message.id
-							? m.meta_stopped()
-							: continued && message.created_at > continued.after
-								? m.meta_continued()
-								: phone && firstOfTurn && recovered?.credits && message.created_at > recovered.after
-									? m.phone_meta_credits()
-									: phone && firstOfTurn && retried && message.created_at > retried.after
-										? m.phone_meta_retried()
-										: undefined,
-					)}
 					{@const v4TimeLabel = clock(message.created_at, time.timeZone)}
 					{@const v4Version = asked && takes > 1 && !asked.edited_at && firstOfTurn ? { current: takes, total: takes, onprev: () => step(asked, takes - 1) } : undefined}
 					{#snippet replyInner()}
 						{#if recovered && firstOfTurn && message.created_at > recovered.after}
-							{#if !pane}
-								{@render v4Note(phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason }), RotateCcw, 'start', true)}
-							{:else}
-								<TurnNote kind="box" icon={RotateCcw} text={phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason })} />
-							{/if}
+							{@render v4Note(phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason }), RotateCcw, 'start', true)}
 						{:else if phone && retried && firstOfTurn && message.created_at > retried.after}
-							{#if !pane}
-								{@render v4Note(m.phone_retried_note({ seconds: String(retried.seconds) }), Hourglass, 'start', true)}
-							{:else}
-								<TurnNote kind="box" icon={Hourglass} text={m.phone_retried_note({ seconds: String(retried.seconds) })} />
-							{/if}
+							{@render v4Note(m.phone_retried_note({ seconds: String(retried.seconds) }), Hourglass, 'start', true)}
 						{/if}
 						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
-							{#if !pane}
-								<ThinkingTimeline
-									elapsed={v4ThinkingElapsed(message.id)}
-									steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
-								/>
-							{:else if entry.reasoning.length > 0}
-								<LiveThinking label={reasoningLabel(message.id)} count={wordCount(entry.reasoning.join('\n\n'))} text={entry.reasoning.join('\n\n')} />
-							{/if}
+							<ThinkingTimeline
+								elapsed={v4ThinkingElapsed(message.id)}
+								steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
+							/>
 						{/if}
 						{#if !entry.thinkingOnly}
-						{#if cutOff === message.id && turn.end && phone && !pane}
+						{#if cutOff === message.id && turn.end && phone}
 							<p class="cv-v4-cut-text">{turn.reply.text}</p>
 							<RunStateCard
 								kind="pending"
@@ -2272,9 +2140,16 @@
 								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
 								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
 							/>
-						{:else if cutOff === message.id && turn.end && phone}
-							<p class="text-phone leading-phone whitespace-pre-wrap wrap-anywhere text-text">{turn.reply.text}</p>
-							<PhoneCutNotice seconds={Math.round(turn.end.elapsedMs / 1000)} oncontinue={continueReply} onrestart={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined} />
+						{:else if cutOff === message.id && turn.end && pane}
+							<p class="cv-v4-stream-text">{turn.reply.text}</p>
+							<RunStateCard
+								kind="pending"
+								title={turn.end.reason || m.meta_stopped()}
+								primaryLabel={m.reply_continue()}
+								onPrimary={continueReply}
+								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
+								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
+							/>
 						{:else if cutOff === message.id && turn.end}
 							<ReplyText text={turn.reply.text} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
@@ -2309,72 +2184,74 @@
 							{#if !entry.quiet}
 								{#if supportGenUi && (hasCodeBlocks(message.content) || !hasGenUiCodeView(message))}
 									<HighlightedReply text={message.content} {phone} fallbackAsCode={!hasCodeBlocks(message.content)} />
-								{:else if !pane}
+								{:else if pane}
+									{#if message.content_html?.trim()}
+										<V4Prose html={message.content_html} />
+									{:else if message.content?.trim()}
+										<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{message.content}</p>
+									{/if}
+								{:else if message.content_html?.trim()}
 									<ChatProse {phone} html={message.content_html} />
-								{:else}
-									<Prose {phone} html={message.content_html} />
+								{:else if message.content?.trim()}
+									<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{message.content}</p>
 								{/if}
 							{/if}
 							{#if images.length}
-								{#if !pane}
-									{@const tiles = madeTiles(images)}
-									{@const making = entry.latest && working ? makingImage(images.length) : undefined}
-									<figure class="cv-v4-images">
-										<div
-											class="cv-v4-img-grid"
-											data-phone={phone ? 'true' : undefined}
-											data-single={!phone && tiles.length === 1 && !making ? 'true' : undefined}
-										>
-											{#each tiles as tile, idx (tile.src)}
-												{#if phone}
-													<button
-														type="button"
-														data-image-tile
-														data-hero={idx === 0 ? 'true' : undefined}
-														aria-label={m.chat_image_open({ index: String(idx + 1) })}
-														class="cv-v4-img-tile cv-v4-img-btn"
-														onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
-													>
-														<img src={tile.src} alt={tile.alt} />
-													</button>
-												{:else}
-													<div data-image-tile class="cv-v4-img-tile">
-														<img src={tile.src} alt={tile.alt} />
-														<div class="cv-v4-img-actions">
-															<button
-																type="button"
-																class="cv-v4-img-act"
-																aria-label={m.chat_image_open({ index: String(idx + 1) })}
-																onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
-															>
-																<Icon icon={Maximize2} size={14} />
-															</button>
-															<a
-																href={tile.downloadHref}
-																download
-																class="cv-v4-img-act"
-																aria-label={m.chat_image_download({ index: String(idx + 1) })}
-															>
-																<Icon icon={Download} size={14} />
-															</a>
-														</div>
+								{@const tiles = madeTiles(images)}
+								{@const making = entry.latest && working ? makingImage(images.length) : undefined}
+								<figure class="cv-v4-images">
+									<div
+										class="cv-v4-img-grid"
+										data-phone={phone ? 'true' : undefined}
+										data-single={!phone && tiles.length === 1 && !making ? 'true' : undefined}
+									>
+										{#each tiles as tile, idx (tile.src)}
+											{#if phone}
+												<button
+													type="button"
+													data-image-tile
+													data-hero={idx === 0 ? 'true' : undefined}
+													aria-label={m.chat_image_open({ index: String(idx + 1) })}
+													class="cv-v4-img-tile cv-v4-img-btn"
+													onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
+												>
+													<img src={tile.src} alt={tile.alt} />
+												</button>
+											{:else}
+												<div data-image-tile class="cv-v4-img-tile">
+													<img src={tile.src} alt={tile.alt} />
+													<div class="cv-v4-img-actions">
+														<button
+															type="button"
+															class="cv-v4-img-act"
+															aria-label={m.chat_image_open({ index: String(idx + 1) })}
+															onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
+														>
+															<Icon icon={Maximize2} size={14} />
+														</button>
+														<a
+															href={tile.downloadHref}
+															download
+															class="cv-v4-img-act"
+															aria-label={m.chat_image_download({ index: String(idx + 1) })}
+														>
+															<Icon icon={Download} size={14} />
+														</a>
 													</div>
-												{/if}
-											{/each}
-											{#if making}
-												<div data-image-tile class="cv-v4-img-making" role="status">
-													<span>{making.label}</span>
-													<span class="cv-v4-step-time">{making.elapsed}</span>
 												</div>
 											{/if}
-										</div>
-										{#if imagesLine(images)}
-											<figcaption class="cv-v4-img-meta">{imagesLine(images)}</figcaption>
+										{/each}
+										{#if making}
+											<div data-image-tile class="cv-v4-img-making" role="status">
+												<span>{making.label}</span>
+												<span class="cv-v4-step-time">{making.elapsed}</span>
+											</div>
 										{/if}
-									</figure>
-								{:else}
-									<ChatImages images={madeTiles(images)} meta={imagesLine(images)} {phone} making={entry.latest && working ? makingImage(images.length) : undefined} onopen={(index, trigger) => (made = { images, index, trigger, by: speakerName })} />
-								{/if}
+									</div>
+									{#if imagesLine(images)}
+										<figcaption class="cv-v4-img-meta">{imagesLine(images)}</figcaption>
+									{/if}
+								</figure>
 							{/if}
 							{#each entry.cards as card (card.id)}
 								<div data-message-id={card.id} class="contents">
@@ -2420,13 +2297,9 @@
 								onOpenSourceFile={openSourceFile}
 							/>
 							{#if continued && message.created_at > continued.after}
-								{#if !pane}
-									{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
-								{:else}
-									<TurnNote icon={Unplug} text={phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed })} />
-								{/if}
+								{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
 							{/if}
-							{#if phone && !pane}
+							{#if phone}
 								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
 								<MobileChatActionBar
 									text={message.content}
@@ -2436,17 +2309,7 @@
 									onshare={() => void share(message.id)}
 									onmore={() => (sheet = { kind: 'reply', message, latest: entry.latest, asked })}
 								/>
-							{:else if phone}
-								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
-								<ActionBar
-									text={message.content}
-									{feedback}
-									onlike={() => void ratePhone(message, feedback === 'liked' ? null : 'liked')}
-									ondislike={() => (feedback === 'disliked' ? void ratePhone(message, null) : (sheet = { kind: 'dislike', message }))}
-									onshare={() => void share(message.id)}
-									onmore={() => (sheet = { kind: 'reply', message, latest: entry.latest, asked })}
-								/>
-							{:else if !pane}
+							{:else}
 								<ChatReplyBar
 									text={message.content}
 									feedback={message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
@@ -2457,29 +2320,16 @@
 									onregenerateWith={entry.latest && !working ? (key) => void regenerateWith(message.id, key) : undefined}
 									onshare={() => share(message.id)}
 								/>
-							{:else}
-								<ReplyBar
-									text={message.content}
-									feedback={message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
-									onfeedback={(rating) => rate(message, rating)}
-									ondislike={(feedback) => dislike(message, feedback)}
-									onregenerate={entry.latest && !working ? (style) => regenerate(message.id, style) : undefined}
-									onshare={() => share(message.id)}
-								/>
 							{/if}
 							{#if entry.followUps.length > 0 && !working}
-								{#if !pane}
-									<div class="cv-v4-followups">
-										{#each entry.followUps as item (item)}
-											<button type="button" class="cv-v4-followup-btn" onclick={() => send(item)}>
-												<CornerDownRight size={13} />
-												<span>{item}</span>
-											</button>
-										{/each}
-									</div>
-								{:else}
-									<FollowUps items={entry.followUps} onpick={(item) => send(item)} />
-								{/if}
+								<div class="cv-v4-followups">
+									{#each entry.followUps as item (item)}
+										<button type="button" class="cv-v4-followup-btn" onclick={() => send(item)}>
+											<CornerDownRight size={13} />
+											<span>{item}</span>
+										</button>
+									{/each}
+								</div>
 							{/if}
 						{/if}
 						{/if}
@@ -2490,41 +2340,28 @@
 								<span>{handoffFrom} brought in {speakerName}</span>
 							</div>
 						{/if}
-						{#if !pane}
-							<article class="cv-v4-reply" data-dimmed={editing !== null && asked?.id === editing ? 'true' : undefined} aria-label={speakerName}>
-								<div class="cv-v4-rhead">
-									<Mascot agent={agentId} shape={speakerLook.shape} tone={speakerLook.tone} size={20} live />
-									<span class="cv-v4-speaker">{speakerName}</span>
-									<span class="cv-v4-role">{v4RoleFor(agentId)}</span>
-									{#if v4Version}
-										<span class="cv-v4-ver">
-											<button type="button" class="cv-v4-mini" aria-label="Previous version" onclick={v4Version.onprev}>‹</button>
-											<span>{v4Version.current} / {v4Version.total}</span>
-											<button type="button" class="cv-v4-mini" aria-label="Next version" disabled>›</button>
-										</span>
-									{/if}
-									<span class="cv-v4-rmeta">
-										{showReplyTokens && replyTokens[message.id]
-											? `${v4TimeLabel} · ${formatTokens(replyTokens[message.id].input + replyTokens[message.id].output)} tok`
-											: v4TimeLabel}
+						<article class="cv-v4-reply" data-dimmed={editing !== null && asked?.id === editing ? 'true' : undefined} aria-label={speakerName}>
+							<div class="cv-v4-rhead">
+								<Mascot agent={agentId} shape={speakerLook.shape} tone={speakerLook.tone} size={20} live />
+								<span class="cv-v4-speaker">{speakerName}</span>
+								<span class="cv-v4-role">{v4RoleFor(agentId)}</span>
+								{#if v4Version}
+									<span class="cv-v4-ver">
+										<button type="button" class="cv-v4-mini" aria-label="Previous version" onclick={v4Version.onprev}>‹</button>
+										<span>{v4Version.current} / {v4Version.total}</span>
+										<button type="button" class="cv-v4-mini" aria-label="Next version" disabled>›</button>
 									</span>
-								</div>
-								<div class="cv-v4-rbody">
-									{@render replyInner()}
-								</div>
-							</article>
-						{:else}
-							<AgentReply
-								{phone}
-								agent={agentId}
-								name={speakerName}
-								meta={replyMetaStr}
-								version={asked && takes > 1 && !asked.edited_at && firstOfTurn ? { current: takes, total: takes, onprev: () => step(asked, takes - 1), onnext: () => {} } : undefined}
-								dimmed={editing !== null && asked?.id === editing}
-							>
+								{/if}
+								<span class="cv-v4-rmeta">
+									{showReplyTokens && replyTokens[message.id]
+										? `${v4TimeLabel} · ${formatTokens(replyTokens[message.id].input + replyTokens[message.id].output)} tok`
+										: v4TimeLabel}
+								</span>
+							</div>
+							<div class="cv-v4-rbody">
 								{@render replyInner()}
-							</AgentReply>
-						{/if}
+							</div>
+						</article>
 					</div>
 					{/if}
 				{/if}
@@ -2533,13 +2370,9 @@
 			{#each pending as item (item.key)}
 				{@const parts = splitAttachments(item.text)}
 				{#if parts.files.length}
-					{#if !pane}
-						{@render v4SentFiles(parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) })), 'end')}
-					{:else}
-						<SentFiles {phone} files={parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) }))} />
-					{/if}
+					{@render v4SentFiles(parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) })), 'end')}
 				{/if}
-				{#if phone && !pane && item.status === 'queued'}
+				{#if phone && item.status === 'queued'}
 					<div class="cv-v4-user">
 						<div class="cv-v4-bubble cv-v4-bubble-phone">
 							<p class="cv-v4-text">{parts.text}</p>
@@ -2549,7 +2382,7 @@
 							<button type="button" class="cv-v4-pending-act" onclick={() => cancelQueued(item)}>{m.action_cancel()}</button>
 						</p>
 					</div>
-				{:else if phone && !pane && item.status === 'failed'}
+				{:else if phone && item.status === 'failed'}
 					<div class="cv-v4-user" use:longPress={() => editPending(item)}>
 						<div class="cv-v4-bubble cv-v4-bubble-phone" data-failed="true">
 							<p class="cv-v4-text">{parts.text}</p>
@@ -2559,21 +2392,13 @@
 							<button type="button" class="cv-v4-pending-act" onclick={() => retryPending(item)}>{m.action_retry()}</button>
 						</p>
 					</div>
-				{:else if phone && !pane}
+				{:else if phone}
 					<div class="cv-v4-user">
 						<div class="cv-v4-bubble cv-v4-bubble-phone">
 							<p class="cv-v4-text">{parts.text}</p>
 						</div>
 					</div>
-				{:else if phone && item.status === 'queued'}
-					<PhonePendingMessage text={parts.text} status="queued" note={m.phone_net_queued()} action={{ label: m.action_cancel(), onclick: () => cancelQueued(item) }} />
-				{:else if phone && item.status === 'failed'}
-					<div use:longPress={() => editPending(item)}>
-						<PhonePendingMessage text={parts.text} status="failed" note={m.phone_send_failed({ reason: item.reason ?? '' })} action={{ label: m.action_retry(), onclick: () => retryPending(item) }} />
-					</div>
-				{:else if phone}
-					<PhoneUserMessage text={parts.text} />
-				{:else if !pane}
+				{:else}
 					<div class="cv-v4-user">
 						<div class="cv-v4-bubble" data-failed={item.status === 'failed' ? 'true' : undefined}>
 							<p class="cv-v4-text">{parts.text}</p>
@@ -2591,59 +2416,39 @@
 							</p>
 						{/if}
 					</div>
-				{:else}
-					<MessageUser
-						text={parts.text}
-						status={item.status}
-						oncancel={item.status === 'queued' ? () => cancelQueued(item) : undefined}
-						onretry={item.status === 'failed' ? () => retryPending(item) : undefined}
-						onedit={item.status === 'failed' ? () => editPending(item) : undefined}
-					/>
 				{/if}
-				{#if item.reason && !phone && pane}<TurnNote icon={Hourglass} align="end" tone="danger" text={item.reason} />{/if}
 			{/each}
 
 			{#if connectedNote}
-				{#if !pane}
-					{@render v4Note(connectedNote, Check, 'start', true)}
-				{:else}
-					<TurnNote kind="box" icon={Check} text={connectedNote} />
-				{/if}
+				{@render v4Note(connectedNote, Check, 'start', true)}
 			{/if}
 			{#if phone && flows.working.length > 0 && !working}
-				{#if !pane}
-					{@render v4Note(m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' }), Info, 'start', true)}
-				{:else}
-					<TurnNote kind="box" icon={Info} text={m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' })} />
-				{/if}
+				{@render v4Note(m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' }), Info, 'start', true)}
 			{/if}
 
 			{#each sideStreams as stream (stream.key)}
 				{@const sideId = mascotForName(stream.agent)}
-				{#if !pane}
-					<article class="cv-v4-reply" aria-label={stream.agent ?? 'Nomi'}>
-						<div class="cv-v4-rhead">
-							<Mascot agent={sideId} size={20} live mood="thinking" />
-							<span class="cv-v4-speaker">{stream.agent ?? 'Nomi'}</span>
-							<span class="cv-v4-role">{v4RoleFor(sideId)}</span>
-							<span class="cv-v4-rmeta">{workingMeta(stream)}</span>
-						</div>
-						<div class="cv-v4-rbody">
-							<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
-						</div>
-					</article>
-				{:else}
-					<AgentReply {phone} agent={sideId} name={stream.agent ?? 'Nomi'} meta={workingMeta(stream)}>
-						<LiveThinking live label={m.reasoning_thinking()} count={wordCount(stream.thinking)} text={stream.thinking} />
-					</AgentReply>
-				{/if}
+				<article class="cv-v4-reply" aria-label={stream.agent ?? 'Nomi'}>
+					<div class="cv-v4-rhead">
+						<Mascot agent={sideId} size={20} live mood="thinking" />
+						<span class="cv-v4-speaker">{stream.agent ?? 'Nomi'}</span>
+						<span class="cv-v4-role">{v4RoleFor(sideId)}</span>
+						{#if stream.model}
+							<span class="cv-v4-rmeta">{stream.model}</span>
+						{/if}
+					</div>
+					<div class="cv-v4-rbody">
+						<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+					</div>
+				</article>
 			{/each}
 			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
 				{@const liveId = mascotForName(turn.agent)}
 				{@const liveName = turn.agent ?? 'Nomi'}
-				{@const liveMeta = working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
+				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !turn.reply.text)}
+				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
-					{#if retrying && phone && !pane}
+					{#if retrying && phone}
 						<RunStateCard
 							kind="failed"
 							title={m.failure_rate_limited()}
@@ -2651,21 +2456,12 @@
 							secondaryLabel={m.phone_action_another_model()}
 							onSecondary={() => (sheet = { kind: 'model' })}
 						/>
-					{:else if retrying && phone}
-						<PhoneErrorCard
-							title={m.failure_rate_limited()}
-							meta={modelLabel}
-							primary={{ label: retrying.seconds > 0 ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now(), disabled: true }}
-							secondary={{ label: m.phone_action_another_model(), onclick: () => (sheet = { kind: 'model' }) }}
-						/>
-					{:else if retrying && !pane}
-						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
 					{:else if retrying}
-						<TurnNote kind="box" icon={Hourglass} text={m.retry_note({ attempt: retrying.attempt, max: retrying.max })} />
+						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
 					{/if}
 					{@const liveActivities = turn.activities ?? []}
 					{#if mainThinking || liveActivities.length > 0}
-						{#if !pane}
+						<div class={!turn.reply.text && working ? 'cv-v4-live-step' : undefined}>
 							<ThinkingTimeline
 								working={!turn.reply.text && working}
 								defaultOpen={!turn.reply.text && working}
@@ -2675,30 +2471,21 @@
 									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
 								]}
 							/>
-						{:else if mainThinking}
-							<LiveThinking
-								live={!turn.reply.text && working}
-								label={turn.reply.text && (mainStream?.thoughtFor ?? turn.thoughtFor) ? m.reasoning_thought_for_time({ time: workingFor(Math.max(1000, mainStream?.thoughtFor ?? turn.thoughtFor ?? 0)) }) : m.reasoning_thinking()}
-								count={wordCount(mainThinking)}
-								text={mainThinking}
-							/>
-						{/if}
+						</div>
 					{:else if !turn.reply.text && working}
-						{#if !pane}
+						<div class="cv-v4-live-step">
 							<ThinkingTimeline
 								working
 								defaultOpen
 								elapsed={elapsed || '1s'}
 								steps={[{ tool: phaseLabel, kind: 'think' }]}
 							/>
-						{:else}
-							<LiveStep step={phaseLabel} {elapsed} />
-						{/if}
+						</div>
 					{/if}
 					{#if turn.reply.text}
 						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
 							<HighlightedReply text={turn.reply.text} {phone} fallbackAsCode={!hasCodeBlocks(turn.reply.text)} />
-						{:else if !pane}
+						{:else}
 							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{turn.reply.text}</p>
 							{#if turn.end && turn.end.status === 'interrupted'}
 								<RunStateCard
@@ -2708,36 +2495,22 @@
 									onPrimary={continueReply}
 								/>
 							{/if}
-						{:else}
-							<ReplyText
-								text={turn.reply.text}
-								status={turn.end?.status ?? 'streaming'}
-								elapsed={turn.end ? elapsedLabel(turn.end.elapsedMs) : undefined}
-								reason={turn.end?.reason}
-								oncontinue={turn.end ? continueReply : undefined}
-							/>
 						{/if}
 					{/if}
 				{/snippet}
-				{#if !pane}
-					<article class="cv-v4-reply" aria-label={liveName}>
-						<div class="cv-v4-rhead">
-							<Mascot agent={liveId} size={20} live mood={working && !turn.end ? 'thinking' : 'idle'} />
-							<span class="cv-v4-speaker">{liveName}</span>
-							<span class="cv-v4-role">{v4RoleFor(liveId)}</span>
-							{#if liveMeta}
-								<span class="cv-v4-rmeta">{liveMeta}</span>
-							{/if}
-						</div>
-						<div class="cv-v4-rbody">
-							{@render liveInner()}
-						</div>
-					</article>
-				{:else}
-					<AgentReply {phone} agent={liveId} name={liveName} meta={liveMeta}>
+				<article class="cv-v4-reply" aria-label={liveName}>
+					<div class="cv-v4-rhead">
+						<Mascot agent={liveId} size={20} live mood={working && !turn.end ? 'thinking' : 'idle'} />
+						<span class="cv-v4-speaker">{liveName}</span>
+						<span class="cv-v4-role">{v4RoleFor(liveId)}</span>
+						{#if liveMeta}
+							<span class="cv-v4-rmeta">{liveMeta}</span>
+						{/if}
+					</div>
+					<div class="cv-v4-rbody">
 						{@render liveInner()}
-					</AgentReply>
-				{/if}
+					</div>
+				</article>
 			{/if}
 
 			{#if !pane && madeFiles.length > 0}
@@ -2758,8 +2531,8 @@
 	</div>
 
 	<div use:forwardScrollTo={() => scroller} class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
-		<div class="cv-jump" data-phone={phone && !pane ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
-			{#if phone && !pane}
+		<div class="cv-jump" data-phone={phone ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
+			{#if phone}
 				<button
 					type="button"
 					class="cv-v4-m-jump-btn"
@@ -2771,7 +2544,7 @@
 						<span class="cv-v4-m-jump-badge">{unseen > 99 ? '99+' : unseen}</span>
 					{/if}
 				</button>
-			{:else if !pane}
+			{:else}
 				<button
 					type="button"
 					class="cv-v4-jump-btn"
@@ -2783,19 +2556,18 @@
 						<span class="cv-v4-jump-count">{unseen}</span>
 					{/if}
 				</button>
-			{:else}
-				<JumpToLatest count={unseen} onclick={() => jumpToLatest(true)} />
 			{/if}
 		</div>
-		{#if phone && !pane}
-			{#if quote}<div class="px-4 pb-2"><CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} /></div>{/if}
+		{#if phone}
+			{#if quote}<div class="px-4 pb-2">{@render v4CodeQuote()}</div>{/if}
 			<MobileChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
 			<AuraChatComposer
 				phone
+				layout={pane ? 'stacked' : 'pill'}
 				bind:value={draft}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-				placeholder={placeholder ?? m.mobile_message()}
+				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
 				busy={working}
 				pickerAbove
 				noticeText={flows.notice ?? undefined}
@@ -2815,78 +2587,33 @@
 				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
 				onOpenCrewSheet={crew.length ? () => (sheet = { kind: 'crew' }) : undefined}
 			/>
-		{:else if phone}
-			{#if quote}<div class="px-4 pb-2"><CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} /></div>{/if}
-			<PhoneChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
-			<PhoneComposer
-				notice={flows.notice ?? undefined}
+		{:else}
+		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
+			{@render v4CodeQuote()}
+			<AuraChatComposer
+				layout={pane ? 'stacked' : 'pill'}
 				bind:value={draft}
 				bind:field
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
-				streaming={working}
-				{crew}
+				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
+				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : undefined)}
+				busy={working}
+				pickerAbove
+				enterSends={page.data.chat?.enterSends ?? true}
+				crew={v4Crew}
 				model={modelLabel}
+				{models}
+				thinking={thinkingChoice}
 				attached={uploads.uploaded.length > 0}
 				blocked={blockedText}
+				describedBy={warning ? `${fixId}-fix` : undefined}
 				files={chips.length || removedLine ? composerFiles : undefined}
-				fix={warning ? modelFix : undefined}
+				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
 				onsend={(text) => submit(text)}
 				onstop={stop}
-				onmodel={models.length ? () => (sheet = { kind: 'model' }) : undefined}
-				oncrew={crew.length ? () => (sheet = { kind: 'crew' }) : undefined}
+				onmodel={(key) => void useModel(key)}
+				onthinking={(level) => void useThinking(level)}
 			/>
-		{:else}
-		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
-			{#if quote}<CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} />{/if}
-			{#if pane}
-				<ChatComposer
-					bind:value={draft}
-					bind:field
-					placeholder={placeholder ?? m.workspace_chat_placeholder()}
-					busy={working}
-					pickerAbove
-					enterSends={page.data.chat?.enterSends ?? true}
-					{crew}
-					model={modelLabel}
-					{models}
-					thinking={thinkingChoice}
-					attached={uploads.uploaded.length > 0}
-					blocked={blockedText}
-					describedBy={warning ? `${fixId}-fix` : undefined}
-					files={chips.length || removedLine ? composerFiles : undefined}
-					notice={warning ? modelFix : undefined}
-					onattach={() => picker?.click()}
-					onsend={(text) => submit(text)}
-					onstop={stop}
-					onmodel={(key) => void useModel(key)}
-					onthinking={(level) => void useThinking(level)}
-				/>
-			{:else}
-				<AuraChatComposer
-					bind:value={draft}
-					bind:field
-					targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-					placeholder={placeholder}
-					busy={working}
-					pickerAbove
-					enterSends={page.data.chat?.enterSends ?? true}
-					crew={v4Crew}
-					model={modelLabel}
-					{models}
-					thinking={thinkingChoice}
-					attached={uploads.uploaded.length > 0}
-					blocked={blockedText}
-					describedBy={warning ? `${fixId}-fix` : undefined}
-					files={chips.length || removedLine ? composerFiles : undefined}
-					notice={warning ? modelFix : undefined}
-					onattach={() => picker?.click()}
-					onsend={(text) => submit(text)}
-					onstop={stop}
-					onmodel={(key) => void useModel(key)}
-					onthinking={(level) => void useThinking(level)}
-				/>
-			{/if}
 		</div>
 		{/if}
 	</div>
@@ -2894,7 +2621,7 @@
 {#if viewer && !phone}<div class="cv-drawer">{@render fileViewer(viewer)}</div>{/if}
 </div>
 
-{#if phone && !pane}
+{#if phone}
 	{@const credits = data.models.groups.find((group) => group.source === 'nomi')?.models.find((option) => option.enabled)}
 	<MobileChatSheets
 		bind:sheet
@@ -2950,148 +2677,9 @@
 		onRetryFile={(failed) => uploads.retry(failed.key)}
 		onRemoveFile={(failed) => void removeChip(failed)}
 	/>
-{:else if phone}
-	{@const close = () => (sheet = null)}
-	{@const closed = (kind: Sheet['kind']) => () => sheet?.kind === kind && (sheet = null)}
-	<BottomSheet open={sheet?.kind === 'chat'} title={shownTitle ?? m.nav_new_chat()} subtitle={chatSubtitle} onclose={closed('chat')}>
-		<SheetRow icon={Pencil} label={m.chat_rename()} onclick={() => ((newName = shownTitle ?? ''), (sheet = { kind: 'rename' }))} />
-		<SheetRow icon={pinned ? PinOff : Pin} label={pinned ? m.chat_unpin_top() : m.chat_pin_top()} onclick={() => (close(), onMenu('pin'))} />
-		{#if data.projects.length}<SheetRow icon={FolderInput} label={m.chat_move()} more onclick={() => (close(), onMenu('move'))} />{/if}
-		<SheetRow icon={Download} label={m.chat_export()} meta="md" more onclick={() => (close(), onMenu('export'))} />
-		<SheetRow icon={Share} label={m.chat_share_whole()} onclick={() => (close(), onMenu('share'))} />
-		<span class="h-px bg-border"></span>
-		<SheetRow icon={Trash2} label={m.chat_delete()} danger onclick={() => (close(), onMenu('delete'))} />
-	</BottomSheet>
-	<BottomSheet open={sheet?.kind === 'rename'} title={m.chat_rename()} onclose={closed('rename')}>
-		<form
-			class="flex flex-col gap-3 px-4 pt-1 pb-2"
-			onsubmit={(event) => {
-				event.preventDefault();
-				close();
-				void rename(newName);
-			}}
-		>
-			<TextField label={m.chat_rename_field()} bind:value={newName} required />
-			<Button type="submit" variant="inverse" label={m.chat_rename_save()} />
-		</form>
-	</BottomSheet>
-	{#if sheet?.kind === 'reply'}
-		{@const reply = sheet}
-		{@const liked = (reply.message.id in feedbackShown ? feedbackShown[reply.message.id] : reply.message.my_feedback === 'up' ? 'liked' : reply.message.my_feedback === 'down' ? 'disliked' : null) === 'liked'}
-		<BottomSheet open title={m.reply_sheet_title()} subtitle={`${nameOf(reply.message)} · ${clock(reply.message.created_at, time.timeZone)}`} onclose={closed('reply')}>
-			<SheetTiles
-				tiles={[
-					{ label: m.reply_good(), icon: ThumbsUp, pressed: liked, onclick: () => (void ratePhone(reply.message, liked ? null : 'liked'), close()) },
-					{ label: m.reply_bad(), icon: ThumbsDown, onclick: () => (sheet = { kind: 'dislike', message: reply.message }) },
-					{ label: m.reply_copy_short(), icon: Copy, onclick: () => (void copyText(reply.message.content), close()) },
-					{ label: m.reply_share_short(), icon: Share, onclick: () => (void share(reply.message.id), close()) },
-				]}
-			/>
-			{#if reply.latest && !working}
-				<SheetRow icon={RefreshCw} label={m.reply_regenerate()} onclick={() => (sheet = { kind: 'regen', message: reply.message })} />
-				{#if otherModels.length}
-					<SheetRow icon={Cpu} label={m.reply_try_model()} meta={otherModels[0].label} more onclick={() => (sheet = { kind: 'regen', message: reply.message })} />
-				{/if}
-				{#if reply.asked}
-					{@const asked = reply.asked}
-					<SheetRow icon={Pencil} label={m.reply_edit_question()} onclick={() => ((editing = asked.id), close())} />
-				{/if}
-			{/if}
-			{#if !(reply.latest && working)}
-				<span class="h-px bg-border"></span>
-				<SheetRow
-					icon={Trash2}
-					label={m.reply_delete()}
-					danger
-					onclick={() => {
-						const target = reply.message;
-						close();
-						void askDeleteReply(target);
-					}}
-				/>
-			{/if}
-		</BottomSheet>
-	{/if}
-	{#if sheet?.kind === 'regen'}
-		{@const regen = sheet}
-		<BottomSheet open title={m.reply_regenerate()} subtitle={m.regen_sheet_subtitle()} onclose={closed('regen')}>
-			{#each [{ style: 'again', label: m.regen_again(), icon: RefreshCw }, { style: 'shorter', label: m.regen_shorter(), icon: Minimize2 }, { style: 'longer', label: m.regen_longer(), icon: Maximize2 }, { style: 'list', label: m.regen_list(), icon: List }] as const as option (option.style)}
-				<SheetRow icon={option.icon} label={option.label} onclick={() => (void regenerate(regen.message.id, option.style), close())} />
-			{/each}
-			{#if otherModels.length}
-				<p class="px-5 pt-3 pb-1 font-mono text-label tracking-label text-text-3 uppercase">{m.regen_models()}</p>
-				{#each otherModels as option (option.key)}
-					<SheetRow
-						icon={option.source === m.models_nomi_credits() ? Sparkles : Cpu}
-						label={option.label}
-						meta={option.source === m.models_nomi_credits() ? option.source : m.regen_source_key()}
-						onclick={() => (void regenerateWith(regen.message.id, option.key), close())}
-					/>
-				{/each}
-			{/if}
-		</BottomSheet>
-	{/if}
-	{#if sheet?.kind === 'dislike'}
-		{@const disliked = sheet.message}
-		<PhoneDislikeSheet
-			open
-			onsend={(feedback) => {
-				const target = disliked;
-				feedbackShown = { ...feedbackShown, [target.id]: 'disliked' };
-				void dislike(target, feedback).then((ok) => (ok ? toasts.show({ kind: 'success', title: m.feedback_thanks() }) : (feedbackShown = { ...feedbackShown, [target.id]: null })));
-			}}
-			onclose={closed('dislike')}
-		/>
-	{/if}
-	{#if sheet?.kind === 'mine'}
-		{@const mine = sheet}
-		<BottomSheet open title={m.mine_sheet_title()} subtitle={clock(mine.message.created_at, time.timeZone)} onclose={closed('mine')}>
-			{#snippet lifted()}<PhoneUserMessage text={splitAttachments(mine.message.content).text} lifted />{/snippet}
-			{#if mine.latest}<SheetRow icon={Pencil} label={m.mine_edit()} onclick={() => ((editing = mine.message.id), close())} />{/if}
-			<SheetRow icon={Copy} label={m.mine_copy()} onclick={() => (void copyText(mine.message.content), close())} />
-			<SheetRow icon={TextSelect} label={m.mine_select()} onclick={() => (selectText(mine.message.id), close())} />
-		</BottomSheet>
-	{/if}
-	{@const retry = sheet?.kind === 'model' ? sheet.retry : undefined}
-	{@const credits = data.models.groups.find((group) => group.source === 'nomi')?.models.find((option) => option.enabled)}
-	{@const pick = (key: string, onCredits: boolean) => {
-		const again = retry;
-		close();
-		void useModel(key).then((ok) => ok && again && retryRun(again.message, again.reason, onCredits));
-	}}
-	<BottomSheet open={sheet?.kind === 'model'} title={m.composer_model_title()} onclose={closed('model')}>
-		{#each models as group (group.group)}
-			<p class="px-5 pt-3 pb-1 font-mono text-label tracking-label text-text-3 uppercase">{group.group}</p>
-			{#each group.models as option (option.key)}
-				<SheetRow icon={option.chosen ? Check : option.source === m.models_nomi_credits() ? Sparkles : Cpu} label={option.label} meta={option.source} onclick={() => pick(option.key, option.source === m.models_nomi_credits())} />
-			{/each}
-		{/each}
-		{#if retry && credits}
-			<div class="px-4 pt-3"><PhoneButton label={m.phone_action_credits_retry()} onclick={() => pick(credits.key, true)} /></div>
-		{/if}
-	</BottomSheet>
-	<BottomSheet open={sheet?.kind === 'crew'} title={m.composer_crew_title()} onclose={closed('crew')}>
-		{#each crew as option (option.name)}
-			{#if option.kind === 'crew'}
-				<button
-					type="button"
-					class="flex h-13 w-full cursor-pointer items-center gap-3.5 px-5 text-left -outline-offset-2"
-					onclick={() => {
-						close();
-						draft = `${draft.trim() ? `${draft.trimEnd()} ` : ''}@${option.name} `;
-						requestAnimationFrame(() => field?.focus());
-					}}
-				>
-					<Mascot agent={option.agent} size={20} />
-					<span class="text-phone text-text">{option.name}</span>
-					<span class="min-w-0 flex-1 truncate text-phone-sm text-text-3">{option.role}</span>
-				</button>
-			{/if}
-		{/each}
-	</BottomSheet>
 {/if}
 
-{#if shareLink && !pane}
+{#if shareLink}
 	<ChatShareDialog
 		bind:open={shareOpen}
 		canReply={Boolean(shareReply || shareLink.message_id)}
@@ -3107,61 +2695,11 @@
 		oncopy={copyShare}
 		onclose={() => (shareOpen = false)}
 	/>
-{:else if shareLink && phone}
-	<PhoneShareSheet
-		bind:open={shareOpen}
-		excerpt={shareLink.preview}
-		chatMessages={shareLink.chat_messages}
-		url={shareUrl}
-		expiry={shareDays === null ? m.share_expiry_never() : shareDays === 1 ? m.share_expiry_day() : m.share_expiry_days({ days: String(shareDays) })}
-		settings={{ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone }}
-		onchange={(settings) => void saveShare(settings, shareDays)}
-		onexpiry={() => shareLink && void saveShare({ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone }, EXPIRY[(EXPIRY.indexOf(shareDays) + 1) % EXPIRY.length])}
-		oncopy={copyShare}
-	/>
-{:else if shareLink}
-	<ShareDialog
-		bind:open={shareOpen}
-		preview={{ agent: crewIdOf(shareLink.preview_by), name: shareLink.preview_by ?? m.export_you(), time: clock(new Date(), time.timeZone), excerpt: shareLink.preview }}
-		chatMessages={shareLink.chat_messages}
-		url={shareUrl}
-		expiry={shareDays === null ? m.share_expiry_never() : shareDays === 1 ? m.share_expiry_day() : m.share_expiry_days({ days: String(shareDays) })}
-		settings={{ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone }}
-		onchange={(settings) => void saveShare(settings, shareDays)}
-		onexpiry={() => shareLink && void saveShare({ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone }, EXPIRY[(EXPIRY.indexOf(shareDays) + 1) % EXPIRY.length])}
-		oncopy={copyShare}
-		onclose={() => (shareOpen = false)}
-	/>
 {/if}
 
-{#if !pane}
-	<ChatMoveDialog bind:open={moveOpen} projects={data.projects} initialChosen={data.chat.inProjectId ?? undefined} onmove={move} />
-{:else if phone}
-	<PhoneMoveSheet bind:open={moveOpen} projects={data.projects} current={data.chat.inProjectId ?? undefined} onmove={move} />
-{:else}
-	<MoveDialog bind:open={moveOpen} projects={data.projects} initialChosen={data.chat.inProjectId ?? undefined} onmove={move} />
-{/if}
+<ChatMoveDialog bind:open={moveOpen} projects={data.projects} initialChosen={data.chat.inProjectId ?? undefined} onmove={move} />
 
-{#if phone && pane}
-<ActionSheet
-	open={replyDelete !== null}
-	title={m.delete_reply_title()}
-	body={replyDelete?.body}
-	actions={[{ label: m.reply_delete(), danger: true, onclick: () => replyDelete && deleteReplyLater(replyDelete.message) }]}
-	cancel={m.action_cancel()}
-	onclose={() => (replyDelete = null)}
-/>
-<ActionSheet
-	bind:open={deleteOpen}
-		title={m.chat_delete_title()}
-		body={m.chat_delete_body_phone({ count: messages.length })}
-		actions={[
-			{ label: m.chat_delete_export(), onclick: exportChat },
-			{ label: m.chat_delete(), danger: true, onclick: () => void deleteChat() },
-		]}
-		cancel={m.action_cancel()}
-	/>
-{:else if !phone && !pane}
+{#if !phone}
 <V4Dialog bind:open={deleteOpen} title={m.chat_delete_title()} size="sm">
 	<p class="cv-v4-del-body">{m.chat_delete_body({ count: messages.length })}</p>
 	{#snippet footer()}
@@ -3178,47 +2716,13 @@
 		</V4Button>
 	{/snippet}
 </V4Dialog>
-{:else if !phone}
-<Dialog bind:open={deleteOpen} title={m.chat_delete_title()} description={m.chat_delete_body({ count: messages.length })}>
-	{#snippet actions()}
-		<Button label={m.chat_delete_export()} variant="ghost" iconStart={Download} onclick={exportChat} />
-		<Button label={m.action_cancel()} variant="secondary" onclick={() => (deleteOpen = false)} />
-		<Button label={m.chat_delete()} variant="danger" iconStart={Trash2} onclick={deleteChat} />
-	{/snippet}
-</Dialog>
 {/if}
 
 <input bind:this={picker} type="file" multiple hidden onchange={pickFiles} />
 <p class="sr-only" aria-live="polite">{liveText}</p>
 {#if alertText}<p role="alert" class="sr-only">{alertText}</p>{/if}
 
-{#if phone && pane && fileSheet}
-	{@const failed = fileSheet}
-	<BottomSheet open title={failed.name} onclose={() => (fileSheet = null)}>
-		{#snippet header(close)}<FileSheetHeader name={failed.name} reason={chipDetail(failed)} onclose={close} />{/snippet}
-		<SheetRow
-			icon={RotateCw}
-			label={m.files_retry()}
-			meta={m.files_sheet_retry_meta()}
-			onclick={() => {
-				uploads.retry(failed.key);
-				fileSheet = null;
-			}}
-		/>
-		<SheetRow
-			icon={X}
-			danger
-			label={m.files_remove()}
-			meta={m.files_sheet_remove_meta()}
-			onclick={() => {
-				void removeChip(failed);
-				fileSheet = null;
-			}}
-		/>
-	</BottomSheet>
-{/if}
-
-{#if phone && !pane}
+{#if phone}
 	{@const openPdf = viewer
 		? {
 				id: viewer.file.id,
@@ -3265,76 +2769,32 @@
 		onCloseViewer={() => void closeViewer()}
 	/>
 {:else}
-	{#if phone && visionOpen}
-		{#if !pane}
-			<ChatVisionMenu phone groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
-		{:else}
-			<VisionModelMenu phone groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
-		{/if}
-	{/if}
-
-	{#if viewer && phone}{@render fileViewer(viewer)}{/if}
-
 	{#if made}
 		{@const shown = made.images[made.index]}
-		{#if !pane}
-			<ChatPhotoViewer
-				name={m.chat_image_name({ index: String(made.index + 1) })}
-				meta={m.chat_image_made_by({ name: made.by })}
-				src={shown.url}
-				where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
-				{phone}
-				downloadHref={`${shown.url}?download`}
-				onclose={() => void closeViewer()}
-			/>
-		{:else}
-			<PhotoViewer
-				name={m.chat_image_name({ index: String(made.index + 1) })}
-				meta={m.chat_image_made_by({ name: made.by })}
-				src={shown.url}
-				where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
-				{phone}
-				downloadHref={`${shown.url}?download`}
-				onclose={() => void closeViewer()}
-			/>
-		{/if}
+		<ChatPhotoViewer
+			name={m.chat_image_name({ index: String(made.index + 1) })}
+			meta={m.chat_image_made_by({ name: made.by })}
+			src={shown.url}
+			where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
+			{phone}
+			downloadHref={`${shown.url}?download`}
+			onclose={() => void closeViewer()}
+		/>
 	{/if}
 
 	{#if photo}
 		{@const shown = photo}
-		{#if !pane}
-			<ChatPhotoViewer
-				name={shown.file.name}
-				meta={[fileMeta(shown.file), phone ? m.files_yours_phone() : m.files_yours(), !phone && shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
-				src={shown.src ?? `/attachments/${shown.file.id}/content`}
-				where={phone
-					? shown.count === 1
-						? m.files_photo_where_phone_one()
-						: m.files_photo_where_phone({ index: String(shown.index), count: String(shown.count) })
-					: shown.count === 1
-						? m.files_photo_where_one()
-						: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
-				{phone}
-				downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
-				onclose={() => void closeViewer()}
-			/>
-		{:else}
-			<PhotoViewer
-				name={shown.file.name}
-				meta={[fileMeta(shown.file), phone ? m.files_yours_phone() : m.files_yours(), !phone && shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
-				src={shown.src ?? `/attachments/${shown.file.id}/content`}
-				where={phone
-					? shown.count === 1
-						? m.files_photo_where_phone_one()
-						: m.files_photo_where_phone({ index: String(shown.index), count: String(shown.count) })
-					: shown.count === 1
-						? m.files_photo_where_one()
-						: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
-				{phone}
-				downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
-				onclose={() => void closeViewer()}
-			/>
-		{/if}
+		<ChatPhotoViewer
+			name={shown.file.name}
+			meta={[fileMeta(shown.file), m.files_yours(), shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
+			src={shown.src ?? `/attachments/${shown.file.id}/content`}
+			where={shown.count === 1
+				? m.files_photo_where_one()
+				: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
+			{phone}
+			downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
+			onclose={() => void closeViewer()}
+		/>
 	{/if}
 {/if}
 
@@ -3433,6 +2893,10 @@
 		color: var(--nv-text-2);
 		font-size: 11px;
 		font-weight: 500;
+	}
+
+	.cv-v4-live-step {
+		display: contents;
 	}
 
 	.cv-v4-rmeta {
@@ -3621,6 +3085,11 @@
 		padding-top: 12px;
 	}
 
+	.cv-v4-m-pane-scroller {
+		padding-bottom: 24px;
+		scroll-padding-bottom: 24px;
+	}
+
 	.cv-v4-m-jump-btn {
 		position: relative;
 		display: inline-flex;
@@ -3697,8 +3166,77 @@
 		padding: calc(68px + env(safe-area-inset-top, 0px)) 14px 0;
 	}
 
-	.cv-v4-m-banners[data-below-proj='true'] {
+	.cv-v4-m-banners[data-below-proj='true'],
+	.cv-v4-m-banners[data-pane='true'] {
 		padding-top: 8px;
+	}
+
+	.cv-v4-quote {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 6px 8px 6px 10px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+	}
+
+	.cv-v4-quote-ic {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-accent-text);
+	}
+
+	.cv-v4-quote-ref {
+		flex-shrink: 0;
+		font-family: var(--nv-font-mono);
+		font-size: var(--nv-text-micro);
+		font-weight: 500;
+		color: var(--nv-text);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-quote-snip {
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-family: var(--nv-font-mono);
+		font-size: var(--nv-text-micro);
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-quote-close {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 28px;
+		height: 28px;
+		border: 0;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cv-v4-quote-close:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
+	}
+
+	@media (pointer: coarse), (max-width: 640px) {
+		.cv-v4-quote-close {
+			min-width: 44px;
+			min-height: 44px;
+		}
 	}
 
 	.cv-v4-m-banner {
@@ -3914,14 +3452,6 @@
 			background: var(--nv-surface-2);
 			color: var(--nv-text);
 		}
-	}
-
-	.cv-v4-live-step {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		color: var(--nv-text-2);
 	}
 
 	.cv-v4-pulse-dot {
@@ -4290,6 +3820,74 @@
 	[data-message-id] {
 		content-visibility: auto;
 		contain-intrinsic-block-size: auto 120px;
+	}
+
+	.cv-root[data-theme='dark'] :global(.ac-send-btn:not([data-ready='true'])) {
+		background: var(--nv-surface-2);
+		border: 1px solid var(--nv-border-strong);
+		color: var(--nv-text-2);
+	}
+
+	.cv-root[data-theme='dark'] :global(.ac-send-btn[data-ready='true']) {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.cv-root[data-theme='light'] :global(.ac-send-btn:not([data-ready='true'])),
+	:global([data-nv-root][data-theme='light']) .cv-root :global(.ac-send-btn:not([data-ready='true'])) {
+		background: var(--nv-surface-2);
+		border: 1px solid var(--nv-border-strong);
+		color: var(--nv-text-3);
+	}
+
+	.cv-root[data-theme='light'] :global(.ac-send-btn[data-ready='true']) {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer])::before {
+		inset: -3px;
+		filter: blur(12px);
+		opacity: 0.24;
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer]:focus-within)::before {
+		opacity: 0.48;
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer][data-active='true'])::before {
+		opacity: 0.55;
+	}
+
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]:not([data-composer-layout='stacked'])),
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked']:focus-within),
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-composer-layout='stacked'][data-active='true']) {
+		box-shadow: var(--nv-shadow-card);
+	}
+
+	.cv-root :global(.ac-stop-btn svg) {
+		fill: currentColor;
+	}
+
+	@container (min-width: 441px) {
+		.cv-root :global(.ac-pill) {
+			gap: 8px;
+		}
+
+		.cv-root :global(.ac-pill .ac-input) {
+			padding-inline-end: 10px;
+		}
+	}
+
+	@media (max-width: 640px), (pointer: coarse) {
+		.cv-root :global(.ac-input) {
+			font-size: 16px;
+		}
+
+		.cv-root :global(.ac-wrap[data-phone='true']) {
+			padding-inline: 12px;
+			padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

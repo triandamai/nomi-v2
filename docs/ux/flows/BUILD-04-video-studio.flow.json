@@ -2,21 +2,20 @@
   "version": 1,
   "storyId": "BUILD-04",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-04-main",
-      "title": "BUILD-04 — Sora Video Maker Studio & MP4 Export",
+      "title": "BUILD-04 — Video Studio",
       "frameIds": [
-        "build-04-desktop",
-        "build-04-mobile"
+        "build-04-desktop"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-04-desktop",
-      "name": "1 · Video Studio Scene Timeline (Sora)",
+      "name": "1 · Video timeline studio",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -24,46 +23,13 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p-video",
-      "agents": [
-        "sora"
-      ],
-      "caption": "Sora composes multi-scene 1080p 30fps motion video with per-scene scrubbing and MP4 export.",
+      "liveRoute": "/projects/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "caption": "Scene timeline playback, preview canvas, and render export.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-04/video-studio-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-04/video-studio-desktop-light.webp"
-      }
-    },
-    {
-      "id": "build-04-mobile",
-      "name": "Mobile · Video Studio (390px)",
-      "x": 1420,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/p-video",
-      "agents": [
-        "sora"
-      ],
-      "caption": "390px mobile scene playback and Sora revision chat.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-04/video-studio-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-04/video-studio-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-04/video-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-04/video-desktop-light.webp"
       }
     }
   ],
-  "edges": [
-    {
-      "id": "build-04-e1",
-      "fromFrameId": "build-04-desktop",
-      "toFrameId": "build-04-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    }
-  ]
+  "edges": []
 }

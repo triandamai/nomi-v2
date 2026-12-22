@@ -406,7 +406,7 @@
 	.dv-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -449,7 +449,7 @@
 
 	.dv-table thead th {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 		background: var(--nv-rail);
 	}
@@ -517,7 +517,7 @@
 
 	.dv-opt-card-name {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -634,7 +634,7 @@
 
 	.dv-num {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 	}
@@ -710,7 +710,7 @@
 
 	.dv-answer-value {
 		font-size: 28px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.1;
 		letter-spacing: -0.025em;
 		font-variant-numeric: tabular-nums;
@@ -779,7 +779,7 @@
 	.dv-fact-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -807,7 +807,7 @@
 
 	.dv-hl-val {
 		font-size: var(--nv-text-kpi);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.15;
 		letter-spacing: -0.02em;
 		font-variant-numeric: tabular-nums;

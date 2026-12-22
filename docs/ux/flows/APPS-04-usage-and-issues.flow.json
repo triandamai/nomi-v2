@@ -2,21 +2,21 @@
   "version": 1,
   "storyId": "APPS-04",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "apps-04-main",
-      "title": "APPS-04 — Live App Traffic, Health & Kanban Issues (Iris → Koda)",
+      "title": "APPS-04 — Traffic, Analytics & Usage",
       "frameIds": [
-        "apps-04-monitor",
-        "apps-04-issues"
+        "apps-04-analytics",
+        "apps-04-seo"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-04-monitor",
-      "name": "1 · Live Traffic, Uptime & Client Errors (Monitor)",
+      "id": "apps-04-analytics",
+      "name": "1 · App Analytics",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -24,20 +24,16 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "iris",
-        "koda"
-      ],
-      "caption": "Visitors, p95 latency, container memory/CPU, runtime errors, and Ask Koda to fix.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "KPI cards, 1:1 responsive SVG chart with Chart/Table toggle, and top pages/referrers.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-04/monitor-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-04/monitor-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-04/panel-analytics-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-04/panel-analytics-light.webp"
       }
     },
     {
-      "id": "apps-04-issues",
-      "name": "2 · Project Issue Board (Ready to dev → Koda)",
+      "id": "apps-04-seo",
+      "name": "2 · SEO Audit health",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -45,27 +41,23 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "iris",
-        "koda"
-      ],
-      "caption": "Moving an issue to Ready to dev dispatches Koda via issue_worker.rs.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Score rings, grouped checks, and Ask Koda quick fixes.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-04/issues-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-04/issues-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-seo-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-seo-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "apps-04-e1",
-      "fromFrameId": "apps-04-monitor",
-      "toFrameId": "apps-04-issues",
+      "fromFrameId": "apps-04-analytics",
+      "toFrameId": "apps-04-seo",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Track & dispatch fix",
-      "kind": "happy"
+      "label": "Inspect SEO audit",
+      "kind": "branch"
     }
   ]
 }

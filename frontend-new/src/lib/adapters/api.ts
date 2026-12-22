@@ -458,6 +458,8 @@ export type OrgMember = { user_id: string; name: string; email: string | null; a
 export type OrgInvite = { code: string; email: string | null; role: OrgRole; created_at: string; expires_at: string };
 export type OrgDetail = { id: string; name: string; my_role: OrgRole; me: string; members: OrgMember[]; invites: OrgInvite[] };
 
+export type BrandingThemeMode = 'system' | 'light' | 'dark';
+
 export type ProjectSeo = {
 	title: string | null;
 	description: string | null;
@@ -465,6 +467,10 @@ export type ProjectSeo = {
 	og_description: string | null;
 	og_image_url: string | null;
 	twitter_card: 'summary_large_image' | 'summary' | string;
+	favicon_url?: string | null;
+	branding_theme?: BrandingThemeMode | string;
+	branding_accent?: string | null;
+	show_nomi_badge?: boolean;
 };
 
 export type ProjectSeoInput = {
@@ -474,6 +480,17 @@ export type ProjectSeoInput = {
 	og_description?: string;
 	og_image_url?: string;
 	twitter_card?: 'summary_large_image' | 'summary';
+	favicon_url?: string;
+	branding_theme?: BrandingThemeMode;
+	branding_accent?: string;
+	show_nomi_badge?: boolean;
+};
+
+export type ProjectBrandingResponse = {
+	branding: ProjectSeo;
+	can_hide_badge: boolean;
+	plan_slug: string;
+	plan_name: string;
 };
 
 /** `GET /api/projects/:id`: one project, its files and its chat. */
@@ -639,10 +656,162 @@ export type ProjectSecrets = { secrets: { name: string; updated_at: string; upda
 
 /** `GET /api/projects/:id/export`: what an export holds (variables by name only). */
 export type ExportSummary = { name: string; files: number; bytes: number; database: 'postgres' | 'sqlite' | 'none' | string; env: string[] };
-/** `GET /api/projects/:id/showcase`: whether the live app is on show in the community. */
-export type ProjectShowcase = { showcase: boolean; blurb: string | null; url: string | null; can_edit: boolean };
+/** One uploaded screenshot for a project's showcase page. */
+export type ShowcaseScreenshot = { id: string; url: string; alt: string | null };
+/** `GET /api/projects/:id/showcase`: whether the live app is on show in the community + showcase metadata. */
+export type ProjectShowcase = {
+	showcase: boolean;
+	blurb: string | null;
+	url: string | null;
+	can_edit: boolean;
+	remixable?: boolean;
+	name?: string;
+	subtitle?: string | null;
+	category?: string;
+	description?: string | null;
+	screenshots?: ShowcaseScreenshot[];
+	profile_url?: string | null;
+};
+export type ProjectShowcaseUpdateInput = {
+	showcase: boolean;
+	blurb?: string | null;
+	remixable?: boolean;
+	name?: string | null;
+	subtitle?: string | null;
+	category?: string | null;
+	description?: string | null;
+};
 /** One public app in `GET /api/showcase`. */
 export type ShowcaseApp = { id: string; name: string; blurb: string | null; url: string; stack: string; team: string | null; showcased_at: string };
+
+export type SeoAuditCheckStatus = 'pass' | 'warn' | 'fail' | 'info';
+export type SeoAuditCheck = {
+	id: string;
+	title: string;
+	group: 'seo' | 'accessibility' | 'performance' | 'best_practices' | string;
+	severity: 'critical' | 'high' | 'medium' | 'low' | string;
+	status: SeoAuditCheckStatus;
+	summary: string;
+	recommendation: string | null;
+	fix_prompt: string | null;
+};
+export type SeoAuditRun = {
+	id: string;
+	audit_type: 'quick' | 'standard' | 'comprehensive' | string;
+	code_version: number;
+	published_version: number | null;
+	performance_score: number | null;
+	accessibility_score: number | null;
+	best_practices_score: number | null;
+	seo_score: number | null;
+	checks_total: number;
+	checks_passed: number;
+	checks_warned: number;
+	checks_failed: number;
+	changes_summary: string;
+	checks: SeoAuditCheck[];
+	created_at: string;
+};
+export type SeoAutopilotSettings = {
+	quick_audit_enabled: boolean;
+	standard_audit_enabled: boolean;
+	comprehensive_audit_enabled: boolean;
+	auto_fix_mode: 'off' | 'critical_high' | 'all' | string;
+	auto_publish_fixes: boolean;
+};
+export type ProjectSeoAuditOverview = {
+	latest: SeoAuditRun | null;
+	history: SeoAuditRun[];
+	autopilot: SeoAutopilotSettings;
+	can_use_paid_audits: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
+
+export type ProjectMediaCategory = 'folder' | 'image' | 'document' | 'media' | 'other';
+export type ProjectMediaItem = {
+	id: string;
+	folder: string;
+	name: string;
+	is_folder: boolean;
+	content_type: string;
+	category: ProjectMediaCategory | string;
+	size_bytes: number;
+	public_url: string | null;
+	created_at: string;
+};
+export type ProjectMediaList = {
+	folder: string;
+	items: ProjectMediaItem[];
+	total_bytes: number;
+	count: number;
+};
+
+export type EmailDnsRecord = { record_type: string; host: string; value: string };
+export type EmailIdentity = {
+	id: string;
+	kind: 'address' | 'domain' | string;
+	value: string;
+	status: 'pending' | 'verified' | 'failed' | string;
+	dns_records: EmailDnsRecord[];
+	verified_at: string | null;
+	created_at: string;
+};
+export type ProjectEmailMessage = {
+	id: string;
+	from_address: string;
+	to_address: string;
+	subject: string;
+	status: 'queued' | 'delivered' | 'bounced' | 'complained' | 'suppressed' | 'failed' | string;
+	error_reason: string | null;
+	created_at: string;
+};
+export type EmailSuppression = {
+	id: string;
+	email: string;
+	reason: 'manual' | 'hard_bounce' | 'spam_complaint' | 'unsubscribe' | string;
+	created_at: string;
+};
+export type SendingReputation = {
+	sent: number;
+	delivered: number;
+	bounced: number;
+	complained: number;
+	delivery_rate: number;
+	bounce_rate: number;
+	complaint_rate: number;
+};
+export type ProjectEmailOverview = {
+	identities: EmailIdentity[];
+	messages: ProjectEmailMessage[];
+	suppressions: EmailSuppression[];
+	reputation: SendingReputation;
+};
+
+export type AnalyticsRangeKey = '24h' | '7d' | '30d' | '90d';
+export type AnalyticsSeriesPoint = {
+	timestamp: string;
+	label: string;
+	visitors: number;
+	pageviews: number;
+	bounce_rate: number;
+	avg_duration_secs: number;
+};
+export type AnalyticsPageRow = { path: string; views: number; visitors: number };
+export type AnalyticsReferrerRow = { name: string; visitors: number; share: number };
+export type ProjectAnalyticsOverview = {
+	range: AnalyticsRangeKey | string;
+	visitors: number;
+	pageviews: number;
+	bounce_rate: number;
+	avg_duration_secs: number;
+	series: AnalyticsSeriesPoint[];
+	pages: AnalyticsPageRow[];
+	referrers: AnalyticsReferrerRow[];
+	can_use_extended_ranges: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
 
 // ── Issues (`GET /api/projects/:id/board`, the old app's IssueBoard) ─────────────────────────────
 export type IssueKind = 'task' | 'enhancement' | 'bug';
@@ -669,3 +838,113 @@ export type ProjectIssue = {
 /** Backlog, Ready to dev, Done and Closed every project has (fixed); the rest are the project's own. */
 export type BoardColumn = { id: string; name: string; position: number; fixed: 'backlog' | 'ready' | 'done' | 'closed' | null; issues: ProjectIssue[] };
 export type IssueBoard = { columns: BoardColumn[] };
+
+export type RoadmapInitiativeStatus = 'draft' | 'in_progress' | 'completed' | 'archived';
+export type RoadmapMilestoneStatus = 'not_started' | 'in_progress' | 'completed';
+
+export type RoadmapMilestone = {
+	id: string;
+	initiative_id: string;
+	title: string;
+	status: RoadmapMilestoneStatus;
+	position: number;
+	created_at: string;
+	updated_at: string;
+};
+
+export type RoadmapInitiative = {
+	id: string;
+	title: string;
+	status: RoadmapInitiativeStatus;
+	product_notes: string;
+	engineering_notes: string;
+	position: number;
+	completed_count: number;
+	total_count: number;
+	milestones: RoadmapMilestone[];
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectRoadmapOverview = {
+	initiatives: RoadmapInitiative[];
+};
+
+export type PersonalizeScope = 'personal' | 'organization' | 'app';
+
+export type PersonalizeScopeState = {
+	content: string;
+	updated_at: string | null;
+};
+
+export type ProjectPersonalizeOverview = {
+	personal: PersonalizeScopeState;
+	organization: PersonalizeScopeState;
+	app: PersonalizeScopeState;
+	max_chars: number;
+	can_edit_personalize: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
+
+export type MemoryDocScope = 'app' | 'organization';
+
+export type MemoryDocRecord = {
+	id: string;
+	scope: MemoryDocScope;
+	filename: string;
+	content: string;
+	line_count: number;
+	updated_at: string;
+};
+
+export type ProjectMemoryDocsOverview = {
+	docs: MemoryDocRecord[];
+	max_lines: number;
+};
+
+export type MemoryDocRevision = {
+	id: string;
+	document_id: string;
+	content: string;
+	line_count: number;
+	created_at: string;
+};
+
+export type ProjectSkillTarget = 'all' | 'koda' | 'sora' | 'dana' | 'kala';
+
+export type ProjectSkillRecord = {
+	id: string;
+	slug: string;
+	name: string;
+	description: string;
+	target_agent: ProjectSkillTarget;
+	instructions: string;
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectSkillsOverview = {
+	skills: ProjectSkillRecord[];
+};
+
+export type ProjectAnalyticsMode = 'on' | 'gdpr' | 'off';
+
+export type ProjectNotificationPrefs = {
+	deploy_alerts: boolean;
+	crew_questions: boolean;
+	seo_audit_alerts: boolean;
+};
+
+export type ProjectGeneralSettings = {
+	id: string;
+	name: string;
+	slug: string;
+	show_nomi_badge: boolean;
+	can_hide_badge: boolean;
+	analytics_mode: ProjectAnalyticsMode;
+	notification_prefs: ProjectNotificationPrefs;
+	plan_slug: string;
+	plan_name: string;
+};

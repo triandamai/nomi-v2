@@ -421,6 +421,25 @@ async fn run_agent_turn_in_reply(
     // And the notes the crew pinned for each other here.
     let notes_board_block = crate::crew_talk::notes_board(&mut **conn, session_id).await;
     let chat_project_block = chat_project.as_ref().map(|(project_id, name)| crate::chat_project::prompt_line(*project_id, name));
+    let latest_turn_query = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == LlmRole::User)
+        .and_then(|m| {
+            m.content.iter().find_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .unwrap_or("");
+    let project_crew_context_block = crate::project_crew_context::prompt_for_turn(
+        &mut **conn,
+        user_id,
+        chat_project.as_ref().map(|(id, _)| *id),
+        agent.agent_type().as_ref(),
+        latest_turn_query,
+    )
+    .await;
     // In an issue's own chat: which issue, who has it, and what else runs beside it.
     let issue_chat_block = crate::issue_chat::prompt_for(&mut **conn, session_id).await;
 
@@ -477,6 +496,7 @@ async fn run_agent_turn_in_reply(
             file_ledger,
             crew_board_block,
             notes_board_block,
+            project_crew_context_block,
             current_time_block,
         ],
     );

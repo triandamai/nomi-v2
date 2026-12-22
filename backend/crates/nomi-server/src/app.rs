@@ -1710,17 +1710,26 @@ pub fn build_router(state: AppState) -> Router {
             "/api/deploy/fly-artifacts/:project_id/:publish_id",
             get(crate::fly_deploy::serve_fly_artifact),
         )
-        .route(
-            "/api/hooks/sites/:id",
-            post(crate::routes::site_visits::report),
-        )
-        .route(
-            "/api/hooks/sites/:id/og-image/:file",
-            get(crate::routes::project_seo::public_banner),
-        )
+        .route("/api/hooks/sites/:id", post(crate::routes::site_visits::report))
+        .route("/api/hooks/sites/:id/og-image/:file", get(crate::routes::project_seo::public_banner))
+        .route("/api/hooks/sites/:id/favicon/:file", get(crate::routes::project_seo::public_icon))
+        .route("/api/hooks/sites/:id/media/:media_id/:file", get(crate::routes::project_media::public_media))
+        .route("/api/hooks/sites/:id/showcase/:file", get(crate::routes::showcase::public_screenshot))
         .route(
             "/api/projects/:id/seo",
             get(crate::routes::project_seo::get).put(crate::routes::project_seo::put),
+        )
+        .route(
+            "/api/projects/:id/seo/audit",
+            get(crate::routes::project_seo_audit::get_overview),
+        )
+        .route(
+            "/api/projects/:id/seo/audit/run",
+            post(crate::routes::project_seo_audit::run_audit),
+        )
+        .route(
+            "/api/projects/:id/seo/audit/autopilot",
+            put(crate::routes::project_seo_audit::update_autopilot),
         )
         .route(
             "/api/projects/:id/seo/banner",
@@ -1729,6 +1738,146 @@ pub fn build_router(state: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(
                     crate::routes::project_seo::MAX_BANNER_BYTES + 1024,
                 )),
+        )
+        .route(
+            "/api/projects/:id/branding",
+            get(crate::routes::project_seo::get_branding).put(crate::routes::project_seo::put_branding),
+        )
+        .route(
+            "/api/projects/:id/branding/icon",
+            post(crate::routes::project_seo::upload_icon)
+                .delete(crate::routes::project_seo::delete_icon)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_seo::MAX_ICON_BYTES + 1024)),
+        )
+        .route(
+            "/api/projects/:id/media",
+            get(crate::routes::project_media::list_media),
+        )
+        .route(
+            "/api/projects/:id/media/folders",
+            post(crate::routes::project_media::create_folder),
+        )
+        .route(
+            "/api/projects/:id/media/upload",
+            post(crate::routes::project_media::upload_media)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_media::MAX_MEDIA_BYTES + 1024)),
+        )
+        .route(
+            "/api/projects/:id/media/bulk-delete",
+            post(crate::routes::project_media::bulk_delete_media),
+        )
+        .route(
+            "/api/projects/:id/media/:media_id",
+            delete(crate::routes::project_media::delete_media),
+        )
+        .route(
+            "/api/projects/:id/email",
+            get(crate::routes::project_email::get_overview),
+        )
+        .route(
+            "/api/projects/:id/email/identities",
+            post(crate::routes::project_email::add_identity),
+        )
+        .route(
+            "/api/projects/:id/email/identities/:identity_id",
+            delete(crate::routes::project_email::delete_identity),
+        )
+        .route(
+            "/api/projects/:id/email/identities/:identity_id/verify",
+            post(crate::routes::project_email::verify_identity),
+        )
+        .route(
+            "/api/projects/:id/email/send",
+            post(crate::routes::project_email::send_email),
+        )
+        .route(
+            "/api/projects/:id/email/suppressions",
+            post(crate::routes::project_email::add_suppression),
+        )
+        .route(
+            "/api/projects/:id/email/suppressions/import",
+            post(crate::routes::project_email::import_suppressions),
+        )
+        .route(
+            "/api/projects/:id/email/suppressions/export",
+            get(crate::routes::project_email::export_suppressions),
+        )
+        .route(
+            "/api/projects/:id/email/suppressions/:suppression_id",
+            delete(crate::routes::project_email::delete_suppression),
+        )
+        .route(
+            "/api/projects/:id/showcase/screenshots",
+            post(crate::routes::showcase::upload_screenshot)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::showcase::MAX_SCREENSHOT_BYTES + 1024)),
+        )
+        .route(
+            "/api/projects/:id/showcase/screenshots/:shot_id",
+            delete(crate::routes::showcase::delete_screenshot),
+        )
+        .route(
+            "/api/projects/:id/analytics",
+            get(crate::routes::project_analytics::get_analytics),
+        )
+        .route(
+            "/api/projects/:id/roadmap",
+            get(crate::routes::project_roadmap::get_roadmap),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives",
+            post(crate::routes::project_roadmap::create_initiative),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives/:init_id",
+            patch(crate::routes::project_roadmap::update_initiative)
+                .delete(crate::routes::project_roadmap::delete_initiative),
+        )
+        .route(
+            "/api/projects/:id/roadmap/initiatives/:init_id/milestones",
+            post(crate::routes::project_roadmap::create_milestone),
+        )
+        .route(
+            "/api/projects/:id/roadmap/milestones/:ms_id",
+            patch(crate::routes::project_roadmap::update_milestone)
+                .delete(crate::routes::project_roadmap::delete_milestone),
+        )
+        .route(
+            "/api/projects/:id/personalize",
+            get(crate::routes::project_crew_context::get_personalize)
+                .put(crate::routes::project_crew_context::save_personalize),
+        )
+        .route(
+            "/api/projects/:id/memory/docs",
+            get(crate::routes::project_crew_context::list_memory_docs)
+                .post(crate::routes::project_crew_context::create_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id",
+            put(crate::routes::project_crew_context::update_memory_doc)
+                .delete(crate::routes::project_crew_context::delete_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id/history",
+            get(crate::routes::project_crew_context::memory_doc_history),
+        )
+        .route(
+            "/api/projects/:id/memory/docs/:doc_id/restore/:rev_id",
+            post(crate::routes::project_crew_context::restore_memory_doc),
+        )
+        .route(
+            "/api/projects/:id/skills",
+            get(crate::routes::project_skills::list_skills)
+                .post(crate::routes::project_skills::create_skill),
+        )
+        .route(
+            "/api/projects/:id/skills/:skill_id",
+            patch(crate::routes::project_skills::update_skill)
+                .delete(crate::routes::project_skills::delete_skill),
+        )
+        .route(
+            "/api/projects/:id/settings",
+            get(crate::routes::project_settings::get_settings)
+                .put(crate::routes::project_settings::update_settings),
         )
         .route(
             "/api/projects/:id/issues",

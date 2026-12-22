@@ -6,8 +6,10 @@
 //! when the showcase is turned on (kept in `showcase_url`), never a publish record's: a publish
 //! records the address Shipyard named when it started, which isn't checked against the app.
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,20 @@ use crate::routes::deploy::{client, internal, project_role, require_admin, shipy
 
 /// The longest line about an app.
 pub const BLURB_MAX: usize = 140;
+pub const MAX_SCREENSHOTS: usize = 6;
+pub const MAX_SCREENSHOT_BYTES: usize = 5 * 1024 * 1024;
+const NAME_MAX: usize = 120;
+const SUBTITLE_MAX: usize = 160;
+const DESCRIPTION_MAX: usize = 4000;
+const ALLOWED_CATEGORIES: [&str; 7] = [
+    "Business",
+    "Commerce",
+    "Productivity",
+    "Food & Beverage",
+    "Community",
+    "Portfolio",
+    "Other",
+];
 /// How many apps the page shows.
 const PAGE_SIZE: i64 = 60;
 
@@ -63,6 +79,13 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<ShowcaseApp>
     Ok(Json(apps))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShowcaseScreenshot {
+    pub id: String,
+    pub url: String,
+    pub alt: Option<String>,
+}
+
 #[derive(Serialize)]
 pub struct ProjectShowcase {
     pub showcase: bool,
@@ -70,34 +93,128 @@ pub struct ProjectShowcase {
     /// Where it's live; it can only be shown while it is.
     pub url: Option<String>,
     pub can_edit: bool,
+    pub remixable: bool,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub category: String,
+    pub description: Option<String>,
+    pub screenshots: Vec<ShowcaseScreenshot>,
+    pub profile_url: Option<String>,
 }
 
-async fn read(state: &AppState, project_id: Uuid, can_edit: bool) -> Result<ProjectShowcase, ApiError> {
-    let (showcase, blurb, url): (bool, Option<String>, Option<String>) = sqlx::query_as(&format!(
+pub fn normalize_category(raw: Option<&str>) -> String {
+    let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "Other".to_string();
+    };
+    ALLOWED_CATEGORIES
+        .iter()
+        .find(|c| c.eq_ignore_ascii_case(val))
+        .map(|c| (*c).to_string())
+        .unwrap_or_else(|| "Other".to_string())
+}
+
+fn screenshot_key(project_id: Uuid, file: &str) -> String {
+    format!("project-showcase/{project_id}/{file}")
+}
+
+fn screenshot_content_type(file: &str) -> Option<&'static str> {
+    let (stem, extension) = file.rsplit_once('.')?;
+    stem.parse::<Uuid>().ok()?;
+    match extension {
+        "png" => Some("image/png"),
+        "jpg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn looks_like_image(content_type: &str, bytes: &[u8]) -> bool {
+    match content_type {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
+async fn read(state: &AppState, project_id: Uuid, user_id: Uuid, can_edit: bool) -> Result<ProjectShowcase, ApiError> {
+    let row: (
+        bool,
+        Option<String>,
+        Option<String>,
+        bool,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        Option<String>,
+        serde_json::Value,
+    ) = sqlx::query_as(&format!(
         "SELECT p.showcase, p.showcase_blurb, \
-                CASE WHEN p.shipyard_app IS NULL THEN NULL WHEN p.showcase THEN COALESCE(NULLIF(CASE WHEN p.showcase_url LIKE '%-relay.%' OR p.showcase_url LIKE '%.relay.%' OR p.showcase_url LIKE '%/rest%' OR p.showcase_url LIKE '%-backend.%' THEN NULL ELSE p.showcase_url END, ''), {LIVE_URL}) ELSE {LIVE_URL} END \
+                CASE WHEN p.shipyard_app IS NULL THEN NULL WHEN p.showcase THEN COALESCE(NULLIF(CASE WHEN p.showcase_url LIKE '%-relay.%' OR p.showcase_url LIKE '%.relay.%' OR p.showcase_url LIKE '%/rest%' OR p.showcase_url LIKE '%-backend.%' THEN NULL ELSE p.showcase_url END, ''), {LIVE_URL}) ELSE {LIVE_URL} END, \
+                p.showcase_remixable, p.name, p.showcase_name, p.showcase_subtitle, \
+                p.showcase_category, p.showcase_description, p.showcase_screenshots \
          FROM projects p WHERE p.id = $1"
     ))
     .bind(project_id)
     .fetch_one(&state.pool)
     .await
     .map_err(internal("failed to read the showcase setting"))?;
-    Ok(ProjectShowcase { showcase: showcase && url.is_some(), blurb, url, can_edit })
+
+    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten();
+    let profile_url = username
+        .filter(|u| !u.trim().is_empty())
+        .map(|u| format!("nomi.build/@{}", u.trim_start_matches('@')));
+
+    let screenshots: Vec<ShowcaseScreenshot> = serde_json::from_value(row.9).unwrap_or_default();
+    let display_name = row.5.filter(|s| !s.trim().is_empty()).unwrap_or(row.4);
+    let subtitle = row.6.or_else(|| row.1.clone());
+
+    Ok(ProjectShowcase {
+        showcase: row.0 && row.2.is_some(),
+        blurb: row.1,
+        url: row.2,
+        can_edit,
+        remixable: row.3,
+        name: display_name,
+        subtitle,
+        category: normalize_category(Some(&row.7)),
+        description: row.8,
+        screenshots,
+        profile_url,
+    })
 }
 
 /// `GET /api/projects/:id/showcase`
 pub async fn get(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<ProjectShowcase>, ApiError> {
     let role = project_role(&state.pool, project_id, claims.sub).await?;
-    Ok(Json(read(&state, project_id, role == "admin").await?))
+    Ok(Json(read(&state, project_id, claims.sub, role == "admin").await?))
 }
 
 #[derive(Deserialize)]
 pub struct ShowcaseRequest {
     pub showcase: bool,
     pub blurb: Option<String>,
+    #[serde(default)]
+    pub remixable: Option<bool>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
-/// `PUT /api/projects/:id/showcase`: the project's admins show it or take it off.
+/// `PUT /api/projects/:id/showcase`: the project's admins show it or take it off and update showcase metadata.
 pub async fn put(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
@@ -105,21 +222,66 @@ pub async fn put(
     Json(req): Json<ShowcaseRequest>,
 ) -> Result<Json<ProjectShowcase>, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
-    let blurb = req.blurb.map(|b| b.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|b| !b.is_empty());
+    let current = read(&state, project_id, claims.sub, true).await?;
+
+    let blurb = req
+        .blurb
+        .or_else(|| req.subtitle.clone())
+        .map(|b| b.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|b| !b.is_empty());
     if blurb.as_ref().is_some_and(|b| b.chars().count() > BLURB_MAX) {
-        return Err((StatusCode::BAD_REQUEST, format!("keep the description to {BLURB_MAX} characters")));
+        return Err((StatusCode::BAD_REQUEST, format!("keep the subtitle to {BLURB_MAX} characters")));
     }
+
+    let next_name = match req.name.as_deref().map(str::trim) {
+        None => Some(current.name.clone()),
+        Some("") => None,
+        Some(n) if n.chars().count() > NAME_MAX => {
+            return Err((StatusCode::BAD_REQUEST, format!("keep the name to {NAME_MAX} characters")));
+        }
+        Some(n) => Some(n.to_string()),
+    };
+
+    let next_subtitle = match req.subtitle.as_deref().map(str::trim) {
+        None => current.subtitle.clone(),
+        Some("") => None,
+        Some(s) if s.chars().count() > SUBTITLE_MAX => {
+            return Err((StatusCode::BAD_REQUEST, format!("keep the subtitle to {SUBTITLE_MAX} characters")));
+        }
+        Some(s) => Some(s.to_string()),
+    };
+
+    let next_category = req
+        .category
+        .as_deref()
+        .map(|c| normalize_category(Some(c)))
+        .unwrap_or_else(|| current.category.clone());
+
+    let next_description = match req.description.as_deref().map(str::trim) {
+        None => current.description.clone(),
+        Some("") => None,
+        Some(d) if d.chars().count() > DESCRIPTION_MAX => {
+            return Err((StatusCode::BAD_REQUEST, format!("keep the description to {DESCRIPTION_MAX} characters")));
+        }
+        Some(d) => Some(d.to_string()),
+    };
+
+    let next_remixable = req.remixable.unwrap_or(current.remixable);
+
     // Turning it on asks Shipyard where the project's own production answers, every time.
     let url = if req.showcase {
-        if read(&state, project_id, true).await?.url.is_none() {
+        if current.url.is_none() {
             return Err((StatusCode::CONFLICT, "publish the app first: only live apps can be shown".to_string()));
         }
         Some(verified_url(&state, project_id).await?)
     } else {
         None
     };
+
     sqlx::query(
         "UPDATE projects SET showcase = $2, showcase_blurb = $3, showcase_url = $4, \
+         showcase_remixable = $5, showcase_name = $6, showcase_subtitle = $7, \
+         showcase_category = $8, showcase_description = $9, \
          showcased_at = CASE WHEN $2 AND NOT showcase THEN now() WHEN $2 THEN showcased_at ELSE NULL END \
          WHERE id = $1",
     )
@@ -127,10 +289,163 @@ pub async fn put(
     .bind(req.showcase)
     .bind(&blurb)
     .bind(&url)
+    .bind(next_remixable)
+    .bind(&next_name)
+    .bind(&next_subtitle)
+    .bind(&next_category)
+    .bind(&next_description)
     .execute(&state.pool)
     .await
     .map_err(internal("failed to save the showcase setting"))?;
-    Ok(Json(read(&state, project_id, true).await?))
+
+    Ok(Json(read(&state, project_id, claims.sub, true).await?))
+}
+
+/// `POST /api/projects/:id/showcase/screenshots`: upload a preview image (up to 6 per project).
+pub async fn upload_screenshot(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<ProjectShowcase>), ApiError> {
+    require_admin(&state.pool, project_id, claims.sub).await?;
+    let current = read(&state, project_id, claims.sub, true).await?;
+    if current.screenshots.len() >= MAX_SCREENSHOTS {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("you can upload up to {MAX_SCREENSHOTS} preview screenshots"),
+        ));
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let extension = match content_type.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "screenshot must be a PNG, JPEG, WebP, or GIF".to_string(),
+            ));
+        }
+    };
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "screenshot image is empty".to_string()));
+    }
+    if body.len() > MAX_SCREENSHOT_BYTES {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("screenshots can be at most {} MB", MAX_SCREENSHOT_BYTES / 1024 / 1024),
+        ));
+    }
+    if !looks_like_image(&content_type, &body) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "that file isn't the image format it claims to be".to_string(),
+        ));
+    }
+
+    let shot_id = Uuid::new_v4();
+    let file = format!("{shot_id}.{extension}");
+    let key = screenshot_key(project_id, &file);
+    nomi_storage::blob::attachment_store()
+        .put_bytes(&key, body.to_vec(), &content_type)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, "failed to store showcase screenshot");
+            (StatusCode::BAD_GATEWAY, "couldn't store the screenshot".to_string())
+        })?;
+
+    let mut next_shots = current.screenshots;
+    next_shots.push(ShowcaseScreenshot {
+        id: shot_id.to_string(),
+        url: format!("/hooks/sites/{project_id}/showcase/{file}"),
+        alt: None,
+    });
+    let shots_json = serde_json::to_value(&next_shots)
+        .map_err(internal("failed to serialize showcase screenshots"))?;
+    sqlx::query("UPDATE projects SET showcase_screenshots = $2, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .bind(&shots_json)
+        .execute(&state.pool)
+        .await
+        .map_err(internal("failed to save showcase screenshot"))?;
+
+    Ok((StatusCode::CREATED, Json(read(&state, project_id, claims.sub, true).await?)))
+}
+
+/// `DELETE /api/projects/:id/showcase/screenshots/:shot_id`
+pub async fn delete_screenshot(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path((project_id, shot_id)): Path<(Uuid, String)>,
+) -> Result<Json<ProjectShowcase>, ApiError> {
+    require_admin(&state.pool, project_id, claims.sub).await?;
+    let current = read(&state, project_id, claims.sub, true).await?;
+    let mut removed_url: Option<String> = None;
+    let remaining: Vec<ShowcaseScreenshot> = current
+        .screenshots
+        .into_iter()
+        .filter(|s| {
+            if s.id == shot_id {
+                removed_url = Some(s.url.clone());
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    if let Some(url) = removed_url {
+        if let Some(file) = url.rsplit('/').next() {
+            let _ = nomi_storage::blob::attachment_store()
+                .delete(&screenshot_key(project_id, file))
+                .await;
+        }
+    }
+    let shots_json = serde_json::to_value(&remaining)
+        .map_err(internal("failed to serialize showcase screenshots"))?;
+    sqlx::query("UPDATE projects SET showcase_screenshots = $2, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .bind(&shots_json)
+        .execute(&state.pool)
+        .await
+        .map_err(internal("failed to delete showcase screenshot"))?;
+
+    Ok(Json(read(&state, project_id, claims.sub, true).await?))
+}
+
+/// `GET /api/hooks/sites/:project_id/showcase/:file`: public endpoint serving showcase preview images.
+pub async fn public_screenshot(
+    Path((project_id, file)): Path<(Uuid, String)>,
+) -> Result<Response, ApiError> {
+    let content_type =
+        screenshot_content_type(&file).ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+    let bytes = nomi_storage::blob::attachment_store()
+        .get_bytes(&screenshot_key(project_id, &file))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, "failed to read showcase screenshot");
+            (StatusCode::BAD_GATEWAY, "couldn't read the screenshot".to_string())
+        })?
+        .ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 /// The address the project's own production environment answers on, as Shipyard reports it now,
@@ -312,5 +627,15 @@ mod tests {
             { "name": "relay", "type": "service", "urls": ["https://todo-relay.apps.example"], "live": true },
         ] });
         assert_eq!(live_web_url(&env), None);
+    }
+
+    #[test]
+    fn normalizes_categories_and_validates_screenshot_magic_bytes() {
+        assert_eq!(normalize_category(Some("commerce")), "Commerce");
+        assert_eq!(normalize_category(Some("Food & Beverage")), "Food & Beverage");
+        assert_eq!(normalize_category(Some("unknown")), "Other");
+        assert_eq!(normalize_category(None), "Other");
+        assert!(looks_like_image("image/png", b"\x89PNG\r\n\x1a\nrest"));
+        assert!(!looks_like_image("image/png", b"not-a-png"));
     }
 }

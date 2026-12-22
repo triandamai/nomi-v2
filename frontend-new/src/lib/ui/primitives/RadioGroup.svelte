@@ -1,16 +1,22 @@
 <script lang="ts">
+	import Badge from './Badge.svelte';
+
 	type RadioOption = {
 		value: string;
 		label: string;
 		hint?: string;
+		badge?: string;
+		disabled?: boolean;
 	};
 
 	type Props = {
 		name?: string;
-		ariaLabel: string;
+		ariaLabel?: string;
+		ariaLabelledby?: string;
 		options: RadioOption[];
 		value: string;
 		orientation?: 'horizontal' | 'vertical';
+		disabled?: boolean;
 		class?: string;
 		onchange?: (value: string) => void;
 	};
@@ -18,9 +24,11 @@
 	let {
 		name,
 		ariaLabel,
+		ariaLabelledby,
 		options,
 		value = $bindable(),
 		orientation = 'vertical',
+		disabled = false,
 		class: className = '',
 		onchange,
 	}: Props = $props();
@@ -28,16 +36,24 @@
 	const groupName = $props.id();
 </script>
 
-<fieldset class={`nv-rg ${className}`.trim()} data-orientation={orientation}>
-	<legend class="nv-rg-legend">{ariaLabel}</legend>
+<fieldset
+	class={`nv-rg ${className}`.trim()}
+	data-orientation={orientation}
+	aria-labelledby={ariaLabelledby}
+>
+	{#if ariaLabel && !ariaLabelledby}
+		<legend class="nv-rg-legend">{ariaLabel}</legend>
+	{/if}
 	{#each options as opt (opt.value)}
-		<label class="nv-rg-opt" data-active={value === opt.value}>
+		{@const isDisabled = disabled || Boolean(opt.disabled)}
+		<label class="nv-rg-opt" data-active={value === opt.value} data-disabled={isDisabled ? 'true' : undefined}>
 			<span class="nv-rg-dot" data-checked={value === opt.value}>
 				<input
 					type="radio"
 					name={name ?? groupName}
 					value={opt.value}
 					checked={value === opt.value}
+					disabled={isDisabled}
 					class="nv-rg-native"
 					onchange={() => {
 						value = opt.value;
@@ -46,7 +62,12 @@
 				/>
 			</span>
 			<span class="nv-rg-copy">
-				<span class="nv-rg-label">{opt.label}</span>
+				<span class="nv-rg-label-row">
+					<span class="nv-rg-label">{opt.label}</span>
+					{#if opt.badge}
+						<Badge tone="accent">{opt.badge}</Badge>
+					{/if}
+				</span>
 				{#if opt.hint}
 					<span class="nv-rg-hint">{opt.hint}</span>
 				{/if}
@@ -129,15 +150,27 @@
 		outline-offset: 2px;
 	}
 
+	.nv-rg-opt[data-disabled='true'] {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
+
 	.nv-rg-copy {
 		display: flex;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
+	}
+
+	.nv-rg-label-row {
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
 	}
 
 	.nv-rg-label {
-		font-size: 13px;
-		font-weight: 600;
+		font-size: var(--nv-text-body);
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.nv-rg-hint {

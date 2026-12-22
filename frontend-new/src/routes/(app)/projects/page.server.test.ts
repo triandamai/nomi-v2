@@ -18,13 +18,13 @@ describe('Projects', () => {
 		const order: string[] = [];
 		const { event } = at((call) => (order.push(call.url), call.url.endsWith('/api/projects') ? json({ org_id: null, projects: [{ id: 'a' }, { id: 'b' }] }) : json({})));
 		const parent = vi.fn(async () => void order.push('parent'));
-		expect(await load({ ...event, parent } as never)).toMatchObject({ title: 'Projects', meta: '2 projects', members: [] });
+		expect(await load({ ...event, parent } as never)).toMatchObject({ v4: true, title: 'Projects', meta: '2 projects', members: [] });
 		expect(order[0]).toBe('parent');
 	});
 
 	it('says the list couldn’t be read, with the status, and leaves the count out', async () => {
 		const loaded = await load({ ...at(() => new Response('', { status: 500 })).event, parent: async () => ({}) } as never);
-		expect(loaded).toMatchObject({ title: 'Projects', list: null, failure: { status: 500 } });
+		expect(loaded).toMatchObject({ v4: true, title: 'Projects', list: null, failure: { status: 500 } });
 		expect(loaded).not.toHaveProperty('meta');
 	});
 

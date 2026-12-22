@@ -7,6 +7,7 @@ describe('people in a shared project', () => {
 		expect(initials('ana')).toBe('AN');
 		expect(initials('maria.de.la.cruz')).toBe('MC');
 		expect(initials('  ')).toBe('?');
+		expect(initials(undefined as unknown as string)).toBe('?');
 		expect(peerFor('u-1')).toBe(peerFor('u-1'));
 		expect([1, 2]).toContain(peerFor('u-2'));
 		expect(new Set(['a', 'b', 'c', 'd', 'e'].map(peerFor)).size).toBe(2);

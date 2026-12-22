@@ -1,50 +1,63 @@
 # BUILD-02 — Compare and pick a design with Sora
 
-- **Status:** `proposed`
+- **Status:** `shipped`
 - **Domain:** BUILD
 - **Routes:** `/(app)/chat/[id]/design`
 - **Backend:** `design_studio.rs`, `design_bridge.js`
-- **Preview:** none yet
+- **Preview:** `/redesign?view=build&tool=design`
 - **Flow:** `docs/ux/flows/BUILD-02-design-with-sora.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** `#640`
+- **E2E:** `frontend-new/e2e/build-flow.e2e.ts`
 
 ## User story
 As a builder, I want Sora to show a few design directions I can compare, revise and send to Koda, so that the app looks right before code is written.
 
 ## Acceptance
-- Up to 3 full visual directions (`Design 1`, `Design 2`, `Design 3`) sit side by side on one zoomable canvas with names, palette swatches, and heading font pills.
-- Selecting any radio card updates the primary CTA (`Build with Design X →`) and clicking it atomically approves, extracts `design-system.json`, and hands off straight to Koda.
-- An optional zero-LLM `Swap palette` popover lets the user preview curated palettes on the active direction immediately (`POST /chat/[id]/api/design/swap-palette`), and I can also ask Sora to generate 3 more directions or leave pinned feedback.
+- Up to 3 full visual directions (`Design 1`, `Design 2`, `Design 3`) sit side by side on a calm zoomable dot-grid canvas, each with an inline radio header directly above its artboard and a crisp emerald selection ring on the active direction.
+- Standalone `/(app)/chat/[id]/design` pairs the canvas with a `344px` Guided Sora rail walking through 3 steps (`Step 1 of 3: Pick a direction` → `Step 2 of 3: Choose your colors` → `Step 3 of 3: Ready to build`), zero-LLM palette presets, `Generate 3 more`, emerald `Build with Design X →`, and Sora note composer.
+- Embedded mode (`embedded = true`, inside `/(app)/projects/[id]` Design stage) pairs the canvas with a compact bottom action bar (`Swap palette`, `Generate 3 more`, `Build with Design X →`) without duplicating the workspace Chat Pane.
 
 ## Happy path
-1. Sora runs `generate_visual_directions` and opens the Design Studio with 3 side-by-side artboards (`Design 1`, `Design 2`, `Design 3`).
-2. User zooms/inspects on canvas and clicks the radio card for their preferred direction (e.g. `Design 2`).
-3. User clicks **`Build with Design 2 →`** (`POST /chat/[id]/api/design/select-and-build`), which approves the version, saves a deterministic `design-system.json` handoff (`0` LLM turns), dispatches Koda, and records a verified `direction_win` lesson in Sora's RAG memory.
+1. Sora runs `generate_visual_directions` and opens the Design Studio with 3 side-by-side artboards (`Design 1`, `Design 2`, `Design 3`) on the left canvas and the Guided Sora rail on the right.
+2. Compare directions on canvas, pick one via its inline radio header (or `ArrowLeft`/`ArrowRight`), optionally try instant color palettes in Step 2, or send a refinement note to Sora.
+3. Click **Build with Design X →** (`POST /chat/[id]/api/design/select-and-build`), approving the version, saving `design-system.json` (`0` LLM turns), and handing off to Koda.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Centered calm prompt explaining Sora's previews will appear here once she starts designing. |
-| **Loading** | 3 side-by-side placeholder direction cards (`Design 1`, `Design 2`, `Design 3`) with `motion-safe:animate-pulse` while Sora crafts the first set (`aria-busy="true"`). |
-| **Error** | Inline `role="alert"` banner inside the Direction Picker bar if `select-and-build` fails, or retryable canvas error card if `.pen` fails to load. |
-| **Populated** | Zoomable OpenPencil canvas with radio Direction Picker strip, primary `Build with Design X →` CTA, `Generate 3 more`, and confirmed `Sent Design X to Koda` status banner after handoff. |
-| **Mobile** | Direction radio cards scroll horizontally (`min-h-11` 44px touch targets) above full-width action buttons, with 320px reflow without clipped controls. |
+| **Empty** | Centered calm v4 card with bare Sora mascot explaining Sora's previews will appear here once she starts designing, plus a clear link back to chat. |
+| **Loading** | 3 side-by-side `Card` + `Skeleton` direction placeholders (`Design 1`, `Design 2`, `Design 3`) with bare thinking Sora mascot while Sora crafts the first set (`aria-busy="true"`), scrollable from top without header clipping on mobile. |
+| **Error** | Plain human `StateBanner` (`role="alert"`, zero raw HTTP status numbers or backend error codes) inside the Sora rail or embedded action bar if `select-and-build`, `swap-palette`, or `refine` fails, or retryable `StateBanner` card inside `OpenPencilViewer` if `.pen` fails to load. |
+| **Populated** | 2-pane split on desktop (`> 860px`): zoomable dot-grid OpenPencil canvas with inline artboard radios + floating zoom pill (`− % + Fit`, Comment, Theme, Inspector) on the left, and the `344px` Guided Sora rail on the right with version switcher, Export PNG/PDF/Copy link popover with `Toast` feedback, 3-step progress, palette chips, emerald **Build with Design X →**, and note composer. |
+| **Mobile** | Clean `TopBar` + `Canvas | Sora` `Segmented` switcher (`>=44px` targets): `Canvas` shows horizontal radio strip + pinch/pan artboard + non-clipping zoom pill; `Sora` shows the guided rail with `>=44px` pills, 2-column palette chips, full-width emerald CTA, and `>=16px` composer input with zero horizontal overflow at `390×844` and `320px`. |
 
 ## Viewports
-- Desktop 1280×800: Single-row Direction Picker strip (left radio group, right `Generate 3 more` + `Build with Design X →`) above full-bleed zoomable canvas.
-- Tablet 820×1180: Same single-row picker strip with horizontal scroll if 4 directions are present; zoom/fit toolbar anchored bottom-center.
-- Mobile 390×844 and 320 reflow: Stacked 2-row picker (horizontal swipe radio cards on row 1, action buttons wrapping cleanly on row 2, all controls `>= 44px`).
+- Desktop `1280×800`: 2-pane split with 3 side-by-side artboards + inline radio headers + floating bottom zoom pill (`~72%`) beside the `344px` Guided Sora rail (or embedded inline in `AppShell.svelte` Workspace Stage).
+- Tablet `820×1180`: switches to `TopBar` + `Canvas | Sora` segmented toggle (or inline `~450px` stage inside `/(app)/projects/[id]` with collapsed sidebar drawer) so neither canvas nor rail feels squeezed.
+- Mobile `390×844` and `320px` reflow: `TopBar` (Approved indicator moves neatly to subtitle so title stays legible at `320px`) + `Canvas | Sora` `44px` switcher, bottom-sheet `Dialog` for Inspector/notes, edge-clamped `PeerCursor`, and `scrollWidth <= clientWidth`.
 
 ## Components
-- `DesignCanvas` (`$lib/ds/design/DesignCanvas.svelte`), `OpenPencilViewer` (`$lib/ds/design/OpenPencilViewer.svelte`), `Menu` (`$lib/ds/overlays/Menu.svelte`), `Icon` (`$lib/ds/foundations/Icon.svelte`).
+- `src/lib/ui/shells/TopBar.svelte`
+- `src/lib/ui/primitives/Button.svelte`
+- `src/lib/ui/primitives/Popover.svelte`
+- `src/lib/ui/primitives/Badge.svelte`
+- `src/lib/ui/primitives/Card.svelte`
+- `src/lib/ui/primitives/Dialog.svelte`
+- `src/lib/ui/primitives/Segmented.svelte`
+- `src/lib/ui/primitives/Skeleton.svelte`
+- `src/lib/ui/primitives/Textarea.svelte`
+- `src/lib/ui/primitives/Checkbox.svelte`
+- `src/lib/ui/primitives/Toast.svelte`
+- `src/lib/ui/blocks/StateBanner.svelte`
+- `src/lib/ui/blocks/PresenceStrip.svelte`
+- `src/lib/ui/blocks/PeerCursor.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: `DesignCanvas` updated in place with semantic tokens only (zero raw hex in CSS, zero `transition: all`).
-- New in `$lib/ui`: none yet (single-route Studio canvas; stays route/studio-scoped per Rule of Two).
-- Route-local: `/(app)/chat/[id]/design/+page.svelte` wraps `DesignCanvas`.
+- Rebuilt on v4 `$lib/ui/` + `--nv-*` OKLCH tokens: `src/lib/design/DesignStudio.svelte` and `src/lib/design/OpenPencilViewer.svelte` replace the legacy `$lib/ds/design/` studio on `/(app)/chat/[id]/design` and embed inside `/(app)/projects/[id]` Design stage (`BUILD-01`). Only shared `Mascot.svelte` and `Icon.svelte` are imported from `$lib/ds/`.
+- New in `$lib/ui`: none.
+- Route-local: `/(app)/chat/[id]/design/+page.server.ts` sets `v4: true` and `+page.svelte` wraps `DesignStudio` in `[data-nv-root][data-theme={theme}]`.
 
 ## Verification
-- [ ] Desktop, tablet and mobile in dark and light
-- [x] Every state above reachable and covered by unit tests (`DesignCanvas.svelte.test.ts`)
-- [ ] Production route on `$lib/ui` with a Playwright e2e
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and covered by Chromium component tests (`src/lib/design/DesignStudio.svelte.test.ts`)
+- [x] Production route on `$lib/ui` with a Playwright e2e

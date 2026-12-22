@@ -309,6 +309,11 @@ export class MemberStore {
 		void goto('/projects');
 	}
 
+	openFirstApp() {
+		const first = this.apps[0];
+		void goto(first ? `/projects/${first.id}` : '/projects');
+	}
+
 	openApp(id: string) {
 		void goto(this.apps.some((app) => app.id === id) ? `/projects/${id}` : '/projects');
 	}

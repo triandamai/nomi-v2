@@ -2,22 +2,21 @@
   "version": 1,
   "storyId": "BUILD-05",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-05-main",
-      "title": "BUILD-05 — Read Code, Quote Files to Koda & Inspect Logs",
+      "title": "BUILD-05 — Code Browser & Console",
       "frameIds": [
-        "build-05-svelte",
-        "build-05-ts",
+        "build-05-desktop",
         "build-05-mobile"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-05-svelte",
-      "name": "1 · File Tree & Svelte Route Code",
+      "id": "build-05-desktop",
+      "name": "1 · Code view with line Ask Koda & Console",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,71 +24,35 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1?open=code&file=src/routes/+page.svelte",
-      "agents": [
-        "koda"
-      ],
-      "caption": "Browse ProjectStore files, quote lines into Koda chat, and inspect sandbox logs.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "File tree, hover line Ask Koda cursor pill, and Code-only collapsible Console dock.",
       "captures": {
         "dark": "docs/ux/flows/captures/BUILD-05/code-desktop-dark.webp",
         "light": "docs/ux/flows/captures/BUILD-05/code-desktop-light.webp"
       }
     },
     {
-      "id": "build-05-ts",
-      "name": "2 · QRIS Module & Runtime Logs",
-      "x": 1420,
-      "y": 0,
-      "width": 1280,
-      "height": 800,
-      "state": "populated",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects/p1?open=code&file=src/lib/qris.ts",
-      "agents": [
-        "koda",
-        "iris"
-      ],
-      "caption": "Inspect backend/helper modules and runtime output.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-05/terminal-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-05/terminal-desktop-light.webp"
-      }
-    },
-    {
       "id": "build-05-mobile",
-      "name": "Mobile · Build Tools & Code",
-      "x": 2840,
+      "name": "2 · Code view (Mobile 390px)",
+      "x": 1420,
       "y": 0,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "390px mobile workspace tools.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "390px mobile Code browser with file picker and touch-safe editing.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-01/workspace-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-01/workspace-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-05/code-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-05/code-mobile-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "build-05-e1",
-      "fromFrameId": "build-05-svelte",
-      "toFrameId": "build-05-ts",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Select src/lib/qris.ts",
-      "kind": "happy"
-    },
-    {
-      "id": "build-05-e2",
-      "fromFrameId": "build-05-ts",
+      "fromFrameId": "build-05-desktop",
       "toFrameId": "build-05-mobile",
       "fromSide": "right",
       "toSide": "left",

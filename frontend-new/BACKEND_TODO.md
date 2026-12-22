@@ -356,14 +356,17 @@ Found while building Invite & build together, steps 9–10 (2026-11-15).
 Found while building the phone's Chats (2026-11-16).
 
 
-### A project's workspace on a phone: the line a teammate is on, cancelling a publish, web push
-- **Needed by:** *Flow / Mobile Build* — Invite & build together (L8dgcS) step 8 (following draws a "Sari" tag on the line she's on); Workspace tools (tJh5G) steps 3–4 and Sign in → live URL (zM0xh) step 5 (a publish that's running, and a build, offer Stop); Sign in → live URL step 6 (the lock-screen notification "warung-kopi-menu is live").
-- **Why:** following on a phone (and the desktop) can go to the file a teammate has open but not the line; a publish, once started, can't be stopped; and "We'll notify you" reaches a phone's lock screen only in the native apps.
-- **What exists today:** presence (`POST/GET /api/projects/:id/presence`) carries `view` and `path`, not a line; there's no route to cancel a running publish (`project_publishes` goes from `running` to `succeeded`/`failed` only); a published app's notice goes to the Inbox and by email (`notify_admins("published")`), and pushes only to native iOS and Android devices through FCM/APNs (`push.rs`).
-- **Proposed contract:** `line: number | null` (and optionally `to`) on a person's presence; `DELETE /api/projects/:id/deploy/publishes/:id` to cancel a running publish (already proposed under "Projects: a card's progress"); Web Push as proposed under "Web Push for a phone's browser" below, also sending the published notice (`notify_admins("published")`) the native apps get.
-- **Until then:** following has no line tag; the phone's publishing pill shows the time with no Stop; the web app says "We'll notify you" (true through the Inbox and email) and draws no lock screen.
+### A project's workspace on a phone: cold-REST presence line (cancelling a publish and web push — done)
+- **Needed by:** *Flow / Mobile Build* — Invite & build together (L8dgcS) step 8 (following draws a "Sari" tag on the line she's on before her next live focus update); Workspace tools (tJh5G) steps 3–4 and Sign in → live URL (zM0xh) steps 5–6 (`BUILD-07`, `BUILD-08`).
+- **Built:**
+  - **Cancelling a running publish (`DELETE /api/projects/:id/deploy/publishes/:publish_id`):** built in `backend/crates/nomi-server/src/routes/deploy.rs` (`cancel_publish` marks a running publish `cancelled`, returns `200 PublishRow`, `409` once finished, and is idempotent if already cancelled).
+  - **Web Push for a phone's browser (`GET /api/devices/web-push/key`, `POST /api/devices/web-push`):** built in migration `0161` and delivered through `notifications::send_as` (including `notify_admins("published")`).
+  - **Live follow-line:** WebSocket `/api/projects/:id/ws` `Focus` frames (`backend/crates/nomi-server/src/routes/project_presence.rs`) carry `path` and 1-based `line` for `view: "code"` in real time.
+- **Still open:** cold-REST presence (`POST/GET /api/projects/:id/presence`) stores only `view` and `path`, not `line`, so a follower joining before a teammate sends a fresh WS `Focus` frame opens the right file without knowing their initial line number.
+- **Proposed contract:** optional `line: number | null` (and optionally `to`) on `Whereabouts` / `PresentPerson` in `POST/GET /api/projects/:id/presence`.
+- **Until then:** following opens the teammate's active file immediately from REST presence and jumps to their line as soon as a live WebSocket `Focus` frame arrives; Stop publish (`DELETE /projects/[id]/deploy`) and browser Web Push use the built backend routes.
 
-Found while building the workspace on a phone (2026-11-18).
+Found while building the workspace on a phone (2026-11-18); updated against backend routes (2026-12-18).
 
 ### How many messages each chat holds
 - **Needed by:** *Flow / Mobile Chat — Manage chat* (W3a8j) step 1, the chat's sheet (G8cFz: "14 messages · Dana"), opened from the Chats list's long press as well as from inside the chat.
@@ -564,3 +567,12 @@ Found while wiring Admin → Plans and the onboarding paywall (2026-12-16).
   - Per-agent scoped Hermes-style RAG memory: `agent_memory_profiles(user_id, agent_type, text, tokens, updated_at)` plus pgvector recall that merges agent-scoped memories (`learned_by = :agent_type`) with high-weight shared user facts, updated asynchronously after each DM turn.
   - `GET /api/agents/:type/memory` → `200 { profile: { text, updated_at } | null, memories: MemoryItemResponse[] }` and `DELETE /api/agents/:type/memory/:memory_id` → `204`.
 - **Until then:** `frontend-new/` binds and resumes each agent's 1-on-1 DM session client-side against existing `sessions` (`src/lib/chat/dmThreads.ts`) so clicking an agent reopens its existing thread in the same browser without duplicating chats; per-agent memory inspector UI waits for `GET /api/agents/:type/memory`.
+
+### Ephemeral teammate cursor-chat bubbles
+- **Needed by:** `BUILD-09` (*Take turns with Koda and approve publishes together*, `docs/ux/flows/BUILD-09-turn-queue-and-requests.md`) — short teammate chat bubbles displayed beside their live cursor for a few seconds.
+- **Why:** teammates collaborating on a preview, design canvas, or code view can't share quick, ephemeral callouts next to their cursor (Figma-style cursor chat) without posting noise into Koda's persistent prompt thread.
+- **What exists today:** `/api/projects/:id/ws` (`backend/crates/nomi-server/src/routes/project_presence.rs`) accepts `ProjectClientFrame` tagged by `op` with only five variants: `where`, `typing`, `cursor`, `focus`, and `follow_sync`. There is no ephemeral cursor-chat frame or broadcast event.
+- **Proposed contract:** add `CursorChat { text: String, view: String, x: f64, y: f64 }` (`op: "cursor_chat"`, trimmed to ≤ 140 characters, valid `view` and `0.0..=1.0` coordinates, rate-limited per user) to `ProjectClientFrame`, broadcasting `{ "kind": "CursorChat", "user_id", "name", "text", "view", "x", "y" }` on the project's live topic without writing to Postgres or chat history (clients auto-fade after ~5 s).
+- **Until then:** `BUILD-09` omits cursor-chat bubbles from the UI (never stubbed or faked) and ships live cursors (`cursor` / `focus`), typing indicators (`typing`), the shared Koda turn queue, and publish-approval requests.
+
+Found while finalizing Build Flow UX specs (`BUILD-09`, 2026-12-18).

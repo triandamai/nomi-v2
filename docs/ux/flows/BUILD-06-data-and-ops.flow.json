@@ -2,22 +2,24 @@
   "version": 1,
   "storyId": "BUILD-06",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-06-main",
-      "title": "BUILD-06 — Relay Database Studio, Secrets & Usage (Iris & Koda)",
+      "title": "BUILD-06 — App Tools, Data & Nomi Crew",
       "frameIds": [
-        "build-06-db",
-        "build-06-usage",
-        "build-06-mobile"
+        "build-06-branding",
+        "build-06-seo",
+        "build-06-domain",
+        "build-06-database",
+        "build-06-skills"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-06-db",
-      "name": "1 · Database Studio (Tables, SQL, RLS, Buckets, Auth)",
+      "id": "build-06-branding",
+      "name": "1 · Branding",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,20 +27,16 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda",
-        "iris"
-      ],
-      "caption": "Dev vs Prod tables (orders, menu_items), SQL editor, Relay storage buckets, and Auth.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Unified Tabs primitive for Browser tab, Social media, and Built with Nomi badge.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-06/database-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-06/database-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-branding-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-branding-light.webp"
       }
     },
     {
-      "id": "build-06-usage",
-      "name": "2 · Project Token Usage & Spend in Rp",
+      "id": "build-06-seo",
+      "name": "2 · SEO Audit",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -46,54 +44,100 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "iris"
-      ],
-      "caption": "Per-model and per-collaborator build spend converted to IDR.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Unified Tabs + score rings + grouped audit checks with Autopilot RadioGroup.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-06/usage-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-06/usage-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-seo-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-seo-light.webp"
       }
     },
     {
-      "id": "build-06-mobile",
-      "name": "Mobile · Workspace Tools Sheet",
+      "id": "build-06-domain",
+      "name": "3 · Domain & DNS",
       "x": 2840,
       "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "iris"
-      ],
-      "caption": "390px mobile access to Database and Monitor sheets.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Subdomain rename, custom domain DNS records, and calm warning pills.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-01/workspace-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-01/workspace-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-domain-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-domain-light.webp"
+      }
+    },
+    {
+      "id": "build-06-database",
+      "name": "4 · Database Studio",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Inline tables, schema browser, and query inspection.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-database-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-database-light.webp"
+      }
+    },
+    {
+      "id": "build-06-skills",
+      "name": "5 · Agent Skills",
+      "x": 1420,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Per-agent app skills with starter templates and instant enable switches.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-skills-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-skills-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "build-06-e1",
-      "fromFrameId": "build-06-db",
-      "toFrameId": "build-06-usage",
+      "fromFrameId": "build-06-branding",
+      "toFrameId": "build-06-seo",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Open Usage",
-      "kind": "happy"
+      "label": "App menu",
+      "kind": "branch"
     },
     {
       "id": "build-06-e2",
-      "fromFrameId": "build-06-usage",
-      "toFrameId": "build-06-mobile",
+      "fromFrameId": "build-06-seo",
+      "toFrameId": "build-06-domain",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
+      "label": "Domain setup",
+      "kind": "branch"
+    },
+    {
+      "id": "build-06-e3",
+      "fromFrameId": "build-06-branding",
+      "toFrameId": "build-06-database",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Advanced menu",
+      "kind": "branch"
+    },
+    {
+      "id": "build-06-e4",
+      "fromFrameId": "build-06-database",
+      "toFrameId": "build-06-skills",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Nomi Crew menu",
       "kind": "branch"
     }
   ]

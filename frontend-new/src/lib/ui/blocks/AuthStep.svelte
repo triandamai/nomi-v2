@@ -63,7 +63,7 @@
 	.st-title {
 		margin: 4px 0 0;
 		font-size: 19px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.02em;
 		text-wrap: balance;

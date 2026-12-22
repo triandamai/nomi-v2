@@ -2,23 +2,21 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
-      "id": "build-07-deploy",
-      "title": "BUILD-07 — Publish Live, 1s Rollback, Custom Domain & Full Repo Export",
+      "id": "build-07-main",
+      "title": "BUILD-07 — Publish, Rollback & Export",
       "frameIds": [
-        "build-07-deployments",
-        "build-07-domain",
-        "build-07-export",
-        "build-07-mobile"
+        "build-07-publish",
+        "build-07-deployments"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-07-deployments",
-      "name": "1 · Deployments & 1s Zero-Rebuild Rollback",
+      "id": "build-07-publish",
+      "name": "1 · Confirm Publish dialog",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -26,20 +24,16 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda",
-        "rena"
-      ],
-      "caption": "Cloudflare Workers for Platforms / Shipyard publish history (v3 Live, 1-click Roll back to v2/v1).",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Review change summary and publish live with one click.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-07/deployments-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-07/deployments-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-dialog-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-dialog-light.webp"
       }
     },
     {
-      "id": "build-07-domain",
-      "name": "2 · Subdomain & Custom Domain DNS",
+      "id": "build-07-deployments",
+      "name": "2 · Deployments & Rollback",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -47,88 +41,23 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "caption": "Manage warungkopi.apps.nomi.build and verified custom domain kasir.warungkopi.id.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Version timeline with live marker and one-click rollback.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-07/domain-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-07/domain-desktop-light.webp"
-      }
-    },
-    {
-      "id": "build-07-export",
-      "name": "3 · Take My Code With Me (.zip, GitHub Push, .sql)",
-      "x": 2840,
-      "y": 0,
-      "width": 1280,
-      "height": 800,
-      "state": "populated",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/projects/p1?open=export",
-      "caption": "Deterministic streaming .zip download, commit to GitHub repo, and Postgres .sql dump.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-07/export-dialog-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-07/export-dialog-light.webp"
-      }
-    },
-    {
-      "id": "build-07-mobile",
-      "name": "Mobile · Publish & Tools Bar (390px)",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "390px mobile Publish CTA and bottom-sheet Deployments/Export.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-01/workspace-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-01/workspace-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-07/panel-deployments-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/panel-deployments-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "build-07-e1",
-      "fromFrameId": "build-07-deployments",
-      "toFrameId": "build-07-domain",
+      "fromFrameId": "build-07-publish",
+      "toFrameId": "build-07-deployments",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Configure Domain",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.355,
-        "ry": 0.033,
-        "targetLabel": "Domain"
-      }
-    },
-    {
-      "id": "build-07-e2",
-      "fromFrameId": "build-07-domain",
-      "toFrameId": "build-07-export",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Export .zip / GitHub",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.848,
-        "ry": 0.033,
-        "targetLabel": "Export repo"
-      }
-    },
-    {
-      "id": "build-07-e3",
-      "fromFrameId": "build-07-deployments",
-      "toFrameId": "build-07-mobile",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "View history",
+      "kind": "happy"
     }
   ]
 }

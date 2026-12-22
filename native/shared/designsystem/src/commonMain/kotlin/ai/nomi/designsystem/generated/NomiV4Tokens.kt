@@ -81,13 +81,13 @@ object NomiV4Colors {
         dangerSoft = 0x24FB605FL,
         info = 0xFF70B7FAL,
         infoSoft = 0x2470B7FAL,
-        violet = 0xFFB7A0FBL,
-        violetSoft = 0x26B7A0FBL,
-        aura1 = 0x703870B2L,
-        aura2 = 0x61008B97L,
-        aura3 = 0x66955B9EL,
-        aura4 = 0x663A955EL,
-        aura5 = 0x5C997400L,
+        violet = 0xFF9399A2L,
+        violetSoft = 0x249399A2L,
+        aura1 = 0x52467F82L,
+        aura2 = 0x4D3D8A7AL,
+        aura3 = 0x3D66707AL,
+        aura4 = 0x57389469L,
+        aura5 = 0x38837A58L,
         canvasDot = 0x12FFFFFFL,
         specular = 0x0FFFFFFFL,
         auraWashOpacity = 0.22f,
@@ -119,13 +119,13 @@ object NomiV4Colors {
         dangerSoft = 0x1CD73337L,
         info = 0xFF0871C1L,
         infoSoft = 0x1C1F7DCFL,
-        violet = 0xFF7358C2L,
-        violetSoft = 0x1C7E64D0L,
-        aura1 = 0x9E95C5FFL,
-        aura2 = 0x9483E6F3L,
-        aura3 = 0x99EDB8F5L,
-        aura4 = 0x99ABEEB8L,
-        aura5 = 0x8FF4CF7DL,
+        violet = 0xFF535861L,
+        violetSoft = 0x1A535861L,
+        aura1 = 0x75A5D5D7L,
+        aura2 = 0x7AA5E7D7L,
+        aura3 = 0x5CCAD2DBL,
+        aura4 = 0x80A8EDC4L,
+        aura5 = 0x61E2D8B3L,
         canvasDot = 0x14000000L,
         specular = 0xD9FFFFFFL,
         auraWashOpacity = 0.3f,
@@ -144,12 +144,12 @@ object NomiV4Radius {
 }
 
 object NomiV4Type {
-    const val kpi: Float = 24.0f
-    const val titleDesktop: Float = 15.0f
+    const val kpi: Float = 18.0f
+    const val titleDesktop: Float = 14.0f
     const val titleMobile: Float = 16.0f
     const val bodyDesktop: Float = 14.0f
     const val bodyMobile: Float = 14.5f
-    const val controlDesktop: Float = 13.0f
+    const val controlDesktop: Float = 14.0f
     const val controlMobile: Float = 14.0f
     const val metaDesktop: Float = 12.0f
     const val metaMobile: Float = 12.5f

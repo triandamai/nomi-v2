@@ -90,11 +90,11 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 8px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid transparent;
 		font: inherit;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
@@ -116,8 +116,8 @@
 	}
 
 	.nv-btn[data-size='sm'] {
-		height: 30px;
-		padding-inline: 10px;
+		height: 32px;
+		padding-inline: 12px;
 		font-size: 12px;
 	}
 

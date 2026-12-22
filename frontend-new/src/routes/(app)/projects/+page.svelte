@@ -1,112 +1,99 @@
 <script lang="ts">
 	import {
-		Activity,
 		ArrowDownAZ,
-		ArrowLeft,
 		ArrowUpDown,
-		ArrowUpRight,
 		Building2,
 		Calendar,
 		CalendarCheck,
 		Check,
 		ChevronDown,
+		ChevronUp,
 		CircleAlert,
-		CircleCheck,
-		Clapperboard,
 		Clock,
 		Copy,
+		Database,
 		Download,
 		Ellipsis,
-		PanelLeftOpen,
 		ExternalLink,
+		EyeOff,
 		FileText,
 		FolderInput,
-		FolderPlus,
 		FolderSearch,
+		GitBranch,
 		Globe,
-		MessageCircle,
+		Image,
+		LayoutDashboard,
+		NotebookText,
+		PanelLeftOpen,
 		Pencil,
 		Plus,
-		Presentation,
+		RectangleHorizontal,
 		Search,
 		SearchX,
-		Send,
 		Settings,
 		Share2,
 		Store,
+		Timer,
 		Trash2,
-		Wrench,
+		Upload,
 		X,
 	} from '@lucide/svelte';
-	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Mascot from '$lib/ds/agents/Mascot.svelte';
-	import { madeFacts, type MadeSummary } from '$lib/projects/made';
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
-	import { refreshInBackground } from '$lib/navigation/refresh';
 	import { page } from '$app/state';
-	import { m } from '$lib/paraglide/messages';
+	import type { ProjectSeoInput, DeployOverview } from '$lib/adapters/api';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import { refreshInBackground } from '$lib/navigation/refresh';
 	import { pageAction } from '$lib/pageAction';
-	import { filterCounts, projectCards, runningFor, visibleCards, type ProjectCardData } from '$lib/projects/list';
-	import { alertTitle, databaseName, detailLine, liveLine, moveTargets, panelParts, projectChats, took } from '$lib/projects/about';
-	import type { DeployOverview } from '$lib/adapters/api';
-	import type { MoveChoices, ProjectAbout } from '$lib/server/projects';
-	import { toasts } from '$lib/ds/overlays/toasts.svelte';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import ProjectPageHeader from '$lib/ds/projects/ProjectPageHeader.svelte';
-	import ProjectComposer from '$lib/ds/projects/ProjectComposer.svelte';
-	import ProjectToolbar, { type ProjectFilter } from '$lib/ds/projects/ProjectToolbar.svelte';
-	import type { ProjectSort } from '$lib/ds/projects/SortMenu.svelte';
-	import ProjectCard from '$lib/ds/projects/ProjectCard.svelte';
-	import type { ProjectActions } from '$lib/ds/projects/ProjectCardMenu.svelte';
+	import { m } from '$lib/paraglide/messages';
 	import { phoneView } from '$lib/phone.svelte';
-	import { phoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
-	import ProjectCardLoading from '$lib/ds/projects/ProjectCardLoading.svelte';
-	import ProjectEmpty from '$lib/ds/projects/ProjectEmpty.svelte';
-	import FirstProject from '$lib/ds/projects/FirstProject.svelte';
-	import LoadError from '$lib/ds/projects/LoadError.svelte';
-	import ProjectDialog from '$lib/ds/projects/ProjectDialog.svelte';
-	import StopDialog from '$lib/ds/projects/StopDialog.svelte';
-	import DeployDialog from '$lib/ds/projects/DeployDialog.svelte';
-	import ProjectMoveDialog, { type MoveTarget } from '$lib/ds/projects/ProjectMoveDialog.svelte';
-	import ProjectDetailPanel from '$lib/ds/projects/ProjectDetailPanel.svelte';
-	import AskField from '$lib/ds/projects/AskField.svelte';
-	import Badge from '$lib/ui/primitives/Badge.svelte';
-	import V4Button from '$lib/ui/primitives/Button.svelte';
-	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import { databaseName, detailLine, moveTargets, took } from '$lib/projects/about';
+	import { filterCounts, projectCards, runningFor, visibleCards, type ProjectCardData } from '$lib/projects/list';
+	import type { MoveChoices, ProjectAbout } from '$lib/server/projects';
+	import { toasts } from '$lib/toasts';
+	import ProjectCard from '$lib/ui/blocks/ProjectCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import Input from '$lib/ui/primitives/Input.svelte';
+	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import Segmented from '$lib/ui/primitives/Segmented.svelte';
+	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import Switch from '$lib/ui/primitives/Switch.svelte';
+	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import ChatWorkspaceShell from '../ChatWorkspaceShell.svelte';
 
-	// Projects (App / Projects JyWON): the projects of the workspace they come from. The composer
-	// starts one (its chat opens with Koda on it); the toolbar filters, finds and sorts; each card
-	// says where the project is and carries its one next action (Flow / Projects — Act from the card
-	// syolc): Stop while Koda works (asked first), Resume once stopped, Deploy for a draft (its
-	// facts first; the card then follows the publish to live). Its menu (Card menu M9O0iU) opens,
-	// visits, moves it to another workspace, exports, deletes (asked first), and opens the
-	// workspace's own Share, Settings and Take down. Selecting a card shows it in the detail panel
-	// (Detail panel pgSon): what's in it, its chats, and asking Koda for a change; × or Escape closes
-	// it. Before any project, the starters fill the composer; before a workspace is chosen, the page
-	// asks for one; when the list can't be read it says so with Retry, and the composer still works
-	// (Loading, offline & errors c6fFB). Left out (AGENTS.md §9, BACKEND_TODO.md): Community,
-	// importing, rename and duplicate, failed and down states, and the panel's picture of the app.
+	type ProjectFilter = 'all' | 'live' | 'building' | 'attention';
+	type ProjectSort = 'updated' | 'name' | 'status' | 'created';
+	type WorkspaceRow = { id: string; name: string; meta: string; chosen: boolean };
+	type MoveTarget = ReturnType<typeof moveTargets>[number];
+	type PhoneSheet =
+		| { kind: 'card'; card: ProjectCardData }
+		| { kind: 'rename'; card: ProjectCardData }
+		| { kind: 'sort' }
+		| { kind: 'workspace' };
+
+	type ProjectActions = {
+		onopen: () => void;
+		onvisit?: () => void;
+		onrename: () => void;
+		onduplicate: () => void;
+		onmove?: () => void;
+		onshare?: () => void;
+		onexport: () => void;
+		onsettings: () => void;
+		ontakedown?: () => void;
+		ondelete: () => void;
+	};
+
 	let { data } = $props();
 
 	const PATH = '/projects';
-	let now = $state(new Date());
-	// Projects with a publish started here, and since when: the card follows it until it's done.
-	let deploying = $state<Record<string, string>>({});
-	const active = $derived(new Set(data.chats.filter((chat) => chat.own && chat.active).map((chat) => chat.id)));
-	const cards = $derived(projectCards(data.list?.projects ?? [], now, { active, deploying, publishing: data.publishing === true }));
-	let filter = $state<ProjectFilter>('all');
-	let query = $state('');
-	let sort = $state<ProjectSort>('updated');
-	const shown = $derived(visibleCards(cards, filter, query, sort));
-	const counts = $derived(filterCounts(cards));
+	const newAppFormId = $props.id();
+	const SORT_OPTIONS: ProjectSort[] = ['updated', 'status', 'name', 'created'];
+	const SORT_ICON = { updated: Clock, status: CircleAlert, name: ArrowDownAZ, created: Calendar } as const;
 
-	const orgId = $derived(data.list?.org_id ?? page.data.workspaces?.find((workspace: { chosen: boolean }) => workspace.chosen)?.id ?? null);
-	const workspaceName = $derived(page.data.workspaces?.find((workspace: { id: string }) => workspace.id === orgId)?.name ?? '');
-	const canMove = $derived((page.data.workspaces?.length ?? 0) > 1);
-	// Each tab's own empty state (App / Projects → Empty / Tab eI37L draws Needs you's).
 	const TAB_EMPTY: Record<ProjectFilter, { title: () => string; body: () => string }> = {
 		all: { title: m.projects_tab_empty_title, body: m.projects_tab_empty_body },
 		live: { title: m.projects_live_empty_title, body: m.projects_live_empty_body },
@@ -114,23 +101,182 @@
 		attention: { title: m.projects_attention_empty_title, body: m.projects_attention_empty_body },
 	};
 
-	// Back from a project deleted or moved away in its workspace: say so, then tidy the address.
+	function sortLabel(value: ProjectSort, mobile = false): string {
+		if (value === 'status') return mobile ? m.projects_phone_sort_status() : m.projects_sort_status();
+		if (value === 'name') return mobile ? m.projects_phone_sort_name() : m.projects_sort_name();
+		if (value === 'created') return m.projects_sort_created();
+		return m.projects_sort_updated();
+	}
+
+	let now = $state(new Date());
+	let deploying = $state<Record<string, string>>({});
+	let filter = $state<ProjectFilter>('all');
+	let query = $state('');
+	let sort = $state<ProjectSort>('updated');
+	let railOpen = $state(typeof window !== 'undefined' ? window.innerWidth >= 1024 : !page.data.phone);
+	let drawerOpen = $state(false);
+	let newAppOpen = $state(false);
+	let sortOpen = $state(false);
+	let openMenuId = $state<string | null>(null);
+	let workspaceDialogOpen = $state(false);
+
+	let description = $state('');
+	let starting = $state(false);
+	let newKind = $state<'web' | 'presentation' | 'video'>('web');
+	let seoOpen = $state(false);
+	let includeAdmin = $state(false);
+	let seoTitle = $state('');
+	let seoDescription = $state('');
+	let seoOgTitle = $state('');
+	let seoOgDescription = $state('');
+	let seoOgImageUrl = $state('');
+	let seoTwitterCard = $state<'summary_large_image' | 'summary'>('summary_large_image');
+	let seoBannerFile = $state<File | null>(null);
+	let seoBannerPreview = $state<string | null>(null);
+	let bannerInput = $state<HTMLInputElement>();
+	let composerField = $state<HTMLTextAreaElement>();
+
+	let retrying = $state(false);
+
+	let stopOpen = $state(false);
+	let stopCard = $state<ProjectCardData | null>(null);
+	let deployOpen = $state(false);
+	let deployCard = $state<ProjectCardData | null>(null);
+	let deployData = $state('');
+	let deployStarted: Record<string, number> = {};
+
+	let moveOpen = $state(false);
+	let moveCard = $state<ProjectCardData | null>(null);
+	let moveChoices = $state<MoveTarget[]>([]);
+	let moveValue = $state<string>();
+
+	let deleting = $state<ProjectCardData | null>(null);
+	let deleteConfirm = $state('');
+	let busy = $state(false);
+
+	let renamingId = $state<string | null>(null);
+	let renameCardDraft = $state('');
+	let renameField = $state<HTMLInputElement>();
+	let phoneSheet = $state<PhoneSheet | null>(null);
+	let renameDraft = $state('');
+
+	let filterButtons: (HTMLButtonElement | undefined)[] = $state([]);
+	let moveButtons: (HTMLButtonElement | undefined)[] = $state([]);
+
+	const phone = phoneView(Boolean(page.data.phone));
+	const active = $derived(new Set(data.chats.filter((chat) => chat.own && chat.active).map((chat) => chat.id)));
+	const cards = $derived(projectCards(data.list?.projects ?? [], now, { active, deploying, publishing: data.publishing === true }));
+	const shown = $derived(visibleCards(cards, filter, query, sort));
+	const counts = $derived(filterCounts(cards, query));
+	const workspaces = $derived((page.data.workspaces ?? []) as WorkspaceRow[]);
+	const orgId = $derived(data.list?.org_id ?? workspaces.find((workspace) => workspace.chosen)?.id ?? null);
+	const workspaceName = $derived(workspaces.find((workspace) => workspace.id === orgId)?.name ?? '');
+	const workspaceHref = $derived(orgId ? `/settings/workspaces/${orgId}` : null);
+	const canMove = $derived(workspaces.length > 1);
+	const baseDomain = $derived(data.list?.base_domain ?? '');
+
+	const hasSeo = $derived(
+		Boolean(
+			seoTitle.trim() ||
+				seoDescription.trim() ||
+				seoOgTitle.trim() ||
+				seoOgDescription.trim() ||
+				seoOgImageUrl.trim() ||
+				seoBannerFile,
+		),
+	);
+	const hasSetup = $derived(hasSeo || includeAdmin);
+	const setupChipLabel = $derived(
+		hasSeo && includeAdmin
+			? m.projects_seo_admin_chip_ready()
+			: includeAdmin
+				? m.projects_admin_scaffold_chip()
+				: hasSeo
+					? m.seo_composer_configured()
+					: m.seo_composer_chip(),
+	);
+
+	const kindOptions = $derived([
+		{ value: 'web', label: m.project_kind_web() },
+		{ value: 'presentation', label: m.project_kind_presentation() },
+		{ value: 'video', label: m.project_kind_video() },
+	]);
+	const composerPlaceholder = $derived(
+		newKind === 'presentation'
+			? m.projects_composer_deck()
+			: newKind === 'video'
+				? m.projects_composer_video()
+				: m.projects_composer_placeholder(),
+	);
+	const createLabel = $derived(
+		newKind === 'presentation'
+			? m.projects_make_deck()
+			: newKind === 'video'
+				? m.projects_make_video()
+				: m.projects_start_building(),
+	);
+	const madeChips = $derived(
+		newKind === 'presentation'
+			? [
+					{ icon: RectangleHorizontal, label: '16:9' },
+					{ icon: NotebookText, label: m.projects_provision_notes() },
+				]
+			: newKind === 'video'
+				? [
+						{ icon: RectangleHorizontal, label: '16:9' },
+						{ icon: Timer, label: m.projects_provision_length() },
+					]
+				: [],
+	);
+
+	const filterTabs = $derived([
+		{ value: 'all' as ProjectFilter, label: m.projects_filter_all(), count: counts.all },
+		{ value: 'live' as ProjectFilter, label: m.projects_filter_live(), count: counts.live },
+		{ value: 'building' as ProjectFilter, label: m.projects_filter_building(), count: counts.building },
+		{ value: 'attention' as ProjectFilter, label: m.projects_filter_attention(), count: counts.attention },
+	]);
+
+	const starters = [
+		{ icon: CalendarCheck, label: m.projects_starter_booking(), meta: m.projects_starter_app_db() },
+		{ icon: Store, label: m.projects_starter_warung(), meta: m.projects_starter_app_db() },
+		{ icon: FileText, label: m.projects_starter_portfolio(), meta: m.projects_starter_site() },
+	];
+
+	const effectiveBanner = $derived(seoBannerPreview || seoOgImageUrl.trim());
+	const effectiveSeoTitle = $derived(seoOgTitle.trim() || seoTitle.trim() || description.trim() || m.seo_title_placeholder());
+	const effectiveSeoDesc = $derived(seoOgDescription.trim() || seoDescription.trim() || m.seo_description_placeholder());
+	const previewHost = $derived(baseDomain ? `your-app.${baseDomain}` : 'your-app.nomi.app');
+
+	$effect(() => {
+		if (!renamingId) return;
+		const current = cards.find((card) => card.id === renamingId);
+		if (!current) return;
+		renameCardDraft = current.name;
+		void tick().then(() => renameField?.select());
+	});
+
 	onMount(() => {
 		const deleted = page.url.searchParams.get('deleted');
 		const moved = page.url.searchParams.get('moved');
 		const openNew = page.url.searchParams.get('new');
-		if (openNew === '1' && phone.current) {
-			phoneSheet = { kind: 'new' };
+		if (openNew === '1') {
+			if (cards.length > 0 || phone.current) {
+				newAppOpen = true;
+			} else {
+				void tick().then(() => composerField?.focus());
+			}
 			void goto(PATH, { replaceState: true, noScroll: true, keepFocus: true });
 			return;
 		}
-		if (!deleted && !moved) return;
-		toasts.show({ kind: 'success', title: deleted ? m.projects_deleted({ name: deleted }) : m.projects_moved({ name: moved ?? '' }) });
-		void goto(PATH, { replaceState: true, noScroll: true, keepFocus: true });
+		if (deleted || moved) {
+			toasts.show({
+				kind: 'success',
+				title: deleted ? m.projects_deleted({ name: deleted }) : m.projects_moved({ name: moved ?? '' }),
+			});
+			void goto(PATH, { replaceState: true, noScroll: true, keepFocus: true });
+		}
 	});
 
-	// While Koda works on a card or a publish runs, the page looks again: every 3 s for a publish
-	// (its time runs on the card), every 5 s for the list while a card shows Koda at work.
 	onMount(() => {
 		let beats = 0;
 		const timer = setInterval(() => {
@@ -144,174 +290,188 @@
 		return () => clearInterval(timer);
 	});
 
-	let description = $state('');
-	let starting = $state(false);
-	// The kind of project the composer starts (Web app · Presentation · Video).
-	let newKind = $state<'web' | 'presentation' | 'video'>('web');
-	async function build(text: string, seo?: import('$lib/adapters/api').ProjectSeoInput, bannerFile?: File | null, includeAdmin?: boolean) {
-		if (starting) return;
-		starting = true;
-		const fields: Record<string, string | Blob> = { description: text, org: orgId ?? '', kind: newKind };
-		if (includeAdmin) fields.include_admin = 'true';
-		if (seo?.title) fields.seo_title = seo.title;
-		if (seo?.description) fields.seo_description = seo.description;
-		if (seo?.og_title) fields.seo_og_title = seo.og_title;
-		if (seo?.og_description) fields.seo_og_description = seo.og_description;
-		if (seo?.og_image_url) fields.seo_og_image_url = seo.og_image_url;
-		if (seo?.twitter_card) fields.seo_twitter_card = seo.twitter_card;
-		if (bannerFile) fields.seo_banner = bannerFile;
-		const result = await pageAction(PATH, 'start', fields);
-		starting = false;
-		if (!result.ok && result.message) toasts.show({ kind: 'error', title: m.projects_start_failed(), detail: result.message });
+	onMount(() => {
+		return () => {
+			if (seoBannerPreview) URL.revokeObjectURL(seoBannerPreview);
+		};
+	});
+
+	function sanitizeUiError(raw: string | null | undefined, fallback: string): string {
+		if (!raw) return fallback;
+		const trimmed = raw.trim();
+		if (
+			!trimmed ||
+			/\b[45]\d{2}\b|\bERR_[A-Z0-9_]+\b|\b[a-z0-9]+_[a-z0-9_]+\b|·\s*[a-z_]+|ECONNREFUSED|stack\s*trace/i.test(
+				trimmed,
+			)
+		) {
+			return fallback;
+		}
+		return trimmed;
 	}
 
-	const starters = [
-		{ icon: CalendarCheck, label: m.projects_starter_booking(), meta: m.projects_starter_app_db() },
-		{ icon: Store, label: m.projects_starter_warung(), meta: m.projects_starter_app_db() },
-		{ icon: FileText, label: m.projects_starter_portfolio(), meta: m.projects_starter_site() },
-	].map((starter) => ({ ...starter, onpick: (label: string) => (description = label) }));
+	function failed(message: string | undefined, title = m.action_failed()) {
+		if (message === '') return;
+		const detail = message ? sanitizeUiError(message, m.deploy_failed_body()) : undefined;
+		toasts.show({ kind: 'error', title, ...(detail && detail !== title && { detail }) });
+	}
 
-	// The list couldn't be read: Retry shows the cards' places while it's read again.
-	let retrying = $state(false);
+	async function build(text: string) {
+		const trimmed = text.trim();
+		if (!trimmed) {
+			composerField?.focus();
+			return;
+		}
+		if (starting) return;
+		starting = true;
+		const fields: Record<string, string | Blob> = { description: trimmed, org: orgId ?? '', kind: newKind };
+		if (newKind === 'web') {
+			if (includeAdmin) fields.include_admin = 'true';
+			const seo: ProjectSeoInput = {
+				title: seoTitle.trim() || undefined,
+				description: seoDescription.trim() || undefined,
+				og_title: seoOgTitle.trim() || undefined,
+				og_description: seoOgDescription.trim() || undefined,
+				og_image_url: seoOgImageUrl.trim() || undefined,
+				...(hasSeo ? { twitter_card: seoTwitterCard } : {}),
+			};
+			if (seo.title) fields.seo_title = seo.title;
+			if (seo.description) fields.seo_description = seo.description;
+			if (seo.og_title) fields.seo_og_title = seo.og_title;
+			if (seo.og_description) fields.seo_og_description = seo.og_description;
+			if (seo.og_image_url) fields.seo_og_image_url = seo.og_image_url;
+			if (seo.twitter_card) fields.seo_twitter_card = seo.twitter_card;
+			if (seoBannerFile) fields.seo_banner = seoBannerFile;
+		}
+		const result = await pageAction(PATH, 'start', fields);
+		starting = false;
+		if (!result.ok && result.message) {
+			toasts.show({ kind: 'error', title: m.projects_start_failed(), detail: result.message });
+		} else if (result.ok && newAppOpen) {
+			newAppOpen = false;
+			description = '';
+		}
+	}
+
+	function pickStarter(label: string) {
+		description = label;
+		composerField?.focus();
+	}
+
+	function pickBanner(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		if (seoBannerPreview) URL.revokeObjectURL(seoBannerPreview);
+		seoBannerPreview = URL.createObjectURL(file);
+		seoBannerFile = file;
+	}
+
+	function removeBanner() {
+		if (seoBannerPreview) {
+			URL.revokeObjectURL(seoBannerPreview);
+			seoBannerPreview = null;
+		}
+		seoBannerFile = null;
+		seoOgImageUrl = '';
+	}
+
+	function composerKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+		event.preventDefault();
+		void build(description);
+	}
+
+	function growTextarea(element: HTMLTextAreaElement) {
+		const fit = () => {
+			element.style.height = 'auto';
+			element.style.height = `${Math.min(element.scrollHeight, 112)}px`;
+		};
+		$effect(() => {
+			void description;
+			fit();
+		});
+	}
+
 	async function retry() {
 		retrying = true;
 		await invalidate('app:projects');
 		retrying = false;
 	}
-	const failedAt = $derived(data.failure ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(data.failure.at)) : '');
 
-	// An action that didn't go through says why; an empty message is a sign-in being renewed, said nothing of.
-	function failed(message: string | undefined, title = m.action_failed()) {
-		if (message === '') return;
-		toasts.show({ kind: 'error', title, ...(message && message !== title && { detail: message }) });
-	}
-
-	// The detail panel: what's in the selected project, read when it's selected.
-	let selectedId = $state<string | null>(null);
-	// A selected presentation's facts (its slides, versions and files), read when it's picked.
-	let made = $state<{ id: string; facts: ReturnType<typeof madeFacts> } | null>(null);
-	$effect(() => {
-		const card = selected;
-		if (!card || card.kind !== 'presentation' || made?.id === card.id) return;
-		const id = card.id;
-		void fetch(`/projects/${encodeURIComponent(id)}/summary`)
-			.then((response) => (response.ok ? (response.json() as Promise<MadeSummary>) : null))
-			.then((summary) => {
-				if (summary) made = { id, facts: madeFacts(summary) };
-			})
-			.catch(() => {});
-	});
-	const selected = $derived(cards.find((card) => card.id === selectedId) ?? null);
-	let about = $state<Record<string, ProjectAbout | null>>({});
-	async function readAbout(id: string): Promise<ProjectAbout | null> {
-		const response = await fetch(`/projects/${id}/about`).catch(() => null);
-		const read = response?.ok ? ((await response.json()) as ProjectAbout) : null;
-		about[id] = read;
-		return read;
-	}
-	function select(card: ProjectCardData) {
-		selectedId = card.id;
-		asking = false;
-		if (!(card.id in about)) void readAbout(card.id);
-	}
-	// On a desktop wide enough for the list and the panel, the first project shows in it, as drawn.
-	onMount(() => {
-		if (window.matchMedia('(min-width: 80rem)').matches && shown[0]) select(shown[0]);
-	});
-	function closePanel() {
-		const id = selectedId;
-		selectedId = null;
-		asking = false;
-		if (id) void tick().then(() => document.querySelector<HTMLElement>(`[data-project="${id}"] h3 button`)?.focus());
-	}
-	function onkeydown(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || !selectedId || event.defaultPrevented || document.querySelector('dialog[open]')) return;
-		if (asking) asking = false;
-		else closePanel();
-	}
-
-	// Asking from the panel (step 2): the change goes to Koda in the project's chat; the card shows the work.
-	let asking = $state(false);
-	let question = $state('');
-	async function startAsking() {
-		asking = true;
-		await tick();
-		document.querySelector<HTMLTextAreaElement>('[data-asking] textarea')?.focus();
-	}
-	async function sendAsk(card: ProjectCardData, text: string) {
-		asking = false;
-		const result = await pageAction(PATH, 'ask', { session: card.sessionId, text });
-		if (!result.ok) return failed(result.message);
-		await invalidate('app:projects');
-	}
-
-	// Stop (step 1): asked first; the toast offers Resume.
-	let stopOpen = $state(false);
-	let stopCard = $state<ProjectCardData | null>(null);
 	async function stop(card: ProjectCardData) {
 		const result = await pageAction(PATH, 'stop', { session: card.sessionId });
 		if (!result.ok) return failed(result.message);
-		toasts.show({ kind: 'info', title: m.projects_stopped_toast({ name: card.name }), detail: m.projects_stopped_toast_detail(), action: { label: m.projects_action_resume(), onclick: () => void resume(card) } });
+		toasts.show({
+			kind: 'info',
+			title: m.projects_stopped_toast({ name: card.name }),
+			detail: m.projects_stopped_toast_detail(),
+			action: { label: m.projects_action_resume(), onclick: () => void resume(card) },
+		});
 		await invalidate('app:projects');
 	}
+
 	async function resume(card: ProjectCardData) {
 		const result = await pageAction(PATH, 'resume', { session: card.sessionId });
 		if (!result.ok) return failed(result.message);
 		await invalidate('app:projects');
 	}
 
-	// Deploy (steps 6–8): its facts first, then the card follows the publish until it's live.
-	let deployOpen = $state(false);
-	let deployCard = $state<ProjectCardData | null>(null);
-	let deployData = $state('');
-	let started: Record<string, number> = {};
 	async function askDeploy(card: ProjectCardData) {
-		const read = card.id in about ? about[card.id] : await readAbout(card.id);
+		const response = await fetch(`/projects/${card.id}/about`).catch(() => null);
+		const read = response?.ok ? ((await response.json()) as ProjectAbout) : null;
 		const database = read?.database;
 		deployData = database === null || database === undefined ? m.projects_part_unknown() : (databaseName(database) ?? m.projects_data_none());
 		deployCard = card;
 		deployOpen = true;
 	}
+
 	async function deploy(card: ProjectCardData) {
 		const result = await pageAction(PATH, 'deploy', { id: card.id });
 		if (!result.ok) return failed(result.message, m.deploy_couldnt_start());
-		started[card.id] = Date.now();
+		deployStarted[card.id] = Date.now();
 		deploying[card.id] = new Date().toISOString();
 	}
+
 	async function followDeploy(id: string) {
 		const card = cards.find((one) => one.id === id);
 		const response = await fetch(`/projects/${id}/deploy`).catch(() => null);
 		if (!card || !response?.ok) return;
 		const overview = (await response.json()) as DeployOverview;
-		const since = (started[id] ?? 0) - 5000;
+		const since = (deployStarted[id] ?? 0) - 5000;
 		const run = overview.publishes.find((one) => one.environment === 'production' && Date.parse(one.created_at) >= since);
 		if (!run || run.status === 'running' || overview.backend_setup) {
 			if (run) deploying[id] = run.created_at;
 			return;
 		}
 		delete deploying[id];
-		delete started[id];
+		delete deployStarted[id];
 		if (run.status === 'succeeded') {
 			const host = (overview.url ?? run.url ?? '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-			const time = run.finished_at ? took(Math.max(0, Math.round((Date.parse(run.finished_at) - Date.parse(run.created_at)) / 1000))) : runningFor(run.created_at, new Date());
+			const time = run.finished_at
+				? took(Math.max(0, Math.round((Date.parse(run.finished_at) - Date.parse(run.created_at)) / 1000)))
+				: runningFor(run.created_at, new Date());
 			toasts.show({
 				kind: 'success',
 				title: m.projects_live_toast({ name: card.name }),
 				detail: m.projects_live_toast_detail({ url: host, time }),
-				...(host && { action: { label: m.projects_copy_url(), onclick: () => void navigator.clipboard?.writeText(`https://${host}`).then(() => toasts.show({ kind: 'success', title: m.projects_url_copied() })) } }),
+				...(host && {
+					action: {
+						label: m.projects_copy_url(),
+						onclick: () =>
+							void navigator.clipboard
+								?.writeText(`https://${host}`)
+								.then(() => toasts.show({ kind: 'success', title: m.projects_url_copied() })),
+					},
+				}),
 			});
 		} else {
-			failed(run.error ?? undefined, m.projects_deploy_failed_toast({ name: card.name }));
+			failed(sanitizeUiError(run.error, m.deploy_failed_body()), m.projects_deploy_failed_toast({ name: card.name }));
 		}
-		delete about[id];
 		await invalidate('app:projects');
 	}
 
-	// Move (step 5): the workspaces it can go to; picking one and Move project moves it at once.
-	let moveOpen = $state(false);
-	let moveCard = $state<ProjectCardData | null>(null);
-	let moveChoices = $state<MoveTarget[]>([]);
-	let moveValue = $state<string>();
 	async function askMove(card: ProjectCardData) {
 		const response = await fetch(`/projects/${card.id}/move`).catch(() => null);
 		if (!response?.ok) return failed(undefined);
@@ -321,21 +481,15 @@
 		moveCard = card;
 		moveOpen = true;
 	}
+
 	async function move(card: ProjectCardData, target: string) {
 		const workspace = moveChoices.find((one) => one.id === target)?.name ?? '';
 		const result = await pageAction(PATH, 'move', { id: card.id, target, name: card.name });
 		if (!result.ok) return failed(result.message);
-		if (selectedId === card.id) selectedId = null;
 		toasts.show({ kind: 'success', title: m.projects_moved_to({ name: card.name, workspace }) });
 		await invalidate('app:projects');
 	}
 
-	let deleting = $state<ProjectCardData | null>(null);
-	let deleteConfirm = $state('');
-	$effect(() => {
-		if (!deleting) deleteConfirm = '';
-	});
-	let busy = $state(false);
 	async function remove() {
 		if (!deleting) return;
 		busy = true;
@@ -345,22 +499,22 @@
 		busy = false;
 		if (!result.ok) return failed(result.message);
 		deleting = null;
-		if (selectedId === id) selectedId = null;
+		deleteConfirm = '';
 		toasts.show({ kind: 'success', title: m.projects_deleted({ name }) });
 		await invalidate('app:projects');
 	}
 
-	// What needs the person: Answer opens the project's chat where Koda waits; Fix and Check say it
-	// to Koda there, and the toast leads to it.
 	async function askKoda(card: ProjectCardData, what: 'fix' | 'check') {
 		const result = await pageAction(PATH, what, { session: card.sessionId });
 		if (!result.ok) return failed(result.message);
-		toasts.show({ kind: 'success', title: m.projects_asked_koda({ name: card.name }), action: { label: m.projects_action_open(), onclick: () => void goto(card.href) } });
+		toasts.show({
+			kind: 'success',
+			title: m.projects_asked_koda({ name: card.name }),
+			action: { label: m.projects_action_open(), onclick: () => void goto(card.href) },
+		});
 		await invalidate('app:projects');
 	}
 
-	// Rename (F2 or the menu) on the card itself, and Duplicate (⌘D or the menu).
-	let renamingId = $state<string | null>(null);
 	async function rename(card: ProjectCardData, name: string) {
 		const wanted = name.trim();
 		renamingId = null;
@@ -370,20 +524,38 @@
 		toasts.show({ kind: 'success', title: m.projects_renamed({ name: wanted }) });
 		await invalidate('app:projects');
 	}
+
 	async function duplicate(card: ProjectCardData) {
 		const result = await pageAction(PATH, 'duplicate', { id: card.id });
 		if (!result.ok) return failed(result.message);
 		const copy = String(result.data.duplicated ?? '');
-		toasts.show({ kind: 'success', title: m.projects_duplicated({ name: card.name }), ...(copy && { action: { label: m.projects_duplicate_open(), onclick: () => void goto(`/projects/${copy}`) } }) });
+		toasts.show({
+			kind: 'success',
+			title: m.projects_duplicated({ name: card.name }),
+			...(copy && { action: { label: m.projects_duplicate_open(), onclick: () => void goto(`/projects/${copy}`) } }),
+		});
 		await invalidate('app:projects');
 	}
 
-	function action(card: ProjectCardData): (() => void) | undefined {
-		if (card.next === 'stop')
+	async function chooseWorkspace(id: string) {
+		const name = workspaces.find((one) => one.id === id)?.name ?? '';
+		const response = await fetch('/preferences/project-org', {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ org_id: id }),
+		}).catch(() => null);
+		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.workspace_choose_failed() });
+		await Promise.all([invalidate('app:shell'), invalidate('app:projects')]);
+		toasts.show({ kind: 'success', title: m.workspace_chosen({ name }) });
+	}
+
+	function cardPrimaryAction(card: ProjectCardData): (() => void) | undefined {
+		if (card.next === 'stop') {
 			return () => {
 				stopCard = card;
 				stopOpen = true;
 			};
+		}
 		if (card.next === 'resume') return () => void resume(card);
 		if (card.next === 'deploy') return () => void askDeploy(card);
 		if (card.next === 'answer') return () => void goto(card.href);
@@ -393,1541 +565,2493 @@
 		}
 		return undefined;
 	}
-	const workspace = (card: ProjectCardData, open: string) => () => goto(`${card.href}?open=${open}`);
-	/** What a card's menu (a desktop) or its sheet (a phone) can do to it. */
+
+	const workspaceLink = (card: ProjectCardData, open: string) => () => void goto(`${card.href}?open=${open}`);
+
 	function cardActions(card: ProjectCardData): ProjectActions {
 		return {
-			onopen: () => goto(card.href),
-			...(card.url && { onvisit: () => window.open(`https://${card.url}`, '_blank', 'noopener') }),
+			onopen: () => void goto(card.href),
+			...(card.url && { onvisit: () => window.open(`https://${card.url}`, '_blank', 'noopener,noreferrer') }),
 			onrename: () => (renamingId = card.id),
 			onduplicate: () => void duplicate(card),
 			...(canMove && { onmove: () => void askMove(card) }),
-			...(card.liveUrl && { onshare: workspace(card, 'share') }),
-			onexport: workspace(card, 'export'),
-			onsettings: workspace(card, 'settings'),
-			...(card.url && { ontakedown: workspace(card, 'takedown') }),
-			ondelete: () => (deleting = card),
+			...(card.liveUrl && { onshare: workspaceLink(card, 'share') }),
+			onexport: workspaceLink(card, 'export'),
+			onsettings: workspaceLink(card, 'settings'),
+			...(card.url && { ontakedown: workspaceLink(card, 'takedown') }),
+			ondelete: () => {
+				deleteConfirm = '';
+				deleting = card;
+			},
 		};
 	}
 
-	const phoneGuess = () => Boolean(page.data.phone);
-	const phone = phoneView(phoneGuess());
-	let drawerOpen = $state(false);
-	type PhoneSheet =
-		| { kind: 'card'; card: ProjectCardData }
-		| { kind: 'rename'; card: ProjectCardData }
-		| { kind: 'new' }
-		| { kind: 'sort' }
-		| { kind: 'workspace' };
-	let phoneSheet = $state<PhoneSheet | null>(null);
-	let renameDraft = $state('');
-	const screen = phoneScreen();
-	$effect(() => {
-		screen.inside = phone.current && selectedId !== null;
-		return () => (screen.inside = false);
-	});
-	function openCardSheet(card: ProjectCardData) {
-		phoneSheet = { kind: 'card', card };
-		if (!(card.id in about)) void readAbout(card.id);
-	}
-	const sheetClosed = (kind: PhoneSheet['kind']) => () => phoneSheet?.kind === kind && (phoneSheet = null);
-	const phoneCounts = $derived(filterCounts(cards, query));
-	const filterOptions = $derived([
-		...(phoneCounts.attention > 0 ? [{ value: 'attention', label: m.projects_phone_needs_you(), count: phoneCounts.attention }] : []),
-		{ value: 'all', label: m.projects_filter_all(), count: phoneCounts.all },
-		{ value: 'live', label: m.projects_filter_live(), count: phoneCounts.live },
-		{ value: 'building', label: m.projects_filter_building(), count: phoneCounts.building },
-		...(phoneCounts.attention > 0 ? [] : [{ value: 'attention', label: m.projects_phone_needs_you(), count: phoneCounts.attention }]),
-	]);
-	const workspaceHref = $derived(orgId ? `/settings/workspaces/${orgId}` : null);
-	type WorkspaceRow = { id: string; name: string; meta: string; chosen: boolean };
-	const SORT_ICON = { updated: Clock, status: CircleAlert, name: ArrowDownAZ, created: Calendar } as const;
-	const PHONE_SORTS: { value: ProjectSort; label: () => string }[] = [
-		{ value: 'updated', label: m.projects_sort_updated },
-		{ value: 'status', label: m.projects_phone_sort_status },
-		{ value: 'name', label: m.projects_phone_sort_name },
-		{ value: 'created', label: m.projects_sort_created },
-	];
-	const workspaces = $derived((page.data.workspaces ?? []) as WorkspaceRow[]);
-	async function chooseWorkspace(id: string) {
-		const name = workspaces.find((one) => one.id === id)?.name ?? '';
-		const response = await fetch('/preferences/project-org', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ org_id: id }) }).catch(() => null);
-		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.workspace_choose_failed() });
-		await Promise.all([invalidate('app:shell'), invalidate('app:projects')]);
-		toasts.show({ kind: 'success', title: m.workspace_chosen({ name }) });
-	}
-	function cardBadgeTone(status: ProjectCardData['status']): 'accent' | 'warn' | 'danger' | 'neutral' {
+	function cardPillTone(status: ProjectCardData['status']): 'accent' | 'warn' | 'danger' | 'neutral' {
 		if (status === 'live') return 'accent';
-		if (status === 'building' || status === 'attention') return 'warn';
+		if (status === 'building' || status === 'importing' || status === 'attention') return 'warn';
 		if (status === 'failed' || status === 'down') return 'danger';
 		return 'neutral';
 	}
+
+	function cardPillText(card: ProjectCardData): string {
+		const label = cardStatusText(card);
+		if (card.status === 'live' && card.kind === 'web' && card.deploys > 0) {
+			return `${label} v${card.deploys}`;
+		}
+		return label;
+	}
+
+	function kindLabel(kind: ProjectCardData['kind']): string {
+		if (kind === 'presentation') return m.project_type_presentation();
+		if (kind === 'video') return m.project_type_video();
+		return m.project_type_web();
+	}
+
 	function cardStatusText(card: ProjectCardData): string {
 		if (card.statusLabel) return card.statusLabel;
-		if (card.status === 'live') return m.projects_filter_live();
-		if (card.status === 'building') return m.projects_filter_building();
-		if (card.status === 'attention') return m.projects_phone_needs_you();
-		if (card.status === 'failed') return 'Needs fix';
+		if (card.status === 'live') return m.projects_status_live();
+		if (card.status === 'building') return m.projects_status_building();
+		if (card.status === 'importing') return m.projects_status_importing();
+		if (card.status === 'attention') {
+			return card.questions === 1 ? m.projects_status_question() : m.projects_status_questions({ count: card.questions ?? 0 });
+		}
+		if (card.status === 'failed') return m.projects_status_failed();
 		if (card.status === 'down') return m.projects_status_down();
-		if (card.status === 'stopped') return 'Paused';
-		return 'Draft';
+		if (card.status === 'stopped') return m.projects_status_stopped();
+		return m.projects_status_draft();
 	}
+
 	function cardActionLabel(card: ProjectCardData): string {
-		if (card.next === 'stop') return m.reply_stop();
-		if (card.next === 'resume') return 'Resume';
-		if (card.next === 'deploy') return 'Publish';
+		if (card.next === 'stop') return m.projects_action_stop();
+		if (card.next === 'resume') return m.projects_action_resume();
+		if (card.next === 'deploy') return m.projects_action_deploy();
 		if (card.next === 'answer') return m.projects_action_answer();
 		if (card.next === 'fix') return m.projects_action_fix();
 		if (card.next === 'check') return m.projects_action_check();
-		return m.projects_action_open();
+		return m.projects_menu_open();
+	}
+
+	function cardCardStatus(status: ProjectCardData['status']): 'live' | 'building' | 'draft' | 'attention' | 'failed' {
+		if (status === 'live') return 'live';
+		if (status === 'building' || status === 'importing') return 'building';
+		if (status === 'attention') return 'attention';
+		if (status === 'failed' || status === 'down') return 'failed';
+		return 'draft';
+	}
+
+	function cardActionTone(card: ProjectCardData): 'accent' | 'neutral' | 'ghost' {
+		if (card.next === 'answer' || card.next === 'fix' || card.next === 'check') return 'accent';
+		if (card.next === 'stop') return 'ghost';
+		return 'neutral';
+	}
+
+	function openCardSheet(card: ProjectCardData) {
+		phoneSheet = { kind: 'card', card };
+	}
+
+	const sheetClosed = (kind: PhoneSheet['kind']) => () => {
+		if (phoneSheet?.kind === kind) phoneSheet = null;
+	};
+
+	function onkeydown(event: KeyboardEvent) {
+		if (renamingId || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+		const cardEl = (document.activeElement as Element | null)?.closest('[data-project]');
+		const pid = cardEl?.getAttribute('data-project');
+		if (!pid) return;
+		const card = cards.find((one) => one.id === pid);
+		if (!card) return;
+		const mod = event.metaKey || event.ctrlKey;
+		if (event.key === 'F2') {
+			event.preventDefault();
+			renamingId = card.id;
+		} else if (mod && event.key.toLowerCase() === 'd') {
+			event.preventDefault();
+			void duplicate(card);
+		} else if (mod && event.key.toLowerCase() === 'e') {
+			event.preventDefault();
+			workspaceLink(card, 'export')();
+		}
+	}
+
+	function filterKeydown(event: KeyboardEvent, tabs: { value: ProjectFilter }[]) {
+		const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+		if (!step) return;
+		event.preventDefault();
+		const at = tabs.findIndex((tab) => tab.value === filter);
+		const nextIdx = (at + step + tabs.length) % tabs.length;
+		filter = tabs[nextIdx].value;
+		filterButtons[nextIdx]?.focus();
+	}
+
+	function menuKeydown(event: KeyboardEvent) {
+		const menu = event.currentTarget as HTMLElement;
+		const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]'));
+		if (!items.length) return;
+		const at = items.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			items[(at + 1 + items.length) % items.length]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			items[(at - 1 + items.length) % items.length]?.focus();
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			items[0]?.focus();
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			items[items.length - 1]?.focus();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			openMenuId = null;
+			sortOpen = false;
+		}
+	}
+
+	function moveKeydown(event: KeyboardEvent) {
+		const choosable = moveChoices.filter((choice) => !choice.current);
+		const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+		if (!step || !choosable.length) return;
+		event.preventDefault();
+		const at = choosable.findIndex((choice) => choice.id === moveValue);
+		const next = choosable[(at + step + choosable.length) % choosable.length];
+		moveValue = next.id;
+		moveButtons[moveChoices.indexOf(next)]?.focus();
+	}
+
+	function renameKeydown(event: KeyboardEvent, card: ProjectCardData) {
+		if (event.isComposing) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const next = renameCardDraft.trim();
+			if (next && next !== card.name) void rename(card, next);
+			else renamingId = null;
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			renamingId = null;
+		}
+	}
+
+	function searchKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && query) {
+			event.preventDefault();
+			query = '';
+		}
 	}
 </script>
 
 <svelte:head><title>{m.nav_projects()} · {m.app_name()}</title></svelte:head>
 <svelte:window {onkeydown} />
 
-{#if phone.current}
-	<ChatWorkspaceShell
-		theme={data.theme}
-		personName={data.person.name}
-		recents={data.recents}
-		unread={data.unread}
-		usage={data.usage}
-		crew={data.crew.rows}
-		bind:drawerOpen
-	>
-		{#if selected}
-			{@render phoneDetail(selected)}
-		{:else}
-			<div class="mp-root">
-				<header class="mp-head">
-					<button
-						type="button"
-						class="mp-glass"
-						aria-label="Open navigation menu"
-						onclick={() => (drawerOpen = true)}
-					>
-						<Icon icon={PanelLeftOpen} size={18} />
-						{#if data.unread > 0}
-							<span class="mp-dot" aria-label="{data.unread} unread"></span>
-						{/if}
-					</button>
-
-					{#if workspaces.length > 0}
+<ChatWorkspaceShell
+	theme={data.theme}
+	personName={data.person.name}
+	recents={data.recents}
+	unread={data.unread}
+	usage={data.usage}
+	crew={data.crew.rows}
+	bind:railOpen
+	bind:drawerOpen
+>
+	<div class="apps-shell">
+		<div class="apps-pane" data-nv-scroll>
+				<header class="apps-head">
+					<div class="apps-head-copy">
 						<button
 							type="button"
-							class="mp-ws-pill"
-							aria-label={m.projects_phone_workspace({ name: workspaceName || 'Workspace' })}
-							onclick={() => (phoneSheet = { kind: 'workspace' })}
+							class="apps-mobile-drawer"
+							aria-label="Open navigation menu"
+							onclick={() => (drawerOpen = true)}
 						>
-							<span class="mp-ws-dot" aria-hidden="true"></span>
-							<span class="mp-ws-name">{workspaceName || m.nav_projects()}</span>
-							<Icon icon={ChevronDown} size={13} />
+							<Icon icon={PanelLeftOpen} size={18} />
+							{#if data.unread > 0}
+								<span class="apps-unread-dot" aria-label="{data.unread} unread"></span>
+							{/if}
 						</button>
-					{:else}
-						<h1 class="mp-title">{m.nav_projects()}</h1>
-					{/if}
-
-					<div class="mp-head-acts">
-						{#if orgId && cards.length > 0}
-							<button
-								type="button"
-								class="mp-glass"
-								aria-label={m.projects_phone_sort()}
-								onclick={() => (phoneSheet = { kind: 'sort' })}
-							>
-								<Icon icon={ArrowUpDown} size={16} />
-							</button>
-						{/if}
-						{#if orgId}
-							<button
-								type="button"
-								class="mp-glass mp-glass-accent"
-								aria-label={m.projects_phone_new()}
-								onclick={() => (phoneSheet = { kind: 'new' })}
-							>
-								<Icon icon={Plus} size={18} />
-							</button>
-						{/if}
+						<h1>{m.nav_projects()}</h1>
 					</div>
-				</header>
-
-				<div class="mp-scroll" data-nv-scroll data-has-search={orgId && cards.length > 0 ? 'true' : undefined}>
-					{#if workspaces.length > 0}
-						<h1 class="sr-only">{m.nav_projects()}</h1>
-					{/if}
-					{#if orgId && cards.length > 0}
-						<div class="mp-filters" role="tablist" aria-label={m.projects_filter()}>
-							{#each filterOptions as opt (opt.value)}
+					{#if workspaces.length > 1 || (orgId && data.list && (cards.length > 0 || phone.current))}
+						<div class="apps-head-acts">
+							{#if workspaces.length > 1}
 								<button
 									type="button"
-									role="tab"
-									aria-selected={filter === opt.value}
-									class="mp-filter-pill"
-									data-active={filter === opt.value}
-									onclick={() => (filter = opt.value as ProjectFilter)}
+									class="ws-btn"
+									onclick={() => (workspaceDialogOpen = true)}
 								>
-									<span>{opt.label}</span>
-									{#if opt.count > 0}
-										<span class="mp-filter-count">{opt.count}</span>
-									{/if}
+									<span class="ws-dot" aria-hidden="true"></span>
+									<span class="ws-label">{workspaceName || m.workspace_switcher()}</span>
+									<Icon icon={ChevronDown} size={13} />
 								</button>
-							{/each}
+							{/if}
+							{#if orgId && data.list && (cards.length > 0 || phone.current)}
+								<button type="button" class="new-btn" onclick={() => (newAppOpen = true)}>
+									<Icon icon={Plus} size={14} />
+									<span>{cards.length === 0 && phone.current ? m.projects_phone_new() : 'Create new app'}</span>
+								</button>
+							{/if}
 						</div>
 					{/if}
+				</header>
 
+				<div class="apps-body">
 					{#if !orgId}
-						<div class="mp-empty">
-							<Mascot agent="koda" size={32} live />
-							<p class="mp-empty-title">{m.projects_no_workspace_title()}</p>
-							<p class="mp-empty-body">{m.projects_no_workspace_body()}</p>
-							<V4Button variant="primary" href="/settings/workspaces">{m.projects_choose_workspace()}</V4Button>
-						</div>
+						{@render noWorkspaceState()}
 					{:else if retrying}
-						<div class="mp-skel-list" aria-busy="true">
-							{#each { length: 3 }, idx (idx)}
-								<div class="mp-skel-card"></div>
+						<div class="apps-grid" aria-busy="true" aria-label="Loading">
+							{#each { length: 4 }, idx (idx)}
+								<div class="pj-skel-card">
+									<div class="pj-skel-head">
+										<Skeleton shape="circle" width="20px" height="20px" />
+										<div class="pj-skel-lines">
+											<Skeleton shape="line" width="50%" height="14px" />
+											<Skeleton shape="line" width="72%" height="11px" />
+										</div>
+									</div>
+									<Skeleton shape="line" width="100%" height="36px" />
+									<Skeleton shape="line" width="64%" height="12px" />
+									<div class="pj-skel-foot">
+										<Skeleton shape="line" width="78px" height="32px" />
+										<Skeleton shape="line" width="124px" height="32px" />
+									</div>
+								</div>
 							{/each}
 						</div>
 					{:else if !data.list}
-						<div class="mp-banner-wrap">
-							<StateBanner
-								kind="error"
-								title="Couldn’t load your apps"
-								detail="Check your connection and try again."
-								actionLabel={m.action_retry()}
-								onAction={retry}
-							/>
-						</div>
+						<StateBanner
+							kind="error"
+							title={m.projects_load_error_title()}
+							detail={m.projects_load_error_body()}
+							actionLabel={m.action_retry()}
+							onAction={retry}
+						/>
 					{:else if cards.length === 0}
-						<div class="mp-empty">
-							<Mascot agent="koda" size={32} live />
-							<p class="mp-empty-title">{m.projects_phone_first_title()}</p>
-							<p class="mp-empty-body">{m.projects_phone_first_body()}</p>
-							<V4Button variant="primary" onclick={() => (phoneSheet = { kind: 'new' })}>
-								<Icon icon={Plus} size={15} />
-								<span>{m.projects_phone_new_title()}</span>
-							</V4Button>
-						</div>
-					{:else if shown.length === 0}
-						<div class="mp-empty">
-							<Mascot agent="koda" size={32} live />
-							<p class="mp-empty-title">{query.trim() ? m.projects_no_match_title({ query: query.trim() }) : TAB_EMPTY[filter].title()}</p>
-							<p class="mp-empty-body">{query.trim() ? m.projects_no_match_body({ workspace: workspaceName }) : TAB_EMPTY[filter].body()}</p>
-							{#if query.trim()}
-								<V4Button variant="secondary" size="sm" onclick={() => (query = '')}>
-									{m.projects_clear_search()}
-								</V4Button>
-							{/if}
-						</div>
+						<form
+							aria-label={m.projects_composer_label()}
+							data-nv-composer
+							data-active={starting ? 'true' : undefined}
+							onsubmit={(event) => {
+								event.preventDefault();
+								void build(description);
+							}}
+						>
+							<div class="pc-inner" data-nv-composer-inner>
+								<div class="pc-top">
+									<span class="pc-mascot" aria-hidden="true">
+										<Mascot agent={newKind === 'web' ? 'koda' : 'sora'} size={20} live />
+									</span>
+									<textarea
+										bind:this={composerField}
+										bind:value={description}
+										use:growTextarea
+										rows="1"
+										aria-label={m.projects_composer_label()}
+										placeholder={composerPlaceholder}
+										onkeydown={composerKeydown}
+										class="pc-input outline-none"
+									></textarea>
+									<div class="pc-kind">
+										<Segmented
+											ariaLabel={m.project_kind_label()}
+											size="sm"
+											options={kindOptions}
+											value={newKind}
+											onchange={(next) => (newKind = next === 'presentation' || next === 'video' ? next : 'web')}
+										/>
+									</div>
+								</div>
+
+								<div class="pc-foot">
+									<ul class="pc-chips" aria-label={m.projects_provisions()}>
+										{#each madeChips as chip (chip.label)}
+											<li class="pc-chip">
+												<Icon icon={chip.icon} size={12} />
+												<span>{chip.label}</span>
+											</li>
+										{/each}
+										{#if newKind === 'web'}
+											<li class="pc-chip">
+												<Icon icon={GitBranch} size={12} />
+												<span>{m.projects_provision_repo()}</span>
+											</li>
+											{#if baseDomain}
+												<li class="pc-chip">
+													<Icon icon={Globe} size={12} />
+													<span>*.{baseDomain}</span>
+												</li>
+											{/if}
+											<li class="pc-chip">
+												<Icon icon={Database} size={12} />
+												<span>{m.projects_provision_database({ note: m.projects_provision_optional() })}</span>
+											</li>
+											<li>
+												<button
+													type="button"
+													class="pc-chip pc-chip-btn"
+													data-active={seoOpen || hasSetup}
+													aria-expanded={seoOpen}
+													onclick={() => (seoOpen = !seoOpen)}
+												>
+													<Icon icon={Search} size={12} />
+													<span>{setupChipLabel}</span>
+													<Icon icon={seoOpen ? ChevronUp : ChevronDown} size={12} />
+												</button>
+											</li>
+										{/if}
+									</ul>
+
+									<Button type="submit" variant="primary" size="md" loading={starting}>
+										<span>{createLabel}</span>
+									</Button>
+								</div>
+
+								{#if newKind === 'web' && seoOpen}
+									{@render setupOptions()}
+								{/if}
+							</div>
+						</form>
+
+						<section class="first-sec">
+							<div class="first-head">
+								<Mascot agent="koda" size={32} live />
+								<div>
+									<h2 class="first-title">{m.projects_first_title()}</h2>
+								</div>
+							</div>
+							<div class="starter-grid">
+								{#each starters as starter (starter.label)}
+									<button type="button" class="starter-card" onclick={() => pickStarter(starter.label)}>
+										<span class="starter-ic" aria-hidden="true">
+											<Icon icon={starter.icon} size={16} />
+										</span>
+										<span class="starter-copy">
+											<span class="starter-name">{starter.label}</span>
+											<span class="starter-meta">{starter.meta}</span>
+										</span>
+									</button>
+								{/each}
+							</div>
+						</section>
 					{:else}
-						<ul class="mp-cards">
-							{#each shown as card (card.id)}
-								{@const run = action(card)}
-								{@const kindGlyph = card.kind === 'video' ? Clapperboard : card.kind === 'presentation' ? Presentation : Globe}
-								<li data-project={card.id}>
-									<article aria-label={card.name} class="mp-card">
-									<div class="mp-card-top">
-										<h3 class="mp-card-h3">
-											<button type="button" class="mp-card-head-btn" aria-label={card.name} onclick={() => select(card)}>
-												<span class="mp-card-kind" aria-hidden="true">
-													<Icon icon={kindGlyph} size={16} />
-												</span>
-												<span class="mp-card-title-copy">
-													<span class="mp-card-name">{card.name}</span>
-													<span class="mp-card-meta">{card.url || card.footer}</span>
-												</span>
-											</button>
-										</h3>
+						<div class="apps-toolbar">
+							<div
+								class="filter-pills"
+								role="radiogroup"
+								aria-label={m.projects_filter()}
+								tabindex="-1"
+								onkeydown={(event) => filterKeydown(event, filterTabs)}
+							>
+								{#each filterTabs as tab, index (tab.value)}
+									<button
+										bind:this={filterButtons[index]}
+										type="button"
+										role="radio"
+										aria-checked={filter === tab.value}
+										tabindex={filter === tab.value ? 0 : -1}
+										class="f-pill"
+										data-active={filter === tab.value}
+										onclick={() => (filter = tab.value)}
+									>
+										<span>{tab.label}</span>
+										<span class="f-count">{tab.count}</span>
+									</button>
+								{/each}
+							</div>
+
+							<div class="toolbar-end">
+								<label class="search-box" data-nv-search-field>
+									<Icon icon={Search} size={14} />
+									<input
+										bind:value={query}
+										type="search"
+										enterkeyhint="search"
+										placeholder={m.projects_search()}
+										aria-label={m.projects_search()}
+										onkeydown={searchKeydown}
+										class="outline-none"
+									/>
+									{#if query}
 										<button
 											type="button"
-											class="mp-card-more"
-											aria-label={`${card.name} actions`}
-											onclick={() => openCardSheet(card)}
+											class="pj-clear"
+											aria-label={m.projects_search_clear()}
+											onclick={() => (query = '')}
 										>
-											<Icon icon={Ellipsis} size={18} />
+											<Icon icon={X} size={13} />
 										</button>
-									</div>
-
-									{#if card.description}
-										<p class="mp-card-desc">{card.description}</p>
 									{/if}
+								</label>
 
-									<div class="mp-card-foot">
-										<Badge tone={cardBadgeTone(card.status)}>{cardStatusText(card)}</Badge>
-										<div class="mp-card-acts">
-											{#if run}
-												<V4Button variant="secondary" size="sm" onclick={run}>
-													{cardActionLabel(card)}
-												</V4Button>
-											{/if}
-											<V4Button variant="primary" size="sm" href={card.href}>
-												<span>{m.projects_action_open()}</span>
-												<Icon icon={ArrowUpRight} size={13} />
-											</V4Button>
-										</div>
-									</div>
-									</article>
-								</li>
-							{/each}
-						</ul>
+								{#if phone.current}
+									<button
+										type="button"
+										class="sort-btn"
+										aria-label={m.projects_phone_sort()}
+										aria-haspopup="dialog"
+										onclick={() => (phoneSheet = { kind: 'sort' })}
+									>
+										<Icon icon={ArrowUpDown} size={14} />
+										<span class="sort-label">{sortLabel(sort)}</span>
+										<Icon icon={ChevronDown} size={12} />
+									</button>
+								{:else}
+									<Popover bind:open={sortOpen} align="end" ariaLabel={m.projects_sort_by()}>
+										{#snippet trigger()}
+											<button
+												type="button"
+												class="sort-btn"
+												aria-label={m.projects_sort_button({ label: sortLabel(sort) })}
+												aria-haspopup="menu"
+												aria-expanded={sortOpen}
+												onclick={() => (sortOpen = !sortOpen)}
+											>
+												<Icon icon={ArrowUpDown} size={14} />
+												<span class="sort-label">{sortLabel(sort)}</span>
+												<Icon icon={ChevronDown} size={12} />
+											</button>
+										{/snippet}
+										{#snippet content()}
+											<div role="menu" aria-label={m.projects_sort_by()} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
+												<p class="pj-menu-title" role="presentation">{m.projects_sort_by()}</p>
+												{#each SORT_OPTIONS as opt (opt)}
+													<button
+														type="button"
+														role="menuitemradio"
+														aria-checked={opt === sort}
+														class="pj-menu-item"
+														data-chosen={opt === sort}
+														onclick={() => {
+															sort = opt;
+															sortOpen = false;
+														}}
+													>
+														<span class="pj-menu-ic"><Icon icon={SORT_ICON[opt]} size={14} /></span>
+														<span class="pj-menu-label">{sortLabel(opt)}</span>
+														{#if opt === sort}
+															<span class="pj-menu-check"><Icon icon={Check} size={14} /></span>
+														{/if}
+													</button>
+												{/each}
+											</div>
+										{/snippet}
+									</Popover>
+								{/if}
+							</div>
+						</div>
+
+						{#if shown.length > 0}
+							<ul class="apps-grid">
+								{#each shown as card (card.id)}
+									{@render projectCardItem(card, phone.current)}
+								{/each}
+							</ul>
+						{:else}
+							{@render emptyResultsState()}
+						{/if}
 					{/if}
 				</div>
-
-				{#if orgId && cards.length > 0}
-					<div class="mp-bottom-dock">
-						<label class="mp-bottom-pill">
-							<Icon icon={Search} size={16} />
-							<input
-								bind:value={query}
-								type="search"
-								enterkeyhint="search"
-								placeholder={m.projects_search()}
-								aria-label={m.projects_search()}
-								class="outline-none"
-							/>
-							{#if query}
-								<button type="button" class="mp-clear" aria-label="Clear search" onclick={() => (query = '')}>
-									<Icon icon={X} size={14} />
-								</button>
-							{/if}
-						</label>
-					</div>
-				{/if}
 			</div>
-		{/if}
-		{@render phoneSheets()}
-	</ChatWorkspaceShell>
-{:else}
-<div class="flex h-full">
-	<div class="min-w-0 flex-1 overflow-y-auto">
-		<div class="flex flex-col gap-6 px-4 pt-8 pb-6 lg:px-8">
-			<ProjectPageHeader />
-			{#if !orgId}
-				<ProjectEmpty
-					icon={Building2}
-					title={m.projects_no_workspace_title()}
-					body={m.projects_no_workspace_body()}
-					action={{ label: m.projects_choose_workspace(), onclick: () => goto('/settings/workspaces') }}
-				/>
-			{:else}
-				<ProjectComposer bind:value={description} bind:kind={newKind} domain={data.list?.base_domain ?? ''} onbuild={build} />
-				{#if retrying}
-					<ul class="flex flex-wrap gap-4">
-						{#each { length: 4 }, index (index)}<li><ProjectCardLoading /></li>{/each}
-					</ul>
-				{:else if !data.list}
-					<LoadError reason={m.projects_load_failed_reason({ status: data.failure?.status ?? 503, time: failedAt })} onretry={retry} />
-				{:else if cards.length}
-					<ProjectToolbar {counts} bind:filter bind:query bind:sort />
-					{#if shown.length}
-						<ul class="flex flex-wrap gap-4">
-							{#each shown as card (card.id)}
-								<li data-project={card.id}>
-									<ProjectCard
-										kind={card.kind}
-										name={card.name}
-										description={card.description}
-										tone={card.tone}
-										status={card.status}
-										statusLabel={card.statusLabel}
-										meta={card.meta}
-										detail={card.detail}
-										url={card.url}
-										footer={card.footer}
-										href={card.href}
-										questions={card.questions}
-										onaction={action(card)}
-										renaming={renamingId === card.id}
-										onrename={(name) => void rename(card, name)}
-										oncancelrename={() => (renamingId = null)}
-										selected={card.id === selectedId}
-										onselect={() => select(card)}
-										actions={cardActions(card)}
-									/>
-								</li>
-							{/each}
-						</ul>
-					{:else if query.trim()}
-						<ProjectEmpty
-							icon={SearchX}
-							title={m.projects_no_match_title({ query: query.trim() })}
-							body={m.projects_no_match_body({ workspace: workspaceName })}
-							action={{ label: m.projects_clear_search(), onclick: () => (query = '') }}
-						/>
+		</div>
+
+	{@render sharedDialogs()}
+	{@render phoneSheets()}
+</ChatWorkspaceShell>
+
+{#snippet setupOptions()}
+	<div class="pc-options">
+		<div class="pc-opt-row">
+			<span class="pc-opt-ic" data-on={includeAdmin}>
+				<Icon icon={LayoutDashboard} size={15} />
+			</span>
+			<div class="pc-opt-copy">
+				<span class="pc-opt-title">{m.projects_admin_scaffold_toggle()}</span>
+				<span class="pc-opt-hint">{m.projects_admin_scaffold_hint()}</span>
+			</div>
+			<Switch bind:checked={includeAdmin} label={m.projects_admin_scaffold_toggle()} />
+		</div>
+
+		<div class="pc-seo">
+			<div class="pc-seo-preview" data-large={seoTwitterCard === 'summary_large_image'}>
+				<div class="pc-seo-img">
+					{#if effectiveBanner}
+						<img src={effectiveBanner} alt="" />
 					{:else}
-						<ProjectEmpty icon={FolderSearch} title={TAB_EMPTY[filter].title()} body={TAB_EMPTY[filter].body()} />
+						<Icon icon={Image} size={18} />
 					{/if}
-				{:else}
-					<FirstProject {starters} />
+				</div>
+				<div class="pc-seo-copy">
+					<span class="pc-seo-host">{previewHost}</span>
+					<span class="pc-seo-t">{effectiveSeoTitle}</span>
+					<span class="pc-seo-d">{effectiveSeoDesc}</span>
+				</div>
+			</div>
+
+			<div class="pc-seo-grid">
+				<Input
+					label={m.seo_title_label()}
+					bind:value={seoTitle}
+					maxlength={120}
+					placeholder={description.trim() || m.seo_title_placeholder()}
+				/>
+				<Input
+					label={m.seo_og_title_label()}
+					bind:value={seoOgTitle}
+					maxlength={120}
+					placeholder={m.seo_og_title_placeholder()}
+				/>
+			</div>
+			<Textarea
+				label={m.seo_description_label()}
+				bind:value={seoDescription}
+				rows={2}
+				maxlength={320}
+				placeholder={m.seo_description_placeholder()}
+			/>
+			<Textarea
+				label={m.seo_og_description_label()}
+				bind:value={seoOgDescription}
+				rows={2}
+				maxlength={320}
+				placeholder={m.seo_og_description_placeholder()}
+			/>
+
+			<div class="pc-seo-banner-row">
+				<input
+					bind:this={bannerInput}
+					type="file"
+					accept="image/png,image/jpeg,image/webp,image/gif"
+					tabindex="-1"
+					aria-hidden="true"
+					class="sr-only"
+					onchange={pickBanner}
+				/>
+				<Button variant="secondary" size="sm" onclick={() => bannerInput?.click()}>
+					<Icon icon={Upload} size={13} />
+					<span>{m.seo_banner_upload()}</span>
+				</Button>
+				{#if effectiveBanner}
+					<Button variant="ghost" size="sm" onclick={removeBanner}>
+						<Icon icon={Trash2} size={13} />
+						<span>{m.seo_banner_remove()}</span>
+					</Button>
 				{/if}
-			{/if}
+				<Input
+					bind:value={seoOgImageUrl}
+					label={m.seo_banner_upload()}
+					inputmode="url"
+					size="sm"
+					maxlength={2048}
+					placeholder={m.seo_banner_url_placeholder()}
+					class="pc-seo-url"
+				/>
+			</div>
+
+			<div class="pc-seo-card-row">
+				<span class="pc-opt-hint">{m.seo_card_label()}</span>
+				<Segmented
+					ariaLabel={m.seo_card_label()}
+					size="sm"
+					value={seoTwitterCard}
+					options={[
+						{ value: 'summary_large_image', label: m.seo_card_large() },
+						{ value: 'summary', label: m.seo_card_summary() },
+					]}
+					onchange={(next) => (seoTwitterCard = next === 'summary' ? 'summary' : 'summary_large_image')}
+				/>
+			</div>
 		</div>
 	</div>
-	{@render detailPanel()}
-</div>
-{/if}
-
-{#snippet phoneDetail(card: ProjectCardData)}
-	{@const read = about[card.id]}
-	{@const broke = card.status === 'failed' || card.status === 'down' || card.status === 'attention'}
-	{@const run = action(card)}
-	{@const parts = panelParts(card, read)}
-	{@const partRows = [
-		{ label: m.projects_part_code(), value: parts.code },
-		{ label: m.projects_part_url(), value: parts.url },
-		{ label: m.projects_part_data(), value: parts.data },
-		{ label: m.projects_part_deploys(), value: parts.deploys },
-		{ label: m.projects_part_members(), value: parts.members },
-	]}
-	{@const chats = projectChats(data.chats, card, now)}
-	<section class="mp-root" aria-label={card.name}>
-		<header class="mp-head">
-			<button type="button" class="mp-glass" aria-label={m.nav_projects()} onclick={closePanel}>
-				<Icon icon={ArrowLeft} size={18} />
-			</button>
-			<div class="mp-det-pill">
-				<h1 class="mp-det-name">{card.name}</h1>
-				<span class="mp-det-sub">{detailLine(card, read, now)}</span>
-			</div>
-			<button
-				type="button"
-				class="mp-glass"
-				aria-label={`${card.name} actions`}
-				onclick={() => (phoneSheet = { kind: 'card', card })}
-			>
-				<Icon icon={Ellipsis} size={18} />
-			</button>
-		</header>
-
-		<div class="mp-scroll mp-scroll-det" data-nv-scroll>
-			{#if broke && card.status === 'attention'}
-				<div class="mp-attn-banner" role="status">
-					<div class="mp-attn-copy">
-						<p class="mp-attn-title">
-							{card.statusLabel ?? (card.questions === 1 ? m.projects_status_question() : m.projects_status_questions({ count: card.questions ?? 0 }))}
-						</p>
-						{#if card.detail}
-							<p class="mp-attn-detail">{card.detail}</p>
-						{/if}
-					</div>
-					{#if run}
-						<V4Button variant="primary" size="sm" onclick={run}>{m.projects_action_answer()}</V4Button>
-					{/if}
-				</div>
-			{:else if broke}
-				<StateBanner
-					kind="error"
-					title={card.statusLabel ?? (card.status === 'failed' ? alertTitle(card, read) : m.projects_status_down())}
-					detail={card.detail ?? ''}
-					actionLabel={run ? (card.status === 'failed' ? m.projects_action_fix() : m.projects_action_check()) : undefined}
-					onAction={run}
-				/>
-			{/if}
-
-			<div class="mp-det-actions">
-				<V4Button variant="primary" href={card.href}>
-					<span>{m.projects_menu_open()}</span>
-					<Icon icon={ArrowUpRight} size={15} />
-				</V4Button>
-				{#if card.liveUrl}
-					<V4Button variant="secondary" href={`https://${card.liveUrl}`}>
-						<Icon icon={ExternalLink} size={14} />
-						<span>Visit live</span>
-					</V4Button>
-				{/if}
-			</div>
-
-			<section class="mp-det-sec">
-				<h2 class="mp-det-head">{m.projects_detail_parts()}</h2>
-				<div class="mp-det-card">
-					{#each partRows as part (part.label)}
-						<div class="mp-det-row">
-							<span class="mp-det-k">{part.label}</span>
-							<span class="mp-det-v">{part.value}</span>
-						</div>
-					{/each}
-				</div>
-			</section>
-
-			{#if chats.length > 0}
-				<section class="mp-det-sec">
-					<h2 class="mp-det-head">Chats</h2>
-					<div class="mp-det-card">
-						{#each chats as item (item.href)}
-							<a href={item.href} class="mp-det-chat">
-								<span class="mp-det-chat-title">{item.title}</span>
-								<span class="mp-det-chat-when">{item.age}</span>
-							</a>
-						{/each}
-					</div>
-				</section>
-			{/if}
-		</div>
-
-		<form
-			class="mp-bottom-dock"
-			onsubmit={(event) => {
-				event.preventDefault();
-				const text = question.trim();
-				if (!text) return;
-				question = '';
-				void sendAsk(card, text);
-			}}
-		>
-			<div class="mp-bottom-pill">
-				<input
-					bind:value={question}
-					type="text"
-					enterkeyhint="send"
-					placeholder={m.projects_phone_ask()}
-					aria-label={m.projects_phone_ask()}
-					class="outline-none"
-				/>
-				<button type="submit" class="mp-ask-send" aria-label={m.composer_send()} disabled={!question.trim()}>
-					<Icon icon={Send} size={15} />
-				</button>
-			</div>
-		</form>
-	</section>
 {/snippet}
 
-{#snippet phoneSheets()}
-{#if phoneSheet?.kind === 'card'}
-	{@const card = phoneSheet.card}
-	{@const acts = cardActions(card)}
-	<V4Dialog open title={card.name} subtitle={detailLine(card, about[card.id], now)} onclose={sheetClosed('card')}>
-		<div class="mp-sheet-list">
-			<button
-				type="button"
-				class="mp-sheet-row"
-				onclick={() => {
-					const fn = acts.onopen;
-					phoneSheet = null;
-					fn?.();
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={ArrowUpRight} size={18} /></span>
-				<span class="mp-sheet-label">{m.projects_action_open()}</span>
-			</button>
-			{#if acts.onvisit}
-				<button
-					type="button"
-					class="mp-sheet-row"
-					onclick={() => {
-						const fn = acts.onvisit;
-						phoneSheet = null;
-						fn?.();
-					}}
-				>
-					<span class="mp-sheet-ic"><Icon icon={ExternalLink} size={18} /></span>
-					<span class="mp-sheet-label">Visit live site</span>
-				</button>
-			{/if}
-			<button
-				type="button"
-				class="mp-sheet-row"
-				onclick={() => {
-					const chosen = card;
-					renameDraft = chosen.name;
-					phoneSheet = { kind: 'rename', card: chosen };
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={Pencil} size={18} /></span>
-				<span class="mp-sheet-label">Rename</span>
-			</button>
-			<button
-				type="button"
-				class="mp-sheet-row"
-				onclick={() => {
-					const fn = acts.onduplicate;
-					phoneSheet = null;
-					fn?.();
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={Copy} size={18} /></span>
-				<span class="mp-sheet-label">Duplicate</span>
-			</button>
-			{#if acts.onmove}
-				<button
-					type="button"
-					class="mp-sheet-row"
-					onclick={() => {
-						const fn = acts.onmove;
-						phoneSheet = null;
-						fn?.();
-					}}
-				>
-					<span class="mp-sheet-ic"><Icon icon={FolderInput} size={18} /></span>
-					<span class="mp-sheet-label">Move workspace</span>
-				</button>
-			{/if}
-			{#if acts.onshare}
-				<button
-					type="button"
-					class="mp-sheet-row"
-					onclick={() => {
-						const fn = acts.onshare;
-						phoneSheet = null;
-						fn?.();
-					}}
-				>
-					<span class="mp-sheet-ic"><Icon icon={Share2} size={18} /></span>
-					<span class="mp-sheet-label">Share</span>
-				</button>
-			{/if}
-			<button
-				type="button"
-				class="mp-sheet-row"
-				onclick={() => {
-					const fn = acts.onexport;
-					phoneSheet = null;
-					fn?.();
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={Download} size={18} /></span>
-				<span class="mp-sheet-label">{m.projects_menu_export()}</span>
-			</button>
-			<button
-				type="button"
-				class="mp-sheet-row"
-				onclick={() => {
-					const fn = acts.onsettings;
-					phoneSheet = null;
-					fn?.();
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={Settings} size={18} /></span>
-				<span class="mp-sheet-label">Settings</span>
-			</button>
-			<span class="mp-sheet-div" role="separator"></span>
-			<button
-				type="button"
-				class="mp-sheet-row mp-sheet-danger"
-				onclick={() => {
-					const fn = acts.ondelete;
-					phoneSheet = null;
-					fn?.();
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={Trash2} size={18} /></span>
-				<span class="mp-sheet-label">{m.projects_delete()}</span>
-			</button>
-		</div>
-	</V4Dialog>
-{/if}
+{#snippet noWorkspaceState()}
+	<div class="pj-empty">
+		<span class="pj-empty-ic" aria-hidden="true">
+			<Icon icon={Building2} size={22} />
+		</span>
+		<p class="pj-empty-title">{m.projects_no_workspace_title()}</p>
+		<p class="pj-empty-body">{m.projects_no_workspace_body()}</p>
+		<Button variant="primary" href="/settings/workspaces">{m.projects_choose_workspace()}</Button>
+	</div>
+{/snippet}
 
-{#if phoneSheet?.kind === 'rename'}
-	{@const targetCard = phoneSheet.card}
-	<V4Dialog open title="Rename app" size="sm" onclose={sheetClosed('rename')}>
+{#snippet emptyResultsState()}
+	<div class="pj-empty">
+		<span class="pj-empty-ic" aria-hidden="true">
+			<Icon icon={query.trim() ? SearchX : FolderSearch} size={22} />
+		</span>
+		<p class="pj-empty-title">
+			{query.trim() ? m.projects_no_match_title({ query: query.trim() }) : TAB_EMPTY[filter].title()}
+		</p>
+		<p class="pj-empty-body">
+			{query.trim() ? m.projects_no_match_body({ workspace: workspaceName }) : TAB_EMPTY[filter].body()}
+		</p>
+		{#if query.trim()}
+			<Button variant="secondary" size="sm" onclick={() => (query = '')}>
+				{m.projects_clear_search()}
+			</Button>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet projectCardItem(card: ProjectCardData, isMobile: boolean)}
+	{@const acts = cardActions(card)}
+	{@const primaryRun = cardPrimaryAction(card)}
+	{@const bySora = card.kind !== 'web'}
+	{@const isLive = card.status === 'live' && !bySora}
+	{@const isMenuOpen = openMenuId === card.id}
+	<li data-project={card.id} class="pj-li">
+		<ProjectCard
+			name={card.name}
+			url={card.url ?? card.liveUrl ?? (card.kind === 'web' ? 'Not published yet' : kindLabel(card.kind))}
+			urlHref={card.url ? `https://${card.url}` : undefined}
+			href={card.href}
+			summary={card.description}
+			agent={bySora ? 'sora' : 'koda'}
+			status={cardCardStatus(card.status)}
+			statusLabel={cardPillText(card)}
+			statusTone={cardPillTone(card.status)}
+			metaItems={card.footer.split(' · ').filter(Boolean)}
+			exportLabel={m.projects_detail_export()}
+			exportHref={`${card.href}?open=export`}
+			openLabel={m.projects_menu_open()}
+			actionLabel={primaryRun ? cardActionLabel(card) : undefined}
+			actionTone={cardActionTone(card)}
+			onAction={primaryRun}
+			menuOpen={isMenuOpen}
+			titleSlot={renamingId === card.id ? cardRenameSlot : undefined}
+		>
+			{#snippet menu()}
+				<div class="pj-more-wrap">
+					{#if isMobile}
+						<button
+							type="button"
+							class="pj-more-btn"
+							aria-label={m.projects_actions({ name: card.name })}
+							onclick={() => openCardSheet(card)}
+						>
+							<Icon icon={Ellipsis} size={16} />
+						</button>
+					{:else}
+						<Popover
+							bind:open={() => openMenuId === card.id, (v) => (openMenuId = v ? card.id : null)}
+							align="end"
+							ariaLabel={m.projects_actions({ name: card.name })}
+						>
+							{#snippet trigger()}
+								<button
+									type="button"
+									class="pj-more-btn"
+									aria-label={m.projects_actions({ name: card.name })}
+									aria-haspopup="menu"
+									aria-expanded={isMenuOpen}
+									onclick={() => (openMenuId = isMenuOpen ? null : card.id)}
+								>
+									<Icon icon={Ellipsis} size={14} />
+								</button>
+							{/snippet}
+							{#snippet content()}
+								<div role="menu" aria-label={card.name} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onopen();
+										}}
+									>
+										<span class="pj-menu-label">{m.projects_menu_open()}</span>
+									</button>
+									{#if acts.onvisit && isLive}
+										<button
+											type="button"
+											role="menuitem"
+											class="pj-menu-item"
+											onclick={() => {
+												openMenuId = null;
+												acts.onvisit?.();
+											}}
+										>
+											<span class="pj-menu-ic"><Icon icon={Globe} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_visit()}</span>
+										</button>
+									{/if}
+									<span class="pj-menu-div" role="separator"></span>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onrename();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Pencil} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_rename()}</span>
+										<span class="pj-menu-key">F2</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onduplicate();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Copy} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_duplicate()}</span>
+										<span class="pj-menu-key">⌘D</span>
+									</button>
+									{#if acts.onmove}
+										<button
+											type="button"
+											role="menuitem"
+											class="pj-menu-item"
+											onclick={() => {
+												openMenuId = null;
+												acts.onmove?.();
+											}}
+										>
+											<span class="pj-menu-ic"><Icon icon={FolderInput} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_move()}</span>
+										</button>
+									{/if}
+									<span class="pj-menu-div" role="separator"></span>
+									{#if acts.onshare}
+										<button
+											type="button"
+											role="menuitem"
+											class="pj-menu-item"
+											onclick={() => {
+												openMenuId = null;
+												acts.onshare?.();
+											}}
+										>
+											<span class="pj-menu-ic"><Icon icon={Share2} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_share()}</span>
+										</button>
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onexport();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Download} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_export()}</span>
+										<span class="pj-menu-key">⌘E</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onsettings();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Settings} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_settings()}</span>
+									</button>
+									<span class="pj-menu-div" role="separator"></span>
+									{#if acts.ontakedown && isLive}
+										<button
+											type="button"
+											role="menuitem"
+											class="pj-menu-item"
+											onclick={() => {
+												openMenuId = null;
+												acts.ontakedown?.();
+											}}
+										>
+											<span class="pj-menu-ic"><Icon icon={EyeOff} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_take_down()}</span>
+										</button>
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item pj-menu-danger"
+										onclick={() => {
+											openMenuId = null;
+											acts.ondelete();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Trash2} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_delete()}</span>
+									</button>
+								</div>
+							{/snippet}
+						</Popover>
+					{/if}
+				</div>
+			{/snippet}
+		</ProjectCard>
+		{#snippet cardRenameSlot()}
+			<div class="pj-rename-box">
+				<input
+					bind:this={renameField}
+					bind:value={renameCardDraft}
+					type="text"
+					aria-label={m.projects_rename_label()}
+					spellcheck="false"
+					onkeydown={(event) => renameKeydown(event, card)}
+					onblur={() => (renamingId = null)}
+					class="pj-rename-input outline-none"
+				/>
+			</div>
+			<span class="pj-rename-hint">{m.projects_rename_hint()}</span>
+		{/snippet}
+	</li>
+{/snippet}
+
+{#snippet sharedDialogs()}
+	<Dialog
+		open={newAppOpen}
+		title={cards.length === 0 && phone.current ? m.projects_phone_new_title() : 'Create a new project'}
+		size="md"
+		onclose={() => (newAppOpen = false)}
+	>
 		<form
-			class="mp-form"
+			id={newAppFormId}
+			class="new-dlg-form"
 			onsubmit={(event) => {
 				event.preventDefault();
-				const chosen = targetCard;
-				const next = renameDraft.trim();
-				phoneSheet = null;
-				if (next) void rename(chosen, next);
+				void build(description);
 			}}
 		>
-			<input bind:value={renameDraft} type="text" required class="mp-input outline-none" />
-			<div class="mp-two-btns">
-				<V4Button variant="secondary" onclick={() => (phoneSheet = null)}>{m.action_cancel()}</V4Button>
-				<V4Button type="submit" variant="primary" disabled={!renameDraft.trim()}>Save</V4Button>
+			<div class="new-dlg-lead">
+				<Mascot agent={newKind === 'web' ? 'koda' : 'sora'} size={20} live />
+				<span class="new-dlg-sub">
+					{newKind === 'presentation'
+						? m.projects_composer_deck()
+						: newKind === 'video'
+							? m.projects_composer_video()
+							: m.projects_phone_new_body()}
+				</span>
 			</div>
-		</form>
-	</V4Dialog>
-{/if}
 
-<V4Dialog open={phoneSheet?.kind === 'new'} title={m.projects_phone_new_title()} subtitle={m.projects_phone_new_body()} onclose={sheetClosed('new')}>
-	<form
-		class="mp-form"
-		onsubmit={(event) => {
-			event.preventDefault();
-			const text = description.trim();
-			if (!text) return;
-			phoneSheet = null;
-			void build(text);
+			<div class="new-dlg-field">
+				<span class="new-dlg-label">{m.project_kind_label()}</span>
+				<Segmented
+					ariaLabel={m.project_kind_label()}
+					size="md"
+					options={kindOptions}
+					value={newKind}
+					onchange={(next) => (newKind = next === 'presentation' || next === 'video' ? next : 'web')}
+				/>
+			</div>
+
+			<Textarea
+				bind:value={description}
+				rows={3}
+				label={m.projects_composer_label()}
+				placeholder={composerPlaceholder}
+			/>
+
+			{#if newKind === 'web'}
+				<div class="new-dlg-seo">
+					<button
+						type="button"
+						class="pc-chip pc-chip-btn"
+						data-active={seoOpen || hasSetup}
+						aria-expanded={seoOpen}
+						onclick={() => (seoOpen = !seoOpen)}
+					>
+						<Icon icon={Search} size={12} />
+						<span>{setupChipLabel}</span>
+						<Icon icon={seoOpen ? ChevronUp : ChevronDown} size={12} />
+					</button>
+					{#if seoOpen}
+						{@render setupOptions()}
+					{/if}
+				</div>
+			{/if}
+		</form>
+		{#snippet footer()}
+			<div class="new-dlg-actions">
+				<Button variant="ghost" onclick={() => (newAppOpen = false)}>{m.action_cancel()}</Button>
+				<Button type="submit" form={newAppFormId} variant="primary" loading={starting}>
+					<Icon icon={Plus} size={14} />
+					<span>{createLabel}</span>
+				</Button>
+			</div>
+		{/snippet}
+	</Dialog>
+
+	<Dialog
+		open={stopOpen}
+		title={m.projects_stop_title({ name: stopCard?.name ?? '' })}
+		size="sm"
+		onclose={() => (stopOpen = false)}
+	>
+		<p class="dlg-body">{m.projects_stop_body_plain()}</p>
+		{#snippet footer()}
+			<div class="dlg-acts">
+				{#if stopCard}
+					<Button
+						variant="secondary"
+						onclick={() => {
+							const chosen = stopCard;
+							stopOpen = false;
+							if (chosen) workspaceLink(chosen, 'export')();
+						}}
+					>
+						{m.projects_stop_export_first()}
+					</Button>
+				{/if}
+				<Button variant="ghost" onclick={() => (stopOpen = false)}>
+					{m.projects_keep_building()}
+				</Button>
+				<Button
+					variant="danger"
+					onclick={() => {
+						const chosen = stopCard;
+						stopOpen = false;
+						if (chosen) void stop(chosen);
+					}}
+				>
+					{m.projects_stop_building()}
+				</Button>
+			</div>
+		{/snippet}
+	</Dialog>
+
+	<Dialog
+		open={deployOpen}
+		title={m.projects_deploy_title({ name: deployCard?.name ?? '' })}
+		subtitle={m.projects_deploy_body({ files: deployCard?.files ?? 0 })}
+		size="sm"
+		onclose={() => (deployOpen = false)}
+	>
+		<dl class="dlg-facts">
+			<div class="dlg-fact-row">
+				<dt>{m.projects_fact_url()}</dt>
+				<dd>{baseDomain ? m.projects_deploy_new_url({ domain: baseDomain }) : m.projects_deploy_new_url_plain()}</dd>
+			</div>
+			<div class="dlg-fact-row">
+				<dt>{m.projects_fact_data()}</dt>
+				<dd>{deployData || m.projects_data_none()}</dd>
+			</div>
+		</dl>
+		{#snippet footer()}
+			<div class="dlg-two">
+				<Button variant="secondary" onclick={() => (deployOpen = false)}>{m.action_cancel()}</Button>
+				<Button
+					variant="primary"
+					onclick={() => {
+						const chosen = deployCard;
+						deployOpen = false;
+						if (chosen) void deploy(chosen);
+					}}
+				>
+					{m.projects_action_deploy()}
+				</Button>
+			</div>
+		{/snippet}
+	</Dialog>
+
+	<Dialog
+		open={moveOpen}
+		title={m.projects_move_title({ name: moveCard?.name ?? '' })}
+		size="sm"
+		onclose={() => (moveOpen = false)}
+	>
+		<div class="sheet-list" role="radiogroup" aria-label={m.workspace_switcher()} tabindex="-1" onkeydown={moveKeydown}>
+			{#each moveChoices as choice, idx (choice.id)}
+				{@const checked = moveValue === choice.id && !choice.current}
+				<button
+					bind:this={moveButtons[idx]}
+					type="button"
+					role="radio"
+					aria-checked={checked}
+					aria-disabled={choice.current || undefined}
+					class="sheet-row"
+					data-chosen={checked}
+					data-disabled={choice.current || undefined}
+					onclick={() => {
+						if (!choice.current) moveValue = choice.id;
+					}}
+				>
+					<span class="move-tile" aria-hidden="true" data-tone={choice.tone}>
+						{choice.name.charAt(0).toUpperCase()}
+					</span>
+					<span class="sheet-copy">
+						<span class="sheet-label">{choice.name}</span>
+						{#if choice.meta}
+							<span class="sheet-sub">{choice.meta}</span>
+						{/if}
+					</span>
+					{#if checked}
+						<span class="sheet-check"><Icon icon={Check} size={16} /></span>
+					{/if}
+				</button>
+			{/each}
+		</div>
+		{#if moveValue}
+			{@const chosenTarget = moveChoices.find((one) => one.id === moveValue && !one.current)}
+			{@const currentTarget = moveChoices.find((one) => one.current)}
+			{#if chosenTarget}
+				<div class="dlg-note" aria-live="polite">
+					<p>{m.projects_move_members({ members: chosenTarget.members, workspace: chosenTarget.name, chats: moveCard ? data.chats.filter((c) => c.project === moveCard?.id).length : 0, current: currentTarget?.name ?? '' })}</p>
+					<p>{chosenTarget.owner ? m.projects_move_new_owner({ owner: chosenTarget.owner, workspace: chosenTarget.name }) : m.projects_move_stays()}</p>
+				</div>
+			{/if}
+		{/if}
+		{#snippet footer()}
+			<div class="dlg-two">
+				<Button variant="secondary" onclick={() => (moveOpen = false)}>{m.action_cancel()}</Button>
+				<Button
+					variant="primary"
+					disabled={!moveValue}
+					onclick={() => {
+						const chosen = moveCard;
+						const target = moveValue;
+						moveOpen = false;
+						if (chosen && target) void move(chosen, target);
+					}}
+				>
+					{m.projects_move_action()}
+				</Button>
+			</div>
+		{/snippet}
+	</Dialog>
+
+	<Dialog
+		open={deleting !== null}
+		title={m.projects_delete_title({ name: deleting?.name ?? '' })}
+		size="sm"
+		onclose={() => {
+			deleting = null;
+			deleteConfirm = '';
 		}}
 	>
-		<div class="mp-kind-row" role="radiogroup" aria-label="App type">
-			<button type="button" role="radio" aria-checked={newKind === 'web'} class="mp-kind-pill" data-active={newKind === 'web'} onclick={() => (newKind = 'web')}>
-				<Icon icon={Globe} size={14} />
-				<span>Web app</span>
-			</button>
-			<button type="button" role="radio" aria-checked={newKind === 'presentation'} class="mp-kind-pill" data-active={newKind === 'presentation'} onclick={() => (newKind = 'presentation')}>
-				<Icon icon={Presentation} size={14} />
-				<span>Deck</span>
-			</button>
-			<button type="button" role="radio" aria-checked={newKind === 'video'} class="mp-kind-pill" data-active={newKind === 'video'} onclick={() => (newKind = 'video')}>
-				<Icon icon={Clapperboard} size={14} />
-				<span>Video</span>
-			</button>
-		</div>
-		<textarea
-			bind:value={description}
-			rows="4"
-			aria-label="Describe an app to build"
-			placeholder="Describe what you want your crew to build…"
-			class="mp-textarea outline-none"
-		></textarea>
-		<V4Button type="submit" variant="primary" loading={starting} disabled={!description.trim() || starting}>
-			Start building
-		</V4Button>
-	</form>
-</V4Dialog>
+		<p class="dlg-body">{m.projects_delete_body()}</p>
+		{#if phone.current && deleting}
+			<Input
+				label={m.projects_delete_sheet_field({ name: deleting.name })}
+				bind:value={deleteConfirm}
+				autocomplete="off"
+			/>
+		{/if}
+		{#snippet footer()}
+			<div class="dlg-two">
+				<Button
+					variant="secondary"
+					onclick={() => {
+						deleting = null;
+						deleteConfirm = '';
+					}}
+				>
+					{m.action_cancel()}
+				</Button>
+				<Button
+					variant="danger"
+					loading={busy}
+					disabled={phone.current && deleting !== null && deleteConfirm.trim() !== deleting.name}
+					onclick={remove}
+				>
+					{m.projects_delete()}
+				</Button>
+			</div>
+		{/snippet}
+	</Dialog>
 
-<V4Dialog open={phoneSheet?.kind === 'sort'} title={m.projects_phone_sort_title()} size="sm" onclose={sheetClosed('sort')}>
-	<div class="mp-sheet-list">
-		{#each PHONE_SORTS as option (option.value)}
-			<button
-				type="button"
-				class="mp-sheet-row"
-				aria-pressed={option.value === sort}
-				data-chosen={option.value === sort ? 'true' : undefined}
-				onclick={() => {
-					sort = option.value;
-					phoneSheet = null;
-				}}
-			>
-				<span class="mp-sheet-ic"><Icon icon={SORT_ICON[option.value]} size={18} /></span>
-				<span class="mp-sheet-label">{option.label()}</span>
-				{#if option.value === sort}
-					<span class="mp-sheet-check"><Icon icon={Check} size={16} /></span>
-				{/if}
-			</button>
-		{/each}
-	</div>
-</V4Dialog>
+	<Dialog
+		open={workspaceDialogOpen}
+		title={m.projects_phone_workspaces()}
+		subtitle={m.projects_phone_workspaces_body()}
+		size="sm"
+		onclose={() => (workspaceDialogOpen = false)}
+	>
+		{@render workspaceSheetContent(() => (workspaceDialogOpen = false))}
+	</Dialog>
+{/snippet}
 
-<V4Dialog open={phoneSheet?.kind === 'workspace'} title={m.projects_phone_workspaces()} subtitle={m.projects_phone_workspaces_body()} size="sm" onclose={sheetClosed('workspace')}>
-	<div class="mp-sheet-list">
+{#snippet workspaceSheetContent(closeFn: () => void)}
+	<div class="sheet-list">
 		{#each workspaces as ws (ws.id)}
 			<button
 				type="button"
-				class="mp-sheet-row"
-				data-chosen={ws.id === orgId ? 'true' : undefined}
+				class="sheet-row"
+				data-chosen={ws.id === orgId}
 				onclick={() => {
 					const chosenId = ws.id;
-					phoneSheet = null;
+					closeFn();
 					if (chosenId !== orgId) void chooseWorkspace(chosenId);
 				}}
 			>
-				<span class="mp-sheet-copy">
-					<span class="mp-sheet-label">{ws.name}</span>
-					{#if ws.meta}<span class="mp-sheet-sub">{ws.meta}</span>{/if}
+				<span class="sheet-copy">
+					<span class="sheet-label">{ws.name}</span>
+					{#if ws.meta}
+						<span class="sheet-sub">{ws.meta}</span>
+					{/if}
 				</span>
 				{#if ws.id === orgId}
-					<span class="mp-sheet-check"><Icon icon={Check} size={16} /></span>
+					<span class="sheet-check"><Icon icon={Check} size={16} /></span>
 				{/if}
 			</button>
 		{/each}
-		<span class="mp-sheet-div" role="separator"></span>
+		<span class="sheet-div" role="separator"></span>
 		<button
 			type="button"
-			class="mp-sheet-row"
+			class="sheet-row"
 			onclick={() => {
-				phoneSheet = null;
+				closeFn();
 				void goto('/settings/workspaces');
 			}}
 		>
-			<span class="mp-sheet-ic"><Icon icon={Plus} size={18} /></span>
-			<span class="mp-sheet-label">{m.workspace_create()}</span>
+			<span class="sheet-ic"><Icon icon={Plus} size={18} /></span>
+			<span class="sheet-label">{m.workspace_create()}</span>
 		</button>
 		{#if workspaceHref}
 			<button
 				type="button"
-				class="mp-sheet-row"
+				class="sheet-row"
 				onclick={() => {
 					const href = workspaceHref;
-					phoneSheet = null;
+					closeFn();
 					if (href) void goto(href);
 				}}
 			>
-				<span class="mp-sheet-ic"><Icon icon={Settings} size={18} /></span>
-				<span class="mp-sheet-label">{m.projects_phone_workspace_settings()}</span>
+				<span class="sheet-ic"><Icon icon={Settings} size={18} /></span>
+				<span class="sheet-label">{m.projects_phone_workspace_settings()}</span>
 			</button>
 		{/if}
 	</div>
-</V4Dialog>
+{/snippet}
 
-<V4Dialog open={stopOpen} title={m.projects_stop_title({ name: stopCard?.name ?? '' })} size="sm" onclose={() => (stopOpen = false)}>
-	<p class="mp-confirm-body">{m.projects_stop_body_plain()}</p>
-	{#snippet footer()}
-		<div class="mp-confirm-stack">
-			{#if stopCard}
-				<V4Button variant="secondary" onclick={() => { const c = stopCard; stopOpen = false; if (c) workspace(c, 'export')(); }}>
-					{m.projects_stop_export_first()}
-				</V4Button>
-			{/if}
-			<V4Button variant="danger" onclick={() => { const c = stopCard; stopOpen = false; if (c) void stop(c); }}>
-				{m.projects_stop_building()}
-			</V4Button>
-			<V4Button variant="ghost" onclick={() => (stopOpen = false)}>
-				{m.projects_keep_building()}
-			</V4Button>
-		</div>
-	{/snippet}
-</V4Dialog>
-
-<V4Dialog open={deployOpen} title={`Publish ${deployCard?.name ?? ''}`} subtitle={data.list?.base_domain ? m.projects_deploy_new_url({ domain: data.list.base_domain }) : m.projects_deploy_new_url_plain()} size="sm" onclose={() => (deployOpen = false)}>
-	<p class="mp-confirm-body">{deployData || 'Ready to publish to a live link.'}</p>
-	{#snippet footer()}
-		<div class="mp-two-btns">
-			<V4Button variant="secondary" onclick={() => (deployOpen = false)}>{m.action_cancel()}</V4Button>
-			<V4Button variant="primary" onclick={() => { const c = deployCard; deployOpen = false; if (c) void deploy(c); }}>
-				Publish
-			</V4Button>
-		</div>
-	{/snippet}
-</V4Dialog>
-
-<V4Dialog open={deleting !== null} title={m.projects_delete_title({ name: deleting?.name ?? '' })} size="sm" onclose={() => (deleting = null)}>
-	<p class="mp-confirm-body">{m.projects_delete_body()}</p>
-	{#if deleting}
-		<label class="mp-confirm-field">
-			<span class="mp-confirm-label">Type <strong>{deleting.name}</strong> to confirm</span>
-			<input
-				bind:value={deleteConfirm}
-				type="text"
-				autocomplete="off"
-				aria-label={`Type ${deleting.name} to confirm`}
-				placeholder={deleting.name}
-				class="mp-input outline-none"
-			/>
-		</label>
-	{/if}
-	{#snippet footer()}
-		<div class="mp-confirm-stack">
-			{#if deleting}
-				<V4Button variant="secondary" onclick={() => { const c = deleting; deleting = null; if (c) workspace(c, 'export')(); }}>
-					Export first
-				</V4Button>
-			{/if}
-			<V4Button
-				variant="danger"
-				loading={busy}
-				disabled={!deleting || deleteConfirm.trim() !== deleting.name}
-				onclick={remove}
-			>
-				{m.projects_delete()}
-			</V4Button>
-			<V4Button variant="ghost" onclick={() => (deleting = null)}>
-				{m.action_cancel()}
-			</V4Button>
-		</div>
-	{/snippet}
-</V4Dialog>
-
-<V4Dialog open={moveOpen} title={`Move ${moveCard?.name ?? ''}`} size="sm" onclose={() => (moveOpen = false)}>
-	<div class="mp-sheet-list">
-		{#each moveChoices as choice (choice.id)}
-			<button
-				type="button"
-				class="mp-sheet-row"
-				data-chosen={moveValue === choice.id ? 'true' : undefined}
-				onclick={() => (moveValue = choice.id)}
-			>
-				<span class="mp-sheet-copy">
-					<span class="mp-sheet-label">{choice.name}</span>
-					{#if choice.meta}<span class="mp-sheet-sub">{choice.meta}</span>{/if}
-				</span>
-				{#if moveValue === choice.id}
-					<span class="mp-sheet-check"><Icon icon={Check} size={16} /></span>
+{#snippet phoneSheets()}
+	{#if phoneSheet?.kind === 'card'}
+		{@const card = phoneSheet.card}
+		{@const acts = cardActions(card)}
+		<Dialog open title={card.name} subtitle={detailLine(card, null, now)} onclose={sheetClosed('card')}>
+			<div class="sheet-list">
+				<button
+					type="button"
+					class="sheet-row"
+					onclick={() => {
+						const run = acts.onopen;
+						phoneSheet = null;
+						run();
+					}}
+				>
+					<span class="sheet-label">{m.projects_menu_open()}</span>
+				</button>
+				{#if acts.onvisit}
+					<button
+						type="button"
+						class="sheet-row"
+						onclick={() => {
+							const run = acts.onvisit;
+							phoneSheet = null;
+							run?.();
+						}}
+					>
+						<span class="sheet-ic"><Icon icon={ExternalLink} size={18} /></span>
+						<span class="sheet-label">{m.projects_menu_visit()}</span>
+					</button>
 				{/if}
-			</button>
-		{/each}
-	</div>
-	{#snippet footer()}
-		<div class="mp-two-btns">
-			<V4Button variant="secondary" onclick={() => (moveOpen = false)}>{m.action_cancel()}</V4Button>
-			<V4Button
-				variant="primary"
-				disabled={!moveValue}
-				onclick={() => {
-					const c = moveCard;
-					const target = moveValue;
-					moveOpen = false;
-					if (c && target) void move(c, target);
+				<button
+					type="button"
+					class="sheet-row"
+					onclick={() => {
+						const target = card;
+						renameDraft = target.name;
+						phoneSheet = { kind: 'rename', card: target };
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={Pencil} size={18} /></span>
+					<span class="sheet-label">{m.projects_menu_rename()}</span>
+				</button>
+				<button
+					type="button"
+					class="sheet-row"
+					onclick={() => {
+						const run = acts.onduplicate;
+						phoneSheet = null;
+						run();
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={Copy} size={18} /></span>
+					<span class="sheet-label">{m.projects_menu_duplicate()}</span>
+				</button>
+				{#if acts.onmove}
+					<button
+						type="button"
+						class="sheet-row"
+						onclick={() => {
+							const run = acts.onmove;
+							phoneSheet = null;
+							run?.();
+						}}
+					>
+						<span class="sheet-ic"><Icon icon={FolderInput} size={18} /></span>
+						<span class="sheet-label">{m.projects_menu_move()}</span>
+					</button>
+				{/if}
+				{#if acts.onshare}
+					<button
+						type="button"
+						class="sheet-row"
+						onclick={() => {
+							const run = acts.onshare;
+							phoneSheet = null;
+							run?.();
+						}}
+					>
+						<span class="sheet-ic"><Icon icon={Share2} size={18} /></span>
+						<span class="sheet-label">{m.projects_menu_share()}</span>
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="sheet-row"
+					onclick={() => {
+						const run = acts.onexport;
+						phoneSheet = null;
+						run();
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={Download} size={18} /></span>
+					<span class="sheet-label">{m.projects_menu_export()}</span>
+				</button>
+				<button
+					type="button"
+					class="sheet-row"
+					onclick={() => {
+						const run = acts.onsettings;
+						phoneSheet = null;
+						run();
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={Settings} size={18} /></span>
+					<span class="sheet-label">{m.projects_menu_settings()}</span>
+				</button>
+				<span class="sheet-div" role="separator"></span>
+				<button
+					type="button"
+					class="sheet-row sheet-danger"
+					onclick={() => {
+						const run = acts.ondelete;
+						phoneSheet = null;
+						run();
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={Trash2} size={18} /></span>
+					<span class="sheet-label">{m.projects_delete()}</span>
+				</button>
+			</div>
+		</Dialog>
+	{/if}
+
+	{#if phoneSheet?.kind === 'rename'}
+		{@const targetCard = phoneSheet.card}
+		<Dialog open title={m.projects_rename_title()} size="sm" onclose={sheetClosed('rename')}>
+			<form
+				class="mp-form"
+				onsubmit={(event) => {
+					event.preventDefault();
+					const next = renameDraft.trim();
+					const target = targetCard;
+					phoneSheet = null;
+					if (next) void rename(target, next);
 				}}
 			>
-				Move app
-			</V4Button>
-		</div>
-	{/snippet}
-</V4Dialog>
-{/snippet}
-
-{#snippet detailPanel()}
-{#if selected}
-	{@const card = selected}
-	{@const read = about[card.id]}
-	<div class="fixed inset-y-0 right-0 z-30 flex w-full overflow-y-auto bg-bg shadow-float sm:w-95 xl:static xl:z-auto xl:shadow-none">
-		<ProjectDetailPanel
-			docked
-			kind={card.kind}
-			made={made?.id === card.id ? made.facts : { files: card.kind === 'web' ? undefined : m.projects_files_none() }}
-			name={card.name}
-			tone={card.tone}
-			live={liveLine(card, read, now)}
-			workspaceHref={card.href}
-			url={card.liveUrl}
-			parts={panelParts(card, read)}
-			onexport={workspace(card, 'export')}
-			chats={projectChats(data.chats, card, now)}
-			onask={startAsking}
-			ask={asking ? asker : undefined}
-			onclose={closePanel}
-		>
-			{#snippet preview()}
-				{#if card.kind !== 'web'}
-					<div class="flex h-full items-center justify-center bg-crew-sora-bg text-crew-sora-ink"><Icon icon={card.kind === 'video' ? Clapperboard : Presentation} size={26} /></div>
-				{:else}
-					<div class="flex h-full items-center justify-center" style="background: var(--crew-{card.tone}-bg)">
-						<span aria-hidden="true" class="font-app text-display font-semibold" style="color: var(--crew-{card.tone}-ink)">{card.name.charAt(0).toUpperCase()}</span>
-					</div>
-				{/if}
-			{/snippet}
-		</ProjectDetailPanel>
-	</div>
-{/if}
-{/snippet}
-
-{#snippet asker()}
-	{#if selected}
-		{@const card = selected}
-		<div data-asking>
-			<AskField project={card.name} bind:value={question} hint={m.projects_ask_hint_chat({ name: card.name })} onask={(text) => void sendAsk(card, text)} />
-		</div>
+				<Input bind:value={renameDraft} label={m.projects_rename_label()} required />
+				<div class="dlg-two">
+					<Button variant="secondary" onclick={() => (phoneSheet = null)}>{m.action_cancel()}</Button>
+					<Button type="submit" variant="primary" disabled={!renameDraft.trim()}>{m.workspace_rename_save()}</Button>
+				</div>
+			</form>
+		</Dialog>
 	{/if}
+
+	<Dialog open={phoneSheet?.kind === 'sort'} title={m.projects_phone_sort_title()} size="sm" onclose={sheetClosed('sort')}>
+		<div class="sheet-list">
+			{#each SORT_OPTIONS as opt (opt)}
+				<button
+					type="button"
+					class="sheet-row"
+					aria-pressed={opt === sort}
+					data-chosen={opt === sort}
+					onclick={() => {
+						sort = opt;
+						phoneSheet = null;
+					}}
+				>
+					<span class="sheet-ic"><Icon icon={SORT_ICON[opt]} size={18} /></span>
+					<span class="sheet-label">{sortLabel(opt, true)}</span>
+					{#if opt === sort}
+						<span class="sheet-check"><Icon icon={Check} size={16} /></span>
+					{/if}
+				</button>
+			{/each}
+		</div>
+	</Dialog>
+
+	<Dialog
+		open={phoneSheet?.kind === 'workspace'}
+		title={m.projects_phone_workspaces()}
+		subtitle={m.projects_phone_workspaces_body()}
+		size="sm"
+		onclose={sheetClosed('workspace')}
+	>
+		{@render workspaceSheetContent(() => (phoneSheet = null))}
+	</Dialog>
 {/snippet}
-
-{#if !phone.current}
-<StopDialog bind:open={stopOpen} name={stopCard?.name ?? ''} onstop={() => stopCard && void stop(stopCard)} />
-
-<DeployDialog
-	bind:open={deployOpen}
-	name={deployCard?.name ?? ''}
-	files={deployCard?.files ?? 0}
-	url={data.list?.base_domain ? m.projects_deploy_new_url({ domain: data.list.base_domain }) : m.projects_deploy_new_url_plain()}
-	data={deployData}
-	ondeploy={() => deployCard && void deploy(deployCard)}
-/>
-
-<ProjectMoveDialog
-	bind:open={moveOpen}
-	bind:value={moveValue}
-	name={moveCard?.name ?? ''}
-	chats={moveCard ? data.chats.filter((chat) => chat.project === moveCard?.id).length : 0}
-	workspaces={moveChoices}
-	onmove={(target) => moveCard && void move(moveCard, target)}
-/>
-
-<ProjectDialog
-	open={deleting !== null}
-	title={m.projects_delete_title({ name: deleting?.name ?? '' })}
-	description={m.projects_delete_body()}
-	width={420}
-	onclose={() => (deleting = null)}
->
-	{#snippet actions()}
-		<Button variant="secondary" label={m.action_cancel()} onclick={() => (deleting = null)} />
-		<Button variant="danger" label={m.projects_delete()} loading={busy} onclick={remove} />
-	{/snippet}
-</ProjectDialog>
-{/if}
 
 <style>
-	.mp-root {
+	.apps-shell {
 		position: relative;
 		display: flex;
-		flex: 1;
 		min-height: 0;
-		flex-direction: column;
+		min-width: 0;
+		flex: 1;
+		height: 100%;
 		overflow: hidden;
 		background: var(--nv-bg);
 	}
 
-	.mp-head {
-		position: absolute;
+	.apps-pane {
+		container-type: inline-size;
+		display: flex;
+		min-height: 0;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		overflow-y: auto;
+		scroll-padding-block-start: 84px;
+	}
+
+	.apps-head {
+		position: sticky;
 		top: 0;
-		inset-inline: 0;
 		z-index: 20;
-		display: grid;
-		grid-template-columns: minmax(42px, 1fr) minmax(0, auto) minmax(42px, 1fr);
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
-		padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 14px;
-		background: linear-gradient(
-			to bottom,
-			var(--nv-bg) 55%,
-			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
-		);
-		pointer-events: none;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 20px 32px 16px;
+		border-bottom: 1px solid var(--nv-border);
+		background: color-mix(in oklab, var(--nv-bg) 88%, transparent);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
 	}
 
-	.mp-head > * {
-		pointer-events: auto;
-	}
-
-	.mp-head > :first-child {
-		justify-self: start;
-	}
-
-	.mp-head > :last-child {
-		justify-self: end;
-	}
-
-	.mp-head-acts {
-		display: inline-flex;
+	.apps-head-copy {
+		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 12px;
+		flex: 1 1 220px;
+		min-width: 0;
 	}
 
-	.mp-title {
-		margin: 0;
-		justify-self: center;
-		font-size: 16px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.mp-ws-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 7px;
-		height: 40px;
-		max-width: 170px;
-		padding: 0 12px;
-		border-radius: 999px;
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 86%, transparent);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		color: var(--nv-text);
-		font-size: 13.5px;
-		font-weight: 600;
-		box-shadow: var(--nv-shadow-sm);
-		cursor: pointer;
-	}
-
-	.mp-ws-dot {
-		width: 7px;
-		height: 7px;
-		border-radius: 999px;
-		background: var(--nv-accent);
-		flex-shrink: 0;
-	}
-
-	.mp-ws-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.mp-glass {
+	.apps-mobile-drawer {
+		display: none;
 		position: relative;
-		width: 42px;
-		height: 42px;
-		border-radius: 999px;
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		color: var(--nv-text);
-		display: inline-flex;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
+		border-radius: 999px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
 		cursor: pointer;
-		box-shadow: var(--nv-shadow-sm);
-		-webkit-tap-highlight-color: transparent;
-		transition: transform var(--nv-dur-fast) ease;
 	}
 
-	.mp-glass:active {
-		transform: scale(0.94);
-	}
-
-	.mp-glass-accent {
-		background: var(--nv-accent);
-		border-color: var(--nv-accent);
-		color: var(--nv-accent-ink);
-	}
-
-	.mp-dot {
+	.apps-unread-dot {
 		position: absolute;
-		top: 7px;
-		right: 7px;
+		top: 6px;
+		right: 6px;
 		width: 8px;
 		height: 8px;
 		border-radius: 999px;
 		background: var(--nv-accent);
-		box-shadow: 0 0 0 2px var(--nv-surface);
 	}
 
-	.mp-scroll {
+	.apps-head h1 {
+		margin: 0;
+		font-size: var(--nv-text-lg);
+		font-weight: var(--nv-weight-medium, 500);
+		letter-spacing: -0.015em;
+		color: var(--nv-text);
+	}
+
+	.apps-head-acts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		flex-shrink: 0;
+	}
+
+	.new-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		height: 36px;
+		padding: 0 16px;
+		border-radius: 10px;
+		border: 0;
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		font-size: 13px;
+		font-weight: var(--nv-weight-medium, 500);
+		white-space: nowrap;
+		cursor: pointer;
+		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.new-btn:hover {
+			opacity: 0.92;
+		}
+	}
+
+	.new-btn:not(:disabled):active {
+		transform: scale(0.96);
+	}
+
+	.ws-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 34px;
+		max-width: 220px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-btn :global(svg) {
+		flex-shrink: 0;
+	}
+
+	.ws-btn:not(:disabled):active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+		}
+	}
+
+	.ws-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		flex-shrink: 0;
+	}
+
+	.ws-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.apps-body {
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+		padding: 20px 32px 28px;
+	}
+
+	.pc-inner {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.pc-top {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 16px;
+		flex-wrap: wrap;
+	}
+
+	.pc-mascot {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	.pc-input {
+		flex: 1 1 220px;
+		min-width: 0;
+		padding: 4px 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-family: inherit;
+		font-size: 14.5px;
+		line-height: 1.5;
+		resize: none;
+	}
+
+	.pc-input::placeholder {
+		color: var(--nv-text-3);
+	}
+
+	.pc-kind {
+		flex-shrink: 0;
+	}
+
+	.pc-foot {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.pc-chips {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		min-width: 0;
+	}
+
+	.pc-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 28px;
+		padding: 0 8px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 12px;
+		white-space: nowrap;
+	}
+
+	.pc-chip-btn {
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pc-chip-btn:hover {
+			color: var(--nv-text);
+			border-color: var(--nv-border-strong);
+		}
+	}
+
+	.pc-chip-btn[data-active='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: var(--nv-weight-medium, 500);
+	}
+
+	.pc-options {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding: 16px;
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.pc-opt-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.pc-opt-ic {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		flex-shrink: 0;
+	}
+
+	.pc-opt-ic[data-on='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
+	.pc-opt-copy {
+		display: flex;
+		min-width: 0;
 		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		overscroll-behavior-y: contain;
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.pc-opt-title {
+		font-size: 13px;
+		font-weight: var(--nv-weight-medium, 500);
+		color: var(--nv-text);
+	}
+
+	.pc-opt-hint {
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
+	.pc-seo {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-		padding: calc(70px + env(safe-area-inset-top, 0px)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
 	}
 
-	.mp-scroll[data-has-search='true'],
-	.mp-scroll-det {
-		padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+	.pc-seo-preview {
+		display: flex;
+		overflow: hidden;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
 	}
 
-	.mp-filters {
+	.pc-seo-preview[data-large='true'] {
+		flex-direction: column;
+	}
+
+	.pc-seo-img {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		overflow-x: auto;
-		scroll-snap-type: x proximity;
-		scrollbar-width: none;
+		justify-content: center;
+		width: 96px;
+		min-height: 76px;
+		flex-shrink: 0;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		overflow: hidden;
 	}
 
-	.mp-filters::-webkit-scrollbar {
-		display: none;
+	.pc-seo-preview[data-large='true'] .pc-seo-img {
+		width: 100%;
+		height: 112px;
 	}
 
-	.mp-filter-pill {
+	.pc-seo-img img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.pc-seo-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		justify-content: center;
+		gap: 0;
+		padding: 12px;
+	}
+
+	.pc-seo-host {
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+	}
+
+	.pc-seo-t {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13px;
+		font-weight: var(--nv-weight-medium, 500);
+		color: var(--nv-text);
+	}
+
+	.pc-seo-d {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12px;
+		color: var(--nv-text-2);
+	}
+
+	.pc-seo-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px;
+	}
+
+	.pc-seo-banner-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.pc-seo-banner-row :global(.pc-seo-url) {
+		flex: 1 1 200px;
+	}
+
+	.pc-seo-card-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.apps-toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.filter-pills {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.new-dlg-form {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.new-dlg-lead {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.new-dlg-sub {
+		font-size: 13px;
+		color: var(--nv-text-2);
+		line-height: 1.4;
+	}
+
+	.new-dlg-field {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.new-dlg-label {
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--nv-text-2);
+	}
+
+	.new-dlg-seo {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.new-dlg-seo .pc-options {
+		width: 100%;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+	}
+
+	.new-dlg-actions {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+		width: 100%;
+	}
+
+	@container (max-width: 440px) {
+		.new-dlg-actions {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.new-dlg-actions :global(.nv-btn) {
+			width: 100%;
+		}
+	}
+
+	.f-pill {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		flex-shrink: 0;
-		min-height: 34px;
+		height: 32px;
 		padding: 0 12px;
-		border-radius: 999px;
+		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text-2);
-		font-size: 13px;
+		font-size: 12.5px;
 		font-weight: 500;
-		scroll-snap-align: start;
+		white-space: nowrap;
 		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.mp-filter-pill[data-active='true'] {
-		background: var(--nv-surface-2);
+	@media (hover: hover) and (pointer: fine) {
+		.f-pill:hover {
+			color: var(--nv-text);
+			border-color: var(--nv-border-strong);
+		}
+	}
+
+	.f-pill[data-active='true'] {
 		border-color: var(--nv-border-strong);
+		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
-	.mp-filter-count {
+	.f-count {
 		font-size: 11.5px;
+		opacity: 0.78;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.toolbar-end {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.search-box {
+		display: flex;
+		height: 34px;
+		width: 240px;
+		max-width: 100%;
+		align-items: center;
+		gap: 8px;
+		padding: 0 12px;
+		border-radius: 9px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-3);
+		transition: border-color var(--nv-dur-fast) ease;
+	}
+
+	.search-box input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 13px;
+	}
+
+	.search-box input::placeholder {
+		color: var(--nv-text-3);
+	}
+
+	.search-box input::-webkit-search-cancel-button {
+		appearance: none;
+	}
+
+	.pj-clear {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		cursor: pointer;
+		flex-shrink: 0;
+	}
+
+	.sort-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 34px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.sort-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	.apps-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+		gap: 16px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.pj-li {
+		display: flex;
+		min-width: 0;
+	}
+
+	.pj-rename-box {
+		position: relative;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		border-radius: var(--nv-r-xs);
+		border: 1px solid var(--nv-accent);
+		background: var(--nv-bg);
+		padding: 4px 8px;
+	}
+
+	.pj-rename-box:focus-within {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: 1px;
+	}
+
+	.pj-rename-input {
+		width: 100%;
+		min-width: 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 14px;
+		font-weight: 500;
+	}
+
+	.pj-rename-hint {
+		font-size: 11px;
+		color: var(--nv-text-3);
+	}
+
+	.pj-more-wrap {
+		position: relative;
+		z-index: 20;
+		flex-shrink: 0;
+	}
+
+	.pj-more-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			opacity var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pj-more-btn {
+			opacity: 0.42;
+		}
+
+		.pj-li:hover .pj-more-btn,
+		.pj-li:focus-within .pj-more-btn,
+		.pj-more-btn[aria-expanded='true'] {
+			opacity: 1;
+		}
+
+		.pj-more-btn:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
+	}
+
+	.pj-menu {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 210px;
+	}
+
+	.pj-menu-title {
+		margin: 0;
+		padding: 8px 12px 4px;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
+		color: var(--nv-text-3);
+	}
+
+	.pj-menu-item {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-height: 34px;
+		padding: 0 12px;
+		border: 0;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 13px;
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.pj-menu-item:focus-visible,
+	.pj-menu-item[data-chosen='true'] {
+		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pj-menu-item:hover {
+			background: var(--nv-surface-2);
+		}
+	}
+
+	.pj-menu-danger {
+		color: var(--nv-danger);
+	}
+
+	.pj-menu-ic {
+		display: inline-flex;
+		color: var(--nv-text-2);
+		flex-shrink: 0;
+	}
+
+	.pj-menu-danger .pj-menu-ic {
+		color: var(--nv-danger);
+	}
+
+	.pj-menu-label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.pj-menu-key {
+		font-size: 11px;
 		color: var(--nv-text-3);
 		font-variant-numeric: tabular-nums;
 	}
 
-	.mp-cards {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
+	.pj-menu-check {
+		display: inline-flex;
+		color: var(--nv-accent-text);
 	}
 
-	.mp-card {
+	.pj-menu-div {
+		height: 1px;
+		margin: 4px 8px;
+		background: var(--nv-border);
+	}
+
+	.first-sec {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 14px;
-		border-radius: 18px;
+		gap: 16px;
+		padding: 20px;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 	}
 
-	.mp-card-top {
+	.first-head {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 12px;
 	}
 
-	.mp-card-h3 {
+	.first-title {
 		margin: 0;
-		flex: 1;
-		min-width: 0;
-		display: flex;
+		font-size: var(--nv-text-md);
+		font-weight: var(--nv-weight-medium, 500);
+		color: var(--nv-text);
 	}
 
-	.mp-card-head-btn {
+	.starter-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+		gap: 12px;
+	}
+
+	.starter-card {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		min-width: 0;
-		flex: 1;
-		padding: 0;
-		border: 0;
-		background: transparent;
+		gap: 12px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		color: var(--nv-text);
 		text-align: left;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.mp-card-kind {
+	.starter-card:not(:disabled):active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.starter-card:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+		}
+	}
+
+	.starter-ic {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 36px;
-		height: 36px;
-		border-radius: 11px;
-		background: var(--nv-surface-2);
-		color: var(--nv-text-2);
+		width: 34px;
+		height: 34px;
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
 		flex-shrink: 0;
 	}
 
-	.mp-card-title-copy {
+	.starter-copy {
 		display: flex;
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
-	.mp-card-name {
-		font-size: 15px;
-		font-weight: 600;
+	.starter-name {
+		font-size: 13px;
+		font-weight: var(--nv-weight-medium, 500);
+		line-height: 1.3;
 		color: var(--nv-text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
-	.mp-card-meta {
-		font-size: 12px;
+	.starter-meta {
+		font-size: var(--nv-text-sm);
 		color: var(--nv-text-3);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
-	.mp-card-more {
-		width: 36px;
-		height: 36px;
-		border-radius: 999px;
-		border: 0;
-		background: transparent;
-		color: var(--nv-text-2);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex-shrink: 0;
-		cursor: pointer;
-	}
-
-	.mp-card-desc {
-		margin: 0;
-		font-size: 13.5px;
-		line-height: 1.45;
-		color: var(--nv-text-2);
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-
-	.mp-card-foot {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-
-	.mp-card-acts {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.mp-empty {
+	.pj-empty {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		justify-content: center;
 		text-align: center;
 		gap: 8px;
-		padding: 48px 20px;
+		padding: 44px 20px;
+		border-radius: var(--nv-r-lg);
+		border: 1px dashed var(--nv-border-strong);
+		background: var(--nv-surface);
 	}
 
-	.mp-empty-title {
-		margin: 4px 0 0;
-		font-size: 16px;
-		font-weight: 600;
+	.pj-empty-ic {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		margin-bottom: 4px;
+	}
+
+	.pj-empty-title {
+		margin: 0;
+		font-size: 15.5px;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
-	.mp-empty-body {
-		margin: 0 0 6px;
-		max-width: 280px;
+	.pj-empty-body {
+		margin: 0 0 8px;
+		max-width: 38ch;
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--nv-text-2);
+	}
+
+	.pj-skel-card {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 16px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.pj-skel-head {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.pj-skel-lines {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.pj-skel-foot {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		padding-top: 12px;
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.dlg-body {
+		margin: 0;
 		font-size: 13.5px;
 		line-height: 1.5;
 		color: var(--nv-text-2);
 	}
 
-	.mp-banner-wrap {
-		padding-top: 8px;
+	.dlg-acts {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 8px;
+		width: 100%;
 	}
 
-	.mp-skel-list {
+	.dlg-two {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+		width: 100%;
+	}
+
+	.dlg-two :global(.nv-btn) {
+		width: 100%;
+	}
+
+	.dlg-facts {
+		margin: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-	}
-
-	.mp-skel-card {
-		height: 126px;
-		border-radius: 18px;
+		gap: 8px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		background: var(--nv-bg);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
 	}
 
-	.mp-bottom-dock {
-		position: absolute;
-		bottom: 0;
-		inset-inline: 0;
-		z-index: 25;
-		padding: 16px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-		background: linear-gradient(
-			to top,
-			var(--nv-bg) 62%,
-			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
-		);
-	}
-
-	.mp-bottom-pill {
+	.dlg-fact-row {
 		display: flex;
-		align-items: center;
-		gap: 10px;
-		height: 48px;
-		padding: 0 10px 0 16px;
-		border-radius: 999px;
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
-		color: var(--nv-text-3);
-		box-shadow: var(--nv-shadow-md);
+		gap: 12px;
+		font-size: 12.5px;
 	}
 
-	.mp-bottom-pill input {
+	.dlg-fact-row dt {
+		width: 56px;
+		flex-shrink: 0;
+		color: var(--nv-text-3);
+	}
+
+	.dlg-fact-row dd {
+		margin: 0;
 		flex: 1;
 		min-width: 0;
-		height: 100%;
-		border: 0;
-		background: transparent;
 		color: var(--nv-text);
-		font-size: 16px;
+		word-break: break-word;
 	}
 
-	.mp-bottom-pill input::-webkit-search-cancel-button {
-		-webkit-appearance: none;
-		appearance: none;
+	.dlg-note {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
 	}
 
-	.mp-clear {
+	.dlg-note p {
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--nv-text-2);
+	}
+
+	.move-tile {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		width: 28px;
 		height: 28px;
-		border-radius: 999px;
-		border: 0;
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		font-size: 12.5px;
+		font-weight: var(--nv-weight-medium, 500);
+		flex-shrink: 0;
+	}
+
+	.move-tile[data-tone='teal'],
+	.move-tile[data-tone='mint'],
+	.move-tile[data-tone='green'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
+	.move-tile[data-tone='orange'],
+	.move-tile[data-tone='amber'],
+	.move-tile[data-tone='warn'] {
+		background: var(--nv-warn-soft);
+		color: var(--nv-warn);
+	}
+
+	.move-tile[data-tone='violet'],
+	.move-tile[data-tone='purple'] {
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
 	}
 
-	.mp-ask-send {
-		width: 34px;
-		height: 34px;
-		border-radius: 999px;
-		border: 0;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
+	.move-tile[data-tone='blue'],
+	.move-tile[data-tone='info'] {
+		background: var(--nv-info-soft);
+		color: var(--nv-info);
 	}
 
-	.mp-ask-send:disabled {
-		opacity: 0.4;
-		cursor: default;
+	.move-tile[data-tone='rose'],
+	.move-tile[data-tone='red'],
+	.move-tile[data-tone='danger'] {
+		background: var(--nv-danger-soft);
+		color: var(--nv-danger);
 	}
 
-	.mp-det-pill {
+	.sheet-list {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		min-width: 0;
-		padding: 5px 14px;
-		border-radius: 999px;
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 86%, transparent);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		box-shadow: var(--nv-shadow-sm);
+		gap: 4px;
 	}
 
-	.mp-det-name {
-		margin: 0;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 14px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.mp-det-sub {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 11px;
-		color: var(--nv-text-3);
-	}
-
-	.mp-det-actions {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-		gap: 8px;
-	}
-
-	.mp-det-actions :global(.nv-btn) {
-		width: 100%;
-		min-height: 44px;
-	}
-
-	.mp-det-sec {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.mp-det-head {
-		margin: 0;
-		padding: 0 4px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--nv-text-3);
-	}
-
-	.mp-det-card {
-		display: flex;
-		flex-direction: column;
-		border-radius: 16px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		overflow: hidden;
-	}
-
-	.mp-det-row,
-	.mp-det-chat {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 12px 14px;
-		text-decoration: none;
-		color: var(--nv-text);
-	}
-
-	.mp-det-row + .mp-det-row,
-	.mp-det-chat + .mp-det-chat {
-		border-top: 1px solid var(--nv-border);
-	}
-
-	.mp-det-k,
-	.mp-det-chat-when {
-		font-size: 12.5px;
-		color: var(--nv-text-3);
-	}
-
-	.mp-det-v,
-	.mp-det-chat-title {
-		font-size: 13.5px;
-		font-weight: 500;
-		color: var(--nv-text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.mp-sheet-list {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.mp-sheet-row {
+	.sheet-row {
 		display: flex;
 		align-items: center;
 		gap: 12px;
 		width: 100%;
-		min-height: 48px;
-		padding: 10px 12px;
+		min-height: 46px;
+		padding: 8px 12px;
 		border: 0;
-		border-radius: 12px;
+		border-radius: var(--nv-r-md);
 		background: transparent;
 		color: var(--nv-text);
 		text-align: left;
 		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.mp-sheet-row:active {
+	.sheet-row[data-chosen='true'] {
 		background: var(--nv-surface-2);
 	}
 
-	.mp-sheet-danger .mp-sheet-ic,
-	.mp-sheet-danger .mp-sheet-label {
+	@media (hover: hover) and (pointer: fine) {
+		.sheet-row:hover {
+			background: var(--nv-surface-2);
+		}
+	}
+
+	.sheet-row[data-disabled='true'] {
+		opacity: 0.55;
+		cursor: default;
+	}
+
+	.sheet-danger .sheet-ic,
+	.sheet-danger .sheet-label {
 		color: var(--nv-danger);
 	}
 
-	.mp-sheet-ic {
+	.sheet-ic {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		width: 22px;
-		flex-shrink: 0;
 		color: var(--nv-text-2);
+		flex-shrink: 0;
 	}
 
-	.mp-sheet-copy {
+	.sheet-copy {
 		display: flex;
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 0;
 	}
 
-	.mp-sheet-label {
-		font-size: 15px;
+	.sheet-label {
+		font-size: 14.5px;
 		font-weight: 500;
 		color: var(--nv-text);
 	}
 
-	.mp-sheet-sub {
+	.sheet-sub {
 		font-size: 12px;
 		color: var(--nv-text-3);
 	}
 
-	.mp-sheet-check {
+	.sheet-check {
 		margin-inline-start: auto;
 		display: inline-flex;
 		color: var(--nv-accent-text);
 	}
 
-	.mp-sheet-div {
+	.sheet-div {
 		height: 1px;
-		margin: 6px 4px;
+		margin: 8px 4px;
 		background: var(--nv-border);
 	}
 
@@ -1937,135 +3061,82 @@
 		gap: 12px;
 	}
 
-	.mp-form :global(.nv-btn) {
-		width: 100%;
-		min-height: 44px;
+	@container (max-width: 680px) {
+		.pc-seo-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 
-	.mp-kind-row {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 6px;
+	@media (max-width: 768px) {
+		.apps-head {
+			padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+		}
+
+		.apps-mobile-drawer {
+			display: inline-flex;
+		}
+
+		.apps-head h1 {
+			font-size: var(--nv-text-lg);
+		}
+
+		.apps-body {
+			padding: 16px 16px max(24px, env(safe-area-inset-bottom, 0px));
+			gap: 16px;
+		}
+
+		.filter-pills {
+			max-width: 100%;
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			overscroll-behavior-x: contain;
+			scrollbar-width: none;
+		}
+
+		.filter-pills::-webkit-scrollbar {
+			display: none;
+		}
+
+		.toolbar-end {
+			width: 100%;
+			flex-wrap: nowrap;
+		}
+
+		.search-box {
+			flex: 1;
+			min-width: 0;
+			width: auto;
+			height: 40px;
+		}
+
+		.sort-btn,
+		.f-pill {
+			height: 36px;
+			flex-shrink: 0;
+		}
+
+		.apps-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.pj-more-btn {
+			width: 36px;
+			height: 36px;
+		}
 	}
 
-	.mp-kind-pill {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 5px;
-		min-height: 38px;
-		border-radius: 10px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text-2);
-		font-size: 13px;
-		font-weight: 500;
-		cursor: pointer;
+	@media (max-width: 768px), (pointer: coarse) {
+		.search-box input,
+		.pc-input,
+		.pj-rename-input,
+		.new-dlg-form :global(.nv-ta) {
+			font-size: 16px;
+		}
 	}
 
-	.mp-kind-pill[data-active='true'] {
-		border-color: var(--nv-accent);
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-		font-weight: 600;
-	}
-
-	.mp-input,
-	.mp-textarea {
-		width: 100%;
-		padding: 11px 13px;
-		border-radius: 12px;
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: 16px;
-		font-family: inherit;
-	}
-
-	.mp-textarea {
-		resize: none;
-		line-height: 1.45;
-	}
-
-	.mp-confirm-body {
-		margin: 0;
-		font-size: 14px;
-		line-height: 1.5;
-		color: var(--nv-text-2);
-	}
-
-	.mp-confirm-field {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		margin-top: 12px;
-	}
-
-	.mp-confirm-label {
-		font-size: 13px;
-		color: var(--nv-text-2);
-	}
-
-	.mp-confirm-label strong {
-		color: var(--nv-text);
-		font-weight: 600;
-	}
-
-	.mp-attn-banner {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 12px 14px;
-		border-radius: 14px;
-		border: 1px solid color-mix(in oklab, var(--nv-accent) 28%, var(--nv-border));
-		background: color-mix(in oklab, var(--nv-accent) 8%, var(--nv-surface));
-	}
-
-	.mp-attn-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-
-	.mp-attn-title {
-		margin: 0;
-		font-size: 13.5px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.mp-attn-detail {
-		margin: 0;
-		font-size: 12.5px;
-		color: var(--nv-text-2);
-	}
-
-	.mp-two-btns {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 8px;
-		width: 100%;
-	}
-
-	.mp-two-btns :global(.nv-btn),
-	.mp-confirm-stack :global(.nv-btn) {
-		width: 100%;
-		min-height: 44px;
-	}
-
-	.mp-confirm-stack {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		width: 100%;
-	}
-
-	@media (max-width: 359px) {
-		.mp-glass {
-			width: 38px;
-			height: 38px;
+	@media (max-width: 380px) {
+		.sort-label {
+			display: none;
 		}
 	}
 </style>

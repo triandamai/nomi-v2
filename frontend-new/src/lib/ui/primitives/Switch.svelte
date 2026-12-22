@@ -25,8 +25,9 @@
 	class={`nv-switch ${className}`.trim()}
 	data-checked={checked}
 	onclick={() => {
-		checked = !checked;
-		onchange?.(checked);
+		const next = !checked;
+		checked = next;
+		onchange?.(next);
 	}}
 >
 	<span class="nv-thumb" aria-hidden="true"></span>

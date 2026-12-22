@@ -28,7 +28,7 @@ test('a first project from a starter, found, exported and deleted', async ({ pag
 	await page.goto('/projects', { waitUntil: 'networkidle' });
 	const card = page.getByRole('article').filter({ hasText: 'New project' });
 	await expect(card).toHaveCount(1);
-	await page.getByRole('searchbox').fill('nothing like it');
+	await page.getByRole('searchbox', { name: 'Search projects' }).fill('nothing like it');
 	await expect(page.getByText('No projects match “nothing like it”')).toBeVisible();
 	await page.getByRole('button', { name: 'Clear search' }).last().click();
 	await expect(card).toHaveCount(1);

@@ -483,3 +483,22 @@ export async function saveProjectSeo(
 	return { ok: true, seo: (await response.json()) as import('$lib/adapters/api').ProjectSeo };
 }
 
+export async function loadProjectBranding(
+	event: ApiEvent,
+	id: string,
+): Promise<{ ok: true; data: import('$lib/adapters/api').ProjectBrandingResponse } | { ok: false; status: number; message: string }> {
+	const response = await call(event, `${at(id)}/branding`);
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
+	return { ok: true, data: (await response.json()) as import('$lib/adapters/api').ProjectBrandingResponse };
+}
+
+export async function saveProjectBranding(
+	event: ApiEvent,
+	id: string,
+	input: import('$lib/adapters/api').ProjectSeoInput,
+): Promise<{ ok: true; data: import('$lib/adapters/api').ProjectBrandingResponse } | { ok: false; status: number; message: string }> {
+	const response = await apiFetch(event, `${at(id)}/branding`, { method: 'PUT', body: JSON.stringify(input) });
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
+	return { ok: true, data: (await response.json()) as import('$lib/adapters/api').ProjectBrandingResponse };
+}
+
