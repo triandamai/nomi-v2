@@ -242,6 +242,94 @@ describe('DesignStudio (v4)', () => {
 		}
 	});
 
+	it('keeps the finished designs on screen while the next one is filled in', async () => {
+		await page.viewport(1280, 800);
+		let fillsIn = (_: Response) => {};
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((url: string) =>
+				String(url).includes('cd'.repeat(32))
+					? new Promise<Response>((resolve) => (fillsIn = resolve))
+					: Promise.resolve(new Response(threeFramePen, { status: 200 })),
+			),
+		);
+		const props = { sessionId: 's1', directions: threeDirections, feedback: [], approval: null, soraActivity: null };
+		const [, second, third] = threeDirections.directions.map((dir) => dir.id);
+		const half = { ...penVersion, drawing: [second, third] };
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, previews: [half] } });
+			const canvas = page.getByTestId('openpencil-canvas');
+			await expect.element(canvas).toBeVisible();
+			await expect.element(page.getByText('Loading Sora’s canvas…')).not.toBeInTheDocument();
+			await expect.element(page.getByText('1 of 3 designs ready')).toBeVisible();
+
+			await screen.rerender({ ...props, previews: [{ ...half, preview_token: 'cd'.repeat(32), drawing: [third] }] });
+			await expect.element(page.getByText('2 of 3 designs ready')).toBeVisible();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			await expect.element(page.getByText('Loading Sora’s canvas…')).not.toBeInTheDocument();
+
+			const filled = JSON.parse(threeFramePen);
+			filled.children[1].children = [{ type: 'text', id: 'judul', content: 'Belanja tenang', fontFamily: 'Bricolage Grotesque', fontSize: 48 }];
+			vi.mocked(loadStudioFonts).mockClear();
+			fillsIn(new Response(JSON.stringify(filled), { status: 200 }));
+			await vi.waitFor(() =>
+				expect(loadStudioFonts).toHaveBeenCalledWith(expect.objectContaining({ families: expect.arrayContaining(['Bricolage Grotesque']) })),
+			);
+			await expect.element(canvas).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('opens on a finished design and stays there, zoom included, as the others land', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const directions = { ...threeDirections, directions: threeDirections.directions.map((dir, idx) => ({ ...dir, recommended: idx === 1 })) };
+		const [, second, third] = directions.directions.map((dir) => dir.id);
+		const props = { sessionId: 's1', directions, feedback: [], approval: null, soraActivity: null };
+		const picked = page.getByTestId('selected-direction-pill');
+		const zoom = () => document.querySelector('[data-testid="canvas-zoom-label"]')?.textContent?.trim();
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, previews: [{ ...penVersion, drawing: [second, third] }] } });
+			await expect.element(picked).toHaveTextContent('Design 1');
+			await page.getByRole('button', { name: 'Zoom in' }).click();
+			const zoomed = zoom();
+			expect(zoomed).toMatch(/%/);
+			await screen.rerender({ ...props, previews: [{ ...penVersion, preview_token: 'cd'.repeat(32), drawing: [third] }] });
+			await expect.element(page.getByText('2 of 3 designs ready')).toBeVisible();
+			await screen.rerender({ ...props, previews: [{ ...penVersion, preview_token: 'ef'.repeat(32), drawing: [] }] });
+			await expect.element(page.getByText('Your 3 directions are ready')).toBeVisible();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			await expect.element(picked).toHaveTextContent('Design 1');
+			expect(zoom()).toBe(zoomed);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('only offers to build a design that is drawn', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const [, second, third] = threeDirections.directions.map((dir) => dir.id);
+		const build = page.getByTestId('build-with-direction-cta');
+		const pick = (name: string) => page.getByRole('button', { name, exact: true }).click();
+		try {
+			render(DesignStudio, {
+				target: mountRoot('light'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [second, third] }], feedback: [], approval: null, soraActivity: null },
+			});
+			await pick('Design 2');
+			await expect.element(build).toBeDisabled();
+			await expect.element(build).toHaveTextContent("Design 2 isn't finished yet");
+			await expect.element(page.getByTestId('swap-palette-trigger')).toBeDisabled();
+			await pick('Design 1');
+			await expect.element(build).toBeEnabled();
+			await expect.element(build).toHaveTextContent('Build with Design 1');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('loads what Sora saved while the live connection was down', async () => {
 		await page.viewport(1280, 800);
 		const sockets: FakeSocket[] = [];

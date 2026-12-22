@@ -56,6 +56,7 @@
 		highlightMessage,
 		isPenPreview,
 		loadPenDocument,
+		openingDirection,
 		modeMessage,
 		pickDirectionMessage,
 		pickVersion,
@@ -372,17 +373,23 @@
 	type CanvasEngine = 'openpencil' | 'frames';
 	const canvasEngine = $derived<CanvasEngine>(current && !isPenPreview(current) ? 'frames' : 'openpencil');
 
+	const canvasKey = $derived(current ? `${sessionId}:${current.version}` : null);
+	const undrawn = $derived(current?.drawing ?? []);
 	let themeOverride = $state<string | null>(null);
-	let pen = $state<{ token: string; load: PenLoad } | null>(null);
+	let pen = $state<{ token: string; canvas: string | null; load: PenLoad } | null>(null);
 
 	$effect(() => {
 		const preview = current;
 		if (!preview || canvasEngine !== 'openpencil' || pen?.token === preview.preview_token) return;
 		const token = preview.preview_token;
-		themeOverride = null;
-		pen = { token, load: { state: 'loading' } };
+		const canvas = canvasKey;
+		const drawnSoFar = pen?.canvas === canvas && pen.load.state === 'ready' ? pen.load : null;
+		if (!drawnSoFar) themeOverride = null;
+		pen = { token, canvas, load: drawnSoFar ?? { state: 'loading' } };
 		void loadPenDocument(preview).then((load) => {
-			if (current?.preview_token === token) pen = { token, load };
+			if (current?.preview_token !== token) return;
+			if (load.state === 'failed' && drawnSoFar && preview.drawing?.length) return;
+			pen = { token, canvas, load };
 		});
 	});
 
@@ -451,7 +458,7 @@
 		if (roomW <= 0) return;
 		const isNarrowMobile = roomW <= 380;
 		const modeTag = isNarrowMobile ? `n${Math.round(roomW)}` : isSingleArtboard ? 's' : isTablet ? 't' : 'w';
-		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
+		const key = `${canvasKey ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
 		if (fittedFor === key) return;
 		fittedFor = key;
 		if (isSingleArtboard && openPencilModel.frames.length > 1) {
@@ -996,16 +1003,25 @@
 	}
 
 	let selectedDirectionId = $state<string | null>(null);
-	const defaultDirectionId = $derived(directionList.find((d) => d.recommended)?.id ?? directionList[0]?.id ?? null);
+	let openedOn = $state<{ canvas: string | null; directionId: string } | null>(null);
+	const defaultDirectionId = $derived(
+		openedOn?.canvas === canvasKey ? openedOn?.directionId : openingDirection(directionList, undrawn)?.id,
+	);
+	$effect(() => {
+		if (undrawn.length === 0 || openedOn?.canvas === canvasKey) return;
+		const opening = openingDirection(directionList, undrawn);
+		if (opening) openedOn = { canvas: canvasKey, directionId: opening.id };
+	});
 	const effectiveDirectionId = $derived(
 		selectedDirectionId && directionList.some((d) => d.id === selectedDirectionId)
 			? selectedDirectionId
-			: defaultDirectionId,
+			: (defaultDirectionId ?? null),
 	);
 	const selectedDirectionIndex = $derived(
 		Math.max(0, directionList.findIndex((d) => d.id === effectiveDirectionId)),
 	);
 	const selectedDirection = $derived<StudioDirection | null>(directionList[selectedDirectionIndex] ?? null);
+	const selectedUndrawn = $derived(Boolean(selectedDirection && undrawn.includes(selectedDirection.id)));
 	const showDirectionPicker = $derived(
 		Boolean(current && directionList.length >= 2 && approval?.version !== current.version),
 	);
@@ -1150,7 +1166,7 @@
 	}
 
 	async function buildSelectedDirection() {
-		if (!current || !selectedDirection || buildingDirection || hasCanvasError) return;
+		if (!current || !selectedDirection || selectedUndrawn || buildingDirection || hasCanvasError) return;
 		buildingDirection = true;
 		buildDirectionError = '';
 		const slotNumber = selectedDirectionIndex + 1;
@@ -1193,7 +1209,7 @@
 	let appliedPaletteId = $state<string | null>(null);
 
 	async function applyPalettePreset(paletteId: string) {
-		if (!current || swappingPalette || hasCanvasError) return;
+		if (!current || swappingPalette || undrawn.length > 0 || hasCanvasError) return;
 		swappingPalette = true;
 		swapPaletteError = '';
 		paletteAppliedName = '';
@@ -1723,7 +1739,11 @@
 					</span>
 					<div class="ds-ready-copy">
 						<span class="ds-ready-title">
-							{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
+							{#if undrawn.length > 0}
+								{m.studio_designs_ready({ ready: String(directionList.length - undrawn.length), total: String(directionList.length) })}
+							{:else}
+								{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
+							{/if}
 						</span>
 						<span class="ds-ready-sub">
 							{activeDirection?.name ?? current.title} v{current.version}
@@ -1764,7 +1784,9 @@
 				</section>
 
 				<p class="ds-sora-bubble">
-					{#if guidedStep === 1}
+					{#if selectedUndrawn}
+						{m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })}
+					{:else if guidedStep === 1}
 						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })} ({selectedDirection.name}) is highlighted on the canvas. Keep it to explore colors, or switch directions below.
 					{:else if guidedStep === 2}
 						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })} it is. Want to try other colors before Koda builds your app?
@@ -1788,7 +1810,7 @@
 								aria-pressed={isActive}
 								data-testid={`palette-preset-${preset.id}`}
 								data-active={isActive ? 'true' : undefined}
-								disabled={swappingPalette || buildingDirection || hasCanvasError}
+								disabled={swappingPalette || buildingDirection || undrawn.length > 0 || hasCanvasError}
 								onclick={() => void applyPalettePreset(preset.id)}
 							>
 								<span class="ds-swatches" aria-hidden="true">
@@ -1889,7 +1911,7 @@
 									type="button"
 									class="ds-choice-pill ds-choice-pill-action"
 									data-testid="swap-palette-trigger"
-									disabled={swappingPalette || buildingDirection || hasCanvasError}
+									disabled={swappingPalette || buildingDirection || undrawn.length > 0 || hasCanvasError}
 									onclick={() => {
 										swapPaletteError = '';
 										guidedStep = 2;
@@ -1969,14 +1991,16 @@
 						type="button"
 						class="ds-action-btn ds-action-primary ds-action-full"
 						data-testid="build-with-direction-cta"
-						disabled={buildingDirection || swappingPalette || hasCanvasError}
+						disabled={buildingDirection || swappingPalette || selectedUndrawn || hasCanvasError}
 						aria-busy={buildingDirection ? 'true' : undefined}
 						onclick={() => void buildSelectedDirection()}
 					>
 						<span>
 							{buildingDirection
 								? m.studio_building_with_design()
-								: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
+								: selectedUndrawn
+									? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })
+									: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 						</span>
 					</button>
 				</div>
@@ -2417,7 +2441,7 @@
 													data-testid="swap-palette-trigger"
 													aria-expanded={paletteMenuOpen}
 													aria-haspopup="menu"
-													disabled={swappingPalette || buildingDirection || hasCanvasError}
+													disabled={swappingPalette || buildingDirection || undrawn.length > 0 || hasCanvasError}
 													onclick={() => {
 														paletteMenuOpen = !paletteMenuOpen;
 														swapPaletteError = '';
@@ -2443,7 +2467,7 @@
 															class="ds-palette-item"
 															data-testid={`palette-preset-${preset.id}`}
 															data-active={isActive ? 'true' : undefined}
-															disabled={swappingPalette || hasCanvasError}
+															disabled={swappingPalette || undrawn.length > 0 || hasCanvasError}
 															onclick={() => void applyPalettePreset(preset.id)}
 														>
 															<span class="ds-palette-item-left">
@@ -2482,14 +2506,16 @@
 									type="button"
 									class="ds-action-btn ds-action-primary"
 									data-testid="build-with-direction-cta"
-									disabled={buildingDirection || swappingPalette || hasCanvasError}
+									disabled={buildingDirection || swappingPalette || selectedUndrawn || hasCanvasError}
 									aria-busy={buildingDirection ? 'true' : undefined}
 									onclick={() => void buildSelectedDirection()}
 								>
 									<span>
 										{buildingDirection
 											? m.studio_building_with_design()
-											: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
+											: selectedUndrawn
+												? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })
+												: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 									</span>
 								</button>
 								</div>

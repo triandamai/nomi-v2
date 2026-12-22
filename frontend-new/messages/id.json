@@ -3411,6 +3411,8 @@
 	"studio_direction_slot": "Desain {number}",
 	"studio_build_with_design": "Bangun dengan Desain {number}",
 	"studio_building_with_design": "Mengirim ke Koda…",
+	"studio_design_unfinished": "Desain {number} belum selesai",
+	"studio_designs_ready": "{ready} dari {total} desain siap",
 	"studio_sent_to_koda": "Desain {number} dikirim ke Koda",
 	"studio_generate_more": "Buat 3 lagi",
 	"studio_generate_more_prompt": "Buatkan 3 arah desain visual baru yang berbeda jelas di kanvas dengan brief produk yang sama.",
