@@ -643,6 +643,18 @@ mod tests {
     }
 
     #[test]
+    fn example_screens_only_use_the_spacing_steps() {
+        const STEPS: [f64; 8] = [2.0, 4.0, 8.0, 16.0, 24.0, 40.0, 64.0, 96.0];
+        for name in ["app-pos-light", "app-mobile-consumer", "app-saas-dark", "web-editorial-landing"] {
+            let text = read_design_skill(&json!({"topic": "pen-format", "reference": name})).unwrap();
+            let used: Vec<f64> = text.split("\"gap\":").skip(1).map(|rest| rest.split([',', '}', '\n']).next().unwrap().trim().parse().unwrap()).collect();
+            assert!(!used.is_empty(), "{name} sets its spacing with gap");
+            let between: Vec<&f64> = used.iter().filter(|gap| !STEPS.contains(gap)).collect();
+            assert!(between.is_empty(), "{name} uses spaces between the steps: {between:?}");
+        }
+    }
+
+    #[test]
     fn taste_26_and_rea_web_skills_are_readable_and_upgraded() {
         let copy = read_design_skill(&json!({"topic": "taste-copywriting"})).unwrap();
         assert!(copy.contains("three seconds"), "taste-copywriting covers 3-second opening clarity");
@@ -650,6 +662,11 @@ mod tests {
         assert!(rea.contains("Observed") && rea.contains("Inferred") && rea.contains("Substituted"), "reverse-engineer-web requires evidence tags");
         let craft = read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
         assert!(craft.contains("3 seconds") || craft.contains("three seconds"), "sora-craft includes Taste Skill 2.6 opening clarity");
+        let layout = read_design_skill(&json!({"topic": "sora-craft", "reference": "typography-and-layout"})).unwrap();
+        for relationship in ["Two parts of one fact", "One labels the other", "Siblings in one group", "Different groups", "Different sections", "Different regions of the page"] {
+            assert!(layout.contains(relationship), "the layout guide covers {relationship:?}");
+        }
+        assert!(!layout.contains("gap: 12"), "the layout guide agrees with the spacing steps");
         let handoff = read_design_skill(&json!({"topic": "components-handoff"})).unwrap();
         assert!(handoff.contains("interactive-showcases"), "components-handoff links interactive-showcases reference");
         let showcases = read_design_skill(&json!({"topic": "components-handoff", "reference": "interactive-showcases"})).unwrap();

@@ -31,7 +31,7 @@ Key traits to imitate: Warm paper ground (`#FAF7F2`), generous `72px` margins an
           "type": "frame",
           "id": "nav-links",
           "layout": "horizontal",
-          "gap": 32,
+          "gap": 24,
           "alignItems": "center",
           "children": [
             { "type": "text", "id": "lnk-beans", "content": "Biji Kopi", "fontSize": 16, "fill": "$color-muted-foreground" },
