@@ -1591,6 +1591,32 @@ fn layout_node(
                 }
             }
 
+            // Snap optical SVG text-anchor for horizontal flex rows so right-aligned trailing prices
+            // pin cleanly to the exact right edge and single centered button labels sit dead-center.
+            if !is_vertical {
+                if matches!(justify, "space-between" | "space_between" | "end") && children.len() > 1 {
+                    if let Some(last) = children.last_mut() {
+                        if last.kind == "text" {
+                            if let Some(td) = last.text.as_mut() {
+                                if td.lines.len() <= 1 && td.align == "left" {
+                                    td.align = "right".to_string();
+                                }
+                            }
+                        }
+                    }
+                } else if justify == "center" && children.len() == 1 {
+                    if let Some(only) = children.first_mut() {
+                        if only.kind == "text" {
+                            if let Some(td) = only.text.as_mut() {
+                                if td.lines.len() <= 1 && td.align == "left" {
+                                    td.align = "center".to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             LaidOutNode {
                 id,
                 kind: "frame".into(),
@@ -1920,7 +1946,8 @@ fn emit_node_svg(
                     );
                     let _ = writeln!(body, r#"<g clip-path="url(#{cid})">"#);
                 }
-                let baseline_offset = td.font_size * 0.85;
+                let half_leading = (td.line_height_px - td.font_size).max(0.0) / 2.0;
+                let baseline_offset = half_leading + td.font_size * 0.80;
                 for (i, line) in td.lines.iter().enumerate() {
                     let ty = oy + baseline_offset + (i as f64) * td.line_height_px;
                     let _ = writeln!(
@@ -2026,16 +2053,16 @@ fn emit_stroke_svg(body: &mut String, x: f64, y: f64, w: f64, h: f64, radii: [f6
         );
     } else {
         if stroke.top > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{x:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + stroke.top / 2.0, x + w, y + stroke.top / 2.0, stroke.top);
+            let _ = writeln!(body, r#"<line x1="{x:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + stroke.top / 2.0, x + w, y + stroke.top / 2.0, stroke.top);
         }
         if stroke.bottom > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{x:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + h - stroke.bottom / 2.0, x + w, y + h - stroke.bottom / 2.0, stroke.bottom);
+            let _ = writeln!(body, r#"<line x1="{x:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + h - stroke.bottom / 2.0, x + w, y + h - stroke.bottom / 2.0, stroke.bottom);
         }
         if stroke.left > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + stroke.left / 2.0, x + stroke.left / 2.0, y + h, stroke.left);
+            let _ = writeln!(body, r#"<line x1="{:.2}" y1="{y:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + stroke.left / 2.0, x + stroke.left / 2.0, y + h, stroke.left);
         }
         if stroke.right > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + w - stroke.right / 2.0, x + w - stroke.right / 2.0, y + h, stroke.right);
+            let _ = writeln!(body, r#"<line x1="{:.2}" y1="{y:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + w - stroke.right / 2.0, x + w - stroke.right / 2.0, y + h, stroke.right);
         }
     }
 }
@@ -2043,14 +2070,25 @@ fn emit_stroke_svg(body: &mut String, x: f64, y: f64, w: f64, h: f64, radii: [f6
 fn rounded_rect_path(x: f64, y: f64, w: f64, h: f64, radii: [f64; 4]) -> String {
     let max_r = (w / 2.0).min(h / 2.0).max(0.0);
     let [tl, tr, br, bl] = radii.map(|r| r.clamp(0.0, max_r));
-    format!(
-        "M {:.1} {:.1} H {:.1} Q {:.1} {:.1} {:.1} {:.1} V {:.1} Q {:.1} {:.1} {:.1} {:.1} H {:.1} Q {:.1} {:.1} {:.1} {:.1} V {:.1} Q {:.1} {:.1} {:.1} {:.1} Z",
-        x + tl, y,
-        x + w - tr, x + w, y, x + w, y + tr,
-        y + h - br, x + w, y + h, x + w - br, y + h,
-        x + bl, x, y + h, x, y + h - bl,
-        y + tl, x, y, x + tl, y
-    )
+    let mut d = String::with_capacity(128);
+    let _ = write!(d, "M {:.2} {:.2} H {:.2}", x + tl, y, x + w - tr);
+    if tr > 0.05 {
+        let _ = write!(d, " A {tr:.2} {tr:.2} 0 0 1 {:.2} {:.2}", x + w, y + tr);
+    }
+    let _ = write!(d, " V {:.2}", y + h - br);
+    if br > 0.05 {
+        let _ = write!(d, " A {br:.2} {br:.2} 0 0 1 {:.2} {:.2}", x + w - br, y + h);
+    }
+    let _ = write!(d, " H {:.2}", x + bl);
+    if bl > 0.05 {
+        let _ = write!(d, " A {bl:.2} {bl:.2} 0 0 1 {:.2} {:.2}", x, y + h - bl);
+    }
+    let _ = write!(d, " V {:.2}", y + tl);
+    if tl > 0.05 {
+        let _ = write!(d, " A {tl:.2} {tl:.2} 0 0 1 {:.2} {:.2}", x + tl, y);
+    }
+    d.push_str(" Z");
+    d
 }
 
 // -----------------------------------------------------------------------------
@@ -3788,5 +3826,111 @@ mod tests {
             "referenceMode must still emit Taste (contrast) for low-contrast text, got: {:?}",
             low_contrast.diagnostics
         );
+    }
+
+    #[test]
+    fn rounded_rect_path_uses_true_circular_arcs_not_quadratic_parabolas() {
+        let pill = rounded_rect_path(0.0, 0.0, 120.0, 36.0, [999.0; 4]);
+        assert!(
+            pill.contains("A 18.00 18.00 0 0 1"),
+            "pill corners should use true circular SVG arcs (A 18.00 18.00), got: {pill}"
+        );
+        assert!(
+            !pill.contains(" Q "),
+            "rounded_rect_path must not use quadratic Q parabolas, got: {pill}"
+        );
+
+        let sharp = rounded_rect_path(10.0, 20.0, 40.0, 40.0, [0.0; 4]);
+        assert!(!sharp.contains(" A "), "zero radius should emit clean lines without arcs: {sharp}");
+    }
+
+    #[test]
+    fn button_text_uses_optical_half_leading_baseline_centering() {
+        let doc = json!({
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "btn-test",
+                    "x": 0, "y": 0, "width": 200, "height": 40,
+                    "layout": "horizontal", "justifyContent": "center", "alignItems": "center",
+                    "cornerRadius": 12, "fill": "#111111",
+                    "children": [
+                        {
+                            "type": "text",
+                            "id": "btn-label",
+                            "content": "Dine-In",
+                            "fontSize": 14,
+                            "lineHeight": 1.4,
+                            "fill": "#FFFFFF",
+                            "width": "fit_content"
+                        }
+                    ]
+                }
+            ]
+        });
+        let doc_str = doc.to_string();
+        let fontdb = crate::fonts::FontCache::global().current_db();
+        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let svg = render_screen_svg(&screens[0]).0;
+        let y_start = svg.find("<text ").and_then(|t| svg[t..].find(" y=\"").map(|y| t + y + 4)).expect("svg text y attribute");
+        let y_end = svg[y_start..].find('"').unwrap() + y_start;
+        let y_val: f64 = svg[y_start..y_end].parse().unwrap();
+        // Inside 40px height, 14px text at 1.4 lineHeight (19.6px box starts at y=10.2):
+        // half-leading = 2.8px, optical baseline = 10.2 + 2.8 + 14*0.80 = 24.2px (vs old shifted-up 22.1px).
+        assert!(
+            (23.5..=25.0).contains(&y_val),
+            "expected optically centered baseline in [23.5, 25.0], got y={y_val} in svg: {svg}"
+        );
+    }
+
+    #[test]
+    fn space_between_trailing_price_pins_to_end_anchor() {
+        let doc = json!({
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "catalog",
+                    "x": 0, "y": 0, "width": 400, "height": 120,
+                    "layout": "vertical", "padding": 0,
+                    "fill": "#FFFFFF",
+                    "children": [
+                        {
+                            "type": "frame",
+                            "id": "row-1",
+                            "width": "fill_container", "height": 48,
+                            "layout": "horizontal", "justifyContent": "space-between", "alignItems": "center",
+                            "padding": [0, 16],
+                            "children": [
+                                { "type": "text", "id": "l1", "content": "Scaling", "fontSize": 14, "fill": "#111111" },
+                                { "type": "text", "id": "p1", "content": "Rp 1.250.000", "fontSize": 14, "fill": "#111111", "width": "fit_content" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "row-2",
+                            "width": "fill_container", "height": 48,
+                            "layout": "horizontal", "justifyContent": "space-between", "alignItems": "center",
+                            "padding": [0, 16],
+                            "children": [
+                                { "type": "text", "id": "l2", "content": "Konsultasi", "fontSize": 14, "fill": "#111111" },
+                                { "type": "text", "id": "p2", "content": "Rp 250.000", "fontSize": 14, "fill": "#111111", "width": "fit_content" }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        });
+        let doc_str = doc.to_string();
+        let fontdb = crate::fonts::FontCache::global().current_db();
+        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let svg = render_screen_svg(&screens[0]).0;
+        assert!(
+            svg.contains(r#"x="384.0" y=""#) || svg.contains(r#"text-anchor="end""#),
+            "trailing price in space-between row must anchor right at exact inner right edge (384.0), got: {svg}"
+        );
+        let end_count = svg.matches(r#"text-anchor="end""#).count();
+        assert_eq!(end_count, 2, "both trailing prices must use text-anchor=end, got {end_count} in: {svg}");
     }
 }
