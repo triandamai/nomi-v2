@@ -8,7 +8,7 @@
   --taste-ground: #ffffff;
   --taste-ink: #000000;
   --taste-muted: #333333;
-  --taste-accent: #0000ee;
+  --taste-accent: #ed0000;
 }
 ```
 

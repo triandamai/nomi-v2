@@ -333,7 +333,10 @@ function solidHex(css = '') {
 	return rgb ? `#${rgb.slice(1).map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}` : null;
 }
 
-export function derivePaletteRoles(paletteClusters = [], buttonProbes = []) {
+const BROWSER_LINK_BLUE = '#0000ee';
+
+export function derivePaletteRoles(measured = [], buttonProbes = []) {
+	const paletteClusters = measured.filter((c) => c.hex?.toLowerCase() !== BROWSER_LINK_BLUE);
 	const marked = (role) => paletteClusters.find((c) => c.role === role)?.hex;
 	const ground = marked('ground') || paletteClusters[0]?.hex || '#ffffff';
 	const isDark = hexLuminance(ground) < 0.35;
