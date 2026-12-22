@@ -31,6 +31,7 @@ async fn main() {
         tracing::error!(error = %e, "couldn't seed the legal drafts");
     }
     tracing::info!("migrations up to date");
+    nomi_agent_core::approved_lessons::sync_shipped(&pool).await;
 
     let http_client = nomi_server::http_client();
 
