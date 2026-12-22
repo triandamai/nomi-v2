@@ -60,6 +60,7 @@ pub struct StudioPreview {
     pub publish_error: Option<String>,
     /// Its OpenPencil `.pen` files, served beside its pages, for the Studio's canvas.
     pub pen_files: Vec<String>,
+    pub drawing: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -113,6 +114,7 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
                 published_url: stored.published_url,
                 publish_error: stored.publish_error,
                 pen_files: stored.pen_files,
+                drawing: stored.manifest.drawing,
                 created_at: stored.created_at,
             })
             .collect(),
@@ -123,6 +125,10 @@ type Refused = (StatusCode, String);
 
 fn refused(status: StatusCode, why: &str) -> Refused {
     (status, why.to_string())
+}
+
+fn not_finished() -> Refused {
+    refused(StatusCode::CONFLICT, "that design isn't finished yet")
 }
 
 /// Whether this person may use the Studio for this chat; the refusal otherwise.
@@ -179,8 +185,12 @@ pub async fn approve(
     let version = version_of(&input)?;
     let note = design_approval::note_of(&input).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
-    if design_artifact::version(&mut conn, session_id, version).await.map_err(unavailable)?.is_none() {
-        return Err(refused(StatusCode::NOT_FOUND, "no such version"));
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
     }
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, note.as_deref()).await.map_err(unavailable)?;
     // Approving is the go-ahead to build: Sora writes the handoff and passes it to Koda without
@@ -232,6 +242,10 @@ pub async fn select_and_build(
         .await
         .map_err(unavailable)?
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    let wanted = requested_direction.as_deref().unwrap_or(&manifest.direction_id);
+    if manifest.drawing.iter().any(|id| id.eq_ignore_ascii_case(wanted)) {
+        return Err(not_finished());
+    }
     let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
     let directions_latest = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?;
     let chosen_direction_id = requested_direction
@@ -526,6 +540,9 @@ pub async fn swap_palette(
         .await
         .map_err(unavailable)?
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
+    }
     let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
     let (swapped_files, updated_tokens) =
         nomi_agent_design::palette_swap::swap_pen_palette(&files, &tokens, screen_id.as_deref())

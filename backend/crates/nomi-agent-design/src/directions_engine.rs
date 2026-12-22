@@ -1,16 +1,14 @@
-//! Parallel 3-direction visual exploration engine: runs N (typically 3) `.pen` artboard workers
-//! concurrently via `futures::future::join_all`, audits each artboard with our Rust layout/taste
-//! renderer, runs a silent 1-shot self-heal retry if any diagnostics fire, records verified
-//! `self_fix` diagnostics for RAG write-back, and merges all artboards side-by-side into one
-//! zoomable `canvas.pen` document for Design Studio's 3-Direction Picker.
-
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use futures::future::join_all;
+use futures::stream::{FuturesUnordered, Stream, StreamExt};
+use nomi_agent_core::design_artifact::{ArtifactFile, PEN_ENTRY};
 use nomi_agent_core::design_directions::Direction;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
+
+use crate::tools::apply_pen_patch;
 
 /// Artboard geometry preset based on what the user is building.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +86,13 @@ pub struct DirectionArtboardOutcome {
     pub remaining_diagnostics: Vec<String>,
     /// Diagnostics present on pass 1 that reached `0` after the silent self-heal retry.
     pub self_healed_diagnostics: Vec<String>,
+    pub timing: DirectionTiming,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DirectionTiming {
+    pub drawing: Duration,
+    pub repairing: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -388,7 +393,7 @@ fn normalize_worker_document(
     let obj = frame.as_object_mut()?;
     obj.remove("variables");
     obj.insert("id".into(), json!(screen_id));
-    obj.insert("name".into(), json!(format!("Design {} — {}", slot + 1, dir.name)));
+    obj.insert("name".into(), json!(artboard_name(slot, dir)));
     obj.insert("x".into(), json!(x));
     obj.insert("y".into(), json!(0));
     if !obj.contains_key("width") {
@@ -456,6 +461,14 @@ fn needs_a_new_photo(diagnostic: &str) -> bool {
     diagnostic.starts_with(crate::render::MISSING_PHOTOS)
 }
 
+fn pen_guide() -> String {
+    crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap_or_default().trim().to_string()
+}
+
+fn artboard_name(slot: usize, dir: &Direction) -> String {
+    format!("Design {} — {}", slot + 1, dir.name)
+}
+
 fn build_worker_prompts(
     slot: usize,
     dir: &Direction,
@@ -466,9 +479,7 @@ fn build_worker_prompts(
     rag_memory: Option<&str>,
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
-    let pen_guide = crate::library::read_design_skill(&json!({"topic": "pen-format"}))
-        .unwrap_or_default();
-    let pen_guide = pen_guide.trim();
+    let pen_guide = pen_guide();
 
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
@@ -522,8 +533,197 @@ fn build_worker_prompts(
     (system, user)
 }
 
-/// Runs all direction workers concurrently, applies a silent 1-shot self-heal retry if Rust
-/// diagnostics fire, and merges the resulting artboards side-by-side into one `canvas.pen`.
+const REPAIR_RULES: &str = "You repair one `.pen` artboard for Nomi Sora. Change only what the listed problems need and leave the rest of the design alone.\n\
+     Reply with ONLY one JSON object: `{\"ops\":[...]}`. No prose, no markdown fences, and never the whole document. Each op is one of:\n\
+     - `{\"op\":\"update\",\"id\":\"<node id>\",\"props\":{...}}` merges properties into a node; null removes one.\n\
+     - `{\"op\":\"remove\",\"id\":\"<node id>\"}`\n\
+     - `{\"op\":\"insert\",\"parent_id\":\"<node id>\",\"index\":0,\"node\":{...}}`\n\
+     Use only node ids and `$variables` that are in the draft; write any new colour as a hex value.";
+
+fn single_artboard_file(frame: &Value, vars: &Map<String, Value>) -> ArtifactFile {
+    ArtifactFile {
+        path: PEN_ENTRY.to_string(),
+        content: json!({"version": "1.0", "variables": vars, "children": [frame]}).to_string(),
+    }
+}
+
+fn edited_artboard((frame, vars): &Artboard, ops: &[Value]) -> Option<Artboard> {
+    let mut files = vec![single_artboard_file(frame, vars)];
+    for op in ops {
+        match apply_pen_patch(&files, std::slice::from_ref(op)) {
+            Ok(edited) => files = edited,
+            Err(reason) => tracing::debug!(%reason, "direction worker: skipping an edit"),
+        }
+    }
+    let mut doc: Value = serde_json::from_str(&files[0].content).ok()?;
+    let [edited] = doc.get_mut("children")?.as_array_mut()?.as_mut_slice() else { return None };
+    let mut edited = edited.take();
+    let stays_in_place = ["id", "type", "name", "x", "y", "width"].iter().all(|key| edited.get(key) == frame.get(key));
+    if !stays_in_place {
+        return None;
+    }
+    settle_row_labels(&mut edited);
+    Some((edited, doc.get("variables")?.as_object()?.clone()))
+}
+
+async fn repaired_artboard(
+    worker: &dyn DirectionWorker,
+    ids: (Uuid, Uuid),
+    draft: &Artboard,
+    to_fix: &[String],
+    (slot, dir, screen_type): (usize, &Direction, ScreenType),
+) -> Option<Artboard> {
+    let system = format!("{REPAIR_RULES}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let prompt = format!(
+        "Your previous `.pen` draft triggered these layout/contrast diagnostics:\n- {}\n\n## Draft\n{}",
+        to_fix.join("\n- "),
+        single_artboard_file(&draft.0, &draft.1).content
+    );
+    let reply = worker.generate_artboard(ids.0, ids.1, system, prompt).await.ok()?;
+    let reply = extract_json_object(&reply)?;
+    match reply.get("ops").and_then(Value::as_array) {
+        Some(ops) => edited_artboard(draft, ops),
+        None => normalize_worker_document(reply, slot, dir, screen_type),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DirectionsJob<'a> {
+    pub session_id: Uuid,
+    pub user_id: Uuid,
+    pub directions: &'a [Direction],
+    pub screen_type: ScreenType,
+    pub shared_copy: &'a Value,
+    pub hero_image: Option<&'a str>,
+    pub inline_pens: &'a [Option<Value>],
+    pub taste_slugs: &'a [Option<String>],
+    pub rag_memory: Option<&'a str>,
+}
+
+async fn draw_direction(worker: &dyn DirectionWorker, job: DirectionsJob<'_>, slot: usize) -> DirectionArtboardOutcome {
+    let DirectionsJob { session_id, user_id, screen_type, shared_copy, hero_image, .. } = job;
+    let dir = &job.directions[slot];
+    let outcome = |(frame, variables): Artboard| DirectionArtboardOutcome {
+        index: slot,
+        direction_id: dir.id.clone(),
+        screen_id: format!("design-{}", slot + 1),
+        frame,
+        variables,
+        used_fallback: false,
+        fallback_reason: None,
+        remaining_diagnostics: Vec::new(),
+        self_healed_diagnostics: Vec::new(),
+        timing: DirectionTiming::default(),
+    };
+
+    let inline = job.inline_pens.get(slot).cloned().flatten();
+    if let Some(artboard) = inline.and_then(|doc| normalize_worker_document(doc, slot, dir, screen_type)) {
+        let remaining_diagnostics = audit_single_artboard(&artboard.0, &artboard.1);
+        return DirectionArtboardOutcome { remaining_diagnostics, ..outcome(artboard) };
+    }
+
+    let taste_excerpt = job
+        .taste_slugs
+        .get(slot)
+        .and_then(|s| s.as_deref())
+        .and_then(|slug| crate::library::read_design_skill(&json!({"topic": "taste-references", "reference": slug})).ok());
+    let (system, user) = build_worker_prompts(slot, dir, screen_type, shared_copy, hero_image, taste_excerpt.as_deref(), job.rag_memory);
+    let ids = (session_id, user_id);
+    let place = (slot, dir, screen_type);
+    let started = Instant::now();
+    let mut drawn = ask_for_artboard(worker, ids, (system.clone(), user.clone()), place).await;
+    if let Err(reason) = &drawn {
+        tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: asking once more");
+        let again = format!(
+            "{user}\n\nYour previous reply couldn't be read: {reason}. \
+             Output ONLY one complete `.pen` JSON object, with fewer nodes if it ran long."
+        );
+        drawn = ask_for_artboard(worker, ids, (system, again), place).await;
+    }
+    let mut timing = DirectionTiming { drawing: started.elapsed(), repairing: Duration::ZERO };
+
+    let draft = match drawn {
+        Ok(artboard) => artboard,
+        Err(reason) => {
+            tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: using the template");
+            let template = build_fallback_artboard(slot, dir, screen_type, shared_copy, hero_image);
+            return DirectionArtboardOutcome { used_fallback: true, fallback_reason: Some(reason), timing, ..outcome(template) };
+        }
+    };
+
+    let draft_diagnostics = audit_single_artboard(&draft.0, &draft.1);
+    let has_photo_to_use = hero_image.is_some();
+    let fixable = |diags: &[String]| -> Vec<String> {
+        diags.iter().filter(|d| has_photo_to_use || !needs_a_new_photo(d)).cloned().collect()
+    };
+    let to_fix = fixable(&draft_diagnostics);
+    if to_fix.is_empty() {
+        return DirectionArtboardOutcome { remaining_diagnostics: draft_diagnostics, timing, ..outcome(draft) };
+    }
+
+    let started = Instant::now();
+    let repaired = repaired_artboard(worker, ids, &draft, &to_fix, place).await;
+    timing.repairing = started.elapsed();
+    if let Some(repaired) = repaired {
+        let remaining_diagnostics = audit_single_artboard(&repaired.0, &repaired.1);
+        let still_to_fix = fixable(&remaining_diagnostics);
+        if still_to_fix.len() <= to_fix.len() {
+            let self_healed_diagnostics = if still_to_fix.is_empty() { to_fix } else { Vec::new() };
+            return DirectionArtboardOutcome { remaining_diagnostics, self_healed_diagnostics, timing, ..outcome(repaired) };
+        }
+    }
+    DirectionArtboardOutcome { remaining_diagnostics: draft_diagnostics, timing, ..outcome(draft) }
+}
+
+pub fn draw_directions<'a>(worker: &'a dyn DirectionWorker, job: DirectionsJob<'a>) -> impl Stream<Item = DirectionArtboardOutcome> + Send + 'a {
+    (0..job.directions.len()).map(|slot| draw_direction(worker, job, slot)).collect::<FuturesUnordered<_>>()
+}
+
+fn blank_artboard(slot: usize, dir: &Direction, screen_type: ScreenType) -> Value {
+    let (w, h, gap) = screen_type.dimensions();
+    let paper = color_or(dir, 0, "#FFFFFF");
+    let ink = if hex_luminance(&paper).is_some_and(|l| l < 0.18) { "#F9FAFB" } else { "#111827" };
+    json!({
+        "id": format!("design-{}", slot + 1),
+        "name": artboard_name(slot, dir),
+        "type": "frame",
+        "layout": "vertical",
+        "x": (slot as u32) * (w + gap),
+        "y": 0,
+        "width": w,
+        "height": h,
+        "padding": 64,
+        "justifyContent": "center",
+        "alignItems": "center",
+        "fill": paper,
+        "children": [{
+            "id": format!("design-{}-name", slot + 1),
+            "type": "text",
+            "content": dir.name,
+            "fontFamily": dir.typography.heading,
+            "fontSize": 40,
+            "fill": ink
+        }]
+    })
+}
+
+pub fn side_by_side_canvas(directions: &[Direction], screen_type: ScreenType, outcomes: &[DirectionArtboardOutcome]) -> String {
+    let mut variables = Map::new();
+    let children: Vec<Value> = directions
+        .iter()
+        .enumerate()
+        .map(|(slot, dir)| match outcomes.iter().find(|outcome| outcome.index == slot) {
+            Some(outcome) => {
+                variables.extend(outcome.variables.clone());
+                outcome.frame.clone()
+            }
+            None => blank_artboard(slot, dir, screen_type),
+        })
+        .collect();
+    json!({"version": "1.0", "variables": variables, "children": children}).to_string()
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn generate_parallel_directions_canvas(
     worker: &dyn DirectionWorker,
     session_id: Uuid,
@@ -536,122 +736,10 @@ pub async fn generate_parallel_directions_canvas(
     taste_slugs: &[Option<String>],
     rag_memory: Option<&str>,
 ) -> MergedDirectionsCanvas {
-    let futures = directions.iter().enumerate().map(|(slot, dir)| {
-        let inline = inline_pens.get(slot).cloned().flatten();
-        let taste_excerpt = taste_slugs
-            .get(slot)
-            .and_then(|s| s.as_deref())
-            .and_then(|slug| crate::library::read_design_skill(&json!({"topic": "taste-references", "reference": slug})).ok());
-        async move {
-            let screen_id = format!("design-{}", slot + 1);
-            if let Some(inline_doc) = inline {
-                if let Some((frame, vars)) = normalize_worker_document(inline_doc, slot, dir, screen_type) {
-                    let diags = audit_single_artboard(&frame, &vars);
-                    return DirectionArtboardOutcome {
-                        index: slot,
-                        direction_id: dir.id.clone(),
-                        screen_id,
-                        frame,
-                        variables: vars,
-                        used_fallback: false,
-                        fallback_reason: None,
-                        remaining_diagnostics: diags,
-                        self_healed_diagnostics: Vec::new(),
-                    };
-                }
-            }
-
-            let (system, user) = build_worker_prompts(slot, dir, screen_type, shared_copy, hero_image, taste_excerpt.as_deref(), rag_memory);
-            let ids = (session_id, user_id);
-            let place = (slot, dir, screen_type);
-            let mut drawn = ask_for_artboard(worker, ids, (system.clone(), user.clone()), place).await;
-            if let Err(reason) = &drawn {
-                tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: asking once more");
-                let again = format!(
-                    "{user}\n\nYour previous reply couldn't be read: {reason}. \
-                     Output ONLY one complete `.pen` JSON object, with fewer nodes if it ran long."
-                );
-                drawn = ask_for_artboard(worker, ids, (system.clone(), again), place).await;
-            }
-
-            let (mut frame, mut vars) = match drawn {
-                Ok(artboard) => artboard,
-                Err(reason) => {
-                    tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: using the template");
-                    let (frame, vars) = build_fallback_artboard(slot, dir, screen_type, shared_copy, hero_image);
-                    return DirectionArtboardOutcome {
-                        index: slot,
-                        direction_id: dir.id.clone(),
-                        screen_id,
-                        frame,
-                        variables: vars,
-                        used_fallback: true,
-                        fallback_reason: Some(reason),
-                        remaining_diagnostics: Vec::new(),
-                        self_healed_diagnostics: Vec::new(),
-                    };
-                }
-            };
-
-            let pass1_diags = audit_single_artboard(&frame, &vars);
-            let mut remaining = pass1_diags.clone();
-            let mut healed = Vec::new();
-            let has_photo_to_use = hero_image.is_some();
-            let fixable = |diags: &[String]| -> Vec<String> {
-                diags.iter().filter(|d| has_photo_to_use || !needs_a_new_photo(d)).cloned().collect()
-            };
-            let to_fix = fixable(&pass1_diags);
-
-            if !to_fix.is_empty() {
-                let repair_prompt = format!(
-                    "{user}\n\nYour previous `.pen` draft triggered these layout/contrast diagnostics:\n- {}\n\
-                     Fix every listed issue and output ONLY the corrected `.pen` JSON object.",
-                    to_fix.join("\n- ")
-                );
-                if let Ok((fixed_frame, fixed_vars)) = ask_for_artboard(worker, ids, (system, repair_prompt), place).await {
-                    let pass2_diags = audit_single_artboard(&fixed_frame, &fixed_vars);
-                    let still_to_fix = fixable(&pass2_diags);
-                    if still_to_fix.len() <= to_fix.len() {
-                        frame = fixed_frame;
-                        vars = fixed_vars;
-                        if still_to_fix.is_empty() {
-                            healed = to_fix;
-                        }
-                        remaining = pass2_diags;
-                    }
-                }
-            }
-
-            DirectionArtboardOutcome {
-                index: slot,
-                direction_id: dir.id.clone(),
-                screen_id,
-                frame,
-                variables: vars,
-                used_fallback: false,
-                fallback_reason: None,
-                remaining_diagnostics: remaining,
-                self_healed_diagnostics: healed,
-            }
-        }
-    });
-
-    let outcomes = join_all(futures).await;
-    let mut merged_vars = Map::new();
-    let mut children = Vec::with_capacity(outcomes.len());
-    for outcome in &outcomes {
-        for (k, v) in &outcome.variables {
-            merged_vars.insert(k.clone(), v.clone());
-        }
-        children.push(outcome.frame.clone());
-    }
-    let canvas_pen = json!({
-        "version": "1.0",
-        "variables": merged_vars,
-        "children": children
-    })
-    .to_string();
-
+    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, inline_pens, taste_slugs, rag_memory };
+    let mut outcomes: Vec<DirectionArtboardOutcome> = draw_directions(worker, job).collect().await;
+    outcomes.sort_by_key(|outcome| outcome.index);
+    let canvas_pen = side_by_side_canvas(directions, screen_type, &outcomes);
     MergedDirectionsCanvas { canvas_pen, outcomes }
 }
 
@@ -996,7 +1084,7 @@ mod tests {
         .to_string()
     }
 
-    async fn one_direction(worker: &ScriptedWorker) -> DirectionArtboardOutcome {
+    async fn one_direction(worker: &dyn DirectionWorker) -> DirectionArtboardOutcome {
         let copy = json!({"brand": "Prezip", "headline": "Kaos santai, dibuat dengan jujur", "primary_cta": "Shop di Shopify"});
         generate_parallel_directions_canvas(worker, Uuid::nil(), Uuid::nil(), &sample_directions()[..1], ScreenType::WebApp, &copy, None, &[], &[], None)
             .await
@@ -1079,5 +1167,69 @@ mod tests {
         let outcome = one_direction(&worker).await;
         assert_eq!(worker.prompts.lock().unwrap().len(), 1, "a worker can't make photos, so it isn't asked to: {:?}", outcome.remaining_diagnostics);
         assert!(outcome.remaining_diagnostics.iter().any(|d| d.starts_with("Taste (imagery)")), "{:?}", outcome.remaining_diagnostics);
+    }
+
+    fn artboard_with_a_pale_line() -> String {
+        let mut doc: Value = serde_json::from_str(&clean_artboard(&["Kaos santai", "Rp 249.000"])).unwrap();
+        doc["children"][0]["children"][1]["fill"] = json!("#F3F4F6");
+        doc.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_repair_edits_the_draft_instead_of_drawing_it_again() {
+        let ops = json!({"ops": [{"op": "update", "id": "line-1", "props": {"fill": "#111827"}}]}).to_string();
+        let worker = ScriptedWorker::new(vec![Ok(artboard_with_a_pale_line()), Ok(ops)]);
+        let outcome = one_direction(&worker).await;
+        let prompts = worker.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2, "{:?}", outcome.remaining_diagnostics);
+        assert!(prompts[1].contains("\"line-1\"") && prompts[1].contains("Rp 249.000"), "the worker is shown the draft it repairs: {}", prompts[1]);
+        assert_eq!(outcome.frame["children"][1]["fill"], "#111827");
+        assert_eq!(outcome.frame["children"][0]["content"], "Kaos santai", "the rest of the draft stays as it was");
+        assert!(outcome.remaining_diagnostics.is_empty(), "{:?}", outcome.remaining_diagnostics);
+        assert!(!outcome.self_healed_diagnostics.is_empty());
+    }
+
+    #[tokio::test]
+    async fn one_bad_edit_does_not_lose_the_good_ones() {
+        let ops = json!({"ops": [
+            {"op": "update", "id": "not-in-the-draft", "props": {"fill": "#111827"}},
+            {"op": "update", "id": "line-1", "props": {"fill": "#111827"}}
+        ]})
+        .to_string();
+        let worker = ScriptedWorker::new(vec![Ok(artboard_with_a_pale_line()), Ok(ops)]);
+        let outcome = one_direction(&worker).await;
+        assert_eq!(outcome.frame["children"][1]["fill"], "#111827");
+        assert!(outcome.remaining_diagnostics.is_empty(), "{:?}", outcome.remaining_diagnostics);
+    }
+
+    #[tokio::test]
+    async fn a_repair_cannot_drop_move_or_add_an_artboard() {
+        for op in [
+            json!({"op": "remove", "id": "design-1"}),
+            json!({"op": "update", "id": "design-1", "props": {"x": 4000}}),
+            json!({"op": "insert", "parent_id": "root", "node": {"id": "extra", "type": "frame", "width": 10, "height": 10}}),
+        ] {
+            let worker = ScriptedWorker::new(vec![Ok(artboard_with_a_pale_line()), Ok(json!({"ops": [op]}).to_string())]);
+            let outcome = one_direction(&worker).await;
+            assert_eq!((&outcome.frame["id"], &outcome.frame["x"]), (&json!("design-1"), &json!(0)), "{op}");
+            assert_eq!(outcome.frame["children"][0]["content"], "Kaos santai", "{op}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_outcome_says_how_long_drawing_and_repairing_took() {
+        struct SlowWorker(ScriptedWorker);
+        #[async_trait]
+        impl DirectionWorker for SlowWorker {
+            async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String) -> Result<String, String> {
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                self.0.generate_artboard(session_id, user_id, system, user).await
+            }
+        }
+        let ops = json!({"ops": [{"op": "update", "id": "line-1", "props": {"fill": "#111827"}}]}).to_string();
+        let repaired = one_direction(&SlowWorker(ScriptedWorker::new(vec![Ok(artboard_with_a_pale_line()), Ok(ops)]))).await;
+        assert!(repaired.timing.drawing.as_millis() >= 40 && repaired.timing.repairing.as_millis() >= 40, "{:?}", repaired.timing);
+        let clean = one_direction(&SlowWorker(ScriptedWorker::new(vec![Ok(clean_artboard(&["Kaos santai"]))]))).await;
+        assert!(clean.timing.repairing.is_zero(), "{:?}", clean.timing);
     }
 }

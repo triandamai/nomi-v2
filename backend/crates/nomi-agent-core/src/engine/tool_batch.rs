@@ -302,6 +302,8 @@ pub(super) async fn resolve_tool_batch_in_reply(
     let switches = crate::tools::ToolSwitches::load(conn).await;
     let own_tools = always_on_own_tools(agent);
     let mut tool_results = Vec::new();
+    let (agent_type, agent_name) = (agent.agent_type(), agent.display_name());
+    let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills() };
     for block in tool_use_blocks {
         if let ContentBlock::ToolUse { id, name, input, .. } = block {
             // A command shows itself and how long it has run, so a long install never looks
@@ -437,8 +439,6 @@ pub(super) async fn resolve_tool_batch_in_reply(
             {
                 // A generic tool this agent is offered (web, records, reminders, background
                 // tasks, speaking, attached files) runs straight away.
-                let (agent_type, agent_name) = (agent.agent_type(), agent.display_name());
-                let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills() };
                 match tool.execute(conn, &ctx, input.clone()).await {
                     Ok(outcome) => {
                         tool_media = outcome.media;
@@ -450,7 +450,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 (crate::prompts::MEMBER_TOOL_NEVER_RESULT.to_string(), true, None)
             } else if let Some((_, approved)) = already_decided.iter().find(|(decided_id, _)| decided_id == id) {
                 if *approved {
-                    match execute_agent_tool(conn, registry, agent, session_id, agent_session_id, user_id, name, input.clone()).await {
+                    match execute_agent_tool(conn, registry, agent, &ctx, name, input.clone()).await {
                         Ok(outcome) => {
                             tool_media = outcome.media;
                             (outcome.display_text, false, outcome.block)
@@ -468,7 +468,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
             {
                 (USER_DENIED_RESULT.to_string(), true, None)
             } else {
-                match execute_agent_tool(conn, registry, agent, session_id, agent_session_id, user_id, name, input.clone()).await {
+                match execute_agent_tool(conn, registry, agent, &ctx, name, input.clone()).await {
                     Ok(outcome) => {
                         tool_media = outcome.media;
                         (outcome.display_text, false, outcome.block)
@@ -536,17 +536,15 @@ pub(super) async fn execute_agent_tool(
     conn: &mut PoolConnection<Postgres>,
     registry: &AgentRegistry,
     agent: &dyn SubAgent,
-    session_id: Uuid,
-    agent_session_id: Uuid,
-    user_id: Uuid,
+    ctx: &ToolContext<'_>,
     name: &str,
     input: serde_json::Value,
 ) -> Result<crate::content_block::ToolOutcome, String> {
     if name == CREATE_AGENT_TOOL_NAME && agent.creates_crew_members() {
         let Some(catalog) = registry.tool_catalog() else { return Err("the tool catalog isn't available".to_string()) };
-        return crate::tool_finder::create_agent(conn, registry, catalog, user_id, &input).await.map(crate::content_block::ToolOutcome::text);
+        return crate::tool_finder::create_agent(conn, registry, catalog, ctx.user_id, &input).await.map(crate::content_block::ToolOutcome::text);
     }
-    agent.execute_tool(conn, session_id, agent_session_id, user_id, name, input).await
+    agent.execute_tool_live(conn, ctx, name, input).await
 }
 
 /// Templated, non-LLM description of a failed tool call — kept generic in the engine (unlike a

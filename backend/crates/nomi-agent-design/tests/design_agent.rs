@@ -3,6 +3,7 @@
 
 use nomi_agent_core::SubAgent;
 use nomi_agent_design::DesignAgent;
+use nomi_test_support::{TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -785,4 +786,92 @@ async fn in_a_presentation_project_sora_reads_that_she_owns_it_and_gets_no_hando
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(nomi_agent_core::prompts::MEDIA_FLOW_GUIDE) && context.contains(nomi_agent_core::prompts::FLOW_MEDIA_APPROVED), "{context}");
     assert!(!context.contains("create_handoff") && !context.contains(nomi_agent_core::prompts::BUILD_FLOW_GUIDE), "{context}");
+}
+
+async fn open_studio(session_id: Uuid) -> rumqttc::EventLoop {
+    let mut options = nomi_realtime::broker_options(format!("test-sub-{session_id}"), TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT);
+    options.set_keep_alive(std::time::Duration::from_secs(5));
+    let (client, mut events) = rumqttc::AsyncClient::new(options, 16);
+    client.subscribe(format!("chat/{session_id}/stream"), rumqttc::QoS::AtMostOnce).await.unwrap();
+    while !matches!(events.poll().await.unwrap(), rumqttc::Event::Incoming(rumqttc::Packet::SubAck(_))) {}
+    events
+}
+
+async fn next_update(studio: &mut rumqttc::EventLoop) -> serde_json::Value {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let rumqttc::Event::Incoming(rumqttc::Packet::Publish(update)) = studio.poll().await.unwrap() {
+                return serde_json::from_slice(&update.payload).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("the studio heard nothing")
+}
+
+struct OneAtATime {
+    pool: PgPool,
+}
+
+impl OneAtATime {
+    async fn wait_until_undrawn(&self, session_id: Uuid, wanted: usize) -> Result<(), String> {
+        for _ in 0..200 {
+            let mut conn = self.pool.acquire().await.unwrap();
+            let newest = nomi_agent_core::design_artifact::latest(&mut conn, session_id).await.unwrap();
+            if newest.is_some_and(|(_, manifest)| manifest.drawing.len() == wanted) {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        Err(format!("the studio never showed a canvas with {wanted} design(s) still to come"))
+    }
+}
+
+#[async_trait::async_trait]
+impl nomi_agent_design::directions_engine::DirectionWorker for OneAtATime {
+    async fn generate_artboard(&self, session_id: Uuid, _user_id: Uuid, _system: String, user: String) -> Result<String, String> {
+        let (wait_for, headline) = match user.contains("(id: editorial)") {
+            true => (Some(1), "Kaos santai"),
+            false => (None, "Belanja tenang"),
+        };
+        if let Some(left) = wait_for {
+            self.wait_until_undrawn(session_id, left).await?;
+        }
+        Ok(json!({"version": "1.0", "variables": {}, "children": [{
+            "id": "root", "type": "frame", "layout": "vertical", "gap": 24, "padding": 48, "width": 1280, "height": 900, "fill": "#FFFFFF",
+            "children": [{"id": "headline", "type": "text", "content": headline, "fontFamily": "Inter", "fontSize": 60, "fill": "#111827"}]
+        }]})
+        .to_string())
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_design_is_in_the_studio_while_the_others_are_still_being_drawn(pool: PgPool) {
+    use nomi_agent_core::design_artifact;
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Prezip') RETURNING id").fetch_one(&pool).await.unwrap();
+    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', $2) RETURNING id")
+        .bind(org_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(OneAtATime { pool: pool.clone() }));
+
+    let mut studio = open_studio(session_id).await;
+    let publisher = nomi_realtime::MqttPublisher::connect(TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT, &format!("test-pub-{session_id}"));
+    let ctx = nomi_agent_core::ToolContext { mqtt: Some((&publisher, Uuid::new_v4())), ..nomi_agent_core::ToolContext::new(session_id, Uuid::new_v4(), user_id, "design", "Sora") };
+    let said = sora.execute_tool_live(&mut conn, &ctx, "generate_visual_directions", input).await.unwrap();
+    assert_eq!(next_update(&mut studio).await, json!({"kind": "DesignChanged", "tool": "generate_visual_directions"}), "an open studio hears about the first design");
+
+    assert!(!said.display_text.contains("plain template"), "both designs were drawn: {}", said.display_text);
+    let versions = design_artifact::list(&mut conn, session_id).await.unwrap();
+    assert_eq!(versions.len(), 1, "one version fills up; it isn't one version per design");
+    assert!(versions[0].manifest.drawing.is_empty(), "nothing is left to draw: {:?}", versions[0].manifest.drawing);
+    let files = design_artifact::files(&mut conn, session_id, 1).await.unwrap();
+    assert!(files[0].content.contains("Kaos santai") && files[0].content.contains("Belanja tenang"), "{}", files[0].content);
 }
