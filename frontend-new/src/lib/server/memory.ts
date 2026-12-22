@@ -1,5 +1,5 @@
 import { isRedirect } from '@sveltejs/kit';
-import type { MemoryItem, MemoryProfileData } from '$lib/adapters/api';
+import type { DesignTasteLesson, MemoryItem, MemoryProfileData } from '$lib/adapters/api';
 import type { MemorySettingsChange, MemorySettingsValues } from '$lib/ds/settings/MemorySettings.svelte';
 import { apiFetch, type ApiEvent } from './api';
 import { readApiError } from './apiError';
@@ -40,6 +40,9 @@ async function read<T>(event: ApiEvent, path: string): Promise<T | null> {
 	const response = await call(event, path);
 	return response.ok ? ((await response.json()) as T) : null;
 }
+
+export const loadDesignTaste = async (event: ApiEvent) => (await read<{ lessons: DesignTasteLesson[] }>(event, '/api/memory/design'))?.lessons ?? null;
+export const forgetDesignTaste = (event: ApiEvent, id: string) => send(event, `/api/memory/design/${encodeURIComponent(id)}`, 'DELETE');
 
 type Saved<T> = { ok: true; data: T } | { ok: false; status: number; code?: string; message: string };
 

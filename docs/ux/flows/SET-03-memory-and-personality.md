@@ -16,11 +16,13 @@ As a user, I want to see, edit or delete what Nomi remembers about me and tune i
 - Every remembered fact is listed with where it came from; each can be edited or deleted.
 - Auto-memory can be switched off; export gives a JSON file.
 - Personality changes can be rolled back.
+- What Sora learned about the person's design taste is listed in plain words, and each item can be forgotten after a confirm.
 
 ## Happy path
 1. Open `/(app)/settings/memory` (`GET /api/memory`, `/api/memory/settings`, `/api/memory/profile`, `/api/personality/history`) to inspect profile facts seeded at `/first-run` (`AUTH-06`) alongside facts learned during crew chats.
 2. Filter or search memories, edit a fact inline, delete outdated items, toggle **Auto-memory** on/off, or click **Export JSON** to download your memory archive.
 3. Review or tune how Nomi sounds (backed by the **Personality** core sub-agent) and roll back to any earlier personality version in one click.
+4. Under **What Sora learned about your taste** (`GET /api/memory/design`), see each direction picked and each comment Sora applied, with its subject, fonts, colour and date, then **Forget it** and confirm (`DELETE /api/memory/design/:id`).
 
 ## States
 | State | Behaviour |
@@ -48,7 +50,7 @@ As a user, I want to see, edit or delete what Nomi remembers about me and tune i
 ## Design system decisions
 - Ported from `$lib/ds`: memory list and personality rollback rows built with `$lib/ui` `Card`, `SettingRow`, and `Dialog`.
 - New in `$lib/ui`: none.
-- Route-local: `src/routes/(app)/settings/memory/+page.svelte`.
+- Route-local: `src/routes/(app)/settings/memory/+page.svelte`, and `DesignTasteSection.svelte` (built on `$lib/ui`: `Card`, `Button`, `Dialog`, `StateBanner`).
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light
