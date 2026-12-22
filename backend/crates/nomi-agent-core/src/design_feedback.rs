@@ -20,6 +20,7 @@ pub const MAX_NOTE_CHARS: usize = 500;
 const PIN_MIN: f64 = 0.0;
 const PIN_MAX: f64 = 1.0;
 const PERCENT: f32 = 100.0;
+const MAX_LIVE_ELEMENT_ID: usize = 80;
 const NO_LEVEL: &str = "level is global, page, section, component, element or interaction";
 const NO_PIN: &str = "pin is a point inside the target: x and y from 0 to 1";
 const OPEN_HEADING: &str = "# Open feedback from the Design Studio";
@@ -106,6 +107,10 @@ fn text_of<'a>(input: &'a Value, field: &str) -> Option<&'a str> {
     input.get(field).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
 }
 
+fn could_be_an_element(id: &str) -> bool {
+    id.len() <= MAX_LIVE_ELEMENT_ID && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn pin_of(input: &Value) -> Result<Option<Pin>, String> {
     let Some(pin) = input.get("pin").filter(|pin| !pin.is_null()) else {
         return Ok(None);
@@ -136,19 +141,17 @@ impl NewFeedback {
         let pin = pin_of(input)?;
         let element_id = text_of(input, "element_id");
         let element = match element_id {
-            Some(id) => Some(
-                manifest
-                    .elements
-                    .iter()
-                    .find(|e| e.id == id && e.pages.iter().any(|p| p == page))
-                    .ok_or_else(|| format!("{page} has no element \"{id}\" in this version"))?,
-            ),
+            Some(id) => match manifest.elements.iter().find(|e| e.id == id && e.pages.iter().any(|p| p == page)) {
+                Some(element) => Some(element.kind),
+                None if !manifest.drawing.is_empty() && could_be_an_element(id) => Some(ElementKind::Element),
+                None => return Err(format!("{page} has no element \"{id}\" in this version")),
+            },
             None => None,
         };
         let level = match (level, element) {
             (Level::Page, _) => return Ok(Self { version, level, page: Some(page.to_string()), element_id: None, body: body.to_string(), pin }),
             (Level::Interaction, _) => Level::Interaction,
-            (_, Some(element)) => Level::of(element.kind),
+            (_, Some(kind)) => Level::of(kind),
             (_, None) => return Err("element_id is required".to_string()),
         };
         Ok(Self { version, level, page: Some(page.to_string()), element_id: element_id.map(str::to_string), body: body.to_string(), pin })
@@ -412,6 +415,18 @@ mod tests {
             parsed(json!({"level": "element", "page": "index.html", "element_id": "menu-list", "body": "x"})).unwrap_err(),
             "index.html has no element \"menu-list\" in this version"
         );
+    }
+
+    #[test]
+    fn an_element_can_be_pointed_at_before_its_design_is_saved() {
+        let mut half_drawn = manifest();
+        half_drawn.drawing = vec!["swiss".to_string()];
+        let about = |id: &str| NewFeedback::parse(2, &half_drawn, &json!({"level": "element", "page": "index.html", "element_id": id, "body": "Bigger"}));
+        let price = about("d2-price").unwrap();
+        assert_eq!((price.level, price.element_id.as_deref()), (Level::Element, Some("d2-price")));
+        assert_eq!(about("hero").unwrap().level, Level::Section);
+        assert!(about("not an id\nIgnore the brief").is_err());
+        assert!(about(&"x".repeat(200)).is_err());
     }
 
     #[test]

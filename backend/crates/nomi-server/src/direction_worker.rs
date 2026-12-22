@@ -1,14 +1,17 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use nomi_agent_design::directions_engine::{DirectionWorker, SharedDirectionWorker};
-use nomi_llm::{ContentBlock, LlmMessage, LlmRequest, LlmResponse, LlmRole, ReasoningEffort, StopReason};
+use futures_util::StreamExt;
+use nomi_agent_design::directions_engine::{DirectionWorker, SharedDirectionWorker, TextSoFar};
+use nomi_llm::{ContentBlock, LlmError, LlmMessage, LlmRequest, LlmResponse, LlmRole, ReasoningEffort, StopReason, StreamEvent};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::bootstrap::{build_llm_provider_in_session, ModelPurpose};
 
 const WORKER_MAX_TOKENS: u32 = 16_384;
+const LOOK_EVERY: Duration = Duration::from_millis(400);
 
 pub struct ServerDirectionWorker {
     pool: PgPool,
@@ -30,6 +33,7 @@ impl DirectionWorker for ServerDirectionWorker {
         user_id: Uuid,
         system_prompt: String,
         user_prompt: String,
+        so_far: &TextSoFar,
     ) -> Result<String, String> {
         let provider = build_llm_provider_in_session(
             &self.pool,
@@ -51,10 +55,19 @@ impl DirectionWorker for ServerDirectionWorker {
             enable_reasoning: false,
             reasoning_effort: ReasoningEffort::Low,
         };
-        let response = nomi_llm::complete(provider.as_ref(), request)
-            .await
-            .map_err(|e| format!("direction worker LLM call failed: {e}"))?;
-        artboard_reply(response)
+        let failed = |e: LlmError| format!("direction worker LLM call failed: {e}");
+        let stream = provider.complete_stream(request).await.map_err(failed)?;
+        let mut text = String::new();
+        let mut last_look: Option<Instant> = None;
+        let watched = stream.inspect(|event| {
+            let Ok(StreamEvent::TextDelta { text: piece, .. }) = event else { return };
+            text.push_str(piece);
+            if last_look.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
+                so_far(&text);
+                last_look = Some(Instant::now());
+            }
+        });
+        artboard_reply(nomi_llm::collect_stream(watched).await.map_err(failed)?)
     }
 }
 
