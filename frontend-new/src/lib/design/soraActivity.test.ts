@@ -1,3 +1,5 @@
+import type { ChatEvent } from '$lib/chat/events';
+import type { DesignDrawingEvent, PenElement } from './liveDrawing';
 import { describe, expect, it } from 'vitest';
 import { applyChatEventToSora, createSoraTracker, extractStreamTarget } from './soraActivity';
 
@@ -31,6 +33,48 @@ describe('soraActivity', () => {
 		tracker = applyChatEventToSora(tracker, { kind: 'TurnCompleted', turn_job_id: 'j1', message_id: 'm1' });
 		expect(tracker.state.active).toBe(false);
 		expect(tracker.shouldRefresh).toBe(true);
+	});
+
+	it('follows the element Sora is drawing and says what it is', () => {
+		const part = (step: number, path: number[], node: PenElement): DesignDrawingEvent => ({
+			kind: 'DesignDrawing',
+			version: 1,
+			direction_id: 'editorial',
+			screen_id: 'design-1',
+			step,
+			parts: [{ path, node }],
+		});
+		let tracker = applyChatEventToSora(createSoraTracker(), part(1, [], { id: 'design-1', type: 'frame', children: [] }));
+		expect(tracker.state.active).toBe(true);
+		expect(tracker.shouldRefresh).toBe(false);
+
+		tracker = applyChatEventToSora(tracker, part(2, [0], { id: 'd1-headline', type: 'text', content: 'Kopi pagi, siap diambil sebelum kereta datang' }));
+		expect(tracker.state).toMatchObject({ targetId: 'd1-headline', label: 'Writing “Kopi pagi, siap diambil sebelum…”' });
+		tracker = applyChatEventToSora(tracker, part(3, [1], { id: 'd1-photo', type: 'rectangle', fill: { type: 'image', src: '_images/kopi.jpg' } }));
+		expect(tracker.state.label).toBe('Placing a photo');
+		tracker = applyChatEventToSora(tracker, part(4, [2], { id: 'd1-menu', type: 'frame', name: 'Menu' }));
+		expect(tracker.state.label).toBe('Drawing Menu');
+		tracker = applyChatEventToSora(tracker, { kind: 'DesignChanged', tool: 'generate_visual_directions' });
+		expect(tracker.state.drawing?.artboards['design-1'].frame.children).toHaveLength(3);
+	});
+
+	it('keeps what is drawn when the crew reports its phase again', () => {
+		const opened: DesignDrawingEvent = {
+			kind: 'DesignDrawing',
+			version: 1,
+			direction_id: 'editorial',
+			screen_id: 'design-1',
+			step: 1,
+			parts: [{ path: [], node: { id: 'design-1', type: 'frame', children: [] } }],
+		};
+		const drawn = applyChatEventToSora(createSoraTracker(), opened);
+		const later = applyChatEventToSora(drawn, {
+			kind: 'AgentPhaseChanged',
+			agent_display_name: 'Sora',
+			phase: 'running_tool',
+			detail: 'generate_visual_directions',
+		} as ChatEvent);
+		expect(later.state.drawing?.artboards['design-1']).toBeDefined();
 	});
 
 	it('tracks screenshot_preview inspection target without forcing a refresh', () => {

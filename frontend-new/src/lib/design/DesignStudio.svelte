@@ -4,6 +4,7 @@
 		BadgeCheck,
 		Check,
 		CheckCircle2,
+		CircleDashed,
 		ChevronDown,
 		ChevronLeft,
 		Download,
@@ -43,6 +44,7 @@
 	import { buildStudioSceneModel, type StudioHitResult } from '$lib/design/openPencilCanvas';
 	import { exportVersion, fileSize, saveFile, type ExportFormat } from '$lib/design/studioExport';
 	import { connectChat } from '$lib/chat/events';
+	import { stillBeingDrawn, withLiveArtboards } from '$lib/design/liveDrawing';
 	import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 	import {
 		CANVAS_ARTBOARD_WIDTHS,
@@ -375,6 +377,35 @@
 
 	const canvasKey = $derived(current ? `${sessionId}:${current.version}` : null);
 	const undrawn = $derived(current?.drawing ?? []);
+	const designsReady = $derived(m.studio_designs_ready({ ready: String(directionList.length - undrawn.length), total: String(directionList.length) }));
+	const canvasActivity = $derived(
+		soraActivity && { ...soraActivity, drawing: soraActivity.drawing && undrawn.length > 0 ? stillBeingDrawn(soraActivity.drawing, undrawn) : null },
+	);
+	const soraDrawing = $derived(undrawn.length > 0 && Boolean(soraActivity?.active));
+
+	const QUIET_AFTER_DRAWING_MS = 3_000;
+	const QUIET_ON_ARRIVAL_MS = 45_000;
+	let sawSoraDraw = false;
+	let soraStopped = $state(false);
+
+	$effect(() => {
+		soraStopped = false;
+		if (undrawn.length === 0) return;
+		if (soraDrawing) {
+			sawSoraDraw = true;
+			directionSent = false;
+			return;
+		}
+		const timer = setTimeout(() => (soraStopped = true), sawSoraDraw ? QUIET_AFTER_DRAWING_MS : QUIET_ON_ARRIVAL_MS);
+		return () => clearTimeout(timer);
+	});
+
+	function askToFinish() {
+		const designs = directionList
+			.flatMap((dir, idx) => (undrawn.includes(dir.id) ? [m.studio_direction_slot({ number: String(idx + 1) })] : []))
+			.join(', ');
+		void sendDirectionMessage(m.studio_stopped_request({ designs }));
+	}
 	let themeOverride = $state<string | null>(null);
 	let pen = $state<{ token: string; canvas: string | null; load: PenLoad } | null>(null);
 
@@ -400,7 +431,8 @@
 				: { state: 'loading' }
 			: null,
 	);
-	const penJson = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
+	const savedPen = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
+	const penJson = $derived(withLiveArtboards(savedPen, soraActivity?.drawing ?? null, current?.version ?? null, undrawn));
 	let fontsLoaded = $state(0);
 	const openPencilModel = $derived.by(() => {
 		void fontsLoaded;
@@ -1697,6 +1729,20 @@
 	</div>
 {/snippet}
 
+{#snippet stoppedNotice()}
+	<div class="ds-stopped" role="status" data-testid="sora-stopped">
+		<div class="ds-ready-copy">
+			<span class="ds-ready-title">{m.studio_stopped_title()}</span>
+			<span class="ds-ready-sub">{designsReady}</span>
+		</div>
+		{#if !directionSent}
+			<Button variant="secondary" size="md" disabled={sendingDirection} onclick={askToFinish}>
+				<span>{m.studio_stopped_ask()}</span>
+			</Button>
+		{/if}
+	</div>
+{/snippet}
+
 {#snippet guidedRail()}
 	<aside class="ds-rail" aria-label={m.studio_sora_panel()} data-testid="sora-guided-rail">
 		{#if !isCompact && !isTablet}
@@ -1732,22 +1778,28 @@
 				<span class="ds-sora-name">Sora</span>
 			</div>
 
-			{#if current && penNotice?.kind !== 'failed'}
+			{#if soraStopped}
+				{@render stoppedNotice()}
+			{:else if current && penNotice?.kind !== 'failed'}
 				<div class="ds-ready-card" role="status">
 					<span class="ds-ready-icon" aria-hidden="true">
-						<Icon icon={CheckCircle2} size={16} />
+						<Icon icon={undrawn.length > 0 ? CircleDashed : CheckCircle2} size={16} />
 					</span>
 					<div class="ds-ready-copy">
 						<span class="ds-ready-title">
 							{#if undrawn.length > 0}
-								{m.studio_designs_ready({ ready: String(directionList.length - undrawn.length), total: String(directionList.length) })}
+								{designsReady}
 							{:else}
 								{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
 							{/if}
 						</span>
-						<span class="ds-ready-sub">
-							{activeDirection?.name ?? current.title} v{current.version}
-						</span>
+						{#if soraDrawing && soraActivity?.label}
+							<span class="ds-ready-sub" aria-hidden="true">{soraActivity.label}</span>
+						{:else}
+							<span class="ds-ready-sub">
+								{activeDirection?.name ?? current.title} v{current.version}
+							</span>
+						{/if}
 					</div>
 					{#if isCurrentApproved}
 						<Badge tone="accent">{m.studio_approved()}</Badge>
@@ -2120,6 +2172,12 @@
 			</div>
 		{/if}
 
+		{#if soraStopped && (embedded || (isCompact && mobilePane === 'canvas'))}
+			<div class="ds-notice-strip">
+				{@render stoppedNotice()}
+			</div>
+		{/if}
+
 		{#if embedded && directionSent}
 			<div class="ds-notice-strip">
 				<div class="ds-status-bar" role="status">
@@ -2221,7 +2279,7 @@
 								bind:panX
 								bind:panY
 								bind:inspectorOpen
-								{soraActivity}
+								soraActivity={canvasActivity}
 								{themeOverride}
 								onThemeOverride={(next) => (themeOverride = next)}
 								{directionSlots}
@@ -2761,6 +2819,20 @@
 		font-size: var(--nv-text-body);
 		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
+	}
+
+	.ds-stopped {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.ds-sora-identity + .ds-stopped {
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
 	}
 
 	.ds-ready-card {

@@ -17,7 +17,8 @@
 		type StudioSceneModel,
 	} from '$lib/design/openPencilCanvas';
 	import { loadStudioFonts } from '$lib/design/studioFonts';
-	import type { SoraCanvasActivity } from '$lib/design/soraActivity';
+	import { labelForElement, type SoraCanvasActivity } from '$lib/design/soraActivity';
+	import { newestElement } from '$lib/design/liveDrawing';
 
 	export type CanvasPin = {
 		number: number;
@@ -201,8 +202,60 @@
 		return () => clearInterval(timer);
 	});
 
+	const FADE_MS = 280;
+	const liveScreens = $derived(Object.keys(soraActivity?.drawing?.artboards ?? {}));
+	let shownElements: Set<string> | null = null;
+	const arrivedAt = new Map<string, number>();
+	let fadeTick = $state(0);
+
+	function elementsOnLiveScreens(): Array<{ id: string; parentId: string | null }> {
+		return model.frames
+			.filter((frame) => liveScreens.includes(frame.id))
+			.flatMap((frame) => model.graph.flattenTree(frame.nodeId).map(({ node }) => ({ id: node.id, parentId: node.parentId })));
+	}
+
+	$effect(() => {
+		if (liveScreens.length === 0) {
+			shownElements = null;
+			arrivedAt.clear();
+			return;
+		}
+		const elements = elementsOnLiveScreens();
+		const before = shownElements;
+		shownElements = new Set(elements.map((element) => element.id));
+		if (!before || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		const now = performance.now();
+		for (const { id, parentId } of elements) {
+			const arrivesWithParent = parentId !== null && !before.has(parentId);
+			if (!before.has(id) && !arrivesWithParent) arrivedAt.set(id, now);
+		}
+		if (arrivedAt.size === 0) return;
+		let frame = requestAnimationFrame(function fade() {
+			fadeTick = performance.now();
+			if (arrivedAt.size > 0) frame = requestAnimationFrame(fade);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
+
+	function fadeArrivals(): Array<{ node: { opacity: number }; prev: number }> {
+		const faded: Array<{ node: { opacity: number }; prev: number }> = [];
+		const now = performance.now();
+		for (const [id, start] of arrivedAt) {
+			const node = model.graph.getNode(id);
+			const progress = (now - start) / FADE_MS;
+			if (!node || progress >= 1) {
+				arrivedAt.delete(id);
+				continue;
+			}
+			faded.push({ node, prev: node.opacity });
+			node.opacity *= 1 - (1 - progress) ** 3;
+		}
+		return faded;
+	}
+
 	function paint() {
 		if (!canvasEl) return;
+		const savedOpacity = fadeArrivals();
 		const styles = hostEl ? getComputedStyle(hostEl) : null;
 		const accentCss = styles?.getPropertyValue('--nv-accent').trim() || undefined;
 		const componentCss = styles?.getPropertyValue('--nv-violet').trim() || undefined;
@@ -248,6 +301,7 @@
 				},
 			});
 		} finally {
+			for (const entry of savedOpacity) entry.node.opacity = entry.prev;
 			for (const entry of savedClips) entry.node.clipsContent = entry.prev;
 			for (const entry of savedVisibility) entry.node.visible = entry.prev;
 		}
@@ -258,6 +312,7 @@
 		void size.h;
 		void assetTick;
 		void themeTick;
+		void fadeTick;
 		void activeFrame;
 		paint();
 	});
@@ -546,6 +601,11 @@
 
 	const soraCursor = $derived.by(() => {
 		if (!soraActivity?.active || errorTitle) return null;
+		const { drawing } = soraActivity;
+		const element = drawing ? newestElement(drawing, activeFrame?.id ?? null) : null;
+		if (drawing && !element) return null;
+		const targetId = element ? (element.id ?? null) : soraActivity.targetId;
+		const label = element ? labelForElement(element) : soraActivity.label;
 		const vw = size.w || 320;
 		const vh = size.h || 240;
 		const clampPos = (
@@ -569,10 +629,10 @@
 			const maxWidth = Math.max(96, vw - x - 8);
 			return { x, y, flipX, maxWidth, label, box };
 		};
-		const bounds = soraActivity.targetId ? getStudioTargetBounds(model, null, soraActivity.targetId) : null;
+		const bounds = targetId ? getStudioTargetBounds(model, null, targetId) : null;
 		if (bounds) {
 			const overlapsChosen = frameDecorations.some(
-				(f) => f.chosen && f.id === soraActivity.targetId,
+				(f) => f.chosen && f.id === targetId,
 			);
 			const box = overlapsChosen
 				? null
@@ -585,7 +645,7 @@
 			return clampPos(
 				panX + (bounds.x + bounds.width * 0.62) * zoom,
 				panY + (bounds.y + bounds.height * 0.42) * zoom,
-				soraActivity.label || 'Designing…',
+				label || 'Designing…',
 				box,
 			);
 		}
@@ -596,12 +656,12 @@
 		if (frame) {
 			const fx = frame.x + frame.width * (0.28 + 0.44 * (0.5 + 0.5 * Math.sin(phase)));
 			const fy = frame.y + frame.height * (0.22 + 0.48 * (0.5 + 0.5 * Math.cos(phase * 0.85)));
-			return clampPos(panX + fx * zoom, panY + fy * zoom, soraActivity.label || 'Designing…', null);
+			return clampPos(panX + fx * zoom, panY + fy * zoom, label || 'Designing…', null);
 		}
 		return clampPos(
 			vw * (0.35 + 0.3 * (0.5 + 0.5 * Math.sin(phase))),
 			vh * (0.32 + 0.28 * (0.5 + 0.5 * Math.cos(phase * 0.8))),
-			soraActivity.label || 'Designing…',
+			label || 'Designing…',
 			null,
 		);
 	});
