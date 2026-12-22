@@ -1404,7 +1404,7 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
     // Called directly (not via run_agent_turn) so the phase this write leaves behind isn't
     // immediately overwritten by the next loop iteration's "thinking" update.
     nomi_agent_core::resolve_tool_batch(
-        &mut conn, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
+        &mut conn, None, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
     )
     .await
     .unwrap();
@@ -1417,6 +1417,56 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
             .unwrap();
     assert_eq!(phase, "calling_tool");
     assert_eq!(detail.as_deref(), Some("echo"));
+}
+
+struct SaysHowItRecalls;
+
+#[async_trait::async_trait]
+impl SubAgent for SaysHowItRecalls {
+    fn agent_type(&self) -> Cow<'static, str> {
+        TestAgent.agent_type()
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        TestAgent.system_prompt()
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        TestAgent.tools()
+    }
+    async fn execute_tool(&self, _: &mut PoolConnection<Postgres>, _: Uuid, _: Uuid, _: Uuid, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Err("runs live only".to_string())
+    }
+    async fn execute_tool_live(&self, _: &mut PoolConnection<Postgres>, ctx: &nomi_agent_core::ToolContext<'_>, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Ok(ToolOutcome::text(ctx.embedder.map_or("by words", |embedder| embedder.model_id())))
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        TestAgent.intent_label()
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        TestAgent.intent_description()
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_tool_run_after_an_approval_can_still_recall_by_meaning(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(SaysHowItRecalls)]);
+    let approved = [ContentBlock::ToolUse { id: "t1".to_string(), name: "echo".to_string(), input: serde_json::json!({}), thought_signature: None }];
+
+    let outcome = nomi_agent_core::resolve_tool_batch(
+        &mut conn, None, None, None, Some(&embedding_provider), &registry, &SaysHowItRecalls, session_id, agent_session_id, user_id, &approved, &[], &[("t1".to_string(), true)],
+    )
+    .await
+    .unwrap();
+
+    let nomi_agent_core::ToolBatchOutcome::Resolved(results) = outcome else { panic!("the approved tool runs") };
+    let said = serde_json::to_string(&results).unwrap();
+    assert!(said.contains("fake-model"), "{said}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

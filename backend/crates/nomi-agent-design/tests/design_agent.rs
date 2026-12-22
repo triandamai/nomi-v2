@@ -890,6 +890,68 @@ async fn a_design_is_in_the_studio_while_the_others_are_still_being_drawn(pool: 
     assert!(files[0].content.contains("Kaos santai") && files[0].content.contains("Belanja tenang"), "{}", files[0].content);
 }
 
+struct KnowsPrezipIsCalm;
+
+#[async_trait::async_trait]
+impl nomi_embedding::EmbeddingProvider for KnowsPrezipIsCalm {
+    async fn embed(&self, text: &str) -> Result<Vec<f32>, nomi_embedding::EmbeddingError> {
+        let unrelated = ["Neon Malam", "Koran Lama", "Pasar Ramai"].iter().position(|name| text.contains(name));
+        let mut vector = vec![0.0; 1536];
+        vector[unrelated.map_or(0, |n| n + 1)] = 1.0;
+        Ok(vector)
+    }
+
+    fn provider_name(&self) -> &'static str {
+        "fake"
+    }
+
+    fn model_id(&self) -> &str {
+        "knows-prezip"
+    }
+}
+
+struct KeepsWhatItWasTold {
+    studio: OneAtATime,
+    told: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl DirectionWorker for KeepsWhatItWasTold {
+    async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        self.told.lock().unwrap().push(format!("{system}\n{user}"));
+        self.studio.generate_artboard(session_id, user_id, system, user, so_far).await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn taste_learned_on_another_subject_is_recalled_by_meaning_while_drawing(pool: PgPool) {
+    use nomi_agent_core::design_memory::{record_lesson, LessonKind, Modality, PersonalLesson};
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for (vertical, name) in [("clinic", "Tenang Pagi"), ("general", "Neon Malam"), ("general", "Koran Lama"), ("general", "Pasar Ramai")] {
+        let lesson = PersonalLesson {
+            user_id,
+            vertical: vertical.into(),
+            modality: Modality::Design,
+            lesson_kind: LessonKind::DirectionWin,
+            summary: format!("Preferred {name} for {vertical} UI"),
+            evidence: json!({}),
+        };
+        record_lesson(&mut conn, lesson, Some(&KnowsPrezipIsCalm)).await.unwrap();
+    }
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let worker = std::sync::Arc::new(KeepsWhatItWasTold { studio: OneAtATime { pool: pool.clone() }, told: Default::default() });
+    let sora = DesignAgent::new().with_direction_worker(worker.clone());
+
+    let ctx = nomi_agent_core::ToolContext { embedder: Some(&KnowsPrezipIsCalm), ..nomi_agent_core::ToolContext::new(session_id, Uuid::new_v4(), user_id, "design", "Sora") };
+    sora.execute_tool_live(&mut conn, &ctx, "generate_visual_directions", input).await.unwrap();
+
+    let told = worker.told.lock().unwrap();
+    assert!(!told.is_empty() && told.iter().all(|brief| brief.contains("Tenang Pagi")), "{told:?}");
+}
+
 struct WaitsForTheArtboards(OneAtATime);
 
 #[async_trait::async_trait]

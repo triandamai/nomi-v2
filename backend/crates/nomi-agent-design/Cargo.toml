@@ -27,6 +27,7 @@ tokio = { version = "1", features = ["macros", "rt", "time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+nomi-embedding = { path = "../nomi-embedding" }
 rumqttc = "0.25.1"
 wiremock = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
