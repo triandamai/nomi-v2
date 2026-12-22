@@ -180,9 +180,21 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        let (agent_type, agent_name) = (self.agent_type(), self.display_name());
+        let ctx = ToolContext::new(session_id, agent_session_id, user_id, agent_type.as_ref(), agent_name.as_ref());
+        self.execute_tool_live(conn, &ctx, name, input).await
+    }
+
+    async fn execute_tool_live(
+        &self,
+        conn: &mut PoolConnection<Postgres>,
+        ctx: &ToolContext<'_>,
+        name: &str,
+        input: Value,
+    ) -> Result<nomi_agent_core::ToolOutcome, String> {
         let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
-            Some(tool) => tool.execute(conn, &ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await,
+            Some(tool) => tool.execute(conn, ctx, input).await,
             None => Err(format!("unknown tool: {name}")),
         }
     }

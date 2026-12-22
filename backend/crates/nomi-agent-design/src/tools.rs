@@ -2,8 +2,11 @@
 //! servers the person connected (visual references, moodboards, whatever they have), through
 //! `McpOps`.
 
+use std::time::Instant;
+
 use nomi_agent_core::ToolContext;
 use async_trait::async_trait;
+use futures::StreamExt;
 use serde_json::{json, Value};
 use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
@@ -18,9 +21,12 @@ use nomi_agent_core::design_handoff::{self, FeedbackOutcome, Package, Spec};
 use nomi_agent_core::design_review::{self, Review, SharedProjectSource};
 use nomi_agent_core::design_brief;
 use nomi_agent_core::static_publish::{self, PublishRequest, Published, SharedStaticPublisher};
-use nomi_agent_core::design_directions::{self, DesignDirections};
+use nomi_agent_core::design_directions::{self, DesignDirections, Direction};
 use nomi_agent_core::{ContentBlock, Tool, ToolMedia, ToolOutcome, View};
 use nomi_llm::ToolDefinition;
+use nomi_realtime::StreamEnvelope;
+
+use crate::directions_engine::{draw_directions, side_by_side_canvas, DirectionArtboardOutcome, DirectionsJob};
 
 pub const READ_DESIGN_SKILL: &str = "read_design_skill";
 pub const BROWSE_REFERENCE: &str = "browse_reference";
@@ -2067,24 +2073,6 @@ impl Tool for GenerateVisualDirections {
         .await;
         let rag_block = nomi_agent_core::design_memory::format_for_prompt(&recalled);
 
-        let merged = crate::directions_engine::generate_parallel_directions_canvas(
-            self.worker.as_ref(),
-            session_id,
-            user_id,
-            &set.directions,
-            screen_type,
-            &shared_copy,
-            hero_image,
-            &inline_pens,
-            &taste_slugs,
-            rag_block.as_deref(),
-        )
-        .await;
-
-        let dir_version = design_directions::save(&mut **conn, session_id, agent_session_id, user_id, brief_version, &set)
-            .await
-            .map_err(unsaved)?;
-
         let primary_dir_id = set
             .directions
             .iter()
@@ -2092,21 +2080,68 @@ impl Tool for GenerateVisualDirections {
             .or_else(|| set.directions.first())
             .map(|d| d.id.as_str())
             .unwrap_or("directions");
-
-        let synth_input = json!({
-            "direction_id": primary_dir_id,
-            "title": title,
-            "kind": "design",
-            "files": [{"path": PEN_ENTRY, "content": merged.canvas_pen}],
-        });
-        let artifact = DesignArtifact::parse(&synth_input)?;
-        let preview_version = design_artifact::save(&mut **conn, session_id, agent_session_id, user_id, Some(dir_version), &artifact)
-            .await
-            .map_err(unsaved)?;
+        let job = DirectionsJob {
+            session_id,
+            user_id,
+            directions: &set.directions,
+            screen_type,
+            shared_copy: &shared_copy,
+            hero_image,
+            inline_pens: &inline_pens,
+            taste_slugs: &taste_slugs,
+            rag_memory: rag_block.as_deref(),
+        };
+        let started = Instant::now();
+        let mut drawn = std::pin::pin!(draw_directions(self.worker.as_ref(), job));
+        let mut outcomes: Vec<DirectionArtboardOutcome> = Vec::with_capacity(set.directions.len());
+        let mut saved: Option<SavedCanvas> = None;
+        while let Some(outcome) = drawn.next().await {
+            tracing::info!(
+                %session_id,
+                direction = %outcome.direction_id,
+                template = outcome.used_fallback,
+                drawing_ms = outcome.timing.drawing.as_millis() as u64,
+                repairing_ms = outcome.timing.repairing.as_millis() as u64,
+                ready_after_ms = started.elapsed().as_millis() as u64,
+                "visual directions: a design is ready"
+            );
+            outcomes.push(outcome);
+            let mut artifact = DesignArtifact::parse(&json!({
+                "direction_id": primary_dir_id,
+                "title": title,
+                "kind": "design",
+                "files": [{"path": PEN_ENTRY, "content": side_by_side_canvas(&set.directions, screen_type, &outcomes)}],
+            }))?;
+            artifact.manifest.drawing = undrawn(&set.directions, &outcomes);
+            let finished = artifact.manifest.drawing.is_empty();
+            saved = Some(match saved {
+                None => {
+                    let directions_version = design_directions::save(&mut **conn, session_id, agent_session_id, user_id, brief_version, &set).await.map_err(unsaved)?;
+                    let preview_version = design_artifact::save(&mut **conn, session_id, agent_session_id, user_id, Some(directions_version), &artifact).await.map_err(unsaved)?;
+                    SavedCanvas { directions_version, preview_version, artifact }
+                }
+                Some(canvas) => {
+                    match design_artifact::fill_in(&mut **conn, session_id, canvas.preview_version, &artifact).await {
+                        Ok(true) => {}
+                        Ok(false) => return Err("the visual directions couldn't be saved right now".to_string()),
+                        Err(e) if finished => return Err(unsaved(e)),
+                        Err(e) => tracing::warn!(%session_id, error = %e, "visual directions: a design will show with the next one"),
+                    }
+                    SavedCanvas { artifact, ..canvas }
+                }
+            });
+            if let (false, Some((publisher, _))) = (finished, ctx.mqtt) {
+                let _ = publisher.publish(session_id, &StreamEnvelope::DesignChanged { tool: GENERATE_VISUAL_DIRECTIONS.to_string() }).await;
+            }
+        }
+        outcomes.sort_by_key(|outcome| outcome.index);
+        let Some(SavedCanvas { directions_version: dir_version, preview_version, artifact }) = saved else {
+            return Err("there were no directions to draw".to_string());
+        };
 
         // Write verified `self_fix` lessons for any parallel worker that self-healed to 0 diagnostics.
         let vertical = nomi_agent_core::design_memory::infer_vertical(&query_hint);
-        for outcome in &merged.outcomes {
+        for outcome in &outcomes {
             if !outcome.self_healed_diagnostics.is_empty() {
                 if let Some(summary) = nomi_agent_core::design_memory::summarize_self_fix(vertical, &outcome.self_healed_diagnostics) {
                     let lesson = nomi_agent_core::design_memory::NewDesignLesson {
@@ -2147,7 +2182,7 @@ impl Tool for GenerateVisualDirections {
             set.directions.len(),
         );
         let (shot_summary, media, _) = auto_attach_pen_screenshot(session_id, preview_version, artifact.manifest.kind, &artifact.files).await;
-        for note in [templates_note(&merged.outcomes), shot_summary].into_iter().flatten() {
+        for note in [templates_note(&outcomes), shot_summary].into_iter().flatten() {
             said.push_str("\n\n");
             said.push_str(&note);
         }
@@ -2155,7 +2190,17 @@ impl Tool for GenerateVisualDirections {
     }
 }
 
-fn templates_note(outcomes: &[crate::directions_engine::DirectionArtboardOutcome]) -> Option<String> {
+struct SavedCanvas {
+    directions_version: i32,
+    preview_version: i32,
+    artifact: DesignArtifact,
+}
+
+fn undrawn(directions: &[Direction], outcomes: &[DirectionArtboardOutcome]) -> Vec<String> {
+    directions.iter().filter(|dir| !outcomes.iter().any(|outcome| outcome.direction_id == dir.id)).map(|dir| dir.id.clone()).collect()
+}
+
+fn templates_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
     let templates: Vec<String> = outcomes
         .iter()
         .filter(|outcome| outcome.used_fallback)
@@ -2688,6 +2733,7 @@ mod templates_note_tests {
             fallback_reason: reason.map(str::to_string),
             remaining_diagnostics: Vec::new(),
             self_healed_diagnostics: Vec::new(),
+            timing: Default::default(),
         }
     }
 
