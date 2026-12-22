@@ -4,7 +4,9 @@ import {
 	createLinter,
 	recommended,
 	renderNodesToSVG,
-	type Editor
+	setTextMeasurer,
+	type Editor,
+	type TextMeasurer
 } from '@open-pencil/core';
 import { parsePenFile, type PenDocument, type PenNode, type PenVariable } from '@open-pencil/pen';
 import { colorToCSS, parseColor } from '@open-pencil/scene-graph/color';
@@ -119,6 +121,7 @@ export interface StudioSceneModel {
 	customTextMeta?: Map<string, StudioTextMeta>;
 	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
 	fontFamilies: string[];
+	fontFaces: string[];
 	/** Theme mode names declared by the `.pen` document (e.g. `['light', 'dark']`). */
 	themes: string[];
 	/** Resolved theme mode per node id (top-level carry-forward + explicit node overrides). */
@@ -693,7 +696,7 @@ export function buildStudioPenDocument(options: {
 				stroke: { align: 'inside', thickness: 1, fill: accentHex },
 				layout: 'horizontal',
 				padding: 12,
-				justifyContent: 'space_between',
+				justifyContent: 'space-between',
 				alignItems: 'center',
 				children: [
 					{
@@ -851,7 +854,7 @@ export function buildStudioPenDocument(options: {
 						width: innerWidth - 32,
 						height: 24,
 						layout: 'horizontal',
-						justifyContent: 'space_between',
+						justifyContent: 'space-between',
 						alignItems: 'center',
 						children: [
 							{
@@ -925,7 +928,7 @@ export function buildStudioPenDocument(options: {
 					cornerRadius: 10,
 					layout: 'horizontal',
 					padding: 14,
-					justifyContent: 'space_between',
+					justifyContent: 'space-between',
 					alignItems: 'center',
 					children: [
 						{
@@ -1010,6 +1013,29 @@ function normalizeVariableValue(value: unknown): unknown {
 			}
 			return entry;
 		});
+}
+
+function hugsWidth(node: Record<string, unknown>): boolean {
+	return node.width === undefined || (typeof node.width === 'string' && node.width.startsWith('fit_content'));
+}
+
+function giveWrappingTextAWidth(parent: Record<string, unknown>): void {
+	if (!Array.isArray(parent.children)) return;
+	const parentHugs = hugsWidth(parent);
+	const isColumn = parent.layout === 'vertical';
+	for (const child of parent.children as Array<Record<string, unknown>>) {
+		const fills = typeof child.width === 'string' && child.width.startsWith('fill_container');
+		const hasNoWidth = hugsWidth(child) || (fills && parentHugs);
+		if (child.type === 'text' && child.textGrowth === 'fixed-width' && hasNoWidth && parent.layout !== 'none') {
+			if (isColumn && !parentHugs) {
+				child.width = 'fill_container';
+			} else {
+				child.width = 'fit_content';
+				delete child.textGrowth;
+			}
+		}
+		giveWrappingTextAWidth(child);
+	}
 }
 
 function normalizeRawPenDocument(
@@ -1488,6 +1514,7 @@ function normalizeRawPenDocument(
 			node.content = String(textCandidate ?? '');
 			if (node.fontSize === undefined || node.fontSize === null) node.fontSize = 14;
 			if (node.fontFamily === undefined || node.fontFamily === null) node.fontFamily = 'Inter';
+			if (typeof node.fontWeight === 'string' && /^\d+$/.test(node.fontWeight)) node.fontWeight = Number(node.fontWeight);
 			if (typeof node.textAlignVertical === 'string') {
 				const v = node.textAlignVertical.trim().toLowerCase();
 				if (v === 'middle') node.textAlignVertical = 'center';
@@ -1628,6 +1655,10 @@ function normalizeRawPenDocument(
 			}
 		}
 
+		if (typeof node.justifyContent === 'string') {
+			node.justifyContent = node.justifyContent.replaceAll('_', '-');
+		}
+
 		// 6. Recurse into children
 		if (Array.isArray(node.children)) {
 			const validChildren = (node.children as unknown[]).filter(
@@ -1650,6 +1681,7 @@ function normalizeRawPenDocument(
 			const explicit = extractThemeName(node.theme);
 			if (explicit) carryTheme = explicit;
 			normalizeNode(node, 0, true, carryTheme);
+			giveWrappingTextAWidth(node);
 		}
 		const topFrames = validTop.filter((c) => c.type === 'frame' || c.type === 'COMPONENT');
 		// Auto-arrange top-level frames if all stacked at 0
@@ -1680,6 +1712,7 @@ export function buildStudioSceneModel(options: {
 	device?: Device;
 	rawPenJson?: string | null;
 	themeOverride?: string | null;
+	textContext?: CanvasRenderingContext2D | null;
 }): StudioSceneModel {
 	// A .pen version is drawn only from its own file. Until that file is here, or when it can't be
 	// read, the canvas holds nothing of the version rather than boxes standing in for its parts.
@@ -1738,7 +1771,13 @@ export function buildStudioSceneModel(options: {
 	const pages = graph.getPages(false);
 	const pageId = pages[0]?.id ?? graph.rootId;
 	syncGraphThemeBindings(graph, pageId, frameThemes, themeOverride, defaultTheme);
-	computeAllLayouts(graph, pageId);
+	layOutWithDrawnText(graph, pageId, options.textContext ?? browserTextContext(), customTextMeta, (node) => {
+		let theme: string | undefined;
+		for (let at: SceneNode | undefined = node; at && !theme; at = at.parentId ? graph.getNode(at.parentId) : undefined) {
+			theme = frameThemes.get(at.id);
+		}
+		return modeIdForThemeName(graph, themeOverride ?? theme ?? defaultTheme);
+	});
 
 	const editor = createEditor({ graph });
 	const nodeTargets = new Map(built.nodeTargets);
@@ -1856,6 +1895,7 @@ export function buildStudioSceneModel(options: {
 		'ui-monospace'
 	]);
 	const fontSet = new Set<string>();
+	const faceSet = new Set<string>();
 	for (const topFrame of topFrames) {
 		const frameModeId = modeIdForThemeName(graph, themeOverride ?? frameThemes.get(topFrame.id) ?? defaultTheme);
 		for (const entry of graph.flattenTree(topFrame.id)) {
@@ -1868,6 +1908,7 @@ export function buildStudioSceneModel(options: {
 			const primary = rawFamily.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
 			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
 				fontSet.add(primary);
+				faceSet.add(`${entry.node.fontWeight || 400} 16px ${formatCanvasFontFamily(primary).split(', ')[0]}`);
 			}
 		}
 	}
@@ -1898,6 +1939,7 @@ export function buildStudioSceneModel(options: {
 		customShadows,
 		customTextMeta,
 		fontFamilies,
+		fontFaces: [...faceSet],
 		themes,
 		frameThemes,
 		themeOverride,
@@ -2100,6 +2142,97 @@ function formatCanvasFontFamily(raw: string | undefined): string {
 		parts.push('sans-serif');
 	}
 	return parts.join(', ');
+}
+
+function canvasNodeText(node: SceneNode): string {
+	const authored = node as unknown as { content?: string; label?: string; value?: string };
+	const name = node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '';
+	return node.text || authored.content || authored.label || authored.value || name || '';
+}
+
+function setCanvasTextStyle(
+	ctx: CanvasRenderingContext2D,
+	graph: SceneGraph,
+	node: SceneNode,
+	modeId: string | null,
+	meta: StudioTextMeta | undefined
+): void {
+	ctx.font = `${node.fontWeight || 400} ${node.fontSize || 14}px ${formatCanvasFontFamily(resolveNodeFontFamily(graph, node, modeId))}`;
+	if (meta?.tabularNums && 'fontVariantNumeric' in ctx) {
+		(ctx as CanvasRenderingContext2D & { fontVariantNumeric?: string }).fontVariantNumeric = 'tabular-nums';
+	}
+	if (node.letterSpacing && Math.abs(node.letterSpacing) > 0.01 && 'letterSpacing' in ctx) {
+		(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${node.letterSpacing}px`;
+	}
+}
+
+function canvasLineHeight(node: SceneNode): number {
+	const size = node.fontSize || 14;
+	const raw = node.lineHeight;
+	if (!raw) return Math.round(size * 1.38);
+	return raw < 5 ? Math.round(size * raw) : raw;
+}
+
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+	const lines: string[] = [];
+	for (const paragraph of text.split('\n')) {
+		let line = '';
+		for (const word of paragraph.split(/\s+/)) {
+			const longer = line ? `${line} ${word}` : word;
+			if (line && ctx.measureText(longer).width > maxWidth) {
+				lines.push(line);
+				line = word;
+			} else {
+				line = longer;
+			}
+		}
+		if (line || paragraph === '') lines.push(line);
+	}
+	return lines;
+}
+
+function canvasTextMeasurer(
+	ctx: CanvasRenderingContext2D,
+	graph: SceneGraph,
+	modeOf: (node: SceneNode) => string | null,
+	textMeta: Map<string, StudioTextMeta>
+): TextMeasurer {
+	return (node, maxWidth) => {
+		const text = canvasNodeText(node);
+		if (!text) return null;
+		const meta = textMeta.get(node.id);
+		ctx.save();
+		setCanvasTextStyle(ctx, graph, node, modeOf(node), meta);
+		const lines = wrapCanvasText(ctx, text, maxWidth && maxWidth > 0 ? maxWidth : Infinity);
+		const width = Math.ceil(Math.max(0, ...lines.map((line) => ctx.measureText(line).width)));
+		ctx.restore();
+		const wraps = node.textAutoResize === 'HEIGHT';
+		const mostLines = meta?.textOverflow === 'ellipsis' ? (meta.maxLines ?? (wraps ? Infinity : 1)) : Infinity;
+		return { width, height: Math.ceil(Math.min(lines.length, mostLines) * canvasLineHeight(node)) };
+	};
+}
+
+function layOutWithDrawnText(
+	graph: SceneGraph,
+	pageId: string,
+	ctx: CanvasRenderingContext2D | null,
+	textMeta: Map<string, StudioTextMeta>,
+	modeOf: (node: SceneNode) => string | null
+): void {
+	setTextMeasurer(ctx ? canvasTextMeasurer(ctx, graph, modeOf, textMeta) : null);
+	try {
+		computeAllLayouts(graph, pageId);
+	} finally {
+		setTextMeasurer(null);
+	}
+}
+
+let sharedTextContext: CanvasRenderingContext2D | null | undefined;
+
+function browserTextContext(): CanvasRenderingContext2D | null {
+	if (typeof document === 'undefined') return null;
+	sharedTextContext ??= document.createElement('canvas').getContext('2d');
+	return sharedTextContext;
 }
 
 function resolvePaintAlpha(color: Color, paintOpacity: number | undefined, bound: boolean): number {
@@ -2762,13 +2895,7 @@ export function paintOpenPencilSceneCanvas(
 		}
 
 		if (node.type === 'TEXT') {
-			const rawText =
-				node.text ||
-				(node as unknown as { content?: string }).content ||
-				(node as unknown as { label?: string }).label ||
-				(node as unknown as { value?: string }).value ||
-				(node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '') ||
-				'';
+			const rawText = canvasNodeText(node);
 			const textMeta = model.customTextMeta?.get(node.id);
 			const bgLum = cssColorLuminance(currentBg);
 			let textColor = fillsCss[fillsCss.length - 1] ?? null;
@@ -2778,18 +2905,10 @@ export function paintOpenPencilSceneCanvas(
 				// Only rescue accidental white-on-light text; preserve white text on dark/brand fills.
 				textColor = '#1A1917';
 			}
-			const weight = node.fontWeight || 400;
 			const size = node.fontSize || 14;
-			const family = formatCanvasFontFamily(resolveNodeFontFamily(model.graph, node, modeId));
-			ctx.font = `${weight} ${size}px ${family}`;
+			setCanvasTextStyle(ctx, model.graph, node, modeId, textMeta);
 			ctx.fillStyle = textColor;
 			ctx.textBaseline = 'top';
-			if (textMeta?.tabularNums && 'fontVariantNumeric' in ctx) {
-				(ctx as CanvasRenderingContext2D & { fontVariantNumeric?: string }).fontVariantNumeric = 'tabular-nums';
-			}
-			if (node.letterSpacing && Math.abs(node.letterSpacing) > 0.01 && 'letterSpacing' in ctx) {
-				(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${node.letterSpacing}px`;
-			}
 			const alignH = node.textAlignHorizontal;
 			let tx = bounds.x;
 			if (alignH === 'CENTER') {
@@ -2801,29 +2920,9 @@ export function paintOpenPencilSceneCanvas(
 			} else {
 				ctx.textAlign = 'left';
 			}
-			const rawLh = node.lineHeight;
-			const lineHeight = rawLh ? (rawLh < 5 ? Math.round(size * rawLh) : rawLh) : Math.round(size * 1.38);
-			const wrappedLines: string[] = [];
-			let constrainW = Infinity;
-			for (const para of rawText.split('\n')) {
-				const measuredW = ctx.measureText(para).width;
-				const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
-				if (bounds.width > 0) constrainW = maxW;
-				const words = para.split(/\s+/);
-				let line = '';
-				for (const word of words) {
-					const testLine = line ? `${line} ${word}` : word;
-					if (ctx.measureText(testLine).width > maxW && line) {
-						wrappedLines.push(line);
-						line = word;
-					} else {
-						line = testLine;
-					}
-				}
-				if (line || para === '') {
-					wrappedLines.push(line);
-				}
-			}
+			const lineHeight = canvasLineHeight(node);
+			const constrainW = bounds.width > 0 ? bounds.width : Infinity;
+			const wrappedLines = wrapCanvasText(ctx, rawText, constrainW);
 			if (textMeta?.textOverflow === 'ellipsis' && wrappedLines.length > 0) {
 				const maxLines =
 					textMeta.maxLines ?? (bounds.height > 0 ? Math.max(1, Math.floor(bounds.height / lineHeight)) : 1);

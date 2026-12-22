@@ -1297,3 +1297,122 @@ describe('a .pen version the canvas could not read', () => {
 		}
 	});
 });
+
+describe('text takes the room its own words need', () => {
+	const PER_LETTER = 0.5;
+
+	function drawingContext() {
+		const drawn: { text: string; x: number; y: number }[] = [];
+		const context: any = {
+			font: '10px Inter',
+			letterSpacing: '0px',
+			measureText: (text: string) => {
+				const size = Number(/(\d+(?:\.\d+)?)px/.exec(context.font)?.[1] ?? 10);
+				return { width: text.length * (size * PER_LETTER + Number.parseFloat(context.letterSpacing)) };
+			},
+			fillText: (text: string, x: number, y: number) => drawn.push({ text, x, y })
+		};
+		for (const method of ['save', 'restore', 'scale', 'translate', 'clearRect', 'beginPath', 'rect', 'roundRect', 'fill', 'stroke', 'fillRect', 'strokeRect', 'clip']) {
+			context[method] = () => {};
+		}
+		return { context, drawn };
+	}
+
+	function screen(children: object[]) {
+		return JSON.stringify({
+			version: '1.0',
+			children: [{ type: 'frame', id: 'toko', layout: 'vertical', width: 640, height: 900, padding: 40, gap: 16, fill: '#FFFFFF', children }]
+		});
+	}
+
+	function build(children: object[], context = drawingContext().context) {
+		const model = buildStudioSceneModel({ directions, preview: null, activeDirection: directions[0], device: 'desktop', rawPenJson: screen(children), textContext: context });
+		const box = (id: string) => model.graph.getAbsoluteBounds(id);
+		return { model, box };
+	}
+
+	const text = (id: string, content: string, extra: object = {}) => ({ type: 'text', id, content, fontFamily: 'Inter', fontSize: 16, lineHeight: 1.5, fill: '#111827', ...extra });
+	const button = (label: object) => ({ type: 'frame', id: 'cta', layout: 'horizontal', padding: [14, 24], fill: '#111827', children: [label] });
+
+	it('puts what follows a wrapped headline below its last line', () => {
+		const { box } = build([
+			text('headline', 'Kaos santai, dibuat dengan jujur di Bandung', { fontSize: 64, lineHeight: 1.1, textGrowth: 'fixed-width', width: 'fill_container' }),
+			text('subhead', 'Kenali dulu, lalu belanja.', { textGrowth: 'fixed-width', width: 'fill_container' })
+		]);
+		expect(box('headline').width).toBe(560);
+		expect(box('headline').height).toBe(Math.ceil(3 * 64 * 1.1));
+		expect(box('subhead').y).toBe(box('headline').y + box('headline').height + 16);
+	});
+
+	it('gives text the height of exactly the lines it is drawn on', () => {
+		const { context, drawn } = drawingContext();
+		const { model, box } = build([text('body', 'Katun adem untuk dipakai harian, dari pagi sampai malam, dijahit rapi di Bandung.', { textGrowth: 'fixed-width', width: 'fill_container', letterSpacing: 1 })], context);
+		paintOpenPencilSceneCanvas({ clientWidth: 700, clientHeight: 900, getContext: () => context } as any, model, { panX: 0, panY: 0, zoom: 1, hoveredNodeId: null, selectedNodeId: null });
+		const lines = drawn.filter((line) => line.x === box('body').x && line.y >= box('body').y);
+		expect(lines.length).toBeGreaterThan(1);
+		expect(box('body').height).toBe(lines.length * 24);
+	});
+
+	const LABEL = 'Shop di Shopify';
+	const LABEL_WIDTH = LABEL.length * 16 * PER_LETTER;
+
+	it.each([
+		['hugs its text', { width: 'fit_content' }],
+		['wraps with no width', { textGrowth: 'fixed-width' }],
+		['wraps but hugs', { textGrowth: 'fixed-width', width: 'fit_content' }],
+		['wraps to fill a button that hugs', { textGrowth: 'fixed-width', width: 'fill_container' }]
+	])('keeps a button label on one line when it %s', (_, sizing) => {
+		const { box } = build([button(text('label', LABEL, sizing))]);
+		expect(box('label').width).toBe(LABEL_WIDTH);
+		expect(box('label').height).toBe(24);
+		expect(box('cta').width).toBe(LABEL_WIDTH + 48);
+	});
+
+	it('keeps links in a row side by side', () => {
+		const { box } = build([
+			{ type: 'frame', id: 'nav', layout: 'horizontal', gap: 24, children: ['Katalog', 'Tentang', 'Kontak'].map((name) => text(`nav-${name.toLowerCase()}`, name, { textGrowth: 'fixed-width' })) }
+		]);
+		expect(box('nav-tentang').x).toBe(box('nav-katalog').x + 7 * 8 + 24);
+		expect(box('nav-kontak').x).toBe(box('nav-tentang').x + 7 * 8 + 24);
+	});
+
+	it.each(['space-between', 'space_between'])('sends the links to the far edge with %s', (justifyContent) => {
+		const { box } = build([{ type: 'frame', id: 'bar', layout: 'horizontal', width: 'fill_container', justifyContent, children: [text('brand', 'Prezip'), text('links', 'Katalog')] }]);
+		expect(box('links').x + box('links').width).toBe(box('bar').x + box('bar').width);
+	});
+
+	it('wraps a paragraph with no width to its column', () => {
+		const { box } = build([text('body', 'Katun adem untuk dipakai harian, dari pagi sampai malam, dijahit rapi di Bandung.', { textGrowth: 'fixed-width' })]);
+		expect(box('body').width).toBe(560);
+		expect(box('body').height).toBe(48);
+	});
+
+	it('keeps a title that ends in an ellipsis to its line limit', () => {
+		const long = 'Kaos oversize katun tebal untuk dipakai harian di Bandung dan Jakarta';
+		const { box } = build([
+			text('one', long, { width: 'fill_container', textOverflow: 'ellipsis' }),
+			text('two', `${long} ${long}`, { width: 'fill_container', textGrowth: 'fixed-width', textOverflow: 'ellipsis', maxLines: 2 })
+		]);
+		expect(box('one').height).toBe(24);
+		expect(box('two').height).toBe(48);
+	});
+
+	it('leaves a width in pixels alone', () => {
+		const { box } = build([{ type: 'frame', id: 'row', layout: 'horizontal', children: [text('note', 'Dikirim dari Bandung setiap hari', { textGrowth: 'fixed-width', width: 120 })] }]);
+		expect(box('note').width).toBe(120);
+	});
+
+	it('draws a weight written as text at that weight', () => {
+		const { model } = build([text('headline', 'Prezip', { fontWeight: '700' })]);
+		expect(model.graph.getNode('headline')?.fontWeight).toBe(700);
+	});
+
+	it('names every font face the design draws with, once', () => {
+		const { model } = build([
+			text('headline', 'Prezip', { fontFamily: 'Fraunces', fontWeight: '700' }),
+			text('again', 'Bandung', { fontFamily: 'Fraunces', fontWeight: '700' }),
+			text('body', 'Kaos harian')
+		]);
+		expect([...model.fontFaces].sort()).toEqual(['400 16px Inter', '700 16px Fraunces']);
+	});
+});

@@ -11,12 +11,12 @@
 	import {
 		exportStudioSceneToSVG,
 		getStudioTargetBounds,
-		googleFontsHref,
 		hitTestStudioScene,
 		paintOpenPencilSceneCanvas,
 		type StudioHitResult,
 		type StudioSceneModel,
 	} from '$lib/design/openPencilCanvas';
+	import { loadStudioFonts } from '$lib/design/studioFonts';
 	import type { SoraCanvasActivity } from '$lib/design/soraActivity';
 
 	export type CanvasPin = {
@@ -60,6 +60,7 @@
 		onpickDirection?: (directionId: string) => void;
 		onpinclick?: (pin: CanvasPin) => void;
 		onemptyclick?: () => void;
+		onfontsready?: () => void;
 	};
 
 	let {
@@ -89,6 +90,7 @@
 		onpickDirection,
 		onpinclick,
 		onemptyclick,
+		onfontsready,
 	}: Props = $props();
 
 	const DRAG_THRESHOLD = 4;
@@ -177,30 +179,18 @@
 		return () => observer.disconnect();
 	});
 
+	const wantedFonts = $derived(JSON.stringify({ families: model.fontFamilies, faces: model.fontFaces }));
+
 	$effect(() => {
-		if (typeof document === 'undefined') return;
-		const href = googleFontsHref(model.fontFamilies ?? []);
-		if (!href) return;
-		const id = 'nomi-design-studio-fonts';
-		let link = document.getElementById(id) as HTMLLinkElement | null;
-		if (!link) {
-			link = document.createElement('link');
-			link.id = id;
-			link.rel = 'stylesheet';
-			document.head.appendChild(link);
-		}
-		if (link.href !== href) {
-			link.href = href;
-			link.onload = () => {
-				if (document.fonts?.ready) {
-					void document.fonts.ready.then(() => {
-						assetTick += 1;
-					});
-				} else {
-					assetTick += 1;
-				}
-			};
-		}
+		let stale = false;
+		void loadStudioFonts(JSON.parse(wantedFonts)).then((loaded) => {
+			if (!loaded || stale) return;
+			onfontsready?.();
+			assetTick += 1;
+		});
+		return () => {
+			stale = true;
+		};
 	});
 
 	$effect(() => {
