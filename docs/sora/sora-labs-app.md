@@ -129,6 +129,8 @@ node scripts/taste_verify.mjs \
 
 Register the Rust MCP server via `node eval/sora-lab/cli.mjs mcp-config` (`agy mcp add nomi-sora-lab -- <repo>/backend/target/debug/sora-lab mcp`). In addition to `sora_get_prompt`, `sora_read_skill`, `sora_browse_reference`, `sora_validate_directions`, `sora_render_pen`, `sora_patch_pen`, `sora_check_adherence`, and `sora_validate_media`, `backend/crates/nomi-sora-lab/src/mcp.rs` exposes:
 
+- **`sora_drawing_briefs`:** Returns the exact instructions the live product gives the model that draws each direction, with the taste card each one is drawn from. Same code as staging and production (`directions_engine::drawing_briefs`).
+- **`sora_look_at_design`:** Returns the picture of a drawn artboard with the exact instructions the live product looks at it with, and the problems it measured (contrast, collisions, half-empty screens, stretched cards).
 - **`sora_search_references`:** Searches the Taste Library references index (`query`, optional `index_path`, `tier`, `vertical`, `limit`) and optionally writes a **4x3 PNG contact sheet** when `contact_sheet_out` is provided.
 - **`sora_verify_design`:** Runs 5-axis verification (`reference_json`, plus `candidate_pen` or `candidate_json`, and `mode`: `clone` or `inspired_layout`) and returns alignment scores plus `fix_patch_prompt`.
 

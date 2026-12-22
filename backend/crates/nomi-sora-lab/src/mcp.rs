@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use crate::{
-    browse_reference, check_adherence, get_reference_extract, load_prompt_bundle,
+    browse_reference, check_adherence, get_reference_extract, live_drawing_briefs, live_looking_brief, load_prompt_bundle,
     patch_pen_and_render_with_reference_mode, read_skill,
     render_pen_to_dir_with_reference_mode, search_references_v2, validate_directions_json,
     validate_media, verify_design_specs,
@@ -228,6 +228,38 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "sora_drawing_briefs",
+            "description": "The exact instructions the live product gives the model that draws each direction, with the taste card each one is drawn from. Draw from these, one artboard per brief.",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "directions": { "type": "array" },
+                    "screen_type": { "type": "string", "description": "landing, webapp or mobile" },
+                    "shared_copy": { "type": "object" },
+                    "hero_image": { "type": "string" }
+                },
+                "required": ["directions", "shared_copy"]
+            }
+        },
+        {
+            "name": "sora_look_at_design",
+            "description": "The picture of a drawn artboard with the exact instructions the live product looks at it with. Call it after every change until there is nothing left to fix.",
+            "annotations": rw,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "directions": { "type": "array" },
+                    "direction_id": { "type": "string" },
+                    "screen_type": { "type": "string" },
+                    "files": { "type": "array" },
+                    "out_dir": { "type": "string" },
+                    "offline": { "type": "boolean" }
+                },
+                "required": ["directions", "direction_id", "files"]
+            }
+        },
+        {
             "name": "sora_render_pen",
             "description": "Render .pen files to PNGs and layout/taste diagnostics in out_dir.",
             "annotations": rw,
@@ -430,6 +462,20 @@ fn parse_source_files(args: &Value) -> Result<Vec<SourceFile>, String> {
     Ok(out)
 }
 
+async fn look_at_design(args: &Value) -> Result<ToolCallContent, String> {
+    let files = parse_artifact_files(args)?;
+    let pen = files.iter().find(|file| file.path.ends_with(".pen")).ok_or("files needs a .pen")?;
+    let brief = live_looking_brief(args, &pen.content)?;
+    let out_dir = args.get("out_dir").and_then(Value::as_str).map_or_else(|| std::env::temp_dir().join("sora-lab-mcp-look"), PathBuf::from);
+    let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
+    render_pen_to_dir_with_reference_mode(&[(pen.path.as_str(), pen.content.as_str())], &out_dir, None, None, offline, false).await?;
+    let picture = std::fs::read(out_dir.join("overview.png")).map_err(|e| format!("couldn't read the picture: {e}"))?;
+    Ok(ToolCallContent {
+        text: serde_json::to_string_pretty(&brief).map_err(|e| e.to_string())?,
+        images: vec![McpImageBlock { mime_type: "image/png".to_string(), data: base64::engine::general_purpose::STANDARD.encode(picture) }],
+    })
+}
+
 async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<ToolCallContent, String>, String> {
     let result = match name {
         "sora_get_prompt" => {
@@ -470,6 +516,10 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<T
                 .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
                 .map(ToolCallContent::text)
         }
+        "sora_drawing_briefs" => live_drawing_briefs(args)
+            .and_then(|briefs| serde_json::to_string_pretty(&briefs).map_err(|e| e.to_string()))
+            .map(ToolCallContent::text),
+        "sora_look_at_design" => look_at_design(args).await,
         "sora_render_pen" => match parse_artifact_files(args) {
             Ok(files) => {
                 let out_dir = args
@@ -1207,18 +1257,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tools_list_includes_eleven_tools_with_annotations() {
+    async fn tools_list_includes_every_tool_with_annotations() {
         let root = workspace_root();
         let list_req = json!({"jsonrpc":"2.0","id":40,"method":"tools/list"}).to_string();
         let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
         let tools = list_resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12, "expected 12 tools, got {}", tools.len());
+        assert_eq!(tools.len(), 14, "expected 14 tools, got {}", tools.len());
 
         for name in [
             "sora_get_prompt",
             "sora_read_skill",
             "sora_browse_reference",
             "sora_validate_directions",
+            "sora_drawing_briefs",
             "sora_check_adherence",
             "sora_validate_media",
             "sora_search_references",
@@ -1234,7 +1285,7 @@ mod tests {
             assert_eq!(tool["annotations"]["destructiveHint"], false, "{name} destructiveHint");
             assert_eq!(tool["annotations"]["idempotentHint"], true, "{name} idempotentHint");
         }
-        for name in ["sora_render_pen", "sora_patch_pen"] {
+        for name in ["sora_render_pen", "sora_patch_pen", "sora_look_at_design"] {
             let tool = tools
                 .iter()
                 .find(|t| t["name"] == name)
@@ -1283,6 +1334,62 @@ mod tests {
         let b64 = content[1]["data"].as_str().unwrap();
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
         assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "inline data must be a valid PNG");
+    }
+
+    fn two_directions_for_a_roastery() -> Value {
+        json!({
+            "screen_type": "landing",
+            "shared_copy": {"brand": "Kopi Pagi", "headline": "Coffee roastery in Bandung"},
+            "directions": [
+                {
+                    "id": "warm-paper", "name": "Warm Paper", "summary": "Sunlit roastery", "rationale": "Fits coffee", "trade_offs": ["Light surface"],
+                    "palette": [{"name": "Paper", "hex": "#FAF7F2"}, {"name": "Ink", "hex": "#1C1917"}],
+                    "typography": {"heading": "Fraunces", "body": "Plus Jakarta Sans"}, "layout": "Single column"
+                },
+                {
+                    "id": "slate-counter", "name": "Slate Counter", "summary": "Dark espresso board", "rationale": "Fast menu scan", "trade_offs": ["Dark surface"],
+                    "palette": [{"name": "Slate", "hex": "#111827"}, {"name": "Cream", "hex": "#F9FAFB"}],
+                    "typography": {"heading": "Space Grotesk", "body": "Inter"}, "layout": "Two-column rail"
+                }
+            ]
+        })
+    }
+
+    async fn call(name: &str, arguments: Value) -> Value {
+        let line = json!({"jsonrpc": "2.0", "id": 60, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).to_string();
+        serde_json::from_str::<Value>(&handle_rpc_line(&line, &workspace_root()).await.unwrap()).unwrap()["result"].take()
+    }
+
+    #[tokio::test]
+    async fn the_lab_draws_from_the_same_brief_as_the_live_product() {
+        let answer = call("sora_drawing_briefs", two_directions_for_a_roastery()).await;
+        assert_eq!(answer["isError"], false, "{answer}");
+        let briefs: Value = serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap();
+        let briefs = briefs.as_array().unwrap();
+        assert_eq!(briefs.len(), 2);
+        assert_ne!(briefs[0]["reference"], briefs[1]["reference"]);
+        for brief in briefs {
+            assert!(brief["reference"].is_string(), "{brief}");
+            assert!(brief["system"].as_str().unwrap().contains("## Layout contract"));
+            assert!(brief["prompt"].as_str().unwrap().contains("## Taste Card Reference"));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_lab_looks_at_a_design_the_same_way_as_the_live_product() {
+        let mut arguments = two_directions_for_a_roastery();
+        arguments["direction_id"] = json!("warm-paper");
+        arguments["files"] = json!([{"path": "canvas.pen", "content": sample_pen()}]);
+        arguments["out_dir"] = json!(tempdir().unwrap().path());
+        let answer = call("sora_look_at_design", arguments.clone()).await;
+        assert_eq!(answer["isError"], false, "{answer}");
+        let brief: Value = serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(brief["system"].as_str().unwrap().contains(nomi_agent_design::directions_engine::LOOKING_TASK));
+        assert!(brief["prompt"].as_str().unwrap().contains("Warm Paper"));
+        assert_eq!(answer["content"][1]["mimeType"], "image/png");
+
+        arguments["direction_id"] = json!("not-one-of-them");
+        assert_eq!(call("sora_look_at_design", arguments).await["isError"], true);
     }
 
     #[tokio::test]

@@ -13,6 +13,7 @@ use nomi_agent_core::design_images;
 use nomi_agent_core::design_review::{Review, SourceFile};
 use nomi_agent_core::video_runtime;
 use nomi_agent_design::adherence::scan_build_adherence;
+use nomi_agent_design::directions_engine::{drawing_briefs, looking_prompts, measured_problems, DirectionsJob, DrawingBrief, ScreenType};
 use nomi_agent_design::fonts::{extract_font_families, FontCache};
 use nomi_agent_design::library::{read_design_skill, MAX_SKILL_BYTES};
 use nomi_agent_design::reference_browser::browse_public_reference;
@@ -194,6 +195,42 @@ pub fn validate_directions_json(raw_json: &str) -> Result<Value, String> {
         "directions": parsed.directions,
         "markdown": parsed.to_markdown(1),
     }))
+}
+
+fn screen_type_of(input: &Value) -> ScreenType {
+    ScreenType::parse(input.get("screen_type").and_then(Value::as_str))
+}
+
+pub fn live_drawing_briefs(input: &Value) -> Result<Vec<DrawingBrief>, String> {
+    let set = DesignDirections::parse(input)?;
+    let slugs: Vec<Option<String>> = input["directions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|direction| direction.get("taste_card_slug").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    Ok(drawing_briefs(DirectionsJob {
+        session_id: uuid::Uuid::nil(),
+        user_id: uuid::Uuid::nil(),
+        directions: &set.directions,
+        screen_type: screen_type_of(input),
+        shared_copy: input.get("shared_copy").unwrap_or(&Value::Null),
+        hero_image: input.get("hero_image").and_then(Value::as_str),
+        photos: &[],
+        inline_pens: &[],
+        taste_slugs: &slugs,
+        rag_memory: None,
+        live: None,
+    }))
+}
+
+pub fn live_looking_brief(input: &Value, pen: &str) -> Result<Value, String> {
+    let set = DesignDirections::parse(input)?;
+    let wanted = input.get("direction_id").and_then(Value::as_str).ok_or("direction_id is required")?;
+    let direction = set.directions.iter().find(|direction| direction.id == wanted).ok_or_else(|| format!("there is no direction \"{wanted}\""))?;
+    let problems = measured_problems(pen);
+    let (system, prompt) = looking_prompts(direction, screen_type_of(input), pen, &problems);
+    Ok(json!({ "system": system, "prompt": prompt, "measured_problems": problems }))
 }
 
 /// Fetches and digests a public reference URL using `browse_public_reference`.
@@ -399,6 +436,7 @@ async fn render_pen_with_search_dirs(
         "screens": screens,
         "elements": elements,
         "diagnostics": primary.diagnostics,
+        "balance": primary.balance,
         "taste_lint": taste_lint,
         "rendered_files": rendered_files,
     });
