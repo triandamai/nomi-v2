@@ -437,6 +437,18 @@ export type MemoryItem = {
 	learned_by?: string | null;
 };
 
+export type DesignTasteLesson = {
+	id: string;
+	summary: string;
+	subject: string;
+	kind: string;
+	created_at: string;
+	direction: string | null;
+	fonts: string[];
+	ground: string | null;
+	comment: string | null;
+};
+
 /** `GET /api/memory/profile`: the summary of the person every agent reads while it's kept. */
 export type MemoryProfileData = { text: string; tokens: number; updated_at: string | null };
 
