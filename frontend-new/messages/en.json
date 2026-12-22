@@ -3411,6 +3411,8 @@
 	"studio_direction_slot": "Design {number}",
 	"studio_build_with_design": "Build with Design {number}",
 	"studio_building_with_design": "Sending to Koda…",
+	"studio_design_unfinished": "Design {number} isn't finished yet",
+	"studio_designs_ready": "{ready} of {total} designs ready",
 	"studio_sent_to_koda": "Sent Design {number} to Koda",
 	"studio_generate_more": "Generate 3 more",
 	"studio_generate_more_prompt": "Generate 3 new clearly different visual directions on the canvas while keeping the same product brief.",
