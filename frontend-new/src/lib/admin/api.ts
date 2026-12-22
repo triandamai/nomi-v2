@@ -229,10 +229,14 @@ export type AdminModel = {
 	cached_input_usd_per_mtok: number | null;
 	is_files_model: boolean;
 	is_coding_model: boolean;
+	is_design_model: boolean;
+	is_design_pictures_model: boolean;
 	media_inputs: string[] | null;
 	media_support: string[];
 	enabled: boolean;
 };
+
+export type PictureTest = { result: 'reads' | 'cannot_read' | 'connection_cannot_send' | 'failed'; said: string | null };
 
 export type CatalogProvider = {
 	id: string;

@@ -1,0 +1,5 @@
+# UX gate bypass log
+
+| Date | Change | Reason |
+|---|---|---|
+| 22 Dec 2026 | Admin Models page (`KAN-211`) | The UX gate has been paused since 3 Dec 2026. Staff-only page, built on `$lib/ui` and checked against the live v4 app. |
