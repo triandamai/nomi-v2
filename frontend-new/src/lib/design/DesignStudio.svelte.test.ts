@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from '$lib/live/fakeSocket';
 import '$lib/ui/tokens.css';
 import DesignStudio from './DesignStudio.svelte';
+import { applyDrawing } from './liveDrawing';
+import type { SoraCanvasActivity } from './soraActivity';
 import { loadStudioFonts } from './studioFonts';
 import {
 	PREVIEW_SOURCE,
@@ -325,6 +327,147 @@ describe('DesignStudio (v4)', () => {
 			await pick('Design 1');
 			await expect.element(build).toBeEnabled();
 			await expect.element(build).toHaveTextContent('Build with Design 1');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	const [, secondId, thirdId] = threeDirections.directions.map((dir) => dir.id);
+	const writing = (words: string, tick = 1): SoraCanvasActivity => {
+		const element = { id: 'd2-judul', type: 'text', content: words, fontFamily: 'Inter', fontSize: 48, fill: '#111827' };
+		return {
+			active: true,
+			label: `Writing “${words}”`,
+			targetId: element.id,
+			tool: 'generate_visual_directions',
+			tick,
+			drawing: applyDrawing(null, {
+				kind: 'DesignDrawing',
+				version: penVersion.version,
+				direction_id: secondId,
+				screen_id: 'design-2',
+				step: 1,
+				parts: [{ path: [], node: { id: 'design-2', type: 'frame', layout: 'vertical', x: 1360, y: 0, width: 1280, height: 900, padding: 48, fill: '#FFFFFF', children: [element] } }],
+			}),
+		};
+	};
+
+	it('shows what Sora is drawing before the design is saved', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const painted = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+		const drew = (words: string) => painted.mock.calls.some(([text], call) => text.includes(words) && (painted.mock.contexts[call] as CanvasRenderingContext2D).canvas.isConnected);
+		const props = { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [secondId, thirdId] }], feedback: [], approval: null };
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await expect.element(page.getByTestId('sora-live-cursor')).toHaveTextContent('Writing “Kopi pagi”');
+			await vi.waitFor(() => expect(drew('Kopi')).toBe(true));
+			await expect.element(page.getByText('1 of 3 designs ready')).toBeVisible();
+			await screen.rerender({ ...props, previews: [{ ...penVersion, drawing: [thirdId] }], soraActivity: writing('Teh sore', 2) });
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(drew('Teh')).toBe(false);
+		} finally {
+			painted.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('keeps her cursor for the changes she makes after the designs are finished', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null, soraActivity: { ...writing('Kopi pagi'), label: 'Updating canvas…', tool: 'patch_preview' } },
+			});
+			await expect.element(page.getByTestId('sora-live-cursor')).toHaveTextContent('Updating canvas…');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('shows her at work on the design a phone has open', async () => {
+		await page.viewport(390, 844);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const props = { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [secondId, thirdId] }], feedback: [], approval: null, soraActivity: writing('Kopi pagi') };
+		try {
+			render(DesignStudio, { target: mountRoot('light'), props });
+			await page.getByTestId('direction-card-2').click();
+			await expect.element(page.getByTestId('sora-live-cursor')).toHaveTextContent('Writing “Kopi pagi”');
+			await page.getByTestId('direction-card-3').click();
+			await expect.element(page.getByTestId('sora-live-cursor')).not.toBeInTheDocument();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it.each([
+		['desktop', 1280, 800, false],
+		['phone', 390, 844, false],
+		['project panel', 1280, 800, true],
+	])('says when Sora stopped before finishing and offers to ask her again (%s)', async (_, width, height, embedded) => {
+		await page.viewport(width, height);
+		const fetched = vi.fn(async (..._args: [string, RequestInit?]) => new Response(threeFramePen, { status: 200 }));
+		vi.stubGlobal('fetch', fetched);
+		const props = { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [secondId, thirdId] }], feedback: [], approval: null, embedded };
+		const stopped = page.getByText('Sora stopped before finishing');
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await expect.element(page.getByTestId('sora-live-cursor').or(page.getByTestId('openpencil-canvas')).first()).toBeVisible();
+			await expect.element(stopped).not.toBeInTheDocument();
+			await screen.rerender({ ...props, soraActivity: null });
+			await expect.element(stopped, { timeout: 8000 }).toBeVisible();
+			await page.getByRole('button', { name: 'Ask Sora to finish' }).click();
+			await vi.waitFor(() => {
+				const asked = fetched.mock.calls.find(([url]) => String(url).endsWith('/refine'));
+				expect(JSON.parse(String(asked?.[1]?.body)).text).toBe('Please finish Design 2, Design 3. Keep the designs that are ready.');
+			});
+			await expect.element(page.getByRole('button', { name: 'Ask Sora to finish' })).not.toBeInTheDocument();
+			await screen.rerender({ ...props, soraActivity: writing('Kopi pagi', 2) });
+			await expect.element(stopped).not.toBeInTheDocument();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it.each([
+		['desktop', 1280, 800, false],
+		['phone', 390, 844, false],
+		['project panel', 1280, 800, true],
+	])('lets the person stop Sora while she draws (%s)', async (_, width, height, embedded) => {
+		await page.viewport(width, height);
+		const fetched = vi.fn(async (..._args: [string, RequestInit?]) => new Response(threeFramePen, { status: 200 }));
+		vi.stubGlobal('fetch', fetched);
+		const props = { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [secondId, thirdId] }], feedback: [], approval: null, embedded };
+		const stop = page.getByRole('button', { name: 'Stop Sora' });
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('light'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await stop.click();
+			await vi.waitFor(() => expect(fetched).toHaveBeenCalledWith('/chat/s1/api/design/stop', { method: 'POST' }));
+			await expect.element(stop).toBeDisabled();
+			await screen.rerender({ ...props, soraActivity: null });
+			await expect.element(stop).not.toBeInTheDocument();
+			await expect.element(page.getByText('Sora stopped before finishing'), { timeout: 8000 }).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('has nothing to finish once a design is picked', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const props = {
+			sessionId: 's1',
+			directions: threeDirections,
+			previews: [{ ...penVersion, drawing: [secondId, thirdId] }],
+			feedback: [],
+			approval: { version: penVersion.version, note: 'Selected Design 1', created_at: '2026-12-22T06:00:00Z' },
+		};
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await screen.rerender({ ...props, soraActivity: null });
+			await new Promise((resolve) => setTimeout(resolve, 3500));
+			await expect.element(page.getByText('Sora stopped before finishing')).not.toBeInTheDocument();
 		} finally {
 			vi.unstubAllGlobals();
 		}

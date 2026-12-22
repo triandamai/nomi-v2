@@ -113,6 +113,10 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				if (theme) forward.set('theme', theme);
 				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?${forward.toString()}`));
 			}
+			if (method === 'POST' && path.length === 2 && path[1] === 'stop') {
+				const stopped = await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/stop`, { method: 'POST' });
+				return new Response(null, { status: stopped.status });
+			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'refine') {
 				const body = await read(request);
 				if (!text(body.text) || !body.text.trim()) return bad();

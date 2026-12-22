@@ -1,3 +1,4 @@
+import type { DesignDrawingEvent } from '$lib/design/liveDrawing';
 import { createLiveLink, type LinkSocket } from '$lib/live/link';
 
 // The chat's own live feed (MQTT `session/{id}/stream`, relayed at /chat/:id/ws): the reply as
@@ -24,6 +25,7 @@ export type ChatEvent =
 	| { kind: 'QueueChanged' }
 	/** Sora created or updated a design artifact (directions, preview, patch, or approval). */
 	| { kind: 'DesignChanged'; tool: string }
+	| DesignDrawingEvent
 	| { kind: 'file_generating'; file_id: string; name: string; step: string; started_at: string }
 	| { kind: 'file_ready'; file_id: string; name: string; mime: string; size: number; rows?: number; summary: string }
 	| { kind: 'file_failed'; file_id: string; code: 'write_failed' | 'stopped' };
@@ -32,6 +34,8 @@ type Raw = Record<string, unknown>;
 const text = (value: unknown): value is string => typeof value === 'string';
 const optionalText = (value: unknown) => value === undefined || value === null || typeof value === 'string';
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const record = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
+const designPart = (value: unknown) => record(value) && record(value.node) && Array.isArray(value.path) && value.path.every((at) => Number.isInteger(at) && at >= 0);
 
 /** Each kind's own fields, checked: a malformed envelope is dropped, never half-read. */
 const SHAPES: Record<ChatEvent['kind'], (raw: Raw) => boolean> = {
@@ -51,6 +55,8 @@ const SHAPES: Record<ChatEvent['kind'], (raw: Raw) => boolean> = {
 	PersonalityChanged: () => true,
 	QueueChanged: () => true,
 	DesignChanged: (raw) => text(raw.tool),
+	DesignDrawing: (raw) =>
+		number(raw.version) && text(raw.direction_id) && text(raw.screen_id) && number(raw.step) && (raw.variables === undefined || record(raw.variables)) && Array.isArray(raw.parts) && raw.parts.every(designPart),
 	file_generating: (raw) => text(raw.file_id) && text(raw.name) && text(raw.step) && text(raw.started_at),
 	file_ready: (raw) => text(raw.file_id) && text(raw.name) && text(raw.mime) && number(raw.size) && (raw.rows === undefined || raw.rows === null || number(raw.rows)) && text(raw.summary),
 	file_failed: (raw) => text(raw.file_id) && (raw.code === 'write_failed' || raw.code === 'stopped'),
