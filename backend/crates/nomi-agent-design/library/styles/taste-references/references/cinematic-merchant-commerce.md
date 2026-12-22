@@ -2,7 +2,7 @@
 - **Category:** Retail & Hospitality | **Archetype:** dark-technical | **Mode:** dark | **Fonts:** Inter Tight, Inter
 - **Best For:** e-commerce platforms, merchant storefronts, cinematic dark heroes with crisp white/green CTAs
 
-An inspired interpretation of Shopifi's design language — a cinematic commerce platform that runs two parallel design tracks. The marketing-hero and product-narrative pages live on near-black canvases with full-bleed photography of merchants, giant Inter...
+A cinematic commerce platform that runs two parallel design tracks. The marketing-hero and product-narrative pages live on near-black canvases with full-bleed photography of merchants, giant Inter...
 
 ## Measured Tokens (`:root`)
 ```css

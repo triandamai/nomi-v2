@@ -2,7 +2,7 @@
 - **Category:** Developer Tools & IDEs | **Archetype:** dark-technical | **Mode:** light | **Fonts:** Inter
 - **Best For:** keyboard-first email clients, executive productivity apps, luxury dark chrome
 
-An inspired interpretation of Superhumon's design language — a fast-email productivity brand split between an editorial dark hero (deep indigo navy with violet-sky atmospheric backdrop and a portrait subject) and a quiet white content body with...
+A fast-email productivity brand split between an editorial dark hero (deep indigo navy with violet-sky atmospheric backdrop and a portrait subject) and a quiet white content body with...
 
 ## Measured Tokens (`:root`)
 ```css

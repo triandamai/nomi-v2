@@ -1,10 +1,10 @@
 ---
 name: taste-references
-description: "Local Taste Library of 149 measured product/brand Taste Cards (VoltAgent/awesome-design-md + Nomi Taste Dataset) plus 168 named Internet Aesthetics styles (internetaesthetics.com, CC BY 4.0) and MCP lookup guidance. Search via search:<vertical mood> before proposing directions."
+description: "Local Taste Library of 425 product Taste Cards (VoltAgent/awesome-design-md, Nomi Taste Dataset, Nomi measured references) plus 168 named Internet Aesthetics styles (internetaesthetics.com, CC BY 4.0) and MCP lookup guidance. Search via search:<vertical mood> before proposing directions."
 license: "MIT + CC BY 4.0 (VoltAgent/awesome-design-md MIT, Nomi Taste Dataset MIT, Internet Aesthetics written entries CC BY 4.0)"
-source: "Nomi Local Taste Library (VoltAgent/awesome-design-md, marioprasetyo/nomi-taste-dataset, ankushKun/internetaesthetics.com)"
+source: "Nomi Local Taste Library (VoltAgent/awesome-design-md, marioprasetyo/nomi-taste-dataset, ankushKun/internetaesthetics.com, Nomi measured references)"
 ---
-# Local Taste Library (149 Product Systems + 168 Named Internet Aesthetics)
+# Local Taste Library (425 Product Systems + 168 Named Internet Aesthetics)
 
 Always browse this Local Taste Library **before calling `propose_directions` or `save_preview`** so your palettes, font pairings, surface hierarchy, and component geometry are grounded in measured real-world craft instead of generic defaults.
 
@@ -100,6 +100,9 @@ Always browse this Local Taste Library **before calling `propose_directions` or 
 | `chiaroscuro-crimson-editorial` | dark | `#181818` / `#DA291C` | luxury automotive & heritage brands, high-contrast black-white edito... |
 | `cinema-black-hypercar` | dark | `#000000` / `#FFFFFF` | ultra-luxury showcases, cinema-black austerity, monumental display t... |
 - *More:* `german-precision-auto`, `industrial-defense-console`, `minimal-ev-configurator`, `motorsport-contrast-auto`, `obsidian-gold-supercar`, `zero-radius-executive-report`
+
+### Measured References (276 cards, found by search)
+Colours, type sizes and page order measured from real pages. A value that wasn't measured is left out: choose it yourself from the brief. Search by business and mood, e.g. `search:coffee chain menu`, `search:e-wallet consumer`, `search:furniture catalogue`, `search:indonesian payment`.
 
 ### Named Internet Aesthetics (168 Styles Across 13 Family Sheets — CC BY 4.0, internetaesthetics.com)
 - `aesthetics-early-internet-and-y2k-p1`, `aesthetics-early-internet-and-y2k-p2`, `aesthetics-corporate-and-tech`, `aesthetics-nostalgia-and-dream`, `aesthetics-futures-and-sci-fi`, `aesthetics-nature-and-soft-life`, `aesthetics-dark-and-gothic`, `aesthetics-club-rave-and-music`, `aesthetics-games-and-3d`, `aesthetics-craft-and-print`, `aesthetics-art-and-design-history`, `aesthetics-kid-and-teen-pop`, `aesthetics-fashion-led`.

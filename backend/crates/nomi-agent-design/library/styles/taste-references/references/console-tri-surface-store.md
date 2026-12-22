@@ -33,8 +33,8 @@
 
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** none: `0px`, sm: `4px`, md: `8px`, lg: `16px`, full: `9999px`.
-- **Console product photography** — DualSense controller and PS5 console renders shot on neutral white with crisp edge lighting, full-bleed inside the light-canvas band.
-- **Game key art** — full-bleed cinematic stills (Marathon, the latest blockbuster releases) inside dark-canvas bands with title lockup overlaid in the lower-left.
+- **Console product photography** — controller and console renders shot on neutral white with crisp edge lighting, full-bleed inside the light-canvas band.
+- **Game key art** — full-bleed cinematic stills (the latest releases) inside dark-canvas bands with title lockup overlaid in the lower-left.
 - **Base unit:** 8px (with finer 4/12px steps for tight inline gaps).
 - **Tokens (front matter):** `{spacing.xxs}` (4px) · `{spacing.xs}` (8px) · `{spacing.sm}` (12px) · `{spacing.md}` (16px) · `{spacing.lg}` (24px) · `{spacing.xl}` (32px) · `{spacing.xxl}`...
 

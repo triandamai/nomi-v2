@@ -42,5 +42,5 @@ This system experience reads like a warm, editorial magazine built from soft sto
 - Use Canvas Cream (`#F3F0EE`) as the default body background — never pure white
 - Mask service/feature imagery as perfect circles, not rectangles or rounded rectangles
 - Attach a white satellite CTA to the bottom-right of each circular portrait
-- Set headlines in MarkForMC weight 500 with -2% letter-spacing
+- Set headlines in weight 500 with -2% letter-spacing
 - Use weight 450 (not 400) for body paragraphs

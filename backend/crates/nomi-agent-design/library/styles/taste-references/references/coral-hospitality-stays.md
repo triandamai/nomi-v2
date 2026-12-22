@@ -2,7 +2,7 @@
 - **Category:** Retail & Hospitality | **Archetype:** soft-consumer | **Mode:** light | **Fonts:** Inter
 - **Best For:** hospitality booking, travel marketplaces, rental listings, warm coral CTA and photo-first cards
 
-A warm, generous consumer marketplace anchored on a clean white canvas and this system Rausch (#ff385c), the single brand voltage that carries every primary CTA, search-button orb, and rating dot. Type runs Plus Jakarta Sans VF at modest weights — display...
+A warm, generous consumer marketplace anchored on a clean white canvas and a warm coral (#ff385c), the single brand voltage that carries every primary CTA, search-button orb, and rating dot. Type runs Plus Jakarta Sans VF at modest weights — display...
 
 ## Measured Tokens (`:root`)
 ```css
