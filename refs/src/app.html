@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-nv-root data-theme="light">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+		<meta name="robots" content="noindex, nofollow" />
+		<meta name="theme-color" content="#f8f7f4" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+		<script>
+			(function () {
+				var dark = matchMedia('(prefers-color-scheme: dark)');
+				function follow() {
+					document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
+				}
+				follow();
+				dark.addEventListener('change', follow);
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="tap">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

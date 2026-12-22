@@ -1,0 +1,5 @@
+@import '../../frontend-new/src/app.css';
+@import '../../frontend-new/src/lib/ui/tokens.css';
+@source '../../frontend-new/src/lib/ds';
+@source '../../frontend-new/src/lib/ui';
+@source './';
