@@ -916,6 +916,63 @@ async fn the_named_artboards_are_in_the_studio_before_anything_is_drawn(pool: Pg
     assert!(!said.display_text.contains("plain template"), "{}", said.display_text);
 }
 
+#[derive(Clone, Copy)]
+enum Interruption {
+    Stop,
+    Comment,
+}
+
+struct WhileDrawingEditorial {
+    studio: OneAtATime,
+    interruption: Interruption,
+}
+
+#[async_trait::async_trait]
+impl DirectionWorker for WhileDrawingEditorial {
+    async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        if user.contains("(id: editorial)") {
+            self.studio.wait_until_undrawn(session_id, 1).await?;
+            let said = match self.interruption {
+                Interruption::Stop => "INSERT INTO agent_stop_requests (session_id, user_id, agent_type) VALUES ($1, $2, 'design')",
+                Interruption::Comment => "INSERT INTO design_feedback (session_id, user_id, number, artifact_version, level, body) VALUES ($1, $2, 1, 1, 'global', 'Harganya lebih besar')",
+            };
+            sqlx::query(said).bind(session_id).bind(user_id).execute(&self.studio.pool).await.unwrap();
+            if matches!(self.interruption, Interruption::Stop) {
+                std::future::pending::<()>().await;
+            }
+        }
+        self.studio.generate_artboard(session_id, user_id, system, user, so_far).await
+    }
+}
+
+async fn draw_while(pool: &PgPool, interruption: Interruption) -> (Uuid, String) {
+    let (session_id, user_id) = prezip_chat(pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(WhileDrawingEditorial { studio: OneAtATime { pool: pool.clone() }, interruption }));
+    let run = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input);
+    let said = tokio::time::timeout(std::time::Duration::from_secs(15), run).await.expect("Sora kept drawing").unwrap();
+    (session_id, said.display_text)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_puts_the_pen_down_when_she_is_asked_to_stop(pool: PgPool) {
+    let (session_id, said) = draw_while(&pool, Interruption::Stop).await;
+
+    assert!(said.contains("asked you to stop") && said.contains("1 of 2"), "{said}");
+    let (_, manifest) = nomi_agent_core::design_artifact::latest(&mut pool.acquire().await.unwrap(), session_id).await.unwrap().unwrap();
+    assert_eq!(manifest.drawing, ["editorial"], "the finished design stays and the other one is still marked as undrawn");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_hears_what_was_said_while_she_was_drawing(pool: PgPool) {
+    let (_, said) = draw_while(&pool, Interruption::Comment).await;
+
+    assert!(said.contains("Harganya lebih besar") && said.contains("#1"), "{said}");
+}
+
 struct WantsPhotos;
 
 #[async_trait::async_trait]

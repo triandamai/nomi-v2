@@ -202,6 +202,17 @@ pub async fn approve(
     Ok((StatusCode::CREATED, Json(approval)))
 }
 
+pub async fn stop(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(session_id): Path<Uuid>) -> Result<StatusCode, Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    nomi_agent_core::stop::stop_agent_in_chat(&mut conn, session_id, DESIGN_AGENT_TYPE).await.map_err(unavailable)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+fn passed_over(directions: Vec<Direction>, chosen: &str, undrawn: &[String]) -> Vec<String> {
+    directions.into_iter().filter(|dir| dir.id != chosen && !undrawn.contains(&dir.id)).map(|dir| dir.name).collect()
+}
+
 #[derive(Serialize)]
 pub struct SelectAndBuildOutcome {
     pub approval: Approval,
@@ -264,6 +275,10 @@ pub async fn select_and_build(
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, Some(&approval_note))
         .await
         .map_err(unavailable)?;
+
+    if !manifest.drawing.is_empty() {
+        nomi_agent_core::stop::stop_agent_in_chat(&mut conn, session_id, DESIGN_AGENT_TYPE).await.map_err(unavailable)?;
+    }
 
     let design_system = nomi_agent_design::handoff::extract_design_system(
         &manifest,
@@ -357,7 +372,7 @@ pub async fn select_and_build(
     let manifest_kind = manifest.kind;
     let chosen_id_bg = chosen_direction_id.clone();
     let chosen_dir_bg = chosen_direction.clone();
-    let all_dirs_bg = directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default();
+    let rejected = passed_over(directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default(), &chosen_direction_id, &manifest.drawing);
     let ds_fonts = design_system.google_fonts.clone();
     let ds_ground = design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default();
     tokio::spawn(async move {
@@ -373,11 +388,6 @@ pub async fn select_and_build(
         };
         let vertical = nomi_agent_core::design_memory::infer_vertical(&manifest_title);
         let modality = nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest_kind);
-        let rejected: Vec<String> = all_dirs_bg
-            .iter()
-            .filter(|d| d.id != chosen_id_bg)
-            .map(|d| d.name.clone())
-            .collect();
         let dir_label = chosen_dir_bg
             .as_ref()
             .map(|d| format!("{} ({} + {})", d.name, d.typography.heading, d.typography.body))
@@ -1087,6 +1097,19 @@ mod tests {
         assert_eq!((done.version, done.published_url.as_deref(), done.publish_error), (3, Some("https://ship.example/dpl/d1"), None));
         let failed = publish_outcome(3, Err("publishing previews isn't set up".into()));
         assert_eq!((failed.published_url, failed.publish_error.as_deref()), (None, Some("publishing previews isn't set up")));
+    }
+
+    #[test]
+    fn only_designs_the_person_saw_finished_were_passed_over() {
+        let direction = |id: &str, name: &str| -> Direction {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "summary": "s", "rationale": "r", "trade_offs": [], "layout": "l",
+                "palette": [{"name": "Ink", "hex": "#111827"}], "typography": {"heading": "Inter", "body": "Inter"}
+            }))
+            .unwrap()
+        };
+        let all = vec![direction("warm", "Warm"), direction("swiss", "Swiss"), direction("night", "Night")];
+        assert_eq!(passed_over(all, "warm", &["night".to_string()]), ["Swiss"]);
     }
 
     #[test]

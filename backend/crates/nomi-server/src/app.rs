@@ -251,6 +251,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/:id/design/approval",
             post(crate::routes::design_studio::approve),
         )
+        .route("/api/sessions/:id/design/stop", post(crate::routes::design_studio::stop))
         .route(
             "/api/sessions/:id/design/select-and-build",
             post(crate::routes::design_studio::select_and_build),

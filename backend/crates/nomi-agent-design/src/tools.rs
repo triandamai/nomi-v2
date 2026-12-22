@@ -2,7 +2,7 @@
 //! servers the person connected (visual references, moodboards, whatever they have), through
 //! `McpOps`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nomi_agent_core::ToolContext;
 use async_trait::async_trait;
@@ -20,6 +20,7 @@ use nomi_agent_core::design_feedback::{self, Status};
 use nomi_agent_core::design_handoff::{self, FeedbackOutcome, Package, Spec};
 use nomi_agent_core::design_review::{self, Review, SharedProjectSource};
 use nomi_agent_core::design_brief;
+use nomi_agent_core::stop;
 use nomi_agent_core::static_publish::{self, PublishRequest, Published, SharedStaticPublisher};
 use nomi_agent_core::design_directions::{self, DesignDirections, Direction};
 use nomi_agent_core::{ContentBlock, Tool, ToolMedia, ToolOutcome, View};
@@ -28,6 +29,8 @@ use nomi_realtime::StreamEnvelope;
 
 use crate::directions_engine::{draw_directions, side_by_side_canvas, DirectionArtboardOutcome, DirectionsJob};
 use crate::live_drawing::DrawingUpdate;
+
+const STOP_CHECK_EVERY: Duration = Duration::from_secs(1);
 
 pub const READ_DESIGN_SKILL: &str = "read_design_skill";
 pub const BROWSE_REFERENCE: &str = "browse_reference";
@@ -2126,11 +2129,24 @@ impl Tool for GenerateVisualDirections {
         let preview_version = design_artifact::save(&mut **conn, session_id, agent_session_id, user_id, Some(dir_version), &artifact).await.map_err(unsaved)?;
         tell_studio(StreamEnvelope::DesignChanged { tool: GENERATE_VISUAL_DIRECTIONS.to_string() }).await;
 
+        let began = stop::database_clock(conn).await.map_err(unsaved)?;
+        let mut stop_checks = tokio::time::interval(STOP_CHECK_EVERY);
+        let mut stopped = false;
         let started = Instant::now();
         let mut outcomes: Vec<DirectionArtboardOutcome> = Vec::with_capacity(set.directions.len());
         let mut steps = std::pin::pin!(futures::stream::select(updates.map(DrawingStep::Grew), draw_directions(self.worker.as_ref(), job).map(DrawingStep::Ready)));
         while outcomes.len() < set.directions.len() {
-            let outcome = match steps.next().await {
+            let step = tokio::select! {
+                step = steps.next() => step,
+                _ = stop_checks.tick() => {
+                    stopped = stop::is_stop_requested(conn, user_id, session_id, ctx.agent_type, began).await;
+                    if stopped {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let outcome = match step {
                 Some(DrawingStep::Ready(outcome)) => outcome,
                 Some(DrawingStep::Grew(update)) => {
                     if !outcomes.iter().any(|outcome| outcome.direction_id == update.direction_id) {
@@ -2161,6 +2177,17 @@ impl Tool for GenerateVisualDirections {
             if !finished {
                 tell_studio(StreamEnvelope::DesignChanged { tool: GENERATE_VISUAL_DIRECTIONS.to_string() }).await;
             }
+        }
+        if stopped {
+            return Ok(ToolOutcome {
+                display_text: format!(
+                    "The person asked you to stop while you were drawing. {} of {} designs are finished in preview v{preview_version}. Don't draw the others unless they ask.",
+                    outcomes.len(),
+                    set.directions.len()
+                ),
+                block: None,
+                media: Vec::new(),
+            });
         }
         outcomes.sort_by_key(|outcome| outcome.index);
 
@@ -2207,7 +2234,8 @@ impl Tool for GenerateVisualDirections {
             set.directions.len(),
         );
         let (shot_summary, media, _) = auto_attach_pen_screenshot(session_id, preview_version, artifact.manifest.kind, &artifact.files).await;
-        for note in [templates_note(&outcomes), shot_summary].into_iter().flatten() {
+        let comments = design_feedback::list(&mut **conn, session_id).await.map_err(unsaved)?;
+        for note in [templates_note(&outcomes), shot_summary, comments_note(&comments, preview_version)].into_iter().flatten() {
             said.push_str("\n\n");
             said.push_str(&note);
         }
@@ -2222,6 +2250,12 @@ enum DrawingStep {
 
 fn undrawn(directions: &[Direction], outcomes: &[DirectionArtboardOutcome]) -> Vec<String> {
     directions.iter().filter(|dir| !outcomes.iter().any(|outcome| outcome.direction_id == dir.id)).map(|dir| dir.id.clone()).collect()
+}
+
+fn comments_note(feedback: &[design_feedback::Feedback], preview_version: i32) -> Option<String> {
+    let while_drawing: Vec<design_feedback::Feedback> = feedback.iter().filter(|item| item.version == preview_version).cloned().collect();
+    design_feedback::open_markdown(&while_drawing)
+        .map(|open| format!("{open}\nThe person said this while you were drawing. Change it now with patch_preview and name each number in resolves, then reply."))
 }
 
 fn templates_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
