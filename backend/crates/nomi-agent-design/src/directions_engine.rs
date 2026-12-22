@@ -589,7 +589,7 @@ fn build_worker_prompts(
          ## Layout contract\n\
          - Paragraphs and headlines: `\"textGrowth\":\"fixed-width\"` with `\"width\":\"fill_container\"`, inside a `\"layout\":\"vertical\"` frame.\n\
          - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
-         - Space siblings with the parent's `gap` and `padding`; give a row of nav links a `gap` of at least 20.\n\
+         - Set space with the parent's `gap` and `padding`, taking each value from the steps in \"Space by relationship\" below; a row of text-only links takes `24`.\n\
          - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
          ## Craft Rules\n\
          These are the rules Sora works by. You have no tools and draw this one artboard only: use only the photos and copy given to you, \
@@ -1399,6 +1399,23 @@ mod tests {
         for said in ["fixed-width", "fill_container", "fit_content", "gap"] {
             assert!(contract.contains(said), "the layout contract covers {said:?}: {contract}");
         }
+    }
+
+    #[test]
+    fn a_worker_is_given_one_space_for_each_relationship() {
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
+        for step in [
+            "two parts of one fact `2`",
+            "one labels the other `4`",
+            "siblings in a group `8`",
+            "different groups `16`",
+            "different sections `24`",
+            "page regions `40`",
+            "card `16`, dialog `24`, large dialog `32`",
+        ] {
+            assert!(system.contains(step), "the worker is told {step:?}");
+        }
+        assert!(!system.contains(r#""gap": 12"#), "no rule asks for a space between the steps");
     }
 
     #[test]

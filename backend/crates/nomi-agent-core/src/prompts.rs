@@ -217,8 +217,8 @@ pub const DESIGN_PREVIEW_RULES: &str =
      Work like a senior product designer, not a template generator. Every screen starts from the job the person \
      on it is trying to get done: one primary action per screen, made obvious by size, colour and position; \
      secondary actions quieter; destructive ones apart and confirmed. Build hierarchy with type size, weight and \
-     space before you reach for colour, boxes or borders. Use a 4/8 px spacing scale and a type scale of no more \
-     than six steps with a body size of at least 16 px on phones; line length 45 to 75 characters. Align \
+     space before you reach for colour, boxes or borders. Choose every space by the relationship it shows, \
+     with the steps in sora-craft, and use a type scale of no more than six steps with a body size of at least 16 px on phones; line length 45 to 75 characters. Align \
      everything to a grid; group related things by proximity and separate groups with space, not dividers. \
      Colour: a neutral base, one brand accent used sparingly for what matters, semantic colours for success, \
      warning and error, and text that meets WCAG AA contrast (4.5:1 body, 3:1 large text and UI). \
