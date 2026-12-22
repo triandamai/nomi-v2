@@ -550,6 +550,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn everything_the_lint_flags_has_a_shared_rule() {
+        let pen = r##"{
+            "variables": { "accent": { "value": "#6366f1" } },
+            "children": [{ "id": "home", "type": "frame", "layout": "horizontal", "children": [
+                { "id": "eyebrow", "type": "text", "content": "KLINIK SEHAT BUDI", "fontSize": 11, "letterSpacing": 2 },
+                { "id": "index", "type": "text", "content": "01", "fontSize": 12 },
+                { "id": "copy", "type": "text", "content": "Lorem ipsum John Doe", "fontSize": 14 },
+                { "id": "wand", "type": "icon_font", "iconFontName": "sparkles" },
+                { "id": "avatar", "type": "frame", "width": 40, "height": 40, "cornerRadius": 20, "children": [
+                    { "id": "letters", "type": "text", "content": "BS", "fontSize": 14 }
+                ] }
+            ] }]
+        }"##;
+        let flagged = diagnostics(&[("canvas.pen", pen)]);
+        assert!(flagged.len() >= 4, "{flagged:?}");
+        for message in &flagged {
+            let rule = nomi_agent_core::craft_rules::CraftRule::for_check(message);
+            assert!(rule.is_some(), "no shared rule for: {message}");
+        }
+    }
+
+    #[test]
     fn clean_pen_passes_taste_lint() {
         let pen = r##"{
             "variables": { "bg": { "value": "#FAF7F2" } },

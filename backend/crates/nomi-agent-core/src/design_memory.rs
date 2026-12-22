@@ -5,13 +5,13 @@
 //! Anti-poisoning invariants:
 //! - Only verified wins write here (0-diagnostic self-fixes, user direction picks, approved feedback).
 //! - User and workspace taste lessons are strictly tenant-isolated (`user_id = $1`).
-//! - Global craft lessons (`scope = 'global_craft'`) carry `user_id = NULL` and strip brand/PII tokens.
 
 use nomi_embedding::EmbeddingProvider;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::craft_rules::CraftRule;
 use crate::memory::{to_vector_literal, DUPLICATE_DISTANCE, STORED_DIMENSIONS};
 use crate::memory_settings::tokens;
 
@@ -29,17 +29,15 @@ pub const TOP_CRAFT_LIMIT: i64 = 3;
 const BACKFILL_BATCH: i64 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
+enum Scope {
     User,
-    Workspace,
     GlobalCraft,
 }
 
 impl Scope {
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Scope::User => "user",
-            Scope::Workspace => "workspace",
             Scope::GlobalCraft => "global_craft",
         }
     }
@@ -93,14 +91,23 @@ impl LessonKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct NewDesignLesson {
-    pub scope: Scope,
-    pub user_id: Option<Uuid>,
+pub struct PersonalLesson {
+    pub user_id: Uuid,
     pub vertical: String,
     pub modality: Modality,
     pub lesson_kind: LessonKind,
     pub summary: String,
     pub evidence: Value,
+}
+
+struct StoredLesson {
+    scope: Scope,
+    user_id: Option<Uuid>,
+    vertical: &'static str,
+    modality: Modality,
+    lesson_kind: LessonKind,
+    summary: String,
+    evidence: Value,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -184,83 +191,93 @@ pub fn clean_summary(raw: &str) -> Option<String> {
     Some(trimmed.chars().take(MAX_SUMMARY_CHARS).collect())
 }
 
-/// Strips emails and URLs from `global_craft` lessons so no tenant identifiers leak across users.
-pub fn sanitize_global_summary(raw: &str) -> Option<String> {
-    let filtered: Vec<&str> = raw
-        .split_whitespace()
-        .filter(|tok| {
-            let lower = tok.to_lowercase();
-            !lower.contains('@')
-                && !lower.starts_with("http://")
-                && !lower.starts_with("https://")
-                && !lower.starts_with("www.")
-        })
-        .collect();
-    clean_summary(&filtered.join(" "))
-}
-
-fn normalize_lesson(lesson: NewDesignLesson) -> Result<NewDesignLesson, String> {
-    match lesson.scope {
-        Scope::GlobalCraft if lesson.user_id.is_some() => {
-            return Err("global_craft lessons must not carry a user_id".to_string());
-        }
-        Scope::User | Scope::Workspace if lesson.user_id.is_none() => {
-            return Err("user and workspace design lessons require a user_id".to_string());
-        }
-        _ => {}
-    }
-    let summary = match lesson.scope {
-        Scope::GlobalCraft => sanitize_global_summary(&lesson.summary),
-        Scope::User | Scope::Workspace => clean_summary(&lesson.summary),
-    }
-    .ok_or_else(|| "lesson summary is empty".to_string())?;
-    let vertical = normalize_vertical(&lesson.vertical).to_string();
-    Ok(NewDesignLesson {
-        summary,
-        vertical,
-        evidence: if lesson.evidence.is_object() { lesson.evidence } else { json!({}) },
-        ..lesson
-    })
-}
-
-/// Persists a verified design lesson (optionally embedding immediately when `embedder` is supplied).
-/// Deduplicates against exact summaries and near-identical embeddings (`<= DUPLICATE_DISTANCE`),
-/// reinforcing `weight` on repeat confirmation instead of duplicating rows.
+/// Saves something this person approved or chose, for their own designs only. `None` when they
+/// turned learning off or the lesson says nothing.
 pub async fn record_lesson(
     conn: &mut PgConnection,
-    lesson: NewDesignLesson,
+    lesson: PersonalLesson,
     embedder: Option<&dyn EmbeddingProvider>,
-) -> Result<Uuid, sqlx::Error> {
-    let lesson = match normalize_lesson(lesson) {
-        Ok(valid) => valid,
-        Err(why) => return Err(sqlx::Error::Protocol(why)),
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let Some(summary) = clean_summary(&lesson.summary) else {
+        return Ok(None);
     };
+    if !learns_from(conn, lesson.user_id).await {
+        return Ok(None);
+    }
+    let lesson = StoredLesson {
+        scope: Scope::User,
+        user_id: Some(lesson.user_id),
+        vertical: normalize_vertical(&lesson.vertical),
+        modality: lesson.modality,
+        lesson_kind: lesson.lesson_kind,
+        summary,
+        evidence: lesson.evidence,
+    };
+    store_lesson(conn, lesson, embedder).await.map(Some)
+}
 
-    // 1. Exact summary dedup within tenant/scope + vertical + kind.
-    let existing_exact: Option<Uuid> = sqlx::query_scalar(
+pub async fn record_shared_fix(
+    conn: &mut PgConnection,
+    learned_from: Uuid,
+    vertical: &str,
+    modality: Modality,
+    lesson_kind: LessonKind,
+    fixed_checks: &[String],
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let Some(rule) = fixed_checks.iter().find_map(|check| CraftRule::for_check(check)) else {
+        return Ok(None);
+    };
+    if !learns_from(conn, learned_from).await {
+        return Ok(None);
+    }
+    let lesson = StoredLesson {
+        scope: Scope::GlobalCraft,
+        user_id: None,
+        vertical: normalize_vertical(vertical),
+        modality,
+        lesson_kind,
+        summary: rule.lesson.to_string(),
+        evidence: json!({ "rule": rule.slug }),
+    };
+    store_lesson(conn, lesson, None).await.map(Some)
+}
+
+async fn learns_from(conn: &mut PgConnection, user_id: Uuid) -> bool {
+    crate::memory_settings::load(&mut *conn, user_id).await.learn_from_chats
+}
+
+async fn same_lesson(conn: &mut PgConnection, lesson: &StoredLesson) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT id FROM design_memory_lessons \
          WHERE scope = $1 \
            AND user_id IS NOT DISTINCT FROM $2 \
            AND vertical = $3 \
            AND lesson_kind = $4 \
            AND lower(summary) = lower($5) \
+           AND modality = $6 \
            AND archived_at IS NULL \
          LIMIT 1",
     )
     .bind(lesson.scope.as_str())
     .bind(lesson.user_id)
-    .bind(&lesson.vertical)
+    .bind(lesson.vertical)
     .bind(lesson.lesson_kind.as_str())
     .bind(&lesson.summary)
+    .bind(lesson.modality.as_str())
     .fetch_optional(&mut *conn)
-    .await?;
+    .await
+}
 
-    if let Some(id) = existing_exact {
+async fn store_lesson(
+    conn: &mut PgConnection,
+    lesson: StoredLesson,
+    embedder: Option<&dyn EmbeddingProvider>,
+) -> Result<Uuid, sqlx::Error> {
+    if let Some(id) = same_lesson(conn, &lesson).await? {
         reinforce_lessons(conn, &[id]).await?;
         return Ok(id);
     }
 
-    // 2. Embed when a 1536-dim provider is available; dedup at cosine distance <= 0.08.
     let mut vec_literal: Option<String> = None;
     let mut provider_name = String::new();
     let mut model_id = String::new();
@@ -303,15 +320,16 @@ pub async fn record_lesson(
         }
     }
 
-    let id: Uuid = sqlx::query_scalar(
+    let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO design_memory_lessons \
             (scope, user_id, vertical, modality, lesson_kind, summary, evidence, embedding, embedding_provider, embedding_model) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector, $9, $10) \
+         ON CONFLICT DO NOTHING \
          RETURNING id",
     )
     .bind(lesson.scope.as_str())
     .bind(lesson.user_id)
-    .bind(&lesson.vertical)
+    .bind(lesson.vertical)
     .bind(lesson.modality.as_str())
     .bind(lesson.lesson_kind.as_str())
     .bind(&lesson.summary)
@@ -319,10 +337,13 @@ pub async fn record_lesson(
     .bind(vec_literal.as_deref())
     .bind(&provider_name)
     .bind(&model_id)
-    .fetch_one(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await?;
 
-    Ok(id)
+    match inserted {
+        Some(id) => Ok(id),
+        None => same_lesson(conn, &lesson).await?.ok_or(sqlx::Error::RowNotFound),
+    }
 }
 
 /// Opportunistically embeds up to `BACKFILL_BATCH` unembedded lessons so lessons recorded inside
@@ -468,7 +489,7 @@ async fn query_taste_vector(
 
 async fn query_craft_vector(
     conn: &mut PgConnection,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     provider: &str,
     model: &str,
     literal: &str,
@@ -555,7 +576,7 @@ async fn query_taste_fallback(
 
 async fn query_craft_fallback(
     conn: &mut PgConnection,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     vertical: &str,
     limit: i64,
 ) -> Vec<RetrievedDesignLesson> {
@@ -598,6 +619,7 @@ pub async fn retrieve_for_turn(
     modality: Modality,
 ) -> RetrievedDesignMemory {
     let vertical = infer_vertical(query_text);
+    let personal = learns_from(conn, user_id).await.then_some(user_id);
     let mut taste_lessons = Vec::new();
     let mut craft_lessons = Vec::new();
 
@@ -607,17 +629,19 @@ pub async fn retrieve_for_turn(
         if let Ok(vec) = emb.embed_for_query(&query).await {
             if vec.len() == STORED_DIMENSIONS {
                 let literal = to_vector_literal(&vec);
-                taste_lessons = query_taste_vector(conn, user_id, emb.provider_name(), emb.model_id(), &literal, TOP_TASTE_LIMIT).await;
-                craft_lessons = query_craft_vector(conn, user_id, emb.provider_name(), emb.model_id(), &literal, TOP_CRAFT_LIMIT).await;
+                if let Some(user_id) = personal {
+                    taste_lessons = query_taste_vector(conn, user_id, emb.provider_name(), emb.model_id(), &literal, TOP_TASTE_LIMIT).await;
+                }
+                craft_lessons = query_craft_vector(conn, personal, emb.provider_name(), emb.model_id(), &literal, TOP_CRAFT_LIMIT).await;
             }
         }
     }
 
-    if taste_lessons.is_empty() {
+    if let (true, Some(user_id)) = (taste_lessons.is_empty(), personal) {
         taste_lessons = query_taste_fallback(conn, user_id, vertical, TOP_TASTE_LIMIT).await;
     }
     if craft_lessons.is_empty() {
-        craft_lessons = query_craft_fallback(conn, user_id, vertical, TOP_CRAFT_LIMIT).await;
+        craft_lessons = query_craft_fallback(conn, personal, vertical, TOP_CRAFT_LIMIT).await;
     }
 
     RetrievedDesignMemory { taste_lessons, craft_lessons }
@@ -652,22 +676,6 @@ pub fn format_for_prompt(memory: &RetrievedDesignMemory) -> Option<String> {
     (added > 0).then_some(out.trim_end().to_string())
 }
 
-/// Builds a concise, anonymized craft self-fix summary from resolved Rust diagnostic strings.
-pub fn summarize_self_fix(vertical: &str, resolved_diagnostics: &[String]) -> Option<String> {
-    let first = resolved_diagnostics.first()?.trim();
-    if first.is_empty() {
-        return None;
-    }
-    let prefix = if vertical == "general" {
-        "Prevent recurring canvas flaw: ".to_string()
-    } else {
-        format!("On {vertical} screens, prevent: ")
-    };
-    let max_body = MAX_SUMMARY_CHARS.saturating_sub(prefix.chars().count());
-    let body: String = first.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max_body).collect();
-    sanitize_global_summary(&format!("{prefix}{body}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,25 +687,6 @@ mod tests {
         assert_eq!(infer_vertical("Personal finance wallet & invoice dashboard"), "fintech");
         assert_eq!(infer_vertical("Developer API observability CLI"), "devtools");
         assert_eq!(infer_vertical("Portfolio showcase"), "general");
-    }
-
-    #[test]
-    fn global_craft_sanitizes_emails_and_urls_and_enforces_null_user() {
-        let bad = NewDesignLesson {
-            scope: Scope::GlobalCraft,
-            user_id: Some(Uuid::new_v4()),
-            vertical: "fnb".into(),
-            modality: Modality::Design,
-            lesson_kind: LessonKind::SelfFix,
-            summary: "Fix overlap".into(),
-            evidence: json!({}),
-        };
-        assert!(normalize_lesson(bad).is_err());
-
-        let sanitized = sanitize_global_summary("Keep CTA wide for mario@nomi.build on https://secret.example.com screens").unwrap();
-        assert!(!sanitized.contains("mario@nomi.build"));
-        assert!(!sanitized.contains("https://secret.example.com"));
-        assert!(sanitized.contains("Keep CTA wide"));
     }
 
     #[test]
@@ -717,14 +706,6 @@ mod tests {
         let block = format_for_prompt(&mem).unwrap();
         assert!(block.starts_with("## Learned Design Memory"));
         assert!(tokens(&block) <= MAX_PROMPT_TOKENS, "prompt block exceeded 300 tokens: {}", tokens(&block));
-    }
-
-    #[test]
-    fn summarize_self_fix_clamps_to_280_chars() {
-        let huge = format!("overflow on {} card", "x".repeat(400));
-        let summary = summarize_self_fix("fnb", &[huge]).unwrap();
-        assert!(summary.starts_with("On fnb screens, prevent: "));
-        assert!(summary.chars().count() <= MAX_SUMMARY_CHARS);
     }
 
     #[test]
@@ -795,7 +776,10 @@ mod tests {
 
     #[test]
     fn seed_global_craft_migration_satisfies_schema_and_safety_constraints() {
-        let sql = include_str!("../../../migrations/0195_seed_global_craft_lessons.sql");
+        let sql = concat!(
+            include_str!("../../../migrations/0195_seed_global_craft_lessons.sql"),
+            include_str!("../../../migrations/0209_shared_lessons_from_rules_only.sql"),
+        );
         assert!(sql.contains("CREATE UNIQUE INDEX IF NOT EXISTS design_memory_lessons_global_craft_dedup_idx"));
         assert!(sql.contains("ON design_memory_lessons (vertical, modality, lesson_kind, lower(summary))"));
         assert!(sql.contains("WHERE scope = 'global_craft' AND user_id IS NULL AND archived_at IS NULL"));
@@ -858,7 +842,7 @@ mod tests {
             count += 1;
         }
 
-        assert_eq!(count, 10, "expected exactly 10 seeded global_craft lessons");
+        assert_eq!(count, 13, "expected exactly 13 seeded global_craft lessons");
         assert!(sql.contains("fit_content heights on metric cards"));
         assert!(sql.contains("Wrap dark reusable component previews"));
         assert!(sql.contains("mobile 390px primary titles at least 28px"));

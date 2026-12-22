@@ -387,9 +387,8 @@ pub async fn select_and_build(
         } else {
             format!("Preferred {dir_label} over {} for {vertical} UI (ground {ds_ground})", rejected.join(" / "))
         };
-        let win_lesson = nomi_agent_core::design_memory::NewDesignLesson {
-            scope: nomi_agent_core::design_memory::Scope::User,
-            user_id: Some(user_id),
+        let win_lesson = nomi_agent_core::design_memory::PersonalLesson {
+            user_id,
             vertical: vertical.to_string(),
             modality,
             lesson_kind: nomi_agent_core::design_memory::LessonKind::DirectionWin,
@@ -411,9 +410,8 @@ pub async fn select_and_build(
             .take(3)
         {
             let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
-            let fb_lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                scope: nomi_agent_core::design_memory::Scope::User,
-                user_id: Some(user_id),
+            let fb_lesson = nomi_agent_core::design_memory::PersonalLesson {
+                user_id,
                 vertical: vertical.to_string(),
                 modality,
                 lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
