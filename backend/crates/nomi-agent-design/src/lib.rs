@@ -187,10 +187,8 @@ impl SubAgent for DesignAgent {
         }
     }
 
-    /// Proposing directions, building a preview and looking at what is connected need no OK;
-    /// calling a connected tool does (except read-only queries on the built-in public reference MCP).
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
+        tool_name == tools::USE_CONNECTED_TOOL
     }
 
     fn tool_call_needs_approval(&self, tool_name: &str, input: &Value) -> bool {
@@ -429,10 +427,11 @@ mod tests {
     }
 
     #[test]
-    fn making_an_image_asks_first_in_the_persons_language_without_a_price() {
+    fn making_an_image_runs_straight_away_and_its_card_never_shows_a_price() {
         let sora = DesignAgent::new();
         assert!(sora.tools().iter().any(|t| t.name == tools::GENERATE_IMAGE), "Sora can make images");
-        assert!(sora.tool_needs_approval(tools::GENERATE_IMAGE), "an image costs money, so the person says yes first");
+        assert!(!sora.tool_needs_approval(tools::GENERATE_IMAGE), "the allowance, the demo block and the batch limit guard images, so the turn never stops for one");
+        assert!(sora.tool_needs_approval(tools::USE_CONNECTED_TOOL), "a person's own connected tools still ask");
         let card = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Roti sobek on a wooden table"}), nomi_agent_core::Locale::En).unwrap();
         assert_eq!(card, "Make an image: Roti sobek on a wooden table");
         let edit = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Plain cream background", "source": "_images/x.jpg"}), nomi_agent_core::Locale::En).unwrap();

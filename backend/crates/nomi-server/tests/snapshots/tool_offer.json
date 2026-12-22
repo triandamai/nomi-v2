@@ -296,7 +296,7 @@
         "approve_version": false,
         "browse_reference": false,
         "create_handoff": false,
-        "generate_image": true,
+        "generate_image": false,
         "generate_visual_directions": false,
         "list_connected_tools": false,
         "patch_preview": false,

@@ -2147,12 +2147,28 @@ impl Tool for GenerateVisualDirections {
             set.directions.len(),
         );
         let (shot_summary, media, _) = auto_attach_pen_screenshot(session_id, preview_version, artifact.manifest.kind, &artifact.files).await;
-        if let Some(summary) = shot_summary {
+        for note in [templates_note(&merged.outcomes), shot_summary].into_iter().flatten() {
             said.push_str("\n\n");
-            said.push_str(&summary);
+            said.push_str(&note);
         }
         Ok(ToolOutcome { display_text: said, block: None, media })
     }
+}
+
+fn templates_note(outcomes: &[crate::directions_engine::DirectionArtboardOutcome]) -> Option<String> {
+    let templates: Vec<String> = outcomes
+        .iter()
+        .filter(|outcome| outcome.used_fallback)
+        .map(|outcome| format!("Design {} ({})", outcome.index + 1, outcome.fallback_reason.as_deref().unwrap_or("no design came back")))
+        .collect();
+    if templates.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Only a plain template stands in for: {}. Draw it properly with patch_preview before you invite a comparison, or tell the person \
+         plainly that it didn't come out and offer to redraw it. Leave the technical reason out.",
+        templates.join(", ")
+    ))
 }
 
 /// Sora's own tools.
@@ -2652,5 +2668,38 @@ pub(crate) mod tests {
         assert_eq!(target_slug(None), "all");
         assert_eq!(target_slug(Some(" ")), "all");
         assert_eq!(target_slug(Some("Hero Card/v2")), "hero-card-v2");
+    }
+}
+
+#[cfg(test)]
+mod templates_note_tests {
+    use super::templates_note;
+    use crate::directions_engine::DirectionArtboardOutcome;
+    use serde_json::{json, Map};
+
+    fn outcome(index: usize, reason: Option<&str>) -> DirectionArtboardOutcome {
+        DirectionArtboardOutcome {
+            index,
+            direction_id: format!("direction-{index}"),
+            screen_id: format!("design-{}", index + 1),
+            frame: json!({}),
+            variables: Map::new(),
+            used_fallback: reason.is_some(),
+            fallback_reason: reason.map(str::to_string),
+            remaining_diagnostics: Vec::new(),
+            self_healed_diagnostics: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sora_hears_which_designs_are_only_templates() {
+        let note = templates_note(&[outcome(0, None), outcome(1, Some("the reply was cut off")), outcome(2, None)]).unwrap();
+        assert!(note.contains("Design 2") && !note.contains("Design 1") && !note.contains("Design 3"), "{note}");
+        assert!(note.contains("the reply was cut off"), "{note}");
+    }
+
+    #[test]
+    fn three_real_designs_need_no_note() {
+        assert_eq!(templates_note(&[outcome(0, None), outcome(1, None), outcome(2, None)]), None);
     }
 }

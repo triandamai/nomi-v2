@@ -1483,6 +1483,17 @@ fn layout_node(
                 } else {
                     parse_size(rc.get("width"), ctx, diagnostics)
                 };
+                let has_no_width = match main_spec {
+                    SizeSpec::Fixed(_) => false,
+                    SizeSpec::Fill(_) => inner_w.is_none(),
+                    SizeSpec::Fit(_) => true,
+                };
+                if !is_vertical && has_no_width && node_str(rc, "type") == Some("text") && node_str(rc, "textGrowth") == Some("fixed-width") {
+                    diagnostics.push(format!(
+                        "Text `{}` in row `{id}` wraps (`textGrowth: fixed-width`) but has no width to wrap to, so it can collapse to one letter per line; set `width: fit_content` and remove `textGrowth`.",
+                        node_str(rc, "id").unwrap_or("text")
+                    ));
+                }
                 if matches!(main_spec, SizeSpec::Fill(_)) {
                     fill_count += 1;
                     first_pass.push(None);
@@ -2404,6 +2415,21 @@ struct ScreenTasteStats {
     real_images: usize,
 }
 
+pub(crate) const MISSING_PHOTOS: &str = "Taste (imagery)";
+
+fn is_photo_placeholder(text: &str) -> bool {
+    const LABEL_WORDS: usize = 3;
+    let text = text.to_lowercase();
+    let (lead, rest) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
+    let rest = rest.trim_start();
+    let names_a_picture = rest.is_empty() || rest.starts_with(['·', '-']);
+    match lead {
+        "photo" => names_a_picture,
+        "foto" | "gambar" | "ilustrasi" => names_a_picture || rest.split_whitespace().count() <= LABEL_WORDS,
+        _ => false,
+    }
+}
+
 fn walk_taste(
     node: &LaidOutNode,
     parent_bg: [f64; 3],
@@ -2548,7 +2574,7 @@ fn walk_taste(
         let trimmed = joined.trim();
         if !trimmed.is_empty() {
             stats.font_sizes.push(td.font_size);
-            if trimmed.starts_with("Photo ·") || trimmed.starts_with("Photo -") || trimmed == "Photo" {
+            if is_photo_placeholder(trimmed) {
                 stats.photo_placeholders += 1;
             }
             if !has_image_or_grad {
@@ -2736,7 +2762,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
 
         if !is_ds && stats.photo_placeholders >= 2 && stats.real_images == 0 {
             diagnostics.push(format!(
-                "Taste (imagery) on `{}`: {} `Photo · ...` text placeholders and 0 real images — generate 1–2 bespoke visuals with `generate_image` and apply them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
+                "{MISSING_PHOTOS} on `{}`: {} `Photo · ...` text placeholders and 0 real images — generate 1–2 bespoke visuals with `generate_image` and apply them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
                 screen.id, stats.photo_placeholders
             ));
         }
@@ -3932,5 +3958,43 @@ mod tests {
         );
         let end_count = svg.matches(r#"text-anchor="end""#).count();
         assert_eq!(end_count, 2, "both trailing prices must use text-anchor=end, got {end_count} in: {svg}");
+    }
+
+    #[test]
+    fn photo_placeholders_are_seen_in_indonesian_too_but_not_in_copy() {
+        for placeholder in ["Photo · Coffee cup", "Photo", "Foto kaos", "Foto · Interior", "Gambar produk", "Ilustrasi toko"] {
+            assert!(is_photo_placeholder(placeholder), "{placeholder}");
+        }
+        for copy in ["Fotografer Budi Santoso", "Foto produkmu tampil lebih rapi di toko sendiri", "Gambaran umum", "Photography"] {
+            assert!(!is_photo_placeholder(copy), "{copy}");
+        }
+    }
+
+    #[test]
+    fn a_wrapping_label_in_a_hugging_row_is_flagged() {
+        let screen = |label: Value| {
+            json!({
+                "version": "1.0",
+                "children": [{
+                    "type": "frame", "id": "toko", "layout": "vertical", "width": 400, "height": 300, "padding": 24, "fill": "#FFFFFF",
+                    "children": [{"type": "frame", "id": "cta", "layout": "horizontal", "padding": [14, 24], "fill": "#111827", "children": [label]}]
+                }]
+            })
+            .to_string()
+        };
+        let flagged = |label: Value| {
+            let pen = screen(label);
+            let shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], None, None).unwrap();
+            shot.diagnostics.iter().any(|d| d.contains("`cta-label`") && d.contains("fit_content"))
+        };
+        let label = |extra: Value| {
+            let mut node = json!({"type": "text", "id": "cta-label", "content": "Shop di Shopify", "fontSize": 16, "fill": "#FFFFFF"});
+            node.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            node
+        };
+        assert!(flagged(label(json!({"textGrowth": "fixed-width", "width": "fit_content"}))));
+        assert!(flagged(label(json!({"textGrowth": "fixed-width", "width": "fill_container"}))));
+        assert!(!flagged(label(json!({"width": "fit_content"}))));
+        assert!(!flagged(label(json!({"textGrowth": "fixed-width", "width": 160}))));
     }
 }
