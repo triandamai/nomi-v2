@@ -1511,31 +1511,17 @@ impl Tool for ApproveVersion {
             .map_err(unsaved)?
             .ok_or_else(|| format!("there is no preview version {version} in this chat"))?;
         design_approval::approve(&mut **conn, session_id, user_id, version, note.as_deref()).await.map_err(unsaved)?;
-        if let Ok(all_feedback) = design_feedback::list(&mut **conn, session_id).await {
-            let vertical = nomi_agent_core::design_memory::infer_vertical(&manifest.title);
-            for item in all_feedback
-                .into_iter()
-                .filter(|f| f.status == Status::Resolved && f.resolved_in_version == Some(version))
-                .take(3)
-            {
-                let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
-                let summary = format!("User approved fix for \"{}\": {resolution}", item.body);
-                let lesson = nomi_agent_core::design_memory::PersonalLesson {
-                    user_id,
-                    vertical: vertical.to_string(),
-                    modality: nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest.kind),
-                    lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
-                    summary,
-                    evidence: json!({
-                        "version": version,
-                        "direction_id": manifest.direction_id,
-                        "feedback_number": item.number,
-                    }),
-                };
-                if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut **conn, lesson, None).await {
-                    tracing::warn!(%session_id, version, error = %err, "design memory: failed to store feedback_resolved lesson");
-                }
-            }
+        let learned = nomi_agent_core::design_memory::learn_from_resolved_comments(
+            &mut **conn,
+            session_id,
+            user_id,
+            version,
+            &manifest.title,
+            manifest.kind,
+            ctx.embedder,
+        );
+        if let Err(err) = learned.await {
+            tracing::warn!(%session_id, version, error = %err, "design memory: failed to store feedback_resolved lesson");
         }
         Ok(ToolOutcome::text(nomi_agent_core::prompts::DESIGN_APPROVED_IN_CHAT.replace("{version}", &version.to_string())))
     }
@@ -2050,7 +2036,7 @@ impl Tool for GenerateVisualDirections {
         let query_hint = format!("{title} {}", shared_copy);
         let recalled = nomi_agent_core::design_memory::retrieve_for_turn(
             &mut **conn,
-            None,
+            ctx.embedder,
             user_id,
             &query_hint,
             nomi_agent_core::design_memory::Modality::Design,

@@ -16,6 +16,7 @@ use nomi_agent_core::design_approval::{self, Approval};
 use nomi_agent_core::design_artifact::{self, Element, Kind, Page, ENTRY_PAGE, PREVIEW_TOKEN_CHARS};
 use nomi_agent_core::design_directions::{self, Direction};
 use nomi_agent_core::design_feedback::{self, Feedback, NewFeedback, MAX_OPEN_PER_CHAT};
+use nomi_agent_core::design_memory;
 use nomi_auth::extractor::AuthClaims;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -363,18 +364,20 @@ pub async fn select_and_build(
         tracing::warn!(error = %why, %session_id, delegated_to, "design studio: select-and-build delegation failed");
     }
 
-    // Async verified `direction_win` + `feedback_resolved` write-back into Sora's pgvector RAG memory.
     let pool = state.pool.clone();
     let settings_key = state.settings_key;
     let http_client = state.http_client.clone();
     let user_id = claims.sub;
-    let manifest_title = manifest.title.clone();
-    let manifest_kind = manifest.kind;
-    let chosen_id_bg = chosen_direction_id.clone();
-    let chosen_dir_bg = chosen_direction.clone();
-    let rejected = passed_over(directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default(), &chosen_direction_id, &manifest.drawing);
-    let ds_fonts = design_system.google_fonts.clone();
-    let ds_ground = design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default();
+    let pick = design_memory::DesignPick {
+        version,
+        design_title: manifest.title.clone(),
+        kind: manifest.kind,
+        direction_id: chosen_direction_id.clone(),
+        direction_name: chosen_direction.as_ref().map_or_else(|| chosen_direction_id.clone(), |d| d.name.clone()),
+        fonts: chosen_direction.as_ref().map(|d| vec![d.typography.heading.clone(), d.typography.body.clone()]).unwrap_or_default(),
+        ground_hex: design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default(),
+        passed_over: passed_over(directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default(), &chosen_direction_id, &manifest.drawing),
+    };
     tokio::spawn(async move {
         let embedder = crate::bootstrap::build_embedding_provider_from_settings_or_env(
             &pool,
@@ -386,52 +389,12 @@ pub async fn select_and_build(
         let Ok(mut bg_conn) = pool.acquire().await else {
             return;
         };
-        let vertical = nomi_agent_core::design_memory::infer_vertical(&manifest_title);
-        let modality = nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest_kind);
-        let dir_label = chosen_dir_bg
-            .as_ref()
-            .map(|d| format!("{} ({} + {})", d.name, d.typography.heading, d.typography.body))
-            .unwrap_or_else(|| chosen_id_bg.clone());
-        let win_summary = if rejected.is_empty() {
-            format!("Preferred {dir_label} for {vertical} UI (ground {ds_ground})")
-        } else {
-            format!("Preferred {dir_label} over {} for {vertical} UI (ground {ds_ground})", rejected.join(" / "))
-        };
-        let win_lesson = nomi_agent_core::design_memory::PersonalLesson {
-            user_id,
-            vertical: vertical.to_string(),
-            modality,
-            lesson_kind: nomi_agent_core::design_memory::LessonKind::DirectionWin,
-            summary: win_summary,
-            evidence: serde_json::json!({
-                "version": version,
-                "chosen_direction": chosen_id_bg,
-                "rejected_directions": rejected,
-                "fonts": ds_fonts,
-                "ground_hex": ds_ground,
-            }),
-        };
-        if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, win_lesson, Some(embedder.as_ref())).await {
+        if let Err(err) = design_memory::learn_from_pick(&mut bg_conn, user_id, &pick, Some(embedder.as_ref())).await {
             tracing::warn!(%session_id, version, error = %err, "design memory: failed to store direction_win");
         }
-        for item in feedback_all
-            .into_iter()
-            .filter(|f| f.status == nomi_agent_core::design_feedback::Status::Resolved && f.resolved_in_version == Some(version))
-            .take(3)
-        {
-            let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
-            let fb_lesson = nomi_agent_core::design_memory::PersonalLesson {
-                user_id,
-                vertical: vertical.to_string(),
-                modality,
-                lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
-                summary: format!("Approved Studio fix for \"{}\": {resolution}", item.body),
-                evidence: serde_json::json!({
-                    "version": version,
-                    "feedback_number": item.number,
-                }),
-            };
-            let _ = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, fb_lesson, Some(embedder.as_ref())).await;
+        let comments = design_memory::learn_from_resolved_comments(&mut bg_conn, session_id, user_id, version, &pick.design_title, pick.kind, Some(embedder.as_ref()));
+        if let Err(err) = comments.await {
+            tracing::warn!(%session_id, version, error = %err, "design memory: failed to store feedback_resolved");
         }
     });
 

@@ -140,28 +140,55 @@ impl RetrievedDesignMemory {
     }
 }
 
-/// Deterministic vertical classifier from brief/user prompt text (supports English + Indonesian terms).
+const SUBJECTS: &[(&str, &[&str])] = &[
+    (
+        "fnb",
+        &["pos", "kasir", "cafe", "kafe", "coffee", "coffeeshop", "kopi", "kedai", "warung", "restaurant", "restoran", "resto", "bakery", "roti", "kitchen", "barista", "f&b", "fnb"],
+    ),
+    (
+        "clinic",
+        &["clinic", "klinik", "doctor", "dokter", "patient", "pasien", "dental", "medical", "health", "healthcare", "kesehatan", "hospital", "pharmacy", "apotek"],
+    ),
+    (
+        "fintech",
+        &[
+            "fintech", "bank", "banking", "wallet", "dompet", "payment", "pembayaran", "invoice", "ledger", "crypto", "trading", "finance", "keuangan", "accounting", "tax", "payroll",
+        ],
+    ),
+    ("hospitality", &["hotel", "villa", "travel", "booking", "flight", "resort", "tourism", "itinerary", "penginapan"]),
+    (
+        "ecommerce",
+        &["shop", "store", "toko", "checkout", "cart", "ecommerce", "e-commerce", "catalog", "katalog", "marketplace", "fashion", "sneaker"],
+    ),
+    (
+        "devtools",
+        &["api", "sdk", "cli", "developer", "devtools", "terminal", "deploy", "deployment", "cloud", "database", "github", "infra", "infrastructure", "observability"],
+    ),
+    ("education", &["course", "kursus", "school", "sekolah", "student", "siswa", "lms", "learning", "academy", "tutor"]),
+    ("saas", &["saas", "crm", "erp", "dashboard", "analytics", "workspace", "kanban", "project management", "b2b", "workflow"]),
+];
+const FOOD_WHEN_NOTHING_ELSE_IS_NAMED: &str = "menu";
+const WORD_ENDINGS: &[&str] = &["", "s", "nya", "ku", "mu"];
+
+fn names(text: &str, term: &str) -> bool {
+    text.match_indices(term).any(|(at, _)| {
+        let ending: String = text[at + term.len()..].chars().take_while(|c| c.is_alphanumeric()).collect();
+        !text[..at].ends_with(char::is_alphanumeric) && WORD_ENDINGS.contains(&ending.as_str())
+    })
+}
+
 pub fn infer_vertical(text: &str) -> &'static str {
     let lower = text.to_lowercase();
-    let has = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-    if has(&["pos", "kasir", "cafe", "coffee", "kopi", "restaurant", "resto", "bakery", "roti", "menu", "kitchen", "barista", "f&b", "fnb"]) {
-        "fnb"
-    } else if has(&["clinic", "klinik", "doctor", "dokter", "patient", "pasien", "dental", "medical", "health", "hospital", "pharmacy"]) {
-        "clinic"
-    } else if has(&["fintech", "bank", "wallet", "dompet", "payment", "invoice", "ledger", "crypto", "trading", "finance", "accounting", "tax", "payroll"]) {
-        "fintech"
-    } else if has(&["hotel", "villa", "travel", "booking", "flight", "resort", "tourism", "itinerary"]) {
-        "hospitality"
-    } else if has(&["shop", "store", "toko", "checkout", "cart", "ecommerce", "e-commerce", "catalog", "marketplace", "fashion", "sneaker"]) {
-        "ecommerce"
-    } else if has(&["api", "sdk", "cli", "developer", "devtools", "terminal", "deploy", "cloud", "database", "github", "infra", "observability"]) {
-        "devtools"
-    } else if has(&["course", "kursus", "school", "sekolah", "student", "siswa", "lms", "learning", "academy", "tutor"]) {
-        "education"
-    } else if has(&["saas", "crm", "erp", "dashboard", "analytics", "workspace", "kanban", "project management", "b2b", "workflow"]) {
-        "saas"
-    } else {
-        "general"
+    let mut best = ("general", 0);
+    for (subject, terms) in SUBJECTS {
+        let named = terms.iter().filter(|term| names(&lower, term)).count();
+        if named > best.1 {
+            best = (subject, named);
+        }
+    }
+    match best {
+        (_, 0) if names(&lower, FOOD_WHEN_NOTHING_ELSE_IS_NAMED) => "fnb",
+        (subject, _) => subject,
     }
 }
 
@@ -296,6 +323,7 @@ async fn store_lesson(
                        AND embedding IS NOT NULL \
                        AND archived_at IS NULL \
                        AND (embedding <=> $6::vector) <= $7 \
+                       AND evidence->>'direction_name' IS NOT DISTINCT FROM $8 \
                      ORDER BY embedding <=> $6::vector ASC \
                      LIMIT 1",
                 )
@@ -306,6 +334,7 @@ async fn store_lesson(
                 .bind(emb.model_id())
                 .bind(&literal)
                 .bind(DUPLICATE_DISTANCE)
+                .bind(lesson.evidence.get("direction_name").and_then(serde_json::Value::as_str))
                 .fetch_optional(&mut *conn)
                 .await?;
 
@@ -346,8 +375,6 @@ async fn store_lesson(
     }
 }
 
-/// Opportunistically embeds up to `BACKFILL_BATCH` unembedded lessons so lessons recorded inside
-/// fast tool calls gain full `pgvector` semantic search on the next turn.
 pub async fn backfill_missing_embeddings(
     conn: &mut PgConnection,
     embedder: &dyn EmbeddingProvider,
@@ -448,6 +475,149 @@ pub async fn decay_lessons(conn: &mut PgConnection, ids: &[Uuid]) -> Result<(), 
     .execute(conn)
     .await?;
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesignPick {
+    pub version: i32,
+    pub design_title: String,
+    pub kind: crate::design_artifact::Kind,
+    pub direction_id: String,
+    pub direction_name: String,
+    pub fonts: Vec<String>,
+    pub ground_hex: String,
+    pub passed_over: Vec<String>,
+}
+
+const DARK_GROUND: f64 = 0.35;
+
+fn is_dark(hex: &str) -> Option<bool> {
+    let digits = hex.trim().strip_prefix('#').filter(|digits| digits.len() >= 6 && digits.is_ascii())?;
+    let channel = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).ok().map(|value| f64::from(value) / 255.0);
+    Some(0.2126 * channel(0)? + 0.7152 * channel(2)? + 0.0722 * channel(4)? < DARK_GROUND)
+}
+
+async fn weaken_contradicted_taste(conn: &mut PgConnection, user_id: Uuid, vertical: &str, pick: &DesignPick) -> Result<(), sqlx::Error> {
+    let earlier: Vec<(Uuid, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, evidence->>'direction_name', evidence->>'ground_hex' FROM design_memory_lessons \
+         WHERE scope = 'user' AND user_id = $1 AND vertical = $2 AND modality = $3 AND lesson_kind = 'direction_win' AND archived_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(vertical)
+    .bind(Modality::from_artifact_kind(pick.kind).as_str())
+    .fetch_all(&mut *conn)
+    .await?;
+    let ground = is_dark(&pick.ground_hex);
+    let contradicted: Vec<Uuid> = earlier
+        .into_iter()
+        .filter(|(_, name, earlier_ground)| {
+            let now_passed_over = name.as_ref().is_some_and(|name| pick.passed_over.contains(name));
+            let earlier_ground = earlier_ground.as_deref().and_then(is_dark);
+            now_passed_over || ground.zip(earlier_ground).is_some_and(|(now, before)| now != before)
+        })
+        .map(|(id, ..)| id)
+        .collect();
+    decay_lessons(conn, &contradicted).await
+}
+
+pub async fn learn_from_pick(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    pick: &DesignPick,
+    embedder: Option<&dyn EmbeddingProvider>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    if !learns_from(conn, user_id).await {
+        return Ok(None);
+    }
+    let vertical = infer_vertical(&pick.design_title);
+    weaken_contradicted_taste(conn, user_id, vertical, pick).await?;
+    let fonts = if pick.fonts.is_empty() { String::new() } else { format!(" ({})", pick.fonts.join(" + ")) };
+    let over = if pick.passed_over.is_empty() { String::new() } else { format!(" over {}", pick.passed_over.join(" / ")) };
+    let lesson = PersonalLesson {
+        user_id,
+        vertical: vertical.to_string(),
+        modality: Modality::from_artifact_kind(pick.kind),
+        lesson_kind: LessonKind::DirectionWin,
+        summary: format!("Preferred {}{fonts}{over} for {vertical} UI (ground {})", pick.direction_name, pick.ground_hex),
+        evidence: json!({
+            "version": pick.version,
+            "chosen_direction": pick.direction_id,
+            "direction_name": pick.direction_name,
+            "rejected_directions": pick.passed_over,
+            "fonts": pick.fonts,
+            "ground_hex": pick.ground_hex,
+        }),
+    };
+    record_lesson(conn, lesson, embedder).await
+}
+
+const COMMENTS_LEARNED_PER_APPROVAL: usize = 3;
+
+pub async fn learn_from_resolved_comments(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    user_id: Uuid,
+    approved_version: i32,
+    design_title: &str,
+    kind: crate::design_artifact::Kind,
+    embedder: Option<&dyn EmbeddingProvider>,
+) -> Result<(), sqlx::Error> {
+    let learned_up_to = crate::design_approval::history(conn, session_id)
+        .await?
+        .into_iter()
+        .map(|approval| approval.version)
+        .filter(|version| *version < approved_version)
+        .max()
+        .unwrap_or(0);
+    let fixed_since = crate::design_feedback::list(conn, session_id).await?.into_iter().rev().filter(|comment| {
+        comment.status == crate::design_feedback::Status::Resolved
+            && comment.resolved_in_version.is_some_and(|version| version > learned_up_to && version <= approved_version)
+    });
+    let vertical = infer_vertical(design_title);
+    for comment in fixed_since.take(COMMENTS_LEARNED_PER_APPROVAL) {
+        let resolution = comment.resolution.as_deref().unwrap_or("applied in the approved version");
+        let lesson = PersonalLesson {
+            user_id,
+            vertical: vertical.to_string(),
+            modality: Modality::from_artifact_kind(kind),
+            lesson_kind: LessonKind::FeedbackResolved,
+            summary: format!("Approved fix for \"{}\": {resolution}", comment.body),
+            evidence: json!({ "version": approved_version, "feedback_number": comment.number, "comment": comment.body }),
+        };
+        record_lesson(conn, lesson, embedder).await?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, sqlx::FromRow)]
+pub struct TasteLesson {
+    pub id: Uuid,
+    pub summary: String,
+    pub subject: String,
+    pub kind: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub direction: Option<String>,
+    #[sqlx(json)]
+    pub fonts: Vec<String>,
+    pub ground: Option<String>,
+    pub comment: Option<String>,
+}
+
+pub async fn taste_of(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<TasteLesson>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, summary, vertical AS subject, lesson_kind AS kind, created_at, evidence->>'direction_name' AS direction, \
+         COALESCE(evidence->'fonts', '[]') AS fonts, evidence->>'ground_hex' AS ground, evidence->>'comment' AS comment \
+         FROM design_memory_lessons \
+         WHERE user_id = $1 AND archived_at IS NULL ORDER BY created_at DESC, id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await
+}
+
+pub async fn forget_taste(conn: &mut PgConnection, user_id: Uuid, lesson_id: Uuid) -> Result<bool, sqlx::Error> {
+    let gone = sqlx::query("DELETE FROM design_memory_lessons WHERE id = $1 AND user_id = $2").bind(lesson_id).bind(user_id).execute(conn).await?;
+    Ok(gone.rows_affected() > 0)
 }
 
 async fn query_taste_vector(
@@ -687,6 +857,22 @@ mod tests {
         assert_eq!(infer_vertical("Personal finance wallet & invoice dashboard"), "fintech");
         assert_eq!(infer_vertical("Developer API observability CLI"), "devtools");
         assert_eq!(infer_vertical("Portfolio showcase"), "general");
+    }
+
+    #[test]
+    fn a_subject_is_a_whole_word_and_not_letters_inside_another() {
+        assert_eq!(infer_vertical("Tampilan yang rapi dan bersih"), "general");
+        assert_eq!(infer_vertical("Tombol click di posisi atas"), "general");
+        assert_eq!(infer_vertical("Dashboard rapi untuk tim"), "saas");
+        assert_eq!(infer_vertical("Kliniknya buka setiap hari"), "clinic");
+        assert_eq!(infer_vertical("Two cafes in Bandung"), "fnb");
+    }
+
+    #[test]
+    fn the_subject_named_most_wins_and_a_menu_alone_is_food() {
+        assert_eq!(infer_vertical("Menu utama aplikasi sekolah untuk siswa"), "education");
+        assert_eq!(infer_vertical("Menu digital"), "fnb");
+        assert_eq!(infer_vertical("Booking dokter dan pasien klinik"), "clinic");
     }
 
     #[test]

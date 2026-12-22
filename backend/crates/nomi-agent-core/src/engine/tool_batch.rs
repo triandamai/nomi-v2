@@ -141,6 +141,7 @@ pub async fn resolve_tool_batch(
     s3: Option<&nomi_storage::S3Config>,
     // For asking another crew member (ask_agent).
     provider: Option<&dyn LlmProvider>,
+    embedding: Option<&dyn EmbeddingProvider>,
     registry: &AgentRegistry,
     agent: &dyn SubAgent,
     session_id: Uuid,
@@ -155,8 +156,7 @@ pub async fn resolve_tool_batch(
         mqtt,
         s3,
         provider,
-        // A resumed batch matches find_tools by words alone.
-        None,
+        embedding,
         registry,
         agent,
         session_id,
@@ -176,7 +176,6 @@ pub(super) async fn resolve_tool_batch_in_reply(
     s3: Option<&nomi_storage::S3Config>,
     // For asking another crew member (ask_agent).
     provider: Option<&dyn LlmProvider>,
-    // For find_tools' matches by meaning; without it, by words alone.
     embedding: Option<&dyn EmbeddingProvider>,
     registry: &AgentRegistry,
     agent: &dyn SubAgent,
@@ -303,7 +302,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
     let own_tools = always_on_own_tools(agent);
     let mut tool_results = Vec::new();
     let (agent_type, agent_name) = (agent.agent_type(), agent.display_name());
-    let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills() };
+    let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills(), embedder: embedding };
     for block in tool_use_blocks {
         if let ContentBlock::ToolUse { id, name, input, .. } = block {
             // A command shows itself and how long it has run, so a long install never looks

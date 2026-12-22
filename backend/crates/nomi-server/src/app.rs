@@ -609,6 +609,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/memory/profile",
             get(memory_routes::get_memory_profile).put(memory_routes::put_memory_profile),
         )
+        .route("/api/memory/design", get(memory_routes::list_my_design_taste))
+        .route("/api/memory/design/:lesson_id", delete(memory_routes::forget_my_design_taste))
         .route(
             "/api/memory/:memory_id",
             delete(memory_routes::delete_my_memory).put(memory_routes::edit_my_memory),
