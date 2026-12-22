@@ -2265,7 +2265,7 @@
                   "type": "string"
                 },
                 "taste_card_slug": {
-                  "description": "Optional slug from taste-references to anchor this worker's craft",
+                  "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used",
                   "type": "string"
                 },
                 "trade_offs": {

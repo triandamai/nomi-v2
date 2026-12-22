@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
+use nomi_agent_core::ToolMedia;
 use nomi_agent_design::directions_engine::{DirectionWorker, SharedDirectionWorker, TextSoFar};
 use nomi_llm::{ContentBlock, LlmError, LlmMessage, LlmRequest, LlmResponse, LlmRole, ReasoningEffort, StopReason, StreamEvent};
 use sqlx::PgPool;
@@ -25,16 +26,23 @@ impl ServerDirectionWorker {
     }
 }
 
-#[async_trait]
-impl DirectionWorker for ServerDirectionWorker {
-    async fn generate_artboard(
-        &self,
-        session_id: Uuid,
-        user_id: Uuid,
-        system_prompt: String,
-        user_prompt: String,
-        so_far: &TextSoFar,
-    ) -> Result<String, String> {
+fn design_request(system_prompt: String, user_prompt: String, picture: Option<ToolMedia>) -> LlmRequest {
+    let picture = picture.map(|ToolMedia { media_type, data, name }| ContentBlock::Media { media_type, data, name });
+    LlmRequest {
+        system: Some(system_prompt),
+        messages: vec![LlmMessage {
+            role: LlmRole::User,
+            content: std::iter::once(ContentBlock::Text { text: user_prompt }).chain(picture).collect(),
+        }],
+        tools: Vec::new(),
+        max_tokens: WORKER_MAX_TOKENS,
+        enable_reasoning: false,
+        reasoning_effort: ReasoningEffort::Low,
+    }
+}
+
+impl ServerDirectionWorker {
+    async fn ask(&self, session_id: Uuid, user_id: Uuid, request: LlmRequest, so_far: &TextSoFar<'_>) -> Result<String, String> {
         let provider = build_llm_provider_in_session(
             &self.pool,
             user_id,
@@ -44,17 +52,6 @@ impl DirectionWorker for ServerDirectionWorker {
             ModelPurpose::Design,
         )
         .await;
-        let request = LlmRequest {
-            system: Some(system_prompt),
-            messages: vec![LlmMessage {
-                role: LlmRole::User,
-                content: vec![ContentBlock::Text { text: user_prompt }],
-            }],
-            tools: Vec::new(),
-            max_tokens: WORKER_MAX_TOKENS,
-            enable_reasoning: false,
-            reasoning_effort: ReasoningEffort::Low,
-        };
         let failed = |e: LlmError| format!("direction worker LLM call failed: {e}");
         let stream = provider.complete_stream(request).await.map_err(failed)?;
         let mut text = String::new();
@@ -68,6 +65,35 @@ impl DirectionWorker for ServerDirectionWorker {
             }
         });
         artboard_reply(nomi_llm::collect_stream(watched).await.map_err(failed)?)
+    }
+}
+
+#[async_trait]
+impl DirectionWorker for ServerDirectionWorker {
+    async fn generate_artboard(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        system_prompt: String,
+        user_prompt: String,
+        so_far: &TextSoFar,
+    ) -> Result<String, String> {
+        self.ask(session_id, user_id, design_request(system_prompt, user_prompt, None), so_far).await
+    }
+
+    fn can_look(&self) -> bool {
+        true
+    }
+
+    async fn look_at_artboard(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        system_prompt: String,
+        user_prompt: String,
+        picture: ToolMedia,
+    ) -> Result<String, String> {
+        self.ask(session_id, user_id, design_request(system_prompt, user_prompt, Some(picture)), &|_| {}).await
     }
 }
 
@@ -107,5 +133,19 @@ mod tests {
     fn a_reply_cut_off_at_the_limit_is_an_error_that_says_so() {
         let why = artboard_reply(reply("{\"version\":", StopReason::MaxTokens)).unwrap_err();
         assert!(why.contains("cut off"), "{why}");
+    }
+
+    #[test]
+    fn looking_at_a_design_sends_its_picture_to_the_model() {
+        let picture = ToolMedia { media_type: "image/png".into(), data: "aGFpbw==".into(), name: "preview.png".into() };
+        let request = design_request("Look".into(), "What is off?".into(), Some(picture));
+        assert_eq!(
+            request.messages[0].content,
+            vec![
+                ContentBlock::Text { text: "What is off?".into() },
+                ContentBlock::Media { media_type: "image/png".into(), data: "aGFpbw==".into(), name: "preview.png".into() },
+            ]
+        );
+        assert_eq!(design_request("Draw".into(), "A home page".into(), None).messages[0].content.len(), 1);
     }
 }
