@@ -6,6 +6,7 @@ pub mod fonts;
 pub mod handoff;
 pub mod icons;
 pub mod library;
+pub mod live_drawing;
 pub mod palette_swap;
 pub mod reading;
 pub mod reference_browser;

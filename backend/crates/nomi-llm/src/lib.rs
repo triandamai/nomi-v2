@@ -16,7 +16,7 @@ pub use config::{build_provider, ModelConfig, ProviderKind};
 pub use user_message::{FailureDetails, KeyHealth};
 
 use async_trait::async_trait;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use std::collections::BTreeMap;
 
 #[async_trait]
@@ -128,7 +128,7 @@ enum PendingBlock {
     ToolUse { id: String, name: String, input_json: String, thought_signature: Option<String> },
 }
 
-pub async fn collect_stream(mut stream: LlmEventStream) -> Result<LlmResponse, LlmError> {
+pub async fn collect_stream(mut stream: impl Stream<Item = Result<StreamEvent, LlmError>> + Unpin) -> Result<LlmResponse, LlmError> {
     let mut pending: BTreeMap<usize, PendingBlock> = BTreeMap::new();
     let mut finished: BTreeMap<usize, ContentBlock> = BTreeMap::new();
     // A tool call whose input isn't valid JSON. Expected when the response hit max_tokens mid
