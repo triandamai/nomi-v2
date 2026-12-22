@@ -18,7 +18,7 @@ const LEGACY_TTF_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; U; Intel Mac OS X 1
 const HTTP_TIMEOUT: Duration = Duration::from_secs(4);
 const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(600);
 const MAX_FAMILIES_PER_DOC: usize = 8;
-const MAX_WEIGHTS_PER_FAMILY: usize = 4;
+const MAX_WEIGHTS_PER_FAMILY: usize = 6;
 const MAX_FONT_FILE_BYTES: usize = 2 * 1024 * 1024;
 
 const SYSTEM_FAMILIES: &[&str] = &[
@@ -177,11 +177,46 @@ fn pick_first_loaded<'a>(
         .unwrap_or(fallback)
 }
 
+const WEIGHT_NAMES: [(u16, &[&str]); 7] = [
+    (100, &["Thin"]),
+    (200, &["ExtraLight", "Extra Light"]),
+    (300, &["Light"]),
+    (500, &["Medium"]),
+    (600, &["SemiBold", "Semi Bold"]),
+    (800, &["ExtraBold", "Extra Bold"]),
+    (900, &["Black"]),
+];
+
+fn plain_family_name(family: &str, weight: u16) -> Option<&str> {
+    let (_, names) = WEIGHT_NAMES.iter().find(|(w, _)| *w == weight)?;
+    names
+        .iter()
+        .find_map(|name| family.strip_suffix(name)?.strip_suffix(' '))
+        .filter(|plain| !plain.is_empty())
+}
+
+fn group_under_plain_family(db: &mut usvg::fontdb::Database, face: usvg::fontdb::ID) {
+    let Some(mut info) = db.face(face).cloned() else { return };
+    let plain: Vec<_> = info
+        .families
+        .iter()
+        .filter_map(|(family, language)| Some((plain_family_name(family, info.weight.0)?.to_string(), *language)))
+        .collect();
+    if plain.is_empty() {
+        return;
+    }
+    info.families.extend(plain);
+    db.remove_face(face);
+    db.push_face_info(info);
+}
+
 fn build_database(extra_blobs: &[Vec<u8>]) -> (Arc<usvg::fontdb::Database>, HashSet<String>) {
     let mut db = usvg::fontdb::Database::new();
     db.load_system_fonts();
     for blob in extra_blobs {
-        db.load_font_data(blob.clone());
+        for face in db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(blob.clone()))) {
+            group_under_plain_family(&mut db, face);
+        }
     }
     let loaded: HashSet<String> = db
         .faces()
@@ -243,6 +278,10 @@ pub struct FontCache {
     state: RwLock<FontCacheState>,
 }
 
+fn weights_cache_dir(root: PathBuf) -> PathBuf {
+    root.join("weights-300-800")
+}
+
 impl FontCache {
     /// Returns the shared process-wide font cache.
     pub fn global() -> &'static Self {
@@ -251,7 +290,7 @@ impl FontCache {
             let cache_dir = std::env::var("NOMI_FONT_CACHE_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| std::env::temp_dir().join("nomi-font-cache"));
-            Self::new_with_base(GOOGLE_FONTS_BASE.to_string(), cache_dir)
+            Self::new_with_base(GOOGLE_FONTS_BASE.to_string(), weights_cache_dir(cache_dir))
         })
     }
 
@@ -411,7 +450,7 @@ impl FontCache {
 
 async fn fetch_google_font_with(http: &reqwest::Client, base_url: &str, family: &str, fam_dir: &Path) -> Vec<Vec<u8>> {
     let encoded = encode_family_query(family);
-    let css_url = format!("{base_url}/css2?family={encoded}:wght@400;500;600;700");
+    let css_url = format!("{base_url}/css2?family={encoded}:wght@300;400;500;600;700;800");
     let resp = match http.get(&css_url).send().await {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => {
@@ -547,6 +586,58 @@ mod tests {
         );
     }
 
+    fn unnamed_face(family: &str, weight: u16) -> usvg::fontdb::FaceInfo {
+        usvg::fontdb::FaceInfo {
+            id: usvg::fontdb::ID::dummy(),
+            source: usvg::fontdb::Source::Binary(Arc::new(Vec::<u8>::new())),
+            index: 0,
+            families: vec![(family.to_string(), usvg::fontdb::Language::English_UnitedStates)],
+            post_script_name: family.replace(' ', ""),
+            style: usvg::fontdb::Style::Normal,
+            weight: usvg::fontdb::Weight(weight),
+            stretch: usvg::fontdb::Stretch::Normal,
+            monospaced: false,
+        }
+    }
+
+    #[test]
+    fn every_downloaded_weight_answers_to_the_family_a_design_names() {
+        let mut db = usvg::fontdb::Database::new();
+        for (family, weight) in [
+            ("Plus Jakarta Sans Light", 300),
+            ("Plus Jakarta Sans", 400),
+            ("Plus Jakarta Sans Medium", 500),
+            ("Plus Jakarta Sans SemiBold", 600),
+            ("Plus Jakarta Sans", 700),
+            ("Plus Jakarta Sans ExtraBold", 800),
+        ] {
+            let face = db.push_face_info(unnamed_face(family, weight));
+            group_under_plain_family(&mut db, face);
+        }
+
+        for weight in [300, 400, 500, 600, 700, 800] {
+            let face = db
+                .query(&usvg::fontdb::Query {
+                    families: &[usvg::fontdb::Family::Name("Plus Jakarta Sans")],
+                    weight: usvg::fontdb::Weight(weight),
+                    stretch: usvg::fontdb::Stretch::Normal,
+                    style: usvg::fontdb::Style::Normal,
+                })
+                .and_then(|id| db.face(id))
+                .expect("the family should have a face");
+            assert_eq!(face.weight.0, weight);
+        }
+    }
+
+    #[test]
+    fn a_family_whose_own_name_ends_in_a_weight_keeps_it() {
+        assert_eq!(plain_family_name("Archivo Black", 400), None);
+        assert_eq!(plain_family_name("Fraunces", 700), None);
+        assert_eq!(plain_family_name("Fraunces SemiBold", 600), Some("Fraunces"));
+        assert_eq!(plain_family_name("Inter Extra Light", 200), Some("Inter"));
+        assert_eq!(plain_family_name("Medium", 500), None);
+    }
+
     #[tokio::test]
     async fn fetches_caches_on_disk_and_negative_caches_missing_fonts() {
         let server = MockServer::start().await;
@@ -588,6 +679,15 @@ mod tests {
 
         assert!(dir.join("nomitestfont").join("w0.ttf").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fonts_cached_with_fewer_weights_are_fetched_again() {
+        let configured = PathBuf::from("/var/cache/nomi-fonts");
+        let dir = weights_cache_dir(configured.clone());
+        assert!(dir.starts_with(&configured));
+        assert_ne!(dir, configured);
+        assert_ne!(dir, configured.join("html"));
     }
 
     #[test]
