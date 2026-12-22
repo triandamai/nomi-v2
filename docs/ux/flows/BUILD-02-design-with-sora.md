@@ -16,6 +16,7 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 - Up to 3 full visual directions (`Design 1`, `Design 2`, `Design 3`) sit side by side on a calm zoomable dot-grid canvas, each with an inline radio header directly above its artboard and a crisp emerald selection ring on the active direction.
 - Standalone `/(app)/chat/[id]/design` pairs the canvas with a `364px` Guided Sora rail walking through 3 steps (`Step 1 of 3: Pick a direction` → `Step 2 of 3: Choose your colors` → `Step 3 of 3: Ready to build`), zero-LLM palette presets, `Generate 3 more`, emerald `Build with Design X →`, and Sora note composer.
 - While Sora draws, each finished part appears on its own artboard with a short fade, and her cursor names what she is working on (`Writing “Rp 18.000”`, `Placing a photo`). Only finished designs can be built.
+- A design on the canvas matches its exported PNG and PDF: same positions, sizes, line breaks, fonts and colors.
 - Embedded mode (`embedded = true`, inside `/(app)/projects/[id]` Design stage) pairs the canvas with a compact bottom action bar (`Swap palette`, `Generate 3 more`, `Build with Design X →`) without duplicating the workspace Chat Pane.
 
 ## Happy path
@@ -64,4 +65,5 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 - [x] Desktop, tablet and mobile in dark and light
 - [x] Every state above reachable and covered by Chromium component tests (`src/lib/design/DesignStudio.svelte.test.ts`)
 - [x] A live run replayed on the real page at 1440, 1280, 820, 390 and 320 px, three in dark and two in light
+- [x] Canvas compared with the exported image on 66 screens, and element positions pinned by `src/lib/design/fixtures/exportLayout.json`
 - [x] Production route on `$lib/ui` with a Playwright e2e
