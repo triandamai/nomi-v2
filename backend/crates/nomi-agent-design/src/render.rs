@@ -54,6 +54,7 @@ pub struct RenderedScreenshot {
     pub screens: Vec<ScreenInfo>,
     pub elements: Vec<ElementBox>,
     pub diagnostics: Vec<String>,
+    pub balance: Vec<String>,
 }
 
 /// Renders a `.pen` preview (one or more `(path, content)` files) into a PNG screenshot.
@@ -100,6 +101,8 @@ pub fn render_pen_screenshot_with_assets(
 
     // Automated taste & anti-slop checks (contrast, type hierarchy, border soup, slop colors, placeholders).
     audit_taste_diagnostics(&laid_out_screens, reference_mode, &mut diagnostics);
+
+    let balance: Vec<String> = laid_out_screens.iter().filter(|screen| !is_design_system(&screen.id, &screen.name)).flat_map(balance_of).collect();
 
     let screens_summary: Vec<ScreenInfo> = laid_out_screens
         .iter()
@@ -148,6 +151,7 @@ pub fn render_pen_screenshot_with_assets(
         screens: screens_summary,
         elements,
         diagnostics,
+        balance,
     })
 }
 
@@ -2623,14 +2627,14 @@ fn walk_taste(
     }
 }
 
+fn is_design_system(id: &str, name: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    ["design-system", "design_system", "tokens"].iter().any(|word| id.contains(word)) || name.to_ascii_lowercase().contains("design system")
+}
+
 fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diagnostics: &mut Vec<String>) {
     for screen in screens {
-        let lower_id = screen.id.to_ascii_lowercase();
-        let lower_name = screen.name.to_ascii_lowercase();
-        let is_ds = lower_id.contains("design-system")
-            || lower_id.contains("design_system")
-            || lower_id.contains("tokens")
-            || lower_name.contains("design system");
+        let is_ds = is_design_system(&screen.id, &screen.name);
 
         let default_bg = if screen.theme == "dark" {
             [0.09, 0.09, 0.11]
@@ -2799,6 +2803,77 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
             }
         }
     }
+}
+
+const EMPTY_SHARE_OF_SCREEN: f64 = 0.35;
+const TALLEST_CARD_SHARE_OF_SCREEN: f64 = 0.6;
+const NARROWEST_CARD: f64 = 120.0;
+const EMPTY_SHARE_OF_CARD: f64 = 0.45;
+const EMPTY_CARD_SPACE: f64 = 120.0;
+const STRETCHED_CARDS_NAMED: usize = 3;
+
+struct EmptySpace {
+    above: f64,
+    below: f64,
+}
+
+impl EmptySpace {
+    fn sinks_to_the_bottom(&self, at_least: f64) -> bool {
+        self.below >= at_least && self.below > self.above * 2.0
+    }
+}
+
+fn is_visible_content(node: &LaidOutNode) -> bool {
+    node.children.is_empty() && (node.kind != "frame" || !node.fills.is_empty())
+        || node.fills.iter().any(|fill| matches!(fill, ResolvedFill::Image { .. }))
+}
+
+fn content_span(node: &LaidOutNode, top: f64) -> Option<(f64, f64)> {
+    if is_visible_content(node) {
+        return Some((top, top + node.h));
+    }
+    node.children.iter().filter_map(|child| content_span(child, top + child.y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+fn empty_space(node: &LaidOutNode) -> Option<EmptySpace> {
+    content_span(node, 0.0).map(|(top, bottom)| EmptySpace { above: top.max(0.0), below: node.h - bottom })
+}
+
+fn stretched_cards(node: &LaidOutNode, tallest: f64, found: &mut Vec<String>) {
+    for child in &node.children {
+        let is_card = child.kind == "frame"
+            && (!child.fills.is_empty() || child.stroke.is_some())
+            && child.w >= NARROWEST_CARD
+            && child.h <= tallest
+            && contains_text_node(child);
+        let enough_to_notice = EMPTY_CARD_SPACE.max(child.h * EMPTY_SHARE_OF_CARD);
+        match empty_space(child).filter(|space| is_card && space.sinks_to_the_bottom(enough_to_notice)) {
+            Some(space) => found.push(format!("`{}` ({:.0}px tall, {:.0}px of it empty)", child.id, child.h, space.below)),
+            None => stretched_cards(child, tallest, found),
+        }
+    }
+}
+
+fn balance_of(screen: &LaidOutScreen) -> Vec<String> {
+    let mut problems = Vec::new();
+    let height = screen.node.h;
+    if let Some(space) = empty_space(&screen.node).filter(|space| space.sinks_to_the_bottom(height * EMPTY_SHARE_OF_SCREEN)) {
+        problems.push(format!(
+            "Layout (balance) on `{}`: the bottom {:.0}px of {height:.0}px are empty — add the next real section or give the content more room; never leave the screen half finished.",
+            screen.id, space.below
+        ));
+    }
+    let mut stretched = Vec::new();
+    stretched_cards(&screen.node, height * TALLEST_CARD_SHARE_OF_SCREEN, &mut stretched);
+    if !stretched.is_empty() {
+        stretched.truncate(STRETCHED_CARDS_NAMED);
+        problems.push(format!(
+            "Layout (balance) on `{}`: stretched cards {} — let them hug their content or fill them with something useful.",
+            screen.id,
+            stretched.join(", ")
+        ));
+    }
+    problems
 }
 
 #[derive(Default)]
@@ -3269,6 +3344,62 @@ mod tests {
 
         let light_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("mint-light-pos"), None).unwrap();
         assert!(light_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", light_shot.diagnostics);
+    }
+
+    fn balance_problems(screen: Value) -> Vec<String> {
+        let pen = json!({"version": "1.0", "children": [screen]}).to_string();
+        render_pen_screenshot(&[("canvas.pen", &pen)], None, None).unwrap().balance
+    }
+
+    fn booking_screen(justify: &str, rows: usize) -> Value {
+        let rows: Vec<Value> = (0..rows)
+            .map(|n| json!({"type": "text", "id": format!("row-{n}"), "content": "Budi Santoso, 26 Jul 2026", "fontSize": 16, "fill": "#18181B"}))
+            .collect();
+        json!({
+            "type": "frame", "id": "booking", "name": "Booking", "x": 0, "y": 0, "width": 390, "height": 844,
+            "layout": "vertical", "gap": 24, "padding": 24, "justifyContent": justify, "fill": "#FFFFFF", "children": rows
+        })
+    }
+
+    #[test]
+    fn a_screen_that_stops_halfway_is_called_half_empty() {
+        let found = balance_problems(booking_screen("start", 5));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("`booking`") && found[0].contains("empty"), "{}", found[0]);
+    }
+
+    #[test]
+    fn a_full_screen_and_a_centred_one_are_not_half_empty() {
+        assert_eq!(balance_problems(booking_screen("start", 18)), Vec::<String>::new());
+        assert_eq!(balance_problems(booking_screen("center", 3)), Vec::<String>::new());
+    }
+
+    fn row_of_cards(short_card_height: Value) -> Value {
+        let card = |id: &str, height: Value, lines: usize| {
+            let lines: Vec<Value> = (0..lines)
+                .map(|n| json!({"type": "text", "id": format!("{id}-{n}"), "content": "Rp 249.000", "fontSize": 16, "fill": "#18181B"}))
+                .collect();
+            json!({"type": "frame", "id": id, "width": "fill_container", "height": height, "layout": "vertical", "gap": 16, "padding": 20, "fill": "#F4F4F5", "children": lines})
+        };
+        let filler: Vec<Value> =
+            (0..8).map(|n| json!({"type": "text", "id": format!("below-{n}"), "content": "Pesanan hari ini", "fontSize": 16, "fill": "#18181B"})).collect();
+        let mut children = vec![json!({
+            "type": "frame", "id": "cards", "width": "fill_container", "layout": "horizontal", "gap": 16,
+            "children": [card("tall", json!(360), 9), card("short", short_card_height, 2)]
+        })];
+        children.extend(filler);
+        json!({
+            "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900,
+            "layout": "vertical", "gap": 32, "padding": 40, "fill": "#FFFFFF", "children": children
+        })
+    }
+
+    #[test]
+    fn a_card_much_taller_than_what_it_holds_is_called_stretched() {
+        let found = balance_problems(row_of_cards(json!(360)));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("`short`") && found[0].contains("stretched"), "{}", found[0]);
+        assert_eq!(balance_problems(row_of_cards(json!("fit_content"))), Vec::<String>::new());
     }
 
     #[test]
