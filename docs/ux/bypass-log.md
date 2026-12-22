@@ -1,0 +1,7 @@
+# UX gate bypass log
+
+| Date | Change | Reason |
+|---|---|---|
+| 22 Dec 2026 | Admin Models page (`KAN-211`) | The UX gate has been paused since 3 Dec 2026. Staff-only page, built on `$lib/ui` and checked against the live v4 app. |
+| 22 Dec 2026 | Design Studio page loads in the browser (`KAN-212`) | Hotfix: the page answered 500 on staging. |
+| 22 Dec 2026 | Live drawing in the Design Studio (`KAN-214`) | The UX gate has been paused since 3 Dec 2026. Built on `$lib/ui` and the existing Studio, and checked at 1440, 1280, 820, 390 and 320 px. |
