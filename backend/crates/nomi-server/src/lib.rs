@@ -19,6 +19,7 @@ pub mod import_review;
 pub mod routes;
 pub mod notification_settings;
 pub mod notifications;
+pub mod picture_test;
 pub mod presence;
 pub mod project_events;
 pub mod problem;

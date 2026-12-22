@@ -373,6 +373,18 @@ pub fn build_router(state: AppState) -> Router {
             put(llm_models_routes::set_coding_admin_model),
         )
         .route(
+            "/api/admin/settings/llm/design-model",
+            put(llm_models_routes::set_design_admin_model),
+        )
+        .route(
+            "/api/admin/settings/llm/design-pictures-model",
+            put(llm_models_routes::set_design_pictures_admin_model),
+        )
+        .route(
+            "/api/admin/settings/llm/models/:id/test-picture",
+            post(llm_models_routes::test_admin_model_picture),
+        )
+        .route(
             "/api/admin/settings/llm/models/fetch-models",
             post(llm_models_routes::fetch_provider_models),
         )
