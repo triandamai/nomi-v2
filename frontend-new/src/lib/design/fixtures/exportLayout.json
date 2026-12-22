@@ -1,0 +1,50 @@
+{
+	"pen": {"version":"1.0","variables":{"space-lg":{"type":"number","value":24},"color-bg":{"type":"color","value":"#FAF8F5"},"color-ink":{"type":"color","value":"#18181B"}},"children":[{"type":"frame","id":"kasir","name":"Kasir","x":0,"y":0,"width":960,"height":640,"layout":"vertical","padding":["$space-lg",32],"gap":20,"fill":"$color-bg","children":[{"type":"frame","id":"bar","width":"fill_container","height":56,"layout":"horizontal","justifyContent":"space-between","alignItems":"center","children":[{"type":"frame","id":"logo","width":40,"height":40,"layout":"horizontal","justifyContent":"center","alignItems":"center","fill":"$color-ink","children":[{"type":"icon","id":"logo-icon","icon":"coffee"}]},{"type":"rectangle","id":"search","width":280,"height":44,"fill":"#FFFFFF"},{"type":"rectangle","id":"clock","width":120,"height":44,"fill":"#FFFFFF"}]},{"type":"frame","id":"body","width":"fill_container","height":"fill_container","layout":"horizontal","gap":16,"children":[{"type":"frame","id":"grid","width":"fill_container","height":"fill_container","layout":"vertical","gap":12,"children":[{"type":"frame","id":"row-1","width":"fill_container","layout":"horizontal","gap":12,"children":[{"type":"ref","id":"card-1","ref":"card","width":"fill_container"},{"type":"ref","id":"card-2","ref":"card","width":"fill_container","descendants":{"card-qty":{"width":64,"height":32}}}]},{"type":"frame","id":"chart","width":"fill_container","height":120,"layout":"horizontal","gap":8,"alignItems":"end","children":[{"type":"rectangle","id":"bar-1","width":"fill_container","height":40,"fill":"#1B5E43"},{"type":"rectangle","id":"bar-2","width":"fill_container","height":88,"fill":"#1B5E43"},{"type":"rectangle","id":"bar-3","width":"fill_container","height":64,"fill":"#1B5E43"}]}]},{"type":"frame","id":"order","width":300,"height":"fill_container","layout":"vertical","padding":16,"gap":10,"alignItems":"stretch","fill":"#FFFFFF","children":[{"type":"frame","id":"line","width":"fill_container","layout":"horizontal","justifyContent":"space-between","alignItems":"center","children":[{"type":"rectangle","id":"line-name","width":120,"height":36,"fill":"#EEEAE3"},{"type":"frame","id":"line-qty","layout":"horizontal","gap":6,"alignItems":"center","children":[{"type":"rectangle","id":"minus","width":28,"height":28,"fill":"#EEEAE3"},{"type":"text","id":"qty","content":"2","width":18,"height":18,"fontFamily":"Inter","fontSize":13,"textAlign":"center","fill":"$color-ink"},{"type":"rectangle","id":"plus","width":28,"height":28,"fill":"#EEEAE3"}]}]},{"type":"frame","id":"spacer","width":"fill_container","height":"fill_container"},{"type":"rectangle","id":"pay","width":"fit_content(200)","height":48,"fill":"#1B5E43"}]}]}]},{"type":"frame","id":"card","name":"Card","reusable":true,"x":1080,"y":0,"width":240,"layout":"vertical","padding":[12,16,20,16],"gap":8,"fill":"#FFFFFF","children":[{"type":"rectangle","id":"card-photo","width":"fill_container","height":120,"fill":"#E8E3DA"},{"type":"frame","id":"card-foot","width":"fill_container","layout":"horizontal","justifyContent":"end","children":[{"type":"rectangle","id":"card-qty","width":40,"height":24,"fill":"#1B5E43"}]}]},{"type":"frame","id":"peta","name":"Peta","x":1440,"y":0,"width":390,"layout":"none","fill":"#FFFFFF","children":[{"type":"path","id":"jalan","geometry":"M 40 60 L 300 60 L 300 220","stroke":{"fill":"#1B5E43","thickness":4}},{"type":"ellipse","id":"titik","x":280,"y":200,"width":40,"height":40,"fill":"#C85A32"},{"type":"frame","id":"label","x":24,"y":240,"padding":[8,12],"fill":"#18181B","layout":"horizontal","children":[{"type":"rectangle","id":"label-dot","width":8,"height":8,"fill":"#FFFFFF"}]}]}]},
+	"screens": {
+		"kasir": [
+			["kasir",0,0,960,640],
+			["bar",32,24,896,56],
+			["logo",32,32,40,40],
+			["logo-icon",42,42,20,20],
+			["search",300,30,280,44],
+			["clock",808,30,120,44],
+			["body",32,100,896,516],
+			["grid",32,100,580,516],
+			["row-1",32,100,580,192],
+			["card-1",32,100,284,184],
+			["card-photo",48,112,252,120],
+			["card-foot",48,240,252,24],
+			["card-qty",260,240,40,24],
+			["card-2",328,100,284,192],
+			["card-photo",344,112,252,120],
+			["card-foot",344,240,252,32],
+			["card-qty",532,240,64,32],
+			["chart",32,304,580,120],
+			["bar-1",32,384,188,40],
+			["bar-2",228,336,188,88],
+			["bar-3",424,360,188,64],
+			["order",628,100,300,516],
+			["line",644,116,268,36],
+			["line-name",644,116,120,36],
+			["line-qty",826,120,86,28],
+			["minus",826,120,28,28],
+			["qty",860,125,18,18],
+			["plus",884,120,28,28],
+			["spacer",644,162,268,380],
+			["pay",644,552,268,48]
+		],
+		"card": [
+			["card",0,0,240,184],
+			["card-photo",16,12,208,120],
+			["card-foot",16,140,208,24],
+			["card-qty",184,140,40,24]
+		],
+		"peta": [
+			["peta",0,0,390,264],
+			["jalan",0,0,24,24],
+			["titik",280,200,40,40],
+			["label",24,240,32,24],
+			["label-dot",36,248,8,8]
+		]
+	}
+}

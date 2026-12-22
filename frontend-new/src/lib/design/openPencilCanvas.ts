@@ -1,15 +1,12 @@
 import {
-	computeAllLayouts,
 	createEditor,
 	createLinter,
-	recommended,
 	renderNodesToSVG,
-	setTextMeasurer,
-	type Editor,
-	type TextMeasurer
+	type Editor
 } from '@open-pencil/core';
 import { parsePenFile, type PenDocument, type PenNode, type PenVariable } from '@open-pencil/pen';
 import { colorToCSS, parseColor } from '@open-pencil/scene-graph/color';
+import { parseSVGPath } from '@open-pencil/scene-graph/parse-path';
 import type { Color, SceneGraph, SceneNode, VariableValue } from '@open-pencil/scene-graph';
 import {
 	CANVAS_ARTBOARD_WIDTHS,
@@ -22,6 +19,7 @@ import {
 	isPenPreview
 } from './designStudio';
 import { lucideIconPath } from './lucideIcons';
+import { DEFAULT_FONT_SIZE, DEFAULT_LINE_HEIGHT, SMALLEST_FONT_SIZE, expandPenComponents, layOutPen, penNumber, type LaidOutBox, type LaidOutText, type MeasureText, type PenLayoutNode } from './penLayout';
 
 export interface StudioCanvasFrame {
 	id: string;
@@ -61,6 +59,7 @@ export interface StudioLintIssue {
 }
 
 export type StudioCustomFill =
+	| { type: 'solid'; color: string }
 	| {
 			type: 'linear';
 			angle: number;
@@ -111,7 +110,6 @@ export interface StudioSceneModel {
 	pageNodeIds: Map<string, string>;
 	variables: StudioTokenVariable[];
 	lintIssues: StudioLintIssue[];
-	/** Linear/radial gradients and image fills preserved per node id for Canvas2D painting. */
 	customFills: Map<string, StudioCustomFill[]>;
 	/** Lucide 24x24 stroke icons preserved per node id. */
 	customIcons?: Map<string, StudioCustomIcon>;
@@ -119,6 +117,7 @@ export interface StudioSceneModel {
 	customShadows?: Map<string, StudioCustomShadow[]>;
 	/** Text overflow, maxLines, and tabularNums metadata preserved per node id. */
 	customTextMeta?: Map<string, StudioTextMeta>;
+	textLayouts: Map<string, LaidOutText>;
 	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
 	fontFamilies: string[];
 	fontFaces: string[];
@@ -182,8 +181,9 @@ function bodyFont(d: StudioDirection): string {
 function parseHexRgb(hex: string): [number, number, number] | null {
 	const cleaned = hex.trim().replace(/^#/, '');
 	const full =
-		cleaned.length === 3
+		cleaned.length === 3 || cleaned.length === 4
 			? cleaned
+					.slice(0, 3)
 					.split('')
 					.map((c) => c + c)
 					.join('')
@@ -196,9 +196,23 @@ function parseHexRgb(hex: string): [number, number, number] | null {
 	];
 }
 
+type Backdrop = [number, number, number];
+
+const DARK_BACKDROP_LUMINANCE = 0.25;
+const UNSET_TEXT_COLOR = '#111111';
+
+function hexAlpha(hex: string): number {
+	const digits = hex.trim().replace(/^#/, '');
+	if (digits.length === 8) return parseInt(digits.slice(6), 16) / 255;
+	return digits.length === 4 ? parseInt(digits[3] + digits[3], 16) / 255 : 1;
+}
+
 function relativeLuminance(hex: string): number {
 	const rgb = parseHexRgb(hex);
-	if (!rgb) return 0.5;
+	return rgb ? channelLuminance(rgb) : 0.5;
+}
+
+function channelLuminance(rgb: [number, number, number]): number {
 	const [r, g, b] = rgb.map((v) => {
 		const s = v / 255;
 		return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
@@ -1015,33 +1029,23 @@ function normalizeVariableValue(value: unknown): unknown {
 		});
 }
 
-function hugsWidth(node: Record<string, unknown>): boolean {
-	return node.width === undefined || (typeof node.width === 'string' && node.width.startsWith('fit_content'));
+const FONT_WEIGHTS: Record<string, number> = { thin: 100, extralight: 200, light: 300, medium: 500, semibold: 600, bold: 700, extrabold: 800, black: 900 };
+const ICON_SIZE = 20;
+
+function fontWeight(raw: unknown): number {
+	const named = typeof raw === 'string' ? (FONT_WEIGHTS[raw.trim().toLowerCase().replace('-', '')] ?? Number(raw)) : raw;
+	return typeof named === 'number' && Number.isFinite(named) ? Math.min(900, Math.max(100, named)) : 400;
 }
 
-function giveWrappingTextAWidth(parent: Record<string, unknown>): void {
-	if (!Array.isArray(parent.children)) return;
-	const parentHugs = hugsWidth(parent);
-	const isColumn = parent.layout === 'vertical';
-	for (const child of parent.children as Array<Record<string, unknown>>) {
-		const fills = typeof child.width === 'string' && child.width.startsWith('fill_container');
-		const hasNoWidth = hugsWidth(child) || (fills && parentHugs);
-		if (child.type === 'text' && child.textGrowth === 'fixed-width' && hasNoWidth && parent.layout !== 'none') {
-			if (isColumn && !parentHugs) {
-				child.width = 'fill_container';
-			} else {
-				child.width = 'fit_content';
-				delete child.textGrowth;
-			}
-		}
-		giveWrappingTextAWidth(child);
-	}
+function iconSize(raw: unknown): unknown {
+	if (raw === 'fill_container') return `fill_container(${ICON_SIZE})`;
+	const decides = typeof raw === 'number' || (typeof raw === 'string' && /^(\$|\d|fill_container\(|fit_content\()/.test(raw.trim()));
+	return decides ? raw : ICON_SIZE;
 }
 
 function normalizeRawPenDocument(
 	doc: Record<string, unknown>,
 	builtVariables: Record<string, PenVariable> | undefined,
-	dir: StudioDirection | null,
 	device: Device = 'desktop',
 	customFills?: Map<string, StudioCustomFill[]>,
 	frameThemes?: Map<string, string>,
@@ -1079,6 +1083,10 @@ function normalizeRawPenDocument(
 
 	const normalizedVars: Record<string, PenVariable> = { ...(builtVariables ?? {}) };
 	for (const [k, v] of Object.entries(rawVarRecord)) {
+		if (typeof v === 'number') {
+			normalizedVars[k] = { type: 'number', value: v };
+			continue;
+		}
 		if (!v) continue;
 		if (typeof v === 'string') {
 			const isHex = /^#[0-9a-fA-F]{3,8}$/.test(v.trim());
@@ -1174,7 +1182,13 @@ function normalizeRawPenDocument(
 		return stops;
 	}
 
+	function solidFill(raw: string, activeTheme?: string): StudioCustomFill[] {
+		const color = resolveVarColor(raw, activeTheme);
+		return color.startsWith('$') ? [] : [{ type: 'solid', color }];
+	}
+
 	function extractCustomFillsFromRaw(raw: unknown, activeTheme?: string): StudioCustomFill[] {
+		if (typeof raw === 'string') return solidFill(raw, activeTheme);
 		if (!raw || typeof raw !== 'object') return [];
 		if (Array.isArray(raw)) {
 			return raw.flatMap((item) => extractCustomFillsFromRaw(item, activeTheme));
@@ -1225,7 +1239,7 @@ function normalizeRawPenDocument(
 			const src = typeof obj.src === 'string' ? obj.src : typeof obj.url === 'string' ? obj.url : '';
 			if (src.trim()) return [{ type: 'image', src: src.trim() }];
 		}
-		return [];
+		return typeof obj.color === 'string' ? solidFill(obj.color, activeTheme) : [];
 	}
 
 	function extractShadowsFromRaw(raw: unknown, activeTheme?: string): StudioCustomShadow[] {
@@ -1288,7 +1302,7 @@ function normalizeRawPenDocument(
 
 	function sanitizeStroke(raw: unknown): Record<string, unknown> | undefined {
 		if (raw === null || raw === undefined) return undefined;
-		if (typeof raw === 'string') return { fill: raw, thickness: 1 };
+		if (typeof raw === 'string') return sanitizeStroke({ fill: raw });
 		if (Array.isArray(raw)) {
 			for (const entry of raw) {
 				const cleaned = sanitizeStroke(entry);
@@ -1297,7 +1311,7 @@ function normalizeRawPenDocument(
 			return undefined;
 		}
 		if (typeof raw !== 'object') return undefined;
-		const stroke = { ...(raw as Record<string, unknown>) };
+		const stroke: Record<string, unknown> = { align: 'inside', cap: 'round', join: 'round', ...(raw as Record<string, unknown>) };
 		if (stroke.fill && typeof stroke.fill === 'object' && typeof (stroke.fill as { color?: unknown }).color === 'string') {
 			stroke.fill = (stroke.fill as { color: string }).color;
 		} else if (stroke.fill === undefined && typeof stroke.color === 'string') {
@@ -1374,11 +1388,24 @@ function normalizeRawPenDocument(
 		return undefined;
 	}
 
+	function backdropUnder(node: Record<string, unknown>, activeTheme: string, inherited: Backdrop | null): Backdrop | null {
+		const opacity = typeof node.opacity === 'number' ? node.opacity : 1;
+		let backdrop = inherited;
+		for (const fill of extractCustomFillsFromRaw(node.fill, activeTheme)) {
+			if (fill.type !== 'solid') continue;
+			const rgb = parseHexRgb(fill.color);
+			if (!rgb) continue;
+			const alpha = hexAlpha(fill.color) * opacity;
+			backdrop = backdrop ? (rgb.map((v, i) => v * alpha + backdrop![i] * (1 - alpha)) as Backdrop) : rgb;
+		}
+		return backdrop;
+	}
+
 	function normalizeNode(
 		node: Record<string, unknown>,
-		depth: number,
 		isTopLevel: boolean,
-		inheritedTheme = defaultTheme
+		inheritedTheme = defaultTheme,
+		inheritedBackdrop: Backdrop | null = null
 	): void {
 		if (!node || typeof node !== 'object') return;
 
@@ -1389,8 +1416,6 @@ function normalizeRawPenDocument(
 			node.reusable = true;
 		} else if (node.isComponent === true) {
 			node.reusable = true;
-		} else if (rawType === 'instance') {
-			node.type = 'ref';
 		} else if (
 			rawType === 'label' ||
 			rawType === 'heading' ||
@@ -1412,9 +1437,7 @@ function normalizeRawPenDocument(
 		) {
 			node.type = 'frame';
 		} else if (!rawType) {
-			if (node.ref || node.componentId) {
-				node.type = 'ref';
-			} else if (node.content !== undefined || node.text !== undefined || node.fontSize !== undefined) {
+			if (node.content !== undefined || node.text !== undefined || node.fontSize !== undefined) {
 				node.type = 'text';
 			} else {
 				node.type = 'frame';
@@ -1469,16 +1492,9 @@ function normalizeRawPenDocument(
 					null;
 				let iconColor = rawCol ? resolveVarColor(rawCol, effectiveTheme) : '';
 				if (!iconColor || iconColor.startsWith('$')) {
-					const fg = resolveVarColor('$color-foreground', effectiveTheme);
-					const tx = resolveVarColor('$color-text', effectiveTheme);
-					iconColor =
-						!fg.startsWith('$')
-							? fg
-							: !tx.startsWith('$')
-								? tx
-								: effectiveTheme.toLowerCase() === 'dark'
-									? '#F4F4F5'
-									: '#18181B';
+					const ink = resolveVarColor('$color-foreground', effectiveTheme);
+					const onDark = inheritedBackdrop !== null && channelLuminance(inheritedBackdrop) < DARK_BACKDROP_LUMINANCE;
+					iconColor = onDark ? '#FFFFFF' : ink.startsWith('$') ? UNSET_TEXT_COLOR : ink;
 				}
 				const strokeWidth =
 					typeof node.strokeWidth === 'number' && Number.isFinite(node.strokeWidth)
@@ -1490,8 +1506,8 @@ function normalizeRawPenDocument(
 					customIcons.set(node.id, { d: resolvedPath, color: iconColor, strokeWidth });
 				}
 				node.type = 'rectangle';
-				if (node.width === undefined || node.width === null) node.width = 20;
-				if (node.height === undefined || node.height === null) node.height = 20;
+				node.width = iconSize(node.width);
+				node.height = iconSize(node.height);
 				delete node.fill;
 				delete node.stroke;
 				delete node.content;
@@ -1512,9 +1528,11 @@ function normalizeRawPenDocument(
 					? node.name
 					: '');
 			node.content = String(textCandidate ?? '');
-			if (node.fontSize === undefined || node.fontSize === null) node.fontSize = 14;
+			node.fontSize = Math.max(SMALLEST_FONT_SIZE, penNumber(node.fontSize, normalizedVars, effectiveTheme) ?? DEFAULT_FONT_SIZE);
+			node.letterSpacing = penNumber(node.letterSpacing, normalizedVars, effectiveTheme) ?? 0;
+			node.lineHeight = penNumber(node.lineHeight, normalizedVars, effectiveTheme) ?? DEFAULT_LINE_HEIGHT;
 			if (node.fontFamily === undefined || node.fontFamily === null) node.fontFamily = 'Inter';
-			if (typeof node.fontWeight === 'string' && /^\d+$/.test(node.fontWeight)) node.fontWeight = Number(node.fontWeight);
+			node.fontWeight = fontWeight(node.fontWeight);
 			if (typeof node.textAlignVertical === 'string') {
 				const v = node.textAlignVertical.trim().toLowerCase();
 				if (v === 'middle') node.textAlignVertical = 'center';
@@ -1550,10 +1568,11 @@ function normalizeRawPenDocument(
 				node.fill = altFill;
 			}
 		}
+		if (node.type === 'text' && !node.fill) node.fill = UNSET_TEXT_COLOR;
 		if (!matchedIcon && node.fill !== undefined) {
 			if (customFills && typeof node.id === 'string' && node.id) {
 				const extracted = extractCustomFillsFromRaw(node.fill, effectiveTheme);
-				if (extracted.length > 0) {
+				if (extracted.some((fill) => fill.type !== 'solid')) {
 					customFills.set(node.id, extracted);
 				}
 			}
@@ -1613,60 +1632,18 @@ function normalizeRawPenDocument(
 			}
 		}
 
-		// 5. Component references and descendant overrides
-		if (node.type === 'ref') {
-			if (node.componentId && !node.ref) {
-				node.ref = node.componentId;
-			}
-			if (node.descendants !== undefined) {
-				if (!node.descendants || typeof node.descendants !== 'object' || Array.isArray(node.descendants)) {
-					delete node.descendants;
-				} else {
-					const cleanDescendants: Record<string, Record<string, unknown>> = {};
-					for (const [key, override] of Object.entries(node.descendants as Record<string, unknown>)) {
-						if (!override || typeof override !== 'object' || Array.isArray(override)) continue;
-						const copy = { ...(override as Record<string, unknown>) };
-						if (copy.fill !== undefined) {
-							const cleanFill = sanitizeFill(copy.fill);
-							if (cleanFill === undefined) delete copy.fill;
-							else copy.fill = cleanFill;
-						}
-						if (copy.width !== undefined) {
-							const cleanW = sanitizeSize(copy.width);
-							if (cleanW === undefined) delete copy.width;
-							else copy.width = cleanW;
-						}
-						if (copy.height !== undefined) {
-							const cleanH = sanitizeSize(copy.height);
-							if (cleanH === undefined) delete copy.height;
-							else copy.height = cleanH;
-						}
-						if (Array.isArray(copy.children)) {
-							copy.children = copy.children.filter((c): c is Record<string, unknown> => c !== null && typeof c === 'object');
-							for (const child of copy.children as Array<Record<string, unknown>>) {
-								normalizeNode(child, depth + 1, false, nodeTheme);
-							}
-						}
-						cleanDescendants[key] = copy;
-					}
-					if (Object.keys(cleanDescendants).length > 0) node.descendants = cleanDescendants;
-					else delete node.descendants;
-				}
-			}
-		}
-
 		if (typeof node.justifyContent === 'string') {
 			node.justifyContent = node.justifyContent.replaceAll('_', '-');
 		}
 
-		// 6. Recurse into children
+		const backdrop = backdropUnder(node, effectiveTheme, inheritedBackdrop);
 		if (Array.isArray(node.children)) {
 			const validChildren = (node.children as unknown[]).filter(
 				(child): child is Record<string, unknown> => child !== null && typeof child === 'object'
 			);
 			node.children = validChildren;
 			for (const child of validChildren) {
-				normalizeNode(child, depth + 1, false, nodeTheme);
+				normalizeNode(child, false, nodeTheme, backdrop);
 			}
 		}
 	}
@@ -1680,8 +1657,7 @@ function normalizeRawPenDocument(
 		for (const node of validTop) {
 			const explicit = extractThemeName(node.theme);
 			if (explicit) carryTheme = explicit;
-			normalizeNode(node, 0, true, carryTheme);
-			giveWrappingTextAWidth(node);
+			normalizeNode(node, true, carryTheme);
 		}
 		const topFrames = validTop.filter((c) => c.type === 'frame' || c.type === 'COMPONENT');
 		// Auto-arrange top-level frames if all stacked at 0
@@ -1729,14 +1705,16 @@ export function buildStudioSceneModel(options: {
 	const customTextMeta = new Map<string, StudioTextMeta>();
 	const frameThemes = new Map<string, string>();
 	const themeOverride = options.themeOverride ?? null;
+	let componentOf = new Map<string, string>();
 
 	if (raw) {
 		try {
-			const parsed = JSON.parse(raw) as Record<string, unknown>;
+			const written = JSON.parse(raw) as Record<string, unknown>;
+			const { componentOf: uses, ...parsed } = { ...written, ...expandPenComponents(written) };
+			componentOf = uses;
 			normalizeRawPenDocument(
 				parsed,
 				built.doc.variables,
-				options.activeDirection,
 				options.device ?? 'desktop',
 				customFills,
 				frameThemes,
@@ -1771,13 +1749,22 @@ export function buildStudioSceneModel(options: {
 	const pages = graph.getPages(false);
 	const pageId = pages[0]?.id ?? graph.rootId;
 	syncGraphThemeBindings(graph, pageId, frameThemes, themeOverride, defaultTheme);
-	layOutWithDrawnText(graph, pageId, options.textContext ?? browserTextContext(), customTextMeta, (node) => {
+	const modeOf = (node: SceneNode) => {
 		let theme: string | undefined;
 		for (let at: SceneNode | undefined = node; at && !theme; at = at.parentId ? graph.getNode(at.parentId) : undefined) {
 			theme = frameThemes.get(at.id);
 		}
 		return modeIdForThemeName(graph, themeOverride ?? theme ?? defaultTheme);
+	};
+	const boxes = layOutPen(penDocument as unknown as { children: PenLayoutNode[]; variables?: unknown }, {
+		measure: textMeasurer(options.textContext ?? browserTextContext(), graph, modeOf, customTextMeta),
+		themeOf: (screen) => themeOverride ?? frameThemes.get(screen.id ?? '') ?? defaultTheme
 	});
+	const textLayouts = applyLayout(graph, boxes, penDocument.children as unknown as PenLayoutNode[]);
+	for (const [id, component] of componentOf) {
+		const use = graph.getNode(id);
+		if (use) Object.assign(use, { type: 'INSTANCE', componentId: component });
+	}
 
 	const editor = createEditor({ graph });
 	const nodeTargets = new Map(built.nodeTargets);
@@ -1938,6 +1925,7 @@ export function buildStudioSceneModel(options: {
 		customIcons,
 		customShadows,
 		customTextMeta,
+		textLayouts,
 		fontFamilies,
 		fontFaces: [...faceSet],
 		themes,
@@ -2030,6 +2018,8 @@ export function exportStudioSceneToSVG(model: StudioSceneModel, nodeIds?: string
 }
 
 type IndependentStrokeWeights = { top: number; right: number; bottom: number; left: number };
+type Box = { x: number; y: number; width: number; height: number };
+type Radii = number | [number, number, number, number];
 
 interface ResolvedStroke {
 	css: string;
@@ -2144,10 +2134,8 @@ function formatCanvasFontFamily(raw: string | undefined): string {
 	return parts.join(', ');
 }
 
-function canvasNodeText(node: SceneNode): string {
-	const authored = node as unknown as { content?: string; label?: string; value?: string };
-	const name = node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '';
-	return node.text || authored.content || authored.label || authored.value || name || '';
+function canvasFont(graph: SceneGraph, node: SceneNode, modeId: string | null): string {
+	return `${node.fontWeight || 400} ${node.fontSize || 14}px ${formatCanvasFontFamily(resolveNodeFontFamily(graph, node, modeId))}`;
 }
 
 function setCanvasTextStyle(
@@ -2157,7 +2145,7 @@ function setCanvasTextStyle(
 	modeId: string | null,
 	meta: StudioTextMeta | undefined
 ): void {
-	ctx.font = `${node.fontWeight || 400} ${node.fontSize || 14}px ${formatCanvasFontFamily(resolveNodeFontFamily(graph, node, modeId))}`;
+	ctx.font = canvasFont(graph, node, modeId);
 	if (meta?.tabularNums && 'fontVariantNumeric' in ctx) {
 		(ctx as CanvasRenderingContext2D & { fontVariantNumeric?: string }).fontVariantNumeric = 'tabular-nums';
 	}
@@ -2166,65 +2154,87 @@ function setCanvasTextStyle(
 	}
 }
 
-function canvasLineHeight(node: SceneNode): number {
-	const size = node.fontSize || 14;
-	const raw = node.lineHeight;
-	if (!raw) return Math.round(size * 1.38);
-	return raw < 5 ? Math.round(size * raw) : raw;
+const ESTIMATED_LETTER_WIDTH = { mono: 0.6, bold: 0.58, regular: 0.55 };
+
+function estimateLetterWidth(node: SceneNode, family: string): number {
+	if (family.includes('monospace') || /mono|code|fira/i.test(family)) return node.fontSize * ESTIMATED_LETTER_WIDTH.mono;
+	return node.fontSize * (node.fontWeight >= 600 ? ESTIMATED_LETTER_WIDTH.bold : ESTIMATED_LETTER_WIDTH.regular);
 }
 
-function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-	const lines: string[] = [];
-	for (const paragraph of text.split('\n')) {
-		let line = '';
-		for (const word of paragraph.split(/\s+/)) {
-			const longer = line ? `${line} ${word}` : word;
-			if (line && ctx.measureText(longer).width > maxWidth) {
-				lines.push(line);
-				line = word;
-			} else {
-				line = longer;
-			}
-		}
-		if (line || paragraph === '') lines.push(line);
-	}
-	return lines;
-}
-
-function canvasTextMeasurer(
-	ctx: CanvasRenderingContext2D,
+function textMeasurer(
+	ctx: CanvasRenderingContext2D | null,
 	graph: SceneGraph,
 	modeOf: (node: SceneNode) => string | null,
 	textMeta: Map<string, StudioTextMeta>
-): TextMeasurer {
-	return (node, maxWidth) => {
-		const text = canvasNodeText(node);
-		if (!text) return null;
-		const meta = textMeta.get(node.id);
-		ctx.save();
-		setCanvasTextStyle(ctx, graph, node, modeOf(node), meta);
-		const lines = wrapCanvasText(ctx, text, maxWidth && maxWidth > 0 ? maxWidth : Infinity);
-		const width = Math.ceil(Math.max(0, ...lines.map((line) => ctx.measureText(line).width)));
-		ctx.restore();
-		const wraps = node.textAutoResize === 'HEIGHT';
-		const mostLines = meta?.textOverflow === 'ellipsis' ? (meta.maxLines ?? (wraps ? Infinity : 1)) : Infinity;
-		return { width, height: Math.ceil(Math.min(lines.length, mostLines) * canvasLineHeight(node)) };
+): MeasureText {
+	const fonts = new Map<string, Map<string, number>>();
+	const fontOf = new Map<string, string>();
+
+	function letterWidth(font: string, letter: string): number {
+		let widths = fonts.get(font);
+		if (!widths) fonts.set(font, (widths = new Map()));
+		let width = widths.get(letter);
+		if (width === undefined) {
+			ctx!.font = font;
+			widths.set(letter, (width = ctx!.measureText(letter).width));
+		}
+		return width;
+	}
+
+	return (pen, text) => {
+		const node = graph.getNode(pen.id ?? '');
+		if (!node) return 0;
+		if (!ctx) return [...text].length * estimateLetterWidth(node, node.fontFamily ?? '');
+		let font = fontOf.get(node.id);
+		if (!font) fontOf.set(node.id, (font = canvasFont(graph, node, modeOf(node))));
+		const sameWidthDigits = textMeta.get(node.id)?.tabularNums;
+		let width = 0;
+		for (const letter of text) {
+			width += sameWidthDigits && /\d/.test(letter) ? Math.max(...[...'0123456789'].map((digit) => letterWidth(font, digit))) : letterWidth(font, letter);
+		}
+		return width;
 	};
 }
 
-function layOutWithDrawnText(
-	graph: SceneGraph,
-	pageId: string,
-	ctx: CanvasRenderingContext2D | null,
-	textMeta: Map<string, StudioTextMeta>,
-	modeOf: (node: SceneNode) => string | null
-): void {
-	setTextMeasurer(ctx ? canvasTextMeasurer(ctx, graph, modeOf, textMeta) : null);
-	try {
-		computeAllLayouts(graph, pageId);
-	} finally {
-		setTextMeasurer(null);
+const PATH_UNITS = 24;
+
+function pathAt(geometry: string, scaleX: number, scaleY: number): NonNullable<SceneNode['vectorNetwork']> {
+	const network = parseSVGPath(geometry, 'NONZERO', { includeOpenRegions: true });
+	for (const vertex of network.vertices) {
+		vertex.x *= scaleX;
+		vertex.y *= scaleY;
 	}
+	for (const segment of network.segments) {
+		segment.tangentStart = { x: segment.tangentStart.x * scaleX, y: segment.tangentStart.y * scaleY };
+		segment.tangentEnd = { x: segment.tangentEnd.x * scaleX, y: segment.tangentEnd.y * scaleY };
+	}
+	return network;
+}
+
+function pathScale(width: number, height: number): { x: number; y: number } {
+	return { x: Math.max(0.1, width / PATH_UNITS), y: Math.max(0.1, height / PATH_UNITS) };
+}
+
+function applyLayout(graph: SceneGraph, boxes: Map<string, LaidOutBox>, screens: PenLayoutNode[]): Map<string, LaidOutText> {
+	const texts = new Map<string, LaidOutText>();
+	graph.withLayoutMutations(() => {
+		for (const [id, { x, y, width, height, text }] of boxes) {
+			if (graph.getNode(id)) graph.updateNode(id, { x, y, width, height });
+			if (text) texts.set(id, text);
+		}
+	});
+	const placePaths = (nodes: PenLayoutNode[]) => {
+		for (const pen of nodes) {
+			const node = graph.getNode(pen.id ?? '');
+			if (node && pen.type === 'path' && typeof pen.geometry === 'string') {
+				const scale = pathScale(node.width, node.height);
+				node.vectorNetwork = pathAt(pen.geometry, scale.x, scale.y);
+			}
+			placePaths(pen.children ?? []);
+		}
+	};
+	placePaths(screens);
+	return texts;
 }
 
 let sharedTextContext: CanvasRenderingContext2D | null | undefined;
@@ -2310,8 +2320,8 @@ function resolveNodeStrokeCss(
 
 function strokeNodeBox(
 	ctx: CanvasRenderingContext2D,
-	bounds: { x: number; y: number; width: number; height: number },
-	radius: number | [number, number, number, number],
+	bounds: Box,
+	radius: Radii,
 	stroke: ResolvedStroke
 ): void {
 	if (stroke.independent && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
@@ -2370,7 +2380,7 @@ function strokeNodeBox(
 	const sy = bounds.y + delta;
 	const sw = Math.max(0.5, bounds.width - delta * 2);
 	const sh = Math.max(0.5, bounds.height - delta * 2);
-	const sr: number | [number, number, number, number] = Array.isArray(radius)
+	const sr: Radii = Array.isArray(radius)
 		? [
 				Math.max(0, radius[0] - delta),
 				Math.max(0, radius[1] - delta),
@@ -2386,44 +2396,7 @@ function strokeNodeBox(
 	ctx.restore();
 }
 
-function cssColorLuminance(css: string | null): number {
-	if (!css) return 1;
-	const s = css.trim().toLowerCase();
-	let r = 255;
-	let g = 255;
-	let b = 255;
-	if (s.startsWith('#')) {
-		const hex = s.slice(1);
-		if (hex.length === 3 || hex.length === 4) {
-			r = parseInt(hex[0] + hex[0], 16);
-			g = parseInt(hex[1] + hex[1], 16);
-			b = parseInt(hex[2] + hex[2], 16);
-		} else if (hex.length === 6 || hex.length === 8) {
-			r = parseInt(hex.slice(0, 2), 16);
-			g = parseInt(hex.slice(2, 4), 16);
-			b = parseInt(hex.slice(4, 6), 16);
-		} else {
-			return 1;
-		}
-	} else {
-		const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
-		if (!m) return 1;
-		r = Number(m[1]);
-		g = Number(m[2]);
-		b = Number(m[3]);
-	}
-	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-}
-
-function isNearWhiteCss(css: string): boolean {
-	const s = css.trim().toLowerCase();
-	if (s === '#fff' || s === '#ffffff' || s === 'white' || s === 'rgb(255, 255, 255)' || s === 'rgba(255, 255, 255, 1)') {
-		return true;
-	}
-	return cssColorLuminance(s) > 0.94;
-}
-
-function nodeRadii(node: SceneNode): number | [number, number, number, number] {
+function nodeRadii(node: SceneNode): Radii {
 	if (node.independentCorners) {
 		return [
 			node.topLeftRadius || 0,
@@ -2481,8 +2454,8 @@ function traceVectorNetwork(
 	ox: number,
 	oy: number,
 	vn: NonNullable<SceneNode['vectorNetwork']>
-): boolean {
-	if (!vn.vertices?.length || !vn.segments?.length) return false;
+): void {
+	if (!vn.vertices?.length || !vn.segments?.length) return;
 	ctx.beginPath();
 	let prevEnd = -1;
 	for (const seg of vn.segments) {
@@ -2511,7 +2484,6 @@ function traceVectorNetwork(
 		}
 		prevEnd = seg.end;
 	}
-	return true;
 }
 
 function nodeShadows(model: StudioSceneModel, node: SceneNode): StudioCustomShadow[] {
@@ -2564,81 +2536,52 @@ export function googleFontsHref(families: string[]): string | null {
 	return `https://fonts.googleapis.com/css2?${params}&display=swap`;
 }
 
-function buildLinearCanvasGradient(
-	ctx: CanvasRenderingContext2D,
-	x: number,
-	y: number,
-	w: number,
-	h: number,
-	angleDeg: number,
-	stops: Array<{ offset: number; color: string }>
-): CanvasGradient | string {
-	if (typeof ctx.createLinearGradient !== 'function' || stops.length === 0) {
-		return stops[0]?.color ?? '#1A1917';
+type GradientFill = Extract<StudioCustomFill, { type: 'linear' | 'radial' }>;
+
+function unitGradient(ctx: CanvasRenderingContext2D, fill: GradientFill): CanvasGradient {
+	const angle = fill.type === 'linear' ? (fill.angle * Math.PI) / 180 : 0;
+	const dx = Math.sin(angle) / 2;
+	const dy = -Math.cos(angle) / 2;
+	const gradient =
+		fill.type === 'linear'
+			? ctx.createLinearGradient(0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy)
+			: ctx.createRadialGradient(fill.cx, fill.cy, 0, fill.cx, fill.cy, fill.r);
+	for (const { offset, color } of fill.stops) {
+		if (isCssColor(color)) gradient.addColorStop(offset, color);
 	}
-	const rad = (angleDeg * Math.PI) / 180;
-	const dx = Math.sin(rad);
-	const dy = -Math.cos(rad);
-	const x1 = x + (0.5 - dx * 0.5) * w;
-	const y1 = y + (0.5 - dy * 0.5) * h;
-	const x2 = x + (0.5 + dx * 0.5) * w;
-	const y2 = y + (0.5 + dy * 0.5) * h;
-	const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-	for (const s of stops) {
-		try {
-			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
-		} catch {
-			// Ignore malformed stop colors so the rest of the gradient still paints.
-		}
-	}
-	return grad;
+	return gradient;
 }
 
-function buildRadialCanvasGradient(
-	ctx: CanvasRenderingContext2D,
-	x: number,
-	y: number,
-	w: number,
-	h: number,
-	cx: number,
-	cy: number,
-	r: number,
-	stops: Array<{ offset: number; color: string }>
-): CanvasGradient | string {
-	if (typeof ctx.createRadialGradient !== 'function' || stops.length === 0) {
-		return stops[0]?.color ?? '#1A1917';
-	}
-	const gx = x + cx * w;
-	const gy = y + cy * h;
-	const gr = Math.max(1, r * Math.max(w, h));
-	const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-	for (const s of stops) {
-		try {
-			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
-		} catch {
-			// Ignore malformed stop colors so the rest of the gradient still paints.
-		}
-	}
-	return grad;
+function isCssColor(color: string): boolean {
+	return typeof CSS === 'undefined' || typeof CSS.supports !== 'function' || CSS.supports('color', color);
 }
 
-function truncateCanvasLineWithEllipsis(
-	ctx: CanvasRenderingContext2D,
-	line: string,
-	maxW: number
-): string {
-	const trimmed = line.trimEnd();
-	if (ctx.measureText(`${trimmed}…`).width <= maxW) {
-		return `${trimmed}…`;
-	}
-	let out = trimmed;
-	while (out.length > 0) {
-		out = out.slice(0, -1).trimEnd();
-		if (ctx.measureText(`${out}…`).width <= maxW) {
-			return `${out}…`;
+function networkBounds(network: NonNullable<SceneNode['vectorNetwork']>): Box {
+	const xs: number[] = [];
+	const ys: number[] = [];
+	for (const segment of network.segments) {
+		const from = network.vertices[segment.start];
+		const to = network.vertices[segment.end];
+		for (const [axis, reach] of [['x', xs], ['y', ys]] as const) {
+			const start = from[axis];
+			const end = to[axis];
+			reach.push(...curveReach(start, start + segment.tangentStart[axis], end + segment.tangentEnd[axis], end));
 		}
 	}
-	return '…';
+	if (xs.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
+	const x = Math.min(...xs);
+	const y = Math.min(...ys);
+	return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+function curveReach(p0: number, p1: number, p2: number, p3: number): number[] {
+	const a = p3 - 3 * p2 + 3 * p1 - p0;
+	const b = 2 * (p2 - 2 * p1 + p0);
+	const c = p1 - p0;
+	const root = Math.sqrt(Math.max(0, b * b - 4 * a * c));
+	const turns = Math.abs(a) < 1e-9 ? [-c / b] : [(-b + root) / (2 * a), (-b - root) / (2 * a)];
+	const at = (t: number) => (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3;
+	return [p0, p3, ...turns.filter((t) => t > 0 && t < 1).map(at)];
 }
 
 function drawImageCover(
@@ -2669,10 +2612,12 @@ function drawImageCover(
 	ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-/**
- * Paints the OpenPencil `SceneGraph` onto an HTML `<canvas>` at 60fps with DPI scaling,
- * selection/hover chrome, component badges, and rulers, and keeps `model.editor.state` synchronized.
- */
+const BASELINE_DROP = 0.8;
+const LINE_CAPS: Record<string, CanvasLineCap> = { NONE: 'butt', SQUARE: 'square' };
+const LINE_JOINS: Record<string, CanvasLineJoin> = { MITER: 'miter', BEVEL: 'bevel' };
+const OUT_OF_SIGHT = 20_000;
+const MISSING_IMAGE_COLOR = '#2A292729';
+
 export function paintOpenPencilSceneCanvas(
 	canvas: HTMLCanvasElement,
 	model: StudioSceneModel,
@@ -2727,419 +2672,226 @@ export function paintOpenPencilSceneCanvas(
 	const accentCss = view.accentCss || '#2563EB';
 	const componentCss = view.componentCss || '#8B5CF6';
 
-	function paintCustomFills(
-		fills: StudioCustomFill[],
-		bounds: { x: number; y: number; width: number; height: number },
-		traceShape: () => void
-	): void {
-		for (const fill of fills) {
-			if (fill.type === 'linear') {
-				ctx.save();
-				traceShape();
-				ctx.fillStyle = buildLinearCanvasGradient(
-					ctx,
-					bounds.x,
-					bounds.y,
-					bounds.width,
-					bounds.height,
-					fill.angle,
-					fill.stops
-				);
-				ctx.fill();
-				ctx.restore();
-			} else if (fill.type === 'radial') {
-				ctx.save();
-				traceShape();
-				ctx.fillStyle = buildRadialCanvasGradient(
-					ctx,
-					bounds.x,
-					bounds.y,
-					bounds.width,
-					bounds.height,
-					fill.cx,
-					fill.cy,
-					fill.r,
-					fill.stops
-				);
-				ctx.fill();
-				ctx.restore();
-			} else if (fill.type === 'image') {
-				const url = resolveDesignImageUrl(fill.src, view.sessionId);
-				if (!url) continue;
-				const cache = view.imageCache;
-				let img = cache?.get(url);
-				if (!img && typeof Image !== 'undefined') {
-					img = new Image();
-					img.crossOrigin = 'anonymous';
-					img.onload = () => view.onImageLoad?.();
-					img.src = url;
-					cache?.set(url, img);
-				}
-				if (img && img.complete && img.naturalWidth > 0) {
-					ctx.save();
-					traceShape();
-					ctx.clip();
-					drawImageCover(ctx, img, bounds.x, bounds.y, bounds.width, bounds.height);
-					ctx.restore();
-				}
-			}
+	const deviceScale = view.zoom * dpr;
+
+	function loadedImage(src: string): HTMLImageElement | null {
+		const url = resolveDesignImageUrl(src, view.sessionId);
+		if (!url) return null;
+		let image = view.imageCache?.get(url);
+		if (!image && typeof Image !== 'undefined') {
+			image = new Image();
+			image.crossOrigin = 'anonymous';
+			image.onload = () => view.onImageLoad?.();
+			image.src = url;
+			view.imageCache?.set(url, image);
 		}
+		return image?.complete && image.naturalWidth > 0 ? image : null;
 	}
 
-	function paintInnerShadowLayers(
-		shadows: StudioCustomShadow[],
-		bounds: { x: number; y: number; width: number; height: number },
-		radii: number | [number, number, number, number],
-		isEllipse: boolean,
-		traceShape: () => void
-	): void {
-		if (shadows.length === 0 || bounds.width <= 0 || bounds.height <= 0) return;
-		for (const sh of shadows) {
-			ctx.save();
-			traceShape();
-			ctx.clip();
-			const pad = Math.max(32, sh.blur * 2 + Math.abs(sh.dx) + Math.abs(sh.dy) + 16);
-			ctx.shadowColor = sh.color;
-			ctx.shadowBlur = sh.blur;
-			ctx.shadowOffsetX = sh.dx;
-			ctx.shadowOffsetY = sh.dy;
-			ctx.fillStyle = sh.color;
-			ctx.beginPath();
-			ctx.rect(bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2);
-			if (isEllipse && typeof ctx.ellipse === 'function') {
-				const cx = bounds.x + bounds.width / 2;
-				const cy = bounds.y + bounds.height / 2;
-				const rx = Math.max(0.5, bounds.width / 2 - sh.spread);
-				const ry = Math.max(0.5, bounds.height / 2 - sh.spread);
-				ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-			} else if (typeof ctx.roundRect === 'function') {
-				const ir = Array.isArray(radii)
-					? radii.map((v) => Math.max(0, v - sh.spread))
-					: Math.max(0, radii - sh.spread);
-				ctx.roundRect(
-					bounds.x + sh.spread,
-					bounds.y + sh.spread,
-					Math.max(0.5, bounds.width - sh.spread * 2),
-					Math.max(0.5, bounds.height - sh.spread * 2),
-					ir
-				);
-			} else {
-				ctx.rect(bounds.x + sh.spread, bounds.y + sh.spread, bounds.width, bounds.height);
-			}
-			ctx.fill('evenodd');
-			ctx.restore();
-		}
-	}
-
-	const topNodes = model.graph.getChildren(model.pageId);
-	const defaultTheme = model.themes[0] || 'light';
-
-	function drawSceneSubtree(
-		node: SceneNode,
-		isTopLevel = false,
-		inheritedBg: string | null = null,
-		inheritedTheme = defaultTheme
-	): void {
-		if (!node.visible) return;
-		const bounds = model.graph.getAbsoluteBounds(node.id);
-		const nodeTheme = model.frameThemes?.get(node.id) ?? inheritedTheme;
-		const activeTheme = model.themeOverride ?? nodeTheme;
-		const modeId = modeIdForThemeName(model.graph, activeTheme);
-		let fillsCss = resolveNodeFillsCss(model.graph, node, modeId);
-		const customNodeFills = model.customFills?.get(node.id);
-		let stroke = resolveNodeStrokeCss(model.graph, node, modeId);
-		const radius = nodeRadii(node);
-
+	function paintFill(fill: StudioCustomFill, bounds: Box, trace: () => void): void {
 		ctx.save();
-		if (node.opacity < 1) {
-			ctx.globalAlpha *= node.opacity;
-		}
-		if (node.rotation && Math.abs(node.rotation) > 0.01 && typeof ctx.rotate === 'function') {
-			const cx = bounds.x + bounds.width / 2;
-			const cy = bounds.y + bounds.height / 2;
-			ctx.translate(cx, cy);
-			ctx.rotate((node.rotation * Math.PI) / 180);
-			ctx.translate(-cx, -cy);
-		}
-
-		let currentBg = inheritedBg;
-		let filled = false;
-		if (isTopLevel && (node.type === 'FRAME' || node.type === 'COMPONENT')) {
-			if (fillsCss.length === 0) {
-				const bgVar = model.variables.find((v) => v.name === 'color-bg' || v.name === 'color-background');
-				fillsCss = [bgVar?.cssValue || (activeTheme.toLowerCase() === 'dark' ? '#141416' : '#FAF8F5')];
-			}
-			currentBg = fillsCss[fillsCss.length - 1];
-			if (!stroke) {
-				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1, align: 'INSIDE', independent: null };
-			}
-			// Subtle card drop shadow for artboards so they stand out from the canvas
-			for (let i = 0; i < fillsCss.length; i++) {
-				ctx.save();
-				if (i === 0) {
-					ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
-					ctx.shadowBlur = 12 / view.zoom;
-					ctx.shadowOffsetY = 4 / view.zoom;
-				}
-				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4);
-				ctx.fillStyle = fillsCss[i];
-				ctx.fill();
-				ctx.restore();
-			}
-			if (customNodeFills && customNodeFills.length > 0) {
-				paintCustomFills(customNodeFills, bounds, () =>
-					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4)
-				);
-			}
-			filled = true;
-		}
-
-		if (node.type === 'TEXT') {
-			const rawText = canvasNodeText(node);
-			const textMeta = model.customTextMeta?.get(node.id);
-			const bgLum = cssColorLuminance(currentBg);
-			let textColor = fillsCss[fillsCss.length - 1] ?? null;
-			if (!textColor) {
-				textColor = bgLum < 0.45 ? '#F5F5F4' : '#1A1917';
-			} else if (isNearWhiteCss(textColor) && bgLum > 0.72) {
-				// Only rescue accidental white-on-light text; preserve white text on dark/brand fills.
-				textColor = '#1A1917';
-			}
-			const size = node.fontSize || 14;
-			setCanvasTextStyle(ctx, model.graph, node, modeId, textMeta);
-			ctx.fillStyle = textColor;
-			ctx.textBaseline = 'top';
-			const alignH = node.textAlignHorizontal;
-			let tx = bounds.x;
-			if (alignH === 'CENTER') {
-				ctx.textAlign = 'center';
-				tx = bounds.x + bounds.width / 2;
-			} else if (alignH === 'RIGHT') {
-				ctx.textAlign = 'right';
-				tx = bounds.x + bounds.width;
+		trace();
+		if (fill.type === 'solid') {
+			ctx.fillStyle = fill.color;
+			ctx.fill();
+		} else if (fill.type === 'image') {
+			const image = loadedImage(fill.src);
+			if (image) {
+				ctx.clip();
+				drawImageCover(ctx, image, bounds.x, bounds.y, bounds.width, bounds.height);
 			} else {
-				ctx.textAlign = 'left';
-			}
-			const lineHeight = canvasLineHeight(node);
-			const constrainW = bounds.width > 0 ? bounds.width : Infinity;
-			const wrappedLines = wrapCanvasText(ctx, rawText, constrainW);
-			if (textMeta?.textOverflow === 'ellipsis' && wrappedLines.length > 0) {
-				const maxLines =
-					textMeta.maxLines ?? (bounds.height > 0 ? Math.max(1, Math.floor(bounds.height / lineHeight)) : 1);
-				if (wrappedLines.length > maxLines) {
-					wrappedLines.length = maxLines;
-					const lastIdx = maxLines - 1;
-					wrappedLines[lastIdx] =
-						Number.isFinite(constrainW)
-							? truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW)
-							: `${wrappedLines[lastIdx].trimEnd()}…`;
-				} else if (Number.isFinite(constrainW)) {
-					const lastIdx = wrappedLines.length - 1;
-					if (ctx.measureText(wrappedLines[lastIdx]).width > constrainW) {
-						wrappedLines[lastIdx] = truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW);
-					}
-				}
-			}
-			if (wrappedLines.length > 0 && rawText.length > 0) {
-				const totalTextH = (wrappedLines.length - 1) * lineHeight + size;
-				let startY = bounds.y + Math.max(0, (lineHeight - size) / 2);
-				if (node.textAlignVertical === 'CENTER' && bounds.height > totalTextH) {
-					startY = bounds.y + (bounds.height - totalTextH) / 2;
-				} else if (node.textAlignVertical === 'BOTTOM' && bounds.height > totalTextH) {
-					startY = bounds.y + bounds.height - totalTextH;
-				}
-				const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
-				const clipped = textMeta?.textOverflow === 'clip' && bounds.width > 0 && bounds.height > 0;
-				if (clipped) {
-					ctx.save();
-					ctx.beginPath();
-					ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
-					ctx.clip();
-				}
-				let lineY = startY;
-				for (const line of wrappedLines) {
-					if (lineY > maxBottom) break;
-					if (line) ctx.fillText(line, tx, lineY);
-					lineY += lineHeight;
-				}
-				if (clipped) {
-					ctx.restore();
-				}
-			}
-		} else if (node.type === 'ELLIPSE') {
-			if (fillsCss.length > 0) currentBg = fillsCss[fillsCss.length - 1];
-			const shadows = nodeShadows(model, node);
-			const outerShadows = shadows.filter((s) => !s.inner);
-			const innerShadows = shadows.filter((s) => s.inner);
-			for (let i = 0; i < fillsCss.length; i++) {
-				ctx.save();
-				if (i === 0 && outerShadows.length > 0) {
-					const sh = outerShadows[0];
-					ctx.shadowColor = sh.color;
-					ctx.shadowBlur = sh.blur;
-					ctx.shadowOffsetX = sh.dx;
-					ctx.shadowOffsetY = sh.dy;
-				}
-				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.fillStyle = fillsCss[i];
+				ctx.fillStyle = MISSING_IMAGE_COLOR;
 				ctx.fill();
-				ctx.restore();
 			}
-			for (let i = 1; i < outerShadows.length; i++) {
-				const sh = outerShadows[i];
-				ctx.save();
-				ctx.shadowColor = sh.color;
-				ctx.shadowBlur = sh.blur;
-				ctx.shadowOffsetX = sh.dx;
-				ctx.shadowOffsetY = sh.dy;
-				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.fillStyle = fillsCss[0] ?? 'rgba(0, 0, 0, 1)';
-				ctx.fill();
-				ctx.restore();
-			}
-			if (customNodeFills && customNodeFills.length > 0) {
-				paintCustomFills(customNodeFills, bounds, () =>
-					traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
-				);
-			}
-			paintInnerShadowLayers(innerShadows, bounds, 0, true, () =>
-				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
-			);
-			if (stroke) {
-				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.strokeStyle = stroke.css;
-				ctx.lineWidth = stroke.weight;
-				ctx.stroke();
-			}
-		} else if (node.type === 'VECTOR' && node.vectorNetwork && traceVectorNetwork(ctx, bounds.x, bounds.y, node.vectorNetwork)) {
-			if (fillsCss.length > 0) {
-				const rule = node.vectorNetwork.regions?.[0]?.windingRule === 'EVENODD' ? 'evenodd' : 'nonzero';
-				for (const css of fillsCss) {
-					ctx.fillStyle = css;
-					ctx.fill(rule);
-				}
-			}
-			if (stroke) {
-				ctx.strokeStyle = stroke.css;
-				ctx.lineWidth = stroke.weight;
-				ctx.lineCap = 'round';
-				ctx.lineJoin = 'round';
-				ctx.stroke();
-			}
-		} else if (model.customIcons?.get(node.id)) {
-			const iconSpec = model.customIcons.get(node.id)!;
-			ctx.save();
-			ctx.strokeStyle = iconSpec.color;
-			ctx.lineWidth = iconSpec.strokeWidth;
-			ctx.lineCap = 'round';
-			ctx.lineJoin = 'round';
-			if (typeof Path2D !== 'undefined') {
-				ctx.translate(bounds.x, bounds.y);
-				ctx.scale(Math.max(0.1, bounds.width / 24), Math.max(0.1, bounds.height / 24));
-				ctx.stroke(new Path2D(iconSpec.d));
-			} else {
-				ctx.beginPath();
-				ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.stroke();
-			}
-			ctx.restore();
-		} else {
-			let activeFills = fillsCss;
-			let activeStroke = stroke;
-			let activeRadius = radius;
-			if (node.type === 'INSTANCE') {
-				const compId = (node as unknown as { componentId?: string }).componentId;
-				if (compId) {
-					const comp = model.graph.getNode(compId);
-					if (comp) {
-						if (activeFills.length === 0) activeFills = resolveNodeFillsCss(model.graph, comp, modeId);
-						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp, modeId);
-						if (!activeRadius || (Array.isArray(activeRadius) && activeRadius.every((v) => v === 0))) {
-							activeRadius = nodeRadii(comp);
-						}
-					}
-				}
-			}
-			if (activeFills.length > 0) currentBg = activeFills[activeFills.length - 1];
-			const shadows = !isTopLevel ? nodeShadows(model, node) : [];
-			const outerShadows = shadows.filter((s) => !s.inner);
-			const innerShadows = shadows.filter((s) => s.inner);
-			if (!filled) {
-				for (let i = 0; i < activeFills.length; i++) {
-					ctx.save();
-					if (i === 0 && outerShadows.length > 0) {
-						const sh = outerShadows[0];
-						ctx.shadowColor = sh.color;
-						ctx.shadowBlur = sh.blur;
-						ctx.shadowOffsetX = sh.dx;
-						ctx.shadowOffsetY = sh.dy;
-					}
-					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-					ctx.fillStyle = activeFills[i];
-					ctx.fill();
-					ctx.restore();
-				}
-				const extraStart = activeFills.length > 0 ? 1 : 0;
-				for (let i = extraStart; i < outerShadows.length; i++) {
-					const sh = outerShadows[i];
-					ctx.save();
-					ctx.shadowColor = sh.color;
-					ctx.shadowBlur = sh.blur;
-					ctx.shadowOffsetX = sh.dx;
-					ctx.shadowOffsetY = sh.dy;
-					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-					ctx.fillStyle = activeFills[0] ?? 'rgba(0, 0, 0, 1)';
-					ctx.fill();
-					ctx.restore();
-				}
-			}
-			if (!filled && customNodeFills && customNodeFills.length > 0) {
-				paintCustomFills(customNodeFills, bounds, () =>
-					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
-				);
-			}
-			if (!filled) {
-				paintInnerShadowLayers(innerShadows, bounds, activeRadius, false, () =>
-					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
-				);
-			}
-			if (activeStroke) {
-				strokeNodeBox(ctx, bounds, activeRadius, activeStroke);
-			}
-		}
-
-		if (node.clipsContent && node.childIds.length > 0 && bounds.width > 10 && bounds.height > 10) {
-			roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius);
-			ctx.clip();
-		}
-
-		// If this is an INSTANCE with no explicit child nodes, render master component children in the instance's theme
-		if (node.type === 'INSTANCE' && node.childIds.length === 0) {
-			const compId = (node as unknown as { componentId?: string }).componentId;
-			if (compId) {
-				const comp = model.graph.getNode(compId);
-				if (comp && comp.childIds.length > 0) {
-					const compBounds = model.graph.getAbsoluteBounds(comp.id);
-					ctx.save();
-					ctx.translate(bounds.x - compBounds.x, bounds.y - compBounds.y);
-					for (const childId of comp.childIds) {
-						const child = model.graph.getNode(childId);
-						if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
-					}
-					ctx.restore();
-				}
-			}
-		}
-
-		for (const childId of node.childIds) {
-			const child = model.graph.getNode(childId);
-			if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
+		} else if (fill.stops.length > 0 && bounds.width > 0 && bounds.height > 0) {
+			ctx.translate(bounds.x, bounds.y);
+			ctx.scale(bounds.width, bounds.height);
+			ctx.fillStyle = unitGradient(ctx, fill);
+			ctx.fill();
 		}
 		ctx.restore();
 	}
 
-	for (const topNode of topNodes) {
-		drawSceneSubtree(topNode, true, null, defaultTheme);
+	function castShadow(shadow: StudioCustomShadow, angle: number, trace: () => void, rule: CanvasFillRule = 'nonzero'): void {
+		const dx = shadow.dx + OUT_OF_SIGHT;
+		ctx.save();
+		ctx.shadowColor = shadow.color;
+		ctx.shadowBlur = shadow.blur * deviceScale;
+		ctx.shadowOffsetX = (dx * Math.cos(angle) - shadow.dy * Math.sin(angle)) * deviceScale;
+		ctx.shadowOffsetY = (dx * Math.sin(angle) + shadow.dy * Math.cos(angle)) * deviceScale;
+		ctx.translate(-OUT_OF_SIGHT, 0);
+		trace();
+		ctx.fillStyle = '#000000';
+		ctx.fill(rule);
+		ctx.restore();
+	}
+
+	function traceBox(box: Box, radii: Radii, round: boolean): void {
+		if (round) traceEllipsePath(ctx, box.x, box.y, box.width, box.height);
+		else roundedRectPath(ctx, box.x, box.y, box.width, box.height, radii);
+	}
+
+	function grown(box: Box, by: number): Box {
+		return { x: box.x - by, y: box.y - by, width: Math.max(0.5, box.width + by * 2), height: Math.max(0.5, box.height + by * 2) };
+	}
+
+	function grownRadii(radii: Radii, by: number): Radii {
+		const grow = (radius: number) => (radius > 0 ? Math.max(0, radius + by) : 0);
+		return Array.isArray(radii) ? (radii.map(grow) as [number, number, number, number]) : grow(radii);
+	}
+
+	function paintInnerShadows(shadows: StudioCustomShadow[], bounds: Box, radii: Radii, round: boolean, angle: number): void {
+		if (bounds.width <= 0 || bounds.height <= 0) return;
+		for (const shadow of shadows) {
+			const reach = Math.max(32, shadow.blur * 2 + Math.abs(shadow.dx) + Math.abs(shadow.dy) + 24);
+			const around = grown(bounds, reach);
+			ctx.save();
+			traceBox(bounds, radii, round);
+			ctx.clip();
+			castShadow(
+				shadow,
+				angle,
+				() => {
+					traceBox(grown(bounds, -shadow.spread), grownRadii(radii, -shadow.spread), round);
+					ctx.rect(around.x, around.y, around.width, around.height);
+				},
+				'evenodd'
+			);
+			ctx.restore();
+		}
+	}
+
+	function paintText(node: SceneNode, bounds: Box, color: string, modeId: string | null): void {
+		const laidOut = model.textLayouts.get(node.id);
+		if (!laidOut) return;
+		const { lines, fontSize, lineHeight, align } = laidOut;
+		const meta = model.customTextMeta?.get(node.id);
+		const spare = Math.max(0, bounds.height - lines.length * lineHeight);
+		const drop = node.textAlignVertical === 'CENTER' ? spare / 2 : node.textAlignVertical === 'BOTTOM' ? spare : 0;
+		const baseline = bounds.y + drop + Math.max(0, lineHeight - fontSize) / 2 + fontSize * BASELINE_DROP;
+		const x = align === 'center' ? bounds.x + bounds.width / 2 : align === 'right' ? bounds.x + bounds.width : bounds.x;
+		ctx.save();
+		if (meta?.textOverflow === 'clip' && bounds.width > 0 && bounds.height > 0) {
+			ctx.beginPath();
+			ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+			ctx.clip();
+		}
+		setCanvasTextStyle(ctx, graph, node, modeId, meta);
+		ctx.fillStyle = color;
+		ctx.textBaseline = 'alphabetic';
+		ctx.textAlign = align;
+		lines.forEach((line, i) => {
+			if (line) ctx.fillText(line, x, baseline + i * lineHeight);
+		});
+		ctx.restore();
+	}
+
+	function paintIcon(icon: StudioCustomIcon, bounds: Box): void {
+		if (typeof Path2D === 'undefined') return;
+		const scale = pathScale(bounds.width, bounds.height);
+		ctx.save();
+		ctx.translate(bounds.x, bounds.y);
+		ctx.scale(scale.x, scale.y);
+		ctx.strokeStyle = icon.color;
+		ctx.lineWidth = icon.strokeWidth;
+		ctx.lineCap = 'round';
+		ctx.lineJoin = 'round';
+		ctx.stroke(new Path2D(icon.d));
+		ctx.restore();
+	}
+
+	function paintPath(node: SceneNode, bounds: Box, fills: StudioCustomFill[], stroke: ResolvedStroke | null): void {
+		const network = node.vectorNetwork;
+		if (!network) return;
+		const trace = () => traceVectorNetwork(ctx, bounds.x, bounds.y, network);
+		const reach = networkBounds(network);
+		const topFill = fills.at(-1);
+		if (topFill) paintFill(topFill, { ...reach, x: bounds.x + reach.x, y: bounds.y + reach.y }, trace);
+		if (!stroke) return;
+		const scale = pathScale(bounds.width, bounds.height);
+		trace();
+		ctx.strokeStyle = stroke.css;
+		ctx.lineWidth = stroke.weight * Math.sqrt(scale.x * scale.y);
+		ctx.lineCap = LINE_CAPS[node.strokeCap] ?? 'round';
+		ctx.lineJoin = LINE_JOINS[node.strokeJoin] ?? 'round';
+		ctx.stroke();
+	}
+
+	function paintScreenEdge(bounds: Box): void {
+		const shadow = { inner: false, color: 'rgba(0, 0, 0, 0.06)', blur: 12 / view.zoom, dx: 0, dy: 4 / view.zoom, spread: 0 };
+		castShadow(shadow, 0, () => traceBox(bounds, 0, false));
+		const edge = 1 / view.zoom;
+		traceBox(grown(bounds, edge / 2), 0, false);
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+		ctx.lineWidth = edge;
+		ctx.stroke();
+	}
+
+	const graph = model.graph;
+	const defaultTheme = model.themes[0] || 'light';
+
+	function drawSceneSubtree(node: SceneNode, isScreen: boolean, inheritedTheme: string, inheritedAngle: number, originX: number, originY: number): void {
+		if (!node.visible) return;
+		const bounds: Box = { x: originX + node.x, y: originY + node.y, width: node.width, height: node.height };
+		const nodeTheme = model.frameThemes?.get(node.id) ?? inheritedTheme;
+		const modeId = modeIdForThemeName(graph, model.themeOverride ?? nodeTheme);
+		const solids = resolveNodeFillsCss(graph, node, modeId);
+		const fills = model.customFills.get(node.id) ?? solids.map((color): StudioCustomFill => ({ type: 'solid', color }));
+		const stroke = resolveNodeStrokeCss(graph, node, modeId);
+		const radii = nodeRadii(node);
+		const angle = inheritedAngle + ((node.rotation || 0) * Math.PI) / 180;
+
+		if (isScreen) paintScreenEdge(bounds);
+		ctx.save();
+		if (node.opacity < 1) ctx.globalAlpha *= node.opacity;
+		if (angle !== inheritedAngle) {
+			const cx = bounds.x + bounds.width / 2;
+			const cy = bounds.y + bounds.height / 2;
+			ctx.translate(cx, cy);
+			ctx.rotate(angle - inheritedAngle);
+			ctx.translate(-cx, -cy);
+		}
+
+		const icon = model.customIcons?.get(node.id);
+		if (node.type === 'TEXT') {
+			paintText(node, bounds, solids.at(-1) ?? UNSET_TEXT_COLOR, modeId);
+		} else if (node.type === 'VECTOR') {
+			paintPath(node, bounds, fills, stroke);
+		} else if (icon) {
+			paintIcon(icon, bounds);
+		} else {
+			const round = node.type === 'ELLIPSE';
+			const shadows = isScreen ? [] : nodeShadows(model, node);
+			if (fills.length > 0) {
+				for (const shadow of shadows.filter((s) => !s.inner)) {
+					castShadow(shadow, angle, () => traceBox(grown(bounds, shadow.spread), grownRadii(radii, shadow.spread), round));
+				}
+			}
+			for (const fill of round ? fills.slice(-1) : fills) paintFill(fill, bounds, () => traceBox(bounds, radii, round));
+			paintInnerShadows(shadows.filter((s) => s.inner), bounds, radii, round, angle);
+			if (stroke && round) {
+				traceBox(bounds, radii, round);
+				ctx.strokeStyle = stroke.css;
+				ctx.lineWidth = stroke.weight;
+				ctx.stroke();
+			} else if (stroke) {
+				strokeNodeBox(ctx, bounds, radii, stroke);
+			}
+		}
+
+		if (node.clipsContent && node.childIds.length > 0) {
+			traceBox(bounds, radii, false);
+			ctx.clip();
+		}
+		for (const childId of node.childIds) {
+			const child = graph.getNode(childId);
+			if (child) drawSceneSubtree(child, false, nodeTheme, angle, bounds.x, bounds.y);
+		}
+		ctx.restore();
+	}
+
+	for (const screen of graph.getChildren(model.pageId)) {
+		drawSceneSubtree(screen, true, defaultTheme, 0, 0, 0);
 	}
 
 	// 2. Draw hover and selection outlines in OpenPencil / Figma style

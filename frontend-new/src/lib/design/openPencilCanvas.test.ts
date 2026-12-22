@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import exportedLayout from './fixtures/exportLayout.json';
 import {
 	buildStudioPenDocument,
 	buildStudioSceneModel,
@@ -395,7 +396,6 @@ describe('OpenPencil Scene-Graph Canvas Engine', () => {
 		const btnNode = model.graph.getNode('action-btn');
 		expect(btnNode?.type).toBe('COMPONENT');
 
-		// Check canvas painting paints high-contrast text
 		const calls: any[] = [];
 		const dummyCtx: any = {
 			measureText: (text: string) => ({ width: text.length * 8 }),
@@ -433,9 +433,9 @@ describe('OpenPencil Scene-Graph Canvas Engine', () => {
 		const drawnTexts = textCalls.map((c) => c.args[0]);
 		expect(drawnTexts).toContain('Net Cash Flow');
 		expect(drawnTexts).toContain('Rp 45.000.000');
-		// White text on light artboard was normalized to high-contrast ink
-		const lblCall = textCalls.find((c) => c.args[0] === 'Net Cash Flow');
-		expect(lblCall?.fillStyle).toBe('#1A1917');
+		const colorOf = (text: string) => textCalls.find((c) => c.args[0] === text)?.fillStyle;
+		expect(colorOf('Net Cash Flow')).toBe('rgb(255, 255, 255)');
+		expect(colorOf('Rp 45.000.000')).toBe('rgb(17, 17, 17)');
 	});
 
 	describe("draws Sora's frames as designed", () => {
@@ -1414,5 +1414,178 @@ describe('text takes the room its own words need', () => {
 			text('body', 'Kaos harian')
 		]);
 		expect([...model.fontFaces].sort()).toEqual(['400 16px Inter', '700 16px Fraunces']);
+	});
+});
+
+describe('the canvas matches the exported image', () => {
+	type Call = { method: string; args: any[]; style: Record<string, any> };
+
+	function recorder() {
+		const calls: Call[] = [];
+		const context: any = { measureText: (text: string) => ({ width: text.length * 8 }) };
+		const kept = ['fillStyle', 'strokeStyle', 'lineWidth', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'textAlign', 'textBaseline', 'font', 'lineCap', 'lineJoin'];
+		const saved: Record<string, any>[] = [];
+		const now = () => Object.fromEntries(kept.map((key) => [key, context[key]]));
+		context.save = () => saved.push(now());
+		context.restore = () => Object.assign(context, saved.pop());
+		for (const method of ['scale', 'translate', 'rotate', 'clearRect', 'beginPath', 'rect', 'roundRect', 'ellipse', 'moveTo', 'lineTo', 'bezierCurveTo', 'closePath', 'fill', 'stroke', 'fillText', 'fillRect', 'strokeRect', 'clip']) {
+			context[method] = (...args: any[]) => calls.push({ method, args, style: now() });
+		}
+		context.createLinearGradient = (...args: any[]) => {
+			const gradient = { gradient: args, addColorStop: () => {} };
+			return gradient;
+		};
+		context.createRadialGradient = context.createLinearGradient;
+		return { context, calls };
+	}
+
+	function draw(children: object[], { zoom = 1, components = [] as object[] } = {}) {
+		const pen = { version: '1.0', children: [...components, { type: 'frame', id: 'layar', x: 0, y: 0, width: 400, height: 600, layout: 'none', fill: '#FFFFFF', children }] };
+		const { context, calls } = recorder();
+		const model = buildStudioSceneModel({ directions: [], preview: null, activeDirection: null, rawPenJson: JSON.stringify(pen), textContext: context });
+		calls.length = 0;
+		paintOpenPencilSceneCanvas({ clientWidth: 800, clientHeight: 800, getContext: () => context } as any, model, { panX: 0, panY: 0, zoom, hoveredNodeId: null, selectedNodeId: null });
+		return { model, calls, drawn: (text: string) => calls.find((call) => call.method === 'fillText' && call.args[0] === text)! };
+	}
+
+	const card = { type: 'frame', id: 'kartu', reusable: true, x: 900, y: 0, layout: 'horizontal', padding: 8, fill: '#1B5E43', children: [{ type: 'text', id: 'jumlah', content: '1x', fontSize: 19, fontWeight: 400, fill: '#FFFFFF' }, { type: 'icon', id: 'tanda', icon: 'plus' }] };
+
+	it('draws every change made to one use of a component', () => {
+		const { model, drawn } = draw([{ type: 'ref', id: 'pesan', ref: 'kartu', descendants: { jumlah: { content: '2x', fontSize: 13, fontWeight: 600 }, tanda: { icon: 'minus', width: 16, height: 16 } } }], { components: [card] });
+		expect(drawn('2x').style.font).toContain('600 13px');
+		expect(model.graph.getNode('pesan')?.type).toBe('INSTANCE');
+		expect(model.nodeTargets.get('pesan')?.kind).toBe('component');
+		expect(model.graph.getAbsoluteBounds('pesan/tanda').width).toBe(16);
+		expect(model.customIcons?.get('pesan/tanda')?.d).toBeTruthy();
+	});
+
+	it('draws an icon without a colour in white on a dark button and in ink on a light one', () => {
+		const button = (id: string, fill: string) => ({ type: 'frame', id, layout: 'horizontal', fill, children: [{ type: 'icon', id: `${id}-icon`, icon: 'coffee' }] });
+		const { model } = draw([button('gelap', '#123B2A'), button('terang', '#F4F1EA')]);
+		expect(model.customIcons?.get('gelap-icon')?.color).toBe('#FFFFFF');
+		expect(model.customIcons?.get('terang-icon')?.color).toBe('#111111');
+	});
+
+	it('draws a path where its own points say, whatever its size on paper', () => {
+		const { calls } = draw([{ type: 'path', id: 'tali', geometry: 'M 40 60 L 160 60 L 160 220 Z', fill: '#8B421D' }]);
+		expect(calls.find((call) => call.method === 'moveTo')?.args).toEqual([40, 60]);
+		expect(calls.filter((call) => call.method === 'lineTo').map((call) => call.args).slice(0, 2)).toEqual([[160, 60], [160, 220]]);
+	});
+
+	it('scales a sized path from the 24 unit box icons are drawn in', () => {
+		const { calls } = draw([{ type: 'path', id: 'cek', x: 10, y: 20, width: 48, height: 48, geometry: 'M 4 12 L 10 18', stroke: { fill: '#111111', thickness: 2 } }]);
+		expect(calls.find((call) => call.method === 'moveTo')?.args).toEqual([18, 44]);
+		expect(calls.filter((call) => call.method === 'stroke').at(-1)?.style.lineWidth).toBe(4);
+	});
+
+	it('stretches a gradient over the path it fills', () => {
+		const { calls } = draw([{ type: 'path', id: 'badan', geometry: 'M 40 60 L 140 60 L 140 160 Z', fill: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#B86435' }, { offset: 1, color: '#622A10' }] } }]);
+		const filled = calls.filter((call) => call.method === 'fill' && call.style.fillStyle?.gradient);
+		expect(filled).toHaveLength(1);
+		expect(filled[0].style.fillStyle.gradient).toEqual([0.5, 0, 0.5, 1].map((at) => expect.closeTo(at, 3)));
+		const before = calls.slice(0, calls.indexOf(filled[0]));
+		expect(before.findLast((call) => call.method === 'translate')?.args).toEqual([40, 60]);
+		expect(before.findLast((call) => call.method === 'scale')?.args).toEqual([100, 100]);
+	});
+
+	it('paints a see-through gradient alone, with no solid colour under it', () => {
+		const { calls } = draw([{ type: 'ellipse', id: 'bayangan', width: 200, height: 40, fill: { type: 'radial', stops: [{ offset: 0, color: '#4D433B99' }, { offset: 1, color: '#4D433B00' }] } }]);
+		const start = calls.findIndex((call) => call.method === 'ellipse');
+		const fills = calls.slice(start).filter((call) => call.method === 'fill');
+		expect(fills).toHaveLength(1);
+		expect(fills[0].style.fillStyle.gradient).toBeTruthy();
+	});
+
+	it('paints stacked fills in the order they were written', () => {
+		const { calls } = draw([{ type: 'rectangle', id: 'tumpuk', width: 80, height: 80, fill: [{ type: 'linear', stops: [{ offset: 0, color: '#112233' }, { offset: 1, color: '#445566' }] }, '#FF000033'] }]);
+		const fills = calls.filter((call) => call.method === 'fill').slice(-2);
+		expect(fills[0].style.fillStyle.gradient).toBeTruthy();
+		expect(fills[1].style.fillStyle).toMatch(/255, ?0, ?0|#ff0000/i);
+	});
+
+	it('keeps a shadow in proportion when the canvas is zoomed', () => {
+		const shadowed = { type: 'rectangle', id: 'kartu-putih', width: 80, height: 80, fill: '#FFFFFF', effect: { type: 'shadow', color: '#00000033', offset: { x: 0, y: 8 }, blur: 20 } };
+		const blurAt = (zoom: number) => draw([shadowed], { zoom }).calls.find((call) => call.method === 'fill' && call.style.shadowColor === '#00000033')!.style;
+		expect(blurAt(1)).toMatchObject({ shadowBlur: 20, shadowOffsetY: 8 });
+		expect(blurAt(0.5)).toMatchObject({ shadowBlur: 10, shadowOffsetY: 4 });
+	});
+
+	it('casts the shadow behind the box once, then paints the box without one', () => {
+		const effect = [{ type: 'shadow', color: '#00000011', offset: { x: 0, y: 2 }, blur: 4 }, { type: 'shadow', color: '#00000022', offset: { x: 0, y: 8 }, blur: 24 }];
+		const { calls } = draw([{ type: 'rectangle', id: 'melayang', width: 80, height: 80, fill: '#FAF8F5', effect }]);
+		const fills = calls.filter((call) => call.method === 'fill').slice(-3);
+		expect(fills.map((call) => call.style.shadowBlur ?? 0)).toEqual([4, 24, 0]);
+		expect(fills[2].style.fillStyle).toMatch(/250, ?248, ?245|#faf8f5/i);
+	});
+
+	it('sits text on the same baseline', () => {
+		const { drawn } = draw([{ type: 'text', id: 'judul', x: 20, y: 30, content: 'Kopi Teduh', fontSize: 20, lineHeight: 1.5, fill: '#111111' }]);
+		expect(drawn('Kopi Teduh').style.textBaseline).toBe('alphabetic');
+		expect(drawn('Kopi Teduh').args.slice(1)).toEqual([20, 51]);
+	});
+
+	it('shows white text on white as the export does, instead of hiding the mistake', () => {
+		const { drawn } = draw([{ type: 'text', id: 'hilang', content: 'Tidak terbaca', fill: '#FFFFFF' }]);
+		expect(drawn('Tidak terbaca').style.fillStyle).toMatch(/255, ?255, ?255|#ffffff/i);
+	});
+
+	it('keeps its own outline of a screen outside the design', () => {
+		const { calls } = draw([]);
+		const outline = calls.find((call) => call.method === 'stroke')!;
+		const shape = calls.slice(0, calls.indexOf(outline)).findLast((call) => call.method === 'roundRect')!;
+		expect(shape.args.slice(0, 4)).toEqual([-0.5, -0.5, 401, 601]);
+	});
+
+	it.each(['rectangle', 'ellipse', 'path', 'frame'])('fills nothing in a %s that has no fill', (type) => {
+		const { calls } = draw([{ type, id: 'kosong', width: 40, height: 40, geometry: 'M 0 0 L 24 0 L 24 24 Z', stroke: { fill: '#111111', thickness: 1 } }]);
+		const screenOnly = draw([]).calls.filter((call) => call.method === 'fill').length;
+		expect(calls.filter((call) => call.method === 'fill')).toHaveLength(screenOnly);
+	});
+
+	it('turns a rotated shape around its own middle', () => {
+		const { calls } = draw([{ type: 'rectangle', id: 'daun', x: 100, y: 60, width: 64, height: 28, rotation: 30, fill: '#1B5E43' }]);
+		const turn = calls.findIndex((call) => call.method === 'rotate');
+		expect(calls[turn - 1]).toMatchObject({ method: 'translate', args: [132, 74] });
+		expect(calls.slice(turn).find((call) => call.method === 'roundRect')?.args.slice(0, 4)).toEqual([100, 60, 64, 28]);
+	});
+
+	it.each(Object.entries(exportedLayout.screens))('lays out %s like the export after tidying the file', (screen, rows) => {
+		const { context } = recorder();
+		const { graph } = buildStudioSceneModel({ directions: [], preview: null, activeDirection: null, rawPenJson: JSON.stringify(exportedLayout.pen), textContext: context });
+		const start = graph.getAbsoluteBounds(screen);
+		const boxes = [screen, ...graph.flattenTree(screen).map((entry) => entry.node.id)].map((id) => {
+			const box = graph.getAbsoluteBounds(id);
+			return [id.split('/').at(-1), box.x - start.x, box.y - start.y, box.width, box.height].map((value) => (typeof value === 'number' ? Math.round(value) : value));
+		});
+		expect(boxes).toEqual(rows);
+	});
+
+	it('draws text at the size and spacing its variables hold', () => {
+		const pen = { variables: { 'text-lg': { type: 'number', value: 20 }, rapat: 2 }, children: [{ type: 'frame', id: 'layar', width: 400, children: [{ type: 'text', id: 'judul', content: 'Kopi', fontSize: '$text-lg', letterSpacing: '$rapat', fontWeight: 'Semi-Bold' }] }] };
+		const { context } = recorder();
+		const { graph } = buildStudioSceneModel({ directions: [], preview: null, activeDirection: null, rawPenJson: JSON.stringify(pen), textContext: context });
+		expect(graph.getNode('judul')).toMatchObject({ fontSize: 20, letterSpacing: 2, fontWeight: 600, width: 38 });
+	});
+
+	it('skips a fill whose colour is not in the file', () => {
+		const { calls } = draw([{ type: 'rectangle', id: 'campur', width: 80, height: 80, fill: [{ type: 'linear', stops: [{ offset: 0, color: '#112233' }, { offset: 1, color: '#445566' }] }, '$hilang'] }]);
+		const fills = calls.filter((call) => call.method === 'fill');
+		expect(fills.at(-1)?.style.fillStyle.gradient).toBeTruthy();
+	});
+
+	it.each([
+		[undefined, 'round', 'round'],
+		[{ cap: 'butt', join: 'miter' }, 'butt', 'miter'],
+		[{ cap: 'square', join: 'bevel' }, 'square', 'bevel']
+	])('ends path lines as written: %o', (ends, cap, join) => {
+		const { calls } = draw([{ type: 'path', id: 'garis', geometry: 'M 0 0 L 24 24', stroke: { fill: '#111111', thickness: 2, ...ends } }]);
+		expect(calls.filter((call) => call.method === 'stroke').at(-1)?.style).toMatchObject({ lineCap: cap, lineJoin: join });
+	});
+
+	it('draws a stroke without a side inside the box', () => {
+		const { calls } = draw([{ type: 'rectangle', id: 'kolom', x: 10, y: 10, width: 100, height: 40, stroke: { fill: '#111111', thickness: 2 } }]);
+		const stroke = calls.filter((call) => call.method === 'stroke').at(-1)!;
+		const shape = calls.slice(0, calls.indexOf(stroke)).findLast((call) => call.method === 'roundRect')!;
+		expect(shape.args.slice(0, 4)).toEqual([11, 11, 98, 38]);
 	});
 });
