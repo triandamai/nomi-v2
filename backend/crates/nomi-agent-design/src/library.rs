@@ -7,6 +7,8 @@
 //! demand. `build.rs` lists the folders, so adding a skill is adding its folder. Taste Skill is her
 //! rulebook. Where each skill came from, and under which licence, is in `library/SOURCES.md`.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 /// One reference file of a skill, read on demand.
@@ -138,10 +140,16 @@ pub fn read_skill(skill: &Skill, reference: Option<&str>) -> Result<String, Stri
 fn expand_query_synonyms(term: &str) -> &'static [&'static str] {
     match term {
         "pos" | "kasir" => &["commerce", "merchant", "retail"],
-        "clinic" | "klinik" | "medical" | "health" => &["wellness", "telehealth", "biometric"],
-        "cafe" | "coffee" | "kopi" | "bakery" | "restaurant" => &["roastery", "hospitality", "editorial"],
+        "clinic" | "klinik" | "medical" | "health" | "dokter" | "gigi" | "kesehatan" | "apotek" => &["clinic", "clinical", "health", "wellness", "telehealth", "biometric"],
+        "cafe" | "coffee" | "kopi" | "kedai" | "bakery" | "restaurant" => &["coffee", "roastery", "hospitality", "editorial"],
+        "makanan" | "warung" | "katering" | "kuliner" | "roti" | "kue" | "resto" | "restoran" => &["restaurant", "food", "bakery", "hospitality"],
+        "toko" | "belanja" | "jualan" => &["retail", "commerce", "storefront"],
+        "baju" | "kaos" | "busana" | "batik" | "hijab" | "sepatu" | "tas" => &["fashion", "apparel", "retail", "storefront"],
+        "sekolah" | "kursus" | "belajar" | "kampus" | "pelatihan" | "school" | "course" => &["education", "school", "learning"],
+        "properti" | "rumah" | "perumahan" | "apartemen" | "kontrakan" | "property" => &["property", "estate", "home", "interior"],
+        "salon" | "kecantikan" | "spa" | "skincare" => &["beauty", "skincare", "wellness"],
         "bank" | "wallet" | "payment" | "crypto" | "billing" => &["fintech", "treasury", "banking"],
-        "hotel" | "travel" | "booking" => &["hospitality", "stays", "scheduling"],
+        "hotel" | "travel" | "booking" | "penginapan" | "wisata" | "villa" => &["hotel", "hospitality", "stays", "travel", "scheduling"],
         "music" | "podcast" => &["audio", "media"],
         "car" | "ev" | "auto" => &["automotive", "mobility"],
         "dashboard" | "admin" => &["console", "saas", "analytics"],
@@ -158,6 +166,70 @@ fn has_word(text: &str, word: &str) -> bool {
         let fits = ending.chars().count() <= longest_ending && (word.len() > SHORT_WORD || ending.is_empty() || ending == "s");
         starts_here && fits
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Light,
+    Dark,
+}
+
+impl Mode {
+    fn suits(self, card: &str) -> bool {
+        let named = card.split_once("**Mode:**").and_then(|(_, rest)| rest.split_whitespace().next()).unwrap_or_default();
+        named == "hybrid" || named == match self { Mode::Light => "light", Mode::Dark => "dark" }
+    }
+}
+
+const TASTE_CARDS: &str = "taste-references";
+const HEADER_LINES: usize = 3;
+const LONG_ENOUGH_TO_MEAN_SOMETHING: usize = 4;
+const TOO_COMMON_SHARE: f64 = 0.3;
+const SUBJECT_OVER_MOOD: f64 = 3.0;
+const JOINING_WORDS: &[&str] = &["with", "from", "that", "this", "your", "into", "over", "dari", "yang", "untuk", "dengan", "pada"];
+
+fn taste_cards() -> &'static [Reference] {
+    LIBRARY.iter().find(|skill| skill.name == TASTE_CARDS).map_or(&[], |skill| skill.references)
+}
+
+pub fn taste_card(slug: &str) -> Option<&'static Reference> {
+    taste_cards().iter().find(|card| card.name == slug)
+}
+
+fn telling_words(text: &str) -> HashSet<String> {
+    let words: HashSet<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|word| word.len() >= LONG_ENOUGH_TO_MEAN_SOMETHING && !JOINING_WORDS.contains(&word.as_str()))
+        .collect();
+    let related: Vec<String> = words.iter().flat_map(|word| expand_query_synonyms(word)).map(|word| word.to_string()).collect();
+    words.into_iter().chain(related).collect()
+}
+
+pub fn closest_reference(subject: &str, mood: &str, mode: Mode, already_used: &[&str]) -> Option<&'static Reference> {
+    let cards: Vec<(&Reference, String)> = taste_cards()
+        .iter()
+        .filter(|card| mode.suits(card.text))
+        .map(|card| (card, card.text.lines().take(HEADER_LINES).collect::<Vec<_>>().join(" ").to_lowercase()))
+        .collect();
+    let (subject, mood) = (telling_words(subject), telling_words(mood));
+    let weighted = subject.iter().map(|word| (word, SUBJECT_OVER_MOOD)).chain(mood.difference(&subject).map(|word| (word, 1.0)));
+
+    let total = cards.len() as f64;
+    let mut scores = vec![0.0; cards.len()];
+    for (word, weight) in weighted {
+        let holders: Vec<usize> = cards.iter().enumerate().filter(|(_, (_, header))| has_word(header, word)).map(|(at, _)| at).collect();
+        let share = holders.len() as f64 / total;
+        if share <= TOO_COMMON_SHARE {
+            holders.iter().for_each(|&at| scores[at] += weight * -share.ln());
+        }
+    }
+    cards
+        .iter()
+        .zip(scores)
+        .filter(|((card, _), score)| *score > 0.0 && !already_used.contains(&card.name))
+        .max_by(|((a, _), left), ((b, _), right)| left.total_cmp(right).then_with(|| b.name.cmp(a.name)))
+        .map(|((card, _), _)| *card)
 }
 
 /// Keyword search across all references (prioritizing curated `taste-references`) and skills.
@@ -288,6 +360,38 @@ mod tests {
 
     fn library_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("library")
+    }
+
+    #[test]
+    fn a_closest_reference_shares_the_mode_and_the_subject_and_is_not_used_twice() {
+        let first = closest_reference("coffee roastery", "warm editorial photography", Mode::Light, &[]).unwrap();
+        let second = closest_reference("coffee roastery", "warm editorial photography", Mode::Light, &[first.name]).unwrap();
+        assert_ne!(first.name, second.name);
+        for card in [first, second] {
+            assert!(card.text.contains("**Mode:** light"), "{}", card.name);
+        }
+        let dark = closest_reference("developer console", "", Mode::Dark, &[]).unwrap();
+        assert!(dark.text.contains("**Mode:** dark"), "{}", dark.name);
+    }
+
+    #[test]
+    fn an_indonesian_subject_counts_for_more_than_the_mood() {
+        let mood = "Clean Utility. Precise white grid with modular cards and crisp type";
+        for (subject, fits) in [
+            ("Kedai kopi di Bandung", &["coffee", "roastery", "hospitality"][..]),
+            ("Klinik gigi di Bandung", &["clinic", "wellness", "health"]),
+            ("Toko baju dan kaos harian", &["fashion", "retail", "commerce", "storefront"]),
+            ("Penginapan dan hotel di Ubud", &["hotel", "hospitality", "travel", "stay"]),
+        ] {
+            let card = closest_reference(subject, mood, Mode::Light, &[]).unwrap();
+            let header = card.text.lines().take(HEADER_LINES).collect::<Vec<_>>().join(" ").to_lowercase();
+            assert!(fits.iter().any(|word| header.contains(word)), "{subject}: {header}");
+        }
+    }
+
+    #[test]
+    fn small_words_do_not_pick_a_reference() {
+        assert!(closest_reference("the and with for dari yang", "", Mode::Light, &[]).is_none());
     }
 
     /// Every `<area>/<skill>/SKILL.md` on disk, as (area, skill).
