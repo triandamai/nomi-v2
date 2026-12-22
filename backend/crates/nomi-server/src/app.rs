@@ -1716,10 +1716,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/hooks/sites/:id/media/:media_id/:file", get(crate::routes::project_media::public_media))
         .route("/api/hooks/sites/:id/showcase/:file", get(crate::routes::showcase::public_screenshot))
         .route(
-            "/api/hooks/sites/:id/og-image/:file",
-            get(crate::routes::project_seo::public_banner),
-        )
-        .route(
             "/api/projects/:id/seo",
             get(crate::routes::project_seo::get).put(crate::routes::project_seo::put),
         )
