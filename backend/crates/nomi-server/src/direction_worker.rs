@@ -1,7 +1,3 @@
-//! Server-side implementation of `nomi_agent_design::directions_engine::DirectionWorker`.
-//! Resolves the session's configured LLM provider (with `ReasoningEffort::Low` for fast parallel
-//! `.pen` artboard synthesis) so Sora's `generate_visual_directions` runs 3 workers concurrently.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -41,7 +37,7 @@ impl DirectionWorker for ServerDirectionWorker {
             session_id,
             &self.settings_key,
             self.http_client.clone(),
-            ModelPurpose::Chat,
+            ModelPurpose::Design,
         )
         .await;
         let request = LlmRequest {

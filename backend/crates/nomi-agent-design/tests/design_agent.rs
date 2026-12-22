@@ -809,6 +809,18 @@ async fn next_update(studio: &mut rumqttc::EventLoop) -> serde_json::Value {
     .expect("the studio heard nothing")
 }
 
+async fn prezip_chat(pool: &PgPool) -> (Uuid, Uuid) {
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Prezip') RETURNING id").fetch_one(pool).await.unwrap();
+    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', $2) RETURNING id")
+        .bind(org_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
+    (session_id, user_id)
+}
+
 struct OneAtATime {
     pool: PgPool,
 }
@@ -848,14 +860,7 @@ impl nomi_agent_design::directions_engine::DirectionWorker for OneAtATime {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_design_is_in_the_studio_while_the_others_are_still_being_drawn(pool: PgPool) {
     use nomi_agent_core::design_artifact;
-    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Prezip') RETURNING id").fetch_one(&pool).await.unwrap();
-    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', $2) RETURNING id")
-        .bind(org_id)
-        .bind(Uuid::new_v4().to_string())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let (session_id, user_id) = prezip_chat(&pool).await;
     let mut input = two_directions();
     input["screen_type"] = json!("webapp");
     input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
@@ -874,4 +879,33 @@ async fn a_design_is_in_the_studio_while_the_others_are_still_being_drawn(pool: 
     assert!(versions[0].manifest.drawing.is_empty(), "nothing is left to draw: {:?}", versions[0].manifest.drawing);
     let files = design_artifact::files(&mut conn, session_id, 1).await.unwrap();
     assert!(files[0].content.contains("Kaos santai") && files[0].content.contains("Belanja tenang"), "{}", files[0].content);
+}
+
+struct WantsPhotos;
+
+#[async_trait::async_trait]
+impl nomi_agent_design::directions_engine::DirectionWorker for WantsPhotos {
+    async fn generate_artboard(&self, _session_id: Uuid, _user_id: Uuid, _system: String, prompt: String) -> Result<String, String> {
+        let photo = prompt.split('`').find(|part| part.starts_with("_images/")).ok_or("no photo to use")?;
+        let picture = json!({"id": "picture", "type": "rectangle", "width": 640, "height": 480, "fill": {"type": "image", "src": photo, "scaleMode": "fill"}});
+        Ok(json!({"version": "1.0", "variables": {}, "children": [{"id": "s", "type": "frame", "layout": "vertical", "fill": "#FFFFFF", "children": [picture]}]}).to_string())
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn each_direction_is_drawn_with_the_photos_sora_made_for_it(pool: PgPool) {
+    use nomi_agent_core::design_artifact;
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("landing");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    input["directions"][0]["images"] = json!(["_images/kaos-pagi.jpg"]);
+    input["directions"][1]["images"] = json!(["_images/kaos-malam.jpg"]);
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(WantsPhotos));
+
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input).await.unwrap();
+
+    let files = design_artifact::files(&mut conn, session_id, 1).await.unwrap();
+    assert!(files[0].content.contains("_images/kaos-pagi.jpg") && files[0].content.contains("_images/kaos-malam.jpg"), "{}", files[0].content);
 }

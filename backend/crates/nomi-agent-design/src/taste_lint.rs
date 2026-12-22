@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::render::MISSING_PHOTOS;
+
+const CLIPART_FOR_A_PHOTO: &str = "vector_clipart_in_photo_slot";
+const COVERED_BY_THE_RENDERER: &[&str] = &["ai_purple_cliche", "invalid_json"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TasteLintIssue {
     pub file: String,
@@ -415,7 +420,7 @@ fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
         issues.push(TasteLintIssue {
             file: file.to_string(),
             node_id: node_id.map(ToString::to_string),
-            rule: "vector_clipart_in_photo_slot".to_string(),
+            rule: CLIPART_FOR_A_PHOTO.to_string(),
             detail: format!(
                 "Photo/product slot `{}` uses geometric vector shapes instead of a real `_images/...` photo",
                 node_id.unwrap_or("unnamed")
@@ -472,6 +477,21 @@ fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
             lint_node(file, ov, issues);
         }
     }
+}
+
+pub(crate) fn diagnostics(files: &[(&str, &str)]) -> Vec<String> {
+    lint_pen_files(files)
+        .issues
+        .into_iter()
+        .filter(|issue| !COVERED_BY_THE_RENDERER.contains(&issue.rule.as_str()))
+        .map(|issue| {
+            let place = issue.node_id.map(|id| format!(" on `{id}`")).unwrap_or_default();
+            if issue.rule == CLIPART_FOR_A_PHOTO {
+                return format!("{MISSING_PHOTOS}{place}: {}", issue.detail);
+            }
+            format!("Taste ({}){place}: {}", issue.rule.replace('_', " "), issue.detail)
+        })
+        .collect()
 }
 
 /// Audits `.pen` documents for anti-slop taste violations.
