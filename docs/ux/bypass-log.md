@@ -3,3 +3,4 @@
 | Date | Change | Reason |
 |---|---|---|
 | 22 Dec 2026 | Admin Models page (`KAN-211`) | The UX gate has been paused since 3 Dec 2026. Staff-only page, built on `$lib/ui` and checked against the live v4 app. |
+| 22 Dec 2026 | Design Studio page loads in the browser (`KAN-212`) | Hotfix: the page answered 500 on staging. |
