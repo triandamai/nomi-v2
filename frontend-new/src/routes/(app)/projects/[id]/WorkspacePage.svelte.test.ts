@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
+import type { ChatHandlers } from '$lib/chat/events';
 import '$lib/ui/tokens.css';
+
+const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
+const invalidated = vi.hoisted(() => [] as unknown[]);
 
 const mockLiveState = vi.hoisted(() => ({
 	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
@@ -11,7 +15,17 @@ const mockLiveState = vi.hoisted(() => ({
 }));
 
 vi.mock('$lib/chat/events', () => ({
-	connectChat: () => () => {},
+	connectChat: ({ handlers }: { handlers: ChatHandlers }) => {
+		chatFeeds.push(handlers);
+		return () => {};
+	},
+}));
+
+vi.mock('$app/navigation', async (original) => ({
+	...(await original<typeof import('$app/navigation')>()),
+	invalidate: async (dependency: unknown) => {
+		invalidated.push(dependency);
+	},
 }));
 
 vi.mock('$lib/projects/live.svelte', () => {
@@ -1015,6 +1029,20 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
 		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(768);
+	});
+
+	it('loads the design again when the chat comes back after a drop', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		chatFeeds.length = 0;
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ hasDesign: true }) } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+
+		invalidated.length = 0;
+		chatFeeds[0].opened(false);
+		expect(invalidated).not.toContain('app:workspace-project');
+		chatFeeds[0].opened(true);
+		expect(invalidated).toContain('app:workspace-project');
 	});
 
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {

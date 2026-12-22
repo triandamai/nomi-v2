@@ -108,7 +108,11 @@
 		return connectChat({
 			sessionId: id,
 			handlers: {
-				opened: () => {},
+				opened(resumed) {
+					if (!resumed) return;
+					soraTracker = createSoraTracker();
+					void refresh();
+				},
 				lost: () => {},
 				event(ev) {
 					const next = applyChatEventToSora(soraTracker, ev);
@@ -246,16 +250,18 @@
 		current && canvasEngine === 'openpencil' ? (pen?.token === current.preview_token ? pen.load : { state: 'loading' }) : null
 	);
 	const penJson = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
-	const openPencilModel = $derived(
-		buildStudioSceneModel({
+	let fontsLoaded = $state(0);
+	const openPencilModel = $derived.by(() => {
+		void fontsLoaded;
+		return buildStudioSceneModel({
 			directions: directionList,
 			preview: current,
 			activeDirection,
 			device,
 			rawPenJson: penJson,
 			themeOverride
-		})
-	);
+		});
+	});
 
 	// What the canvas says in place of a .pen version it hasn't drawn.
 	const penNotice = $derived<
@@ -1127,6 +1133,7 @@
 		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl} onpointermove={handleStagePointerMove} onwheel={() => onuserinteract?.()}>
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
+					onfontsready={() => (fontsLoaded += 1)}
 					model={openPencilModel}
 					{sessionId}
 					{tool}

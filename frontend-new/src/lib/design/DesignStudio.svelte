@@ -246,7 +246,11 @@
 		return connectChat({
 			sessionId: id,
 			handlers: {
-				opened: () => {},
+				opened(resumed) {
+					if (!resumed) return;
+					soraTracker = createSoraTracker();
+					void refresh();
+				},
 				lost: () => {},
 				event(ev) {
 					const next = applyChatEventToSora(soraTracker, ev);
@@ -390,16 +394,18 @@
 			: null,
 	);
 	const penJson = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
-	const openPencilModel = $derived(
-		buildStudioSceneModel({
+	let fontsLoaded = $state(0);
+	const openPencilModel = $derived.by(() => {
+		void fontsLoaded;
+		return buildStudioSceneModel({
 			directions: directionList,
 			preview: current,
 			activeDirection,
 			device,
 			rawPenJson: penJson,
 			themeOverride,
-		}),
-	);
+		});
+	});
 
 	const hasMultiTheme = $derived(
 		canvasEngine === 'openpencil' &&
@@ -2183,6 +2189,7 @@
 					<div class="ds-stage" bind:this={stageEl}>
 						{#if canvasEngine === 'openpencil'}
 							<OpenPencilViewer
+								onfontsready={() => (fontsLoaded += 1)}
 								model={openPencilModel}
 								{sessionId}
 								{tool}

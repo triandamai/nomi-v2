@@ -1,14 +1,18 @@
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
+import { FakeSocket } from '$lib/live/fakeSocket';
 import '$lib/ui/tokens.css';
 import DesignStudio from './DesignStudio.svelte';
+import { loadStudioFonts } from './studioFonts';
 import {
 	PREVIEW_SOURCE,
 	type StudioDirectionSet,
 	type StudioFeedback,
 	type StudioPreview,
 } from './designStudio';
+
+vi.mock('$lib/design/studioFonts', () => ({ loadStudioFonts: vi.fn(async () => true) }));
 
 const TOKEN = 'ab'.repeat(32);
 
@@ -202,6 +206,68 @@ describe('DesignStudio (v4)', () => {
 			await page.getByRole('button', { name: 'Try again' }).click();
 			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
 			await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeNull());
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('lays the design out again once its fonts are in, and only once', async () => {
+		await page.viewport(1280, 800);
+		const titledPen = JSON.stringify({
+			version: '1.0',
+			children: [{ type: 'frame', id: 'toko', layout: 'vertical', width: 1280, height: 900, children: [{ type: 'text', id: 'judul', content: 'Kaos santai', fontFamily: 'Fraunces', fontSize: 48 }] }],
+		});
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(titledPen, { status: 200 })));
+		const measured = vi.spyOn(CanvasRenderingContext2D.prototype, 'measureText');
+		let fontsArrive = (_: boolean) => {};
+		vi.mocked(loadStudioFonts).mockImplementation(() => new Promise((resolve) => (fontsArrive = resolve)));
+		try {
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, preview_token: 'ef'.repeat(32) }], feedback: [], approval: null, soraActivity: null },
+			});
+			await vi.waitFor(() => expect(measured).toHaveBeenCalled());
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			const asked = vi.mocked(loadStudioFonts).mock.calls.length;
+			const layouts = () => measured.mock.contexts.filter((context) => !(context as CanvasRenderingContext2D).canvas.isConnected).length;
+			const before = layouts();
+			fontsArrive(true);
+			await vi.waitFor(() => expect(layouts()).toBeGreaterThan(before));
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(loadStudioFonts).toHaveBeenCalledTimes(asked);
+		} finally {
+			measured.mockRestore();
+			vi.mocked(loadStudioFonts).mockImplementation(async () => true);
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('loads what Sora saved while the live connection was down', async () => {
+		await page.viewport(1280, 800);
+		const sockets: FakeSocket[] = [];
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		vi.stubGlobal(
+			'WebSocket',
+			class extends FakeSocket {
+				constructor() {
+					super();
+					sockets.push(this);
+				}
+			},
+		);
+		try {
+			const onrefresh = vi.fn(async () => {});
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null, onrefresh },
+			});
+			await vi.waitFor(() => expect(sockets).toHaveLength(1));
+			sockets[0].fire('open');
+			expect(onrefresh).not.toHaveBeenCalled();
+			sockets[0].fire('close', { code: 1006 });
+			await vi.waitFor(() => expect(sockets).toHaveLength(2), { timeout: 3000 });
+			sockets[1].fire('open');
+			await vi.waitFor(() => expect(onrefresh).toHaveBeenCalledTimes(1));
 		} finally {
 			vi.unstubAllGlobals();
 		}
