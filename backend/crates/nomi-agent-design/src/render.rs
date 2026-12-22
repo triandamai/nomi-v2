@@ -1107,6 +1107,7 @@ struct TextData {
     line_height_px: f64,
     letter_spacing: f64,
     align: String,
+    vertical_align: String,
     overflow: Option<String>,
     tabular_nums: bool,
 }
@@ -1259,6 +1260,7 @@ fn layout_node(
             let line_height_px = if lh_raw < 5.0 { font_size * lh_raw } else { lh_raw };
             let letter_spacing = resolve_number(raw.get("letterSpacing"), ctx, diagnostics).unwrap_or(0.0);
             let align = node_str(raw, "textAlign").unwrap_or("left").to_string();
+            let vertical_align = node_str(raw, "textAlignVertical").unwrap_or("top").trim().to_ascii_lowercase();
             let fixed_width = node_str(raw, "textGrowth") == Some("fixed-width");
             let overflow = node_str(raw, "textOverflow").and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
                 "ellipsis" => Some("ellipsis".to_string()),
@@ -1361,6 +1363,7 @@ fn layout_node(
                     line_height_px,
                     letter_spacing,
                     align,
+                    vertical_align,
                     overflow,
                     tabular_nums,
                 }),
@@ -1962,7 +1965,13 @@ fn emit_node_svg(
                     let _ = writeln!(body, r#"<g clip-path="url(#{cid})">"#);
                 }
                 let half_leading = (td.line_height_px - td.font_size).max(0.0) / 2.0;
-                let baseline_offset = half_leading + td.font_size * 0.80;
+                let spare = (node.h - td.lines.len() as f64 * td.line_height_px).max(0.0);
+                let drop = match td.vertical_align.as_str() {
+                    "center" | "middle" => spare / 2.0,
+                    "bottom" | "end" => spare,
+                    _ => 0.0,
+                };
+                let baseline_offset = drop + half_leading + td.font_size * 0.80;
                 for (i, line) in td.lines.iter().enumerate() {
                     let ty = oy + baseline_offset + (i as f64) * td.line_height_px;
                     let _ = writeln!(
@@ -3999,6 +4008,28 @@ mod tests {
 
         let sharp = rounded_rect_path(10.0, 20.0, 40.0, 40.0, [0.0; 4]);
         assert!(!sharp.contains(" A "), "zero radius should emit clean lines without arcs: {sharp}");
+    }
+
+    #[test]
+    fn text_sits_where_its_vertical_alignment_says() {
+        let baseline = |alignment: &str| {
+            let doc = json!({ "children": [{ "type": "frame", "id": "tombol", "width": 200, "height": 100, "layout": "none", "fill": "#FFFFFF", "children": [
+                { "type": "text", "id": "label", "content": "Bayar", "width": 200, "height": 100, "fontSize": 20, "lineHeight": 1.5, "textAlignVertical": alignment, "fill": "#111111" }
+            ] }] })
+            .to_string();
+            let fontdb = crate::fonts::FontCache::global().current_db();
+            let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+            let (svg, _, _, _, _, _, _) = render_screen_svg(&screens[0]);
+            let text = &svg[svg.find("<text").expect("the label should be drawn")..];
+            let y = &text[text.find(" y=\"").unwrap() + 4..];
+            y[..y.find('"').unwrap()].parse::<f64>().unwrap()
+        };
+
+        assert_eq!(baseline("top"), 21.0);
+        assert_eq!(baseline("center"), 56.0);
+        assert_eq!(baseline("middle"), 56.0);
+        assert_eq!(baseline("bottom"), 91.0);
+        assert_eq!(baseline("end"), 91.0);
     }
 
     #[test]
