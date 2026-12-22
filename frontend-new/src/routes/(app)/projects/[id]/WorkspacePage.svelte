@@ -1753,6 +1753,7 @@
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
 					onactivity={() => void ws.loadQueue()}
+					onresumed={ws.handleChatResumed}
 					onevent={ws.handleChatEvent}
 					after={together}
 				/>
@@ -3583,6 +3584,7 @@
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								onactivity={() => void ws.loadQueue()}
+								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
 								after={together}
 							/>

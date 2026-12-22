@@ -1227,6 +1227,10 @@ export class Workspace {
 			void invalidate('app:workspace-project');
 		}
 	};
+	handleChatResumed = () => {
+		this.soraTracker = createSoraTracker();
+		void invalidate('app:workspace-project');
+	};
 	readonly buildingOrPublished = $derived(Boolean(this.liveUrl || (this.deploy?.publishes && this.deploy.publishes.length > 0) || this.project.status === 'building' || this.sandboxPhase === 'running'));
 	readonly paneViews = $derived<PaneView[]>(['preview', 'code', 'design', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
 	readonly myName = $derived(this.data.person?.name ?? '');

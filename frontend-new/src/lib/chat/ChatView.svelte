@@ -104,6 +104,7 @@
 		 * workspace reads its line of asks again (Invite & build together TnwQT, step 9).
 		 */
 		onactivity?: () => void;
+		onresumed?: () => void;
 		/** Optional raw chat-event observer so parent workspaces can react without opening a duplicate socket. */
 		onevent?: (event: ChatEvent) => void;
 		/** Optional files and draft text queued by a parent workspace (for example, annotated preview sketches). */
@@ -114,7 +115,7 @@
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -576,6 +577,7 @@
 						void invalidate('chat:page');
 					});
 					onactivity?.();
+					if (resumed) onresumed?.();
 				},
 				event: onEvent,
 				lost(code) {

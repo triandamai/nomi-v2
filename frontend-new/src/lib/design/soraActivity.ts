@@ -28,13 +28,15 @@ const DESIGN_TOOLS = new Set([
 	'patch_preview',
 	'screenshot_preview',
 	'propose_directions',
+	'generate_visual_directions',
+	'generate_image',
 	'read_preview',
 	'read_design_skill',
 	'approve_version',
 	'create_handoff',
 ]);
 
-const MUTATING_TOOLS = new Set(['save_preview', 'patch_preview', 'propose_directions', 'approve_version']);
+const MUTATING_TOOLS = new Set(['save_preview', 'patch_preview', 'propose_directions', 'generate_visual_directions', 'approve_version']);
 
 export function createSoraTracker(): SoraActivityTracker {
 	return {
@@ -55,6 +57,10 @@ function labelForTool(tool: string, target: string | null): string {
 			return target ? `Inspecting ${target}` : 'Inspecting preview…';
 		case 'propose_directions':
 			return 'Exploring directions…';
+		case 'generate_visual_directions':
+			return 'Drawing directions…';
+		case 'generate_image':
+			return 'Making an image…';
 		case 'read_design_skill':
 			return target ? `Reviewing ${target}` : 'Reviewing craft…';
 		case 'read_preview':

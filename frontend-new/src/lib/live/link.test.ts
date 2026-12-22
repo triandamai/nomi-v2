@@ -95,4 +95,49 @@ describe('createLiveLink', () => {
 		expect(link.send('hi')).toBe(true);
 		expect(sockets[0].sent).toEqual(['hi']);
 	});
+
+	it('keeps the server\'s own beat to itself', () => {
+		const { sockets, message } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{ "kind": "Pong", "at": 1 }' });
+		expect(message).not.toHaveBeenCalled();
+	});
+
+	it('reconnects when a server that keeps a beat falls silent', () => {
+		const { sockets, opened } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Pong"}' });
+		vi.advanceTimersByTime(40_000);
+		sockets[0].fire('message', { data: '{"kind":"Delta"}' });
+		vi.advanceTimersByTime(49_000);
+		expect(sockets).toHaveLength(1);
+		vi.advanceTimersByTime(1_000);
+		expect(sockets[0].closed).toBe(true);
+		vi.advanceTimersByTime(1_250);
+		expect(sockets).toHaveLength(2);
+		sockets[1].fire('open');
+		expect(opened).toHaveBeenLastCalledWith(true);
+
+		sockets[0].fire('close', { code: 1006 });
+		vi.advanceTimersByTime(60_000);
+		expect(sockets, 'the silent socket closing late opens nothing more').toHaveLength(2);
+	});
+
+	it('leaves a quiet connection alone when the server keeps no beat', () => {
+		const { sockets } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Delta"}' });
+		vi.advanceTimersByTime(600_000);
+		expect(sockets).toHaveLength(1);
+		expect(sockets[0].closed).toBe(false);
+	});
+
+	it('stops listening for the beat once closed', () => {
+		const { link, sockets } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Pong"}' });
+		link.close();
+		vi.advanceTimersByTime(120_000);
+		expect(sockets).toHaveLength(1);
+	});
 });

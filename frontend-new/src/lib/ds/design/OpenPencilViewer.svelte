@@ -6,12 +6,12 @@
 	import {
 		exportStudioSceneToSVG,
 		getStudioTargetBounds,
-		googleFontsHref,
 		hitTestStudioScene,
 		paintOpenPencilSceneCanvas,
 		type StudioHitResult,
 		type StudioSceneModel
 	} from '$lib/design/openPencilCanvas';
+	import { loadStudioFonts } from '$lib/design/studioFonts';
 
 	import type { SoraCanvasActivity } from '$lib/design/soraActivity';
 
@@ -29,6 +29,7 @@
 		onpickDirection,
 		onpinclick,
 		onemptyclick,
+		onfontsready,
 		selectedNodeId = null,
 		pins = [],
 		inspectorOpen = $bindable(false),
@@ -46,6 +47,7 @@
 		onpinclick?: (pin: CanvasPin) => void;
 		/** A click on the empty canvas: clears the selection, as in a design tool. */
 		onemptyclick?: () => void;
+		onfontsready?: () => void;
 		selectedNodeId?: string | null;
 		pins?: CanvasPin[];
 		inspectorOpen?: boolean;
@@ -78,31 +80,18 @@
 	const panning = $derived(tool === 'move' || spaceHeld);
 	const cursor = $derived(pointerDown?.moved ? 'grabbing' : panning ? 'grab' : tool === 'comment' ? 'crosshair' : 'default');
 
-	// Dynamically load Google Fonts referenced by the .pen document and repaint once ready.
+	const wantedFonts = $derived(JSON.stringify({ families: model.fontFamilies, faces: model.fontFaces }));
+
 	$effect(() => {
-		if (typeof document === 'undefined') return;
-		const href = googleFontsHref(model.fontFamilies ?? []);
-		if (!href) return;
-		const id = 'nomi-design-studio-fonts';
-		let link = document.getElementById(id) as HTMLLinkElement | null;
-		if (!link) {
-			link = document.createElement('link');
-			link.id = id;
-			link.rel = 'stylesheet';
-			document.head.appendChild(link);
-		}
-		if (link.href !== href) {
-			link.href = href;
-			link.onload = () => {
-				if (document.fonts?.ready) {
-					void document.fonts.ready.then(() => {
-						assetTick += 1;
-					});
-				} else {
-					assetTick += 1;
-				}
-			};
-		}
+		let stale = false;
+		void loadStudioFonts(JSON.parse(wantedFonts)).then((loaded) => {
+			if (!loaded || stale) return;
+			onfontsready?.();
+			assetTick += 1;
+		});
+		return () => {
+			stale = true;
+		};
 	});
 
 	// Gentle organic drift tick while Sora is actively working on elements not yet in the scene graph.

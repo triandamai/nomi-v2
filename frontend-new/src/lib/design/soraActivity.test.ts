@@ -86,4 +86,32 @@ describe('soraActivity', () => {
 		expect(tracker.shouldRefresh).toBe(true);
 		expect(tracker.state.active).toBe(true);
 	});
+
+	it('follows Sora drawing three directions and refreshes when the turn ends', () => {
+		let tracker = applyChatEventToSora(createSoraTracker(), {
+			kind: 'Delta',
+			turn_job_id: 'j3',
+			event: { ContentBlockStart: { index: 0, block: { ToolUse: { id: 't1', name: 'generate_visual_directions' } } } },
+		});
+		expect(tracker.state.active).toBe(true);
+		expect(tracker.state.tool).toBe('generate_visual_directions');
+		expect(tracker.state.label).toBe('Drawing directions…');
+
+		tracker = applyChatEventToSora(tracker, { kind: 'TurnCompleted', turn_job_id: 'j3', message_id: 'm3' });
+		expect(tracker.shouldRefresh).toBe(true);
+	});
+
+	it('shows Sora making an image, which leaves the canvas as it is', () => {
+		let tracker = applyChatEventToSora(createSoraTracker(), {
+			kind: 'AgentPhaseChanged',
+			agent_session_id: 'a1',
+			phase: 'calling_tool',
+			detail: 'generate_image',
+			agent_display_name: 'Sora',
+		});
+		expect(tracker.state.label).toBe('Making an image…');
+
+		tracker = applyChatEventToSora(tracker, { kind: 'TurnCompleted', turn_job_id: 'j4', message_id: 'm4' });
+		expect(tracker.shouldRefresh).toBe(false);
+	});
 });
