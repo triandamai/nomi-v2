@@ -1,5 +1,5 @@
 use nomi_llm::deepseek::DeepSeekProvider;
-use nomi_llm::{collect_stream, ContentBlock, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmRole, StopReason, ToolDefinition};
+use nomi_llm::{collect_stream, ContentBlock, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmRole, ReasoningEffort, StopReason, ToolDefinition};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -223,4 +223,31 @@ async fn cache_hits_are_reported_before_done() {
     let cached = events.iter().position(|e| *e == nomi_llm::StreamEvent::CacheUsage { cached_input_tokens: 900 }).expect("cache usage reported");
     let done = events.iter().position(|e| matches!(e, nomi_llm::StreamEvent::Done { input_tokens: 1000, .. })).expect("done");
     assert!(cached < done);
+}
+
+async fn sent_body(request: LlmRequest) -> serde_json::Value {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "text/event-stream"))
+        .mount(&server)
+        .await;
+    let provider = DeepSeekProvider::new(reqwest::Client::new(), "test-key".to_string(), "deepseek-flash".to_string(), server.uri());
+    collect_stream(provider.complete_stream(request).await.unwrap()).await.unwrap();
+    server.received_requests().await.unwrap()[0].body_json().unwrap()
+}
+
+#[tokio::test]
+async fn the_chats_thinking_level_reaches_deepseek_in_its_own_words() {
+    for (level, effort) in [(ReasoningEffort::Low, "low"), (ReasoningEffort::Medium, "high"), (ReasoningEffort::High, "high"), (ReasoningEffort::Max, "max")] {
+        let body = sent_body(LlmRequest { enable_reasoning: true, reasoning_effort: level, ..text_request() }).await;
+        assert_eq!(body["reasoning_effort"], effort, "{level:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_does_not_think_names_no_effort() {
+    let body = sent_body(LlmRequest { reasoning_effort: ReasoningEffort::Low, ..text_request() }).await;
+    assert_eq!(body["thinking"], json!({"type": "disabled"}));
+    assert!(body.get("reasoning_effort").is_none(), "{body}");
 }
