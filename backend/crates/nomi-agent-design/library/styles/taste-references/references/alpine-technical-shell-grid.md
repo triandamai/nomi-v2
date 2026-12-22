@@ -7,7 +7,7 @@
 :root {
   --taste-ground: #000000;
   --taste-ink: #ffffff;
-  --taste-accent: #0000ee;
+  --taste-accent: #c15050;
 }
 ```
 

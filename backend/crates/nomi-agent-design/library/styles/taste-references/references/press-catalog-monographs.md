@@ -7,9 +7,9 @@
 :root {
   --taste-ground: #e2e9f0;
   --taste-ink: #1c1b19;
-  --taste-accent: #0000ee;
 }
 ```
+This page uses no accent colour: contrast and space carry the hierarchy.
 
 ## Type (closest open fonts)
 - **Display:** `Inter` at 52.5942px, weight 500, line height 58.9055px

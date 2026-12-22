@@ -30,7 +30,7 @@ pub const MAX_SKILL_BYTES: usize = 16_000;
 
 pub const AREAS: &[(&str, &str)] = &[
     ("taste", "Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, 14 palettes, DS v4 precision) and taste-copywriting plain UI copy"),
-    ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (425 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
+    ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (447 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
     ("canvas", "OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)"),
     ("components", "Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)"),
     ("decks", "studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs"),
@@ -429,6 +429,14 @@ mod tests {
             ("search:coffee chain menu", "grab-go-coffee-chain-id"),
             ("search:indonesian payment", "indonesia-checkout-infra"),
             ("search:e-wallet consumer qr", "everyday-ewallet-consumer"),
+            ("search:online school coding", "indonesian-coding-academy"),
+            ("search:private school", "nature-led-private-school"),
+            ("search:boarding house students", "boarding-room-search-id"),
+            ("search:property listing home loan", "home-finder-blue-portal-id"),
+            ("search:doctor clinic indonesia", "clinic-network-indonesia"),
+            ("search:cashier small shop", "small-business-cashier-software-id"),
+            ("search:modest fashion", "modest-fashion-scarf-store-id"),
+            ("search:heritage textile", "heritage-textile-fashion-id"),
         ] {
             let found = read_design_skill(&json!({ "topic": search })).unwrap();
             assert!(found.contains(expected), "{search}: {found}");

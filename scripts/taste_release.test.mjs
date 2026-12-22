@@ -41,6 +41,13 @@ describe('a palette holds only colours that were on the page', () => {
 		assert.equal(palette.accent, '#44d62c');
 	});
 
+	it('never takes the browser’s own link blue for a brand colour', () => {
+		const unstyled = cluster('#0000ee', 'ink', 0.05);
+		assert.equal(derivePaletteRoles([cluster('#ffffff', 'ground', 0.9), cluster('#111111', 'ink', 0.05), unstyled, cluster('#ff7a00', 'surface', 0.01)]).accent, '#ff7a00');
+		const plain = derivePaletteRoles([cluster('#ffffff', 'ground', 0.9), unstyled, cluster('#111111', 'ink', 0.02)]);
+		assert.deepEqual([plain.ink, plain.accent], ['#111111', '#111111']);
+	});
+
 	it('uses the text colour on a page without any colour, instead of a made-up blue', () => {
 		const palette = derivePaletteRoles([cluster('#ffffff', 'ground', 0.99), cluster('#000000', 'ink', 0.01)]);
 		assert.deepEqual([palette.accent, palette.muted, palette.surface], ['#000000', '#000000', '#ffffff']);

@@ -9,7 +9,7 @@
   --taste-surface: #f1f0ef;
   --taste-ink: #000000;
   --taste-muted: #63635e;
-  --taste-accent: #0000ee;
+  --taste-accent: #fc5200;
 }
 ```
 
