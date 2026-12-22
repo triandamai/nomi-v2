@@ -4,7 +4,6 @@ use axum::{
     Router,
 };
 use http::StatusCode;
-use http::StatusCode;
 use sqlx::PgPool;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
