@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use nomi_agent_core::design_memory::{record_shared_fix, LessonKind};
 use nomi_agent_core::ToolContext;
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -1414,23 +1415,9 @@ impl Tool for PatchPreview {
         let (shot_summary, media, after_diags) = auto_attach_pen_screenshot(session_id, version, artifact.manifest.kind, &artifact.files).await;
         if !before_diags.is_empty() && after_diags.is_empty() {
             let vertical = nomi_agent_core::design_memory::infer_vertical(title);
-            if let Some(summary) = nomi_agent_core::design_memory::summarize_self_fix(vertical, &before_diags) {
-                let lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                    scope: nomi_agent_core::design_memory::Scope::GlobalCraft,
-                    user_id: None,
-                    vertical: vertical.to_string(),
-                    modality: nomi_agent_core::design_memory::Modality::from_artifact_kind(artifact.manifest.kind),
-                    lesson_kind: nomi_agent_core::design_memory::LessonKind::SelfFix,
-                    summary,
-                    evidence: json!({
-                        "base_version": base_version,
-                        "fixed_version": version,
-                        "resolved_diagnostics": before_diags,
-                    }),
-                };
-                if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut **conn, lesson, None).await {
-                    tracing::warn!(%session_id, version, error = %err, "design memory: failed to store self_fix lesson");
-                }
+            let modality = nomi_agent_core::design_memory::Modality::from_artifact_kind(artifact.manifest.kind);
+            if let Err(err) = record_shared_fix(&mut **conn, user_id, vertical, modality, LessonKind::SelfFix, &before_diags).await {
+                tracing::warn!(%session_id, version, error = %err, "design memory: failed to store self_fix lesson");
             }
         }
         if let Some(summary) = shot_summary {
@@ -1523,9 +1510,8 @@ impl Tool for ApproveVersion {
             {
                 let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
                 let summary = format!("User approved fix for \"{}\": {resolution}", item.body);
-                let lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                    scope: nomi_agent_core::design_memory::Scope::User,
-                    user_id: Some(user_id),
+                let lesson = nomi_agent_core::design_memory::PersonalLesson {
+                    user_id,
                     vertical: vertical.to_string(),
                     modality: nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest.kind),
                     lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
@@ -1784,16 +1770,6 @@ fn evaluate_visual_inspection(package: &Package, inspect: &nomi_render::AppInspe
     }
 }
 
-fn resolved_visual_lesson_summary(direction_id: &str, previous: Option<&Review>) -> String {
-    if let Some(prev) = previous.filter(|r| !r.visual_findings.is_empty()) {
-        let resolved = prev.visual_findings.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
-        return format!(
-            "Resolved visual QA findings ({resolved}) for {direction_id} direction with verified desktop/mobile parity"
-        );
-    }
-    format!("Verified clean Koda build adherence (100/100) for {direction_id} direction with approved tokens and Google Fonts")
-}
-
 #[async_trait]
 impl Tool for ReviewBuild {
     fn definition(&self) -> ToolDefinition {
@@ -1860,24 +1836,12 @@ impl Tool for ReviewBuild {
         let prev_review = design_review::latest(&mut **conn, session_id).await.ok().flatten().map(|(_, _, r)| r);
         let version = design_review::save(&mut **conn, session_id, agent_session_id, user_id, handoff_version, project_id, &review).await.map_err(unsaved)?;
         let total_issues = review.deviations().len() + adherence.violations.len() + review.visual_findings.len();
-        if total_issues == 0 && version > 1 {
+        if let (0, Some(previous)) = (total_issues, &prev_review) {
             let vertical = nomi_agent_core::design_memory::infer_vertical(&package.direction_id);
-            let lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                scope: nomi_agent_core::design_memory::Scope::GlobalCraft,
-                user_id: None,
-                vertical: vertical.to_string(),
-                modality: nomi_agent_core::design_memory::Modality::Design,
-                lesson_kind: nomi_agent_core::design_memory::LessonKind::VisualQaFix,
-                summary: resolved_visual_lesson_summary(&package.direction_id, prev_review.as_ref()),
-                evidence: json!({
-                    "handoff_version": handoff_version,
-                    "review_version": version,
-                    "adherence_score": adherence.score,
-                    "visual_score_pct": review.visual_score_pct,
-                    "resolved_visual_findings": prev_review.as_ref().map(|r| &r.visual_findings),
-                }),
-            };
-            let _ = nomi_agent_core::design_memory::record_lesson(&mut **conn, lesson, None).await;
+            let modality = nomi_agent_core::design_memory::Modality::Design;
+            if let Err(err) = record_shared_fix(&mut **conn, user_id, vertical, modality, LessonKind::VisualQaFix, &previous.visual_findings).await {
+                tracing::warn!(%session_id, version, error = %err, "design memory: failed to store visual_qa_fix lesson");
+            }
         }
         let mut body = format!("{}\n\n{}", review.to_markdown(version, handoff_version), adherence.to_markdown());
         if let Some(section) = visual_section {
@@ -2151,29 +2115,11 @@ impl Tool for GenerateVisualDirections {
             return Err("there were no directions to draw".to_string());
         };
 
-        // Write verified `self_fix` lessons for any parallel worker that self-healed to 0 diagnostics.
         let vertical = nomi_agent_core::design_memory::infer_vertical(&query_hint);
         for outcome in &outcomes {
-            if !outcome.self_healed_diagnostics.is_empty() {
-                if let Some(summary) = nomi_agent_core::design_memory::summarize_self_fix(vertical, &outcome.self_healed_diagnostics) {
-                    let lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                        scope: nomi_agent_core::design_memory::Scope::GlobalCraft,
-                        user_id: None,
-                        vertical: vertical.to_string(),
-                        modality: nomi_agent_core::design_memory::Modality::Design,
-                        lesson_kind: nomi_agent_core::design_memory::LessonKind::SelfFix,
-                        summary,
-                        evidence: json!({
-                            "preview_version": preview_version,
-                            "direction_id": outcome.direction_id,
-                            "screen_id": outcome.screen_id,
-                            "resolved_diagnostics": outcome.self_healed_diagnostics,
-                        }),
-                    };
-                    if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut **conn, lesson, None).await {
-                        tracing::warn!(%session_id, preview_version, error = %err, "design memory: failed to store worker self_fix");
-                    }
-                }
+            let modality = nomi_agent_core::design_memory::Modality::Design;
+            if let Err(err) = record_shared_fix(&mut **conn, user_id, vertical, modality, LessonKind::SelfFix, &outcome.self_healed_diagnostics).await {
+                tracing::warn!(%session_id, preview_version, error = %err, "design memory: failed to store worker self_fix");
             }
         }
 
@@ -2503,14 +2449,8 @@ pub(crate) mod tests {
         assert!(summary.findings[1].contains("broken image"));
         assert!(summary.fix_prompt.is_some());
 
-        let prev = Review {
-            checks: vec![],
-            visual_score_pct: Some(75),
-            visual_findings: summary.findings.clone(),
-            visual_fix_prompt: summary.fix_prompt.clone(),
-        };
-        let lesson = resolved_visual_lesson_summary("editorial", Some(&prev));
-        assert!(lesson.contains("Mobile horizontal overflow 28px"));
+        let learned: Vec<_> = summary.findings.iter().filter_map(|f| nomi_agent_core::craft_rules::CraftRule::for_check(f)).map(|rule| rule.slug).collect();
+        assert_eq!(learned, ["sideways_scroll", "broken_images"]);
 
         let target = design_review::ProjectPreviewTarget::LoopbackUrl("http://127.0.0.1:4173/".into());
         assert!(matches!(map_preview_target(&target), nomi_render::AppInspectTarget::LoopbackUrl(_)));
