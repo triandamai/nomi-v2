@@ -84,6 +84,7 @@ pub struct DirectionArtboardOutcome {
     pub frame: Value,
     pub variables: Map<String, Value>,
     pub used_fallback: bool,
+    pub fallback_reason: Option<String>,
     pub remaining_diagnostics: Vec<String>,
     /// Diagnostics present on pass 1 that reached `0` after the silent self-heal retry.
     pub self_healed_diagnostics: Vec<String>,
@@ -383,6 +384,7 @@ fn normalize_worker_document(
     }
 
     namespace_variables_in_node(&mut frame, &prefix, &known_var_names);
+    settle_row_labels(&mut frame);
     let obj = frame.as_object_mut()?;
     obj.remove("variables");
     obj.insert("id".into(), json!(screen_id));
@@ -411,6 +413,49 @@ fn audit_single_artboard(frame: &Value, vars: &Map<String, Value>) -> Vec<String
     }
 }
 
+fn hugs_width(node: &Value) -> bool {
+    match node.get("width") {
+        None | Some(Value::Null) => true,
+        Some(width) => width.as_str().is_some_and(|w| w.starts_with("fit_content")),
+    }
+}
+
+fn settle_row_labels(node: &mut Value) {
+    let is_row = node.get("layout").and_then(Value::as_str).unwrap_or("horizontal") == "horizontal";
+    let row_hugs = hugs_width(node);
+    let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) else { return };
+    for child in children {
+        let fills_width = child.get("width").and_then(Value::as_str).is_some_and(|w| w.starts_with("fill_container"));
+        let wraps_without_a_width =
+            child.get("textGrowth").and_then(Value::as_str) == Some("fixed-width") && (hugs_width(child) || (row_hugs && fills_width));
+        if is_row && wraps_without_a_width {
+            if let Some(label) = child.as_object_mut() {
+                label.remove("textGrowth");
+                label.insert("width".into(), json!("fit_content"));
+            }
+        }
+        settle_row_labels(child);
+    }
+}
+
+type Artboard = (Value, Map<String, Value>);
+
+async fn ask_for_artboard(
+    worker: &dyn DirectionWorker,
+    (session_id, user_id): (Uuid, Uuid),
+    (system, prompt): (String, String),
+    (slot, dir, screen_type): (usize, &Direction, ScreenType),
+) -> Result<Artboard, String> {
+    let reply = worker.generate_artboard(session_id, user_id, system, prompt).await?;
+    extract_json_object(&reply)
+        .and_then(|doc| normalize_worker_document(doc, slot, dir, screen_type))
+        .ok_or_else(|| "the reply wasn't one complete `.pen` JSON object".to_string())
+}
+
+fn needs_a_new_photo(diagnostic: &str) -> bool {
+    diagnostic.starts_with(crate::render::MISSING_PHOTOS)
+}
+
 fn build_worker_prompts(
     slot: usize,
     dir: &Direction,
@@ -423,7 +468,7 @@ fn build_worker_prompts(
     let (w, h, _) = screen_type.dimensions();
     let pen_guide = crate::library::read_design_skill(&json!({"topic": "pen-format"}))
         .unwrap_or_default();
-    let pen_compact: String = pen_guide.chars().take(4500).collect();
+    let pen_guide = pen_guide.trim();
 
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
@@ -435,7 +480,12 @@ fn build_worker_prompts(
          for dashboards/apps, stay task-first with real work areas and zero marketing hero fluff. \
          Zero eyebrows above headings, zero decorative section numbers, zero identical 3-card feature trios, \
          zero glowing dots/neon accents, and zero preset purple/violet gradients.\n\n\
-         ## OpenPencil Format Reference\n{pen_compact}"
+         ## Layout contract\n\
+         - Paragraphs and headlines: `\"textGrowth\":\"fixed-width\"` with `\"width\":\"fill_container\"`, inside a `\"layout\":\"vertical\"` frame.\n\
+         - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
+         - Space siblings with the parent's `gap` and `padding`; give a row of nav links a `gap` of at least 20.\n\
+         - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
+         ## OpenPencil Format Reference\n{pen_guide}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {
         system.push_str("\n\n");
@@ -504,6 +554,7 @@ pub async fn generate_parallel_directions_canvas(
                         frame,
                         variables: vars,
                         used_fallback: false,
+                        fallback_reason: None,
                         remaining_diagnostics: diags,
                         self_healed_diagnostics: Vec::new(),
                     };
@@ -511,50 +562,60 @@ pub async fn generate_parallel_directions_canvas(
             }
 
             let (system, user) = build_worker_prompts(slot, dir, screen_type, shared_copy, hero_image, taste_excerpt.as_deref(), rag_memory);
-            let first_try = worker
-                .generate_artboard(session_id, user_id, system.clone(), user.clone())
-                .await
-                .ok()
-                .and_then(|raw| extract_json_object(&raw))
-                .and_then(|doc| normalize_worker_document(doc, slot, dir, screen_type));
+            let ids = (session_id, user_id);
+            let place = (slot, dir, screen_type);
+            let mut drawn = ask_for_artboard(worker, ids, (system.clone(), user.clone()), place).await;
+            if let Err(reason) = &drawn {
+                tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: asking once more");
+                let again = format!(
+                    "{user}\n\nYour previous reply couldn't be read: {reason}. \
+                     Output ONLY one complete `.pen` JSON object, with fewer nodes if it ran long."
+                );
+                drawn = ask_for_artboard(worker, ids, (system.clone(), again), place).await;
+            }
 
-            let Some((mut frame, mut vars)) = first_try else {
-                let (frame, vars) = build_fallback_artboard(slot, dir, screen_type, shared_copy, hero_image);
-                return DirectionArtboardOutcome {
-                    index: slot,
-                    direction_id: dir.id.clone(),
-                    screen_id,
-                    frame,
-                    variables: vars,
-                    used_fallback: true,
-                    remaining_diagnostics: Vec::new(),
-                    self_healed_diagnostics: Vec::new(),
-                };
+            let (mut frame, mut vars) = match drawn {
+                Ok(artboard) => artboard,
+                Err(reason) => {
+                    tracing::warn!(%session_id, slot, direction = %dir.id, %reason, "direction worker: using the template");
+                    let (frame, vars) = build_fallback_artboard(slot, dir, screen_type, shared_copy, hero_image);
+                    return DirectionArtboardOutcome {
+                        index: slot,
+                        direction_id: dir.id.clone(),
+                        screen_id,
+                        frame,
+                        variables: vars,
+                        used_fallback: true,
+                        fallback_reason: Some(reason),
+                        remaining_diagnostics: Vec::new(),
+                        self_healed_diagnostics: Vec::new(),
+                    };
+                }
             };
 
             let pass1_diags = audit_single_artboard(&frame, &vars);
             let mut remaining = pass1_diags.clone();
             let mut healed = Vec::new();
+            let has_photo_to_use = hero_image.is_some();
+            let fixable = |diags: &[String]| -> Vec<String> {
+                diags.iter().filter(|d| has_photo_to_use || !needs_a_new_photo(d)).cloned().collect()
+            };
+            let to_fix = fixable(&pass1_diags);
 
-            if !pass1_diags.is_empty() {
+            if !to_fix.is_empty() {
                 let repair_prompt = format!(
                     "{user}\n\nYour previous `.pen` draft triggered these layout/contrast diagnostics:\n- {}\n\
                      Fix every listed issue and output ONLY the corrected `.pen` JSON object.",
-                    pass1_diags.join("\n- ")
+                    to_fix.join("\n- ")
                 );
-                if let Some((fixed_frame, fixed_vars)) = worker
-                    .generate_artboard(session_id, user_id, system, repair_prompt)
-                    .await
-                    .ok()
-                    .and_then(|raw| extract_json_object(&raw))
-                    .and_then(|doc| normalize_worker_document(doc, slot, dir, screen_type))
-                {
+                if let Ok((fixed_frame, fixed_vars)) = ask_for_artboard(worker, ids, (system, repair_prompt), place).await {
                     let pass2_diags = audit_single_artboard(&fixed_frame, &fixed_vars);
-                    if pass2_diags.len() <= pass1_diags.len() {
+                    let still_to_fix = fixable(&pass2_diags);
+                    if still_to_fix.len() <= to_fix.len() {
                         frame = fixed_frame;
                         vars = fixed_vars;
-                        if pass2_diags.is_empty() {
-                            healed = pass1_diags;
+                        if still_to_fix.is_empty() {
+                            healed = to_fix;
                         }
                         remaining = pass2_diags;
                     }
@@ -568,6 +629,7 @@ pub async fn generate_parallel_directions_canvas(
                 frame,
                 variables: vars,
                 used_fallback: false,
+                fallback_reason: None,
                 remaining_diagnostics: remaining,
                 self_healed_diagnostics: healed,
             }
@@ -896,5 +958,126 @@ mod tests {
         assert_ne!(dark_vars["d3-muted"]["value"], "#6B7280", "dark canvas uses lighter muted token for AA contrast");
         let cta_label_fill = dark_frame["children"][0]["children"][1]["children"][0]["fill"].as_str().unwrap();
         assert_eq!(cta_label_fill, "#111827", "bright amber accent (#F59E0B) uses dark ink");
+    }
+
+    struct ScriptedWorker {
+        replies: std::sync::Mutex<std::collections::VecDeque<Result<String, String>>>,
+        prompts: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl ScriptedWorker {
+        fn new(replies: Vec<Result<String, String>>) -> Self {
+            Self { replies: std::sync::Mutex::new(replies.into()), prompts: std::sync::Mutex::new(Vec::new()) }
+        }
+    }
+
+    #[async_trait]
+    impl DirectionWorker for ScriptedWorker {
+        async fn generate_artboard(&self, _session_id: Uuid, _user_id: Uuid, _system_prompt: String, user_prompt: String) -> Result<String, String> {
+            self.prompts.lock().unwrap().push(user_prompt);
+            self.replies.lock().unwrap().pop_front().unwrap_or_else(|| Err("no reply left".into()))
+        }
+    }
+
+    fn clean_artboard(texts: &[&str]) -> String {
+        let children: Vec<Value> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, text)| json!({"id": format!("line-{i}"), "type": "text", "content": text, "fontFamily": "Inter", "fontSize": if i == 0 { 60 } else { 24 }, "fill": "#111827"}))
+            .collect();
+        json!({
+            "version": "1.0",
+            "variables": {},
+            "children": [{
+                "id": "root", "type": "frame", "layout": "vertical", "gap": 24, "padding": 48,
+                "width": 1280, "height": 900, "fill": "#FFFFFF", "children": children
+            }]
+        })
+        .to_string()
+    }
+
+    async fn one_direction(worker: &ScriptedWorker) -> DirectionArtboardOutcome {
+        let copy = json!({"brand": "Prezip", "headline": "Kaos santai, dibuat dengan jujur", "primary_cta": "Shop di Shopify"});
+        generate_parallel_directions_canvas(worker, Uuid::nil(), Uuid::nil(), &sample_directions()[..1], ScreenType::WebApp, &copy, None, &[], &[], None)
+            .await
+            .outcomes
+            .remove(0)
+    }
+
+    #[test]
+    fn a_worker_reads_the_whole_canvas_guide() {
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), None, None, None);
+        let guide = crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap();
+        assert!(guide.contains("## Text") && guide.contains("## Limits"), "the guide has the sections this test looks for");
+        assert!(system.contains(guide.trim()), "no section of the canvas guide is cut from the worker's prompt");
+    }
+
+    #[test]
+    fn a_worker_is_told_how_text_and_labels_take_their_size() {
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), None, None, None);
+        let contract = system.split("## Layout contract").nth(1).expect("the prompt has a layout contract");
+        let contract = contract.split("\n## ").next().unwrap();
+        for said in ["fixed-width", "fill_container", "fit_content", "gap"] {
+            assert!(contract.contains(said), "the layout contract covers {said:?}: {contract}");
+        }
+    }
+
+    #[test]
+    fn a_row_label_hugs_its_text_and_a_paragraph_still_wraps() {
+        let raw = json!({
+            "type": "frame", "layout": "vertical", "fill": "#FFFFFF",
+            "children": [
+                {"id": "sub", "type": "text", "content": "Kenali dulu, lalu belanja.", "textGrowth": "fixed-width", "width": "fill_container"},
+                {"id": "cta", "type": "frame", "layout": "horizontal", "children": [
+                    {"id": "cta-label", "type": "text", "content": "Shop di Shopify", "textGrowth": "fixed-width", "width": "fit_content"}
+                ]},
+                {"id": "nav", "type": "frame", "children": [
+                    {"id": "nav-label", "type": "text", "content": "Katalog", "textGrowth": "fixed-width"},
+                    {"id": "nav-price", "type": "text", "content": "Rp 249.000", "textGrowth": "fixed-width", "width": 120}
+                ]},
+                {"id": "pill", "type": "frame", "layout": "horizontal", "width": "fit_content", "children": [
+                    {"id": "pill-label", "type": "text", "content": "Stok baru", "textGrowth": "fixed-width", "width": "fill_container"}
+                ]},
+                {"id": "card-row", "type": "frame", "layout": "horizontal", "width": "fill_container", "children": [
+                    {"id": "card-text", "type": "text", "content": "Katun adem untuk harian.", "textGrowth": "fixed-width", "width": "fill_container"}
+                ]}
+            ]
+        });
+        let (frame, _) = normalize_worker_document(raw, 0, &sample_directions()[0], ScreenType::Landing).unwrap();
+        let children = frame["children"].as_array().unwrap();
+        assert_eq!(children[0]["textGrowth"], "fixed-width", "a paragraph in a column keeps wrapping");
+        assert_eq!(children[4]["children"][0]["width"], "fill_container", "text filling a row that has a width keeps wrapping");
+        for label in [&children[1]["children"][0], &children[2]["children"][0], &children[3]["children"][0]] {
+            assert_eq!(label["width"], "fit_content", "{label}");
+            assert!(label.get("textGrowth").is_none(), "{label}");
+        }
+        assert_eq!(children[2]["children"][1]["textGrowth"], "fixed-width", "a width in pixels is meant");
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_reply_is_asked_for_once_more() {
+        let worker = ScriptedWorker::new(vec![Ok("{\"version\":\"1.0\",\"children\":[{\"id\":".into()), Ok(clean_artboard(&["Kaos santai"]))]);
+        let outcome = one_direction(&worker).await;
+        assert!(!outcome.used_fallback, "the second reply is used: {:?}", outcome.fallback_reason);
+        let prompts = worker.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[1].contains("couldn't be read"), "the worker is told why it is asked again: {}", prompts[1]);
+    }
+
+    #[tokio::test]
+    async fn a_template_in_place_of_a_design_says_why() {
+        let worker = ScriptedWorker::new(vec![Err("the model is overloaded".into()), Err("the model is overloaded".into())]);
+        let outcome = one_direction(&worker).await;
+        assert!(outcome.used_fallback);
+        assert_eq!(outcome.fallback_reason.as_deref(), Some("the model is overloaded"));
+        assert_eq!(worker.prompts.lock().unwrap().len(), 2, "asked twice, never more");
+    }
+
+    #[tokio::test]
+    async fn missing_photos_are_reported_without_another_drawing_round() {
+        let worker = ScriptedWorker::new(vec![Ok(clean_artboard(&["Foto kaos harian", "Foto kaos oversize", "Kaos santai"]))]);
+        let outcome = one_direction(&worker).await;
+        assert_eq!(worker.prompts.lock().unwrap().len(), 1, "a worker can't make photos, so it isn't asked to: {:?}", outcome.remaining_diagnostics);
+        assert!(outcome.remaining_diagnostics.iter().any(|d| d.starts_with("Taste (imagery)")), "{:?}", outcome.remaining_diagnostics);
     }
 }

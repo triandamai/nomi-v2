@@ -313,3 +313,62 @@ async fn relays_events_across_two_turns_without_reconnecting(pool: PgPool) {
 
     assert_ne!(first_turn_job_id, second_turn_job_id);
 }
+
+type Feed = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn open_feed(ws_base: &str, path: &str, token: &str) -> Feed {
+    let mut request = format!("{ws_base}{path}").into_client_request().unwrap();
+    request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+async fn next_pong(feed: &mut Feed, within: StdDuration) -> Option<String> {
+    let pong = async {
+        while let Some(Ok(message)) = feed.next().await {
+            if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
+                if serde_json::from_str::<Value>(&text).unwrap()["kind"] == "Pong" {
+                    return Some(text.to_string());
+                }
+            }
+        }
+        None
+    };
+    tokio::time::timeout(within, pong).await.ok().flatten()
+}
+
+async fn three_feeds(pool: &PgPool) -> Vec<(&'static str, Feed)> {
+    let (http_base, ws_base) = spawn_app(pool.clone()).await;
+    let client = reqwest::Client::new();
+    let token = register_and_login(&client, &http_base, "ping@example.com").await;
+    let session_id = create_session(&client, &http_base, &token).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE email = 'ping@example.com'").fetch_one(pool).await.unwrap();
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name) VALUES ($1, $2, 'Prezip') RETURNING id")
+        .bind(user_id)
+        .bind(session_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    vec![
+        ("chat", open_feed(&ws_base, &format!("/api/sessions/{session_id}/ws"), &token).await),
+        ("activity", open_feed(&ws_base, "/api/me/activity/ws", &token).await),
+        ("project", open_feed(&ws_base, &format!("/api/projects/{project_id}/ws"), &token).await),
+    ]
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_live_feed_answers_a_ping(pool: PgPool) {
+    use futures_util::SinkExt;
+    for (name, mut feed) in three_feeds(&pool).await {
+        feed.send(tokio_tungstenite::tungstenite::Message::Text(r#"{"op":"ping"}"#.to_string())).await.unwrap();
+        assert_eq!(next_pong(&mut feed, StdDuration::from_secs(5)).await.as_deref(), Some(r#"{"kind":"Pong"}"#), "{name}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_quiet_feed_still_hears_from_the_server(pool: PgPool) {
+    let heard = futures_util::future::join_all(
+        three_feeds(&pool).await.into_iter().map(|(name, mut feed)| async move { (name, next_pong(&mut feed, StdDuration::from_secs(30)).await.is_some()) }),
+    )
+    .await;
+    assert_eq!(heard, [("chat", true), ("activity", true), ("project", true)]);
+}
