@@ -39,6 +39,12 @@ test('opens the app shell even when the backend answers nothing it asks for', as
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, You?');
 });
 
+test('links its files from the site root, so rendering one page never changes how another request is routed', async ({ request }) => {
+	const html = await (await request.get('/sign-in')).text();
+	expect(html).toContain('"/_app/immutable/');
+	expect(html).not.toContain('./_app/');
+});
+
 test('sends someone signed out to sign in, and back where they were going after', async ({ request }) => {
 	const response = await request.get('/?from=email', { maxRedirects: 0 });
 	expect(response.status()).toBe(303);
