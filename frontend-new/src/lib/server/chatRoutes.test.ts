@@ -165,6 +165,13 @@ describe('the chat page’s own endpoints', () => {
 		expect(await response.json()).toEqual({ error: 'signed_out' });
 	});
 
+	it('stops only Sora from the Design Studio, not the whole chat', async () => {
+		const { event, backend } = eventWith(() => new Response(null, { status: 202 }));
+		expect((await chatRequest(event, 's1', ['design', 'stop'], request('POST', {}))).status).toBe(202);
+		expect(backend.calls).toHaveLength(1);
+		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/sessions/s1/design/stop' });
+	});
+
 	it('loads the Design Studio and routes feedback, approval, publish, and refine calls', async () => {
 		const { backend, event } = eventWith((call) => {
 			if (call.url.endsWith('/design')) return json({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null });

@@ -28,8 +28,8 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 |---|---|
 | **Empty** | Centered calm v4 card with bare Sora mascot explaining Sora's previews will appear here once she starts designing, plus a clear link back to chat. |
 | **Loading** | 3 side-by-side `Card` + `Skeleton` direction placeholders (`Design 1`, `Design 2`, `Design 3`) with bare thinking Sora mascot while Sora crafts the first set (`aria-busy="true"`), scrollable from top without header clipping on mobile. |
-| **Drawing** | The rail counts finished designs (`1 of 3 designs ready`) and shows what Sora is drawing. On a phone her cursor follows the design that is open. Zoom, position and the picked design stay as they are. |
-| **Stopped** | `Sora stopped before finishing` with the finished count and **Ask Sora to finish**, in the rail, or above the canvas on a phone and in the embedded stage. It shows 3 seconds after she stops, or 45 seconds after opening a chat where nothing is being drawn. |
+| **Drawing** | The rail counts finished designs (`1 of 3 designs ready`) and shows what Sora is drawing, with **Stop**. On a phone and in the embedded stage this sits above the canvas. On a phone her cursor follows the design that is open. Zoom, position and the picked design stay as they are. A finished design can be built while the others are still being drawn, which stops Sora. |
+| **Stopped** | `Sora stopped before finishing` with the finished count and **Ask Sora to finish**, in the rail, or above the canvas on a phone and in the embedded stage. It shows 3 seconds after she stops, or 45 seconds after opening a chat where nothing is being drawn, and never after a design is picked. |
 | **Error** | Plain human `StateBanner` (`role="alert"`, zero raw HTTP status numbers or backend error codes) inside the Sora rail or embedded action bar if `select-and-build`, `swap-palette`, or `refine` fails, or retryable `StateBanner` card inside `OpenPencilViewer` if `.pen` fails to load. |
 | **Populated** | 2-pane split on desktop (`> 860px`): zoomable dot-grid OpenPencil canvas with inline artboard radios + floating zoom pill (`− % + Fit`, Comment, Theme, Inspector) on the left, and the `364px` Guided Sora rail on the right with version switcher, Export PNG/PDF/Copy link popover with `Toast` feedback, 3-step progress, palette chips, emerald **Build with Design X →**, and note composer. |
 | **Mobile** | Clean `TopBar` + `Canvas | Sora` `Segmented` switcher (`>=44px` targets): `Canvas` shows horizontal radio strip + pinch/pan artboard + non-clipping zoom pill; `Sora` shows the guided rail with `>=44px` pills, 2-column palette chips, full-width emerald CTA, and `>=16px` composer input with zero horizontal overflow at `390×844` and `320px`. |
@@ -63,5 +63,5 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 ## Verification
 - [x] Desktop, tablet and mobile in dark and light
 - [x] Every state above reachable and covered by Chromium component tests (`src/lib/design/DesignStudio.svelte.test.ts`)
-- [x] A live run replayed on the real page at 1440, 1280, 820 and 390 px, two in dark and two in light
+- [x] A live run replayed on the real page at 1440, 1280, 820, 390 and 320 px, three in dark and two in light
 - [x] Production route on `$lib/ui` with a Playwright e2e

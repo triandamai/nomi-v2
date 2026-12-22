@@ -387,6 +387,7 @@
 	const QUIET_ON_ARRIVAL_MS = 45_000;
 	let sawSoraDraw = false;
 	let soraStopped = $state(false);
+	let stopping = $state(false);
 
 	$effect(() => {
 		soraStopped = false;
@@ -396,9 +397,19 @@
 			directionSent = false;
 			return;
 		}
+		stopping = false;
+		if (isCurrentApproved) return;
 		const timer = setTimeout(() => (soraStopped = true), sawSoraDraw ? QUIET_AFTER_DRAWING_MS : QUIET_ON_ARRIVAL_MS);
 		return () => clearTimeout(timer);
 	});
+
+	async function stopSora() {
+		stopping = true;
+		const sent = await fetch(`${apiBase}/stop`, { method: 'POST' }).then((response) => response.ok, () => false);
+		if (sent) return;
+		stopping = false;
+		pushToast(m.studio_refine_failed(), 'danger');
+	}
 
 	function askToFinish() {
 		const designs = directionList
@@ -1729,13 +1740,21 @@
 	</div>
 {/snippet}
 
-{#snippet stoppedNotice()}
-	<div class="ds-stopped" role="status" data-testid="sora-stopped">
+{#snippet drawingStatus()}
+	<div class="ds-drawing" data-testid="sora-drawing-status">
 		<div class="ds-ready-copy">
-			<span class="ds-ready-title">{m.studio_stopped_title()}</span>
-			<span class="ds-ready-sub">{designsReady}</span>
+			<span class="ds-ready-title" role="status">{soraStopped ? m.studio_stopped_title() : designsReady}</span>
+			{#if soraStopped}
+				<span class="ds-ready-sub">{designsReady}</span>
+			{:else if soraActivity?.label}
+				<span class="ds-ready-sub" aria-hidden="true">{soraActivity.label}</span>
+			{/if}
 		</div>
-		{#if !directionSent}
+		{#if !soraStopped}
+			<Button variant="secondary" size="md" ariaLabel={m.studio_stop_sora()} disabled={stopping} onclick={() => void stopSora()}>
+				<span>{stopping ? m.studio_stopping() : m.studio_stop()}</span>
+			</Button>
+		{:else if !directionSent}
 			<Button variant="secondary" size="md" disabled={sendingDirection} onclick={askToFinish}>
 				<span>{m.studio_stopped_ask()}</span>
 			</Button>
@@ -1778,8 +1797,8 @@
 				<span class="ds-sora-name">Sora</span>
 			</div>
 
-			{#if soraStopped}
-				{@render stoppedNotice()}
+			{#if soraDrawing || soraStopped}
+				{@render drawingStatus()}
 			{:else if current && penNotice?.kind !== 'failed'}
 				<div class="ds-ready-card" role="status">
 					<span class="ds-ready-icon" aria-hidden="true">
@@ -1793,13 +1812,9 @@
 								{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
 							{/if}
 						</span>
-						{#if soraDrawing && soraActivity?.label}
-							<span class="ds-ready-sub" aria-hidden="true">{soraActivity.label}</span>
-						{:else}
-							<span class="ds-ready-sub">
-								{activeDirection?.name ?? current.title} v{current.version}
-							</span>
-						{/if}
+						<span class="ds-ready-sub">
+							{activeDirection?.name ?? current.title} v{current.version}
+						</span>
 					</div>
 					{#if isCurrentApproved}
 						<Badge tone="accent">{m.studio_approved()}</Badge>
@@ -2172,9 +2187,9 @@
 			</div>
 		{/if}
 
-		{#if soraStopped && (embedded || (isCompact && mobilePane === 'canvas'))}
+		{#if (soraDrawing || soraStopped) && (embedded || (isCompact && mobilePane === 'canvas'))}
 			<div class="ds-notice-strip">
-				{@render stoppedNotice()}
+				{@render drawingStatus()}
 			</div>
 		{/if}
 
@@ -2821,14 +2836,13 @@
 		color: var(--nv-text);
 	}
 
-	.ds-stopped {
+	.ds-drawing {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		gap: 12px;
 	}
 
-	.ds-sora-identity + .ds-stopped {
+	.ds-sora-identity + .ds-drawing {
 		padding: 12px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);

@@ -430,6 +430,49 @@ describe('DesignStudio (v4)', () => {
 		}
 	});
 
+	it.each([
+		['desktop', 1280, 800, false],
+		['phone', 390, 844, false],
+		['project panel', 1280, 800, true],
+	])('lets the person stop Sora while she draws (%s)', async (_, width, height, embedded) => {
+		await page.viewport(width, height);
+		const fetched = vi.fn(async (..._args: [string, RequestInit?]) => new Response(threeFramePen, { status: 200 }));
+		vi.stubGlobal('fetch', fetched);
+		const props = { sessionId: 's1', directions: threeDirections, previews: [{ ...penVersion, drawing: [secondId, thirdId] }], feedback: [], approval: null, embedded };
+		const stop = page.getByRole('button', { name: 'Stop Sora' });
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('light'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await stop.click();
+			await vi.waitFor(() => expect(fetched).toHaveBeenCalledWith('/chat/s1/api/design/stop', { method: 'POST' }));
+			await expect.element(stop).toBeDisabled();
+			await screen.rerender({ ...props, soraActivity: null });
+			await expect.element(stop).not.toBeInTheDocument();
+			await expect.element(page.getByText('Sora stopped before finishing'), { timeout: 8000 }).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('has nothing to finish once a design is picked', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		const props = {
+			sessionId: 's1',
+			directions: threeDirections,
+			previews: [{ ...penVersion, drawing: [secondId, thirdId] }],
+			feedback: [],
+			approval: { version: penVersion.version, note: 'Selected Design 1', created_at: '2026-12-22T06:00:00Z' },
+		};
+		try {
+			const screen = await render(DesignStudio, { target: mountRoot('dark'), props: { ...props, soraActivity: writing('Kopi pagi') } });
+			await screen.rerender({ ...props, soraActivity: null });
+			await new Promise((resolve) => setTimeout(resolve, 3500));
+			await expect.element(page.getByText('Sora stopped before finishing')).not.toBeInTheDocument();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('loads what Sora saved while the live connection was down', async () => {
 		await page.viewport(1280, 800);
 		const sockets: FakeSocket[] = [];
