@@ -2207,7 +2207,7 @@
       }
     },
     "generate_visual_directions": {
-      "description": "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type 'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps.",
+      "description": "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type 'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps. When the screens show food, products, places or people, first read image-art-direction and make the photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos.",
       "input_schema": {
         "properties": {
           "directions": {
@@ -2219,6 +2219,13 @@
                 },
                 "imagery": {
                   "type": "string"
+                },
+                "images": {
+                  "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "layout": {
                   "type": "string"

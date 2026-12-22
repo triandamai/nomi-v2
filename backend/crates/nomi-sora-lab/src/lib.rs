@@ -1,7 +1,6 @@
 pub mod contact_sheet;
 pub mod lessons;
 pub mod mcp;
-pub mod taste_lint;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -23,7 +22,7 @@ use serde_json::{json, Value};
 
 use crate::contact_sheet::{render_contact_sheet_png, ContactSheetItem};
 use crate::lessons::{record_lesson, render_seed_sql, LessonEntry};
-use crate::taste_lint::lint_pen_files;
+use nomi_agent_design::taste_lint::lint_pen_files;
 
 fn strip_frontmatter(text: &str) -> &str {
     if let Some(rest) = text.strip_prefix("---\n") {

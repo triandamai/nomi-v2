@@ -11,6 +11,7 @@ pub mod reading;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
+pub mod taste_lint;
 pub mod tools;
 pub mod verifier;
 

@@ -63,6 +63,7 @@ async fn main() {
         pulled_from_s3 = soul_report.pulled_from_s3,
         loaded_from_disk = soul_report.loaded_from_disk,
         seeded_defaults = soul_report.seeded_defaults,
+        updated_defaults = soul_report.updated_defaults,
         uploaded_to_s3 = soul_report.uploaded_to_s3,
         errors = soul_report.errors,
         "system souls ready"

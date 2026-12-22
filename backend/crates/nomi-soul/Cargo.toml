@@ -5,7 +5,9 @@ edition = "2021"
 
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
 nomi-storage = { path = "../nomi-storage" }
+sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 tokio = { version = "1", features = ["fs", "sync", "time"] }

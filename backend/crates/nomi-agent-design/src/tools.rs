@@ -825,7 +825,10 @@ async fn render_pen_preview_attachment_with_images(
     let owned_theme = theme.map(str::to_string);
     let shot = tokio::task::spawn_blocking(move || {
         let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
-        crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb)
+        crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb).map(|mut shot| {
+            shot.diagnostics.extend(crate::taste_lint::diagnostics(&refs));
+            shot
+        })
     })
     .await
     .map_err(|e| format!("screenshot worker failed: {e}"))??;
@@ -865,9 +868,9 @@ fn pen_diagnostics_quick(files: &[ArtifactFile]) -> Vec<String> {
         return Vec::new();
     }
     let refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
-    crate::render::render_pen_screenshot(&refs, None, None)
-        .map(|s| s.diagnostics)
-        .unwrap_or_default()
+    let mut diagnostics = crate::render::render_pen_screenshot(&refs, None, None).map(|s| s.diagnostics).unwrap_or_default();
+    diagnostics.extend(crate::taste_lint::diagnostics(&refs));
+    diagnostics
 }
 
 fn extract_design_image_paths(content: &str) -> Vec<String> {
@@ -1968,7 +1971,9 @@ impl Tool for GenerateVisualDirections {
                           zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. \
                           Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout \
                           and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type \
-                          'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps."
+                          'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps. \
+                          When the screens show food, products, places or people, first read image-art-direction and make the \
+                          photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -2009,6 +2014,7 @@ impl Tool for GenerateVisualDirections {
                                 "layout": {"type": "string"},
                                 "imagery": {"type": "string"},
                                 "recommended": {"type": "boolean"},
+                                "images": {"type": "array", "items": {"type": "string"}, "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image"},
                                 "taste_card_slug": {"type": "string", "description": "Optional slug from taste-references to anchor this worker's craft"},
                                 "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
                             },
@@ -2056,6 +2062,11 @@ impl Tool for GenerateVisualDirections {
             .map(|d| d.get("taste_card_slug").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
             .collect();
 
+        let photos: Vec<Vec<String>> = raw_dirs
+            .iter()
+            .map(|d| d.get("images").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
+            .collect();
+
         let unsaved = |e: sqlx::Error| {
             tracing::error!(error = %e, "generate_visual_directions: db error");
             "the visual directions couldn't be saved right now".to_string()
@@ -2087,6 +2098,7 @@ impl Tool for GenerateVisualDirections {
             screen_type,
             shared_copy: &shared_copy,
             hero_image,
+            photos: &photos,
             inline_pens: &inline_pens,
             taste_slugs: &taste_slugs,
             rag_memory: rag_block.as_deref(),
