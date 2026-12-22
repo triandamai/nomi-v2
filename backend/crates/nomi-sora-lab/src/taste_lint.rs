@@ -17,9 +17,26 @@ pub struct TasteLintReport {
     pub passed: bool,
 }
 
-const PLACEHOLDER_TERMS: &[&str] = &["lorem ipsum", "john doe", "acme corp", "example.com"];
+const PLACEHOLDER_TERMS: &[&str] = &[
+    "lorem ipsum",
+    "john doe",
+    "acme corp",
+    "example.com",
+    "sample telemetry",
+    "contoh data",
+    "dummy data",
+];
 const PURPLE_CLICHES: &[&str] = &["#6366F1", "#8B5CF6", "#A855F7"];
 const DECORATIVE_INDEXES: &[&str] = &["01", "02", "03", "01.", "02.", "03."];
+const PHOTO_SLOT_TOKENS: &[&str] = &[
+    "photo", "image", "img", "thumb", "thumbnail", "portrait", "avatar", "product-art", "drink-art",
+    "cup-art", "food-art", "bag-art", "hero-visual", "hero-media", "pdp-media",
+];
+const NON_PHOTO_GRAPHIC_TOKENS: &[&str] = &[
+    "icon", "logo", "mark", "qr", "chart", "graph", "bar", "spark", "poster", "stage", "grid",
+    "tile", "swatch", "badge", "indicator", "divider", "line", "rule",
+];
+const VECTOR_PRIMITIVE_TYPES: &[&str] = &["rectangle", "ellipse", "path", "polygon"];
 
 fn contains_placeholder(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
@@ -34,6 +51,223 @@ fn find_purple_cliche(text: &str) -> Option<&'static str> {
 fn is_all_caps_text(text: &str) -> bool {
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
+}
+
+fn fill_value_has_image(val: &Value) -> bool {
+    match val {
+        Value::Object(obj) => {
+            obj.get("type").and_then(Value::as_str) == Some("image")
+                || obj.get("src").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+        }
+        Value::Array(arr) => arr.iter().any(fill_value_has_image),
+        _ => false,
+    }
+}
+
+fn has_image_fill_recursive(node: &Value) -> bool {
+    if node.get("fill").is_some_and(fill_value_has_image)
+        || node.get("fills").is_some_and(fill_value_has_image)
+    {
+        return true;
+    }
+    if node.get("type").and_then(Value::as_str) == Some("image") {
+        return true;
+    }
+    node.get("children")
+        .and_then(Value::as_array)
+        .is_some_and(|children| children.iter().any(has_image_fill_recursive))
+}
+
+fn count_vector_primitives_recursive(node: &Value) -> usize {
+    let self_count = usize::from(
+        node.get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| VECTOR_PRIMITIVE_TYPES.contains(&t)),
+    );
+    let child_count: usize = node
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|children| children.iter().map(count_vector_primitives_recursive).sum())
+        .unwrap_or(0);
+    self_count + child_count
+}
+
+fn is_photo_slot_frame(node: &Value) -> bool {
+    if node.get("type").and_then(Value::as_str) != Some("frame") {
+        return false;
+    }
+    let id = node.get("id").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let name = node.get("name").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let combined = format!("{id} {name}");
+    if NON_PHOTO_GRAPHIC_TOKENS.iter().any(|tok| combined.contains(tok)) {
+        return false;
+    }
+    PHOTO_SLOT_TOKENS.iter().any(|tok| combined.contains(tok))
+}
+
+fn parse_uniform_radius(node: &Value) -> Option<f64> {
+    match node.get("cornerRadius") {
+        Some(Value::Number(n)) => n.as_f64(),
+        _ => None,
+    }
+}
+
+fn parse_uniform_padding(node: &Value) -> Option<f64> {
+    match node.get("padding") {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::Array(arr)) if arr.len() == 2 => {
+            let a = arr[0].as_f64()?;
+            let b = arr[1].as_f64()?;
+            if (a - b).abs() < 0.01 { Some(a) } else { None }
+        }
+        Some(Value::Array(arr)) if arr.len() == 4 => {
+            let a = arr[0].as_f64()?;
+            let b = arr[1].as_f64()?;
+            let c = arr[2].as_f64()?;
+            let d = arr[3].as_f64()?;
+            if (a - b).abs() < 0.01 && (b - c).abs() < 0.01 && (c - d).abs() < 0.01 {
+                Some(a)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn is_bottom_only_stroke(node: &Value) -> bool {
+    let Some(thickness) = node.get("stroke").and_then(|s| s.get("thickness")).and_then(Value::as_object) else {
+        return false;
+    };
+    let bottom = thickness.get("bottom").and_then(Value::as_f64).unwrap_or(0.0);
+    let top = thickness.get("top").and_then(Value::as_f64).unwrap_or(0.0);
+    let left = thickness.get("left").and_then(Value::as_f64).unwrap_or(0.0);
+    let right = thickness.get("right").and_then(Value::as_f64).unwrap_or(0.0);
+    bottom > 0.0 && top == 0.0 && left == 0.0 && right == 0.0
+}
+
+fn is_single_text_button_or_tab(node: &Value) -> Option<(f64, f64)> {
+    if node.get("type").and_then(Value::as_str) != Some("frame") {
+        return None;
+    }
+    let has_surface = node.get("fill").is_some() || node.get("stroke").is_some();
+    if !has_surface {
+        return None;
+    }
+    let height = node.get("height").and_then(Value::as_f64)?;
+    if !(24.0..=56.0).contains(&height) {
+        return None;
+    }
+    let children = node.get("children").and_then(Value::as_array)?;
+    if children.is_empty() || children.len() > 2 {
+        return None;
+    }
+    let has_text = children.iter().any(|c| c.get("type").and_then(Value::as_str) == Some("text"));
+    let only_leaf = children.iter().all(|c| {
+        matches!(c.get("type").and_then(Value::as_str), Some("text" | "icon" | "ellipse"))
+    });
+    if !has_text || !only_leaf {
+        return None;
+    }
+    let raw_r = parse_uniform_radius(node).unwrap_or(0.0);
+    let clamped_r = raw_r.min(height / 2.0);
+    Some((height, clamped_r))
+}
+
+fn check_micro_craft_node(file: &str, node: &Value, node_id: Option<&str>, issues: &mut Vec<TasteLintIssue>) {
+    if node.get("type").and_then(Value::as_str) != Some("frame") {
+        return;
+    }
+
+    // 1. Floating underline on single-text link frame (fixed height much taller than font size).
+    if node.get("fill").is_none() && is_bottom_only_stroke(node) {
+        if let (Some(h), Some(children)) = (
+            node.get("height").and_then(Value::as_f64),
+            node.get("children").and_then(Value::as_array),
+        ) {
+            if children.len() == 1 && children[0].get("type").and_then(Value::as_str) == Some("text") {
+                let fs = children[0].get("fontSize").and_then(Value::as_f64).unwrap_or(14.0);
+                if h > fs * 1.65 {
+                    issues.push(TasteLintIssue {
+                        file: file.to_string(),
+                        node_id: node_id.map(ToString::to_string),
+                        rule: "floating_link_underline".to_string(),
+                        detail: format!(
+                            "Underlined link `{}` has fixed height {h:.0}px (> 1.65x {fs:.0}px font) — use `height: \"fit_content\"` with `padding: [0,0,2,0]` so the underline hugs the text.",
+                            node_id.unwrap_or("unnamed")
+                        ),
+                        penalty: 10,
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Horizontal sibling button/tab radius consistency + concentric segmented controls.
+    let layout = node.get("layout").and_then(Value::as_str).unwrap_or("horizontal");
+    if layout == "horizontal" {
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            // 2a. Concentric segmented control check: outer pill/rounded track with uniform padding and fill_container inner tabs.
+            if let (Some(outer_r), Some(pad), Some(outer_h)) = (
+                parse_uniform_radius(node),
+                parse_uniform_padding(node),
+                node.get("height").and_then(Value::as_f64),
+            ) {
+                if outer_r > 0.0 && (2.0..=10.0).contains(&pad) && (32.0..=56.0).contains(&outer_h) && children.len() >= 2 {
+                    let seg_tabs: Vec<f64> = children
+                        .iter()
+                        .filter(|c| {
+                            c.get("type").and_then(Value::as_str) == Some("frame")
+                                && c.get("height").and_then(Value::as_str) == Some("fill_container")
+                        })
+                        .filter_map(parse_uniform_radius)
+                        .collect();
+                    if seg_tabs.len() == children.len() {
+                        let outer_clamped = outer_r.min(outer_h / 2.0);
+                        let inner_max = ((outer_h - pad * 2.0) / 2.0).max(0.0);
+                        let expected_inner = (outer_clamped - pad).max(0.0).min(inner_max);
+                        let any_off = seg_tabs.iter().any(|&r| {
+                            let inner_clamped = r.min(inner_max);
+                            (inner_clamped - expected_inner).abs() > 1.5
+                        });
+                        if any_off {
+                            issues.push(TasteLintIssue {
+                                file: file.to_string(),
+                                node_id: node_id.map(ToString::to_string),
+                                rule: "non_concentric_segmented_control".to_string(),
+                                detail: format!(
+                                    "Segmented control `{}` (outer radius {outer_clamped:.0}px, padding {pad:.0}px) expects inner tab radius ~{expected_inner:.0}px for concentric corners.",
+                                    node_id.unwrap_or("unnamed")
+                                ),
+                                penalty: 10,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // 2b. Sibling button/tab radius mismatch in same control group.
+            let siblings: Vec<(f64, f64)> = children.iter().filter_map(is_single_text_button_or_tab).collect();
+            if siblings.len() >= 2 && siblings.len() == children.len() {
+                let min_h = siblings.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
+                let max_h = siblings.iter().map(|s| s.0).fold(0.0_f64, f64::max);
+                let min_r = siblings.iter().map(|s| s.1).fold(f64::INFINITY, f64::min);
+                let max_r = siblings.iter().map(|s| s.1).fold(0.0_f64, f64::max);
+                if (max_h - min_h).abs() <= 4.0 && (max_r - min_r) >= 6.0 {
+                    issues.push(TasteLintIssue {
+                        file: file.to_string(),
+                        node_id: node_id.map(ToString::to_string),
+                        rule: "sibling_button_radius_mismatch".to_string(),
+                        detail: format!(
+                            "Sibling buttons/tabs inside `{}` mix corner radii ({min_r:.0}px vs {max_r:.0}px) — use one consistent radius across the group.",
+                            node_id.unwrap_or("unnamed")
+                        ),
+                        penalty: 10,
+                    });
+                }
+            }
+        }
+    }
 }
 
 fn check_value_strings_for_tokens(
@@ -83,6 +317,24 @@ fn check_value_strings_for_tokens(
 fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
     let node_id = node.get("id").and_then(Value::as_str);
     check_value_strings_for_tokens(file, node_id, node, issues);
+
+    if is_photo_slot_frame(node)
+        && !has_image_fill_recursive(node)
+        && count_vector_primitives_recursive(node) >= 3
+    {
+        issues.push(TasteLintIssue {
+            file: file.to_string(),
+            node_id: node_id.map(ToString::to_string),
+            rule: "vector_clipart_in_photo_slot".to_string(),
+            detail: format!(
+                "Photo/product slot `{}` uses geometric vector shapes instead of a real `_images/...` photo",
+                node_id.unwrap_or("unnamed")
+            ),
+            penalty: 15,
+        });
+    }
+
+    check_micro_craft_node(file, node, node_id, issues);
 
     let is_text = node.get("type").and_then(Value::as_str) == Some("text")
         || node.get("content").and_then(Value::as_str).is_some();
@@ -332,5 +584,165 @@ mod tests {
         assert!(!format!("{report:?}").is_empty());
         assert_eq!(report.issues[0], report.issues[0].clone());
         assert!(!format!("{:?}", report.issues[0]).is_empty());
+    }
+
+    #[test]
+    fn detects_vector_clipart_in_photo_slots_without_false_positives() {
+        let bad_pen = r##"{
+            "variables": { "bg": { "value": "#FAF7F2" } },
+            "children": [
+                {
+                    "id": "menu-photo-kopi",
+                    "name": "Kopi Product Photo",
+                    "type": "frame",
+                    "children": [
+                        { "id": "cup-body", "type": "rectangle", "width": 40, "height": 50 },
+                        { "id": "cup-lid", "type": "ellipse", "width": 44, "height": 10 },
+                        { "id": "cup-sleeve", "type": "rectangle", "width": 40, "height": 14 }
+                    ]
+                },
+                {
+                    "id": "poster-stage-grid",
+                    "name": "Swiss Poster Graphic",
+                    "type": "frame",
+                    "children": [
+                        { "id": "t1", "type": "rectangle", "width": 80, "height": 80 },
+                        { "id": "t2", "type": "ellipse", "width": 80, "height": 80 },
+                        { "id": "t3", "type": "path", "d": "M0 0 L10 10" }
+                    ]
+                },
+                {
+                    "id": "bag-photo-real",
+                    "name": "Product Photo Real",
+                    "type": "frame",
+                    "fill": [{ "type": "image", "src": "_images/weekender.jpg" }],
+                    "children": [
+                        { "id": "scrim-1", "type": "rectangle", "width": 10, "height": 10 },
+                        { "id": "dot-1", "type": "ellipse", "width": 4, "height": 4 },
+                        { "id": "dot-2", "type": "ellipse", "width": 4, "height": 4 }
+                    ]
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", bad_pen)]);
+        assert!(!report.passed);
+        let clipart_issues: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule == "vector_clipart_in_photo_slot")
+            .collect();
+        assert_eq!(clipart_issues.len(), 1, "expected exactly 1 clipart issue, got {clipart_issues:?}");
+        assert_eq!(clipart_issues[0].node_id.as_deref(), Some("menu-photo-kopi"));
+    }
+
+    #[test]
+    fn detects_sample_and_contoh_data_copy_leaks() {
+        let pen = r##"{
+            "variables": { "bg": { "value": "#09090B" } },
+            "children": [
+                {
+                    "id": "footer",
+                    "type": "frame",
+                    "children": [
+                        { "id": "note-1", "type": "text", "content": "Sample telemetry for staging", "fontSize": 12 },
+                        { "id": "note-2", "type": "text", "content": "Contoh data jadwal dokter", "fontSize": 12 }
+                    ]
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", pen)]);
+        assert!(!report.passed);
+        assert_eq!(
+            report.issues.iter().filter(|i| i.rule == "placeholder_slop").count(),
+            2,
+            "expected both sample telemetry and contoh data to be flagged, got {:?}",
+            report.issues
+        );
+    }
+
+    #[test]
+    fn detects_floating_link_underline() {
+        let pen = r##"{
+            "variables": { "fg": { "value": "#1A1714" } },
+            "children": [
+                {
+                    "id": "bad-link",
+                    "type": "frame",
+                    "height": 34,
+                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$fg" },
+                    "children": [
+                        { "id": "lbl", "type": "text", "content": "Lihat Biji Pilihan", "fontSize": 15 }
+                    ]
+                },
+                {
+                    "id": "good-link",
+                    "type": "frame",
+                    "height": "fit_content",
+                    "padding": [0, 0, 2, 0],
+                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$fg" },
+                    "children": [
+                        { "id": "lbl2", "type": "text", "content": "Lihat Biji Pilihan", "fontSize": 15 }
+                    ]
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", pen)]);
+        let hits: Vec<_> = report.issues.iter().filter(|i| i.rule == "floating_link_underline").collect();
+        assert_eq!(hits.len(), 1, "expected 1 floating_link_underline, got {:?}", report.issues);
+        assert_eq!(hits[0].node_id.as_deref(), Some("bad-link"));
+    }
+
+    #[test]
+    fn detects_sibling_button_radius_mismatch_and_non_concentric_segmented_control() {
+        let pen = r##"{
+            "variables": { "bg": { "value": "#FFFFFF" } },
+            "children": [
+                {
+                    "id": "mixed-tabs",
+                    "type": "frame",
+                    "layout": "horizontal",
+                    "gap": 8,
+                    "children": [
+                        { "id": "t1", "type": "frame", "height": 32, "cornerRadius": 999, "fill": "#111111", "children": [{ "type": "text", "content": "Semua", "fontSize": 12 }] },
+                        { "id": "t2", "type": "frame", "height": 32, "cornerRadius": 8, "fill": "#F3F2EE", "children": [{ "type": "text", "content": "Pencegahan", "fontSize": 12 }] }
+                    ]
+                },
+                {
+                    "id": "bad-seg",
+                    "type": "frame",
+                    "layout": "horizontal",
+                    "height": 42,
+                    "padding": 4,
+                    "cornerRadius": 16,
+                    "fill": "#EFECE4",
+                    "children": [
+                        { "id": "seg1", "type": "frame", "width": "fill_container", "height": "fill_container", "cornerRadius": 16, "fill": "#FFFFFF", "children": [{ "type": "text", "content": "Dine-In", "fontSize": 13 }] },
+                        { "id": "seg2", "type": "frame", "width": "fill_container", "height": "fill_container", "cornerRadius": 16, "children": [{ "type": "text", "content": "Bawa Pulang", "fontSize": 13 }] }
+                    ]
+                },
+                {
+                    "id": "good-seg",
+                    "type": "frame",
+                    "layout": "horizontal",
+                    "height": 42,
+                    "padding": 4,
+                    "cornerRadius": 16,
+                    "fill": "#EFECE4",
+                    "children": [
+                        { "id": "gseg1", "type": "frame", "width": "fill_container", "height": "fill_container", "cornerRadius": 12, "fill": "#FFFFFF", "children": [{ "type": "text", "content": "Dine-In", "fontSize": 13 }] },
+                        { "id": "gseg2", "type": "frame", "width": "fill_container", "height": "fill_container", "cornerRadius": 12, "children": [{ "type": "text", "content": "Bawa Pulang", "fontSize": 13 }] }
+                    ]
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", pen)]);
+        assert!(
+            report.issues.iter().any(|i| i.rule == "sibling_button_radius_mismatch" && i.node_id.as_deref() == Some("mixed-tabs")),
+            "expected sibling_button_radius_mismatch on mixed-tabs, got {:?}",
+            report.issues
+        );
+        let seg_hits: Vec<_> = report.issues.iter().filter(|i| i.rule == "non_concentric_segmented_control").collect();
+        assert_eq!(seg_hits.len(), 1, "expected 1 non_concentric_segmented_control on bad-seg only, got {seg_hits:?}");
+        assert_eq!(seg_hits[0].node_id.as_deref(), Some("bad-seg"));
     }
 }
