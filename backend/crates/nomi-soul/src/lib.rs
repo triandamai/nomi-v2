@@ -5,13 +5,12 @@
 //!   Markdown file with YAML frontmatter under `seed/{core,sub-agents,agents}/*.md`.
 //! - On first boot, missing `.md` files are seeded to `SOUL_DIR` (default `./data/souls`)
 //!   and synced to S3 under `souls/` when S3 storage is configured.
-//! - Subsequent boots read from S3 / local `.md` files so Admin modifications persist across
-//!   restarts and converge across `nomi-orchestrator` and `worker` instances.
 //! - When a user remixes an existing built-in agent into their own custom agent, `compose_layered_soul`
 //!   inherits the live System Soul (Admin-only) and layers the user's Individual Soul on top.
 
 pub mod catalog;
 pub mod format;
+mod shipped;
 pub mod store;
 
 use std::sync::OnceLock;
