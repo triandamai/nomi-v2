@@ -74,5 +74,5 @@ If any gate fails, **REVERT** by discarding the candidate worktree and retaining
 When repeated runs reveal a generalizable craft failure across multiple prompts, promote the fix from a local prompt patch into Sora's Global Craft RAG (`design_memory.rs`):
 
 1. Record the curated lesson with `sora-lab lessons record` into `eval/sora-lab/curated-global-lessons.json`.
-2. Export deterministic SQL seeds via `sora-lab lessons sql`.
+2. Propose it with `sync push`, approve it in Portal → Sora Labs → Lessons, then `sync pull` and open a PR with the changed `approved_lessons.json` (see section 6 of `sora-labs-app.md`).
 3. Re-run `sora_benchmark_gate` and a blinded Mode 1 pass to verify the lesson improves retrieved craft quality within budget.

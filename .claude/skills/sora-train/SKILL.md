@@ -172,9 +172,9 @@ When an evolution cycle or Team Expert Coach digest uncovers a durable, cross-sc
      --summary "<concise rule>"
    ```
    This appends sanitized, deduplicated craft rules into `eval/sora-lab/curated-global-lessons.json`.
-2. **Generate seed / migration SQL (`design_memory_lessons`):**
+2. **Have the team approve it, then ship it:** `sync push` proposes the lesson in Portal → Sora Labs → Lessons. A person approves it there; an agent can't. `sync pull` then writes the approved list to `backend/crates/nomi-agent-core/src/approved_lessons.json`, which ships with the next release.
    ```bash
-   cargo run --manifest-path backend/Cargo.toml --bin sora-lab -- lessons sql \
-     --store eval/sora-lab/curated-global-lessons.json
+   node eval/sora-lab/cli.mjs sync push
+   node eval/sora-lab/cli.mjs sync pull
    ```
 3. **Verify retrieval & budget:** Re-run `sora_benchmark_gate`, `node eval/sora-lab/cli.mjs budget`, and a blinded Mode 1 pass to confirm injected `craft_lessons` improve quality within budget.

@@ -1,3 +1,4 @@
+pub mod approved_lessons;
 pub mod agent_permissions;
 pub mod attachments;
 pub mod brand_kit;

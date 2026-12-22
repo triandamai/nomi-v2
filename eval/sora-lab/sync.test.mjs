@@ -910,3 +910,93 @@ describe('CLI login and sync subcommands', () => {
 		}
 	});
 });
+
+describe('Sora lessons', () => {
+	const lesson = { id: 'l-1', summary: 'Line up prices with tabular numerals.', vertical: 'fnb', modality: 'design', lesson_kind: 'visual_qa_fix' };
+	const pullWith = (lessonsFile, answer) =>
+		pullFromPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			outDir: makeTempDir(),
+			lessonsFile,
+			fetchImpl: async () => createJsonResponse(200, { ok: true, votes: [], ...answer }),
+		});
+
+	it('writes the approved lessons to the file the backend ships', async () => {
+		const file = path.join(makeTempDir(), 'approved_lessons.json');
+		const result = await pullWith(file, { approved_lessons: [lesson] });
+		assert.equal(result.lessons_approved, 1);
+		assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { lessons: [lesson] });
+	});
+
+	it('leaves the file alone when Portal is too old to answer', async () => {
+		const file = path.join(makeTempDir(), 'approved_lessons.json');
+		fs.writeFileSync(file, JSON.stringify({ lessons: [lesson] }));
+		const result = await pullWith(file, {});
+		assert.equal(result.lessons_approved, null);
+		assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { lessons: [lesson] });
+	});
+
+	it('proposes the lab’s lessons to the team', async () => {
+		const file = path.join(makeTempDir(), 'lessons.json');
+		fs.writeFileSync(file, JSON.stringify({ version: 1, lessons: [{ ...lesson, generation: 'gen-4', created_at: '2026-12-22T00:00:00Z' }] }));
+		const sent = [];
+		const result = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			lessonsFile: file,
+			fetchImpl: async (url, init) => {
+				if (url.endsWith('/api/sora-labs/lessons')) {
+					sent.push(JSON.parse(init.body));
+					return createJsonResponse(200, { added: 1, known: 0, refused: [] });
+				}
+				return createJsonResponse(200, { references: {} });
+			},
+		});
+		assert.equal(result.ok, true);
+		assert.equal(result.lessons_proposed, 1);
+		const { id, ...proposal } = lesson;
+		assert.deepEqual(sent, [{ lessons: [{ ...proposal, origin: 'gen-4' }] }]);
+	});
+
+	it('sends a long list in parts Portal accepts', async () => {
+		const file = path.join(makeTempDir(), 'lessons.json');
+		fs.writeFileSync(file, JSON.stringify({ lessons: Array.from({ length: 201 }, (_, n) => ({ ...lesson, summary: `Rule ${n}` })) }));
+		const sizes = [];
+		const result = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			lessonsFile: file,
+			fetchImpl: async (url, init) => {
+				if (!url.endsWith('/lessons')) return createJsonResponse(200, { references: {} });
+				const { length } = JSON.parse(init.body).lessons;
+				sizes.push(length);
+				return createJsonResponse(200, { added: length, known: 0, refused: [] });
+			},
+		});
+		assert.deepEqual(sizes, [200, 1]);
+		assert.equal(result.lessons_proposed, 201);
+	});
+
+	it('says so when the lab’s lessons can’t be read', async () => {
+		const file = path.join(makeTempDir(), 'lessons.json');
+		fs.writeFileSync(file, '{ broken');
+		const result = await pushToPortal({ portalUrl: 'https://portal.test', token: 'npt_tok', lessonsFile: file, fetchImpl: async () => createJsonResponse(200, { references: {} }) });
+		assert.equal(result.ok, false);
+		assert.equal(result.errors[0].stage, 'lessons');
+	});
+
+	it('says which lessons Portal refused', async () => {
+		const file = path.join(makeTempDir(), 'lessons.json');
+		fs.writeFileSync(file, JSON.stringify({ version: 1, lessons: [lesson] }));
+		const result = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			lessonsFile: file,
+			fetchImpl: async (url) =>
+				createJsonResponse(200, url.endsWith('/lessons') ? { added: 0, known: 0, refused: [{ summary: 'x', problem: 'Leave out links.' }] } : { references: {} }),
+		});
+		assert.equal(result.ok, false);
+		assert.deepEqual(result.errors, [{ stage: 'lessons', error: 'x: Leave out links.' }]);
+	});
+});
