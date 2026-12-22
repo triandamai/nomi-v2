@@ -248,6 +248,8 @@ async fn run_agent_turn_in_reply(
     max_tokens: u32,
 ) -> Result<LoopOutcome, TurnError> {
     let agent_type = agent.agent_type();
+    let own_model = provider.for_agent(agent_type.as_ref()).await;
+    let provider = own_model.as_deref().unwrap_or(provider);
     let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
     end_on_the_person(&mut messages);
     let mut tools = agent.tools();

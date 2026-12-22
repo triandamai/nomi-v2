@@ -8,6 +8,7 @@ pub mod config;
 pub mod catalog;
 pub mod fake;
 pub mod media;
+pub mod file_notes;
 pub mod redact;
 mod user_message;
 
@@ -25,6 +26,11 @@ pub trait LlmProvider: Send + Sync {
 
     /// The model's name as the person picks it, where the provider knows it.
     fn model_label(&self) -> Option<String> {
+        None
+    }
+
+    /// The provider this agent's work runs on, when it isn't this one.
+    async fn for_agent(&self, _agent_type: &str) -> Option<std::sync::Arc<dyn LlmProvider>> {
         None
     }
 }

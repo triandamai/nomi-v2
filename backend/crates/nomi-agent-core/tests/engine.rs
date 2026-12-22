@@ -824,6 +824,43 @@ async fn a_stored_personality_is_folded_into_the_system_prompt_when_uses_persona
     assert!(system.contains("Adopt this personality in your replies: Be sarcastic and blunt."));
 }
 
+struct OwnModelFor {
+    chat: FakeLlmProvider,
+    agent: &'static str,
+    own: std::sync::Arc<FakeLlmProvider>,
+}
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for OwnModelFor {
+    async fn complete_stream(&self, request: nomi_llm::LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        self.chat.complete_stream(request).await
+    }
+
+    async fn for_agent(&self, agent_type: &str) -> Option<std::sync::Arc<dyn nomi_llm::LlmProvider>> {
+        (agent_type == self.agent).then(|| self.own.clone() as std::sync::Arc<dyn nomi_llm::LlmProvider>)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_a_model_of_its_own_answers_with_it(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
+
+    for (agent, asked) in [("personality-aware-test", (0, 1)), ("someone-else", (1, 0))] {
+        let reply = || text_response("Fine.", StopReason::EndTurn);
+        let own = std::sync::Arc::new(FakeLlmProvider::success(reply()));
+        let provider = OwnModelFor { chat: FakeLlmProvider::success(reply()), agent, own: own.clone() };
+        let mut conn = pool.acquire().await.unwrap();
+        run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+            .await
+            .unwrap();
+        let count = |p: &FakeLlmProvider| p.received_requests.lock().unwrap().len();
+        assert_eq!((count(&provider.chat), count(&own)), asked, "{agent}");
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stored_personality_is_not_folded_in_for_an_agent_that_does_not_opt_in(pool: PgPool) {
     let session_id = seed_session(&pool).await;
