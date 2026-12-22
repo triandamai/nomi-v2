@@ -139,7 +139,9 @@ pub fn read_skill(skill: &Skill, reference: Option<&str>) -> Result<String, Stri
 
 fn expand_query_synonyms(term: &str) -> &'static [&'static str] {
     match term {
-        "pos" | "kasir" => &["commerce", "merchant", "retail"],
+        "pos" => &["commerce", "merchant", "retail"],
+        "kasir" => &["cashier", "pos", "commerce", "retail"],
+        "kos" | "kost" | "indekos" => &["boarding", "room", "rental", "property"],
         "clinic" | "klinik" | "medical" | "health" | "dokter" | "gigi" | "kesehatan" | "apotek" => &["clinic", "clinical", "health", "wellness", "telehealth", "biometric"],
         "cafe" | "coffee" | "kopi" | "kedai" | "bakery" | "restaurant" => &["coffee", "roastery", "hospitality", "editorial"],
         "makanan" | "warung" | "katering" | "kuliner" | "roti" | "kue" | "resto" | "restoran" => &["restaurant", "food", "bakery", "hospitality"],
@@ -541,6 +543,8 @@ mod tests {
             ("search:cashier small shop", "small-business-cashier-software-id"),
             ("search:modest fashion", "modest-fashion-scarf-store-id"),
             ("search:heritage textile", "heritage-textile-fashion-id"),
+            ("search:kos mahasiswa", "boarding-room-search-id"),
+            ("search:aplikasi kasir", "small-business-cashier-software-id"),
         ] {
             let found = read_design_skill(&json!({ "topic": search })).unwrap();
             assert!(found.contains(expected), "{search}: {found}");

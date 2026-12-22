@@ -1,6 +1,6 @@
 # Taste Card: Small Business Cashier Software Id
 - **Style:** Modern Playful | **Mode:** light
-- **Best For:** cashier and stock apps for small shops, business software in Indonesia, food stalls and retail owners
+- **Best For:** cashier (POS) and stock apps for small shops, business software in Indonesia, food stalls and retail owners
 
 ## Measured Tokens (`:root`)
 ```css
