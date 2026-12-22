@@ -1,7 +1,6 @@
 //! A design preview: the static pages (HTML, CSS, JS, SVG) Sora builds for one direction, with a
 //! manifest of its pages and of the elements feedback can point at. Elements carry a stable
-//! `data-design-id`, kept from one version to the next. Each save is a new, immutable version
-//! of the chat's previews (`design_artifacts`, `design_artifact_files`).
+//! `data-design-id`, kept from one version to the next.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -121,6 +120,8 @@ pub struct Manifest {
     pub title: String,
     pub pages: Vec<Page>,
     pub elements: Vec<Element>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawing: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -472,7 +473,7 @@ impl DesignArtifact {
                 element.label = label;
             }
         }
-        Ok(Self { manifest: Manifest { direction_id, kind, title, pages, elements }, files })
+        Ok(Self { manifest: Manifest { direction_id, kind, title, pages, elements, drawing: Vec::new() }, files })
     }
 
     /// Keeps what `earlier` said an element is (its kind and label) for every element this version
@@ -597,6 +598,32 @@ pub async fn save(conn: &mut PgConnection, session_id: Uuid, agent_session_id: U
     }
     tx.commit().await?;
     Ok(version)
+}
+
+pub async fn fill_in(conn: &mut PgConnection, session_id: Uuid, version: i32, artifact: &DesignArtifact) -> Result<bool, sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let filled: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE design_artifacts \
+         SET manifest = $3, preview_token = replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '') \
+         WHERE session_id = $1 AND version = $2 AND jsonb_array_length(COALESCE(manifest->'drawing', '[]'::jsonb)) > 0 \
+         RETURNING id",
+    )
+    .bind(session_id)
+    .bind(version)
+    .bind(sqlx::types::Json(&artifact.manifest))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(id) = filled else { return Ok(false) };
+    for file in &artifact.files {
+        sqlx::query("UPDATE design_artifact_files SET content = $3 WHERE artifact_id = $1 AND path = $2")
+            .bind(id)
+            .bind(&file.path)
+            .bind(&file.content)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// The chat's newest preview: its version and manifest.

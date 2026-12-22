@@ -9,6 +9,7 @@ use uuid::Uuid;
 use nomi_llm::ToolDefinition;
 
 use crate::content_block::ToolOutcome;
+use crate::ToolContext;
 
 #[async_trait]
 pub trait SubAgent: Send + Sync {
@@ -24,6 +25,10 @@ pub trait SubAgent: Send + Sync {
         name: &str,
         input: Value,
     ) -> Result<ToolOutcome, String>;
+
+    async fn execute_tool_live(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, name: &str, input: Value) -> Result<ToolOutcome, String> {
+        self.execute_tool(conn, ctx.session_id, ctx.agent_session_id, ctx.user_id, name, input).await
+    }
 
     /// Fed verbatim into the intent classifier's prompt. Never called for the agent that
     /// returns `true` from `is_default()` — that agent is the fallback, not something the
