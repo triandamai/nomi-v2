@@ -2,7 +2,7 @@
 - **Category:** Retail & Hospitality | **Archetype:** bento-product | **Mode:** light | **Fonts:** Inter
 - **Best For:** consumer tech storefronts, photography-first product pages, crisp light/dark surface split
 
-This system design system spans hardware commerce (Quest VR, Ray-Ban this system AI glasses) and brand surfaces with a confident product-merchandising voice. The system pairs a stark white canvas with full-bleed photographic product cards, a confident...
+This system design system spans hardware commerce (headsets, smart glasses) and brand surfaces with a confident product-merchandising voice. The system pairs a stark white canvas with full-bleed photographic product cards, a confident...
 
 ## Measured Tokens (`:root`)
 ```css
@@ -43,4 +43,4 @@ This system design system spans hardware commerce (Quest VR, Ray-Ban this system
 - Use `{colors.ink-button}` (black) for marketing-surface primary CTAs. Pair with `{colors.button-secondary}` this system outline for the secondary action.
 - Apply `{rounded.full}` to every button, every category pill, every badge, every chip — buttons are NEVER squared in this system system.
 - Apply `{rounded.xxxl}` to photographic product cards and `{rounded.xl}` to icon-feature tiles to maintain the visible card-hierarchy contrast.
-- Switch on `ss01, ss02` this system for any Optimistic VF heading. Never one stylistic set without the other.
+- Switch on `ss01, ss02` this system for any display heading. Never one stylistic set without the other.

@@ -2,7 +2,7 @@
 - **Category:** Fintech & Commerce | **Archetype:** bento-product | **Mode:** light | **Fonts:** Inter
 - **Best For:** payment APIs, developer fintech docs, airy white grids and crisp code-and-checkout cards
 
-An inspired interpretation of Stripi's design language — a financial-infrastructure brand built on a deep navy ink, an electric indigo primary, and a recurring atmospheric gradient mesh that occupies the upper third of nearly every marketing page. The...
+A financial-infrastructure brand built on a deep navy ink, an electric indigo primary, and a recurring atmospheric gradient mesh that occupies the upper third of nearly every marketing page. The...
 
 ## Measured Tokens (`:root`)
 ```css

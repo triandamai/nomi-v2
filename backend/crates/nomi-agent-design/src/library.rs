@@ -30,7 +30,7 @@ pub const MAX_SKILL_BYTES: usize = 16_000;
 
 pub const AREAS: &[(&str, &str)] = &[
     ("taste", "Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, 14 palettes, DS v4 precision) and taste-copywriting plain UI copy"),
-    ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (149 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
+    ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (425 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
     ("canvas", "OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)"),
     ("components", "Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)"),
     ("decks", "studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs"),
@@ -38,6 +38,8 @@ pub const AREAS: &[(&str, &str)] = &[
     ("images", "Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets"),
     ("templates", "screen and document architecture for marketing websites and Indonesian business docs"),
 ];
+
+const SHORT_WORD: usize = 3;
 
 pub const START_HERE: &[&str] = &["sora-craft", "sora-critique", "styles-index", "pen-format", "image-art-direction"];
 
@@ -147,6 +149,17 @@ fn expand_query_synonyms(term: &str) -> &'static [&'static str] {
     }
 }
 
+fn has_word(text: &str, word: &str) -> bool {
+    let longest_ending = if word.len() <= SHORT_WORD { 1 } else { 3 };
+    text.match_indices(word).any(|(at, _)| {
+        let starts_here = !text[..at].ends_with(|c: char| c.is_alphanumeric());
+        let rest = &text[at + word.len()..];
+        let ending: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+        let fits = ending.chars().count() <= longest_ending && (word.len() > SHORT_WORD || ending.is_empty() || ending == "s");
+        starts_here && fits
+    })
+}
+
 /// Keyword search across all references (prioritizing curated `taste-references`) and skills.
 pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
     let terms: Vec<String> = query
@@ -172,19 +185,19 @@ pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
             let lower_header = header.to_ascii_lowercase();
             let mut score = 0usize;
             for term in &terms {
-                if lower_name.contains(term) {
+                if has_word(&lower_name, term) {
                     score += 14;
                 }
-                if lower_header.contains(term) {
+                if has_word(&lower_header, term) {
                     score += 10;
                 }
-                if lower_text.contains(term) {
+                if has_word(&lower_text, term) {
                     score += 3;
                 }
                 for syn in expand_query_synonyms(term) {
-                    if lower_header.contains(syn) {
+                    if has_word(&lower_header, syn) {
                         score += 5;
-                    } else if lower_text.contains(syn) {
+                    } else if has_word(&lower_text, syn) {
                         score += 1;
                     }
                 }
@@ -209,10 +222,10 @@ pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
             let lower_desc = description(skill).to_ascii_lowercase();
             let mut score = 0usize;
             for term in &terms {
-                if lower_name.contains(term) {
+                if has_word(&lower_name, term) {
                     score += 10;
                 }
-                if lower_desc.contains(term) {
+                if has_word(&lower_desc, term) {
                     score += 5;
                 }
             }
@@ -340,7 +353,7 @@ mod tests {
                 total += reference.text.len();
             }
         }
-        assert!(total <= 800_000, "the library grew past 800 KB: {total} bytes");
+        assert!(total <= 1_100_000, "the library grew past 1.1 MB: {total} bytes");
         let taste_refs = LIBRARY.iter().find(|s| s.name == "taste-references").expect("taste-references exists");
         assert!(taste_refs.references.len() >= 160, "expected >= 160 Local Taste Library references, got {}", taste_refs.references.len());
     }
@@ -400,6 +413,42 @@ mod tests {
         assert!(read.ends_with("More in this skill (read_design_skill with reference): palettes"), "{read}");
         assert_eq!(read_skill(&with_refs, Some("Palettes")).unwrap(), "# Palettes\n\nRows");
         assert!(read_skill(&with_refs, Some("nope")).unwrap_err().contains("palettes"));
+    }
+
+    #[test]
+    fn a_search_matches_whole_words_and_their_endings_not_the_middle_of_other_words() {
+        assert!(has_word("clinics, booking pages", "clinic"));
+        assert!(has_word("pos-commerce", "pos"));
+        assert!(!has_word("composed main maison", "pos") && !has_word("composed main maison", "ai"));
+        assert!(!has_word("paint", "ai") && !has_word("aim", "ai"));
+    }
+
+    #[test]
+    fn sora_finds_references_for_small_indonesian_businesses() {
+        for (search, expected) in [
+            ("search:coffee chain menu", "grab-go-coffee-chain-id"),
+            ("search:indonesian payment", "indonesia-checkout-infra"),
+            ("search:e-wallet consumer qr", "everyday-ewallet-consumer"),
+        ] {
+            let found = read_design_skill(&json!({ "topic": search })).unwrap();
+            assert!(found.contains(expected), "{search}: {found}");
+        }
+    }
+
+    #[test]
+    fn measured_references_hold_only_measured_colours_and_name_no_company() {
+        let references = LIBRARY.iter().find(|s| s.name == "taste-references").unwrap().references;
+        let measured: Vec<&Reference> = references.iter().filter(|r| r.text.contains("## Type (closest open fonts)")).collect();
+        assert!(measured.len() >= 270, "{} measured references", measured.len());
+        for card in &measured {
+            assert!(card.text.contains("--taste-ground: #") && card.text.contains("--taste-ink: #") && card.text.contains("- **Best For:** "), "{}", card.name);
+            assert!(!card.text.contains("http") && !card.text.contains('"') && card.text.len() <= 3_000, "{}", card.name);
+        }
+        for card in references {
+            for disguised in ["Stripi", "Shopifi", "Spasex", "Slacc", "Supabaze", "Superhumon", "Sentri's", "Elon Musk", "Cavallino", "Rosso Corsa", "DualSense", "PS5", "Binance", "Rausch", "MarkForMC", "Condé Nast", "Quest VR", "WiredDisplay"] {
+                assert!(!card.text.contains(disguised), "{} says {disguised}", card.name);
+            }
+        }
     }
 
     #[test]

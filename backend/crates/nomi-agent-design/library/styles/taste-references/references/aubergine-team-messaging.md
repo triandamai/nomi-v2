@@ -2,7 +2,7 @@
 - **Category:** Productivity & SaaS | **Archetype:** bento-product | **Mode:** light | **Fonts:** Inter Tight, Inter
 - **Best For:** team chat apps, enterprise collaboration hubs, clear channel navigation and warm accents
 
-An inspired interpretation of Slacc's design language — a workplace messaging brand built on a deep aubergine primary, with cream-lavender hero gradients, blue inline links, and pill CTAs. The system pairs a proprietary humanist sans for display with a...
+A workplace messaging brand built on a deep aubergine primary, with cream-lavender hero gradients, blue inline links, and pill CTAs. The system pairs a proprietary humanist sans for display with a...
 
 ## Measured Tokens (`:root`)
 ```css
