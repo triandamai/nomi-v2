@@ -53,10 +53,12 @@ Spawn isolated Sora Actor workers across the selected split (`sora-fast` or `sor
 1. **Load scenario prompt & context:** `sora-lab prompt`
 2. **Read design skills & references:** `sora-lab skill` (curated library under `backend/crates/nomi-agent-design/library/`)
 3. **Inspect external references (when needed):** `sora-lab browse` or `sora_search_references` (4x3 PNG contact sheet over extracted Taste Library references)
-4. **Render preview PNGs + Taste diagnostics:** `sora-lab render`
-5. **Verify against reference specs (optional):** `sora_verify_design` or `node scripts/taste_verify.mjs --reference <ref> --candidate <cand> --mode clone|inspired_layout` (emits `fix_patch_prompt`)
-6. **Self-heal visual/layout defects:** `sora-lab patch` (up to bounded surgical patch passes, re-rendering PNGs after patching)
-7. **Verify adherence & deterministic contracts:** `sora-lab adherence` (Zero-Weed Floor, valid `.pen` JSON AST or `data-composition-id` video contract, zero `lorem ipsum` / `John Doe` slop)
+4. **Draw from the live briefs:** `sora_drawing_briefs` gives the same instructions and taste cards staging and production use, one artboard per brief
+5. **Render preview PNGs + Taste diagnostics:** `sora-lab render`
+6. **Look after every change:** `sora_look_at_design` until there is nothing left to fix; never finish on a change nobody looked at
+7. **Verify against reference specs (optional):** `sora_verify_design` or `node scripts/taste_verify.mjs --reference <ref> --candidate <cand> --mode clone|inspired_layout` (emits `fix_patch_prompt`)
+8. **Self-heal visual/layout defects:** `sora-lab patch` (up to bounded surgical patch passes, re-rendering PNGs after patching)
+9. **Verify adherence & deterministic contracts:** `sora-lab adherence` (Zero-Weed Floor, valid `.pen` JSON AST or `data-composition-id` video contract, zero `lorem ipsum` / `John Doe` slop)
 
 Never write outputs outside `.sora-lab/runs/<gen>/<scenario>/`, and never carry session state across scenarios.
 

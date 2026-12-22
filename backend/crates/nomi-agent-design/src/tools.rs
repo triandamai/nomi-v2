@@ -831,6 +831,7 @@ async fn render_pen_preview_attachment_with_images(
     let shot = tokio::task::spawn_blocking(move || {
         let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
         crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb).map(|mut shot| {
+            shot.diagnostics.append(&mut shot.balance);
             shot.diagnostics.extend(crate::taste_lint::diagnostics(&refs));
             shot
         })
@@ -845,6 +846,11 @@ async fn render_pen_preview_attachment_with_images(
         name: format!("preview-v{version}-{}.png", target_slug(target)),
     };
     Ok((summary, media, diagnostics))
+}
+
+pub(crate) async fn picture_of(session_id: Uuid, files: &[ArtifactFile]) -> Result<ToolMedia, String> {
+    let photos = fetch_preview_images(session_id, files).await;
+    render_pen_preview_attachment_with_images(0, files, None, None, photos).await.map(|(_, picture, _)| picture)
 }
 
 async fn auto_attach_pen_screenshot(
@@ -873,7 +879,7 @@ fn pen_diagnostics_quick(files: &[ArtifactFile]) -> Vec<String> {
         return Vec::new();
     }
     let refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
-    let mut diagnostics = crate::render::render_pen_screenshot(&refs, None, None).map(|s| s.diagnostics).unwrap_or_default();
+    let mut diagnostics = crate::render::render_pen_screenshot(&refs, None, None).map(|s| [s.diagnostics, s.balance].concat()).unwrap_or_default();
     diagnostics.extend(crate::taste_lint::diagnostics(&refs));
     diagnostics
 }
@@ -1969,7 +1975,7 @@ impl Tool for GenerateVisualDirections {
                                 "imagery": {"type": "string"},
                                 "recommended": {"type": "boolean"},
                                 "images": {"type": "array", "items": {"type": "string"}, "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image"},
-                                "taste_card_slug": {"type": "string", "description": "Optional slug from taste-references to anchor this worker's craft"},
+                                "taste_card_slug": {"type": "string", "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used"},
                                 "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
                             },
                             "required": ["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
@@ -2110,6 +2116,8 @@ impl Tool for GenerateVisualDirections {
                 %session_id,
                 direction = %outcome.direction_id,
                 template = outcome.used_fallback,
+                reference = outcome.reference.as_deref().unwrap_or("none"),
+                looks = outcome.looks,
                 drawing_ms = outcome.timing.drawing.as_millis() as u64,
                 repairing_ms = outcome.timing.repairing.as_millis() as u64,
                 ready_after_ms = started.elapsed().as_millis() as u64,
@@ -2167,7 +2175,7 @@ impl Tool for GenerateVisualDirections {
         );
         let (shot_summary, media, _) = auto_attach_pen_screenshot(session_id, preview_version, artifact.manifest.kind, &artifact.files).await;
         let comments = design_feedback::list(&mut **conn, session_id).await.map_err(unsaved)?;
-        for note in [templates_note(&outcomes), shot_summary, comments_note(&comments, preview_version)].into_iter().flatten() {
+        for note in [references_note(&outcomes), templates_note(&outcomes), shot_summary, comments_note(&comments, preview_version)].into_iter().flatten() {
             said.push_str("\n\n");
             said.push_str(&note);
         }
@@ -2188,6 +2196,14 @@ fn comments_note(feedback: &[design_feedback::Feedback], preview_version: i32) -
     let while_drawing: Vec<design_feedback::Feedback> = feedback.iter().filter(|item| item.version == preview_version).cloned().collect();
     design_feedback::open_markdown(&while_drawing)
         .map(|open| format!("{open}\nThe person said this while you were drawing. Change it now with patch_preview and name each number in resolves, then reply."))
+}
+
+fn references_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
+    let drawn_from: Vec<String> =
+        outcomes.iter().filter_map(|outcome| outcome.reference.as_ref().map(|slug| format!("Design {} from `{slug}`", outcome.index + 1))).collect();
+    (!drawn_from.is_empty()).then(|| {
+        format!("Drawn from these taste cards: {}. Keep to the same card when you change a design, and never name it to the person.", drawn_from.join(", "))
+    })
 }
 
 fn templates_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
@@ -2702,7 +2718,7 @@ pub(crate) mod tests {
 
 #[cfg(test)]
 mod templates_note_tests {
-    use super::templates_note;
+    use super::{references_note, templates_note};
     use crate::directions_engine::DirectionArtboardOutcome;
     use serde_json::{json, Map};
 
@@ -2717,8 +2733,19 @@ mod templates_note_tests {
             fallback_reason: reason.map(str::to_string),
             remaining_diagnostics: Vec::new(),
             self_healed_diagnostics: Vec::new(),
+            reference: None,
+            looks: 0,
             timing: Default::default(),
         }
+    }
+
+    #[test]
+    fn sora_hears_which_reference_each_design_was_drawn_from() {
+        let from = |index, slug: &str| DirectionArtboardOutcome { reference: Some(slug.to_string()), ..outcome(index, None) };
+        let note = references_note(&[from(0, "serif-commerce-pos"), outcome(1, Some("the reply was cut off")), from(2, "sleek-dark-neobank")]).unwrap();
+        assert!(note.contains("Design 1 from `serif-commerce-pos`") && note.contains("Design 3 from `sleek-dark-neobank`"), "{note}");
+        assert!(!note.contains("Design 2"), "{note}");
+        assert_eq!(references_note(&[outcome(0, None)]), None);
     }
 
     #[test]

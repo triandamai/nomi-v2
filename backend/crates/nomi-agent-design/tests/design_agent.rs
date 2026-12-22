@@ -851,7 +851,7 @@ impl DirectionWorker for OneAtATime {
             self.wait_until_undrawn(session_id, left).await?;
         }
         let whole = json!({"version": "1.0", "variables": {}, "children": [{
-            "id": "root", "type": "frame", "layout": "vertical", "gap": 24, "padding": 48, "width": 1280, "height": 900, "fill": "#FFFFFF",
+            "id": "root", "type": "frame", "layout": "vertical", "gap": 24, "padding": 48, "justifyContent": "center", "width": 1280, "height": 900, "fill": "#FFFFFF",
             "children": [{"id": "headline", "type": "text", "content": headline, "fontFamily": "Inter", "fontSize": 60, "fill": "#111827"}]
         }]})
         .to_string();
