@@ -17,6 +17,8 @@ pub struct AdminLlmModel {
     pub is_files_model: bool,
     /// What Koda builds projects with, unless the person picked another (at most one model is).
     pub is_coding_model: bool,
+    pub is_design_model: bool,
+    pub is_design_pictures_model: bool,
     /// What it takes besides text ("image", "pdf", "audio", "video"); `None` = guess from the id.
     pub media_inputs: Option<Vec<String>>,
     /// USD per million input tokens; `None` until an admin sets it.
@@ -32,7 +34,7 @@ pub struct AdminLlmModel {
 
 pub async fn list_admin_llm_models(pool: &PgPool) -> Result<Vec<AdminLlmModel>, sqlx::Error> {
     sqlx::query_as::<_, AdminLlmModel>(
-        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled \
          FROM admin_llm_models ORDER BY created_at",
     )
@@ -42,7 +44,7 @@ pub async fn list_admin_llm_models(pool: &PgPool) -> Result<Vec<AdminLlmModel>, 
 
 pub async fn get_admin_llm_model(pool: &PgPool, id: Uuid) -> Result<Option<AdminLlmModel>, sqlx::Error> {
     sqlx::query_as::<_, AdminLlmModel>(
-        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled \
          FROM admin_llm_models WHERE id = $1",
     )
@@ -53,7 +55,7 @@ pub async fn get_admin_llm_model(pool: &PgPool, id: Uuid) -> Result<Option<Admin
 
 pub async fn get_default_admin_llm_model(pool: &PgPool) -> Result<Option<AdminLlmModel>, sqlx::Error> {
     sqlx::query_as::<_, AdminLlmModel>(
-        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled \
          FROM admin_llm_models WHERE is_default = true",
     )
@@ -85,7 +87,7 @@ pub async fn create_admin_llm_model(pool: &PgPool, input: NewAdminLlmModel<'_>) 
         "INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, base_url, is_default, updated_by, \
                                        input_usd_per_mtok, output_usd_per_mtok, media_inputs, cached_input_usd_per_mtok) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
-         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled",
     )
     .bind(input.label)
@@ -130,7 +132,7 @@ pub async fn create_connection_model(pool: &PgPool, input: NewConnectionModel<'_
         "INSERT INTO admin_llm_models (label, provider, model_id, connection_id, is_default, updated_by, \
                                        input_usd_per_mtok, output_usd_per_mtok, media_inputs, cached_input_usd_per_mtok) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled",
     )
     .bind(input.label)
@@ -152,7 +154,7 @@ pub async fn create_connection_model(pool: &PgPool, input: NewConnectionModel<'_
 pub async fn link_admin_llm_model_to_connection(pool: &PgPool, id: Uuid, connection_id: Uuid) -> Result<Option<AdminLlmModel>, sqlx::Error> {
     sqlx::query_as::<_, AdminLlmModel>(
         "UPDATE admin_llm_models SET connection_id = $2, api_key_encrypted = NULL, base_url = NULL, updated_at = now() WHERE id = $1 \
-         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled",
     )
     .bind(id)
@@ -186,7 +188,7 @@ pub async fn update_admin_llm_model(
          base_url = $6, updated_by = $7, updated_at = now(), \
          input_usd_per_mtok = $8, output_usd_per_mtok = $9, media_inputs = $10, cached_input_usd_per_mtok = $11 \
          WHERE id = $1 \
-         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
+         RETURNING id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, is_design_model, is_design_pictures_model, media_inputs, \
          input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled",
     )
     .bind(id)
@@ -253,48 +255,46 @@ pub async fn set_default_admin_llm_model(pool: &PgPool, id: Uuid) -> Result<(), 
     Ok(())
 }
 
-/// The model that reads files people's own models can't open, if an admin picked one.
-pub async fn get_files_admin_llm_model(pool: &PgPool) -> Result<Option<AdminLlmModel>, sqlx::Error> {
-    sqlx::query_as::<_, AdminLlmModel>(
-        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
-         input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled \
-         FROM admin_llm_models WHERE is_files_model = true AND enabled",
-    )
-    .fetch_optional(pool)
-    .await
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelRole {
+    Files,
+    Coding,
+    Design,
+    DesignPictures,
 }
 
-/// Makes `id` the files model, or clears it with `None`. `Ok(false)` when `id` doesn't exist.
-pub async fn set_files_admin_llm_model(pool: &PgPool, id: Option<Uuid>) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE admin_llm_models SET is_files_model = false WHERE is_files_model").execute(&mut *tx).await?;
-    if let Some(id) = id {
-        let updated = sqlx::query("UPDATE admin_llm_models SET is_files_model = true WHERE id = $1").bind(id).execute(&mut *tx).await?;
-        if updated.rows_affected() == 0 {
-            return Ok(false);
+impl ModelRole {
+    fn column(self) -> &'static str {
+        match self {
+            ModelRole::Files => "is_files_model",
+            ModelRole::Coding => "is_coding_model",
+            ModelRole::Design => "is_design_model",
+            ModelRole::DesignPictures => "is_design_pictures_model",
         }
     }
-    tx.commit().await?;
-    Ok(true)
 }
 
-/// The model Koda builds projects with, if an admin picked one.
-pub async fn get_coding_admin_llm_model(pool: &PgPool) -> Result<Option<AdminLlmModel>, sqlx::Error> {
-    sqlx::query_as::<_, AdminLlmModel>(
-        "SELECT id, label, provider, model_id, api_key_encrypted, base_url, connection_id, is_default, is_files_model, is_coding_model, media_inputs, \
-         input_usd_per_mtok::float8 AS input_usd_per_mtok, output_usd_per_mtok::float8 AS output_usd_per_mtok, cached_input_usd_per_mtok::float8 AS cached_input_usd_per_mtok, enabled \
-         FROM admin_llm_models WHERE is_coding_model = true AND enabled",
-    )
-    .fetch_optional(pool)
-    .await
+/// The model an admin gave this job to, if it's switched on.
+pub async fn get_admin_model_for_role(pool: &PgPool, role: ModelRole) -> Result<Option<AdminLlmModel>, sqlx::Error> {
+    let models = list_admin_llm_models(pool).await?;
+    Ok(models.into_iter().find(|m| {
+        m.enabled
+            && match role {
+                ModelRole::Files => m.is_files_model,
+                ModelRole::Coding => m.is_coding_model,
+                ModelRole::Design => m.is_design_model,
+                ModelRole::DesignPictures => m.is_design_pictures_model,
+            }
+    }))
 }
 
-/// Makes `id` the coding model, or clears it with `None`. `Ok(false)` when `id` doesn't exist.
-pub async fn set_coding_admin_llm_model(pool: &PgPool, id: Option<Uuid>) -> Result<bool, sqlx::Error> {
+/// Gives the job to `id`, or to nobody with `None`. `Ok(false)` when `id` doesn't exist.
+pub async fn set_admin_model_role(pool: &PgPool, role: ModelRole, id: Option<Uuid>) -> Result<bool, sqlx::Error> {
+    let column = role.column();
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE admin_llm_models SET is_coding_model = false WHERE is_coding_model").execute(&mut *tx).await?;
+    sqlx::query(&format!("UPDATE admin_llm_models SET {column} = false WHERE {column}")).execute(&mut *tx).await?;
     if let Some(id) = id {
-        let updated = sqlx::query("UPDATE admin_llm_models SET is_coding_model = true WHERE id = $1").bind(id).execute(&mut *tx).await?;
+        let updated = sqlx::query(&format!("UPDATE admin_llm_models SET {column} = true WHERE id = $1")).bind(id).execute(&mut *tx).await?;
         if updated.rows_affected() == 0 {
             return Ok(false);
         }

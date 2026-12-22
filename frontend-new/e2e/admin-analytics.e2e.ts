@@ -14,8 +14,10 @@ test('admin product analytics renders Overview, Home, Chat, filters, sorting, an
 	await expect(page.getByText('68.4%')).toBeVisible();
 	await expect(page.getByText('Activation funnel')).toBeVisible();
 
-	await page.getByRole('radio', { name: 'Table' }).click();
-	await expect(page.getByRole('table')).toBeVisible();
+	await expect(async () => {
+		await page.getByRole('radio', { name: 'Table' }).click();
+		await expect(page.getByRole('table')).toBeVisible({ timeout: 1000 });
+	}).toPass();
 	await page.getByRole('radio', { name: 'Chart' }).click();
 
 	await page.getByRole('radio', { name: '7d' }).click();

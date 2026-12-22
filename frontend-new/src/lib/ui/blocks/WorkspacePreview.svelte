@@ -136,7 +136,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-bg);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.nv-wp-ws-name {
@@ -144,7 +144,7 @@
 		flex: 1;
 		overflow: hidden;
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -192,7 +192,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.nv-wp-who {
@@ -203,7 +203,7 @@
 
 	.nv-wp-name {
 		overflow: hidden;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -230,7 +230,7 @@
 	.nv-wp-greeting {
 		margin: 0;
 		font-size: 18px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.02em;
 		text-wrap: balance;

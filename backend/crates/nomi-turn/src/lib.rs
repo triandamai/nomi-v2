@@ -1045,6 +1045,7 @@ async fn resume_locked(
         Some((mqtt, Uuid::nil())),
         s3,
         Some(provider),
+        Some(embedding_provider),
         registry,
         agent.as_ref(),
         session_id,

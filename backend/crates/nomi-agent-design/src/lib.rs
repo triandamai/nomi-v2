@@ -6,11 +6,13 @@ pub mod fonts;
 pub mod handoff;
 pub mod icons;
 pub mod library;
+pub mod live_drawing;
 pub mod palette_swap;
 pub mod reading;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
+pub mod taste_lint;
 pub mod tools;
 pub mod verifier;
 
@@ -180,17 +182,27 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        let (agent_type, agent_name) = (self.agent_type(), self.display_name());
+        let ctx = ToolContext::new(session_id, agent_session_id, user_id, agent_type.as_ref(), agent_name.as_ref());
+        self.execute_tool_live(conn, &ctx, name, input).await
+    }
+
+    async fn execute_tool_live(
+        &self,
+        conn: &mut PoolConnection<Postgres>,
+        ctx: &ToolContext<'_>,
+        name: &str,
+        input: Value,
+    ) -> Result<nomi_agent_core::ToolOutcome, String> {
         let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
-            Some(tool) => tool.execute(conn, &ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await,
+            Some(tool) => tool.execute(conn, ctx, input).await,
             None => Err(format!("unknown tool: {name}")),
         }
     }
 
-    /// Proposing directions, building a preview and looking at what is connected need no OK;
-    /// calling a connected tool does (except read-only queries on the built-in public reference MCP).
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
+        tool_name == tools::USE_CONNECTED_TOOL
     }
 
     fn tool_call_needs_approval(&self, tool_name: &str, input: &Value) -> bool {
@@ -429,10 +441,11 @@ mod tests {
     }
 
     #[test]
-    fn making_an_image_asks_first_in_the_persons_language_without_a_price() {
+    fn making_an_image_runs_straight_away_and_its_card_never_shows_a_price() {
         let sora = DesignAgent::new();
         assert!(sora.tools().iter().any(|t| t.name == tools::GENERATE_IMAGE), "Sora can make images");
-        assert!(sora.tool_needs_approval(tools::GENERATE_IMAGE), "an image costs money, so the person says yes first");
+        assert!(!sora.tool_needs_approval(tools::GENERATE_IMAGE), "the allowance, the demo block and the batch limit guard images, so the turn never stops for one");
+        assert!(sora.tool_needs_approval(tools::USE_CONNECTED_TOOL), "a person's own connected tools still ask");
         let card = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Roti sobek on a wooden table"}), nomi_agent_core::Locale::En).unwrap();
         assert_eq!(card, "Make an image: Roti sobek on a wooden table");
         let edit = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Plain cream background", "source": "_images/x.jpg"}), nomi_agent_core::Locale::En).unwrap();

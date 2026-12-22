@@ -18,6 +18,7 @@ tracing = "0.1.44"
 base64 = "0.22"
 tokio = { version = "1", features = ["time"] }
 regex = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }

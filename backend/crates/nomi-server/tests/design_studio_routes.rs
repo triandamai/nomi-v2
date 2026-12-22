@@ -382,3 +382,87 @@ async fn the_person_approves_a_version_and_the_newest_approval_stands(pool: PgPo
     assert_eq!(history[0].user_id, ada.id);
     design_on(&pool, admin.id, false).await;
 }
+
+fn half_drawn_canvas() -> DesignArtifact {
+    let frame = |id: &str, text: &str| json!({"id": id, "type": "frame", "width": 390, "height": 844, "children": [{"id": format!("{id}-title"), "type": "text", "content": text}]});
+    let pen = json!({"version": "1.0", "variables": {}, "children": [frame("design-1", "Kaos santai"), frame("design-2", "Swiss utility")]}).to_string();
+    let mut artifact = DesignArtifact::parse(&json!({
+        "direction_id": "editorial", "title": "Prezip", "files": [{"path": design_artifact::PEN_ENTRY, "content": pen}]
+    }))
+    .unwrap();
+    artifact.manifest.drawing = vec!["swiss".to_string()];
+    artifact
+}
+
+async fn put_to_work(pool: &PgPool, session_id: Uuid, crew: &[(&str, Uuid)]) {
+    for (agent, who) in crew {
+        sqlx::query(
+            "WITH speaker AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($1, 'web', $2) RETURNING id) \
+             INSERT INTO agent_sessions (session_id, sender_channel_identity_id, agent_type, status) SELECT $3, id, $2, 'active' FROM speaker",
+        )
+        .bind(who)
+        .bind(agent)
+        .bind(session_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn only_sora_is_stopped(pool: &PgPool, session_id: Uuid, asked_by: Uuid) {
+    let stops: Vec<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as("SELECT user_id, session_id, agent_type FROM agent_stop_requests").fetch_all(pool).await.unwrap();
+    assert_eq!(stops, [(asked_by, Some(session_id), Some("design".to_string()))], "Sora stops in this chat");
+    let at_work: Vec<String> = sqlx::query_scalar("SELECT agent_type FROM agent_sessions WHERE session_id = $1 AND status = 'active'").bind(session_id).fetch_all(pool).await.unwrap();
+    assert_eq!(at_work, ["money"], "nobody else in the chat is stopped");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_design_that_is_not_drawn_yet_cannot_be_approved_or_built(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@acme.test").await;
+    let ada = app.person("ada@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    save(&pool, session_id, &ada, &half_drawn_canvas()).await;
+    design_on(&pool, admin.id, true).await;
+    let studio = format!("/api/sessions/{session_id}/design");
+
+    let (_, body) = app.get(&studio, &ada).await;
+    assert_eq!(body["previews"][0]["drawing"], json!(["swiss"]), "the studio knows which design is still to come");
+    for (path, input) in [
+        ("approval", json!({"version": 1})),
+        ("select-and-build", json!({"version": 1, "direction_id": "swiss", "screen_id": "design-2"})),
+        ("select-and-build", json!({"version": 1, "direction_id": "Swiss", "screen_id": "design-2"})),
+        ("swap-palette", json!({"version": 1, "palette_id": "warm-editorial"})),
+    ] {
+        let (status, body) = app.send("POST", &format!("{studio}/{path}"), &ada, input.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path} {input}: {body}");
+    }
+    assert_eq!(app.get(&studio, &ada).await.1["approval"], json!(null));
+
+    put_to_work(&pool, session_id, &[("design", ada.id), ("money", admin.id)]).await;
+    let (status, body) = app.send("POST", &format!("{studio}/select-and-build"), &ada, json!({"version": 1, "direction_id": "editorial", "screen_id": "design-1"})).await;
+    assert_eq!(status, StatusCode::CREATED, "a finished design can be picked while the others are drawn: {body}");
+    only_sora_is_stopped(&pool, session_id, ada.id).await;
+    design_on(&pool, admin.id, false).await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn stopping_sora_from_the_studio_leaves_the_rest_of_the_crew_alone(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@acme.test").await;
+    let ada = app.person("ada@acme.test").await;
+    let stranger = app.person("bram@other.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    design_on(&pool, admin.id, true).await;
+    put_to_work(&pool, session_id, &[("design", ada.id), ("money", admin.id)]).await;
+    let stop = format!("/api/sessions/{session_id}/design/stop");
+
+    let (refused, _) = app.send("POST", &stop, &stranger, json!({})).await;
+    assert!(refused.is_client_error(), "{refused}");
+    assert_eq!(app.send("POST", &stop, &ada, json!({})).await.0, StatusCode::ACCEPTED);
+
+    only_sora_is_stopped(&pool, session_id, ada.id).await;
+    design_on(&pool, admin.id, false).await;
+}

@@ -1,6 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import type { SoraVoteSource } from '$lib/domain/sora-labs';
 import { getSoraLeaderboard, getSoraTournament, listSoraVotes } from '$lib/server/sora-labs-repo';
+import { approvedLessons } from '$lib/server/sora-lessons';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -10,10 +11,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		rawSource === 'human_expert' || rawSource === 'ai_judge' ? rawSource : undefined;
 	const since = url.searchParams.get('since') ?? undefined;
 
-	const [votes, lb, tournament] = await Promise.all([
+	const [votes, lb, tournament, lessons] = await Promise.all([
 		listSoraVotes({ source, since }),
 		getSoraLeaderboard('all'),
 		getSoraTournament(),
+		approvedLessons(),
 	]);
 
 	return json({
@@ -24,5 +26,6 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		ai_rankings: lb.ai_rankings,
 		coach_digest: lb.coach_digest,
 		tournament,
+		approved_lessons: lessons,
 	});
 };

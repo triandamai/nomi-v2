@@ -21,8 +21,23 @@ Distilled from Taste Skill 2.6.0 (`Leonxlnx/taste-skill`), Nomi's `better-typogr
   - Never lock a wrapping text node to a single-line fixed height; let auto-layout frames expand vertically around wrapped lines (`height: "fit_content"`).
 
 ## 3. Spatial Rhythm, Edges & Scroll Budgets
-- **Group with space, not lines:** Make the gap *between* unrelated sections `2x–3x` larger than the gap *inside* a group (`24–32px` section gap vs `8–12px` item gap). Remove horizontal dividers whenever whitespace already communicates the boundary.
-- **Align to shared edges:** Keep consistent left/right content margins (`16–20px` mobile, `24–48px` desktop) across every section. In ledgers and cart rows, keep item/merchant text left-aligned in a `fill_container` column and currency amounts right-aligned (`space-between`, `gap: 12`) in a consistent right column.
+- **Space by relationship:** A scale only lists the numbers you may use; it never says which one. For any two neighbours, ask these in order and stop at the first yes:
+
+  | Relationship | Gap |
+  |---|---|
+  | Two parts of one fact (a title and its line, an amount and its unit) | `2` |
+  | One labels the other (a field label and its field, an icon and its text) | `4` |
+  | Siblings in one group (list rows, chips, buttons side by side) | `8` |
+  | Different groups | `16` |
+  | Different sections | `24` |
+  | Different regions of the page | `40`, or `64` on a phone and `96` on desktop for public pages |
+
+  - **Containers:** card `16`, dialog `24`, large dialog `32`. Blocks inside a container sit as far apart as its padding.
+  - **Never pick a value between two steps** because it looks a little better on one screen: the same relationship must look the same on every screen.
+  - **What keeps its own size:** padding inside buttons, chips and inputs, page margins, and links that are only text side by side (`24`, so they read as separate).
+  - **Check before saving:** list the gaps you used. Each one is a step above, and the same relationship never has two values.
+- **Group with space, not lines:** Remove horizontal dividers whenever whitespace already communicates the boundary.
+- **Align to shared edges & optical centers:** Keep consistent left/right content margins (`16–20px` mobile, `24–48px` desktop) across every section. In ledgers, catalogs, and cart rows, keep item text left-aligned in a `fill_container` column (with consistent left padding across selected and unselected rows so titles stay on one vertical line) and currency amounts pinned flush right (`textAlign: "right"`, `space-between`, `gap: 16`, `tabularNums: true`). Vertically center adjacent primary CTA pills and secondary text links along the same horizontal midline, and keep Taste 2.6 subskill discipline (`operations`: show both sides of slot moves & recompute rates from filtered counts; `data-picture`: direct end labels over legends; `photographic`: one light across a photo set, leave quiet area for type).
 - **Pair controls with what they change:** Place filters, toggles, and choice previews directly beside or above the results/totals they govern so edits show immediate visual effects.
 - **Carry a subject & vary distance:** On multi-section sites, carry one anchor subject across sections and shift visual scale midway (and change camera distance on project two in portfolios).
 - **Clean scroll clearance:** End scrollable mobile feeds cleanly above bottom tab bars or raised FABs (`>= 24px` extra clearance) so fixed chrome never slices the middle of a row or covers an action button.

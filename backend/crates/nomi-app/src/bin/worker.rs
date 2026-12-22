@@ -26,6 +26,7 @@ async fn main() {
     tracing::info!("connected to database");
     sqlx::migrate!("../../migrations").run(&pool).await.expect("failed to run migrations");
     tracing::info!("migrations up to date");
+    nomi_agent_core::approved_lessons::sync_shipped(&pool).await;
 
     let http_client = nomi_server::http_client();
 
@@ -41,6 +42,7 @@ async fn main() {
         pulled_from_s3 = soul_report.pulled_from_s3,
         loaded_from_disk = soul_report.loaded_from_disk,
         seeded_defaults = soul_report.seeded_defaults,
+        updated_defaults = soul_report.updated_defaults,
         errors = soul_report.errors,
         "worker system souls ready"
     );

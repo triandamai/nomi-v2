@@ -2,7 +2,7 @@
 - **Category:** AI & Agents | **Archetype:** dark-technical | **Mode:** dark | **Fonts:** Inter
 - **Best For:** frontier tech labs, stark monochrome launches, high-contrast dark typography
 
-An inspired interpretation of this design language — Elon Musk's frontier-AI company whose web surface is a strict near-black canvas broken only by white pill outlines, occasional warm sunset / dusk gradient accents, a custom geometric sans (Inter) for...
+A frontier-AI company whose web surface is a strict near-black canvas broken only by white pill outlines, occasional warm sunset / dusk gradient accents, a custom geometric sans (Inter) for...
 
 ## Measured Tokens (`:root`)
 ```css

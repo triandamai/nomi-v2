@@ -1937,6 +1937,22 @@ pub(crate) async fn relay_topic(socket: WebSocket, topic: String, broker_host: S
     relay_topics(socket, vec![topic], broker_host, broker_port, identity).await;
 }
 
+const SOCKET_KEEPALIVE: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn pong() -> Message {
+    Message::Text(serde_json::json!({ "kind": "Pong" }).to_string())
+}
+
+fn is_ping(text: &str) -> bool {
+    matches!(serde_json::from_str(text), Ok(nomi_realtime::ClientFrame::Ping))
+}
+
+fn socket_keepalive() -> tokio::time::Interval {
+    let mut keepalive = tokio::time::interval_at(tokio::time::Instant::now() + SOCKET_KEEPALIVE, SOCKET_KEEPALIVE);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive
+}
+
 pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, broker_host: String, broker_port: u16, identity: crate::presence::RelayIdentity) {
     let (client, mut eventloop) = AsyncClient::new(identity.options(broker_host.clone(), broker_port), 16);
     for topic in &topics {
@@ -1956,9 +1972,15 @@ pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, bro
     if let Some(speaker) = &identity.presence {
         speaker.say(&client, nomi_realtime::PresenceState::Online).await;
     }
+    let mut keepalive = socket_keepalive();
 
     loop {
         tokio::select! {
+            _ = keepalive.tick() => {
+                if socket.send(pong()).await.is_err() {
+                    break;
+                }
+            }
             event = eventloop.poll() => {
                 match event {
                     Ok(Event::Incoming(Packet::Publish(publish))) => {
@@ -1996,7 +2018,12 @@ pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, bro
                 let Some(Ok(message)) = incoming else {
                     break;
                 }; // client closed the socket
-                if let (Some(speaker), Message::Text(text)) = (&identity.presence, message) {
+                let Message::Text(text) = message else { continue };
+                if is_ping(&text) {
+                    if socket.send(pong()).await.is_err() {
+                        break;
+                    }
+                } else if let Some(speaker) = &identity.presence {
                     if let Ok(nomi_realtime::ClientFrame::Presence { state }) = serde_json::from_str(&text) {
                         speaker.say(&client, state).await;
                     }
@@ -2037,9 +2064,7 @@ pub(crate) async fn relay_project_topic(
     if let Ok(mut conn) = pool.acquire().await {
         let _ = crate::sandbox_store::touch_active(&mut conn, project_id).await;
     }
-    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(20));
-    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    keepalive.tick().await; // first tick is immediate
+    let mut keepalive = socket_keepalive();
 
     loop {
         tokio::select! {
@@ -2047,6 +2072,9 @@ pub(crate) async fn relay_project_topic(
                 let _ = crate::routes::project_presence::record_heartbeat(&pool, project_id, user_id, Default::default()).await;
                 if let Ok(mut conn) = pool.acquire().await {
                     let _ = crate::sandbox_store::touch_active(&mut conn, project_id).await;
+                }
+                if socket.send(pong()).await.is_err() {
+                    break;
                 }
             }
             event = eventloop.poll() => {
@@ -2064,7 +2092,12 @@ pub(crate) async fn relay_project_topic(
                 let Some(Ok(message)) = incoming else {
                     break;
                 };
-                if let Message::Text(text) = message {
+                let Message::Text(text) = message else { continue };
+                if is_ping(&text) {
+                    if socket.send(pong()).await.is_err() {
+                        break;
+                    }
+                } else {
                     crate::routes::project_presence::handle_ws_frame(&pool, project_id, user_id, &name, &text).await;
                 }
             }

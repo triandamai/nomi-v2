@@ -9,7 +9,7 @@ source: "Nomi Design Library"
 Read this alongside `sora-craft` before calling `propose_directions`. Offer **2 to 4 genuinely distinct directions** (differing in ground tone, typography mood, and layout structure, not just accent swaps) and mark one as recommended.
 
 ## Step 1: Browse Local Taste Library First
-Before proposing directions, run `read_design_skill(topic: "search:<vertical mood>")` (e.g. `search:fintech dark`, `search:pos commerce`, `search:wellness paper`, `search:hospitality coral`) to pull **1–2 measured Taste Cards** from Nomi's 149-card Local Taste Library (`taste-references`). Use their measured hex tokens, font ratios, corner radii, and Do/Avoid rules to anchor your directions rather than inventing generic defaults.
+Before proposing directions, run `read_design_skill(topic: "search:<vertical mood>")` (e.g. `search:fintech dark`, `search:pos commerce`, `search:wellness paper`, `search:hospitality coral`) to pull **1–2 measured Taste Cards** from Nomi's 447-card Local Taste Library (`taste-references`). Use their measured hex tokens, font ratios, corner radii, and Do/Avoid rules to anchor your directions rather than inventing generic defaults.
 
 Every direction below works with linear gradients, crisp shadows, reusable components, and bespoke `_images/...` photography generated via `generate_image`.
 

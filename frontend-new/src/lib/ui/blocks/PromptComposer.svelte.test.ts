@@ -96,4 +96,55 @@ describe('PromptComposer', () => {
 		await page.elementLocator(popScrim!).click({ position: { x: 24, y: 80 } });
 		await expect.element(plusDialog).not.toBeInTheDocument();
 	});
+
+	it('hides App/Deck/Chat mode pills when showModes is false and triggers direct attach on mobile', async () => {
+		await page.viewport(900, 720);
+		const deskHost = inRoot();
+		await render(PromptComposer, {
+			target: deskHost,
+			props: { showModes: false },
+		});
+		expect(deskHost.querySelector('[role="radiogroup"]')).toBeNull();
+		deskHost.remove();
+
+		await page.viewport(390, 844);
+		const mobHost = inRoot();
+		mobHost.style.maxWidth = '320px';
+		const onattach = vi.fn();
+		await render(PromptComposer, {
+			target: mobHost,
+			props: { showModes: false, onattach },
+		});
+		await page.getByRole('button', { name: 'Attach file' }).click();
+		expect(onattach).toHaveBeenCalledTimes(1);
+		expect(mobHost.scrollWidth).toBeLessThanOrEqual(mobHost.clientWidth);
+		mobHost.remove();
+	});
+
+	it('shows a Stop button calling onstop while running without overflowing at 320px', async () => {
+		await page.viewport(900, 720);
+		const onstop = vi.fn();
+		const onsubmit = vi.fn();
+		const deskHost = inRoot();
+		await render(PromptComposer, {
+			target: deskHost,
+			props: { running: true, onstop, onsubmit, value: 'Still typing' },
+		});
+		const stopBtn = page.getByRole('button', { name: /Stop/i });
+		await expect.element(stopBtn).toBeVisible();
+		await stopBtn.click();
+		expect(onstop).toHaveBeenCalledTimes(1);
+		expect(onsubmit).not.toHaveBeenCalled();
+		deskHost.remove();
+
+		await page.viewport(390, 844);
+		const mobHost = inRoot();
+		mobHost.style.maxWidth = '320px';
+		await render(PromptComposer, {
+			target: mobHost,
+			props: { running: true, onstop: vi.fn(), showModes: false },
+		});
+		expect(mobHost.scrollWidth).toBeLessThanOrEqual(mobHost.clientWidth);
+		mobHost.remove();
+	});
 });

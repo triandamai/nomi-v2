@@ -1,0 +1,35 @@
+import { error, redirect, type Handle, type HandleServerError } from '@sveltejs/kit';
+import { personForSession } from '$server/accounts';
+import { ensureReady } from '$server/db';
+import { SESSION_COOKIE } from '$server/session-cookie';
+
+const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/];
+
+const PRIVATE_HEADERS = {
+	'X-Frame-Options': 'DENY',
+	'X-Content-Type-Options': 'nosniff',
+	'Referrer-Policy': 'same-origin',
+	'X-Robots-Tag': 'noindex, nofollow',
+};
+
+export const handle: Handle = async ({ event, resolve }) => {
+	await ensureReady();
+	const { pathname, search } = event.url;
+	const token = event.cookies.get(SESSION_COOKIE);
+	event.locals.person = token ? await personForSession(token) : null;
+
+	if (!event.locals.person && !OPEN_PATHS.some((path) => path.test(pathname))) {
+		if (pathname.startsWith('/picture/')) error(401, 'Sign in to see this picture.');
+		const next = `${pathname}${search}`;
+		redirect(303, next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`);
+	}
+
+	const response = await resolve(event);
+	for (const [name, value] of Object.entries(PRIVATE_HEADERS)) response.headers.set(name, value);
+	return response;
+};
+
+export const handleError: HandleServerError = ({ error: problem, status, message }) => {
+	if (status >= 500) console.error(problem);
+	return { message: status >= 500 ? 'Something went wrong on our side.' : message };
+};

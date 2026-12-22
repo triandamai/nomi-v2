@@ -196,6 +196,24 @@ function parseProps(block) {
   return props;
 }
 
+function resolveVar(value, ...maps) {
+  let cur = value;
+  for (let depth = 0; depth < 8 && typeof cur === 'string'; depth++) {
+    const m = cur.match(/^var\((--[\w-]+)\)$/);
+    if (!m) break;
+    let next;
+    for (const map of maps) {
+      if (map?.has(m[1])) {
+        next = map.get(m[1]);
+        break;
+      }
+    }
+    if (next === undefined) break;
+    cur = next;
+  }
+  return cur;
+}
+
 function parsePx(value, name) {
   const m = value?.match(/^(-?\d+(?:\.\d+)?)px$/);
   if (!m) throw new Error(`Expected px value for ${name}, got: ${value}`);
@@ -337,15 +355,15 @@ ${INDENT}const val pill: Float = ${formatFloat(parsePx(darkProps.get('--nv-r-pil
 }
 
 object NomiV4Type {
-${INDENT}const val kpi: Float = ${formatFloat(parsePx(darkProps.get('--nv-text-kpi'), '--nv-text-kpi'))}
-${INDENT}const val titleDesktop: Float = ${formatFloat(parsePx(darkProps.get('--nv-text-title'), '--nv-text-title'))}
-${INDENT}const val titleMobile: Float = ${formatFloat(parsePx(mobileProps.get('--nv-text-title'), 'mobile --nv-text-title'))}
-${INDENT}const val bodyDesktop: Float = ${formatFloat(parsePx(darkProps.get('--nv-text-body'), '--nv-text-body'))}
-${INDENT}const val bodyMobile: Float = ${formatFloat(parsePx(mobileProps.get('--nv-text-body'), 'mobile --nv-text-body'))}
-${INDENT}const val controlDesktop: Float = ${formatFloat(parsePx(darkProps.get('--nv-text-control'), '--nv-text-control'))}
-${INDENT}const val controlMobile: Float = ${formatFloat(parsePx(mobileProps.get('--nv-text-control'), 'mobile --nv-text-control'))}
-${INDENT}const val metaDesktop: Float = ${formatFloat(parsePx(darkProps.get('--nv-text-meta'), '--nv-text-meta'))}
-${INDENT}const val metaMobile: Float = ${formatFloat(parsePx(mobileProps.get('--nv-text-meta'), 'mobile --nv-text-meta'))}
+${INDENT}const val kpi: Float = ${formatFloat(parsePx(resolveVar(darkProps.get('--nv-text-kpi'), darkProps), '--nv-text-kpi'))}
+${INDENT}const val titleDesktop: Float = ${formatFloat(parsePx(resolveVar(darkProps.get('--nv-text-title'), darkProps), '--nv-text-title'))}
+${INDENT}const val titleMobile: Float = ${formatFloat(parsePx(resolveVar(mobileProps.get('--nv-text-title') ?? darkProps.get('--nv-text-title'), mobileProps, darkProps), 'mobile --nv-text-title'))}
+${INDENT}const val bodyDesktop: Float = ${formatFloat(parsePx(resolveVar(darkProps.get('--nv-text-body'), darkProps), '--nv-text-body'))}
+${INDENT}const val bodyMobile: Float = ${formatFloat(parsePx(resolveVar(mobileProps.get('--nv-text-body') ?? darkProps.get('--nv-text-body'), mobileProps, darkProps), 'mobile --nv-text-body'))}
+${INDENT}const val controlDesktop: Float = ${formatFloat(parsePx(resolveVar(darkProps.get('--nv-text-control'), darkProps), '--nv-text-control'))}
+${INDENT}const val controlMobile: Float = ${formatFloat(parsePx(resolveVar(mobileProps.get('--nv-text-control') ?? darkProps.get('--nv-text-control'), mobileProps, darkProps), 'mobile --nv-text-control'))}
+${INDENT}const val metaDesktop: Float = ${formatFloat(parsePx(resolveVar(darkProps.get('--nv-text-meta'), darkProps), '--nv-text-meta'))}
+${INDENT}const val metaMobile: Float = ${formatFloat(parsePx(resolveVar(mobileProps.get('--nv-text-meta') ?? darkProps.get('--nv-text-meta'), mobileProps, darkProps), 'mobile --nv-text-meta'))}
 ${INDENT}const val inputMobile: Float = 16.0f
 }
 

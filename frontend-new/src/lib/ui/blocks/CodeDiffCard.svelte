@@ -277,7 +277,7 @@
 	.cd-title-human {
 		font-family: inherit;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.01em;
 	}
 

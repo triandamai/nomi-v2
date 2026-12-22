@@ -171,3 +171,36 @@ async fn a_user_can_forget_their_own_memory_but_not_someone_elses(pool: PgPool) 
     let (_, body) = json_request(router, "GET", "/api/memory", Some(&owner_token)).await;
     assert_eq!(body["memories"].as_array().unwrap().len(), 0);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn people_see_and_forget_what_sora_learned_about_their_taste(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let (token, user_id) = register_and_login(router.clone(), &pool, "taste@example.com").await;
+    let (other_token, _) = register_and_login(router.clone(), &pool, "othertaste@example.com").await;
+    sqlx::query(
+        "INSERT INTO design_memory_lessons (scope, user_id, vertical, lesson_kind, summary, evidence) \
+         VALUES ('user', $1, 'fnb', 'direction_win', 'Preferred Warm Editorial for fnb UI', \
+         '{\"direction_name\": \"Warm Editorial\", \"fonts\": [\"Fraunces\", \"Inter\"], \"ground_hex\": \"#FAF7F2\"}')",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (status, body) = json_request(router.clone(), "GET", "/api/memory/design", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK);
+    let lessons = body["lessons"].as_array().unwrap();
+    assert_eq!(lessons.len(), 1, "the shared craft rules aren't about this person: {body}");
+    assert_eq!((&lessons[0]["summary"], &lessons[0]["kind"], &lessons[0]["subject"]), (&json!("Preferred Warm Editorial for fnb UI"), &json!("direction_win"), &json!("fnb")));
+    assert_eq!(
+        (&lessons[0]["direction"], &lessons[0]["fonts"], &lessons[0]["ground"], &lessons[0]["comment"]),
+        (&json!("Warm Editorial"), &json!(["Fraunces", "Inter"]), &json!("#FAF7F2"), &json!(null)),
+        "a screen can say it in the person's own language"
+    );
+
+    let uri = format!("/api/memory/design/{}", lessons[0]["id"].as_str().unwrap());
+    assert_eq!(delete_request(router.clone(), &uri, &other_token).await, StatusCode::NOT_FOUND);
+    assert_eq!(delete_request(router.clone(), &uri, &token).await, StatusCode::NO_CONTENT);
+    let (_, body) = json_request(router, "GET", "/api/memory/design", Some(&token)).await;
+    assert_eq!(body["lessons"], json!([]));
+}

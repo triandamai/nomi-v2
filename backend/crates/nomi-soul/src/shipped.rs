@@ -1,0 +1,146 @@
+const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
+    ("agents/chitchat", &[
+        "dbfc2fa60fdce2fc71445b6f06fbd1dfc8110f9bd5c79d549af3725582632801",
+    ]),
+    ("agents/coding", &[
+        "5f9fbe500d20dc9f63478d58a378512292fd440cc63058d7daee5c383c9a86a4",
+        "0d46c4e6eee1f04f3ba0aaea9dcfc7487df8d9fc45ccd0332a9629679c781b32",
+        "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
+    ]),
+    ("agents/design", &[
+        "4949c0cf1f7546813357c786ecf344a0342588573d823a100366df75859e8006",
+        "5b0f95a346fd546168dc9d4d15518351a663aeb608fc87a9407e785d8ca1cd37",
+        "0a505fe1c54fbc2c2f9cf297dc5d3ac845e64f1517e6b3db6151a2034cfae1fe",
+    ]),
+    ("agents/design-change-rules", &[
+        "d98a1f82a8914987d223ef2ddbfd681d581d25d0e38e530bc0c0c1b44407951e",
+    ]),
+    ("agents/design-handoff-rules", &[
+        "aa9c5a123cacfb55f2ef7b99e77d08030d1b47451c3b55e77113eaa6305e59c8",
+        "a506b426e388e7cd4fd8c8e60f96cb938f663d0af3a63b160efb679664952e21",
+    ]),
+    ("agents/design-media-rules", &[
+        "7a534adccdf4b744a9cbb0c204a3fe6f878a5c884a83bd8cc16865925cf6e39d",
+    ]),
+    ("agents/design-preview-rules", &[
+        "d659e6876f304d2d071f05ffb51723d6fde1e1d9d5094f75fb3ae560a041c711",
+        "709df88781949fd66d1c66b68867cf533fc2bccefedff04a9f748b1f0396b6b3",
+        "8d3ea5e3f7af9bdacc3fad59ef7662a43e42ff444b93a3d0666e5dd3d7f8a451",
+        "1795dfea55e43375f80fc95d751a2887589afd4e61e1206253923103648b8432",
+    ]),
+    ("agents/files", &[
+        "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",
+    ]),
+    ("agents/health", &[
+        "93aa5c8771549413e5bca209cdac3a09a7cdccb410c4643e1e515b97964e7f74",
+    ]),
+    ("agents/inspector", &[
+        "0a38cbf4b381b45dc65149a92b50d2b8eba93c42c78fd89b94eb7960be063777",
+    ]),
+    ("agents/money", &[
+        "5bb5d853374155b0bc1846369cd1807a327e8f2ef212d5d948040e49df183927",
+    ]),
+    ("agents/planning", &[
+        "d0e34247f6513497d539cc08774ef7a2cd765a83ca863faa333e8c87b1bb3ab4",
+    ]),
+    ("agents/planning-app-playbook", &[
+        "5eff73e28db84f4861ec8305adf91386297163487ca78bedeeebe2fef224a35f",
+    ]),
+    ("agents/planning-design-discovery", &[
+        "608029134763ce2635b6f1d0aa12bf683a3d113fa5fa797198d3a75787511473",
+    ]),
+    ("agents/reminders", &[
+        "40038b8927423e234ed6b0fc463c03b88382a8e9b6b97298f0ca4e4c3d8cd5c8",
+    ]),
+    ("agents/workspace", &[
+        "0eb8d2cc3b27b17231ff826ca426d832f7d16393da142075c7b0efa4d4b5f469",
+    ]),
+    ("core/about-nomi", &[
+        "c5b35073371c65e7889230e17666decda21a216bad274fa525ec7af481019566",
+    ]),
+    ("core/attachment-audio", &[
+        "dbf928a79c5f3d6d1dfe59c27c28af0db53e6afecc189dfbbfeaf855dceab219",
+    ]),
+    ("core/attachment-document", &[
+        "aa7ccaa4622068405069578efc1541ec6bcd5042cb098b9dce1d60c2020a59dc",
+    ]),
+    ("core/attachment-image", &[
+        "1d112be87e24b4c04858efbac05035888f1ae4dc9fadcb520b713c7f2a3b3d1d",
+    ]),
+    ("core/attachment-video", &[
+        "3791df3ccb28234b3d3b9bdc2bcd9c785b545a7f049962bc663057baa392f220",
+    ]),
+    ("core/attachment-voice", &[
+        "d4c5871b1182f74f154b468dee48594d4b36ec7a286d9a4af46459840ea8e760",
+    ]),
+    ("core/background-execution", &[
+        "2130e3f6eaf9d284a628763007c4f31ad78145bfa163bec7891ad460285cde20",
+    ]),
+    ("core/build-flow-guide", &[
+        "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
+    ]),
+    ("core/chat-episode", &[
+        "5fb052dc6532bf27379478592939d1b3fefc6d7aaf735ac50bc796afa6bd0dbc",
+    ]),
+    ("core/chat-file-note", &[
+        "75aa1c887de1b86a8df5239e50e830e75a50b4852fc963d9e61a13a7b61e050e",
+    ]),
+    ("core/finish-the-task", &[
+        "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",
+    ]),
+    ("core/follow-up-suggestions", &[
+        "6e0589c4a09eede91577649507bc72b937866bed3c6a35acffcc71f4a6f33f88",
+    ]),
+    ("core/intent-classification", &[
+        "8dc7cfd33bcc732510b3967ef1a0c0e3ea770d81b33b5d810e3453369390dfcb",
+    ]),
+    ("core/issue-chat", &[
+        "de9740122cb1958d38e95967d60ec3f679b0e022562164a37308ec6a42d01be8",
+    ]),
+    ("core/long-content-as-md", &[
+        "2f579e984e2eb95687a74bdbddacf33796abb669ab9c9e41d28af0f8a537ff54",
+    ]),
+    ("core/media-flow-guide", &[
+        "9260c1be2c6fe13126fd078711ffad58aa69a304a547032c42e499da24f7aa5d",
+    ]),
+    ("core/member-soul-wrapper", &[
+        "e0eb9b0b5dffaa8034a15e3c29e2597df7d9461d29369784c3d64ae1c5b948c4",
+    ]),
+    ("core/memory-extraction", &[
+        "2fbe61b362d05e907b07b9c304929f0c42b3e1c28c43d9e48616dbf9a1acb6bb",
+    ]),
+    ("core/memory-profile", &[
+        "43c4bc58cea04f534b606c4a5ef8393b0e5359ec000f9fdea006d58f130b93a4",
+    ]),
+    ("core/personal-member-template", &[
+        "cd6c1386d61fd3c132389e6a875a1dd86c8b12d1800a3f4ccb35267e721ee44f",
+    ]),
+    ("core/reasoning-style", &[
+        "64e3887ef84f82e3ec4864822ac925a79ba2b9af9c3a6c1194eea2f007f50fc0",
+    ]),
+    ("core/recent-activity", &[
+        "4868d212f70f5fd033bbaea2e8d7f36a9b5802220b236c908f17359d386fa0da",
+    ]),
+    ("core/remixed-member-wrapper", &[
+        "bae623909ef96ff877b6e2fdf78e5993d89255db002615d1565165872332dcb9",
+    ]),
+    ("core/session-title", &[
+        "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",
+    ]),
+    ("core/summarize-chat", &[
+        "4aede16b3e5b63359f551fb78c1c029d5d81c575eec96960ef7fed93cd121aa6",
+    ]),
+    ("core/support-widget", &[
+        "b43ca07dbb7221b9b174deb90b0644c0c3f0908e501e60eb9b9a6d57af6e8753",
+    ]),
+    ("sub-agents/personality", &[
+        "7fda54d6a4dd324a4c159929bb284caa2fd56299760129744ba32edda7f33b9f",
+    ]),
+    ("sub-agents/supervisor", &[
+        "81cde89f23a776c2f3863c332efe063dd2b01e2d96270ff5153ca92402d39c61",
+    ]),
+];
+
+pub fn was_a_default(id: &str, fingerprint: &str) -> bool {
+    SHIPPED_BEFORE_RECORDS.iter().any(|(soul, fingerprints)| *soul == id && fingerprints.contains(&fingerprint))
+}

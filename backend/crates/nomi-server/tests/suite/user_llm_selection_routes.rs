@@ -240,6 +240,47 @@ async fn fetch_models_rejects_an_unknown_provider(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn admins_pick_what_sora_designs_and_reads_pictures_with(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;
+    let model = json!({"label": "Sora", "provider": "fake", "model_id": "", "api_key": ""});
+    let (_, created) = json_request(router.clone(), "POST", "/api/admin/settings/llm/models", model, Some(&admin)).await;
+    let id = created["id"].clone();
+
+    for (path, field) in [("design-model", "is_design_model"), ("design-pictures-model", "is_design_pictures_model")] {
+        let path = format!("/api/admin/settings/llm/{path}");
+        assert_eq!(created[field], false);
+        for (pick, picked) in [(id.clone(), true), (json!(null), false)] {
+            let (status, _) = json_request(router.clone(), "PUT", &path, json!({"id": pick}), Some(&admin)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            let (_, models) = json_request(router.clone(), "GET", "/api/admin/settings/llm/models", json!(null), Some(&admin)).await;
+            assert_eq!(models[0][field], picked);
+        }
+        let (status, _) = json_request(router.clone(), "PUT", &path, json!({"id": uuid::Uuid::new_v4()}), Some(&admin)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let user = register_and_login(router.clone(), &format!("{field}@example.com")).await;
+        let (status, _) = json_request(router.clone(), "PUT", &path, json!({"id": id}), Some(&user)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_admin_can_test_whether_a_model_reads_pictures(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;
+    for (provider, expected) in [("fake", "cannot_read"), ("deepseek", "connection_cannot_send")] {
+        let model = json!({"label": provider, "provider": provider, "model_id": "m", "api_key": "sk"});
+        let (_, created) = json_request(router.clone(), "POST", "/api/admin/settings/llm/models", model, Some(&admin)).await;
+        let path = format!("/api/admin/settings/llm/models/{}/test-picture", created["id"].as_str().unwrap());
+        let (status, tested) = json_request(router.clone(), "POST", &path, json!({}), Some(&admin)).await;
+        assert_eq!((status, tested["result"].as_str()), (StatusCode::OK, Some(expected)));
+    }
+    let missing = format!("/api/admin/settings/llm/models/{}/test-picture", uuid::Uuid::new_v4());
+    let (status, _) = json_request(router.clone(), "POST", &missing, json!({}), Some(&admin)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn admins_pick_the_coding_model_and_people_can_choose_their_own(pool: PgPool) {
     let router = build_router(test_state(pool.clone()));
     let admin = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;

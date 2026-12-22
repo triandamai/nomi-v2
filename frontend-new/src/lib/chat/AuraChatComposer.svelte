@@ -24,7 +24,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, AtSign, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -38,6 +38,7 @@
 		placeholder?: string;
 		busy?: boolean;
 		phone?: boolean;
+		layout?: 'pill' | 'stacked';
 		noticeText?: string;
 		targetCrew?: CrewId;
 		targetAgentName?: string;
@@ -70,6 +71,7 @@
 		placeholder,
 		busy = false,
 		phone = false,
+		layout = 'pill',
 		noticeText,
 		targetCrew = $bindable<CrewId>('nomi'),
 		targetAgentName,
@@ -87,7 +89,7 @@
 		onmodel,
 		onthinking,
 		onOpenToolsSheet,
-		onOpenModelSheet: _onOpenModelSheet,
+		onOpenModelSheet,
 		onOpenCrewSheet: _onOpenCrewSheet,
 		onSummonCrew,
 		files,
@@ -111,7 +113,7 @@
 
 	const activeCrewName = $derived(targetAgentName?.trim() || crewOnly.find((c) => c.agent === targetCrew)?.name || 'Nomi');
 	const effectivePlaceholder = $derived(placeholder ?? `Message ${activeCrewName}…`);
-	const hasModelPicker = $derived(Boolean(model && models.length > 0 && onmodel));
+	const hasModelPicker = $derived(Boolean(model && models.length > 0 && (onmodel || onOpenModelSheet)));
 
 	const pickerModels = $derived<PickerModelOption[]>(
 		models.flatMap((group) => {
@@ -129,6 +131,9 @@
 
 	const selectedPickerModel = $derived(
 		models.flatMap((g) => g.models).find((o) => o.chosen)?.key ?? pickerModels[0]?.id ?? '',
+	);
+	const currentModelLabel = $derived(
+		pickerModels.find((o) => o.id === selectedPickerModel)?.label ?? model ?? pickerModels[0]?.label ?? '',
 	);
 
 	const selectedPickerThinking = $derived.by<PickerThinkingLevel>(() => {
@@ -171,6 +176,42 @@
 	function closeMenus() {
 		summonOpen = false;
 	}
+
+	let summonTriggerEl = $state<HTMLButtonElement>();
+
+	function handleSummonMenuKeydown(event: KeyboardEvent) {
+		const menu = event.currentTarget as HTMLElement | null;
+		const items = menu ? Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')) : [];
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			summonOpen = false;
+			summonTriggerEl?.focus();
+			return;
+		}
+		if (items.length === 0) return;
+		const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			items[(currentIdx + 1) % items.length]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			items[(currentIdx - 1 + items.length) % items.length]?.focus();
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			items[0]?.focus();
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			items[items.length - 1]?.focus();
+		}
+	}
+
+	$effect(() => {
+		if (!summonOpen || !summonAnchor) return;
+		const anchor = summonAnchor;
+		requestAnimationFrame(() => {
+			anchor.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+		});
+	});
 
 	function findMention() {
 		if (!field) return;
@@ -289,7 +330,7 @@
 	function grow(element: HTMLTextAreaElement) {
 		$effect(() => {
 			if (!value) {
-				element.style.height = '36px';
+				element.style.height = layout === 'stacked' ? 'auto' : '36px';
 				multiline = false;
 				return;
 			}
@@ -301,7 +342,184 @@
 	}
 </script>
 
-<div class="ac-wrap" data-composer data-phone={phone ? 'true' : undefined} data-idle={phoneIdle ? 'true' : undefined}>
+{#snippet attachBtn()}
+	{#if phone && onOpenToolsSheet}
+		<button
+			type="button"
+			class="ac-icon-btn"
+			aria-label="Add file, model, or crew"
+			title="Add file, model, or crew"
+			onclick={onOpenToolsSheet}
+		>
+			<Icon icon={Plus} size={layout === 'stacked' ? 16 : 18} />
+		</button>
+	{:else if onattach}
+		<button
+			type="button"
+			class="ac-icon-btn"
+			aria-label={m.composer_attach()}
+			title={m.composer_attach()}
+			onclick={onattach}
+		>
+			<Icon icon={Plus} size={layout === 'stacked' ? 16 : 18} />
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet promptField()}
+	<textarea
+		bind:this={field}
+		bind:value
+		placeholder={effectivePlaceholder}
+		aria-label={m.composer_field()}
+		aria-autocomplete="list"
+		aria-controls={picking ? `${id}-mentions` : undefined}
+		aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
+		rows={layout === 'stacked' ? 2 : 1}
+		enterkeyhint="send"
+		{onkeydown}
+		oninput={findMention}
+		onclick={findMention}
+		onfocus={() => (focused = true)}
+		onblur={() => {
+			focused = false;
+			setTimeout(() => (mention = null), 120);
+		}}
+		use:grow
+		class="ac-input outline-none"
+	></textarea>
+{/snippet}
+
+{#snippet modelPickerSlot()}
+	{#if hasModelPicker}
+		{#if phone && layout === 'stacked'}
+			{#if onOpenModelSheet}
+				<button
+					type="button"
+					class="ac-model-pill"
+					aria-label={currentModelLabel || m.models_tip()}
+					onclick={onOpenModelSheet}
+				>
+					<Icon icon={Cpu} size={13} />
+					<span class="ac-model-pill-name">{currentModelLabel}</span>
+					<Icon icon={ChevronDown} size={12} />
+				</button>
+			{:else}
+				<div class="ac-picker-wrap">
+					<ModelPicker
+						models={pickerModels}
+						selectedModel={selectedPickerModel}
+						selectedThinking={selectedPickerThinking}
+						align="start"
+						onSelectModel={(key) => onmodel?.(key)}
+						onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+						onManageKeys={() => void goto('/settings/models')}
+					/>
+				</div>
+			{/if}
+		{:else if !phone}
+			<div class="ac-picker-wrap">
+				<ModelPicker
+					models={pickerModels}
+					selectedModel={selectedPickerModel}
+					selectedThinking={selectedPickerThinking}
+					align={layout === 'stacked' ? 'start' : 'end'}
+					onSelectModel={(key) => onmodel?.(key)}
+					onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+					onManageKeys={() => void goto('/settings/models')}
+				/>
+			</div>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet summonSlot()}
+	{#if !phone && crewOnly.length > 1}
+		<div bind:this={summonAnchor} class="ac-pop-anchor">
+			<button
+				bind:this={summonTriggerEl}
+				type="button"
+				class="ac-icon-btn"
+				aria-label="Bring another crew member into this chat"
+				title="Add crew (@)"
+				aria-haspopup="menu"
+				aria-expanded={summonOpen}
+				onclick={() => {
+					summonOpen = !summonOpen;
+				}}
+			>
+				<Icon icon={AtSign} size={layout === 'stacked' ? 15 : 16} />
+			</button>
+			{#if summonOpen}
+				<div
+					class="ac-pop-menu ac-summon-menu"
+					role="menu"
+					aria-label="Add crew to chat"
+					tabindex="-1"
+					onkeydown={handleSummonMenuKeydown}
+				>
+					<span class="ac-pop-head">Bring into this chat</span>
+					{#each crewOnly as opt (opt.name)}
+						<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
+							<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+							<span class="ac-mention-name">{opt.name}</span>
+							<span class="ac-mention-role">{opt.role}</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet micBtn()}
+	<button
+		type="button"
+		class="ac-icon-btn ac-mic-btn"
+		data-listening={listening ? 'true' : undefined}
+		aria-label={listening ? 'Stop voice input' : m.composer_record()}
+		aria-pressed={listening}
+		title={listening ? 'Listening… select to stop' : m.composer_record()}
+		onclick={toggleVoice}
+	>
+		<Icon icon={Mic} size={layout === 'stacked' ? 15 : 16} />
+	</button>
+{/snippet}
+
+{#snippet sendOrStopBtn()}
+	{#if busy && onstop}
+		<button
+			type="button"
+			class="ac-send-btn ac-stop-btn"
+			aria-label={m.reply_stop()}
+			title={m.reply_stop()}
+			onclick={stopClicked}
+		>
+			<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
+		</button>
+	{:else}
+		<button
+			type="button"
+			class="ac-send-btn"
+			data-ready={canSend ? 'true' : undefined}
+			aria-label={m.composer_send()}
+			aria-describedby={hintId}
+			aria-disabled={!canSend ? 'true' : undefined}
+			disabled={!canSend}
+			onclick={send}
+		>
+			<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
+		</button>
+	{/if}
+{/snippet}
+
+<div
+	class="ac-wrap"
+	data-composer
+	data-layout={layout}
+	data-phone={phone ? 'true' : undefined}
+	data-idle={phoneIdle ? 'true' : undefined}
+>
 	{#if files || notice || noticeText}
 		<div class="ac-above">
 			{@render files?.()}
@@ -315,135 +533,40 @@
 		</div>
 	{/if}
 
-	<div class="ac-pill-shell" data-nv-composer data-active={busy} data-multiline={multiline ? 'true' : undefined}>
-		<div class="ac-pill" data-nv-composer-inner>
-			{#if phone && onOpenToolsSheet}
-				<button
-					type="button"
-					class="ac-icon-btn"
-					aria-label="Add file, model, or crew"
-					title="Add file, model, or crew"
-					onclick={onOpenToolsSheet}
-				>
-					<Icon icon={Plus} size={18} />
-				</button>
-			{:else if onattach}
-				<button
-					type="button"
-					class="ac-icon-btn"
-					aria-label={m.composer_attach()}
-					title={m.composer_attach()}
-					onclick={onattach}
-				>
-					<Icon icon={Plus} size={18} />
-				</button>
-			{/if}
-
-			<textarea
-				bind:this={field}
-				bind:value
-				placeholder={effectivePlaceholder}
-				aria-label={m.composer_field()}
-				aria-autocomplete="list"
-				aria-controls={picking ? `${id}-mentions` : undefined}
-				aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
-				rows="1"
-				enterkeyhint="send"
-				{onkeydown}
-				oninput={findMention}
-				onclick={findMention}
-				onfocus={() => (focused = true)}
-				onblur={() => {
-					focused = false;
-					setTimeout(() => (mention = null), 120);
-				}}
-				use:grow
-				class="ac-input outline-none"
-			></textarea>
-
-			<div class="ac-actions">
-				{#if !phone && hasModelPicker}
-					<div class="ac-picker-wrap">
-						<ModelPicker
-							models={pickerModels}
-							selectedModel={selectedPickerModel}
-							selectedThinking={selectedPickerThinking}
-							align="end"
-							onSelectModel={(key) => onmodel?.(key)}
-							onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
-							onManageKeys={() => void goto('/settings/models')}
-						/>
+	<div
+		class="ac-pill-shell"
+		data-nv-composer
+		data-composer-layout={layout}
+		data-active={busy}
+		data-multiline={multiline ? 'true' : undefined}
+	>
+		{#if layout === 'stacked'}
+			<div class="ac-stacked" data-nv-composer-inner>
+				{@render promptField()}
+				<div class="ac-stacked-bar">
+					<div class="ac-stacked-left">
+						{@render attachBtn()}
+						{@render modelPickerSlot()}
 					</div>
-				{/if}
-
-				{#if !phone && crewOnly.length > 1}
-					<div bind:this={summonAnchor} class="ac-pop-anchor">
-						<button
-							type="button"
-							class="ac-icon-btn"
-							aria-label="Bring another crew member into this chat"
-							title="Add crew (@)"
-							aria-haspopup="menu"
-							aria-expanded={summonOpen}
-							onclick={() => {
-								summonOpen = !summonOpen;
-							}}
-						>
-							<Icon icon={AtSign} size={16} />
-						</button>
-						{#if summonOpen}
-							<div class="ac-pop-menu ac-summon-menu" role="menu" aria-label="Add crew to chat">
-								<span class="ac-pop-head">Bring into this chat</span>
-								{#each crewOnly as opt (opt.name)}
-									<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
-										<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
-										<span class="ac-mention-name">{opt.name}</span>
-										<span class="ac-mention-role">{opt.role}</span>
-									</button>
-								{/each}
-							</div>
-						{/if}
+					<span class="ac-spacer"></span>
+					<div class="ac-stacked-right">
+						{@render micBtn()}
+						{@render sendOrStopBtn()}
 					</div>
-				{/if}
-
-				<button
-					type="button"
-					class="ac-icon-btn ac-mic-btn"
-					data-listening={listening ? 'true' : undefined}
-					aria-label={listening ? 'Stop voice input' : m.composer_record()}
-					aria-pressed={listening}
-					title={listening ? 'Listening… click to stop' : m.composer_record()}
-					onclick={toggleVoice}
-				>
-					<Icon icon={Mic} size={16} />
-				</button>
-
-				{#if busy && onstop}
-					<button
-						type="button"
-						class="ac-send-btn ac-stop-btn"
-						aria-label={m.reply_stop()}
-						title={m.reply_stop()}
-						onclick={stopClicked}
-					>
-						<Icon icon={Square} size={13} />
-					</button>
-				{:else}
-					<button
-						type="button"
-						class="ac-send-btn"
-						data-ready={canSend ? 'true' : undefined}
-						aria-label={m.composer_send()}
-						aria-describedby={hintId}
-						aria-disabled={!canSend ? 'true' : undefined}
-						disabled={!canSend}
-						onclick={send}
-					>
-						<Icon icon={ArrowUp} size={16} />
-					</button>
-				{/if}
+				</div>
 			</div>
-		</div>
+		{:else}
+			<div class="ac-pill" data-nv-composer-inner>
+				{@render attachBtn()}
+				{@render promptField()}
+				<div class="ac-actions">
+					{@render modelPickerSlot()}
+					{@render summonSlot()}
+					{@render micBtn()}
+					{@render sendOrStopBtn()}
+				</div>
+			</div>
+		{/if}
 	</div>
 
 	{#if typeof blocked === 'string'}
@@ -500,22 +623,148 @@
 		transition: box-shadow var(--nv-dur-base) var(--nv-ease-out), border-radius var(--nv-dur-fast) ease;
 	}
 
-	.ac-pill-shell[data-multiline='true'] {
+	.ac-pill-shell[data-multiline='true']:not([data-composer-layout='stacked']) {
 		border-radius: 22px;
 	}
 
 	.ac-pill {
 		display: flex;
 		align-items: flex-end;
-		gap: 6px;
+		gap: 8px;
 		min-height: 50px;
-		padding: 7px 8px 7px 10px;
+		padding: 8px 8px 8px 12px;
 		border-radius: 26.5px;
 		background: var(--nv-surface);
 	}
 
-	.ac-pill-shell[data-multiline='true'] .ac-pill {
+	.ac-pill-shell[data-multiline='true']:not([data-composer-layout='stacked']) .ac-pill {
 		border-radius: 20.5px;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked'] {
+		border-radius: var(--nv-r-lg);
+		padding: 1.5px;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked']:not(:focus-within):not([data-active='true']) {
+		box-shadow: none;
+	}
+
+	.ac-pill-shell[data-composer-layout='stacked']::before {
+		opacity: 0.24;
+	}
+
+	@media (forced-colors: active) {
+		.ac-pill-shell:focus-within {
+			outline: 2px solid Highlight;
+			outline-offset: 2px;
+		}
+	}
+
+	.ac-stacked {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 12px;
+		border-radius: calc(var(--nv-r-lg) - 1.5px);
+		background: var(--nv-surface);
+	}
+
+	.ac-stacked .ac-input {
+		width: 100%;
+		min-height: 44px;
+		padding: 0;
+		font-size: 13.5px;
+		line-height: 1.45;
+		white-space: normal;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.ac-stacked .ac-input::placeholder {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+	}
+
+	.ac-stacked .ac-input:placeholder-shown {
+		white-space: normal;
+		overflow: hidden;
+		text-overflow: clip;
+	}
+
+	.ac-stacked-bar {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.ac-stacked-left,
+	.ac-stacked-right {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.ac-stacked-left {
+		gap: 0;
+		margin-inline-start: 0;
+	}
+
+	.ac-stacked-right {
+		flex-shrink: 0;
+	}
+
+	.ac-spacer {
+		flex: 1;
+		min-width: 4px;
+	}
+
+	.ac-stacked .ac-icon-btn {
+		width: 26px;
+		height: 26px;
+		border-radius: var(--nv-r-sm);
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-wrap) {
+		position: static;
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-trigger) {
+		min-height: 28px;
+		padding-inline: 4px;
+		gap: 4px;
+		font-size: 11.5px;
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
+		padding: 0 4px;
+		font-size: 10px;
+	}
+
+	.ac-stacked .ac-picker-wrap :global(.mp-pop) {
+		width: min(296px, 100%);
+		inset-inline-start: 0;
+	}
+
+	.ac-stacked .ac-send-btn {
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+	}
+
+	.ac-stacked .ac-pop-anchor {
+		position: static;
+	}
+
+	.ac-stacked .ac-pop-menu {
+		left: auto;
+		right: 0;
+		width: min(256px, 100%);
+		max-width: 100%;
 	}
 
 	.ac-input {
@@ -523,7 +772,7 @@
 		min-width: 0;
 		min-height: 36px;
 		max-height: 180px;
-		padding: 7px 6px;
+		padding: 8px 4px;
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
@@ -531,10 +780,14 @@
 		line-height: 1.45;
 		resize: none;
 		font-family: inherit;
+		overscroll-behavior: contain;
 	}
 
 	.ac-input::placeholder {
 		color: var(--nv-text-3);
+		text-overflow: ellipsis;
+		overflow: hidden;
+		white-space: nowrap;
 	}
 
 	.ac-input:placeholder-shown {
@@ -548,7 +801,7 @@
 		align-items: center;
 		gap: 4px;
 		flex-shrink: 0;
-		padding-bottom: 1px;
+		padding-bottom: 0;
 	}
 
 	.ac-icon-btn {
@@ -574,8 +827,8 @@
 		}
 	}
 
-	.ac-icon-btn:active {
-		transform: scale(0.94);
+	.ac-icon-btn:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ac-mic-btn[data-listening='true'] {
@@ -603,6 +856,54 @@
 	.ac-picker-wrap {
 		min-width: 0;
 		flex-shrink: 1;
+	}
+
+	.ac-model-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 32px;
+		max-width: 196px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		flex-shrink: 1;
+		min-width: 0;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ac-model-pill :global(svg) {
+		flex-shrink: 0;
+	}
+
+	.ac-model-pill:not(:disabled):active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-model-pill:hover {
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	.ac-model-pill-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.ac-send-btn {
@@ -633,8 +934,8 @@
 		}
 	}
 
-	.ac-send-btn[data-ready='true']:active {
-		transform: scale(0.94);
+	.ac-send-btn[data-ready='true']:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ac-stop-btn {
@@ -650,45 +951,50 @@
 	.ac-pop-menu {
 		position: absolute;
 		right: 0;
-		bottom: calc(100% + 10px);
+		bottom: calc(100% + 8px);
 		z-index: 60;
 		max-height: 320px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 6px;
-		border-radius: 16px;
+		gap: 4px;
+		padding: 8px;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
-		animation: ac-pop var(--nv-dur-fast) var(--nv-ease-out);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-panel-shadow), var(--nv-shadow-float);
+		transform-origin: bottom right;
 	}
 
 	.ac-summon-menu {
-		width: 256px;
+		width: min(256px, calc(100cqi - 16px));
 	}
 
-	@keyframes ac-pop {
-		from {
-			opacity: 0;
-			transform: translateY(4px) scale(0.98);
+	@media (prefers-reduced-motion: no-preference) {
+		.ac-pop-menu {
+			transition:
+				opacity var(--nv-dur-fast) var(--nv-ease-out),
+				transform var(--nv-dur-fast) var(--nv-ease-out);
 		}
-		to {
-			opacity: 1;
-			transform: translateY(0) scale(1);
+
+		@starting-style {
+			.ac-pop-menu {
+				opacity: 0;
+				transform: translateY(4px) scale(0.96);
+			}
 		}
 	}
 
 	.ac-pop-head {
-		padding: 6px 10px 4px;
+		padding: 4px 8px;
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--nv-text-3);
 	}
 
 	.ac-blocked {
-		margin: 6px 0 0 14px;
+		margin: 8px 0 0 16px;
 		font-size: 12px;
 		color: var(--nv-text-3);
 	}
@@ -702,28 +1008,31 @@
 		max-width: 300px;
 		max-height: 240px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 6px;
-		border-radius: 16px;
+		gap: 4px;
+		padding: 8px;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-panel-shadow), var(--nv-shadow-float);
+		transform-origin: top left;
 	}
 
 	.ac-mention-pop[data-above='true'] {
 		top: auto;
 		bottom: calc(100% + 8px);
+		transform-origin: bottom left;
 	}
 
 	.ac-mention-row {
 		display: flex;
 		align-items: center;
-		gap: 9px;
+		gap: 8px;
 		width: 100%;
-		padding: 7px 10px;
-		border-radius: 10px;
+		padding: 8px 12px;
+		border-radius: var(--nv-r-md);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
@@ -732,9 +1041,14 @@
 		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.ac-mention-row:hover,
 	.ac-mention-row[data-active='true'] {
 		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-mention-row:hover {
+			background: var(--nv-surface-2);
+		}
 	}
 
 	.ac-mention-name {
@@ -745,6 +1059,8 @@
 	}
 
 	.ac-mention-role {
+		flex: 1;
+		min-width: 0;
 		font-size: 12px;
 		color: var(--nv-text-3);
 		overflow: hidden;
@@ -753,7 +1069,7 @@
 	}
 
 	.ac-wrap[data-phone='true'] {
-		padding: 12px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+		padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 		background: linear-gradient(
 			to top,
 			var(--nv-bg) 68%,
@@ -762,13 +1078,17 @@
 		transition: padding-inline var(--nv-dur-base) var(--nv-ease-out);
 	}
 
-	.ac-wrap[data-phone='true'][data-idle='true'] {
-		padding-inline: 18px;
+	.ac-wrap[data-phone='true'][data-idle='true']:not([data-layout='stacked']) {
+		padding-inline: 16px;
+	}
+
+	.ac-wrap[data-phone='true'][data-layout='stacked'] {
+		padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 	}
 
 	.ac-wrap[data-phone='true'] .ac-pill {
 		min-height: 50px;
-		padding: 7px 8px 7px 10px;
+		padding: 8px 8px 8px 12px;
 		background: color-mix(in oklab, var(--nv-surface) 92%, transparent);
 		backdrop-filter: blur(16px);
 		-webkit-backdrop-filter: blur(16px);
@@ -784,15 +1104,39 @@
 		height: 36px;
 	}
 
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-icon-btn,
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-send-btn {
+		width: 34px;
+		height: 34px;
+		border-radius: 8px;
+	}
+
+	.ac-wrap[data-phone='true'] .ac-stacked .ac-input {
+		font-size: 16px;
+		padding: 0;
+	}
+
+	@media (max-width: 640px), (pointer: coarse) {
+		.ac-stacked .ac-icon-btn,
+		.ac-stacked .ac-send-btn {
+			width: 34px;
+			height: 34px;
+		}
+	}
+
 	.ac-notice-line {
 		margin: 0;
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		padding: 0 4px;
-		font-family: var(--nv-font-mono);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.ac-notice-line :global(svg) {
+		flex-shrink: 0;
 	}
 
 	.ac-notice-line span {
@@ -803,30 +1147,73 @@
 		white-space: nowrap;
 	}
 
-	@container (max-width: 440px) {
-		.ac-pill {
-			padding: 6px 6px 6px 8px;
-			gap: 4px;
-		}
-
+	@media (max-width: 768px), (pointer: coarse) {
 		.ac-input {
 			font-size: 16px;
 		}
 
-		.ac-picker-wrap :global(.mp-trigger-name),
-		.ac-picker-wrap :global(.mp-trigger-think) {
+		.ac-stacked .ac-input {
+			font-size: 16px;
+			padding: 0;
+		}
+	}
+
+	@container (max-width: 440px) {
+		.ac-pill {
+			padding: 8px 4px 8px 8px;
+			gap: 4px;
+		}
+
+		.ac-pill .ac-input {
+			padding: 8px 4px;
+		}
+
+		.ac-actions {
+			gap: 4px;
+		}
+
+		.ac-pill .ac-picker-wrap :global(.mp-trigger-name),
+		.ac-pill .ac-picker-wrap :global(.mp-trigger-think) {
 			display: none;
 		}
 
-		.ac-picker-wrap :global(.mp-trigger) {
+		.ac-pill .ac-picker-wrap :global(.mp-trigger) {
 			padding-inline: 8px;
-			gap: 3px;
+			gap: 2px;
+		}
+	}
+
+	@container (max-width: 310px) {
+		.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
+			display: none;
+		}
+	}
+
+	@container (max-width: 340px) {
+		.ac-pill {
+			padding: 4px;
+			gap: 4px;
+		}
+
+		.ac-input {
+			padding: 8px 4px;
+		}
+
+		.ac-wrap:not([data-phone='true']) .ac-pill .ac-icon-btn,
+		.ac-wrap:not([data-phone='true']) .ac-pill .ac-send-btn {
+			width: 30px;
+			height: 30px;
+		}
+
+		.ac-picker-wrap :global(.mp-trigger) {
+			padding-inline: 4px;
+			gap: 2px;
 		}
 	}
 
 	@media (max-width: 359px) {
 		.ac-wrap[data-phone='true'][data-idle='true'] {
-			padding-inline: 10px;
+			padding-inline: 12px;
 		}
 	}
 </style>

@@ -236,7 +236,7 @@
 	.pl-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -400,7 +400,7 @@
 			border: 1px solid var(--nv-border-strong);
 			background: var(--nv-surface);
 			color: var(--nv-text);
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 		}
 
 		.pl-foot[data-mode='inline'][data-has-keep='true'] .pl-actions > :global(:last-child) {

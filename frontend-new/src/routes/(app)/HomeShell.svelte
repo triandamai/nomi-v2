@@ -9,6 +9,7 @@
 	import MobileTabBar, { type MobileTabId } from '$lib/ui/shells/MobileTabBar.svelte';
 	import CrewRow from '$lib/ui/blocks/CrewRow.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
+	import WorkspaceModeSwitch from '$lib/ui/blocks/WorkspaceModeSwitch.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import { track } from '$lib/analytics/track';
 	import type { MemberStore } from './memberStore.svelte';
@@ -253,16 +254,15 @@
 
 	{#snippet rail()}
 		<div class="hs-rail-head">
-			<div class="hs-mode-switch" role="tablist" aria-label={m.home_nav_workspace()}>
-				<button type="button" role="tab" aria-selected="true" class="hs-mode-tab" data-active="true">
-					<Icon icon={MessageSquare} size={13} />
-					<span>{m.home_rail_crew()}</span>
-				</button>
-				<button type="button" role="tab" aria-selected="false" class="hs-mode-tab" onclick={() => store.openAppsList()}>
-					<Icon icon={Layers} size={13} />
-					<span>{m.home_rail_apps()}</span>
-				</button>
-			</div>
+			<WorkspaceModeSwitch
+				active="crew"
+				crewLabel={m.home_rail_crew()}
+				appLabel={m.home_rail_apps()}
+				ariaLabel={m.home_nav_workspace()}
+				onSelect={(mode) => {
+					if (mode === 'app') store.openFirstApp();
+				}}
+			/>
 		</div>
 
 		<div class="hs-search-row">
@@ -498,7 +498,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 9.5px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 15px;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
@@ -516,52 +516,23 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 	}
 
 	.hs-rail-head {
-		padding: 4px 10px 8px;
-	}
-
-	.hs-mode-switch {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 3px;
-		padding: 3px;
-		border-radius: 10px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.hs-mode-tab {
-		display: inline-flex;
+		display: flex;
+		height: var(--nv-topbar-h);
+		flex-shrink: 0;
 		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		height: 28px;
-		border: 1px solid transparent;
-		border-radius: 7px;
-		background: transparent;
-		color: var(--nv-text-3);
-		font-size: 12px;
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	.hs-mode-tab[data-active='true'] {
-		background: var(--nv-surface);
-		border-color: var(--nv-border);
-		color: var(--nv-text);
-		font-weight: 600;
-		box-shadow: var(--nv-specular);
+		padding: 0 12px;
 	}
 
 	.hs-search-row {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		padding: 0 10px 8px;
+		gap: 8px;
+		padding: 4px 12px 8px;
 	}
 
 	.hs-rail-search {
@@ -638,7 +609,7 @@
 		background: var(--nv-surface);
 		border-color: var(--nv-border);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.hs-filter-count {
@@ -647,7 +618,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 10.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -677,7 +648,7 @@
 	.hs-section-label {
 		padding-inline: 8px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 	}
 
@@ -691,7 +662,7 @@
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
 		font-size: 10.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -762,7 +733,7 @@
 	.hs-empty-title {
 		margin: 0;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -778,7 +749,7 @@
 		background: transparent;
 		color: var(--nv-accent-text);
 		font-size: 12px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 	}
 

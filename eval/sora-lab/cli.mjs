@@ -646,6 +646,7 @@ async function cmdSync(positional, flags) {
 			referencesDir,
 			votesDir,
 			tournamentsDir,
+			lessonsFile: path.join(root, 'eval/sora-lab/curated-global-lessons.json'),
 			cacheDir,
 			force: Boolean(flags.force),
 			concurrency,
@@ -660,6 +661,7 @@ async function cmdSync(positional, flags) {
 		console.log(`- References: ${result.references_uploaded} uploaded, ${result.references_skipped} skipped (${result.references_total} total)`);
 		console.log(`- Tournament synced: ${result.tournament_synced ? 'yes' : 'no'}`);
 		console.log(`- Votes: ${result.votes_sent} sent (${result.votes_imported} imported, ${result.votes_skipped} skipped)`);
+		console.log(`- Lessons: ${result.lessons_proposed} new, waiting for review in Portal`);
 		if (result.errors.length > 0) {
 			console.log(`- Errors: ${result.errors.length}`);
 			for (const err of result.errors.slice(0, 10)) {
@@ -682,6 +684,7 @@ async function cmdSync(positional, flags) {
 			token,
 			votesDir,
 			outDir,
+			lessonsFile: path.join(root, 'backend/crates/nomi-agent-core/src/approved_lessons.json'),
 		});
 
 		if (flags.json) {
@@ -691,6 +694,7 @@ async function cmdSync(positional, flags) {
 
 		console.log('Sora Sync Pull (OK)');
 		console.log(`- Votes: ${result.votes_added} added, ${result.votes_skipped} skipped (${result.votes_pulled} pulled)`);
+		console.log(result.lessons_approved === null ? '- Lessons: this Portal has none to share yet' : `- Lessons: ${result.lessons_approved} approved, written to backend/crates/nomi-agent-core/src/approved_lessons.json`);
 		console.log(`- Leaderboard: ${result.leaderboard_path}`);
 		return 0;
 	}

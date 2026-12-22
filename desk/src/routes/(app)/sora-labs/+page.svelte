@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ChartColumn, LayoutGrid, Search, Swords, Trophy, Terminal } from '@lucide/svelte';
+	import { ChartColumn, GraduationCap, LayoutGrid, Search, Swords, Trophy, Terminal } from '@lucide/svelte';
 	import type { SoraLeaderboardResponse, SoraTournamentResponse } from '$lib/domain/sora-labs';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
+	import SoraLessonsView from '$lib/ui/sora-labs/SoraLessonsView.svelte';
 	import SoraLibraryView from '$lib/ui/sora-labs/SoraLibraryView.svelte';
 	import SoraRankingsView from '$lib/ui/sora-labs/SoraRankingsView.svelte';
 	import SoraReferenceInspector from '$lib/ui/sora-labs/SoraReferenceInspector.svelte';
@@ -11,8 +12,8 @@
 	import SoraTournamentView from '$lib/ui/sora-labs/SoraTournamentView.svelte';
 	import SoraVoteArena from '$lib/ui/sora-labs/SoraVoteArena.svelte';
 
-	type TabKey = 'search' | 'vote' | 'rankings' | 'library' | 'tournament';
-	const VALID_TABS: TabKey[] = ['search', 'vote', 'rankings', 'library', 'tournament'];
+	type TabKey = 'search' | 'vote' | 'rankings' | 'library' | 'tournament' | 'lessons';
+	const VALID_TABS: TabKey[] = ['search', 'vote', 'rankings', 'library', 'tournament', 'lessons'];
 
 	const TABS: { id: TabKey; label: string; shortLabel: string; icon: any }[] = [
 		{ id: 'search', label: 'Search', shortLabel: 'Search', icon: Search },
@@ -20,6 +21,7 @@
 		{ id: 'rankings', label: 'Rankings', shortLabel: 'Rank', icon: ChartColumn },
 		{ id: 'library', label: 'Library', shortLabel: 'Lib', icon: LayoutGrid },
 		{ id: 'tournament', label: 'Tournament', shortLabel: 'Cup', icon: Trophy },
+		{ id: 'lessons', label: 'Lessons', shortLabel: 'Learn', icon: GraduationCap },
 	];
 
 	let { data } = $props();
@@ -182,6 +184,8 @@
 				onstartgauntlet={() => selectTab('vote')}
 				oninspect={(s) => (inspectedSlug = s)}
 			/>
+		{:else if activeTab === 'lessons'}
+			<SoraLessonsView />
 		{/if}
 	{/if}
 </div>

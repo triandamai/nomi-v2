@@ -26,6 +26,7 @@ export const load: PageServerLoad = async (event) => {
 	const [{ status, studio }, brandKits] = await Promise.all([loadStudio(event, event.params.id), loadActiveBrandKits(event)]);
 	if (!studio) error(status === 404 || status === 403 ? 404 : 503, { message: m.studio_not_found() });
 	return {
+		v4: true,
 		...studio,
 		brandKits,
 		title: m.studio_title(),

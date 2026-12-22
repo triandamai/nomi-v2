@@ -32,14 +32,19 @@ const WHERE: Record<QueuedAsk['state'], (name: string) => string> = {
 	queued: (name) => m.queue_ask_waiting({ name }),
 };
 
-/** The asks as the line shows them: the first line of each, who asked (in their colour unless it's yours) and where it is. */
 export function askLine(asks: QueuedAsk[]): LineAsk[] {
-	return asks.map((ask) => ({
-		text: ask.text.split('\n').find((line) => line.trim())?.trim() ?? '…',
-		who: { name: ask.who, initials: initials(ask.who), ...(!ask.mine && { peer: peerFor(ask.who) }) },
-		state: ask.state,
-		meta: WHERE[ask.state](ask.who),
-	}));
+	return asks.map((ask) => {
+		const who = typeof ask.who === 'string' ? ask.who : '';
+		const rawText = typeof ask.text === 'string' ? ask.text : '';
+		const state: QueuedAsk['state'] =
+			ask.state === 'running' || ask.state === 'next' ? ask.state : 'queued';
+		return {
+			text: rawText.split('\n').find((line) => line.trim())?.trim() ?? '…',
+			who: { name: who, initials: initials(who), ...(!ask.mine && { peer: peerFor(who) }) },
+			state,
+			meta: WHERE[state](who),
+		};
+	});
 }
 
 /**

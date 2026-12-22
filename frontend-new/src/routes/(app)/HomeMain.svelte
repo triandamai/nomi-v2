@@ -885,7 +885,7 @@
 		background: transparent;
 		color: var(--nv-text);
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
@@ -951,7 +951,7 @@
 	.hm-pop-head {
 		padding: 4px 9px 5px;
 		font-size: 11.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		color: var(--nv-text-3);
 	}
@@ -971,7 +971,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-3);
 		font-size: 11.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -1027,7 +1027,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 	}
 
@@ -1207,7 +1207,7 @@
 	.hm-title {
 		margin: 0;
 		font-size: clamp(23px, 3vw, 30px);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.025em;
 		line-height: 1.18;
 		color: var(--nv-text);
@@ -1373,7 +1373,7 @@
 
 	.hm-crew-name {
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -1425,7 +1425,7 @@
 	.hm-comm-head h2 {
 		margin: 0;
 		font-size: 15px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
 	}
@@ -1455,7 +1455,7 @@
 		border-color: var(--nv-border-strong);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.hm-cat-num {
@@ -1616,7 +1616,7 @@
 
 		.hm-pop-head {
 			font-size: 15.5px;
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 			letter-spacing: -0.015em;
 			color: var(--nv-text);
 		}

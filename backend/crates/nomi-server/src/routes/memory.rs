@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
+use nomi_agent_core::design_memory::{self, TasteLesson};
 use nomi_auth::extractor::AuthClaims;
 
 #[derive(Serialize)]
@@ -109,6 +110,25 @@ pub async fn delete_my_memory(
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to delete memory"))?;
     tx.commit().await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to delete memory"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+pub struct DesignTasteResponse {
+    pub lessons: Vec<TasteLesson>,
+}
+
+pub async fn list_my_design_taste(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<DesignTasteResponse>, ApiError> {
+    let mut conn = state.pool.acquire().await.map_err(server_error)?;
+    let lessons = design_memory::taste_of(&mut conn, claims.sub).await.map_err(server_error)?;
+    Ok(Json(DesignTasteResponse { lessons }))
+}
+
+pub async fn forget_my_design_taste(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(lesson_id): Path<Uuid>) -> Result<StatusCode, ApiError> {
+    let mut conn = state.pool.acquire().await.map_err(server_error)?;
+    match design_memory::forget_taste(&mut conn, claims.sub, lesson_id).await.map_err(server_error)? {
+        true => Ok(StatusCode::NO_CONTENT),
+        false => Err(api_error(StatusCode::NOT_FOUND, "not_found")),
+    }
 }
 
 #[derive(Deserialize)]

@@ -2,21 +2,21 @@
   "version": 1,
   "storyId": "BUILD-08",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-08-main",
-      "title": "BUILD-08 — Multiplayer Presence, Live Cursors & Follow Mode",
+      "title": "BUILD-08 — Teammate Presence & Cursors",
       "frameIds": [
         "build-08-presence",
-        "build-08-mobile"
+        "build-08-code"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-08-presence",
-      "name": "1 · Active Collaborators & Follow Popover",
+      "name": "1 · PresenceStrip in topbar",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -24,31 +24,28 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "See Siti Rahma (Preview) and Andi Wijaya (Code) live in the bar and click to Follow.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Live teammate avatars (SW, YO) with follow popover in PreviewBar.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-08/presence-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-08/presence-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
       }
     },
     {
-      "id": "build-08-mobile",
-      "name": "Mobile · Collaborator Presence",
+      "id": "build-08-code",
+      "name": "2 · Shared Code view",
       "x": 1420,
       "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "caption": "390px mobile workspace presence.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Collaborate across files with line-level Ask Koda and live cursors.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-01/workspace-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-01/workspace-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-05/code-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-05/code-desktop-light.webp"
       }
     }
   ],
@@ -56,10 +53,10 @@
     {
       "id": "build-08-e1",
       "fromFrameId": "build-08-presence",
-      "toFrameId": "build-08-mobile",
+      "toFrameId": "build-08-code",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
+      "label": "Switch to Code",
       "kind": "branch"
     }
   ]

@@ -106,7 +106,22 @@ async fn a_live_app_can_be_shown_and_anyone_sees_it(pool: PgPool) {
     // Not published yet: it can't be shown.
     let (status, body) = request(router.clone(), "GET", &uri, Some(&owner), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "showcase": false, "blurb": null, "url": null, "can_edit": true }));
+    assert_eq!(
+        body,
+        json!({
+            "showcase": false,
+            "blurb": null,
+            "url": null,
+            "can_edit": true,
+            "remixable": false,
+            "name": "New project",
+            "subtitle": null,
+            "category": "Other",
+            "description": null,
+            "screenshots": [],
+            "profile_url": null
+        })
+    );
     let (status, _) = request(router.clone(), "PUT", &uri, Some(&owner), Some(json!({ "showcase": true }))).await;
     assert_eq!(status, StatusCode::CONFLICT);
 

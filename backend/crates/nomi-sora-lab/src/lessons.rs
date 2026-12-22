@@ -248,6 +248,23 @@ mod tests {
     }
 
     #[test]
+    fn every_shipped_lesson_follows_the_rules() {
+        for lesson in nomi_agent_core::approved_lessons::shipped().unwrap() {
+            let entry = LessonEntry {
+                id: lesson.id,
+                vertical: lesson.vertical.clone(),
+                modality: lesson.modality,
+                lesson_kind: lesson.lesson_kind,
+                summary: lesson.summary.clone(),
+                generation: String::new(),
+                created_at: String::new(),
+            };
+            let clean = validate_and_sanitize_lesson(entry).unwrap_or_else(|problem| panic!("{}: {problem}", lesson.summary));
+            assert_eq!((clean.summary, clean.vertical), (lesson.summary, lesson.vertical));
+        }
+    }
+
+    #[test]
     fn rejects_invalid_lesson_kind_modality_length_and_pii_brand_tokens() {
         let mut bad_vertical = sample_entry("Good rule");
         bad_vertical.vertical = "   ".to_string();

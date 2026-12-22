@@ -76,7 +76,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 		transform: translateY(-200%);
 	}
@@ -115,9 +115,15 @@
 		margin-block: var(--nv-shell-inset);
 		margin-inline-end: var(--nv-shell-inset);
 		border-radius: var(--nv-r-lg);
-		border: 1px solid transparent;
+		border: 0;
 		background: var(--nv-bg);
 		box-shadow: var(--nv-panel-shadow);
+	}
+
+	@media (forced-colors: active) {
+		.as-stage {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.as-stage[data-rail='false'] {
@@ -125,6 +131,8 @@
 	}
 
 	.as-main {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		min-height: 0;
 		min-width: 0;

@@ -35,6 +35,7 @@
 	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import TextArea from '$lib/ds/admin/TextArea.svelte';
+	import DesignTasteSection from './DesignTasteSection.svelte';
 
 	// Settings › Memory & context (App / Settings / Memory hANTE): what the crew remembers, by topic
 	// (the backend's kinds), each opening to its memories to correct, confirm or forget; the Core
@@ -93,6 +94,17 @@
 		if (name !== 'confirm') toasts.show({ kind: 'success', title: name === 'forget' ? m.memory_forgotten() : m.memory_corrected() });
 		await invalidate('app:memory');
 		gone = gone.filter((id) => id !== memory.id);
+	}
+
+	async function forgetTaste(id: string): Promise<boolean> {
+		const result = await pageAction(PATH, 'forgetTaste', { id });
+		if (!result.ok) {
+			if (result.message) toasts.show({ kind: 'error', title: result.message });
+			return false;
+		}
+		await invalidate('app:memory');
+		toasts.show({ kind: 'success', title: m.memory_forgotten() });
+		return true;
 	}
 
 	// Who learned it: the built-in member's mascot and name, or a custom member's name.
@@ -160,10 +172,6 @@
 		else if (started.kind === 'offline') toasts.show({ kind: 'error', title: m.memory_tell_failed() });
 	}
 
-	// On a phone (Flow / Mobile — You & Settings, steps 16 and 17): the profile every crew member
-	// reads, then what the crew learned by kind, each a row into its memories (`?topic=`); then the
-	// learning switches, the budgets (picked from a sheet) and Export as a row. A memory's ⋯ opens
-	// Correct (its own screen), Still right and Forget, which offers Undo before it's sent.
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
 	const screen = phoneScreen();
@@ -308,6 +316,7 @@
 				{:else}
 					<PhoneSettingsGroup label={m.phone_memory_learned()} rows={[{ key: 'none', icon: Brain, label: m.memory_none_title(), sub: m.memory_none_body() }]} />
 				{/if}
+				<DesignTasteSection lessons={data.designTaste} theme={data.theme} onforget={forgetTaste} onretry={() => void invalidate('app:memory')} />
 				{#if settings}
 					<PhoneSettingsGroup
 						label={m.memory_learning()}
@@ -476,6 +485,8 @@
 						<EmptyState icon={Brain} title={m.memory_none_title()} body={m.memory_none_body()} />
 					{/if}
 				</section>
+
+				<DesignTasteSection lessons={data.designTaste} theme={data.theme} onforget={forgetTaste} onretry={() => void invalidate('app:memory')} />
 
 				<div class="overflow-hidden rounded-md outline -outline-offset-1 outline-border xl:hidden">{@render memorySettings()}</div>
 			</div>

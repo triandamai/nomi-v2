@@ -2,21 +2,20 @@
   "version": 1,
   "storyId": "BUILD-03",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-03-main",
-      "title": "BUILD-03 — Sora Presentation Deck Studio & PDF/PPTX Export",
+      "title": "BUILD-03 — Deck Studio",
       "frameIds": [
-        "build-03-desktop",
-        "build-03-mobile"
+        "build-03-desktop"
       ]
     }
   ],
   "frames": [
     {
       "id": "build-03-desktop",
-      "name": "1 · Deck Studio (Sora End-to-End)",
+      "name": "1 · Pitch deck studio",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -24,46 +23,13 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p-deck",
-      "agents": [
-        "sora"
-      ],
-      "caption": "Sora crafts and edits 16:9 HTML slides with speaker notes and PDF/PPTX export.",
+      "liveRoute": "/projects/cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "caption": "Slide review, speaker notes, and export inside the unified v4 Build Workspace.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-03/deck-studio-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-03/deck-studio-desktop-light.webp"
-      }
-    },
-    {
-      "id": "build-03-mobile",
-      "name": "Mobile · Deck Studio (390px)",
-      "x": 1420,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/p-deck",
-      "agents": [
-        "sora"
-      ],
-      "caption": "390px slide viewer and Sora chat switcher.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-03/deck-studio-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-03/deck-studio-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-03/deck-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-03/deck-desktop-light.webp"
       }
     }
   ],
-  "edges": [
-    {
-      "id": "build-03-e1",
-      "fromFrameId": "build-03-desktop",
-      "toFrameId": "build-03-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    }
-  ]
+  "edges": []
 }

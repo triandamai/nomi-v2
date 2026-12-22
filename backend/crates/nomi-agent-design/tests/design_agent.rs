@@ -2,7 +2,9 @@
 //! nothing is connected.
 
 use nomi_agent_core::SubAgent;
+use nomi_agent_design::directions_engine::{DirectionWorker, TextSoFar};
 use nomi_agent_design::DesignAgent;
+use nomi_test_support::{TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -785,4 +787,279 @@ async fn in_a_presentation_project_sora_reads_that_she_owns_it_and_gets_no_hando
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(nomi_agent_core::prompts::MEDIA_FLOW_GUIDE) && context.contains(nomi_agent_core::prompts::FLOW_MEDIA_APPROVED), "{context}");
     assert!(!context.contains("create_handoff") && !context.contains(nomi_agent_core::prompts::BUILD_FLOW_GUIDE), "{context}");
+}
+
+async fn open_studio(session_id: Uuid) -> rumqttc::EventLoop {
+    let mut options = nomi_realtime::broker_options(format!("test-sub-{session_id}"), TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT);
+    options.set_keep_alive(std::time::Duration::from_secs(5));
+    let (client, mut events) = rumqttc::AsyncClient::new(options, 16);
+    client.subscribe(format!("chat/{session_id}/stream"), rumqttc::QoS::AtMostOnce).await.unwrap();
+    while !matches!(events.poll().await.unwrap(), rumqttc::Event::Incoming(rumqttc::Packet::SubAck(_))) {}
+    events
+}
+
+async fn next_update(studio: &mut rumqttc::EventLoop) -> serde_json::Value {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let rumqttc::Event::Incoming(rumqttc::Packet::Publish(update)) = studio.poll().await.unwrap() {
+                return serde_json::from_slice(&update.payload).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("the studio heard nothing")
+}
+
+async fn prezip_chat(pool: &PgPool) -> (Uuid, Uuid) {
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Prezip') RETURNING id").fetch_one(pool).await.unwrap();
+    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', $2) RETURNING id")
+        .bind(org_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
+    (session_id, user_id)
+}
+
+struct OneAtATime {
+    pool: PgPool,
+}
+
+impl OneAtATime {
+    async fn wait_until_undrawn(&self, session_id: Uuid, wanted: usize) -> Result<(), String> {
+        for _ in 0..200 {
+            let mut conn = self.pool.acquire().await.unwrap();
+            let newest = nomi_agent_core::design_artifact::latest(&mut conn, session_id).await.unwrap();
+            if newest.is_some_and(|(_, manifest)| manifest.drawing.len() == wanted) {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        Err(format!("the studio never showed a canvas with {wanted} design(s) still to come"))
+    }
+}
+
+#[async_trait::async_trait]
+impl DirectionWorker for OneAtATime {
+    async fn generate_artboard(&self, session_id: Uuid, _user_id: Uuid, _system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        let (wait_for, headline) = match user.contains("(id: editorial)") {
+            true => (Some(1), "Kaos santai"),
+            false => (None, "Belanja tenang"),
+        };
+        if let Some(left) = wait_for {
+            self.wait_until_undrawn(session_id, left).await?;
+        }
+        let whole = json!({"version": "1.0", "variables": {}, "children": [{
+            "id": "root", "type": "frame", "layout": "vertical", "gap": 24, "padding": 48, "justifyContent": "center", "width": 1280, "height": 900, "fill": "#FFFFFF",
+            "children": [{"id": "headline", "type": "text", "content": headline, "fontFamily": "Inter", "fontSize": 60, "fill": "#111827"}]
+        }]})
+        .to_string();
+        so_far(&whole);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        Ok(whole)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_design_is_in_the_studio_while_the_others_are_still_being_drawn(pool: PgPool) {
+    use nomi_agent_core::design_artifact;
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(OneAtATime { pool: pool.clone() }));
+
+    let mut studio = open_studio(session_id).await;
+    let publisher = nomi_realtime::MqttPublisher::connect(TEST_MQTT_BROKER_HOST, TEST_MQTT_BROKER_PORT, &format!("test-pub-{session_id}"));
+    let ctx = nomi_agent_core::ToolContext { mqtt: Some((&publisher, Uuid::new_v4())), ..nomi_agent_core::ToolContext::new(session_id, Uuid::new_v4(), user_id, "design", "Sora") };
+    let said = sora.execute_tool_live(&mut conn, &ctx, "generate_visual_directions", input).await.unwrap();
+    assert_eq!(next_update(&mut studio).await, json!({"kind": "DesignChanged", "tool": "generate_visual_directions"}), "the named artboards come first");
+    let drawing = next_update(&mut studio).await;
+    assert_eq!((&drawing["kind"], &drawing["version"], &drawing["step"]), (&json!("DesignDrawing"), &json!(1), &json!(1)), "{drawing}");
+    assert_eq!(drawing["parts"][0]["path"], json!([]));
+    assert_eq!(drawing["parts"][0]["node"]["children"][0]["content"], "Belanja tenang");
+    assert_eq!(next_update(&mut studio).await["kind"], "DesignChanged", "then the first finished design");
+
+    assert!(!said.display_text.contains("plain template"), "both designs were drawn: {}", said.display_text);
+    let versions = design_artifact::list(&mut conn, session_id).await.unwrap();
+    assert_eq!(versions.len(), 1, "one version fills up; it isn't one version per design");
+    assert!(versions[0].manifest.drawing.is_empty(), "nothing is left to draw: {:?}", versions[0].manifest.drawing);
+    let files = design_artifact::files(&mut conn, session_id, 1).await.unwrap();
+    assert!(files[0].content.contains("Kaos santai") && files[0].content.contains("Belanja tenang"), "{}", files[0].content);
+}
+
+struct KnowsPrezipIsCalm;
+
+#[async_trait::async_trait]
+impl nomi_embedding::EmbeddingProvider for KnowsPrezipIsCalm {
+    async fn embed(&self, text: &str) -> Result<Vec<f32>, nomi_embedding::EmbeddingError> {
+        let unrelated = ["Neon Malam", "Koran Lama", "Pasar Ramai"].iter().position(|name| text.contains(name));
+        let mut vector = vec![0.0; 1536];
+        vector[unrelated.map_or(0, |n| n + 1)] = 1.0;
+        Ok(vector)
+    }
+
+    fn provider_name(&self) -> &'static str {
+        "fake"
+    }
+
+    fn model_id(&self) -> &str {
+        "knows-prezip"
+    }
+}
+
+struct KeepsWhatItWasTold {
+    studio: OneAtATime,
+    told: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl DirectionWorker for KeepsWhatItWasTold {
+    async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        self.told.lock().unwrap().push(format!("{system}\n{user}"));
+        self.studio.generate_artboard(session_id, user_id, system, user, so_far).await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn taste_learned_on_another_subject_is_recalled_by_meaning_while_drawing(pool: PgPool) {
+    use nomi_agent_core::design_memory::{record_lesson, LessonKind, Modality, PersonalLesson};
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for (vertical, name) in [("clinic", "Tenang Pagi"), ("general", "Neon Malam"), ("general", "Koran Lama"), ("general", "Pasar Ramai")] {
+        let lesson = PersonalLesson {
+            user_id,
+            vertical: vertical.into(),
+            modality: Modality::Design,
+            lesson_kind: LessonKind::DirectionWin,
+            summary: format!("Preferred {name} for {vertical} UI"),
+            evidence: json!({}),
+        };
+        record_lesson(&mut conn, lesson, Some(&KnowsPrezipIsCalm)).await.unwrap();
+    }
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let worker = std::sync::Arc::new(KeepsWhatItWasTold { studio: OneAtATime { pool: pool.clone() }, told: Default::default() });
+    let sora = DesignAgent::new().with_direction_worker(worker.clone());
+
+    let ctx = nomi_agent_core::ToolContext { embedder: Some(&KnowsPrezipIsCalm), ..nomi_agent_core::ToolContext::new(session_id, Uuid::new_v4(), user_id, "design", "Sora") };
+    sora.execute_tool_live(&mut conn, &ctx, "generate_visual_directions", input).await.unwrap();
+
+    let told = worker.told.lock().unwrap();
+    assert!(!told.is_empty() && told.iter().all(|brief| brief.contains("Tenang Pagi")), "{told:?}");
+}
+
+struct WaitsForTheArtboards(OneAtATime);
+
+#[async_trait::async_trait]
+impl DirectionWorker for WaitsForTheArtboards {
+    async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        if !user.contains("(id: editorial)") {
+            self.0.wait_until_undrawn(session_id, 2).await?;
+        }
+        self.0.generate_artboard(session_id, user_id, system, user, so_far).await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_named_artboards_are_in_the_studio_before_anything_is_drawn(pool: PgPool) {
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(WaitsForTheArtboards(OneAtATime { pool: pool.clone() })));
+
+    let said = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input).await.unwrap();
+
+    assert!(!said.display_text.contains("plain template"), "{}", said.display_text);
+}
+
+#[derive(Clone, Copy)]
+enum Interruption {
+    Stop,
+    Comment,
+}
+
+struct WhileDrawingEditorial {
+    studio: OneAtATime,
+    interruption: Interruption,
+}
+
+#[async_trait::async_trait]
+impl DirectionWorker for WhileDrawingEditorial {
+    async fn generate_artboard(&self, session_id: Uuid, user_id: Uuid, system: String, user: String, so_far: &TextSoFar) -> Result<String, String> {
+        if user.contains("(id: editorial)") {
+            self.studio.wait_until_undrawn(session_id, 1).await?;
+            let said = match self.interruption {
+                Interruption::Stop => "INSERT INTO agent_stop_requests (session_id, user_id, agent_type) VALUES ($1, $2, 'design')",
+                Interruption::Comment => "INSERT INTO design_feedback (session_id, user_id, number, artifact_version, level, body) VALUES ($1, $2, 1, 1, 'global', 'Harganya lebih besar')",
+            };
+            sqlx::query(said).bind(session_id).bind(user_id).execute(&self.studio.pool).await.unwrap();
+            if matches!(self.interruption, Interruption::Stop) {
+                std::future::pending::<()>().await;
+            }
+        }
+        self.studio.generate_artboard(session_id, user_id, system, user, so_far).await
+    }
+}
+
+async fn draw_while(pool: &PgPool, interruption: Interruption) -> (Uuid, String) {
+    let (session_id, user_id) = prezip_chat(pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("webapp");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(WhileDrawingEditorial { studio: OneAtATime { pool: pool.clone() }, interruption }));
+    let run = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input);
+    let said = tokio::time::timeout(std::time::Duration::from_secs(15), run).await.expect("Sora kept drawing").unwrap();
+    (session_id, said.display_text)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_puts_the_pen_down_when_she_is_asked_to_stop(pool: PgPool) {
+    let (session_id, said) = draw_while(&pool, Interruption::Stop).await;
+
+    assert!(said.contains("asked you to stop") && said.contains("1 of 2"), "{said}");
+    let (_, manifest) = nomi_agent_core::design_artifact::latest(&mut pool.acquire().await.unwrap(), session_id).await.unwrap().unwrap();
+    assert_eq!(manifest.drawing, ["editorial"], "the finished design stays and the other one is still marked as undrawn");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_hears_what_was_said_while_she_was_drawing(pool: PgPool) {
+    let (_, said) = draw_while(&pool, Interruption::Comment).await;
+
+    assert!(said.contains("Harganya lebih besar") && said.contains("#1"), "{said}");
+}
+
+struct WantsPhotos;
+
+#[async_trait::async_trait]
+impl DirectionWorker for WantsPhotos {
+    async fn generate_artboard(&self, _session_id: Uuid, _user_id: Uuid, _system: String, prompt: String, _so_far: &TextSoFar) -> Result<String, String> {
+        let photo = prompt.split('`').find(|part| part.starts_with("_images/")).ok_or("no photo to use")?;
+        let picture = json!({"id": "picture", "type": "rectangle", "width": 640, "height": 480, "fill": {"type": "image", "src": photo, "scaleMode": "fill"}});
+        Ok(json!({"version": "1.0", "variables": {}, "children": [{"id": "s", "type": "frame", "layout": "vertical", "fill": "#FFFFFF", "children": [picture]}]}).to_string())
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn each_direction_is_drawn_with_the_photos_sora_made_for_it(pool: PgPool) {
+    use nomi_agent_core::design_artifact;
+    let (session_id, user_id) = prezip_chat(&pool).await;
+    let mut input = two_directions();
+    input["screen_type"] = json!("landing");
+    input["shared_copy"] = json!({"brand": "Prezip", "headline": "Kaos santai"});
+    input["directions"][0]["images"] = json!(["_images/kaos-pagi.jpg"]);
+    input["directions"][1]["images"] = json!(["_images/kaos-malam.jpg"]);
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_direction_worker(std::sync::Arc::new(WantsPhotos));
+
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input).await.unwrap();
+
+    let files = design_artifact::files(&mut conn, session_id, 1).await.unwrap();
+    assert!(files[0].content.contains("_images/kaos-pagi.jpg") && files[0].content.contains("_images/kaos-malam.jpg"), "{}", files[0].content);
 }

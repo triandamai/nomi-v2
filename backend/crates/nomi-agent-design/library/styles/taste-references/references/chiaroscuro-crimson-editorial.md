@@ -34,12 +34,12 @@ A luxury-automotive brand whose marketing surfaces read as cinematic editorial. 
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** none: `0px`, xs: `2px`, sm: `4px`, md: `6px`, lg: `8px`, xl: `12px`.
 - **Full-bleed cinema photography** is the brand's primary depth treatment.
-- **Brand red gradient** (`this system-gradient(180deg, #a00c01, #da291c 64%)`): The Rosso Corsa gradient used inside accent bands and CTA hover states.
+- **Brand red gradient** (`this system-gradient(180deg, #a00c01, #da291c 64%)`): The crimson gradient used inside accent bands and CTA hover states.
 - **Tokens:** `{spacing.xxxs}` 4px · `{spacing.xxs}` 8px · `{spacing.xs}` 16px · `{spacing.sm}` 24px · `{spacing.md}` 32px · `{spacing.lg}` 48px · `{spacing.xl}` 64px · `{spacing.xxl}`...
 - **Section padding:** `{spacing.xxl}` (96px) for major bands; `{spacing.super}` (128px) reserved for hero band depth.
 
 ## Do & Avoid
-- Reserve `{colors.primary}` (Rosso Corsa) for primary CTAs, the Cavallino mark, and F1 race-position highlights.
+- Reserve `{colors.primary}` (crimson) for primary CTAs, the brand mark, and position highlights.
 - Set every CTA at `{rounded.none}` (0px sharp corners) — the brand's signature precision.
 - Render CTA labels in uppercase with 1.4px tracking via `{typography.button}`.
 - Pair every hero with a full-bleed cinematic photograph — the photograph IS the depth.

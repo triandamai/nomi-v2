@@ -824,6 +824,43 @@ async fn a_stored_personality_is_folded_into_the_system_prompt_when_uses_persona
     assert!(system.contains("Adopt this personality in your replies: Be sarcastic and blunt."));
 }
 
+struct OwnModelFor {
+    chat: FakeLlmProvider,
+    agent: &'static str,
+    own: std::sync::Arc<FakeLlmProvider>,
+}
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for OwnModelFor {
+    async fn complete_stream(&self, request: nomi_llm::LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        self.chat.complete_stream(request).await
+    }
+
+    async fn for_agent(&self, agent_type: &str) -> Option<std::sync::Arc<dyn nomi_llm::LlmProvider>> {
+        (agent_type == self.agent).then(|| self.own.clone() as std::sync::Arc<dyn nomi_llm::LlmProvider>)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_a_model_of_its_own_answers_with_it(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
+
+    for (agent, asked) in [("personality-aware-test", (0, 1)), ("someone-else", (1, 0))] {
+        let reply = || text_response("Fine.", StopReason::EndTurn);
+        let own = std::sync::Arc::new(FakeLlmProvider::success(reply()));
+        let provider = OwnModelFor { chat: FakeLlmProvider::success(reply()), agent, own: own.clone() };
+        let mut conn = pool.acquire().await.unwrap();
+        run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+            .await
+            .unwrap();
+        let count = |p: &FakeLlmProvider| p.received_requests.lock().unwrap().len();
+        assert_eq!((count(&provider.chat), count(&own)), asked, "{agent}");
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stored_personality_is_not_folded_in_for_an_agent_that_does_not_opt_in(pool: PgPool) {
     let session_id = seed_session(&pool).await;
@@ -1367,7 +1404,7 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
     // Called directly (not via run_agent_turn) so the phase this write leaves behind isn't
     // immediately overwritten by the next loop iteration's "thinking" update.
     nomi_agent_core::resolve_tool_batch(
-        &mut conn, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
+        &mut conn, None, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
     )
     .await
     .unwrap();
@@ -1380,6 +1417,56 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
             .unwrap();
     assert_eq!(phase, "calling_tool");
     assert_eq!(detail.as_deref(), Some("echo"));
+}
+
+struct SaysHowItRecalls;
+
+#[async_trait::async_trait]
+impl SubAgent for SaysHowItRecalls {
+    fn agent_type(&self) -> Cow<'static, str> {
+        TestAgent.agent_type()
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        TestAgent.system_prompt()
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        TestAgent.tools()
+    }
+    async fn execute_tool(&self, _: &mut PoolConnection<Postgres>, _: Uuid, _: Uuid, _: Uuid, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Err("runs live only".to_string())
+    }
+    async fn execute_tool_live(&self, _: &mut PoolConnection<Postgres>, ctx: &nomi_agent_core::ToolContext<'_>, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Ok(ToolOutcome::text(ctx.embedder.map_or("by words", |embedder| embedder.model_id())))
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        TestAgent.intent_label()
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        TestAgent.intent_description()
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_tool_run_after_an_approval_can_still_recall_by_meaning(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(SaysHowItRecalls)]);
+    let approved = [ContentBlock::ToolUse { id: "t1".to_string(), name: "echo".to_string(), input: serde_json::json!({}), thought_signature: None }];
+
+    let outcome = nomi_agent_core::resolve_tool_batch(
+        &mut conn, None, None, None, Some(&embedding_provider), &registry, &SaysHowItRecalls, session_id, agent_session_id, user_id, &approved, &[], &[("t1".to_string(), true)],
+    )
+    .await
+    .unwrap();
+
+    let nomi_agent_core::ToolBatchOutcome::Resolved(results) = outcome else { panic!("the approved tool runs") };
+    let said = serde_json::to_string(&results).unwrap();
+    assert!(said.contains("fake-model"), "{said}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

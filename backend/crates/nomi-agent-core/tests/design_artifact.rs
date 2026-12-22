@@ -205,3 +205,38 @@ async fn deleting_the_chat_takes_its_drafts_with_it(pool: PgPool) {
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM design_preview_drafts").fetch_one(&pool).await.unwrap();
     assert_eq!(left, 0);
 }
+
+fn canvas(first: &str, second: &str, drawing: &[&str]) -> DesignArtifact {
+    let frame = |id: &str, text: &str| json!({"id": id, "type": "frame", "width": 390, "height": 844, "children": [{"id": format!("{id}-title"), "type": "text", "content": text}]});
+    let pen = json!({"version": "1.0", "variables": {}, "children": [frame("design-1", first), frame("design-2", second)]}).to_string();
+    let mut artifact = DesignArtifact::parse(&json!({
+        "direction_id": "editorial", "title": "Prezip", "files": [{"path": design_artifact::PEN_ENTRY, "content": pen}]
+    }))
+    .unwrap();
+    artifact.manifest.drawing = drawing.iter().map(|id| id.to_string()).collect();
+    artifact
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_version_fills_up_while_it_is_drawn_and_is_fixed_once_finished(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let half = canvas("Kaos santai", "Swiss utility", &["swiss"]);
+    assert_eq!(design_artifact::save(&mut conn, session_id, Uuid::new_v4(), user_id, None, &half).await.unwrap(), 1);
+    let before = design_artifact::list(&mut conn, session_id).await.unwrap().remove(0);
+    assert_eq!(before.manifest.drawing, ["swiss"]);
+
+    let whole = canvas("Kaos santai", "Belanja tenang", &[]);
+    assert!(design_artifact::fill_in(&mut conn, session_id, 1, &whole).await.unwrap());
+    let listed = design_artifact::list(&mut conn, session_id).await.unwrap();
+    assert_eq!((listed.len(), &listed[0].manifest), (1, &whole.manifest), "the same version, now whole");
+    assert_eq!(design_artifact::files(&mut conn, session_id, 1).await.unwrap(), whole.files);
+    assert_ne!(listed[0].preview_token, before.preview_token, "a browser that cached the half canvas asks again");
+    assert_eq!(listed[0].preview_token.len(), design_artifact::PREVIEW_TOKEN_CHARS);
+    assert!(design_artifact::file_by_token(&mut conn, &listed[0].preview_token, design_artifact::PEN_ENTRY).await.unwrap().is_some());
+
+    let late = canvas("Changed", "Changed", &[]);
+    assert!(!design_artifact::fill_in(&mut conn, session_id, 1, &late).await.unwrap(), "a finished version stays as it was");
+    assert_eq!(design_artifact::files(&mut conn, session_id, 1).await.unwrap(), whole.files);
+    assert!(!design_artifact::fill_in(&mut conn, session_id, 9, &late).await.unwrap(), "there is no version 9");
+}

@@ -13,6 +13,11 @@ Every finding MUST cite **four concrete items**: `(1) criterion or layer`, `(2) 
 
 Before inspecting details, run Pass 0 on the rendered PNG:
 - **Squint & quarter-size test:** Blur your eyes or inspect at quarter size (`25%`). Does ONE clear focal point lead immediately, do primary/secondary/muted tiers separate cleanly, and does scattered copy regroup cleanly into purposeful clusters rather than floating across orphan boxes?
+- **Crop-level micro-craft check (Taste 2.6 `craft-checklist.json`):** Zoom into button strips, segmented controls, swatch selectors, and list rows as close-up crops:
+  - **Button & pill geometry:** Do sibling tabs/chips share identical `cornerRadius`, `height`, and symmetric left/right padding (`fit_content`)? Do segmented controls obey exact `inner_radius = outer_radius - padding`? Does text sit optically centered vertically?
+  - **Link underlines & swatches:** Do underlined links hug the text baseline (`height: "fit_content"`, `padding: [0, 0, 2, 0]`) instead of floating `8–12px` below? Do active and inactive color swatches share identical outer footprints with symmetric ring padding?
+  - **Column edge alignment:** Do right-column prices (`Rp 350.000`, `Rp 1.250.000`) snap to one laser-straight vertical right edge across selected and unselected rows, and do row titles align cleanly without awkward icon-indent jitter?
+  - **Clean photography:** Are product/menu photos 100% free of corner quantity or category badges? Ask *"what in this zoomed crop reads cheaper?"* and fix it first.
 - **Peer comparison:** Compare the weakest rendered view or section against a matching `taste-references` card or top peer in the same trade. Fix the real gap (hierarchy, density, crop, or restraint), not surface decoration.
 - **Swap & signature check:** Can you name 3–5 concrete elements carrying this product's visual signature (typography, committed material palette, density, signature move) rather than generic defaults?
 
@@ -21,7 +26,7 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
 
 1. **Broken Geometry, `covered` Hit-Tests, Missing Icons & Clipping (Blocking):**
    - **`covered` hit-test check:** Does any floating FAB, sticky tab bar, badge, or sibling frame cover or overlap a clickable button, input, or text row?
-   - **Missing icons & `_images/`:** Are any icon boxes blank because an unsupported icon name was used, or any generated `_images/...` frames empty?
+   - **Missing icons, `_images/` & clipart substitution:** Are any icon boxes blank because an unsupported icon name was used, any generated `_images/...` frames empty, or any F&B/product/portrait photo slot filled with flat vector clipart or radial-gradient dots instead of real `_images/...` photography?
    - **Collisions & centering:** Does any wrapped text collide into the line below, overflow its card, or get sliced by a bottom bar? Are labels inside fixed-height buttons/pills vertically centered (`alignItems: "center"`), and do sibling controls match height, radius, and padding?
 2. **`image-text`, Contrast, `320px` Reflow & Hit Areas (Blocking / Should-Fix):**
    - **`image-text` check:** Does text over photography sit on an eased dark scrim (`>= 0.72` at text edge) or solid chip meeting WCAG AA (`>= 4.5:1` body, `>= 3:1` display/UI/icons) against the **actual** background behind it? Does photo lighting match the ground, and stay separate from illustration?
@@ -41,6 +46,8 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
 - **NO preset purple, neon glow, or muddy cream chrome:** Pull color from real material or light, reserve cream strictly for visible surfaces, keep icons one-color, and use serif type only for supplied identity or explicit request.
 - **NO grey-filled secondary buttons in light mode**, **NO solid red destructive triggers on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode padding/radius forks** (dark changes color & black shadow only, never lighter glow shadows).
 - **NO raw default frame names** (`"frame"`) on design-system strips, **NO one-sided accent stripes** (`{"left": 3}`), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
+- **NO vector clipart in photo slots, NO redundant pills on product photos & NO sample-data leaks:** Never substitute geometric vector drawings for F&B/product/portrait photography, never stamp redundant category badges on clean product tiles, never drop Y-axis ticks or inject off-domain indigo bars on neutral dark observability charts, and never leak `"Sample telemetry"` or `"Contoh data"` disclaimers.
+- **NO sparkle/paperclip clichés, initials avatars, shadowed prompt bars, or noisy nav counts:** Skip AI sparkle icons, flat 2-letter monogram circles (`NK`/`RP`), drop shadows on prompt/composer bars, vertical dividers between adjacent options, borders on tiny badges/avatars, floating muted helper sentences outside containers, and `Instrument Serif`.
 
 ## 3. What Is NOT Slop (Restraint Filter — Do Not Flatten Intent)
 Never strip intentional distinctiveness back into generic templates. If unsure whether a choice is slop or a motivated design decision, treat it as a decision:

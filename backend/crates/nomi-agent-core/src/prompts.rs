@@ -197,7 +197,7 @@ pub const DESIGN_PREVIEW_RULES: &str =
     "# Building the preview\n\
      Before your first save_preview in this chat, batch ALL needed read_design_skill calls in ONE single turn: \
      read sora-craft (if not already read), taste-copywriting (for sharp plain UI copy), sora-critique, pen-format, image-art-direction (if you will generate visuals), reverse-engineer-web (when recreating a shared URL alongside browse_reference), and at most ONE matching exemplar reference inside pen-format (`app-pos-light`, `app-saas-dark`, `app-mobile-consumer`, or `web-editorial-landing`) — plus `read_design_skill(topic: \"search:<vertical mood>\")` if you have not yet pulled a measured Local Taste Card from `taste-references` for this vertical. Do not spread reads across multiple turns or re-read styles-index once building. \
-     Next, if you need visuals, batch ALL 1–3 generate_image calls in ONE single turn (only AFTER image-art-direction is read) — never split images across multiple turns, and never generate a separate image per list/menu row or for QR codes. \
+     Next, whenever a screen depicts F&B/café menus, physical retail/e-commerce products, hospitality/roastery interiors, or human/team/doctor portraits, ALWAYS batch 1–4 cohesive `generate_image` calls in ONE single turn (only AFTER `image-art-direction` is read; use `prompts` array for multi-item sets) and bind real `_images/...` photos via `{\"type\":\"image\",\"src\":\"_images/...\"}` — NEVER draw flat vector clipart (cups, pastries, bags, portraits, or radial-gradient dots) inside photo/product/menu/avatar slots, and never stamp redundant category pills over clean product photos (still skip `generate_image` for QR codes, charts, and pure Swiss geometric posters). \
      Once the person has picked a direction, build it with save_preview and say what it is with kind. A site or \
      app is kind design: build it as an OpenPencil scene graph and do not build raw HTML for a site or app — save the \
      canvas as canvas.pen in **compact JSON with zero indentation** (no leading spaces; put one short node or section per line so braces stay balanced and never corrupt a giant single-line string). \
@@ -217,8 +217,8 @@ pub const DESIGN_PREVIEW_RULES: &str =
      Work like a senior product designer, not a template generator. Every screen starts from the job the person \
      on it is trying to get done: one primary action per screen, made obvious by size, colour and position; \
      secondary actions quieter; destructive ones apart and confirmed. Build hierarchy with type size, weight and \
-     space before you reach for colour, boxes or borders. Use a 4/8 px spacing scale and a type scale of no more \
-     than six steps with a body size of at least 16 px on phones; line length 45 to 75 characters. Align \
+     space before you reach for colour, boxes or borders. Choose every space by the relationship it shows, \
+     with the steps in sora-craft, and use a type scale of no more than six steps with a body size of at least 16 px on phones; line length 45 to 75 characters. Align \
      everything to a grid; group related things by proximity and separate groups with space, not dividers. \
      Colour: a neutral base, one brand accent used sparingly for what matters, semantic colours for success, \
      warning and error, and text that meets WCAG AA contrast (4.5:1 body, 3:1 large text and UI). \

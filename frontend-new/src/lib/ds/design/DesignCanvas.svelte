@@ -26,6 +26,7 @@
 		highlightMessage,
 		isPenPreview,
 		loadPenDocument,
+		openingDirection,
 		modeMessage,
 		pickDirectionMessage,
 		pickVersion,
@@ -108,7 +109,11 @@
 		return connectChat({
 			sessionId: id,
 			handlers: {
-				opened: () => {},
+				opened(resumed) {
+					if (!resumed) return;
+					soraTracker = createSoraTracker();
+					void refresh();
+				},
 				lost: () => {},
 				event(ev) {
 					const next = applyChatEventToSora(soraTracker, ev);
@@ -228,34 +233,40 @@
 	type CanvasEngine = 'openpencil' | 'frames';
 	const canvasEngine = $derived<CanvasEngine>(current && !isPenPreview(current) ? 'frames' : 'openpencil');
 
-	// The version's own .pen files, loaded from where its files are served. Until they're here, or
-	// when they can't be, the canvas says so and draws nothing of the version in their place.
+	const canvasKey = $derived(current ? `${sessionId}:${current.version}` : null);
+	const undrawn = $derived(current?.drawing ?? []);
 	let themeOverride = $state<string | null>(null);
-	let pen = $state<{ token: string; load: PenLoad } | null>(null);
+	let pen = $state<{ token: string; canvas: string | null; load: PenLoad } | null>(null);
 	$effect(() => {
 		const preview = current;
 		if (!preview || canvasEngine !== 'openpencil' || pen?.token === preview.preview_token) return;
 		const token = preview.preview_token;
-		themeOverride = null;
-		pen = { token, load: { state: 'loading' } };
+		const canvas = canvasKey;
+		const drawnSoFar = pen?.canvas === canvas && pen.load.state === 'ready' ? pen.load : null;
+		if (!drawnSoFar) themeOverride = null;
+		pen = { token, canvas, load: drawnSoFar ?? { state: 'loading' } };
 		void loadPenDocument(preview).then((load) => {
-			if (current?.preview_token === token) pen = { token, load };
+			if (current?.preview_token !== token) return;
+			if (load.state === 'failed' && drawnSoFar && preview.drawing?.length) return;
+			pen = { token, canvas, load };
 		});
 	});
 	const penLoad = $derived<PenLoad | null>(
 		current && canvasEngine === 'openpencil' ? (pen?.token === current.preview_token ? pen.load : { state: 'loading' }) : null
 	);
 	const penJson = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
-	const openPencilModel = $derived(
-		buildStudioSceneModel({
+	let fontsLoaded = $state(0);
+	const openPencilModel = $derived.by(() => {
+		void fontsLoaded;
+		return buildStudioSceneModel({
 			directions: directionList,
 			preview: current,
 			activeDirection,
 			device,
 			rawPenJson: penJson,
 			themeOverride
-		})
-	);
+		});
+	});
 
 	// What the canvas says in place of a .pen version it hasn't drawn.
 	const penNotice = $derived<
@@ -275,10 +286,9 @@
 		pen = null;
 	}
 
-	// The canvas fits what is on it whenever something new is drawn.
 	let fittedFor = $state<string | null>(null);
 	$effect(() => {
-		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}`;
+		const key = `${canvasKey ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}`;
 		if (canvasEngine !== 'openpencil' || !stageEl || fittedFor === key || openPencilModel.frames.length === 0) return;
 		fittedFor = key;
 		untrack(() => fitPen());
@@ -671,13 +681,19 @@
 	}
 
 	let selectedDirectionId = $state<string | null>(null);
+	let openedOn = $state<{ canvas: string | null; directionId: string } | null>(null);
 	const defaultDirectionId = $derived(
-		directionList.find((d) => d.recommended)?.id ?? directionList[0]?.id ?? null,
+		openedOn?.canvas === canvasKey ? openedOn?.directionId : openingDirection(directionList, undrawn)?.id,
 	);
+	$effect(() => {
+		if (undrawn.length === 0 || openedOn?.canvas === canvasKey) return;
+		const opening = openingDirection(directionList, undrawn);
+		if (opening) openedOn = { canvas: canvasKey, directionId: opening.id };
+	});
 	const effectiveDirectionId = $derived(
 		selectedDirectionId && directionList.some((d) => d.id === selectedDirectionId)
 			? selectedDirectionId
-			: defaultDirectionId,
+			: (defaultDirectionId ?? null),
 	);
 	const selectedDirectionIndex = $derived(
 		Math.max(0, directionList.findIndex((d) => d.id === effectiveDirectionId)),
@@ -685,6 +701,7 @@
 	const selectedDirection = $derived<StudioDirection | null>(
 		directionList[selectedDirectionIndex] ?? null,
 	);
+	const selectedUndrawn = $derived(Boolean(selectedDirection && undrawn.includes(selectedDirection.id)));
 	const showDirectionPicker = $derived(
 		Boolean(current && directionList.length >= 2 && approval?.version !== current.version),
 	);
@@ -1001,7 +1018,7 @@
 							aria-expanded={paletteMenuOpen}
 							aria-haspopup="menu"
 							class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 px-3 py-1.5 text-caption font-medium text-text outline -outline-offset-1 outline-border hover:outline-border-strong disabled:opacity-50 md:min-h-9"
-							disabled={swappingPalette || buildingDirection}
+							disabled={swappingPalette || buildingDirection || undrawn.length > 0}
 							onclick={() => {
 								paletteMenuOpen = !paletteMenuOpen;
 								swapPaletteError = '';
@@ -1082,10 +1099,10 @@
 					type="button"
 					data-testid="build-with-direction-cta"
 					class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm bg-accent px-3.5 py-1.5 text-caption font-semibold text-accent-ink disabled:opacity-50 md:min-h-9"
-					disabled={buildingDirection || swappingPalette}
+					disabled={buildingDirection || swappingPalette || selectedUndrawn}
 					onclick={buildSelectedDirection}
 				>
-					<span>{buildingDirection ? m.studio_building_with_design() : m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}</span>
+					<span>{buildingDirection ? m.studio_building_with_design() : selectedUndrawn ? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) }) : m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}</span>
 					{#if !buildingDirection}
 						<Icon icon={ArrowRight} size={14} />
 					{/if}
@@ -1127,6 +1144,7 @@
 		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl} onpointermove={handleStagePointerMove} onwheel={() => onuserinteract?.()}>
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
+					onfontsready={() => (fontsLoaded += 1)}
 					model={openPencilModel}
 					{sessionId}
 					{tool}

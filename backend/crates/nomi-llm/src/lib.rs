@@ -8,6 +8,7 @@ pub mod config;
 pub mod catalog;
 pub mod fake;
 pub mod media;
+pub mod file_notes;
 pub mod redact;
 mod user_message;
 
@@ -16,7 +17,7 @@ pub use config::{build_provider, ModelConfig, ProviderKind};
 pub use user_message::{FailureDetails, KeyHealth};
 
 use async_trait::async_trait;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use std::collections::BTreeMap;
 
 #[async_trait]
@@ -25,6 +26,11 @@ pub trait LlmProvider: Send + Sync {
 
     /// The model's name as the person picks it, where the provider knows it.
     fn model_label(&self) -> Option<String> {
+        None
+    }
+
+    /// The provider this agent's work runs on, when it isn't this one.
+    async fn for_agent(&self, _agent_type: &str) -> Option<std::sync::Arc<dyn LlmProvider>> {
         None
     }
 }
@@ -128,7 +134,7 @@ enum PendingBlock {
     ToolUse { id: String, name: String, input_json: String, thought_signature: Option<String> },
 }
 
-pub async fn collect_stream(mut stream: LlmEventStream) -> Result<LlmResponse, LlmError> {
+pub async fn collect_stream(mut stream: impl Stream<Item = Result<StreamEvent, LlmError>> + Unpin) -> Result<LlmResponse, LlmError> {
     let mut pending: BTreeMap<usize, PendingBlock> = BTreeMap::new();
     let mut finished: BTreeMap<usize, ContentBlock> = BTreeMap::new();
     // A tool call whose input isn't valid JSON. Expected when the response hit max_tokens mid

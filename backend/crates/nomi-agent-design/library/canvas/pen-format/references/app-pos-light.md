@@ -60,14 +60,14 @@ Key traits to imitate: 95% neutral surfaces (`#FFFFFF` + `#F4F4F5`), single prim
           "id": "menu-row-1",
           "width": "fill_container",
           "layout": "horizontal",
-          "gap": 20,
+          "gap": 16,
           "children": [
             {
               "type": "frame",
               "id": "item-aren-oat",
               "width": "fill_container",
               "layout": "vertical",
-              "gap": 12,
+              "gap": 8,
               "padding": 16,
               "cornerRadius": 12,
               "fill": "$color-muted",
@@ -88,7 +88,7 @@ Key traits to imitate: 95% neutral surfaces (`#FFFFFF` + `#F4F4F5`), single prim
       "height": "fill_container",
       "layout": "vertical",
       "justifyContent": "space-between",
-      "padding": 28,
+      "padding": 24,
       "fill": "$color-muted",
       "stroke": { "align": "inside", "thickness": { "left": 1 }, "fill": "$color-border" },
       "children": [

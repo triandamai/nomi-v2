@@ -437,7 +437,7 @@
 	.if-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -695,7 +695,7 @@
 	.if-sum-total {
 		padding-top: 4px;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -716,7 +716,7 @@
 
 	.if-total-val {
 		font-size: var(--nv-text-body);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text);
 	}

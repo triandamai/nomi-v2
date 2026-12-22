@@ -1,27 +1,23 @@
-//! Disk (`.md`) + S3 sync store for system souls.
-//!
-//! Boot lifecycle (`boot_sync`):
-//! 1. If S3 is configured and `souls/<group>/<slug>.md` exists in S3, pull it to local
-//!    `<SOUL_DIR>/<group>/<slug>.md` and load into memory.
-//! 2. Else if `<SOUL_DIR>/<group>/<slug>.md` exists on local disk, load it into memory and
-//!    upload it to S3 (when configured) so all replicas and workers see it.
-//! 3. Else (first boot, nothing found in S3 or disk), seed the embedded `.md` file from the
-//!    crate's `CATALOG` to `<SOUL_DIR>/<group>/<slug>.md`, upload to S3 (when configured),
-//!    and load into memory.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
+use futures::StreamExt;
 use nomi_storage::blob::BlobStore;
 use nomi_storage::S3Config;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::catalog::{self, SoulSpec, CATALOG};
 use crate::format::{self, ParseError, SoulDocument};
+use crate::shipped;
 
 const S3_PREFIX: &str = "souls/";
+const SYNCED_AT_ONCE: usize = 8;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,8 +41,22 @@ pub struct SyncReport {
     pub pulled_from_s3: usize,
     pub loaded_from_disk: usize,
     pub seeded_defaults: usize,
+    pub updated_defaults: usize,
     pub uploaded_to_s3: usize,
     pub errors: usize,
+}
+
+impl SyncReport {
+    fn with(self, other: Self) -> Self {
+        Self {
+            pulled_from_s3: self.pulled_from_s3 + other.pulled_from_s3,
+            loaded_from_disk: self.loaded_from_disk + other.loaded_from_disk,
+            seeded_defaults: self.seeded_defaults + other.seeded_defaults,
+            updated_defaults: self.updated_defaults + other.updated_defaults,
+            uploaded_to_s3: self.uploaded_to_s3 + other.uploaded_to_s3,
+            errors: self.errors + other.errors,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -66,6 +76,46 @@ pub struct SoulStore {
     disk_dir: PathBuf,
     s3: Arc<RwLock<Option<S3Config>>>,
     cache: Arc<RwLock<HashMap<String, LoadedSoul>>>,
+}
+
+fn fingerprint(raw_md: &str) -> String {
+    format!("{:x}", Sha256::digest(format::normalise(raw_md).trim().as_bytes()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SoulRecord {
+    Defaults(Vec<String>),
+    Edited,
+}
+
+impl SoulRecord {
+    const EDITED: &'static str = "edited";
+
+    fn parse(text: &str) -> Self {
+        match text.trim() {
+            Self::EDITED => Self::Edited,
+            fingerprints => Self::Defaults(fingerprints.lines().map(str::to_string).collect()),
+        }
+    }
+
+    fn to_text(&self) -> String {
+        match self {
+            Self::Defaults(fingerprints) => fingerprints.join("\n"),
+            Self::Edited => Self::EDITED.to_string(),
+        }
+    }
+}
+
+fn came_from_the_code(spec: &SoulSpec, record: Option<&SoulRecord>, fingerprint: &str) -> bool {
+    match record {
+        Some(SoulRecord::Defaults(written)) => written.iter().any(|default| default == fingerprint),
+        Some(SoulRecord::Edited) => false,
+        None => shipped::was_a_default(spec.id, fingerprint),
+    }
+}
+
+fn record_path(spec: &SoulSpec) -> String {
+    format!(".defaults/{}.txt", spec.id)
 }
 
 pub fn default_soul_dir() -> PathBuf {
@@ -141,6 +191,44 @@ impl SoulStore {
         tokio::fs::write(&path, content.as_bytes()).await
     }
 
+    async fn write_text(&self, spec: &SoulSpec, s3: Option<&S3Config>, content: &str) -> Result<(), SoulError> {
+        self.write_disk(spec, content).await?;
+        match s3 {
+            Some(s3) => Self::upload_s3(s3, spec, content).await.map_err(SoulError::Storage),
+            None => Ok(()),
+        }
+    }
+
+    async fn read_record(&self, spec: &SoulSpec, s3: Option<&S3Config>) -> Result<Option<SoulRecord>, SoulError> {
+        if let Some(s3) = s3 {
+            let key = format!("{S3_PREFIX}{}", record_path(spec));
+            let bytes = BlobStore::S3(s3.clone()).get_bytes(&key).await.map_err(|e| SoulError::Storage(e.to_string()))?;
+            return Ok(bytes.map(|bytes| SoulRecord::parse(&String::from_utf8_lossy(&bytes))));
+        }
+        match tokio::fs::read_to_string(self.disk_dir.join(record_path(spec))).await {
+            Ok(record) => Ok(Some(SoulRecord::parse(&record))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn write_record(&self, spec: &SoulSpec, s3: Option<&S3Config>, record: &SoulRecord) -> Result<(), SoulError> {
+        let record = record.to_text();
+        let path = self.disk_dir.join(record_path(spec));
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&path, &record).await?;
+        if let Some(s3) = s3 {
+            let key = format!("{S3_PREFIX}{}", record_path(spec));
+            BlobStore::S3(s3.clone())
+                .put_bytes(&key, record.into_bytes(), "text/plain; charset=utf-8")
+                .await
+                .map_err(|e| SoulError::Storage(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     async fn upload_s3(s3: &S3Config, spec: &SoulSpec, content: &str) -> Result<(), String> {
         BlobStore::S3(s3.clone())
             .put_bytes(
@@ -165,17 +253,12 @@ impl SoulStore {
         }
     }
 
-    /// Runs first-boot seeding and S3/disk synchronization across every soul in `CATALOG`.
     pub async fn boot_sync(&self) -> SyncReport {
-        let mut report = SyncReport::default();
         let s3 = self.current_s3();
-        for spec in CATALOG {
-            if let Err(err) = self.sync_one(spec, s3.as_ref(), &mut report).await {
-                report.errors += 1;
-                tracing::warn!(soul = spec.id, error = %err, "failed to sync system soul; keeping embedded default");
-            }
-        }
-        report
+        let s3 = s3.as_ref();
+        let syncs: Vec<_> = CATALOG.iter().map(|spec| self.sync_and_count(spec, s3)).collect();
+        let reports: Vec<SyncReport> = futures::stream::iter(syncs).buffer_unordered(SYNCED_AT_ONCE).collect().await;
+        reports.into_iter().fold(SyncReport::default(), SyncReport::with)
     }
 
     /// Pulls any updated `.md` files from S3 (when configured) into local disk + memory cache.
@@ -231,40 +314,64 @@ impl SoulStore {
         report
     }
 
+    async fn sync_and_count(&self, spec: &SoulSpec, s3: Option<&S3Config>) -> SyncReport {
+        let mut report = SyncReport::default();
+        if let Err(err) = self.sync_one(spec, s3, &mut report).await {
+            report.errors += 1;
+            tracing::warn!(soul = spec.id, error = %err, "failed to sync system soul; keeping embedded default");
+        }
+        report
+    }
+
     async fn sync_one(
         &self,
         spec: &SoulSpec,
         s3: Option<&S3Config>,
         report: &mut SyncReport,
     ) -> Result<(), SoulError> {
-        // 1. S3 takes priority when present so all replicas & workers converge on Admin edits.
-        if let Some(s3_cfg) = s3 {
-            match Self::fetch_s3(s3_cfg, spec).await {
-                Ok(Some(raw)) => {
-                    let doc =
-                        format::validate_for_catalog(&raw, spec.id, spec.group, spec.required_vars)?;
-                    if let Err(e) = self.write_disk(spec, &doc.raw).await {
-                        tracing::warn!(soul = spec.id, error = %e, "failed to cache S3 soul to local disk");
-                    }
-                    self.put_cache(spec, doc, SoulSource::S3);
-                    report.pulled_from_s3 += 1;
-                    return Ok(());
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::warn!(soul = spec.id, error = %e, "S3 fetch failed during boot_sync; checking local disk");
-                }
+        let in_s3 = match s3 {
+            Some(s3) => Self::fetch_s3(s3, spec).await,
+            None => Ok(None),
+        };
+        let writable_s3 = if in_s3.is_ok() { s3 } else { None };
+        let in_s3 = in_s3.unwrap_or_else(|error| {
+            tracing::warn!(soul = spec.id, %error, "S3 fetch failed during boot_sync; checking local disk");
+            None
+        });
+
+        if let Some(raw) = in_s3 {
+            if self.is_an_older_default(spec, s3, &raw).await {
+                return self.update_default(spec, s3, &raw, report).await;
             }
+            let doc = format::validate_for_catalog(&raw, spec.id, spec.group, spec.required_vars)?;
+            if let Err(e) = self.write_disk(spec, &doc.raw).await {
+                tracing::warn!(soul = spec.id, error = %e, "failed to cache S3 soul to local disk");
+            }
+            self.follow_again_if_current(spec, s3, &doc.raw).await;
+            self.put_cache(spec, doc, SoulSource::S3);
+            report.pulled_from_s3 += 1;
+            return Ok(());
         }
 
-        // 2. Local disk `.md` file if already seeded or edited locally.
         let path = self.disk_path(spec);
         if tokio::fs::try_exists(&path).await.unwrap_or(false) {
             let raw = tokio::fs::read_to_string(&path).await?;
+            if self.is_an_older_default(spec, None, &raw).await {
+                return self.update_default(spec, writable_s3, &raw, report).await;
+            }
             let doc = format::validate_for_catalog(&raw, spec.id, spec.group, spec.required_vars)?;
+            self.follow_again_if_current(spec, None, &doc.raw).await;
             let mut source = SoulSource::Disk;
-            if let Some(s3_cfg) = s3 {
-                if Self::upload_s3(s3_cfg, spec, &doc.raw).await.is_ok() {
+            if writable_s3.is_some() {
+                let record = self.read_record(spec, None).await?;
+                let move_record = async {
+                    match &record {
+                        Some(record) => self.write_record(spec, writable_s3, record).await,
+                        None => Ok(()),
+                    }
+                };
+                let uploaded = futures::try_join!(move_record, self.write_text(spec, writable_s3, &doc.raw));
+                if uploaded.is_ok() {
                     report.uploaded_to_s3 += 1;
                     source = SoulSource::S3;
                 }
@@ -274,26 +381,81 @@ impl SoulStore {
             return Ok(());
         }
 
-        // 3. First boot: nothing found in S3 or disk — seed the embedded canonical `.md` file.
-        let doc = format::validate_for_catalog(
-            spec.seed_md,
-            spec.id,
-            spec.group,
-            spec.required_vars,
-        )?;
-        self.write_disk(spec, &doc.raw).await?;
-        let mut source = SoulSource::Seed;
-        if let Some(s3_cfg) = s3 {
-            if let Err(e) = Self::upload_s3(s3_cfg, spec, &doc.raw).await {
-                tracing::warn!(soul = spec.id, error = %e, "failed to upload seeded soul to S3");
-            } else {
-                report.uploaded_to_s3 += 1;
-                source = SoulSource::S3;
-            }
-        }
-        self.put_cache(spec, doc, source);
+        let source = self.write_default(spec, writable_s3, None, report).await?;
+        self.put_cache(spec, self.default_doc(spec)?, source);
         report.seeded_defaults += 1;
         Ok(())
+    }
+
+    fn default_doc(&self, spec: &SoulSpec) -> Result<SoulDocument, SoulError> {
+        Ok(format::validate_for_catalog(spec.seed_md, spec.id, spec.group, spec.required_vars)?)
+    }
+
+    async fn is_an_older_default(&self, spec: &SoulSpec, s3: Option<&S3Config>, saved: &str) -> bool {
+        let saved = fingerprint(saved);
+        if saved == fingerprint(spec.seed_md) {
+            return false;
+        }
+        match self.read_record(spec, s3).await {
+            Ok(record) => came_from_the_code(spec, record.as_ref(), &saved),
+            Err(error) => {
+                tracing::warn!(soul = spec.id, %error, "couldn't tell whether this soul was edited; leaving it as saved");
+                false
+            }
+        }
+    }
+
+    async fn follow_again_if_current(&self, spec: &SoulSpec, s3: Option<&S3Config>, saved: &str) {
+        let default = fingerprint(spec.seed_md);
+        if fingerprint(saved) != default {
+            return;
+        }
+        let recorded = match self.read_record(spec, s3).await {
+            Ok(record) if came_from_the_code(spec, record.as_ref(), &default) => Ok(()),
+            Ok(_) => self.write_record(spec, s3, &SoulRecord::Defaults(vec![default])).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = recorded {
+            tracing::warn!(soul = spec.id, %error, "couldn't record this soul's default");
+        }
+    }
+
+    async fn update_default(
+        &self,
+        spec: &SoulSpec,
+        s3: Option<&S3Config>,
+        replaced: &str,
+        report: &mut SyncReport,
+    ) -> Result<(), SoulError> {
+        let source = self.write_default(spec, s3, Some(replaced), report).await?;
+        self.put_cache(spec, self.default_doc(spec)?, source);
+        report.updated_defaults += 1;
+        tracing::info!(soul = spec.id, "updated an unedited soul to this build's default");
+        Ok(())
+    }
+
+    async fn write_default(
+        &self,
+        spec: &SoulSpec,
+        s3: Option<&S3Config>,
+        replaced: Option<&str>,
+        report: &mut SyncReport,
+    ) -> Result<SoulSource, SoulError> {
+        let doc = self.default_doc(spec)?;
+        let record = SoulRecord::Defaults(replaced.into_iter().chain([spec.seed_md]).map(fingerprint).collect());
+        let written = futures::try_join!(self.write_record(spec, s3, &record), self.write_text(spec, s3, &doc.raw));
+        match written.map(|_| ()) {
+            Ok(()) if s3.is_some() => {
+                report.uploaded_to_s3 += 1;
+                Ok(SoulSource::S3)
+            }
+            Ok(()) => Ok(SoulSource::Seed),
+            Err(SoulError::Storage(error)) => {
+                tracing::warn!(soul = spec.id, %error, "failed to upload default soul to S3");
+                Ok(SoulSource::Seed)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn put_cache(&self, spec: &SoulSpec, doc: SoulDocument, source: SoulSource) -> LoadedSoul {
@@ -315,15 +477,23 @@ impl SoulStore {
     pub async fn save(&self, id: &str, raw_md: &str) -> Result<LoadedSoul, SoulError> {
         let spec = catalog::find(id).ok_or_else(|| SoulError::NotFound(id.to_string()))?;
         let doc = format::validate_for_catalog(raw_md, spec.id, spec.group, spec.required_vars)?;
-        self.write_disk(spec, &doc.raw).await?;
-        let source = if let Some(s3_cfg) = self.current_s3() {
-            Self::upload_s3(&s3_cfg, spec, &doc.raw)
-                .await
-                .map_err(SoulError::Storage)?;
-            SoulSource::S3
-        } else {
-            SoulSource::Disk
+        let s3 = self.current_s3();
+        let (saved, default) = (fingerprint(&doc.raw), fingerprint(spec.seed_md));
+        let record = self.read_record(spec, s3.as_ref()).await?;
+        let from_the_code = came_from_the_code(spec, record.as_ref(), &saved);
+        let new_record = match (saved == default, from_the_code) {
+            (true, false) => Some(SoulRecord::Defaults(vec![default])),
+            (false, true) => Some(SoulRecord::Edited),
+            _ => None,
         };
+        let write_record = async {
+            match &new_record {
+                Some(record) => self.write_record(spec, s3.as_ref(), record).await,
+                None => Ok(()),
+            }
+        };
+        futures::try_join!(self.write_text(spec, s3.as_ref(), &doc.raw), write_record)?;
+        let source = if s3.is_some() { SoulSource::S3 } else { SoulSource::Disk };
         Ok(self.put_cache(spec, doc, source))
     }
 

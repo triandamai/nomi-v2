@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { hexToOklab } from './taste_index.mjs';
 
 export const CANONICAL_MODULES_V2 = [
 	'profile',
@@ -312,14 +313,44 @@ function deriveRealBrandName(rawDom = {}, slug = 'extracted-reference') {
 	return titleFromSlug(slug);
 }
 
-function derivePaletteRoles(paletteClusters = []) {
-	const findRole = (r, fallback) => paletteClusters.find((c) => c.role === r)?.hex || fallback;
-	const ground = findRole('ground', paletteClusters[0]?.hex || '#ffffff');
+const COLOURFUL = 0.08;
+const READABLE = 4.5;
+
+function chroma(hex) {
+	const { a, b } = hexToOklab(hex);
+	return Math.hypot(a, b);
+}
+
+export const isColourful = (hex) => chroma(hex) >= COLOURFUL;
+
+export function contrast(hexA, hexB) {
+	const [light, dark] = [hexToOklab(hexA).L ** 3, hexToOklab(hexB).L ** 3].sort((x, y) => y - x);
+	return (light + 0.05) / (dark + 0.05);
+}
+
+function solidHex(css = '') {
+	const rgb = String(css).match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+	return rgb ? `#${rgb.slice(1).map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}` : null;
+}
+
+const BROWSER_LINK_BLUE = '#0000ee';
+
+export function derivePaletteRoles(measured = [], buttonProbes = []) {
+	const paletteClusters = measured.filter((c) => c.hex?.toLowerCase() !== BROWSER_LINK_BLUE);
+	const marked = (role) => paletteClusters.find((c) => c.role === role)?.hex;
+	const ground = marked('ground') || paletteClusters[0]?.hex || '#ffffff';
 	const isDark = hexLuminance(ground) < 0.35;
-	const surface = findRole('surface', isDark ? '#141519' : '#f5f5f4');
-	const ink = findRole('ink', isDark ? '#f5f6f8' : '#111214');
-	const muted = findRole('muted', isDark ? '#8a8f98' : '#6b7280');
-	const accent = findRole('accent', isDark ? '#5e6ad2' : '#2563eb');
+	const readable = paletteClusters.filter((c) => c.hex !== ground).sort((x, y) => contrast(y.hex, ground) - contrast(x.hex, ground))[0]?.hex;
+	const markedInk = paletteClusters.find((c) => c.role === 'ink' && contrast(c.hex, ground) >= READABLE)?.hex;
+	const ink = markedInk || readable || (isDark ? '#ffffff' : '#000000');
+	const surface = paletteClusters.find((c) => c.role === 'surface' && !isColourful(c.hex) && contrast(c.hex, ink) >= READABLE)?.hex || ground;
+	const quiet = paletteClusters.find((c) => c.role === 'ink' && !isColourful(c.hex) && contrast(c.hex, ground) >= 3 && contrast(c.hex, ground) < contrast(ink, ground) * 0.7);
+	const muted = marked('muted') || quiet?.hex || ink;
+	const mainButton = buttonProbes.filter((probe) => probe.variant === 'primary_cta').map((probe) => solidHex(probe.defaultStyle?.backgroundColor)).find((hex) => hex && isColourful(hex));
+	const markedAccent = marked('accent');
+	const strength = (c) => chroma(c.hex) * Math.log2(2 + (c.count || 0));
+	const mostColourful = paletteClusters.filter((c) => c.hex !== ground && isColourful(c.hex)).sort((x, y) => strength(y) - strength(x))[0]?.hex;
+	const accent = mainButton || (markedAccent && isColourful(markedAccent) ? markedAccent : mostColourful) || ink;
 	return { isDark, ground, surface, ink, muted, accent };
 }
 
@@ -472,7 +503,7 @@ function buildStyleRationale({ mode, palette, primaryFont, bodyFont, maxCols, ha
 export function synthesizeBrandSystem(rawDom = {}, options = {}) {
 	const anonymize = options.anonymize === true;
 	const slug = options.slug || 'extracted-reference';
-	const palette = derivePaletteRoles(rawDom.paletteClusters || []);
+	const palette = derivePaletteRoles(rawDom.paletteClusters || [], rawDom.buttonProbes || []);
 	const mode = palette.isDark ? 'dark' : 'light';
 	const archetype = options.archetype || (palette.isDark ? 'dark-technical' : 'light-editorial');
 	const vertical = options.vertical || 'Productivity & SaaS';

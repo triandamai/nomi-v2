@@ -2,21 +2,21 @@
   "version": 1,
   "storyId": "BUILD-09",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "build-09-main",
-      "title": "BUILD-09 — Ordered Koda Turn Queue & Owner Publish Approvals",
+      "title": "BUILD-09 — Turn Queue & Publish Requests",
       "frameIds": [
-        "build-09-queue",
-        "build-09-deployed"
+        "build-09-workspace",
+        "build-09-publish"
       ]
     }
   ],
   "frames": [
     {
-      "id": "build-09-queue",
-      "name": "1 · FIFO Prompt Queue & Publish Request Card",
+      "id": "build-09-workspace",
+      "name": "1 · Collaborative chat & queue",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -24,19 +24,16 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "Prompts queue sequentially for Koda while owner reviews Siti Rahma publish request.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Shared Build Workspace chat with Koda turn coordination.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-09/queue-requests-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-09/queue-requests-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
       }
     },
     {
-      "id": "build-09-deployed",
-      "name": "2 · Approved & Published to Live URL",
+      "id": "build-09-publish",
+      "name": "2 · Publish approval flow",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -44,31 +41,23 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "Owner approval triggers live production deploy recorded in Deployments.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Review and approve publish changes with teammates.",
       "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-07/deployments-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-07/deployments-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-dialog-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-dialog-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "build-09-e1",
-      "fromFrameId": "build-09-queue",
-      "toFrameId": "build-09-deployed",
+      "fromFrameId": "build-09-workspace",
+      "toFrameId": "build-09-publish",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Approve & Publish",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.935,
-        "ry": 0.033,
-        "targetLabel": "Publish 1 changes"
-      }
+      "label": "Request publish",
+      "kind": "happy"
     }
   ]
 }

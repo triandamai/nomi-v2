@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "APPS-01",
   "route": "/(app)/projects",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "apps-01-main",
-      "title": "APPS-01 — Apps Hub: Search, Filter & Open Workspace",
+      "title": "APPS-01 — Apps Hub",
       "frameIds": [
         "apps-01-desktop",
         "apps-01-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "apps-01-desktop",
-      "name": "1 · Apps Grid (Web, Presentation, Video)",
+      "name": "1 · Apps list (Desktop)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,19 +25,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "agents": [
-        "koda",
-        "sora"
-      ],
-      "caption": "Filter All / Live / Building apps with live status badges and instant Open or Export.",
+      "caption": "Unified v4 Apps Hub on AppShell with simplified ProjectCard grid and filter controls.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-01/projects-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-01/projects-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-01/apps-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-desktop-light.webp"
       }
     },
     {
       "id": "apps-01-mobile",
-      "name": "Mobile · Apps Hub (390px)",
+      "name": "2 · Apps list (Mobile 390px)",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -46,10 +42,10 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "390px single-column v4 app cards with bottom search pill.",
+      "caption": "390px mobile Apps Hub with slide-push drawer and adaptive full-width card actions.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-01/projects-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-01/projects-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-01/apps-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-mobile-light.webp"
       }
     }
   ],

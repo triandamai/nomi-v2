@@ -2,22 +2,21 @@
   "version": 1,
   "storyId": "APPS-03",
   "route": "/(app)/projects",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "apps-03-main",
-      "title": "APPS-03 — Rename, Move Workspace, Transfer Ownership or Delete App",
+      "title": "APPS-03 — Manage an App",
       "frameIds": [
-        "apps-03-list",
-        "apps-03-settings",
-        "apps-03-mobile"
+        "apps-03-hub",
+        "apps-03-domain"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-03-list",
-      "name": "1 · App Card Housekeeping Actions",
+      "id": "apps-03-hub",
+      "name": "1 · App cards & actions",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -26,15 +25,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Card menu for Rename, Duplicate, Move workspace, or Delete.",
+      "caption": "Open workspace, export, or manage app settings from each ProjectCard.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-01/projects-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-01/projects-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-01/apps-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-desktop-light.webp"
       }
     },
     {
-      "id": "apps-03-settings",
-      "name": "2 · Project Settings, Transfer, Takedown & Typed Delete",
+      "id": "apps-03-domain",
+      "name": "2 · App settings & domain",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -42,54 +41,23 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1?open=settings",
-      "caption": "States exact impact on live URL, database, and collaborators before typed confirmation.",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Configure subdomain, custom domains, and workspace settings inline.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-03/projects-manage-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-03/projects-manage-desktop-light.webp"
-      }
-    },
-    {
-      "id": "apps-03-mobile",
-      "name": "Mobile · App Management (390px)",
-      "x": 2840,
-      "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "390px mobile card actions.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/APPS-01/projects-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-01/projects-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-domain-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-domain-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "apps-03-e1",
-      "fromFrameId": "apps-03-list",
-      "toFrameId": "apps-03-settings",
+      "fromFrameId": "apps-03-hub",
+      "toFrameId": "apps-03-domain",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Project settings",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.151,
-        "ry": 0.343,
-        "targetLabel": "Projects from Warung Kopi Team"
-      }
-    },
-    {
-      "id": "apps-03-e2",
-      "fromFrameId": "apps-03-settings",
-      "toFrameId": "apps-03-mobile",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Manage app",
+      "kind": "happy"
     }
   ]
 }

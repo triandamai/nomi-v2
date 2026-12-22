@@ -54,6 +54,7 @@ pub struct RenderedScreenshot {
     pub screens: Vec<ScreenInfo>,
     pub elements: Vec<ElementBox>,
     pub diagnostics: Vec<String>,
+    pub balance: Vec<String>,
 }
 
 /// Renders a `.pen` preview (one or more `(path, content)` files) into a PNG screenshot.
@@ -100,6 +101,8 @@ pub fn render_pen_screenshot_with_assets(
 
     // Automated taste & anti-slop checks (contrast, type hierarchy, border soup, slop colors, placeholders).
     audit_taste_diagnostics(&laid_out_screens, reference_mode, &mut diagnostics);
+
+    let balance: Vec<String> = laid_out_screens.iter().filter(|screen| !is_design_system(&screen.id, &screen.name)).flat_map(balance_of).collect();
 
     let screens_summary: Vec<ScreenInfo> = laid_out_screens
         .iter()
@@ -148,6 +151,7 @@ pub fn render_pen_screenshot_with_assets(
         screens: screens_summary,
         elements,
         diagnostics,
+        balance,
     })
 }
 
@@ -1103,6 +1107,7 @@ struct TextData {
     line_height_px: f64,
     letter_spacing: f64,
     align: String,
+    vertical_align: String,
     overflow: Option<String>,
     tabular_nums: bool,
 }
@@ -1255,6 +1260,7 @@ fn layout_node(
             let line_height_px = if lh_raw < 5.0 { font_size * lh_raw } else { lh_raw };
             let letter_spacing = resolve_number(raw.get("letterSpacing"), ctx, diagnostics).unwrap_or(0.0);
             let align = node_str(raw, "textAlign").unwrap_or("left").to_string();
+            let vertical_align = node_str(raw, "textAlignVertical").unwrap_or("top").trim().to_ascii_lowercase();
             let fixed_width = node_str(raw, "textGrowth") == Some("fixed-width");
             let overflow = node_str(raw, "textOverflow").and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
                 "ellipsis" => Some("ellipsis".to_string()),
@@ -1357,6 +1363,7 @@ fn layout_node(
                     line_height_px,
                     letter_spacing,
                     align,
+                    vertical_align,
                     overflow,
                     tabular_nums,
                 }),
@@ -1483,6 +1490,17 @@ fn layout_node(
                 } else {
                     parse_size(rc.get("width"), ctx, diagnostics)
                 };
+                let has_no_width = match main_spec {
+                    SizeSpec::Fixed(_) => false,
+                    SizeSpec::Fill(_) => inner_w.is_none(),
+                    SizeSpec::Fit(_) => true,
+                };
+                if !is_vertical && has_no_width && node_str(rc, "type") == Some("text") && node_str(rc, "textGrowth") == Some("fixed-width") {
+                    diagnostics.push(format!(
+                        "Text `{}` in row `{id}` wraps (`textGrowth: fixed-width`) but has no width to wrap to, so it can collapse to one letter per line; set `width: fit_content` and remove `textGrowth`.",
+                        node_str(rc, "id").unwrap_or("text")
+                    ));
+                }
                 if matches!(main_spec, SizeSpec::Fill(_)) {
                     fill_count += 1;
                     first_pass.push(None);
@@ -1588,6 +1606,32 @@ fn layout_node(
                         "Node `{}` ({:.0}x{:.0} at {:.0},{:.0}) overflows parent `{}` ({:.0}x{:.0}).",
                         child.id, child.w, child.h, child.x, child.y, id, w, h
                     ));
+                }
+            }
+
+            // Snap optical SVG text-anchor for horizontal flex rows so right-aligned trailing prices
+            // pin cleanly to the exact right edge and single centered button labels sit dead-center.
+            if !is_vertical {
+                if matches!(justify, "space-between" | "space_between" | "end") && children.len() > 1 {
+                    if let Some(last) = children.last_mut() {
+                        if last.kind == "text" {
+                            if let Some(td) = last.text.as_mut() {
+                                if td.lines.len() <= 1 && td.align == "left" {
+                                    td.align = "right".to_string();
+                                }
+                            }
+                        }
+                    }
+                } else if justify == "center" && children.len() == 1 {
+                    if let Some(only) = children.first_mut() {
+                        if only.kind == "text" {
+                            if let Some(td) = only.text.as_mut() {
+                                if td.lines.len() <= 1 && td.align == "left" {
+                                    td.align = "center".to_string();
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1920,7 +1964,14 @@ fn emit_node_svg(
                     );
                     let _ = writeln!(body, r#"<g clip-path="url(#{cid})">"#);
                 }
-                let baseline_offset = td.font_size * 0.85;
+                let half_leading = (td.line_height_px - td.font_size).max(0.0) / 2.0;
+                let spare = (node.h - td.lines.len() as f64 * td.line_height_px).max(0.0);
+                let drop = match td.vertical_align.as_str() {
+                    "center" | "middle" => spare / 2.0,
+                    "bottom" | "end" => spare,
+                    _ => 0.0,
+                };
+                let baseline_offset = drop + half_leading + td.font_size * 0.80;
                 for (i, line) in td.lines.iter().enumerate() {
                     let ty = oy + baseline_offset + (i as f64) * td.line_height_px;
                     let _ = writeln!(
@@ -2026,16 +2077,16 @@ fn emit_stroke_svg(body: &mut String, x: f64, y: f64, w: f64, h: f64, radii: [f6
         );
     } else {
         if stroke.top > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{x:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + stroke.top / 2.0, x + w, y + stroke.top / 2.0, stroke.top);
+            let _ = writeln!(body, r#"<line x1="{x:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + stroke.top / 2.0, x + w, y + stroke.top / 2.0, stroke.top);
         }
         if stroke.bottom > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{x:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + h - stroke.bottom / 2.0, x + w, y + h - stroke.bottom / 2.0, stroke.bottom);
+            let _ = writeln!(body, r#"<line x1="{x:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, y + h - stroke.bottom / 2.0, x + w, y + h - stroke.bottom / 2.0, stroke.bottom);
         }
         if stroke.left > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + stroke.left / 2.0, x + stroke.left / 2.0, y + h, stroke.left);
+            let _ = writeln!(body, r#"<line x1="{:.2}" y1="{y:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + stroke.left / 2.0, x + stroke.left / 2.0, y + h, stroke.left);
         }
         if stroke.right > 0.0 {
-            let _ = writeln!(body, r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{:.1}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + w - stroke.right / 2.0, x + w - stroke.right / 2.0, y + h, stroke.right);
+            let _ = writeln!(body, r#"<line x1="{:.2}" y1="{y:.2}" x2="{:.2}" y2="{:.2}" stroke="{hex}" stroke-opacity="{alpha:.3}" stroke-width="{:.2}"/>"#, x + w - stroke.right / 2.0, x + w - stroke.right / 2.0, y + h, stroke.right);
         }
     }
 }
@@ -2043,14 +2094,25 @@ fn emit_stroke_svg(body: &mut String, x: f64, y: f64, w: f64, h: f64, radii: [f6
 fn rounded_rect_path(x: f64, y: f64, w: f64, h: f64, radii: [f64; 4]) -> String {
     let max_r = (w / 2.0).min(h / 2.0).max(0.0);
     let [tl, tr, br, bl] = radii.map(|r| r.clamp(0.0, max_r));
-    format!(
-        "M {:.1} {:.1} H {:.1} Q {:.1} {:.1} {:.1} {:.1} V {:.1} Q {:.1} {:.1} {:.1} {:.1} H {:.1} Q {:.1} {:.1} {:.1} {:.1} V {:.1} Q {:.1} {:.1} {:.1} {:.1} Z",
-        x + tl, y,
-        x + w - tr, x + w, y, x + w, y + tr,
-        y + h - br, x + w, y + h, x + w - br, y + h,
-        x + bl, x, y + h, x, y + h - bl,
-        y + tl, x, y, x + tl, y
-    )
+    let mut d = String::with_capacity(128);
+    let _ = write!(d, "M {:.2} {:.2} H {:.2}", x + tl, y, x + w - tr);
+    if tr > 0.05 {
+        let _ = write!(d, " A {tr:.2} {tr:.2} 0 0 1 {:.2} {:.2}", x + w, y + tr);
+    }
+    let _ = write!(d, " V {:.2}", y + h - br);
+    if br > 0.05 {
+        let _ = write!(d, " A {br:.2} {br:.2} 0 0 1 {:.2} {:.2}", x + w - br, y + h);
+    }
+    let _ = write!(d, " H {:.2}", x + bl);
+    if bl > 0.05 {
+        let _ = write!(d, " A {bl:.2} {bl:.2} 0 0 1 {:.2} {:.2}", x, y + h - bl);
+    }
+    let _ = write!(d, " V {:.2}", y + tl);
+    if tl > 0.05 {
+        let _ = write!(d, " A {tl:.2} {tl:.2} 0 0 1 {:.2} {:.2}", x + tl, y);
+    }
+    d.push_str(" Z");
+    d
 }
 
 // -----------------------------------------------------------------------------
@@ -2366,6 +2428,21 @@ struct ScreenTasteStats {
     real_images: usize,
 }
 
+pub(crate) const MISSING_PHOTOS: &str = "Taste (imagery)";
+
+fn is_photo_placeholder(text: &str) -> bool {
+    const LABEL_WORDS: usize = 3;
+    let text = text.to_lowercase();
+    let (lead, rest) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
+    let rest = rest.trim_start();
+    let names_a_picture = rest.is_empty() || rest.starts_with(['·', '-']);
+    match lead {
+        "photo" => names_a_picture,
+        "foto" | "gambar" | "ilustrasi" => names_a_picture || rest.split_whitespace().count() <= LABEL_WORDS,
+        _ => false,
+    }
+}
+
 fn walk_taste(
     node: &LaidOutNode,
     parent_bg: [f64; 3],
@@ -2510,7 +2587,7 @@ fn walk_taste(
         let trimmed = joined.trim();
         if !trimmed.is_empty() {
             stats.font_sizes.push(td.font_size);
-            if trimmed.starts_with("Photo ·") || trimmed.starts_with("Photo -") || trimmed == "Photo" {
+            if is_photo_placeholder(trimmed) {
                 stats.photo_placeholders += 1;
             }
             if !has_image_or_grad {
@@ -2559,14 +2636,14 @@ fn walk_taste(
     }
 }
 
+fn is_design_system(id: &str, name: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    ["design-system", "design_system", "tokens"].iter().any(|word| id.contains(word)) || name.to_ascii_lowercase().contains("design system")
+}
+
 fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diagnostics: &mut Vec<String>) {
     for screen in screens {
-        let lower_id = screen.id.to_ascii_lowercase();
-        let lower_name = screen.name.to_ascii_lowercase();
-        let is_ds = lower_id.contains("design-system")
-            || lower_id.contains("design_system")
-            || lower_id.contains("tokens")
-            || lower_name.contains("design system");
+        let is_ds = is_design_system(&screen.id, &screen.name);
 
         let default_bg = if screen.theme == "dark" {
             [0.09, 0.09, 0.11]
@@ -2698,7 +2775,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
 
         if !is_ds && stats.photo_placeholders >= 2 && stats.real_images == 0 {
             diagnostics.push(format!(
-                "Taste (imagery) on `{}`: {} `Photo · ...` text placeholders and 0 real images — generate 1–2 bespoke visuals with `generate_image` and apply them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
+                "{MISSING_PHOTOS} on `{}`: {} `Photo · ...` text placeholders and 0 real images — generate 1–2 bespoke visuals with `generate_image` and apply them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
                 screen.id, stats.photo_placeholders
             ));
         }
@@ -2735,6 +2812,77 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
             }
         }
     }
+}
+
+const EMPTY_SHARE_OF_SCREEN: f64 = 0.35;
+const TALLEST_CARD_SHARE_OF_SCREEN: f64 = 0.6;
+const NARROWEST_CARD: f64 = 120.0;
+const EMPTY_SHARE_OF_CARD: f64 = 0.45;
+const EMPTY_CARD_SPACE: f64 = 120.0;
+const STRETCHED_CARDS_NAMED: usize = 3;
+
+struct EmptySpace {
+    above: f64,
+    below: f64,
+}
+
+impl EmptySpace {
+    fn sinks_to_the_bottom(&self, at_least: f64) -> bool {
+        self.below >= at_least && self.below > self.above * 2.0
+    }
+}
+
+fn is_visible_content(node: &LaidOutNode) -> bool {
+    node.children.is_empty() && (node.kind != "frame" || !node.fills.is_empty())
+        || node.fills.iter().any(|fill| matches!(fill, ResolvedFill::Image { .. }))
+}
+
+fn content_span(node: &LaidOutNode, top: f64) -> Option<(f64, f64)> {
+    if is_visible_content(node) {
+        return Some((top, top + node.h));
+    }
+    node.children.iter().filter_map(|child| content_span(child, top + child.y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+fn empty_space(node: &LaidOutNode) -> Option<EmptySpace> {
+    content_span(node, 0.0).map(|(top, bottom)| EmptySpace { above: top.max(0.0), below: node.h - bottom })
+}
+
+fn stretched_cards(node: &LaidOutNode, tallest: f64, found: &mut Vec<String>) {
+    for child in &node.children {
+        let is_card = child.kind == "frame"
+            && (!child.fills.is_empty() || child.stroke.is_some())
+            && child.w >= NARROWEST_CARD
+            && child.h <= tallest
+            && contains_text_node(child);
+        let enough_to_notice = EMPTY_CARD_SPACE.max(child.h * EMPTY_SHARE_OF_CARD);
+        match empty_space(child).filter(|space| is_card && space.sinks_to_the_bottom(enough_to_notice)) {
+            Some(space) => found.push(format!("`{}` ({:.0}px tall, {:.0}px of it empty)", child.id, child.h, space.below)),
+            None => stretched_cards(child, tallest, found),
+        }
+    }
+}
+
+fn balance_of(screen: &LaidOutScreen) -> Vec<String> {
+    let mut problems = Vec::new();
+    let height = screen.node.h;
+    if let Some(space) = empty_space(&screen.node).filter(|space| space.sinks_to_the_bottom(height * EMPTY_SHARE_OF_SCREEN)) {
+        problems.push(format!(
+            "Layout (balance) on `{}`: the bottom {:.0}px of {height:.0}px are empty — add the next real section or give the content more room; never leave the screen half finished.",
+            screen.id, space.below
+        ));
+    }
+    let mut stretched = Vec::new();
+    stretched_cards(&screen.node, height * TALLEST_CARD_SHARE_OF_SCREEN, &mut stretched);
+    if !stretched.is_empty() {
+        stretched.truncate(STRETCHED_CARDS_NAMED);
+        problems.push(format!(
+            "Layout (balance) on `{}`: stretched cards {} — let them hug their content or fill them with something useful.",
+            screen.id,
+            stretched.join(", ")
+        ));
+    }
+    problems
 }
 
 #[derive(Default)]
@@ -3205,6 +3353,62 @@ mod tests {
 
         let light_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("mint-light-pos"), None).unwrap();
         assert!(light_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", light_shot.diagnostics);
+    }
+
+    fn balance_problems(screen: Value) -> Vec<String> {
+        let pen = json!({"version": "1.0", "children": [screen]}).to_string();
+        render_pen_screenshot(&[("canvas.pen", &pen)], None, None).unwrap().balance
+    }
+
+    fn booking_screen(justify: &str, rows: usize) -> Value {
+        let rows: Vec<Value> = (0..rows)
+            .map(|n| json!({"type": "text", "id": format!("row-{n}"), "content": "Budi Santoso, 26 Jul 2026", "fontSize": 16, "fill": "#18181B"}))
+            .collect();
+        json!({
+            "type": "frame", "id": "booking", "name": "Booking", "x": 0, "y": 0, "width": 390, "height": 844,
+            "layout": "vertical", "gap": 24, "padding": 24, "justifyContent": justify, "fill": "#FFFFFF", "children": rows
+        })
+    }
+
+    #[test]
+    fn a_screen_that_stops_halfway_is_called_half_empty() {
+        let found = balance_problems(booking_screen("start", 5));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("`booking`") && found[0].contains("empty"), "{}", found[0]);
+    }
+
+    #[test]
+    fn a_full_screen_and_a_centred_one_are_not_half_empty() {
+        assert_eq!(balance_problems(booking_screen("start", 18)), Vec::<String>::new());
+        assert_eq!(balance_problems(booking_screen("center", 3)), Vec::<String>::new());
+    }
+
+    fn row_of_cards(short_card_height: Value) -> Value {
+        let card = |id: &str, height: Value, lines: usize| {
+            let lines: Vec<Value> = (0..lines)
+                .map(|n| json!({"type": "text", "id": format!("{id}-{n}"), "content": "Rp 249.000", "fontSize": 16, "fill": "#18181B"}))
+                .collect();
+            json!({"type": "frame", "id": id, "width": "fill_container", "height": height, "layout": "vertical", "gap": 16, "padding": 20, "fill": "#F4F4F5", "children": lines})
+        };
+        let filler: Vec<Value> =
+            (0..8).map(|n| json!({"type": "text", "id": format!("below-{n}"), "content": "Pesanan hari ini", "fontSize": 16, "fill": "#18181B"})).collect();
+        let mut children = vec![json!({
+            "type": "frame", "id": "cards", "width": "fill_container", "layout": "horizontal", "gap": 16,
+            "children": [card("tall", json!(360), 9), card("short", short_card_height, 2)]
+        })];
+        children.extend(filler);
+        json!({
+            "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900,
+            "layout": "vertical", "gap": 32, "padding": 40, "fill": "#FFFFFF", "children": children
+        })
+    }
+
+    #[test]
+    fn a_card_much_taller_than_what_it_holds_is_called_stretched() {
+        let found = balance_problems(row_of_cards(json!(360)));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("`short`") && found[0].contains("stretched"), "{}", found[0]);
+        assert_eq!(balance_problems(row_of_cards(json!("fit_content"))), Vec::<String>::new());
     }
 
     #[test]
@@ -3788,5 +3992,171 @@ mod tests {
             "referenceMode must still emit Taste (contrast) for low-contrast text, got: {:?}",
             low_contrast.diagnostics
         );
+    }
+
+    #[test]
+    fn rounded_rect_path_uses_true_circular_arcs_not_quadratic_parabolas() {
+        let pill = rounded_rect_path(0.0, 0.0, 120.0, 36.0, [999.0; 4]);
+        assert!(
+            pill.contains("A 18.00 18.00 0 0 1"),
+            "pill corners should use true circular SVG arcs (A 18.00 18.00), got: {pill}"
+        );
+        assert!(
+            !pill.contains(" Q "),
+            "rounded_rect_path must not use quadratic Q parabolas, got: {pill}"
+        );
+
+        let sharp = rounded_rect_path(10.0, 20.0, 40.0, 40.0, [0.0; 4]);
+        assert!(!sharp.contains(" A "), "zero radius should emit clean lines without arcs: {sharp}");
+    }
+
+    #[test]
+    fn text_sits_where_its_vertical_alignment_says() {
+        let baseline = |alignment: &str| {
+            let doc = json!({ "children": [{ "type": "frame", "id": "tombol", "width": 200, "height": 100, "layout": "none", "fill": "#FFFFFF", "children": [
+                { "type": "text", "id": "label", "content": "Bayar", "width": 200, "height": 100, "fontSize": 20, "lineHeight": 1.5, "textAlignVertical": alignment, "fill": "#111111" }
+            ] }] })
+            .to_string();
+            let fontdb = crate::fonts::FontCache::global().current_db();
+            let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+            let (svg, _, _, _, _, _, _) = render_screen_svg(&screens[0]);
+            let text = &svg[svg.find("<text").expect("the label should be drawn")..];
+            let y = &text[text.find(" y=\"").unwrap() + 4..];
+            y[..y.find('"').unwrap()].parse::<f64>().unwrap()
+        };
+
+        assert_eq!(baseline("top"), 21.0);
+        assert_eq!(baseline("center"), 56.0);
+        assert_eq!(baseline("middle"), 56.0);
+        assert_eq!(baseline("bottom"), 91.0);
+        assert_eq!(baseline("end"), 91.0);
+    }
+
+    #[test]
+    fn button_text_uses_optical_half_leading_baseline_centering() {
+        let doc = json!({
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "btn-test",
+                    "x": 0, "y": 0, "width": 200, "height": 40,
+                    "layout": "horizontal", "justifyContent": "center", "alignItems": "center",
+                    "cornerRadius": 12, "fill": "#111111",
+                    "children": [
+                        {
+                            "type": "text",
+                            "id": "btn-label",
+                            "content": "Dine-In",
+                            "fontSize": 14,
+                            "lineHeight": 1.4,
+                            "fill": "#FFFFFF",
+                            "width": "fit_content"
+                        }
+                    ]
+                }
+            ]
+        });
+        let doc_str = doc.to_string();
+        let fontdb = crate::fonts::FontCache::global().current_db();
+        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let svg = render_screen_svg(&screens[0]).0;
+        let y_start = svg.find("<text ").and_then(|t| svg[t..].find(" y=\"").map(|y| t + y + 4)).expect("svg text y attribute");
+        let y_end = svg[y_start..].find('"').unwrap() + y_start;
+        let y_val: f64 = svg[y_start..y_end].parse().unwrap();
+        // Inside 40px height, 14px text at 1.4 lineHeight (19.6px box starts at y=10.2):
+        // half-leading = 2.8px, optical baseline = 10.2 + 2.8 + 14*0.80 = 24.2px (vs old shifted-up 22.1px).
+        assert!(
+            (23.5..=25.0).contains(&y_val),
+            "expected optically centered baseline in [23.5, 25.0], got y={y_val} in svg: {svg}"
+        );
+    }
+
+    #[test]
+    fn space_between_trailing_price_pins_to_end_anchor() {
+        let doc = json!({
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "catalog",
+                    "x": 0, "y": 0, "width": 400, "height": 120,
+                    "layout": "vertical", "padding": 0,
+                    "fill": "#FFFFFF",
+                    "children": [
+                        {
+                            "type": "frame",
+                            "id": "row-1",
+                            "width": "fill_container", "height": 48,
+                            "layout": "horizontal", "justifyContent": "space-between", "alignItems": "center",
+                            "padding": [0, 16],
+                            "children": [
+                                { "type": "text", "id": "l1", "content": "Scaling", "fontSize": 14, "fill": "#111111" },
+                                { "type": "text", "id": "p1", "content": "Rp 1.250.000", "fontSize": 14, "fill": "#111111", "width": "fit_content" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "row-2",
+                            "width": "fill_container", "height": 48,
+                            "layout": "horizontal", "justifyContent": "space-between", "alignItems": "center",
+                            "padding": [0, 16],
+                            "children": [
+                                { "type": "text", "id": "l2", "content": "Konsultasi", "fontSize": 14, "fill": "#111111" },
+                                { "type": "text", "id": "p2", "content": "Rp 250.000", "fontSize": 14, "fill": "#111111", "width": "fit_content" }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        });
+        let doc_str = doc.to_string();
+        let fontdb = crate::fonts::FontCache::global().current_db();
+        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let svg = render_screen_svg(&screens[0]).0;
+        assert!(
+            svg.contains(r#"x="384.0" y=""#) || svg.contains(r#"text-anchor="end""#),
+            "trailing price in space-between row must anchor right at exact inner right edge (384.0), got: {svg}"
+        );
+        let end_count = svg.matches(r#"text-anchor="end""#).count();
+        assert_eq!(end_count, 2, "both trailing prices must use text-anchor=end, got {end_count} in: {svg}");
+    }
+
+    #[test]
+    fn photo_placeholders_are_seen_in_indonesian_too_but_not_in_copy() {
+        for placeholder in ["Photo · Coffee cup", "Photo", "Foto kaos", "Foto · Interior", "Gambar produk", "Ilustrasi toko"] {
+            assert!(is_photo_placeholder(placeholder), "{placeholder}");
+        }
+        for copy in ["Fotografer Budi Santoso", "Foto produkmu tampil lebih rapi di toko sendiri", "Gambaran umum", "Photography"] {
+            assert!(!is_photo_placeholder(copy), "{copy}");
+        }
+    }
+
+    #[test]
+    fn a_wrapping_label_in_a_hugging_row_is_flagged() {
+        let screen = |label: Value| {
+            json!({
+                "version": "1.0",
+                "children": [{
+                    "type": "frame", "id": "toko", "layout": "vertical", "width": 400, "height": 300, "padding": 24, "fill": "#FFFFFF",
+                    "children": [{"type": "frame", "id": "cta", "layout": "horizontal", "padding": [14, 24], "fill": "#111827", "children": [label]}]
+                }]
+            })
+            .to_string()
+        };
+        let flagged = |label: Value| {
+            let pen = screen(label);
+            let shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], None, None).unwrap();
+            shot.diagnostics.iter().any(|d| d.contains("`cta-label`") && d.contains("fit_content"))
+        };
+        let label = |extra: Value| {
+            let mut node = json!({"type": "text", "id": "cta-label", "content": "Shop di Shopify", "fontSize": 16, "fill": "#FFFFFF"});
+            node.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            node
+        };
+        assert!(flagged(label(json!({"textGrowth": "fixed-width", "width": "fit_content"}))));
+        assert!(flagged(label(json!({"textGrowth": "fixed-width", "width": "fill_container"}))));
+        assert!(!flagged(label(json!({"width": "fit_content"}))));
+        assert!(!flagged(label(json!({"textGrowth": "fixed-width", "width": 160}))));
     }
 }

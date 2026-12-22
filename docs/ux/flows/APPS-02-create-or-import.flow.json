@@ -2,22 +2,21 @@
   "version": 1,
   "storyId": "APPS-02",
   "route": "/(app)/projects",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-21T17:00:58.853Z",
   "sections": [
     {
       "id": "apps-02-main",
-      "title": "APPS-02 — Create Web / Deck / Video App or Import GitHub Repo",
+      "title": "APPS-02 — Create or Import App",
       "frameIds": [
-        "apps-02-create",
-        "apps-02-workspace",
-        "apps-02-mobile"
+        "apps-02-hub",
+        "apps-02-create"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-02-create",
-      "name": "1 · Start New App or Import Repo",
+      "id": "apps-02-hub",
+      "name": "1 · Apps Hub entry",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -26,20 +25,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "agents": [
-        "rena",
-        "sora",
-        "koda"
-      ],
-      "caption": "Pick Web app (Rena/Koda), Presentation or Video (Sora), or import from GitHub.",
+      "caption": "Create new app entry directly from the sidebar or hub header.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-02/projects-new-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-02/projects-new-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-01/apps-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-desktop-light.webp"
       }
     },
     {
-      "id": "apps-02-workspace",
-      "name": "2 · Opens in Build Workspace",
+      "id": "apps-02-create",
+      "name": "2 · Create / import dialog",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -47,57 +41,23 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/p1",
-      "agents": [
-        "koda"
-      ],
-      "caption": "Koda scaffolds or reviews the imported repo in /projects/[id].",
-      "captures": {
-        "dark": "docs/ux/flows/captures/BUILD-01/workspace-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/BUILD-01/workspace-desktop-light.webp"
-      }
-    },
-    {
-      "id": "apps-02-mobile",
-      "name": "Mobile · Create App Sheet (390px)",
-      "x": 0,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
       "liveRoute": "/projects",
-      "caption": "390px Apps screen with + trigger.",
+      "caption": "Modal dialog for starting a new app or importing from GitHub.",
       "captures": {
-        "dark": "docs/ux/flows/captures/APPS-01/projects-mobile-dark.webp",
-        "light": "docs/ux/flows/captures/APPS-01/projects-mobile-light.webp"
+        "dark": "docs/ux/flows/captures/APPS-02/apps-create-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-02/apps-create-light.webp"
       }
     }
   ],
   "edges": [
     {
       "id": "apps-02-e1",
-      "fromFrameId": "apps-02-create",
-      "toFrameId": "apps-02-workspace",
+      "fromFrameId": "apps-02-hub",
+      "toFrameId": "apps-02-create",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Start building",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.647,
-        "ry": 0.359,
-        "targetLabel": "Start building"
-      }
-    },
-    {
-      "id": "apps-02-e2",
-      "fromFrameId": "apps-02-create",
-      "toFrameId": "apps-02-mobile",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Create new app",
+      "kind": "happy"
     }
   ]
 }

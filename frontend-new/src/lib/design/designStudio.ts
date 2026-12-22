@@ -39,6 +39,7 @@ export type StudioPreview = {
 	publish_error?: string | null;
 	/** Its OpenPencil `.pen` files, served beside its pages; the canvas draws them. */
 	pen_files?: string[];
+	drawing?: string[];
 	created_at: string;
 };
 /** What publishing a version again came to. */
@@ -232,6 +233,12 @@ export async function loadPenDocument(
 export function isPenPreview(preview: StudioPreview | null): boolean {
 	if (!preview) return false;
 	return (preview.pen_files?.length ?? 0) > 0 || !preview.pages.some((p) => p.path.endsWith('.html'));
+}
+
+export function openingDirection(directions: StudioDirection[], undrawn: string[]): StudioDirection | undefined {
+	const drawn = directions.filter((direction) => !undrawn.includes(direction.id));
+	const choices = drawn.length > 0 ? drawn : directions;
+	return choices.find((direction) => direction.recommended) ?? choices[0];
 }
 
 /** The version asked for (`?version=2`), else the newest; null when there are none. */

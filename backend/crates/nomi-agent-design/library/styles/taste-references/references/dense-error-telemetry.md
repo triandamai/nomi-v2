@@ -2,7 +2,7 @@
 - **Category:** Cloud & Data Infra | **Archetype:** dark-technical | **Mode:** hybrid | **Fonts:** Inter, Inter Tight
 - **Best For:** error monitoring dashboards, APM observability consoles, data-dense dark tables
 
-An inspired interpretation of Sentri's design language — a developer-tools brand built on a deep purple-violet midnight canvas, electric lime accents, and a slightly subversive illustrated personality. The system pairs a custom display sans (chunky,...
+A developer-tools brand built on a deep purple-violet midnight canvas, electric lime accents, and a slightly subversive illustrated personality. The system pairs a custom display sans (chunky,...
 
 ## Measured Tokens (`:root`)
 ```css

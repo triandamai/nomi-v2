@@ -3,17 +3,54 @@ import { m } from '$lib/paraglide/messages';
 import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
-import type { BoardColumn, DeployOverview, ExportSummary, IssueBoard, MetricsRange, ProjectUsage, QueryResult } from '$lib/adapters/api';
+import type {
+	AnalyticsRangeKey,
+	BoardColumn,
+	DeployOverview,
+	ExportSummary,
+	IssueBoard,
+	MetricsRange,
+	ProjectAnalyticsOverview,
+	ProjectEmailOverview,
+	ProjectGeneralSettings,
+	ProjectMediaList,
+	ProjectMemoryDocsOverview,
+	ProjectPersonalizeOverview,
+	ProjectRoadmapOverview,
+	ProjectSeoAuditOverview,
+	ProjectShowcase,
+	ProjectShowcaseUpdateInput,
+	ProjectSkillRecord,
+	ProjectSkillsOverview,
+	ProjectSkillTarget,
+	ProjectUsage,
+	QueryResult,
+	RoadmapInitiative,
+	RoadmapInitiativeStatus,
+	RoadmapMilestone,
+	RoadmapMilestoneStatus,
+	MemoryDocRecord,
+	MemoryDocRevision,
+	MemoryDocScope,
+	PersonalizeScope,
+	ProjectAnalyticsMode,
+	ProjectNotificationPrefs,
+	SeoAuditCheck,
+	SeoAutopilotSettings,
+} from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
-import { toasts } from '$lib/ds/overlays/toasts.svelte';
-import type { PaneView } from '$lib/ds/projects/PaneTabs.svelte';
-import type { SubdomainCheck } from '$lib/ds/projects/SubdomainField.svelte';
+import { toasts } from '$lib/toasts';
 import type { DatabaseView, Monitoring, RelayView, TransferTarget } from '$lib/server/workspace';
 import { analyticsSummary, clientErrorRows, monitorStats, resourceRows, siteStats, sourceRows, topPageRows, trafficBars } from '$lib/projects/monitor';
 import { usageView } from '$lib/projects/usage';
 import { getLocale } from '$lib/paraglide/runtime';
-import type { CodeLine } from '$lib/ds/chat/code';
 import { fileTree, firstFile, quoteLines } from '$lib/projects/code';
+
+export type PaneView = 'preview' | 'design' | 'code' | 'terminal';
+export type SubdomainCheck = { state: 'idle' } | { state: 'checking' } | { state: 'available' } | { state: 'taken'; message: string; suggestions?: string[] };
+export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'comment' | 'punct';
+export type CodeToken = { text: string; kind?: CodeKind };
+export type CodeLine = CodeToken[];
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
@@ -43,7 +80,25 @@ import type { PageData as RoutePageData } from './$types';
 type PageData = Exclude<RoutePageData, { kind: 'presentation' } | { kind: 'video' }>;
 
 /** The desktop's tool sheets (the phone opens the same ones as bottom sheets). */
-export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'seo' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
+export type ToolSheet =
+	| 'deployments'
+	| 'issues'
+	| 'domain'
+	| 'branding'
+	| 'seo'
+	| 'media'
+	| 'email'
+	| 'showcase'
+	| 'analytics'
+	| 'roadmap'
+	| 'personalize'
+	| 'skills'
+	| 'memory'
+	| 'usage'
+	| 'database'
+	| 'settings'
+	| 'people'
+	| 'environment';
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
@@ -106,13 +161,6 @@ export class Workspace {
 			url.searchParams.delete('file');
 			void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
 		});
-		$effect(() => {
-			if (this.sheet !== 'monitor' || !this.liveUrl) return;
-			const asked = this.range;
-			void this.loadMonitoring(asked);
-			const timer = setInterval(() => !document.hidden && void this.loadMonitoring(asked), 30_000);
-			return () => clearInterval(timer);
-		});
 		// The Issues sheet reads the board when it opens, and again while it's open (the crew moves cards too).
 		$effect(() => {
 			if (this.sheet !== 'issues' || !this.project.id) return;
@@ -127,6 +175,51 @@ export class Workspace {
 		});
 		$effect(() => {
 			if (this.sheet === 'database' && this.canRead) void this.loadDatabase(this.dbSource, this.dbTable);
+		});
+		$effect(() => {
+			if (this.sheet !== 'branding' || !this.project.id) return;
+			untrack(() => void this.loadBranding());
+		});
+		$effect(() => {
+			if (this.sheet !== 'seo' || !this.project.id) return;
+			untrack(() => void this.loadSeoAudit());
+		});
+		$effect(() => {
+			if (this.sheet !== 'media' || !this.project.id) return;
+			untrack(() => void this.loadMedia(this.mediaFolder));
+		});
+		$effect(() => {
+			if (this.sheet !== 'email' || !this.project.id) return;
+			untrack(() => void this.loadEmail());
+		});
+		$effect(() => {
+			if (this.sheet !== 'showcase' || !this.project.id) return;
+			untrack(() => void this.loadShowcaseDetail());
+		});
+		$effect(() => {
+			if (this.sheet !== 'analytics' || !this.project.id) return;
+			const range = this.analyticsRange;
+			untrack(() => void this.loadAnalytics(range));
+		});
+		$effect(() => {
+			if (this.sheet !== 'roadmap' || !this.project.id) return;
+			untrack(() => void this.loadRoadmap());
+		});
+		$effect(() => {
+			if (this.sheet !== 'personalize' || !this.project.id) return;
+			untrack(() => void this.loadPersonalize());
+		});
+		$effect(() => {
+			if (this.sheet !== 'memory' || !this.project.id) return;
+			untrack(() => void this.loadMemoryDocs());
+		});
+		$effect(() => {
+			if (this.sheet !== 'skills' || !this.project.id) return;
+			untrack(() => void this.loadSkills());
+		});
+		$effect(() => {
+			if (this.sheet !== 'settings' || !this.project.id) return;
+			untrack(() => void this.loadGeneralSettings());
 		});
 		$effect(() => {
 			if (this.codeOpen && this.codePath) void this.readFile(this.codePath);
@@ -306,6 +399,24 @@ export class Workspace {
 		await this.refresh();
 	}
 
+	cancellingPublish = $state(false);
+	cancelPublish = async (publishId?: string) => {
+		const target = publishId ?? this.deploy?.publishes.find((one) => one.status === 'running')?.id;
+		if (!target || this.cancellingPublish) return;
+		this.cancellingPublish = true;
+		try {
+			const response = await fetch(`/projects/${this.project.id}/deploy?publishId=${encodeURIComponent(target)}`, { method: 'DELETE' }).catch(() => null);
+			if (!response || !response.ok) {
+				const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+				toasts.show({ kind: 'error', title: body?.error || m.action_failed() });
+				return;
+			}
+			await this.refresh();
+		} finally {
+			this.cancellingPublish = false;
+		}
+	};
+
 	// ── The sandbox ───────────────────────────────────────────────────────────────────────────
 	/** The project runs on this device (WebContainer) instead of the sandbox: the person chose "Use your device instead". */
 	readonly onDevice = $derived(Boolean(this.data.deviceRun));
@@ -314,7 +425,7 @@ export class Workspace {
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
-	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.liveUrl ?? this.staticPreview));
+	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
@@ -449,12 +560,22 @@ export class Workspace {
 	seoOgDescription = $state('');
 	seoOgImageUrl = $state('');
 	seoTwitterCard = $state<'summary_large_image' | 'summary'>('summary_large_image');
+	brandingFaviconUrl = $state('');
+	brandingTheme = $state<'system' | 'light' | 'dark'>('system');
+	brandingAccent = $state('#10b981');
+	brandingShowBadge = $state(true);
+	brandingCanHideBadge = $state(true);
+	brandingPlanName = $state('Pro');
+	brandingLoading = $state(false);
+	brandingFailed = $state(false);
+	brandingSaving = $state(false);
+	brandingIconUploading = $state(false);
 	seoSaving = $state(false);
 	seoUploading = $state(false);
 	#seoSyncedFor = '';
 	syncSeoFromProject() {
 		const seo = this.project.seo;
-		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}`;
+		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}:${seo?.favicon_url ?? ''}:${seo?.branding_theme ?? ''}:${seo?.branding_accent ?? ''}:${seo?.show_nomi_badge ?? ''}`;
 		if (key === this.#seoSyncedFor) return;
 		this.#seoSyncedFor = key;
 		this.seoTitle = seo?.title ?? '';
@@ -463,7 +584,105 @@ export class Workspace {
 		this.seoOgDescription = seo?.og_description ?? '';
 		this.seoOgImageUrl = seo?.og_image_url ?? '';
 		this.seoTwitterCard = seo?.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = seo?.favicon_url ?? '';
+		this.brandingTheme = seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : 'system';
+		this.brandingAccent = seo?.branding_accent ?? '#10b981';
+		this.brandingShowBadge = seo?.show_nomi_badge ?? true;
 	}
+	loadBranding = async () => {
+		this.brandingLoading = true;
+		this.brandingFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding`).catch(() => null);
+		this.brandingLoading = false;
+		if (!response?.ok) {
+			this.brandingFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
+		if (!body?.branding) {
+			this.brandingFailed = true;
+			return;
+		}
+		const b = body.branding;
+		this.seoTitle = b.title ?? '';
+		this.seoDescription = b.description ?? '';
+		this.seoOgTitle = b.og_title ?? '';
+		this.seoOgDescription = b.og_description ?? '';
+		this.seoOgImageUrl = b.og_image_url ?? '';
+		this.seoTwitterCard = b.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = b.favicon_url ?? '';
+		this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
+		this.brandingAccent = b.branding_accent ?? '#10b981';
+		this.brandingShowBadge = b.show_nomi_badge ?? true;
+		this.brandingCanHideBadge = body.can_hide_badge;
+		this.brandingPlanName = body.plan_name || 'Free';
+	};
+	saveBranding = async (input: import('$lib/adapters/api').ProjectSeoInput) => {
+		if (this.brandingSaving) return;
+		this.brandingSaving = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.brandingSaving = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.branding_save_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
+		if (body?.branding) {
+			const b = body.branding;
+			this.seoTitle = b.title ?? '';
+			this.seoDescription = b.description ?? '';
+			this.seoOgTitle = b.og_title ?? '';
+			this.seoOgDescription = b.og_description ?? '';
+			this.seoOgImageUrl = b.og_image_url ?? '';
+			this.brandingFaviconUrl = b.favicon_url ?? '';
+			this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
+			this.brandingAccent = b.branding_accent ?? '#10b981';
+			this.brandingShowBadge = b.show_nomi_badge ?? true;
+			this.brandingCanHideBadge = body.can_hide_badge;
+			this.brandingPlanName = body.plan_name || this.brandingPlanName;
+		}
+		toasts.show({ kind: 'success', title: m.branding_saved() });
+		await invalidate('app:workspace-project');
+	};
+	uploadBrandingIcon = async (file: File) => {
+		if (this.brandingIconUploading) return;
+		this.brandingIconUploading = true;
+		const send = () =>
+			fetch(`/projects/${encodeURIComponent(this.project.id)}/branding/icon`, {
+				method: 'POST',
+				headers: { 'content-type': file.type || 'application/octet-stream' },
+				body: file,
+			}).catch(() => null);
+		let response = await send();
+		if (response?.status === 401) {
+			await invalidate('app:workspace-project');
+			response = await send();
+		}
+		this.brandingIconUploading = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.branding_tab_icon_failed() });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as { favicon_url?: string } | null;
+		if (body?.favicon_url) this.brandingFaviconUrl = body.favicon_url;
+		toasts.show({ kind: 'success', title: m.branding_tab_icon_saved() });
+		await invalidate('app:workspace-project');
+	};
+	removeBrandingIcon = async () => {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/branding/icon`, { method: 'DELETE' }).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.branding_tab_icon_failed() });
+			return;
+		}
+		this.brandingFaviconUrl = '';
+		toasts.show({ kind: 'success', title: m.branding_tab_icon_removed() });
+		await invalidate('app:workspace-project');
+	};
 	readonly canEditSeo = $derived((this.deploy?.role ?? null) !== 'viewer');
 	readonly sharePreview = $derived({
 		title: this.seoOgTitle.trim() || this.seoTitle.trim() || this.project.name,
@@ -1008,8 +1227,12 @@ export class Workspace {
 			void invalidate('app:workspace-project');
 		}
 	};
+	handleChatResumed = () => {
+		this.soraTracker = createSoraTracker();
+		void invalidate('app:workspace-project');
+	};
 	readonly buildingOrPublished = $derived(Boolean(this.liveUrl || (this.deploy?.publishes && this.deploy.publishes.length > 0) || this.project.status === 'building' || this.sandboxPhase === 'running'));
-	readonly paneViews = $derived<PaneView[]>(['preview', 'design', 'code', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
+	readonly paneViews = $derived<PaneView[]>(['preview', 'code', 'design', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
 	readonly myName = $derived(this.data.person?.name ?? '');
 	/** Faces are told apart by their initials: yours and everyone else's, made distinct together. */
 	readonly faces = $derived(distinctInitials([this.myName, ...(this.live?.people ?? []).map((person) => person.name)]));
@@ -1392,5 +1615,809 @@ export class Workspace {
 	review = () => {
 		this.view = 'preview';
 		this.workspaceView = 'pane';
+	}
+
+	// ── SEO Audit ─────────────────────────────────────────────────────────────────────────────
+	seoAudit = $state<ProjectSeoAuditOverview | null>(null);
+	seoAuditLoading = $state(false);
+	seoAuditFailed = $state(false);
+	seoAuditRunning = $state(false);
+	seoAutopilotSaving = $state(false);
+	async loadSeoAudit() {
+		this.seoAuditLoading = true;
+		this.seoAuditFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit`).catch(() => null);
+		this.seoAuditLoading = false;
+		if (!response?.ok) {
+			this.seoAuditFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectSeoAuditOverview | null;
+		if (!body) {
+			this.seoAuditFailed = true;
+			return;
+		}
+		this.seoAudit = body;
+	}
+	async runSeoAudit(auditType: 'quick' | 'standard' | 'comprehensive' = 'quick') {
+		if (this.seoAuditRunning) return;
+		this.seoAuditRunning = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/run`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ audit_type: auditType }),
+		}).catch(() => null);
+		this.seoAuditRunning = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.seo_audit_run_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectSeoAuditOverview | null;
+		if (body) this.seoAudit = body;
+		toasts.show({ kind: 'success', title: m.seo_audit_run_done() });
+	}
+	async saveSeoAutopilot(patch: Partial<SeoAutopilotSettings>) {
+		if (this.seoAutopilotSaving) return;
+		this.seoAutopilotSaving = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/autopilot`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(patch),
+		}).catch(() => null);
+		this.seoAutopilotSaving = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.seo_audit_autopilot_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return;
+		}
+		const next = (await response.json().catch(() => null)) as SeoAutopilotSettings | null;
+		if (next && this.seoAudit) this.seoAudit = { ...this.seoAudit, autopilot: next };
+		toasts.show({ kind: 'success', title: m.seo_audit_autopilot_saved() });
+	}
+	askKodaToFixSeoCheck = (check: SeoAuditCheck) => {
+		const prompt = check.fix_prompt || `Fix the SEO audit issue "${check.title}": ${check.summary}`;
+		this.quote = { file: 'SEO Audit', range: check.title, snippet: check.summary, text: prompt };
+		this.sheet = null;
+		this.workspaceView = 'chat';
+	};
+
+	// ── Files & Media ─────────────────────────────────────────────────────────────────────────
+	mediaFolder = $state('');
+	mediaList = $state<ProjectMediaList | null>(null);
+	mediaLoading = $state(false);
+	mediaFailed = $state(false);
+	mediaUploading = $state(false);
+	async loadMedia(folder = this.mediaFolder) {
+		this.mediaFolder = folder;
+		this.mediaLoading = true;
+		this.mediaFailed = false;
+		const qs = folder ? `?folder=${encodeURIComponent(folder)}` : '';
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/media${qs}`).catch(() => null);
+		this.mediaLoading = false;
+		if (!response?.ok) {
+			this.mediaFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectMediaList | null;
+		if (!body) {
+			this.mediaFailed = true;
+			return;
+		}
+		this.mediaList = body;
+	}
+	async uploadMediaFiles(files: File[]) {
+		if (!files.length || this.mediaUploading) return;
+		this.mediaUploading = true;
+		let uploaded = 0;
+		for (const file of files) {
+			const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
+				method: 'POST',
+				headers: {
+					'content-type': file.type || 'application/octet-stream',
+					'x-file-name': encodeURIComponent(file.name),
+					'x-folder-path': this.mediaFolder,
+				},
+				body: file,
+			}).catch(() => null);
+			if (response?.ok) uploaded += 1;
+		}
+		this.mediaUploading = false;
+		if (uploaded === 0) {
+			toasts.show({ kind: 'error', title: m.media_upload_failed() });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.media_upload_done() });
+		await this.loadMedia(this.mediaFolder);
+	}
+	async createMediaFolder(name: string): Promise<boolean> {
+		const trimmed = name.trim();
+		if (!trimmed) return false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/folders`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ folder: this.mediaFolder, name: trimmed }),
+		}).catch(() => null);
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.media_folder_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return false;
+		}
+		toasts.show({ kind: 'success', title: m.media_folder_created() });
+		await this.loadMedia(this.mediaFolder);
+		return true;
+	}
+	async deleteMediaItems(ids: string[]) {
+		if (!ids.length) return;
+		const response =
+			ids.length === 1
+				? await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/${encodeURIComponent(ids[0])}`, { method: 'DELETE' }).catch(() => null)
+				: await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/bulk-delete`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ ids }),
+					}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.media_delete_failed() });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.media_deleted() });
+		await this.loadMedia(this.mediaFolder);
+	}
+
+	// ── Email ─────────────────────────────────────────────────────────────────────────────────
+	emailOverview = $state<ProjectEmailOverview | null>(null);
+	emailLoading = $state(false);
+	emailFailed = $state(false);
+	emailBusy = $state(false);
+	async loadEmail() {
+		this.emailLoading = true;
+		this.emailFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email`).catch(() => null);
+		this.emailLoading = false;
+		if (!response?.ok) {
+			this.emailFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectEmailOverview | null;
+		if (!body) {
+			this.emailFailed = true;
+			return;
+		}
+		this.emailOverview = body;
+	}
+	async addEmailIdentity(kind: 'address' | 'domain', value: string): Promise<boolean> {
+		const trimmed = value.trim();
+		if (!trimmed || this.emailBusy) return false;
+		this.emailBusy = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/identities`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ kind, value: trimmed }),
+		}).catch(() => null);
+		this.emailBusy = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.email_identity_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return false;
+		}
+		toasts.show({ kind: 'success', title: m.email_identity_added() });
+		await this.loadEmail();
+		return true;
+	}
+	async verifyEmailIdentity(identityId: string) {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/identities/${encodeURIComponent(identityId)}/verify`, {
+			method: 'POST',
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.email_verify_failed() });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.email_identity_verified() });
+		await this.loadEmail();
+	}
+	async removeEmailIdentity(identityId: string) {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/identities/${encodeURIComponent(identityId)}`, {
+			method: 'DELETE',
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.email_identity_remove_failed() });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.email_identity_removed() });
+		await this.loadEmail();
+	}
+	async sendProjectEmail(input: { from_address: string; to_address: string; subject: string; body: string }): Promise<boolean> {
+		if (this.emailBusy) return false;
+		this.emailBusy = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/send`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.emailBusy = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.email_send_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return false;
+		}
+		toasts.show({ kind: 'success', title: m.email_sent() });
+		await this.loadEmail();
+		return true;
+	}
+	async addEmailSuppression(email: string, reason = 'manual'): Promise<boolean> {
+		const trimmed = email.trim();
+		if (!trimmed) return false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/suppressions`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ email: trimmed, reason }),
+		}).catch(() => null);
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.email_suppression_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return false;
+		}
+		toasts.show({ kind: 'success', title: m.email_suppression_added() });
+		await this.loadEmail();
+		return true;
+	}
+	async removeEmailSuppression(suppressionId: string) {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/suppressions/${encodeURIComponent(suppressionId)}`, {
+			method: 'DELETE',
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.email_suppression_failed() });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.email_suppression_removed() });
+		await this.loadEmail();
+	}
+	async importEmailSuppressions(csv: string): Promise<boolean> {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/email/suppressions/import`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ csv }),
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.email_import_failed() });
+			return false;
+		}
+		toasts.show({ kind: 'success', title: m.email_import_done() });
+		await this.loadEmail();
+		return true;
+	}
+
+	// ── Showcase ──────────────────────────────────────────────────────────────────────────────
+	showcaseDetail = $state<ProjectShowcase | null>(null);
+	showcaseLoading = $state(false);
+	showcaseFailed = $state(false);
+	showcaseSaving = $state(false);
+	showcaseUploading = $state(false);
+	async loadShowcaseDetail() {
+		this.showcaseLoading = true;
+		this.showcaseFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase`).catch(() => null);
+		this.showcaseLoading = false;
+		if (!response?.ok) {
+			this.showcaseFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectShowcase | null;
+		if (!body) {
+			this.showcaseFailed = true;
+			return;
+		}
+		this.showcaseDetail = body;
+		this.showcased = body.showcase;
+	}
+	async saveShowcaseDetail(input: ProjectShowcaseUpdateInput): Promise<boolean> {
+		if (this.showcaseSaving) return false;
+		this.showcaseSaving = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.showcaseSaving = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.showcase_save_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return false;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectShowcase | null;
+		if (body) {
+			this.showcaseDetail = body;
+			this.showcased = body.showcase;
+		}
+		toasts.show({ kind: 'success', title: m.showcase_saved() });
+		return true;
+	}
+	async uploadShowcaseScreenshot(file: File) {
+		if (this.showcaseUploading) return;
+		this.showcaseUploading = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots`, {
+			method: 'POST',
+			headers: { 'content-type': file.type || 'image/png' },
+			body: file,
+		}).catch(() => null);
+		this.showcaseUploading = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.showcase_upload_failed(), ...(err?.error ? { detail: err.error } : {}) });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectShowcase | null;
+		if (body) this.showcaseDetail = body;
+		toasts.show({ kind: 'success', title: m.showcase_upload_done() });
+	}
+	async removeShowcaseScreenshot(shotId: string) {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots/${encodeURIComponent(shotId)}`, {
+			method: 'DELETE',
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.showcase_remove_failed() });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectShowcase | null;
+		if (body) this.showcaseDetail = body;
+		toasts.show({ kind: 'success', title: m.showcase_removed() });
+	}
+
+	// ── Analytics ─────────────────────────────────────────────────────────────────────────────
+	analyticsRange = $state<AnalyticsRangeKey>('7d');
+	analyticsData = $state<ProjectAnalyticsOverview | null>(null);
+	analyticsLoading = $state(false);
+	analyticsFailed = $state(false);
+	async loadAnalytics(range: AnalyticsRangeKey = this.analyticsRange) {
+		this.analyticsRange = range;
+		this.analyticsLoading = true;
+		this.analyticsFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/analytics?range=${encodeURIComponent(range)}`).catch(() => null);
+		this.analyticsLoading = false;
+		if (!response?.ok) {
+			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			if (response?.status === 403 && err?.error) {
+				toasts.show({ kind: 'info', title: err.error });
+				return;
+			}
+			this.analyticsFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectAnalyticsOverview | null;
+		if (!body) {
+			this.analyticsFailed = true;
+			return;
+		}
+		this.analyticsData = body;
+	}
+
+	// ── Roadmap ───────────────────────────────────────────────────────────────────────────────
+	roadmapData = $state<ProjectRoadmapOverview | null>(null);
+	roadmapLoading = $state(false);
+	roadmapFailed = $state(false);
+	roadmapBusy = $state(false);
+	async loadRoadmap() {
+		this.roadmapLoading = true;
+		this.roadmapFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/roadmap`).catch(() => null);
+		this.roadmapLoading = false;
+		if (!response?.ok) {
+			this.roadmapFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectRoadmapOverview | null;
+		if (!body) {
+			this.roadmapFailed = true;
+			return;
+		}
+		this.roadmapData = body;
+	}
+	async createRoadmapInitiative(input: {
+		title: string;
+		status?: RoadmapInitiativeStatus;
+		product_notes?: string;
+		engineering_notes?: string;
+	}): Promise<RoadmapInitiative | null> {
+		if (this.roadmapBusy) return null;
+		this.roadmapBusy = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/roadmap/initiatives`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.roadmapBusy = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_save_failed() });
+			return null;
+		}
+		const created = (await response.json().catch(() => null)) as RoadmapInitiative | null;
+		if (created) {
+			this.roadmapData = { initiatives: [...(this.roadmapData?.initiatives ?? []), created] };
+			toasts.show({ kind: 'success', title: m.roadmap_initiative_created() });
+		}
+		return created;
+	}
+	async updateRoadmapInitiative(
+		initId: string,
+		patch: Partial<{ title: string; status: RoadmapInitiativeStatus; product_notes: string; engineering_notes: string }>,
+	): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/roadmap/initiatives/${encodeURIComponent(initId)}`,
+			{
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(patch),
+			},
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_save_failed() });
+			return false;
+		}
+		const updated = (await response.json().catch(() => null)) as RoadmapInitiative | null;
+		if (updated && this.roadmapData) {
+			this.roadmapData = {
+				initiatives: this.roadmapData.initiatives.map((item) => (item.id === initId ? updated : item)),
+			};
+		}
+		return true;
+	}
+	async deleteRoadmapInitiative(initId: string): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/roadmap/initiatives/${encodeURIComponent(initId)}`,
+			{ method: 'DELETE' },
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_delete_failed() });
+			return false;
+		}
+		if (this.roadmapData) {
+			this.roadmapData = {
+				initiatives: this.roadmapData.initiatives.filter((item) => item.id !== initId),
+			};
+		}
+		toasts.show({ kind: 'success', title: m.roadmap_initiative_deleted() });
+		return true;
+	}
+	async createRoadmapMilestone(initId: string, title: string): Promise<RoadmapMilestone | null> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/roadmap/initiatives/${encodeURIComponent(initId)}/milestones`,
+			{
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ title }),
+			},
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_save_failed() });
+			return null;
+		}
+		const created = (await response.json().catch(() => null)) as RoadmapMilestone | null;
+		await this.loadRoadmap();
+		return created;
+	}
+	async updateRoadmapMilestone(
+		msId: string,
+		patch: Partial<{ title: string; status: RoadmapMilestoneStatus }>,
+	): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/roadmap/milestones/${encodeURIComponent(msId)}`,
+			{
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(patch),
+			},
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_save_failed() });
+			return false;
+		}
+		await this.loadRoadmap();
+		return true;
+	}
+	async deleteRoadmapMilestone(msId: string): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/roadmap/milestones/${encodeURIComponent(msId)}`,
+			{ method: 'DELETE' },
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.roadmap_delete_failed() });
+			return false;
+		}
+		await this.loadRoadmap();
+		return true;
+	}
+	askKodaToBuildMilestone(initiative: RoadmapInitiative, milestone: RoadmapMilestone) {
+		this.quote = {
+			file: initiative.title,
+			range: milestone.title,
+			snippet: initiative.product_notes || milestone.title,
+			text: `Build the roadmap milestone "${milestone.title}" for initiative "${initiative.title}".`,
+		};
+		this.sheet = null;
+		this.workspaceView = 'chat';
+	}
+
+	// ── Personalize ───────────────────────────────────────────────────────────────────────────
+	personalizeData = $state<ProjectPersonalizeOverview | null>(null);
+	personalizeLoading = $state(false);
+	personalizeFailed = $state(false);
+	personalizeSaving = $state<PersonalizeScope | null>(null);
+	async loadPersonalize() {
+		this.personalizeLoading = true;
+		this.personalizeFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/personalize`).catch(() => null);
+		this.personalizeLoading = false;
+		if (!response?.ok) {
+			this.personalizeFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectPersonalizeOverview | null;
+		if (!body) {
+			this.personalizeFailed = true;
+			return;
+		}
+		this.personalizeData = body;
+	}
+	async savePersonalize(scope: PersonalizeScope, content: string): Promise<boolean> {
+		this.personalizeSaving = scope;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/personalize`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ scope, content }),
+		}).catch(() => null);
+		this.personalizeSaving = null;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.personalize_save_failed() });
+			return false;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectPersonalizeOverview | null;
+		if (body) this.personalizeData = body;
+		toasts.show({ kind: 'success', title: m.personalize_saved() });
+		return true;
+	}
+
+	// ── Memory Docs ───────────────────────────────────────────────────────────────────────────
+	memoryDocsData = $state<ProjectMemoryDocsOverview | null>(null);
+	memoryDocsLoading = $state(false);
+	memoryDocsFailed = $state(false);
+	memorySaving = $state(false);
+	memoryHistory = $state<MemoryDocRevision[]>([]);
+	memoryHistoryLoading = $state(false);
+	async loadMemoryDocs() {
+		this.memoryDocsLoading = true;
+		this.memoryDocsFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/memory/docs`).catch(() => null);
+		this.memoryDocsLoading = false;
+		if (!response?.ok) {
+			this.memoryDocsFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectMemoryDocsOverview | null;
+		if (!body) {
+			this.memoryDocsFailed = true;
+			return;
+		}
+		this.memoryDocsData = body;
+	}
+	async createMemoryDoc(scope: MemoryDocScope, filename: string): Promise<MemoryDocRecord | null> {
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/memory/docs`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ scope, filename, content: '' }),
+		}).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.memory_save_failed() });
+			return null;
+		}
+		const created = (await response.json().catch(() => null)) as MemoryDocRecord | null;
+		await this.loadMemoryDocs();
+		if (created) toasts.show({ kind: 'success', title: m.memory_file_created() });
+		return created;
+	}
+	async saveMemoryDoc(docId: string, content: string): Promise<boolean> {
+		if (this.memorySaving) return false;
+		this.memorySaving = true;
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/memory/docs/${encodeURIComponent(docId)}`,
+			{
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ content }),
+			},
+		).catch(() => null);
+		this.memorySaving = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.memory_save_failed() });
+			return false;
+		}
+		const saved = (await response.json().catch(() => null)) as MemoryDocRecord | null;
+		if (saved && this.memoryDocsData) {
+			this.memoryDocsData = {
+				...this.memoryDocsData,
+				docs: this.memoryDocsData.docs.map((doc) => (doc.id === docId ? saved : doc)),
+			};
+		}
+		toasts.show({ kind: 'success', title: m.memory_doc_saved() });
+		return true;
+	}
+	async deleteMemoryDoc(docId: string): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/memory/docs/${encodeURIComponent(docId)}`,
+			{ method: 'DELETE' },
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.memory_delete_failed() });
+			return false;
+		}
+		await this.loadMemoryDocs();
+		toasts.show({ kind: 'success', title: m.memory_file_deleted() });
+		return true;
+	}
+	async loadMemoryHistory(docId: string) {
+		this.memoryHistoryLoading = true;
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/memory/docs/${encodeURIComponent(docId)}/history`,
+		).catch(() => null);
+		this.memoryHistoryLoading = false;
+		if (!response?.ok) {
+			this.memoryHistory = [];
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as { revisions?: MemoryDocRevision[] } | null;
+		this.memoryHistory = body?.revisions ?? [];
+	}
+	async restoreMemoryDoc(docId: string, revId: string): Promise<MemoryDocRecord | null> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/memory/docs/${encodeURIComponent(docId)}/restore/${encodeURIComponent(revId)}`,
+			{ method: 'POST' },
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.memory_restore_failed() });
+			return null;
+		}
+		const restored = (await response.json().catch(() => null)) as MemoryDocRecord | null;
+		await this.loadMemoryDocs();
+		toasts.show({ kind: 'success', title: m.memory_restored() });
+		return restored;
+	}
+
+	// ── App Skills ────────────────────────────────────────────────────────────────────────────
+	skillsData = $state<ProjectSkillsOverview | null>(null);
+	skillsLoading = $state(false);
+	skillsFailed = $state(false);
+	skillsBusy = $state(false);
+	async loadSkills() {
+		this.skillsLoading = true;
+		this.skillsFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/skills`).catch(() => null);
+		this.skillsLoading = false;
+		if (!response?.ok) {
+			this.skillsFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectSkillsOverview | null;
+		if (!body) {
+			this.skillsFailed = true;
+			return;
+		}
+		this.skillsData = body;
+	}
+	async createSkill(input: {
+		name: string;
+		description: string;
+		target_agent: ProjectSkillTarget;
+		instructions: string;
+	}): Promise<ProjectSkillRecord | null> {
+		if (this.skillsBusy) return null;
+		this.skillsBusy = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/skills`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(input),
+		}).catch(() => null);
+		this.skillsBusy = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.skills_save_failed() });
+			return null;
+		}
+		const created = (await response.json().catch(() => null)) as ProjectSkillRecord | null;
+		if (created) {
+			this.skillsData = { skills: [created, ...(this.skillsData?.skills ?? [])] };
+			toasts.show({ kind: 'success', title: m.skills_created() });
+		}
+		return created;
+	}
+	async updateSkill(
+		skillId: string,
+		patch: Partial<{ name: string; description: string; target_agent: ProjectSkillTarget; instructions: string; enabled: boolean }>,
+	): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/skills/${encodeURIComponent(skillId)}`,
+			{
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(patch),
+			},
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.skills_save_failed() });
+			return false;
+		}
+		const updated = (await response.json().catch(() => null)) as ProjectSkillRecord | null;
+		if (updated && this.skillsData) {
+			this.skillsData = {
+				skills: this.skillsData.skills.map((s) => (s.id === skillId ? updated : s)),
+			};
+		}
+		return true;
+	}
+	async deleteSkill(skillId: string): Promise<boolean> {
+		const response = await fetch(
+			`/projects/${encodeURIComponent(this.project.id)}/skills/${encodeURIComponent(skillId)}`,
+			{ method: 'DELETE' },
+		).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.skills_delete_failed() });
+			return false;
+		}
+		if (this.skillsData) {
+			this.skillsData = {
+				skills: this.skillsData.skills.filter((s) => s.id !== skillId),
+			};
+		}
+		toasts.show({ kind: 'success', title: m.skills_deleted() });
+		return true;
+	}
+
+	// ── General App Settings ──────────────────────────────────────────────────────────────────
+	generalSettings = $state<ProjectGeneralSettings | null>(null);
+	generalSettingsLoading = $state(false);
+	generalSettingsFailed = $state(false);
+	generalSettingsSaving = $state(false);
+	async loadGeneralSettings() {
+		this.generalSettingsLoading = true;
+		this.generalSettingsFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/settings`).catch(() => null);
+		this.generalSettingsLoading = false;
+		if (!response?.ok) {
+			this.generalSettingsFailed = true;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectGeneralSettings | null;
+		if (!body) {
+			this.generalSettingsFailed = true;
+			return;
+		}
+		this.generalSettings = body;
+	}
+	async saveGeneralSettings(patch: {
+		name?: string;
+		slug?: string;
+		show_nomi_badge?: boolean;
+		analytics_mode?: ProjectAnalyticsMode;
+		notification_prefs?: ProjectNotificationPrefs;
+	}): Promise<boolean> {
+		if (this.generalSettingsSaving) return false;
+		this.generalSettingsSaving = true;
+		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/settings`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(patch),
+		}).catch(() => null);
+		this.generalSettingsSaving = false;
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.settings_app_save_failed() });
+			return false;
+		}
+		const body = (await response.json().catch(() => null)) as ProjectGeneralSettings | null;
+		if (body) {
+			this.generalSettings = body;
+			if (patch.name && patch.name !== this.project.name) {
+				await invalidate('app:workspace-project');
+			}
+		}
+		toasts.show({ kind: 'success', title: m.settings_app_saved() });
+		return true;
 	}
 }

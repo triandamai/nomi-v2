@@ -141,7 +141,7 @@
 		border-radius: 999px;
 		border: 2px solid var(--nv-rail);
 		font-size: 9.5px;
-		font-weight: 700;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -185,7 +185,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.cr-role {

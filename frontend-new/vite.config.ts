@@ -90,6 +90,7 @@ export default defineConfig({
 			outDir: galleryStatic ? '.svelte-kit-gallery' : '.svelte-kit',
 			// Share hosts can reserve names starting with `_`, so the static gallery keeps its assets in app/.
 			appDir: galleryStatic ? 'app' : '_app',
+			paths: galleryStatic ? undefined : { relative: false },
 			// Every design-system page: the docs, the sheets, and (through their `entries`) each
 			// component and pattern. Links there end in .html, so nothing is found by crawling.
 			prerender: galleryStatic ? { crawl: false, entries: ['*'], handleUnseenRoutes: 'ignore' } : undefined,
