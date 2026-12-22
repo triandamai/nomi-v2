@@ -7,6 +7,7 @@ import { loadAllVotes } from './expert-votes.mjs';
 import { findReferenceHeroUrl, normalizeBrandSystem, scanReferences } from './server.mjs';
 
 const VOTES_CHUNK_SIZE = 200;
+const LESSONS_CHUNK_SIZE = 200;
 const MEDIA_PREFIX = '/api/media/references/';
 const CACHE_EXT_TO_MIME = [
 	['.webp', 'image/webp'],
@@ -385,6 +386,8 @@ export function compressHeroImage(imagePath, { maxWidth = 1280, quality = 80, ru
 	};
 }
 
+const asProposal = ({ summary, vertical, modality, lesson_kind, generation = '' }) => ({ summary, vertical, modality, lesson_kind, origin: generation });
+
 /**
  * Pushes changed references, the latest tournament, and all local votes to Nomi Portal.
  */
@@ -394,6 +397,7 @@ export async function pushToPortal({
 	referencesDir,
 	votesDir,
 	tournamentsDir,
+	lessonsFile,
 	cacheDir,
 	force = false,
 	concurrency = 4,
@@ -529,6 +533,27 @@ export async function pushToPortal({
 		}
 	}
 
+	let lessonsProposed = 0;
+	try {
+		const lessons = lessonsFile && fs.existsSync(lessonsFile) ? JSON.parse(fs.readFileSync(lessonsFile, 'utf8')).lessons : [];
+		for (let i = 0; i < lessons.length; i += LESSONS_CHUNK_SIZE) {
+			const answer = await fetchJsonOrThrow(
+				fetchImpl,
+				`${baseUrl}/api/sora-labs/lessons`,
+				{
+					method: 'POST',
+					headers: buildAuthHeaders(token, true),
+					body: JSON.stringify({ lessons: lessons.slice(i, i + LESSONS_CHUNK_SIZE).map(asProposal) }),
+				},
+				'Lessons upload',
+			);
+			lessonsProposed += answer.added;
+			for (const { summary, problem } of answer.refused) errors.push({ stage: 'lessons', error: `${summary}: ${problem}` });
+		}
+	} catch (err) {
+		errors.push({ stage: 'lessons', error: err instanceof Error ? err.message : String(err) });
+	}
+
 	return {
 		ok: errors.length === 0,
 		references_total: refs.length,
@@ -538,6 +563,7 @@ export async function pushToPortal({
 		votes_sent: votesSent,
 		votes_imported: votesImported,
 		votes_skipped: votesSkipped,
+		lessons_proposed: lessonsProposed,
 		errors,
 	};
 }
@@ -545,7 +571,7 @@ export async function pushToPortal({
 /**
  * Pulls team votes and leaderboard artifacts from Nomi Portal into local storage.
  */
-export async function pullFromPortal({ portalUrl, token, votesDir, outDir, fetchImpl = fetch } = {}) {
+export async function pullFromPortal({ portalUrl, token, votesDir, outDir, lessonsFile, fetchImpl = fetch } = {}) {
 	const baseUrl = normalizePortalUrl(portalUrl);
 	if (!baseUrl) throw new Error('Portal URL is required (--url, NOMI_PORTAL_URL, or run login).');
 	if (!token) throw new Error('Portal token is required (--token, NOMI_PORTAL_TOKEN, or run login).');
@@ -589,8 +615,12 @@ export async function pullFromPortal({ portalUrl, token, votesDir, outDir, fetch
 	};
 	fs.writeFileSync(leaderboardPath, `${JSON.stringify(leaderboardPayload, null, 2)}\n`, 'utf8');
 
+	const approved = Array.isArray(data?.approved_lessons) ? data.approved_lessons : null;
+	if (lessonsFile && approved) fs.writeFileSync(lessonsFile, `${JSON.stringify({ lessons: approved }, null, 2)}\n`, 'utf8');
+
 	return {
 		ok: true,
+		lessons_approved: approved?.length ?? null,
 		pulled_at: pulledAt,
 		votes_pulled: pulledVotes.length,
 		votes_added: newVotes.length,
