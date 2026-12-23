@@ -109,6 +109,11 @@ in, you can remove the variable: new accounts then need an invite.
 Passwords are hashed with scrypt; sessions and invite tokens are stored only as SHA-256 hashes.
 Sign-in is limited to 5 tries per address and per network address in 15 minutes.
 
+**Signing in to the Sora references site** (`refs/`): with `DESK_SIGN_IN_KEY` set, that site asks
+`POST /api/sign-in/check` whether an email and password are right. The answer holds the person's email,
+name and role, and nothing that opens Portal. An account that is turned off or still on the default
+password is refused. Five wrong tries lock that email for 15 minutes, here and there.
+
 ## Run it locally
 
 ```bash
