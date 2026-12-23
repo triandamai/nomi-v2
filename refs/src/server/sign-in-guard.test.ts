@@ -22,11 +22,21 @@ describe('signInGuard', () => {
 		guard.succeeded('mario@nomi.build');
 		expect(guard.isBlocked('mario@nomi.build')).toBe(false);
 	});
+
+	it('takes back one try that was not a wrong password', () => {
+		const guard = signInGuard(() => 0);
+		guard.undo('mario@nomi.build');
+		for (let i = 0; i < 5; i++) guard.failed('mario@nomi.build');
+		guard.undo('mario@nomi.build');
+		expect(guard.isBlocked('mario@nomi.build')).toBe(false);
+		guard.failed('mario@nomi.build');
+		expect(guard.isBlocked('mario@nomi.build')).toBe(true);
+	});
 });
 
 describe('safeNext', () => {
 	it('follows only paths on this site', () => {
 		expect(safeNext('/ref/0276?x=1')).toBe('/ref/0276?x=1');
-		for (const next of [null, '', 'https://evil.test', '//evil.test', '/\\evil.test', '/\t/evil.test', 'ref']) expect(safeNext(next)).toBe('/');
+		for (const next of [null, '', 'https://evil.test', '//evil.test', '/\\evil.test', '/\t/evil.test', '/.//evil.test', '/ref/..//evil.test', 'ref']) expect(safeNext(next)).toBe('/');
 	});
 });
