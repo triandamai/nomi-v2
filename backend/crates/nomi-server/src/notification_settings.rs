@@ -28,6 +28,7 @@ pub enum Category {
     TeamAndAccount,
     ChatReplies,
     Reminders,
+    Routines,
     News,
 }
 
@@ -68,7 +69,7 @@ const NONE: Option<Rule> = None;
 pub const GROUPS: &[(&str, &[Category])] = &[
     ("projects", &[Category::DeployFailures, Category::DeployReady, Category::AppHealth, Category::PublishRequests, Category::ProjectTransfers]),
     ("account", &[Category::Billing, Category::Usage, Category::TeamAndAccount]),
-    ("crew", &[Category::ChatReplies, Category::Reminders]),
+    ("crew", &[Category::ChatReplies, Category::Reminders, Category::Routines]),
     ("news", &[Category::News]),
 ];
 
@@ -85,6 +86,7 @@ impl Category {
             Category::TeamAndAccount => "team_and_account",
             Category::ChatReplies => "chat_replies",
             Category::Reminders => "reminders",
+            Category::Routines => "routines",
             Category::News => "news",
         }
     }
@@ -102,6 +104,7 @@ impl Category {
             Kind::Promo => Category::News,
             Kind::Deploy => Category::DeployFailures,
             Kind::Project => Category::ProjectTransfers,
+            Kind::Routine => Category::Routines,
         }
     }
 
@@ -109,7 +112,7 @@ impl Category {
     pub fn rules(self) -> [Option<Rule>; 3] {
         match self {
             Category::DeployFailures | Category::PublishRequests | Category::ProjectTransfers | Category::Usage => [ON, ON, ON],
-            Category::DeployReady | Category::AppHealth => [ON, OFF, ON],
+            Category::DeployReady | Category::AppHealth | Category::Routines => [ON, OFF, ON],
             Category::Billing => [ON, ALWAYS, ALWAYS],
             Category::TeamAndAccount => [ON, ON, ALWAYS],
             Category::ChatReplies | Category::Reminders => [ON, NONE, NONE],
@@ -286,7 +289,7 @@ mod tests {
     #[test]
     fn every_type_is_listed_once_and_parses_back() {
         let all: Vec<Category> = GROUPS.iter().flat_map(|(_, t)| t.iter().copied()).collect();
-        assert_eq!(all.len(), 11);
+        assert_eq!(all.len(), 12);
         for c in &all {
             assert_eq!(Category::parse(c.key()), Some(*c));
         }

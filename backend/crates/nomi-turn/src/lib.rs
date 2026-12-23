@@ -1,3 +1,4 @@
+pub mod routine_runs;
 pub mod activity;
 pub mod approval;
 pub mod bootstrap;
@@ -907,6 +908,10 @@ pub async fn resume_paused_turn_with(
         resume_locked(&mut conn, mqtt, s3, provider, embedding_provider, registry, catalog, session_id, message_id, decision, remember, extras),
     )
     .await;
+    let resumed = result.as_ref().map(|(reply, message)| (reply.as_str(), *message)).map_err(|_| ());
+    if let Err(e) = routine_runs::settle_after_approval(&mut conn, session_id, message_id, resumed).await {
+        tracing::warn!(error = %e, %session_id, "couldn't record how a routine's approved run ended");
+    }
 
     match result {
         Ok((reply, resumed_message_id)) => {

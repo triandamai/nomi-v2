@@ -4321,6 +4321,7 @@ dependencies = [
  "nomi-agent-chitchat",
  "nomi-agent-coding",
  "nomi-agent-core",
+ "nomi-agent-money",
  "nomi-agent-reminders",
  "nomi-agent-supervisor",
  "nomi-attachments",
