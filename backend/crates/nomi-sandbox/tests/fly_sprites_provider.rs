@@ -6,8 +6,8 @@ use nomi_sandbox::fly_sprites::{
     sprite_name_from_key, FlySpritesConfig, FlySpritesProvider, API_VERSION,
 };
 use nomi_sandbox::{
-    CreateSpec, ProcessHandle, ResumeSpec, SandboxError, SandboxId, SandboxProvider, SandboxState,
-    Size, Ttl,
+    CheckpointInfo, CreateSpec, NetworkPolicy, ProcessHandle, ResumeSpec, SandboxError, SandboxId,
+    SandboxProvider, SandboxState, Size, Ttl,
 };
 use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param};
@@ -65,6 +65,9 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(path("/v1/sprites"))
         .and(header("authorization", "Bearer fm2_secret_token"))
         .and(header("sprites-api-version", API_VERSION))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "config": { "ephemeral_disk": false }
+        })))
         .respond_with(
             ResponseTemplate::new(201)
                 .insert_header("content-type", "application/x-ndjson")
@@ -405,6 +408,349 @@ async fn maps_http_errors_and_redacts_api_token() {
             _ => unreachable!(),
         }
     }
+}
+
+#[tokio::test]
+async fn checkpoint_create_and_restore_require_provider_completion() {
+    let server = MockServer::start().await;
+    let create_response = concat!(
+        r#"{"type":"info","data":"Creating checkpoint..."}"#,
+        "\n",
+        r#"{"type":"complete","data":"Checkpoint cp-1 created successfully"}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/checkpoint"))
+        .and(header("sprites-api-version", API_VERSION))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "id": "cp-1",
+            "comment": "before edit"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_string(create_response))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let restore_response = concat!(
+        r#"{"type":"info","data":"Restoring checkpoint cp-1..."}"#,
+        "\n",
+        r#"{"type":"complete","data":"Environment restarting"}"#,
+        "\n"
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/checkpoints/cp-1/restore"))
+        .and(header("sprites-api-version", API_VERSION))
+        .respond_with(ResponseTemplate::new(200).set_body_string(restore_response))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    let checkpoint = p
+        .create_checkpoint(&id, "cp-1", Some("before edit"))
+        .await
+        .expect("completed checkpoint is returned");
+    assert_eq!(
+        checkpoint,
+        CheckpointInfo {
+            id: "cp-1".into(),
+            comment: Some("before edit".into())
+        }
+    );
+    p.restore_checkpoint(&id, "cp-1")
+        .await
+        .expect("completed restore succeeds");
+}
+
+#[tokio::test]
+async fn checkpoint_creation_reuses_an_existing_stable_id() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/checkpoint"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "error": {
+                "code": "checkpoint_already_exists",
+                "message": "checkpoint id already exists"
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites/s1/checkpoints/cp-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "cp-1",
+            "comment": "before edit",
+            "create_time": "2026-01-05T10:30:00Z"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let checkpoint = provider(&server, "tok")
+        .create_checkpoint(&SandboxId("s1".into()), "cp-1", Some("before edit"))
+        .await
+        .expect("a confirmed existing checkpoint makes a retry idempotent");
+    assert_eq!(checkpoint.id, "cp-1");
+    assert_eq!(checkpoint.comment.as_deref(), Some("before edit"));
+}
+
+#[tokio::test]
+async fn checkpoint_rate_limit_preserves_retry_after_and_invalid_ids_are_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/checkpoint"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("retry-after", "9")
+                .set_body_json(json!({
+                    "error": { "code": "rate_limited", "message": "too many checkpoints" }
+                })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let rate_limited = p
+        .create_checkpoint(&SandboxId("s1".into()), "cp-1", None)
+        .await
+        .expect_err("provider rate limits are not hidden");
+    assert_eq!(
+        rate_limited,
+        SandboxError::RateLimited {
+            retry_after: Duration::from_secs(9)
+        }
+    );
+
+    let invalid_id = p
+        .restore_checkpoint(&SandboxId("s1".into()), "../outside")
+        .await
+        .expect_err("checkpoint ids cannot escape the API path segment");
+    assert!(matches!(invalid_id, SandboxError::Refused(_)));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn checkpoint_comments_are_limited_by_utf8_byte_length_before_request() {
+    let server = MockServer::start().await;
+    let comment = "é".repeat(257);
+    let error = provider(&server, "tok")
+        .create_checkpoint(&SandboxId("s1".into()), "cp-1", Some(&comment))
+        .await
+        .expect_err("provider comment limit is measured in UTF-8 bytes");
+    assert!(matches!(error, SandboxError::Refused(_)));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn restore_without_a_completion_frame_is_not_reported_as_success() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/checkpoints/cp-1/restore"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(r#"{"type":"info","data":"Restoring checkpoint cp-1..."}"#),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let error = provider(&server, "tok")
+        .restore_checkpoint(&SandboxId("s1".into()), "cp-1")
+        .await
+        .expect_err("an incomplete operation stream is not provider-confirmed success");
+    assert!(matches!(error, SandboxError::Other(_)));
+}
+
+#[tokio::test]
+async fn network_policy_is_readable_and_empty_policy_is_rejected() {
+    let server = MockServer::start().await;
+    let rules = vec![json!({ "domain": "registry.npmjs.org" })];
+    let provider_rules = vec![json!({
+        "action": "allow",
+        "domain": "registry.npmjs.org",
+        "protocol": "tcp"
+    })];
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/policy/network"))
+        .and(wiremock::matchers::body_partial_json(
+            json!({ "rules": rules }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "rules": provider_rules })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites/s1/policy/network"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "rules": provider_rules })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    let empty = p
+        .set_network_policy(&id, NetworkPolicy { rules: vec![] })
+        .await
+        .expect_err("empty policy would permit unrestricted egress");
+    assert!(matches!(empty, SandboxError::Refused(_)));
+    let unrestricted = p
+        .set_network_policy(
+            &id,
+            NetworkPolicy {
+                rules: vec![json!({ "action": "allow", "domain": "*" })],
+            },
+        )
+        .await
+        .expect_err("wildcard allow rules would permit unrestricted egress");
+    assert!(matches!(unrestricted, SandboxError::Refused(_)));
+    let deny_rule = p
+        .set_network_policy(
+            &id,
+            NetworkPolicy {
+                rules: vec![json!({
+                    "action": "deny",
+                    "domain": "registry.npmjs.org"
+                })],
+            },
+        )
+        .await
+        .expect_err("provider's allowlist API must not reinterpret deny as allow");
+    assert!(matches!(deny_rule, SandboxError::Refused(_)));
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    let policy = NetworkPolicy { rules };
+    p.set_network_policy(&id, policy.clone()).await.unwrap();
+    assert_eq!(p.get_network_policy(&id).await.unwrap(), policy);
+}
+
+#[tokio::test]
+async fn network_policy_uses_documented_request_fields_and_normalizes_response_defaults() {
+    let server = MockServer::start().await;
+    let requested_rules = vec![json!({
+        "domain": "registry.npmjs.org",
+        "port": 443
+    })];
+    let provider_rules = vec![json!({
+        "action": "allow",
+        "domain": "registry.npmjs.org",
+        "port": 443,
+        "protocol": "tcp"
+    })];
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/s1/policy/network"))
+        .and(wiremock::matchers::body_partial_json(
+            json!({ "rules": requested_rules }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rules": provider_rules
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/sprites/s1/policy/network"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rules": provider_rules
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let provider = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    let expected = NetworkPolicy {
+        rules: requested_rules,
+    };
+    provider
+        .set_network_policy(&id, expected.clone())
+        .await
+        .expect("documented policy input does not require response-only fields");
+    assert_eq!(
+        provider.get_network_policy(&id).await.unwrap(),
+        expected,
+        "provider-added action/protocol defaults normalize to the requested policy"
+    );
+
+    let requests = server.received_requests().await.unwrap();
+    let request_body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(
+        request_body,
+        json!({
+            "rules": [{
+                "domain": "registry.npmjs.org",
+                "port": 443
+            }]
+        })
+    );
+}
+
+#[tokio::test]
+async fn creating_with_network_policy_applies_policy_before_start() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "start": false,
+            "config": { "ephemeral_disk": false }
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "name": "nomi-policy-1",
+            "status": "stopped",
+            "labels": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/nomi-policy-1/policy/network"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "rules": [{ "domain": "registry.npmjs.org" }]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "rules": [{
+                "action": "allow",
+                "domain": "registry.npmjs.org",
+                "protocol": "tcp"
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/nomi-policy-1/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "name": "nomi-policy-1",
+            "status": "running",
+            "labels": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let p = provider(&server, "tok");
+    let policy = NetworkPolicy {
+        rules: vec![json!({ "domain": "registry.npmjs.org" })],
+    };
+    let info = p
+        .create_with_network_policy(spec("policy-1"), policy)
+        .await
+        .expect("workspace starts after policy is applied");
+    assert_eq!(info.state, SandboxState::Running);
+
+    let requests = server.received_requests().await.expect("requests captured");
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].url.path(), "/v1/sprites");
+    assert_eq!(
+        requests[1].url.path(),
+        "/v1/sprites/nomi-policy-1/policy/network"
+    );
+    assert_eq!(requests[2].url.path(), "/v1/sprites/nomi-policy-1/start");
 }
 
 #[tokio::test]

@@ -127,6 +127,19 @@ pub struct ProcessStatus {
     pub stderr_next: u64,
 }
 
+/// A durable filesystem snapshot owned by a sandbox provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointInfo {
+    pub id: String,
+    pub comment: Option<String>,
+}
+
+/// Provider-neutral egress rules using the provider's documented request fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkPolicy {
+    pub rules: Vec<serde_json::Value>,
+}
+
 /// A public address for a sandbox port. The address itself is the secret, so it is never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PreviewUrl {
@@ -144,6 +157,17 @@ impl fmt::Debug for PreviewUrl {
 #[async_trait]
 pub trait SandboxProvider: Send + Sync {
     async fn create(&self, spec: CreateSpec) -> Result<SandboxInfo, SandboxError>;
+    /// Create a sandbox with egress policy applied before it starts. Providers that cannot
+    /// guarantee this ordering must refuse instead of starting an unrestricted sandbox.
+    async fn create_with_network_policy(
+        &self,
+        _spec: CreateSpec,
+        _policy: NetworkPolicy,
+    ) -> Result<SandboxInfo, SandboxError> {
+        Err(SandboxError::Other(
+            "network policy is not supported by this sandbox provider".to_string(),
+        ))
+    }
     async fn get(&self, id: &SandboxId) -> Result<SandboxInfo, SandboxError>;
     async fn resume(&self, id: &SandboxId, spec: ResumeSpec) -> Result<SandboxInfo, SandboxError>;
     async fn stop(&self, id: &SandboxId, force: bool) -> Result<(), SandboxError>;
@@ -189,6 +213,39 @@ pub trait SandboxProvider: Send + Sync {
         tar_gz: Vec<u8>,
     ) -> Result<(), SandboxError>;
     async fn expose_port(&self, id: &SandboxId, port: u16) -> Result<PreviewUrl, SandboxError>;
+    async fn create_checkpoint(
+        &self,
+        _id: &SandboxId,
+        _checkpoint_id: &str,
+        _comment: Option<&str>,
+    ) -> Result<CheckpointInfo, SandboxError> {
+        Err(SandboxError::Other(
+            "checkpoints are not supported by this sandbox provider".to_string(),
+        ))
+    }
+    async fn restore_checkpoint(
+        &self,
+        _id: &SandboxId,
+        _checkpoint_id: &str,
+    ) -> Result<(), SandboxError> {
+        Err(SandboxError::Other(
+            "checkpoint restore is not supported by this sandbox provider".to_string(),
+        ))
+    }
+    async fn get_network_policy(&self, _id: &SandboxId) -> Result<NetworkPolicy, SandboxError> {
+        Err(SandboxError::Other(
+            "network policy is not supported by this sandbox provider".to_string(),
+        ))
+    }
+    async fn set_network_policy(
+        &self,
+        _id: &SandboxId,
+        _policy: NetworkPolicy,
+    ) -> Result<(), SandboxError> {
+        Err(SandboxError::Other(
+            "network policy is not supported by this sandbox provider".to_string(),
+        ))
+    }
     /// How long the provider says the sandbox has run (and billed) since it was created, or `None`
     /// when the provider can't say.
     async fn usage(&self, _id: &SandboxId) -> Result<Option<Duration>, SandboxError> {

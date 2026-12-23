@@ -251,6 +251,21 @@ pub const SANDBOX: SectionDef = SectionDef {
     ],
 };
 
+/// The shared Sumopod PostgreSQL instance used during development. SSR uses the transaction
+/// pooler; schema changes and migrations use the direct connection. Production URLs are assigned
+/// per published app and are not stored in this global section.
+pub const SUMOPOD: SectionDef = SectionDef {
+    name: "sumopod",
+    fields: &[
+        field(
+            "dev_transaction_pooler_url",
+            "SUMOPOD_DEV_TRANSACTION_POOLER_URL",
+            Kind::Secret,
+        ),
+        field("dev_direct_url", "SUMOPOD_DEV_DIRECT_URL", Kind::Secret),
+    ],
+};
+
 pub const PLAYGROUND: SectionDef = SectionDef {
     name: "playground",
     fields: &[
@@ -332,7 +347,7 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 18] = [
+pub const SECTIONS: [&SectionDef; 19] = [
     &ATTACHMENTS,
     &STORAGE,
     &GOOGLE,
@@ -346,6 +361,7 @@ pub const SECTIONS: [&SectionDef; 18] = [
     &DOKU,
     &BILLING,
     &SANDBOX,
+    &SUMOPOD,
     &PLAYGROUND,
     &SUPPORT_FEATURE,
     &HOSTING,
@@ -1138,6 +1154,26 @@ mod tests {
         let domains = section.fields.iter().find(|f| f.name == "allowed_domains").expect("allowed_domains field");
         assert_eq!(domains.env, Some("AUTH_ALLOWED_DOMAINS"));
         assert_eq!(domains.kind, Kind::DomainList);
+    }
+
+    #[test]
+    fn sumopod_development_connections_are_admin_managed_secrets() {
+        let section = section_named("sumopod").expect("Sumopod must be configurable in Admin");
+        let pooler = section
+            .fields
+            .iter()
+            .find(|field| field.name == "dev_transaction_pooler_url")
+            .expect("transaction pooler URL field");
+        assert_eq!(pooler.env, Some("SUMOPOD_DEV_TRANSACTION_POOLER_URL"));
+        assert_eq!(pooler.kind, Kind::Secret);
+
+        let direct = section
+            .fields
+            .iter()
+            .find(|field| field.name == "dev_direct_url")
+            .expect("direct connection URL field");
+        assert_eq!(direct.env, Some("SUMOPOD_DEV_DIRECT_URL"));
+        assert_eq!(direct.kind, Kind::Secret);
     }
 
     #[test]
