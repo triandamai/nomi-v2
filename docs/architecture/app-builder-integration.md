@@ -34,7 +34,7 @@ only after its exit criteria and tests are met.
 
 ### Remaining phase task ledger
 
-- **Milestone 2 — Workspace lifecycle (in progress):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [ ] connect checkpoint/restore to existing commands and tools without a second control path; [ ] verify per-command authorization and idempotency; [ ] test organization isolation.
+- **Milestone 2 — Workspace lifecycle (in progress):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [ ] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [ ] connect checkpoint/restore to existing commands and tools without a second control path; [ ] verify per-command authorization and idempotency; [ ] test organization isolation.
 - **Milestone 3 — Preview:** [ ] extend Cloudflare host routing for authorized workspace previews; [ ] support WebSockets and inactive-workspace wake; [ ] test authorization and bounded provider failures.
 - **Milestone 4 — Production build:** [ ] freeze an immutable project source snapshot; [ ] validate and build existing pinned SSR templates; [ ] create/push OCI images and record digests; [ ] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
@@ -50,6 +50,8 @@ allowlist before Fly can create or resume workspaces. The existing `SandboxManag
 domain rules to the provider before creation and reapplies them before resume; missing policy keeps
 provider credentials available only for stop-only cleanup. Boat and Nirvana retain their existing
 create/resume path. Fly rate-limit responses preserve `Retry-After`.
+An Admin policy change is applied on the next create/resume; already-running Sprites are not
+proactively reconfigured in this slice.
 
 Checkpoint operations remain provider-level only; wiring them through the existing command and
 event lifecycle is still tracked in Milestone 2.
