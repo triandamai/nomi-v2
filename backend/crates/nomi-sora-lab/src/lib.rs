@@ -44,6 +44,7 @@ pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String
     let stage_norm = stage.trim().to_ascii_lowercase();
     let files: &[&str] = match stage_norm.as_str() {
         "core" => &["design.md"],
+        "references" => &["design-references-rules.md"],
         "preview" => &["design-preview-rules.md"],
         "change" => &["design-change-rules.md"],
         "handoff" => &["design-handoff-rules.md"],
@@ -57,7 +58,7 @@ pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String
         ],
         other => {
             return Err(format!(
-                "unknown prompt stage \"{other}\" (use all, core, preview, change, handoff, or media)"
+                "unknown prompt stage \"{other}\" (use all, core, references, preview, change, handoff, or media)"
             ))
         }
     };
@@ -219,6 +220,7 @@ pub fn live_drawing_briefs(input: &Value) -> Result<Vec<DrawingBrief>, String> {
         photos: &[],
         inline_pens: &[],
         taste_slugs: &slugs,
+        moodboards: &[],
         rag_memory: None,
         live: None,
     }))

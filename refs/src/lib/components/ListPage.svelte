@@ -1,13 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { title, about, children }: { title: string; about: string; children: Snippet } = $props();
+	let { title, children }: { title: string; children: Snippet } = $props();
 </script>
 
 <div class="page" data-nv-scroll>
 	<div class="column">
-		<h1>{title}</h1>
-		<p>{about}</p>
+		<h1 class="sr-only">{title}</h1>
 		{@render children()}
 	</div>
 </div>
@@ -23,18 +22,6 @@
 	.column {
 		max-width: 640px;
 		margin-inline: auto;
-	}
-
-	h1 {
-		margin: 0;
-		font-size: var(--nv-text-lg);
-		font-weight: var(--nv-weight-medium);
-	}
-
-	p {
-		margin: 4px 0 20px;
-		color: var(--nv-text-2);
-		font-size: var(--nv-text-body);
 	}
 
 	.column :global(ul) {

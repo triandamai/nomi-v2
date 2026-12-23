@@ -31,6 +31,10 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "1795dfea55e43375f80fc95d751a2887589afd4e61e1206253923103648b8432",
         "45b566fecad344c7652e3b814caf65237168e9dfd4a36c15043c3cafda8b825c",
     ]),
+    ("agents/design-references-rules", &[
+        "d722476cf52ec99204ee778d3a72363a46f0662590080d32b43206a7f471e4a9",
+        "a969ea483cc250c12926c0dbfce0e56af9762f902cfd105d792d155ac074191f",
+    ]),
     ("agents/files", &[
         "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",
     ]),

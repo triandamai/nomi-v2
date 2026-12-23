@@ -5,7 +5,7 @@ import { sql } from './db';
 
 export type { SearchInput };
 
-export const WALL_PAGE_SIZE = 48;
+const PAGE_SIZE = 48;
 
 export type RefCard = {
 	id: string;
@@ -59,7 +59,7 @@ async function widerSearches(input: SearchInput): Promise<WiderSearch[]> {
 	return counts.filter(({ total }) => total > 0);
 }
 
-export async function searchRefs(input: SearchInput, pageSize = WALL_PAGE_SIZE): Promise<SearchPage> {
+export async function searchRefs(input: SearchInput, pageSize = PAGE_SIZE): Promise<SearchPage> {
 	const db = sql();
 	const [total, refs] = await Promise.all([
 		countOf(input),
@@ -84,4 +84,11 @@ async function countGroup(input: SearchInput, group: GroupKey): Promise<Record<s
 export async function countCategories(input: SearchInput): Promise<CategoryCounts> {
 	const counted = await Promise.all(GROUP_KEYS.map(async (group) => [group, await countGroup(input, group)] as const));
 	return Object.fromEntries(counted) as CategoryCounts;
+}
+
+export type Matches = { total: number; counts: CategoryCounts };
+
+export async function countMatches(input: SearchInput): Promise<Matches> {
+	const [total, counts] = await Promise.all([countOf(input), countCategories(input)]);
+	return { total, counts };
 }

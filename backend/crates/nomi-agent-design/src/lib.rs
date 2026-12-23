@@ -9,6 +9,7 @@ pub mod library;
 pub mod live_drawing;
 pub mod palette_swap;
 pub mod reading;
+pub mod references;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
@@ -209,7 +210,7 @@ impl SubAgent for DesignAgent {
         if tool_name == tools::USE_CONNECTED_TOOL {
             let server = input.get("server").and_then(Value::as_str).unwrap_or_default();
             let tool = input.get("tool").and_then(Value::as_str).unwrap_or_default();
-            if nomi_agent_core::mcp_ops::is_builtin_readonly_design_mcp(server, tool) {
+            if nomi_agent_core::mcp_ops::runs_without_approval(server, tool) {
                 return false;
             }
         }
@@ -266,6 +267,9 @@ impl SubAgent for DesignAgent {
         let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
         let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
+        let has_references = self.mcp.has_references();
+        let reference_rules =
+            has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
             let last_user = messages
                 .iter()
@@ -278,11 +282,13 @@ impl SubAgent for DesignAgent {
                     })
                 })
                 .unwrap_or_default();
+            let look_first = if has_references { "search sora-refs as described above" } else { "browse taste-references" };
             is_specific_design_prompt(last_user).then(|| {
-                "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
-                 skip asking Rena for a formal brief or extra clarifying questions, browse taste-references, \
-                 and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
-                    .to_string()
+                format!(
+                    "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
+                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}, \
+                     and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
+                )
             })
         } else {
             None
@@ -303,7 +309,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [rules, reference_rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 

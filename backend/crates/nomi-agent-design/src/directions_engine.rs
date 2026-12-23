@@ -799,6 +799,7 @@ pub struct DirectionsJob<'a> {
     pub photos: &'a [Vec<String>],
     pub inline_pens: &'a [Option<Value>],
     pub taste_slugs: &'a [Option<String>],
+    pub moodboards: &'a [String],
     pub rag_memory: Option<&'a str>,
     pub live: Option<&'a LiveUpdates>,
 }
@@ -811,6 +812,10 @@ impl<'a> DirectionsJob<'a> {
         }
     }
 
+    fn moodboard(&self, slot: usize) -> Option<&'a str> {
+        self.moodboards.get(slot).map(String::as_str)
+    }
+
     fn references(&self) -> Vec<Option<&'static Reference>> {
         let named: Vec<Option<&'static Reference>> =
             (0..self.directions.len()).map(|slot| self.taste_slugs.get(slot).and_then(|slug| slug.as_deref()).and_then(taste_card)).collect();
@@ -818,7 +823,11 @@ impl<'a> DirectionsJob<'a> {
         named
             .iter()
             .zip(self.directions)
-            .map(|(named, dir)| {
+            .enumerate()
+            .map(|(slot, (named, dir))| {
+                if self.moodboard(slot).is_some() {
+                    return None;
+                }
                 named.or_else(|| {
                     let paper_is_dark = dir.palette.first().and_then(|paper| hex_luminance(&paper.hex)).is_some_and(|luminance| luminance < DARK_PAPER);
                     let mode = if paper_is_dark { Mode::Dark } else { Mode::Light };
@@ -847,7 +856,10 @@ pub fn drawing_briefs(job: DirectionsJob<'_>) -> Vec<DrawingBrief> {
         .map(|(slot, reference)| {
             let dir = &job.directions[slot];
             let card = reference.map(|card| card.text);
-            let (system, prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), card, job.rag_memory);
+            let (system, mut prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), card, job.rag_memory);
+            if let Some(moodboard) = job.moodboard(slot) {
+                prompt.push_str(moodboard);
+            }
             DrawingBrief { direction_id: dir.id.clone(), reference: reference.map(|card| card.name.to_string()), system, prompt }
         })
         .collect()
@@ -1009,7 +1021,7 @@ pub async fn generate_parallel_directions_canvas(
     taste_slugs: &[Option<String>],
     rag_memory: Option<&str>,
 ) -> MergedDirectionsCanvas {
-    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, taste_slugs, rag_memory, live: None };
+    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, taste_slugs, moodboards: &[], rag_memory, live: None };
     let mut outcomes: Vec<DirectionArtboardOutcome> = draw_directions(worker, job).collect().await;
     outcomes.sort_by_key(|outcome| outcome.index);
     let canvas_pen = side_by_side_canvas(directions, screen_type, &outcomes);
@@ -1483,6 +1495,7 @@ mod tests {
             photos: &photos,
             inline_pens: &[],
             taste_slugs: &[],
+            moodboards: &[],
             rag_memory: None,
             live: None,
         };
@@ -1721,6 +1734,7 @@ mod tests {
             photos: &[],
             inline_pens: &[],
             taste_slugs: &[],
+            moodboards: &[],
             rag_memory: None,
             live: Some(&live),
         };

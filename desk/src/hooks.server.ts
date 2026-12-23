@@ -5,7 +5,7 @@ import { ensureReady, runWithRequestDb } from '$lib/server/db';
 import { ensureRotation, sessionUser } from '$lib/server/repo';
 import { SESSION_COOKIE } from '$lib/server/session';
 
-const PUBLIC = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/favicon\.svg$/, /^\/api\/webhooks\/github\/?$/, /^\/api\/sora-labs\/auth\/login\/?$/];
+const PUBLIC = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/favicon\.svg$/, /^\/api\/webhooks\/github\/?$/, /^\/api\/sora-labs\/auth\/login\/?$/, /^\/api\/sign-in\/check\/?$/];
 
 let lastRotation = 0;
 

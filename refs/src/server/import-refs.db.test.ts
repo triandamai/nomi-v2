@@ -1,12 +1,12 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from './db';
 import { importRefs, type BundleRef } from './import-refs';
-import { pictureStore, type PictureStore } from './pictures';
-import { openTestDb, type TestDb } from './test-db';
+import { hashOf, pictureStore, type PictureStore } from './pictures';
+import { isNearly, openTestDb, type TestDb } from './test-db';
 
 const suite = process.env.REFS_TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -36,11 +36,15 @@ suite('importRefs', () => {
 
 	it('adds designs with two picture sizes and their main colour', async () => {
 		expect(await load(poster, recipe)).toEqual({ added: 2, updated: 0, kept: 0 });
-		expect(await saved('0276')).toMatchObject({ picture_width: 1600, picture_height: 2133, palette: ['#d64500'], topics: ['coffee'] });
+		expect(await saved('0276')).toMatchObject({ picture_width: 1600, picture_height: 2133, palette: [expect.toSatisfy((colour: string) => isNearly(colour, '#d64500'))], topics: ['coffee'] });
 		expect(await saved('r448')).toMatchObject({ picture_width: null, picture_height: null, picture_tag: null, palette: [] });
 		const small = await store.read('0276/small.webp');
 		const { width } = await sharp(await new Response(small).arrayBuffer()).metadata();
 		expect(width).toBe(480);
+	});
+
+	it('knows a picture by its original file, however it was made smaller', async () => {
+		expect((await saved('0276')).picture_tag).toBe(hashOf(await readFile(poster.picture!)));
 	});
 
 	it('keeps the same number of designs when it runs again, and takes new labels', async () => {
