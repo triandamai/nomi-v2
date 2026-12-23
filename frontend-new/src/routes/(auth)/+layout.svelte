@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { playIcons } from '$lib/ui/iconMotion';
 	import '$lib/ui/tokens.css';
 	import { page } from '$app/state';
 	import { legalHref, legalLang } from '$lib/legal/links';
@@ -19,6 +20,8 @@
 		{ agent: 'sora', name: 'Sora', role: m.waitlist_crew_sora_role() },
 		{ agent: 'rena', name: 'Rena', role: m.waitlist_crew_rena_role() },
 	];
+
+	$effect(() => playIcons(document));
 </script>
 
 {#if page.data.layout === 'onboarding'}

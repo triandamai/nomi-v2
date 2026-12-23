@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { playIcons } from '$lib/ui/iconMotion';
 	import { onMount } from 'svelte';
-	import { Bell, CheckCheck, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
+	import { Bell, CalendarClock, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
 	import { goto, invalidate, onNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
@@ -9,16 +10,16 @@
 	import { chatCrewRows } from '$lib/adapters/chat';
 	import { ChatHeader, setChatHeader } from '$lib/chat/header.svelte';
 	import { later } from '$lib/chat/later';
-	import { QUICK_REMINDER, inboxAction } from '$lib/inbox/actions';
 	import { setClock } from '$lib/clock';
 	import { tabId } from '$lib/device';
 	import { connectActivity } from '$lib/live/activity';
 	import { signedOutTarget } from '$lib/live/leaving';
-	import { settledRefresh, whenOnline } from '$lib/live/settle';
+	import { settledRefresh } from '$lib/live/settle';
 	import { SHORTCUT_KEYS, isTyping, shortcutFor } from '$lib/shortcuts';
 	import { APP_VERSION, VERSION_LABEL } from '$lib/version';
 	import { markSeen } from '$lib/releaseNotes';
 	import { applyTheme, type Theme } from '$lib/theme';
+	import { setAccountContext } from '$lib/accountContext';
 	import AppShell from '$lib/ds/shells/AppShell.svelte';
 	import { setPanelPlacement } from '$lib/ds/shells/panelPlacement';
 	import { setMainLayout } from '$lib/ds/shells/mainLayout';
@@ -55,7 +56,6 @@
 	import MobileToasts from '$lib/chat/MobileToasts.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
-	import IconButton from '$lib/ds/actions/IconButton.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 
@@ -97,7 +97,7 @@
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
 	const isV4 = $derived(
-		(page.data.v4 === true || (phone.current && (isProjects || isInbox || isYou))) && !page.error,
+		(page.data.v4 === true || (phone.current && (isProjects || isYou))) && !page.error,
 	);
 	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && (page.data.kind === 'presentation' || page.data.kind === 'video'));
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
@@ -136,6 +136,7 @@
 		home: () => m.app_loading_page({ page: m.nav_home().toLowerCase() }),
 		chat: m.app_loading_chat,
 		chats: () => m.app_loading_page({ page: m.nav_chats().toLowerCase() }),
+		schedule: () => m.app_loading_page({ page: m.nav_schedule().toLowerCase() }),
 		projects: () => m.app_loading_page({ page: m.nav_projects().toLowerCase() }),
 		project: m.app_loading_project,
 		inbox: () => m.app_loading_page({ page: m.nav_inbox().toLowerCase() }),
@@ -215,7 +216,7 @@
 	});
 
 	let theme = $derived<Theme>(data.theme);
-	let unread = $derived(data.unread);
+	const unread = $derived(data.unread);
 	let shortcutsOpen = $state(false);
 
 	// This version's release notes (baked into the build for its own environment): they open
@@ -330,6 +331,8 @@
 		toasts.show({ kind: 'success', title: m.workspace_chosen({ name }) });
 	}
 
+	setAccountContext({ chooseWorkspace, signOut: () => logout?.requestSubmit() });
+
 	// Create workspace: a name, sent to the backend; its reason shown when it says no.
 	let creating = $state(false);
 	let newName = $state('');
@@ -361,21 +364,6 @@
 		if (said.field === 'required') nameError = m.workspace_name_required();
 		else if (said.field === 'long') nameError = m.workspace_name_long();
 		else nameError = said.message ? `${m.workspace_create_failed()}: ${said.message}` : m.workspace_create_failed();
-	}
-
-	// The Inbox's Mark all read, in the top bar: the sidebar's count and the page reload with it.
-	let markingRead = $state(false);
-
-	async function markAllRead() {
-		markingRead = true;
-		const result = await inboxAction('readAll');
-		markingRead = false;
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.inbox_action_failed(), detail: result.message });
-			return;
-		}
-		await invalidate('app:shell');
-		toasts.show({ kind: 'success', title: m.inbox_all_read() });
 	}
 
 	// The settings nav: its pages in their groups, narrowed by its search.
@@ -510,8 +498,7 @@
 				},
 				resumed: refresh,
 				notification(notification) {
-					unread += 1;
-					if (isInbox) whenOnline(() => void invalidate('app:inbox'));
+					refresh();
 					const link = notification.link;
 					toasts.show({
 						kind: 'info',
@@ -538,6 +525,8 @@
 			stop();
 		};
 	});
+
+	$effect(() => playIcons(document));
 </script>
 
 <svelte:window {onkeydown} />
@@ -560,6 +549,7 @@
 			<NavItem href="/inbox" icon={Inbox} label={m.nav_inbox()} count={unread > 0 ? unread : undefined} active={path.startsWith('/inbox')} />
 			<NavGroupLabel label={m.nav_talk()} />
 			<NavItem href="/chats" icon={MessageSquare} label={m.nav_chats()} count={data.chats} active={path.startsWith('/chats')} />
+			<NavItem href="/schedule" icon={CalendarClock} label={m.nav_schedule()} active={path.startsWith('/schedule')} />
 			{#if projectsWorkspace}
 				<NavGroupLabel label={m.nav_build()}>
 					<WorkspaceSwitcher current={projectsWorkspace.name} workspaces={data.workspaces} settingsHref={workspaceSettings} onchoose={chooseWorkspace} oncreate={startCreating} />
@@ -668,16 +658,6 @@
 			memberCount={(page.data.members as unknown[] | undefined)?.length}
 			oninvite={workspaceSettings ? () => goto(workspaceSettings) : undefined}
 		/>
-	{:else if isInbox}
-		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
-			{#snippet actions()}
-				<!-- On a phone it's the icon alone, so the bar keeps room for the page's name. -->
-				<span class="max-sm:hidden"><Button label={m.inbox_mark_all_read()} variant="ghost" iconStart={CheckCheck} disabled={unread === 0} loading={markingRead} onclick={markAllRead} /></span>
-				<span class="sm:hidden"><IconButton icon={CheckCheck} label={m.inbox_mark_all_read()} variant="ghost" disabled={unread === 0 || markingRead} onclick={markAllRead} /></span>
-				<Button label={m.inbox_new_reminder()} variant="inverse" iconEnd={Plus} onclick={() => document.getElementById(QUICK_REMINDER)?.focus()} />
-				{@render themeButton()}
-			{/snippet}
-		</TopBar>
 	{:else if isChats}
 		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
 			{#snippet actions()}

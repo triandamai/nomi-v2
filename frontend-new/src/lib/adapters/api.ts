@@ -241,27 +241,88 @@ export type NotificationPage = {
 	counts: { all: number; unread: number; read: number; promo: number };
 };
 
-/** A reminder Kala keeps (status: active, fired, done or cancelled; recurrence: daily, weekly or monthly). */
-export type ReminderItem = {
+export type RoutineRepeat = 'once' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+export type RoutineRunStatus = 'queued' | 'running' | 'waiting' | 'done' | 'quiet' | 'failed' | 'stopped';
+export type RoutineRun = { id: string; trigger: 'schedule' | 'test'; status: RoutineRunStatus; summary: string | null; created_at: string; finished_at: string | null };
+export type Routine = {
 	id: string;
 	session_id: string;
-	title: string;
-	notes: string | null;
-	due_at: string;
-	recurrence: string | null;
-	recurrence_weekday: number | null;
-	recurrence_day_of_month: number | null;
-	status: string;
-	created_by: string;
-	last_fired_at: string | null;
-	created_at: string;
+	name: string;
+	instruction: string;
+	agent: string;
+	status: 'active' | 'paused' | 'completed';
+	quiet: boolean;
+	repeat: RoutineRepeat;
+	weekday: number | null;
+	month_day: number | null;
+	date: string | null;
+	time: string;
+	next_run_at: string;
+	last_run: RoutineRun | null;
 };
+export type RoutineList = { timezone: string; routines: Routine[] };
+export type ScheduleEntry = { routine_id: string; name: string; agent: string; at: string; run: RoutineRun | null };
+export type RoutineSchedule = { timezone: string; entries: ScheduleEntry[] };
+export type OpenedRoutine = { timezone: string; routine: Routine; runs: RoutineRun[] };
 
-/** Work an agent will do later (the core scheduler), listed beside the reminders. */
-export type ScheduledTask = { id: string; label: string; run_at: string; recurrence: string | null; agent: string; session_id: string };
-
-/** `GET /api/reminders`: the person's zone, active reminders, the last 20 finished, and scheduled work. */
-export type RemindersList = { timezone: string; upcoming: ReminderItem[]; past: ReminderItem[]; scheduled_tasks: ScheduledTask[] };
+export type WaitingApproval = {
+	session_id: string;
+	message_id: string;
+	chat: string | null;
+	agent: string;
+	agent_name: string | null;
+	tool_name: string | null;
+	description: string | null;
+	input: unknown;
+	at: string;
+};
+export type WaitingPublish = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	environment: string;
+	note: string | null;
+	status: 'pending' | 'approved' | 'declined' | 'cancelled';
+	requested_by: string;
+	requested_by_name: string;
+	decided_by_name: string | null;
+	decided_at: string | null;
+	publish_id: string | null;
+	created_at: string;
+	files: string[];
+};
+export type WaitingInvite = {
+	code: string;
+	org_id: string;
+	org_name: string;
+	inviter: string;
+	role: string;
+	projects: number;
+	expires_at: string;
+	created_at: string;
+	project: { id: string; name: string } | null;
+};
+export type WaitingMove = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	from_org_id: string;
+	from_org_name: string;
+	to_org_id: string;
+	to_org_name: string;
+	requested_by: string;
+	requested_by_name: string;
+	status: string;
+	created_at: string;
+	decided_at: string | null;
+};
+export type InboxRequests = {
+	approvals: WaitingApproval[];
+	publish_requests: WaitingPublish[];
+	invites: WaitingInvite[];
+	transfers: WaitingMove[];
+	count: number;
+};
 
 /** `GET|PUT /api/notifications/preferences`: which emails the person gets. */
 export type EmailPreferences = { email_account: boolean; email_promos: boolean };

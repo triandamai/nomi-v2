@@ -162,7 +162,7 @@ describe('Suggestions', () => {
 		const onpick = vi.fn();
 		const { container } = await render(FollowUps, { items: ['Compare with the last three months', 'Set a weekly food budget of Rp 500rb'], onpick });
 		await expect.element(page.getByText('Follow up')).toBeVisible();
-		expect(container.querySelectorAll('svg.lucide-corner-down-right')).toHaveLength(2);
+		expect(container.querySelectorAll('svg.lucide-arrow-down-right')).toHaveLength(2);
 		await page.getByRole('button', { name: 'Set a weekly food budget of Rp 500rb' }).click();
 		expect(onpick).toHaveBeenCalledWith('Set a weekly food budget of Rp 500rb');
 	});

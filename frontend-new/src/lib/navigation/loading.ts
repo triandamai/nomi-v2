@@ -1,10 +1,11 @@
 /** The pages a navigation can name while it loads ("loading projects…"). */
-export type LoadingPage = 'home' | 'chat' | 'chats' | 'projects' | 'project' | 'inbox' | 'settings';
+export type LoadingPage = 'home' | 'chat' | 'chats' | 'schedule' | 'projects' | 'project' | 'inbox' | 'settings';
 
 const PAGES: [pattern: RegExp, page: LoadingPage][] = [
 	[/^\/$/, 'home'],
 	[/^\/chat(\/|$)/, 'chat'],
 	[/^\/chats(\/|$)/, 'chats'],
+	[/^\/schedule(\/|$)/, 'schedule'],
 	[/^\/projects\/?$/, 'projects'],
 	[/^\/projects\/[^/]+/, 'project'],
 	[/^\/inbox(\/|$)/, 'inbox'],

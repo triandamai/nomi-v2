@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "CHAT-10",
   "route": "/(app)/chat/[id]",
-  "capturedAt": "2026-12-21T17:00:58.853Z",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
       "id": "chat-10-main",

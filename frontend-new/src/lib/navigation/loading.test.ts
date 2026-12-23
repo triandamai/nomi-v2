@@ -10,6 +10,7 @@ describe('loadingPage', () => {
 		expect(loadingPage('/projects')).toBe('projects');
 		expect(loadingPage('/projects/p1')).toBe('project');
 		expect(loadingPage('/projects/p1/about')).toBe('project');
+		expect(loadingPage('/schedule')).toBe('schedule');
 		expect(loadingPage('/inbox')).toBe('inbox');
 		expect(loadingPage('/settings/general')).toBe('settings');
 	});

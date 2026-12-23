@@ -15,7 +15,7 @@ const page = (ids: string[], extra: Record<string, unknown> = {}) => ({
 	counts: { all: 25, unread: 3, read: 22, promo: 0 },
 	...extra,
 });
-const reminders = { timezone: 'Asia/Jakarta', upcoming: [], past: [], scheduled_tasks: [] };
+const requests = { approvals: [], publish_requests: [], invites: [], transfers: [], count: 0 };
 
 function eventWith(answer: Parameters<typeof fakeBackend>[0]) {
 	const backend = fakeBackend(answer);
@@ -23,33 +23,31 @@ function eventWith(answer: Parameters<typeof fakeBackend>[0]) {
 }
 
 describe('the inbox on the server', () => {
-	it('loads what’s unread, the pages shown so far, the reminders and the email settings', async () => {
+	it('loads what’s unread, the pages shown so far and what waits for an answer', async () => {
 		const { backend, event } = eventWith((call) => {
 			if (call.url.includes('filter=unread')) return json(page(['u1', 'u2']));
 			if (call.url.includes('page=2')) return json(page(['p2'], { page: 2 }));
 			if (call.url.includes('/api/notifications?page=1')) return json(page(['u1', 'p1']));
-			if (call.url.endsWith('/api/reminders')) return json(reminders);
-			return json({ email_account: true, email_promos: false });
+			return json(requests);
 		});
 		const data = await inbox.loadInbox(event, 2);
 		expect(backend.calls.map((call) => call.url.replace('http://api.test', '')).sort()).toEqual([
-			'/api/notifications/preferences',
+			'/api/inbox/requests',
 			'/api/notifications?filter=unread',
 			'/api/notifications?page=1',
 			'/api/notifications?page=2',
-			'/api/reminders',
 		]);
-		expect(data).toMatchObject({ counts: { all: 25, unread: 3 }, pages: 2, shown: 2, reminders, preferences: { email_account: true, email_promos: false } });
+		expect(data).toMatchObject({ counts: { all: 25, unread: 3 }, pages: 2, shown: 2, requests });
 		expect(data?.notifications.map((item) => item.id)).toEqual(['u1', 'u2', 'u1', 'p1', 'p2']);
 	});
 
-	it('loads without the email settings when only they fail', async () => {
-		const { event } = eventWith((call) => (call.url.includes('preferences') ? new Response('', { status: 500 }) : call.url.endsWith('/api/reminders') ? json(reminders) : json(page([]))));
-		expect(await inbox.loadInbox(event)).toMatchObject({ preferences: null, shown: 1 });
+	it('loads the rest when only the requests fail', async () => {
+		const { event } = eventWith((call) => (call.url.endsWith('/api/inbox/requests') ? new Response('', { status: 500 }) : json(page([]))));
+		expect(await inbox.loadInbox(event)).toMatchObject({ requests: null, shown: 1 });
 	});
 
-	it('says it couldn’t load when the notifications or the reminders fail', async () => {
-		const down = eventWith((call) => (call.url.endsWith('/api/reminders') ? new Response('', { status: 500 }) : json(page([]))));
+	it('says it couldn’t load when the notifications fail', async () => {
+		const down = eventWith((call) => (call.url.includes('filter=unread') ? new Response('', { status: 500 }) : json(page([]))));
 		expect(await inbox.loadInbox(down.event)).toBeNull();
 		const unreachable = eventWith(() => 'unreachable');
 		expect(await inbox.loadInbox(unreachable.event)).toBeNull();
@@ -65,32 +63,31 @@ describe('the inbox on the server', () => {
 		]);
 	});
 
-	it('sets a reminder at a local time, which the backend reads in the person’s zone', async () => {
-		const { backend, event } = eventWith(() => json({ id: 'r1', title: 'Pay PLN' }, 201));
-		expect(await inbox.remind(event, { title: 'Pay PLN', due_at: '2026-10-25T10:00', recurrence: 'monthly' })).toMatchObject({ ok: true, data: { id: 'r1' } });
-		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/reminders', body: { title: 'Pay PLN', due_at: '2026-10-25T10:00', recurrence: 'monthly' } });
-	});
-
-	it('passes on what the backend says when it won’t set one', async () => {
-		const { event } = eventWith(() => new Response('due_at must be in the future', { status: 400 }));
-		expect(await inbox.remind(event, { title: 'Late', due_at: '2020-01-01T10:00', recurrence: null })).toEqual({ ok: false, status: 400, message: 'due_at must be in the future' });
-	});
-
-	it('ticks off, cancels or snoozes a reminder, and cancels scheduled work', async () => {
-		const { backend, event } = eventWith(() => new Response(null, { status: 204 }));
-		await inbox.actOnReminder(event, 'r1', 'snooze', 60);
-		await inbox.actOnReminder(event, 'r1', 'done');
-		await inbox.cancelTask(event, 't1');
-		expect(backend.calls.map((call) => [call.url, call.body])).toEqual([
-			['http://api.test/api/reminders/r1', { action: 'snooze', minutes: 60 }],
-			['http://api.test/api/reminders/r1', { action: 'done' }],
-			['http://api.test/api/scheduled-tasks/t1/cancel', undefined],
-		]);
-	});
-
 	it('saves which emails the person gets', async () => {
 		const { backend, event } = eventWith(() => json({ email_account: false, email_promos: true }));
 		expect(await inbox.savePreferences(event, { email_account: false, email_promos: true })).toEqual({ ok: true, data: { email_account: false, email_promos: true } });
 		expect(backend.calls[0]).toMatchObject({ method: 'PUT', url: 'http://api.test/api/notifications/preferences', body: { email_account: false, email_promos: true } });
+	});
+
+	it('sends each kind of answer to the route that takes it', async () => {
+		const { backend, event } = eventWith((call) => (call.url.endsWith('/accept') ? json({ org_id: 'w2', project_session_id: 's9' }) : new Response(null, { status: 204 })));
+		await inbox.decideApproval(event, 's 1', 'm1', 'approve');
+		await inbox.decideApproval(event, 's1', 'm1', 'deny');
+		await inbox.undoDeny(event, 's1', 'm1');
+		expect(await inbox.answerInvite(event, 'X/k', 'accept')).toEqual({ ok: true, data: { org_id: 'w2', project_session_id: 's9' } });
+		await inbox.answerInvite(event, 'Xk29', 'decline');
+		await inbox.answerMove(event, 'm1', 'approve');
+		await inbox.answerMove(event, 'm1', 'decline');
+		await inbox.answerPublish(event, 'p1', 'q1', 'approve');
+		expect(backend.calls.map((call) => [call.method, call.url.replace('http://api.test/api', ''), call.body])).toEqual([
+			['PUT', '/sessions/s%201/messages/m1/approval', { decision: 'approve', remember: false }],
+			['PUT', '/sessions/s1/messages/m1/approval', { decision: 'deny', remember: false }],
+			['POST', '/sessions/s1/messages/m1/approval/undo', undefined],
+			['POST', '/invites/X%2Fk/accept', undefined],
+			['POST', '/invites/Xk29/decline', undefined],
+			['POST', '/transfer-requests/m1/approve', undefined],
+			['POST', '/transfer-requests/m1/decline', undefined],
+			['POST', '/projects/p1/deploy/requests/q1', { action: 'approve' }],
+		]);
 	});
 });

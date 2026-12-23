@@ -127,7 +127,7 @@
 				>
 					<Icon icon={PanelLeftOpen} size={18} />
 					{#if data.unread > 0}
-						<span class="ms-dot" aria-label="{data.unread} unread"></span>
+						<span class="ms-dot" aria-label={m.inbox_waiting({ count: data.unread })}></span>
 					{/if}
 				</button>
 				<h1 class="ms-title">{m.nav_settings()}</h1>

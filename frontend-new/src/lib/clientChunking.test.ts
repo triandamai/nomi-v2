@@ -22,16 +22,16 @@ describe('clientChunkGroup', () => {
 		expect(clientChunkGroup('/app/frontend-new/src/lib/paraglide/messages.js')).toBeNull();
 	});
 
-	it('groups @lucide/svelte icon modules into a shared icons chunk', () => {
-		expect(clientChunkGroup('/app/frontend-new/node_modules/@lucide/svelte/dist/icons/hard-drive.svelte')).toBe('icons');
-		expect(clientChunkGroup('/app/frontend-new/node_modules/@lucide/svelte/dist/Icon.svelte')).toBe('icons');
+	it('groups @jis3r/icons modules into a shared icons chunk', () => {
+		expect(clientChunkGroup('/app/frontend-new/node_modules/@jis3r/icons/dist/icons/bell.svelte')).toBe('icons');
+		expect(clientChunkGroup('/app/frontend-new/node_modules/@jis3r/icons/dist/icons/house.svelte')).toBe('icons');
 	});
 
 	it('leaves server modules, routes, app code, and stylesheets to route-level splitting', () => {
 		expect(clientChunkGroup('/app/frontend-new/src/lib/paraglide/server.js')).toBeNull();
 		expect(clientChunkGroup('/app/frontend-new/src/routes/admin/+layout.svelte')).toBeNull();
 		expect(clientChunkGroup('/app/frontend-new/src/lib/ds/admin/AdminNav.svelte')).toBeNull();
-		expect(clientChunkGroup('/app/frontend-new/node_modules/@lucide/svelte/dist/style.css')).toBeNull();
+		expect(clientChunkGroup('/app/frontend-new/node_modules/@jis3r/icons/dist/style.css')).toBeNull();
 	});
 });
 

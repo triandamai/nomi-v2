@@ -4,7 +4,7 @@ import { page } from 'vitest/browser';
 import Mascot from './Mascot.svelte';
 import { CREW } from './crew';
 import { validateAvatar } from 'open-bot-avatar';
-import { CREW_LOOKS, FACE_COLOR, TONE_STOPS, liveDefinition, shapePath } from './shapes';
+import { CREW_LOOKS, FACE_COLOR, TONE_BODY, TONE_STOPS, liveDefinition, livePath, shapePath } from './shapes';
 
 // Each crew member wears frontend's agent shape: their own outline in their own gradient, with the
 // two-dot face, at 96, 32, 20 or 16px.
@@ -85,6 +85,41 @@ describe('Mascot', () => {
 		const small = await render(Mascot, { agent: 'koda', size: 16 });
 		expect(small.container.querySelector('[data-live]')).toBeNull();
 		expect(small.container.querySelector('svg [data-part="body"]')).not.toBeNull();
+	});
+
+	it('first paints a live member the way they look once alive, so a refresh never flashes another face', async () => {
+		for (const member of CREW) {
+			const look = CREW_LOOKS[member.id];
+			const { container } = await render(Mascot, { agent: member.id, size: 32 });
+			const first = container.querySelector('[data-live] svg')!;
+			expect(first.getAttribute('viewBox'), member.id).toBe('0 0 100 100');
+			expect(first.querySelector('linearGradient'), member.id).toBeNull();
+			expect(first.querySelector('[data-part="body"]')!.getAttribute('fill'), member.id).toBe(TONE_BODY[look.tone]);
+			expect(first.querySelector('path')!.getAttribute('d'), member.id).toBe(livePath(look.shape));
+			expect(first.querySelectorAll('rect[data-part="eye"]'), member.id).toHaveLength(2);
+		}
+	});
+
+	it('keeps the first paint up until the live one has drawn, so there is no empty frame between', async () => {
+		const { container } = await render(Mascot, { agent: 'dana', size: 32 });
+		const root = container.querySelector('[data-live]')!;
+		const drawn = (canvas: HTMLCanvasElement | null) => {
+			if (!canvas?.width || !canvas.height) return false;
+			const copy = document.createElement('canvas');
+			[copy.width, copy.height] = [canvas.width, canvas.height];
+			const pen = copy.getContext('2d')!;
+			pen.drawImage(canvas, 0, 0);
+			return pen.getImageData(0, 0, copy.width, copy.height).data.some((value) => value > 0);
+		};
+		let blank = 0;
+		for (let frame = 0; frame < 60 && root.getAttribute('data-live') !== 'mounted'; frame++) {
+			await new Promise(requestAnimationFrame);
+			const waiting = !root.querySelector('svg')!.classList.contains('opacity-0');
+			if (!waiting && !drawn(root.querySelector('canvas'))) blank++;
+		}
+		expect(root.getAttribute('data-live')).toBe('mounted');
+		expect(drawn(root.querySelector('canvas'))).toBe(true);
+		expect(blank).toBe(0);
 	});
 
 	it('plays its mood, and cheers up on hover when idle', async () => {

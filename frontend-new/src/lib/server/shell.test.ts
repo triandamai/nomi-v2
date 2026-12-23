@@ -43,7 +43,7 @@ const healthy: Record<string, Route> = {
 		},
 	},
 	'GET /api/usage/brief': { body: { plan: { id: 'free', name: 'Free', monthly_tokens: 1_000_000, custom_quota: false }, month: '2026-10', tokens_used: 21_800, can_upgrade: true } },
-	'GET /api/notifications/unread': { body: { unread: 3, latest: null } },
+	'GET /api/notifications/unread': { body: { unread: 7, needs_you: 3, latest: null } },
 	'GET /api/sessions': {
 		body: {
 			sessions: [
@@ -76,7 +76,7 @@ describe('loadShell', () => {
 	it('loads the person, their crew, usage, inbox, chats and workspaces, as the shell shows them', async () => {
 		const { event: e } = event(healthy);
 		const shell = await loadShell(e, now);
-		expect(shell.person).toEqual({ name: 'Mario Prasetyo', firstName: 'Mario', avatar: null, username: 'mario' });
+		expect(shell.person).toEqual({ name: 'Mario Prasetyo', firstName: 'Mario', email: 'mario@nomi.test', avatar: null, username: 'mario' });
 		expect(shell.theme).toBe('dark');
 		expect(shell.timeZone).toBe('Asia/Jakarta');
 		expect(shell.usage).toEqual({ card: { plan: 'Free plan', used: 0.0218, caption: '21.8K / 1M tokens this month' }, meter: { share: '2% of tokens used', resets: 'Resets 1 Nov' }, account: 'Free · 21.8K / 1M tokens', canUpgrade: true, tokens: { used: '21.8K', total: '1M' } });
@@ -136,7 +136,7 @@ describe('loadShell', () => {
 		const failing = Object.fromEntries(Object.keys(healthy).map((key) => [key, { status: 500, body: { error: 'down' } }]));
 		const { event: e } = event(failing);
 		const shell = await loadShell(e, now);
-		expect(shell.person).toEqual({ name: 'You', firstName: 'You', avatar: null, username: null });
+		expect(shell.person).toEqual({ name: 'You', firstName: 'You', email: null, avatar: null, username: null });
 		expect(shell.theme).toBe('system');
 		expect(shell.usage).toBeNull();
 		expect(shell.unread).toBe(0);
