@@ -3,7 +3,7 @@ import { personForSession } from '$server/accounts';
 import { ensureReady } from '$server/db';
 import { SESSION_COOKIE } from '$server/session-cookie';
 
-const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/api\/mcp\/?$/, /^\/api\/uploads\/[^/]+\/?$/];
+const OPEN_PATHS = [/^\/login(\/portal(\/back)?)?\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/api\/mcp\/?$/, /^\/api\/uploads\/[^/]+\/?$/];
 
 const NEVER_REDIRECTED = [/^\/picture\//, /^\/removed\/./, /^\/counts\/?$/, /^\/boards\/choose\/?$/, /^\/boards\/[^/]+\/save\/?$/];
 

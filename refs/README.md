@@ -18,6 +18,10 @@ npm run dev
 
 Open <http://localhost:5190>. The first visit asks for the `REFS_SETUP_TOKEN` from `.env` (12 characters or more) and makes the first account an admin. Admins invite everyone else from the People page.
 
+### Sign in with Portal
+
+Set `REFS_PORTAL_URL`, `REFS_PORTAL_CLIENT_ID` and `REFS_PORTAL_CLIENT_SECRET`, and the sign-in page offers "Continue with Portal". Portal must run its OpenID provider and allow `<ORIGIN>/login/portal/back` as a return address. Everyone with a team address gets a member account the first time, without an invite. Turning a person off on the People page also stops their Portal sign-in. Without these three settings, people sign in with email and password.
+
 ## Fill it
 
 ```bash

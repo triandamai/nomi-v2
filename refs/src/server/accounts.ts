@@ -67,9 +67,18 @@ export async function signIn(email: string, password: string): Promise<{ person:
 	return { person: { id: row.id, email: row.email, name: row.name, role: row.role } };
 }
 
-export async function startSession(personId: number): Promise<{ token: string; expiresAt: Date }> {
+export async function personFromPortal(address: string, name: string): Promise<{ person: Person } | { refused: 'address' | 'off' }> {
+	const email = cleanEmail(address);
+	if (emailProblem(email)) return { refused: 'address' };
+	const password_hash = await hashPassword(newToken());
+	await sql().begin((tx) => addPerson(tx, { email, name: name.trim() || email.split('@')[0], password_hash, role: 'member' }));
+	const [{ disabled, ...person }] = await sql()<PersonRow[]>`SELECT id, email, name, role, disabled FROM people WHERE email = ${email}`;
+	return disabled ? { refused: 'off' } : { person };
+}
+
+export async function startSession(personId: number, days = SESSION_DAYS): Promise<{ token: string; expiresAt: Date }> {
 	const token = newToken();
-	const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+	const expiresAt = new Date(Date.now() + days * 86_400_000);
 	await sql()`DELETE FROM sessions WHERE expires_at < now()`;
 	await sql()`INSERT INTO sessions (token_hash, person_id, expires_at) VALUES (${hashToken(token)}, ${personId}, ${expiresAt})`;
 	return { token, expiresAt };
