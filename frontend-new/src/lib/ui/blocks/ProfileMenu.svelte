@@ -1,24 +1,23 @@
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { Check, LogOut, Moon, Settings, Sun } from '@lucide/svelte';
+	import { BookOpen, Building2, HelpCircle, LogOut, Moon, Settings, Sun, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 
-	type Row = { label: string; icon: ComponentProps<typeof Icon>['icon']; href?: string; run?: () => void };
+	type Row = { label: string; icon: ComponentProps<typeof Icon>['icon']; href?: string; away?: boolean; run?: () => void };
 	type Props = {
 		name: string;
 		initials: string;
 		email?: string;
-		workspaces?: { id: string; name: string; chosen?: boolean }[];
+		community?: string | null;
 		dark?: boolean;
 		active?: boolean;
-		onWorkspace?: (id: string) => void;
 		onTheme: (theme: 'light' | 'dark') => void;
 		onSignOut?: () => void;
 	};
 
-	let { name, initials, email, workspaces = [], dark = false, active = false, onWorkspace, onTheme, onSignOut }: Props = $props();
+	let { name, initials, email, community, dark = false, active = false, onTheme, onSignOut }: Props = $props();
 
 	let open = $state(false);
 	let button = $state<HTMLButtonElement>();
@@ -27,6 +26,12 @@
 	const rows = $derived<Row[]>([
 		{ label: dark ? m.account_light_mode() : m.account_dark_mode(), icon: dark ? Sun : Moon, run: () => onTheme(dark ? 'light' : 'dark') },
 		{ label: m.nav_settings(), icon: Settings, href: '/settings' },
+		{ label: m.settings_workspace_settings(), icon: Building2, href: '/settings/workspaces' },
+	]);
+	const support = $derived<Row[]>([
+		{ label: m.account_docs(), icon: BookOpen, href: '/docs', away: true },
+		{ label: m.account_help(), icon: HelpCircle, href: '/settings/help' },
+		...(community ? [{ label: m.account_community(), icon: Users, href: community, away: true }] : []),
 	]);
 
 	$effect(() => {
@@ -60,7 +65,7 @@
 		<span class="pm-label">{item.label}</span>
 	{/snippet}
 	{#if item.href}
-		<a class="pm-row" href={item.href} onclick={() => (open = false)}>{@render inside()}</a>
+		<a class="pm-row" href={item.href} target={item.away ? '_blank' : undefined} rel={item.away ? 'noreferrer' : undefined} onclick={() => (open = false)}>{@render inside()}</a>
 	{:else}
 		<button type="button" class="pm-row" onclick={() => pick(item.run)}>{@render inside()}</button>
 	{/if}
@@ -75,17 +80,8 @@
 	{#snippet content()}
 		<div bind:this={menu} class="pm" role="presentation" {onkeydown}>
 			<p>{email ?? name}</p>
-			{#if workspaces.length > 1}
-				<div class="pm-group" role="group" aria-label={m.workspace_switcher()}>
-					{#each workspaces as workspace (workspace.id)}
-						<button type="button" class="pm-row" aria-pressed={workspace.chosen ?? false} onclick={() => pick(workspace.chosen ? undefined : () => onWorkspace?.(workspace.id))}>
-							<span class="pm-label">{workspace.name}</span>
-							{#if workspace.chosen}<span class="pm-check"><Icon icon={Check} size={16} /></span>{/if}
-						</button>
-					{/each}
-				</div>
-			{/if}
 			<div class="pm-group">{#each rows as item (item.label)}{@render row(item)}{/each}</div>
+			<div class="pm-group">{#each support as item (item.label)}{@render row(item)}{/each}</div>
 			{#if onSignOut}
 				<div class="pm-group">{@render row({ label: m.settings_logout(), icon: LogOut, run: onSignOut })}</div>
 			{/if}
@@ -180,11 +176,6 @@
 		min-width: 0;
 		flex: 1;
 		color: var(--nv-text);
-	}
-
-	.pm-check {
-		display: inline-flex;
-		color: var(--nv-accent-text);
 	}
 
 	@media (hover: hover) and (pointer: fine) {

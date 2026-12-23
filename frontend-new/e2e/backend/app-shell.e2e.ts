@@ -60,7 +60,7 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 	await open(page, '/projects');
 	await expect(page.getByRole('radio', { name: /^All/ })).toHaveText(/All\s*1/);
 	await open(page, '/settings/workspaces');
-	await expect(page.getByRole('combobox', { name: 'New projects go to' }).locator('option:checked')).toHaveText('Kopi Kita');
+	await expect(page.getByRole('combobox', { name: 'Workspaces' }).locator('option:checked')).toHaveText('Kopi Kita');
 });
 
 test('the chat panel is there on Home and Chats, and out of the way on Schedule, Projects and Inbox', async ({ page, context }) => {
@@ -108,30 +108,27 @@ test('a new workspace can be made, then picked for projects, and that stays', as
 	await signInAs(context, account);
 	await open(page, '/inbox');
 	await fromProfile(page, 'link', 'Settings');
-	await settings(page).getByRole('link', { name: 'Workspaces' }).click();
-	await expect(page).toHaveURL(/\/settings\/workspaces$/);
+	await settings(page).getByRole('link', { name: 'Workspace settings' }).click();
+	const which = page.getByRole('combobox', { name: 'Workspaces' });
+	await expect(which.locator('option:checked')).toHaveText('E2E space');
 
-	await page.getByRole('button', { name: /Create a workspace/ }).click();
+	await page.getByRole('button', { name: 'New workspace' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Create a workspace' });
-	await dialog.getByRole('button', { name: 'Create' }).click();
-	await expect(dialog.getByText('Give the workspace a name.')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
 	await dialog.getByRole('textbox', { name: 'Name' }).fill('Warung Dinda');
-	await dialog.getByRole('textbox', { name: 'Name' }).press('Enter');
+	await dialog.getByRole('button', { name: 'Create' }).click();
 	await expect(dialog).toBeHidden();
-	await expect(page.getByRole('status').filter({ hasText: 'Created Warung Dinda' })).toBeVisible();
+	await expect(which.locator('option:checked')).toHaveText('Warung Dinda');
 
-	// Made, but projects still come from the first one until it's picked.
-	const newProjects = page.getByRole('combobox', { name: 'New projects' });
-	await expect(newProjects.locator('option:checked')).toHaveText('E2E space');
-	await newProjects.selectOption('Warung Dinda');
-	await expect(newProjects.locator('option:checked')).toHaveText('Warung Dinda');
-
-	const created = (await json<{ orgs: { id: string; name: string }[] }>(api(account, '/api/orgs'))).orgs.find((org) => org.name === 'Warung Dinda');
-	await expect.poll(async () => (await json<{ project_org_id: string }>(api(account, '/api/orgs'))).project_org_id).toBe(created?.id);
-
+	const chosen = async () => {
+		const list = await json<{ project_org_id: string; orgs: { id: string; name: string }[] }>(api(account, '/api/orgs'));
+		return list.orgs.find((org) => org.id === list.project_org_id)?.name;
+	};
+	await expect.poll(chosen).toBe('Warung Dinda');
+	await which.selectOption('E2E space');
+	await expect.poll(chosen).toBe('E2E space');
 	await page.reload({ waitUntil: 'networkidle' });
-	await expect(newProjects.locator('option:checked')).toHaveText('Warung Dinda');
-	await expect(page.locator(`a[href="/settings/workspaces/${created?.id}"]`).first()).toBeVisible();
+	await expect(which.locator('option:checked')).toHaveText('E2E space');
 });
 
 test('logging out ends the sign-in: it lands on sign in, and the app asks for it again', async ({ page, context }) => {

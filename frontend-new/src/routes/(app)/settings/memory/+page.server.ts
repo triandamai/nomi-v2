@@ -12,7 +12,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!memories) error(503, { message: m.memory_load_failed() });
 	const counts = memoryCounts(memories);
 	return {
-		title: m.settings_memory(),
+		title: m.settings_memory(), v4: true,
 		meta: m.memory_meta({ memories: counts.all, topics: counts.topics }),
 		exportLink: { href: '/settings/memory/memories.json', label: m.memory_export() },
 		memories,

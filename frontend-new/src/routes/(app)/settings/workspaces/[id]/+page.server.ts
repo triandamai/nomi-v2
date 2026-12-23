@@ -17,7 +17,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!data.detail) error(data.status === 503 ? 503 : 404, { message: data.status === 503 ? m.workspaces_load_failed() : m.workspace_not_found() });
 	const people = data.detail.members.length;
 	return {
-		title: data.detail.name,
+		title: data.detail.name, v4: true,
 		meta: people === 1 ? m.workspace_only_you() : m.workspace_members({ count: people }),
 		...data,
 		support,
@@ -31,6 +31,11 @@ const rawField = (form: FormData, name: string) => String(form.get(name) ?? '');
 const ROLES: OrgRole[] = ['owner', 'admin', 'member'];
 const KB_SOURCES: workspaces.KbSourceType[] = ['markdown', 'llms_txt', 'url', 'kb_articles'];
 const GEN_UI_SOURCES: workspaces.GenUiSourceType[] = ['markdown', 'llms_txt', 'url'];
+const CLOSE_REFUSED: Record<string, () => string> = {
+	'move or delete its projects first': m.workspace_close_projects,
+	"a personal workspace can't be deleted": m.workspace_close_personal,
+	"it's the only workspace one of its members has": m.workspace_close_members,
+};
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });
 
 function parseKbSource(raw: string): workspaces.KbSourceType {
@@ -90,10 +95,19 @@ export const actions: Actions = {
 		if (!sent.ok) return refused(sent);
 		redirect(303, `/settings/workspaces?left=${encodeURIComponent(data.detail.name)}`);
 	},
+	close: async (event) => {
+		const typed = field(await event.request.formData(), 'name');
+		const data = await workspaces.loadWorkspace(event, event.params.id);
+		if (!data.detail) return fail(404, { message: m.workspace_not_found() });
+		if (typed !== data.detail.name.trim()) return fail(400, { message: m.workspace_close_type({ name: data.detail.name }) });
+		const sent = await workspaces.closeWorkspace(event, event.params.id);
+		if (!sent.ok) return fail(sent.status, { message: CLOSE_REFUSED[sent.message]?.() ?? m.workspace_close_failed() });
+		redirect(303, `/settings/workspaces?closed=${encodeURIComponent(data.detail.name)}`);
+	},
 	supportCreate: async (event) => {
 		const form = await event.request.formData();
 		const name = field(form, 'name');
-		if (!name) return fail(400, { message: 'Key name is required' });
+		if (!name) return fail(400, { message: m.support_name_needed() });
 		const sent = await workspaces.createSupportKey(event, event.params.id, {
 			name,
 			product_name: field(form, 'product_name'),

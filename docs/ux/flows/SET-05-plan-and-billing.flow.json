@@ -2,13 +2,14 @@
   "version": 1,
   "storyId": "SET-05",
   "route": "/(app)/settings/plan",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-05-main",
-      "title": "SET-05 — Plan, Monthly Token Usage & IDR Billing",
+      "title": "SET-05 — Plan and usage",
       "frameIds": [
         "set-05-desktop",
+        "set-05-choose",
         "set-05-mobile"
       ]
     }
@@ -16,7 +17,7 @@
   "frames": [
     {
       "id": "set-05-desktop",
-      "name": "1 · Plan & Token Usage (/settings/plan)",
+      "name": "1 · Plan & usage",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,16 +26,33 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/plan",
-      "caption": "38% monthly credits used, daily breakdown by model, and Rp plan upgrade cards.",
+      "caption": "The plan, what’s used, and who used it.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-05/plan-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-05/plan-desktop-light.webp"
       }
     },
     {
-      "id": "set-05-mobile",
-      "name": "Mobile · Plan & Usage (390px)",
+      "id": "set-05-choose",
+      "name": "2 · Choose a plan",
       "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/plan",
+      "caption": "Length, coupon and the exact total before paying.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-05/choose-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-05/choose-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-05-mobile",
+      "name": "Phone · Plan & usage",
+      "x": 2840,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -42,7 +60,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings/plan",
-      "caption": "390px mobile usage meter and Rp plans.",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-05/plan-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-05/plan-mobile-light.webp"
@@ -53,11 +71,20 @@
     {
       "id": "set-05-e1",
       "fromFrameId": "set-05-desktop",
+      "toFrameId": "set-05-choose",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Choose a plan",
+      "kind": "happy"
+    },
+    {
+      "id": "set-05-e2",
+      "fromFrameId": "set-05-choose",
       "toFrameId": "set-05-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

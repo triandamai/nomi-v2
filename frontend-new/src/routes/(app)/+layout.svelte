@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopBrowserPush } from '$lib/settings/browserPush';
 	import { playIcons } from '$lib/ui/iconMotion';
 	import { onMount } from 'svelte';
 	import { Bell, CalendarClock, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
@@ -28,6 +29,7 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
 	import PageLoading from './PageLoading.svelte';
+	import SettingsPopup from './SettingsPopup.svelte';
 	import Sidebar from '$lib/ds/chrome/Sidebar.svelte';
 	import NavItem from '$lib/ds/navigation/NavItem.svelte';
 	import NavGroupLabel from '$lib/ds/navigation/NavGroupLabel.svelte';
@@ -103,9 +105,10 @@
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
 	// Settings pages that are their own phone screens (Flow / Mobile — You & Settings): they draw the
 	// back bar to You and their title; the rest keep the settings top bar with its back link.
-	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
+	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/skills', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
 	// A settings page that couldn't load draws its own way back too (+error.svelte); a 404 keeps the shell's.
 	const ownSettingsTop = $derived(PHONE_SETTINGS.has(page.route.id ?? '') && !(page.error && page.status === 404));
+	const inSettingsPopup = $derived(isSettings && !phone.current);
 	const path = $derived(page.url.pathname);
 
 	// Another page on its way: its server load runs before anything changes, so after a moment its
@@ -237,6 +240,10 @@
 	});
 	let sessionOver = $state(false);
 	let logout: HTMLFormElement | undefined = $state();
+	async function signOut() {
+		await stopBrowserPush().catch(() => {});
+		logout?.requestSubmit();
+	}
 
 	// The consent gate (Legal / Acceptance gate, Welcome consent): over every app page while the person
 	// owes an agreement to the Terms and Privacy Policy, until they agree or sign out. Agreeing is kept
@@ -331,7 +338,7 @@
 		toasts.show({ kind: 'success', title: m.workspace_chosen({ name }) });
 	}
 
-	setAccountContext({ chooseWorkspace, signOut: () => logout?.requestSubmit() });
+	setAccountContext({ chooseWorkspace, signOut });
 
 	// Create workspace: a name, sent to the backend; its reason shown when it says no.
 	let creating = $state(false);
@@ -385,13 +392,13 @@
 					{ href: '/settings/crew', icon: 'users' as const, label: m.settings_crew() },
 					{ href: '/settings/models', icon: 'cpu' as const, label: m.settings_models() },
 					{ href: '/settings/memory', icon: 'brain' as const, label: m.settings_memory() },
-					{ href: '/settings/gen-ui', icon: 'settings-2' as const, label: m.settings_gen_ui() },
+					{ href: '/settings/skills', icon: 'brain' as const, label: m.skill_title() },
 				],
 			},
 			{
 				label: m.settings_workspace(),
 				items: [
-					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspaces() },
+					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspace_settings() },
 					{ href: '/settings/connections', icon: 'plug' as const, label: m.settings_connections() },
 				],
 			},
@@ -421,11 +428,6 @@
 
 	function onkeydown(event: KeyboardEvent) {
 		const { key, code, metaKey, ctrlKey, shiftKey, altKey } = event;
-		// Esc leaves settings for the app, unless something open (a menu, a dialog) took it first.
-		if (isSettings && key === 'Escape' && !event.defaultPrevented && !isTyping(event.target) && !document.querySelector('dialog[open]')) {
-			void goto('/');
-			return;
-		}
 		const shortcut = shortcutFor({ key, code, metaKey, ctrlKey, shiftKey, altKey, typing: isTyping(event.target) });
 		if (!shortcut) return;
 		event.preventDefault();
@@ -541,7 +543,7 @@
 			version={VERSION_LABEL}
 			bind:query={settingsQuery}
 			onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
-			onlogout={() => logout?.requestSubmit()}
+			onlogout={signOut}
 		/>
 	{:else}
 		<Sidebar newChatHref="/chat/new" newChatShortcut={SHORTCUT_KEYS['new-chat']}>
@@ -579,7 +581,7 @@
 					onshortcuts={() => (shortcutsOpen = true)}
 					legalHref="/settings/legal"
 					onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
-					onlogout={() => logout?.requestSubmit()}
+					onlogout={signOut}
 				/>
 			{/snippet}
 		</Sidebar>
@@ -688,13 +690,24 @@
 	{#if going && slow}<PageLoading label={loadingLabel} variant={loadingVariant} {theme} />{:else}{@render children()}{/if}
 {/snippet}
 
-{#if isWorkspace || isV4 || (going && slow && loadingVariant !== 'default')}
+{#if !inSettingsPopup && (isWorkspace || isV4 || (going && slow && loadingVariant !== 'default'))}
 	{@render content()}
-{:else}
+{:else if !inSettingsPopup}
 	<AppShell {sidebar} {topbar} panel={isHome || inThread ? crew : undefined}>
 		{@render content()}
 	</AppShell>
 {/if}
+
+<SettingsPopup
+	person={data.person}
+	plan={data.usage?.card.plan}
+	workspaces={data.workspaces}
+	workspaceId={page.route.id === '/(app)/settings/workspaces/[id]' ? page.params.id : projectsWorkspace?.id}
+	{theme}
+	phone={phone.current}
+	onSignOut={signOut}
+	section={content}
+/>
 
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
@@ -705,7 +718,7 @@
 {/if}
 {#if data.legal?.outdated && !legalAgreed}
 	{#await import('$lib/legal/LegalGate.svelte') then { default: LegalGate }}
-		<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+		<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={signOut} />
 	{/await}
 {/if}
 {#if releaseNotesOpen}

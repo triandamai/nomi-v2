@@ -4,7 +4,7 @@
 - **Domain:** SET
 - **Routes:** `/(app)/settings/gen-ui`
 - **Backend:** `GET/POST /api/gen-ui-sources`, `GET/PUT/DELETE /api/gen-ui-sources/:id`, `POST /api/gen-ui-sources/:id/refresh`, `PUT /api/gen-ui-sources/selected`
-- **Preview:** none yet
+- **Preview:** `/settings/gen-ui`
 - **Flow:** `docs/ux/flows/SET-07-gen-ui-source.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
@@ -26,32 +26,30 @@ Open Settings › Gen UI source, click Add source, choose Markdown catalog / URL
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Nomi default is selected and an empty-state banner prompts adding the first custom Gen UI source. |
-| **Loading** | Loading banner inside the Edit dialog while full cached content loads; busy button states during fetch/refresh/save. |
-| **Error** | Inline field validation errors on submit, dismissible error banner for action failures, and 503 error page if the list fails to load. |
-| **Populated** | Radio-selectable list showing Nomi default plus saved sources with kind badge, size, fetched/updated date, preview, and Refresh/Edit/Remove actions. |
-| **Mobile** | Renders PhoneBackBar to You, stacks source actions and tips single-column, and uses bottom-sheet Dialogs. |
+| **Empty** | Nomi’s own components, in use. |
+| **Loading** | The save button is busy while a link is read. |
+| **Error** | The field says what’s wrong with the link; the last good copy is kept. |
+| **Populated** | Nomi’s own plus a saved source, one in use. |
+| **Mobile** | The same rows on their own screen. |
 
 ## Viewports
-- Desktop 1280×800: centered 820px reading column inside Settings with 3-column source-type guide cards.
-- Tablet 820×1180: full-width padded column with wrapping action rows.
-- Mobile 390×844 and 320 reflow: single-column layout with PhoneBackBar and full-width bottom-sheet dialogs.
+- Desktop 1280×800: a large popup over the page the person was on, sections on the left.
+- Tablet 820×1180: the same popup, narrower.
+- Mobile 390×844 and 320 reflow: each section is its own screen with a way back.
 
 ## Components
-- `src/lib/ui/primitives/Button.svelte`
-- `src/lib/ui/primitives/Card.svelte`
-- `src/lib/ui/primitives/Badge.svelte`
-- `src/lib/ui/primitives/Input.svelte`
-- `src/lib/ui/primitives/Textarea.svelte`
-- `src/lib/ui/primitives/Segmented.svelte`
-- `src/lib/ui/primitives/Checkbox.svelte`
+- `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/SettingsScreen.svelte`
+- `src/lib/ui/blocks/SettingsGroup.svelte`
+- `src/lib/ui/blocks/SettingRow.svelte`
 - `src/lib/ui/primitives/Dialog.svelte`
-- `src/lib/ui/blocks/StateBanner.svelte`
+- `src/lib/ui/primitives/Textarea.svelte`
+- `src/lib/ui/blocks/ConfirmDialog.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: none; uses existing `$lib/ui` primitives and blocks directly alongside shared `Icon.svelte`.
+- Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: `src/routes/(app)/settings/gen-ui/+page.svelte`.
+- Route-local: `settings/gen-ui/+page.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light

@@ -7,49 +7,52 @@
 - **Preview:** `/settings/workspaces`
 - **Flow:** `docs/ux/flows/SET-06-workspace-data-and-account.flow.json`
 - **PR:** none yet
-- **E2E:** none yet
+- **E2E:** `e2e/backend/settings-workspace.e2e.ts`
 
 ## User story
-As an owner, I want to manage members and billing of a workspace, export all my data (UU PDP) or delete my account clearly, so that I stay in control.
+As an owner, I want to run a workspace’s people and brand, and close it when it’s done, so that I stay in control.
 
 ## Acceptance
-- Members can be invited, changed and removed with clear roles.
-- Export all data runs in the background and notifies when ready.
-- Account deletion lists what is deleted, what is kept by law and when.
+- People are invited, given a role and removed by name.
+- A brand kit is saved once and used by the crew in new work.
+- Closing a workspace needs its name typed, and only an owner can do it.
+- The only owner can’t leave without handing it over.
+- Export and account closing live under Account (SET-01).
 
 ## Happy path
-1. Open `/(app)/settings/workspaces` and select a workspace `/(app)/settings/workspaces/[id]` to rename it, invite teammates by email (`AUTH-05`), adjust member roles (`owner`, `admin`, `member`), or manage support access keys.
-2. Open `/(app)/settings/legal` and click **Export all my data** (`POST /api/account/export`); `export_worker.rs` packages chats, memories, profile, and project files asynchronously into `nomi-data.zip` (available for 7 days via `GET /api/account/export/download` and notified in Inbox/email).
-3. To leave Nomi, request an email verification code (`POST /api/account/delete/code`) and confirm `DELETE /api/account`: sessions revoke immediately, a 30-day restorable grace window starts, and `account_erasure.rs` permanently purges personal data afterward.
+1. Open Workspace settings.
+2. Invite Siti Rahayu as an admin.
+3. Add a brand kit with the logo and colors.
+4. Under General, rename it, leave it or close it.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Personal workspace with no extra members shows a calm explanation of team workspaces and an **Invite member** CTA; never-requested data export shows ready-to-request card. |
-| **Loading** | Background `nomi-data.zip` job displays `Preparing archive…` status badge with automatic refresh until download is ready. |
-| **Error** | If the user is the sole owner of a shared workspace, deletion blocks with a clear human checklist asking to transfer or delete that workspace first (never raw `409 sole_owner`). |
-| **Populated** | Workspace roster with role selectors and pending invites on `/settings/workspaces/[id]`, plus active `Download nomi-data.zip` link (with expiry date) and clear UU PDP retention/deletion table on `/settings/legal`. |
-| **Mobile** | 390px single-column member cards, full-width 44px **Export data** button, and bottom-sheet verification dialog for account deletion. |
+| **Empty** | One workspace, only you in it. |
+| **Loading** | Rows shaped like the section. |
+| **Error** | A bad address is named; someone outside is told it isn’t theirs. |
+| **Populated** | Three members and one pending invite. |
+| **Mobile** | The same rows on their own screen. |
 
 ## Viewports
-- Desktop 1280×800: `SettingsShell` (`820px` column) for workspaces list, member management, and legal portability controls.
-- Tablet 820×1180: padded single-column layout with wrapping member action rows.
-- Mobile 390×844 and 320 reflow: stacked cards and bottom-sheet confirmation dialogs.
+- Desktop 1280×800: a large popup over the page the person was on, sections on the left.
+- Tablet 820×1180: the same popup, narrower.
+- Mobile 390×844 and 320 reflow: each section is its own screen with a way back.
 
 ## Components
-- `src/lib/ui/blocks/SettingsShell.svelte`
+- `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/SettingsScreen.svelte`
+- `src/lib/ui/blocks/SettingsGroup.svelte`
 - `src/lib/ui/blocks/SettingRow.svelte`
-- `src/lib/ui/primitives/Card.svelte`
-- `src/lib/ui/primitives/Badge.svelte`
+- `src/lib/ui/primitives/Tabs.svelte`
 - `src/lib/ui/primitives/Select.svelte`
-- `src/lib/ui/primitives/Dialog.svelte`
-- `src/lib/ui/primitives/Button.svelte`
-- `src/lib/ui/blocks/StateBanner.svelte`
+- `src/lib/ui/blocks/ConfirmDialog.svelte`
+- `src/lib/ui/blocks/Face.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: workspace member management and UU PDP portability panels unified on `SettingsShell` and `Dialog`.
+- Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: `src/routes/(app)/settings/workspaces/[id]/+page.svelte` and `src/routes/(app)/settings/legal/+page.svelte`.
+- Route-local: `WorkspaceBrandKitSection.svelte`, `WorkspaceSupportSection.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light

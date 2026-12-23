@@ -1,5 +1,5 @@
 <script lang="ts">
-	type ProseSize = 'body' | 'compact';
+	type ProseSize = 'body' | 'compact' | 'article';
 
 	type Props = {
 		html: string;
@@ -275,5 +275,17 @@
 	.nv-prose :global(:is(th, td)[data-numeric]:not([data-numeric='false'])) {
 		text-align: end;
 		font-variant-numeric: tabular-nums;
+	}
+
+	.nv-prose[data-size='article'] > :global(* + *) {
+		margin-top: 14px;
+	}
+
+	.nv-prose[data-size='article'] > :global(* + :is(h1, h2, h3)) {
+		margin-top: 28px;
+	}
+
+	.nv-prose[data-size='article'] > :global(:is(h1, h2, h3) + *) {
+		margin-top: 8px;
 	}
 </style>

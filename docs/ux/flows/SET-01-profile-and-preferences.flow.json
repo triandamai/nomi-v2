@@ -2,14 +2,15 @@
   "version": 1,
   "storyId": "SET-01",
   "route": "/(app)/settings/profile",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-01-main",
-      "title": "SET-01 — Profile, Builder Stats, Language, Theme & Timezone",
+      "title": "SET-01 — Profile, preferences and sign-in",
       "frameIds": [
         "set-01-profile",
-        "set-01-general",
+        "set-01-preferences",
+        "set-01-account",
         "set-01-mobile"
       ]
     }
@@ -17,7 +18,7 @@
   "frames": [
     {
       "id": "set-01-profile",
-      "name": "1 · Builder Profile & Activity Heatmap (/settings/profile)",
+      "name": "1 · Profile",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -26,15 +27,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/profile",
-      "caption": "Profile identity, token heatmap, crew usage breakdown, and showcased apps.",
+      "caption": "Name, photo, activity and what others can see.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-01/profile-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-01/profile-desktop-light.webp"
       }
     },
     {
-      "id": "set-01-general",
-      "name": "2 · Language, Theme, Timezone & Devices (/settings/general)",
+      "id": "set-01-preferences",
+      "name": "2 · Preferences",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -42,8 +43,25 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
+      "liveRoute": "/settings/preferences",
+      "caption": "Theme, language, time zone and how chats start.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/preferences-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/preferences-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-01-account",
+      "name": "3 · Account",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
       "liveRoute": "/settings/general",
-      "caption": "Instant ID/EN locale, Light/Dark/System theme, Asia/Jakarta WIB, and active devices.",
+      "caption": "Email, password, Google, devices, data export and closing the account.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-01/general-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-01/general-desktop-light.webp"
@@ -51,8 +69,8 @@
     },
     {
       "id": "set-01-mobile",
-      "name": "Mobile · Settings Hub (/settings · 390px)",
-      "x": 2840,
+      "name": "Phone · Settings",
+      "x": 4260,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -60,7 +78,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings",
-      "caption": "390px grouped Settings hub with profile card, usage meter, and Log out.",
+      "caption": "Every section, one tap away.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-01/settings-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-01/settings-mobile-light.webp"
@@ -71,25 +89,29 @@
     {
       "id": "set-01-e1",
       "fromFrameId": "set-01-profile",
-      "toFrameId": "set-01-general",
+      "toFrameId": "set-01-preferences",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Open General",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.146,
-        "ry": 0.22,
-        "targetLabel": "General"
-      }
+      "label": "Preferences",
+      "kind": "happy"
     },
     {
       "id": "set-01-e2",
-      "fromFrameId": "set-01-general",
+      "fromFrameId": "set-01-preferences",
+      "toFrameId": "set-01-account",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Account",
+      "kind": "happy"
+    },
+    {
+      "id": "set-01-e3",
+      "fromFrameId": "set-01-account",
       "toFrameId": "set-01-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile hub",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

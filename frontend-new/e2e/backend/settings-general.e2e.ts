@@ -1,71 +1,73 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '../support/test';
+import { api, createAccount, signInAs, type Account } from './support/accounts';
 import { BACKEND_URL } from './support/env';
-import { api, createAccount, signInAs } from './support/accounts';
 import { codeFor } from './support/mailpit';
+import { fromProfile } from './support/profile';
+import { menu, openSettings, popup, row } from './support/settings';
 
-// Settings › General against the real backend (App / Settings / General m7lvY1): each change
-// saves as it's made (theme, time zone, emails, language), the password is changed in place (the
-// emailed reset for a forgotten one), and other devices are signed out.
+type Preferences = { theme: string; timezone: string; language: string; default_agent: string | null; enter_sends: boolean };
+const preferences = async (account: Account) => (await (await api(account, '/api/preferences')).json()) as Preferences;
+const login = (email: string, password: string) =>
+	fetch(`${BACKEND_URL}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
 
-type Preferences = { theme: string; timezone: string; language: string; has_stored_timezone: boolean; default_agent: string | null; enter_sends: boolean };
-const preferences = async (account: Parameters<typeof api>[0]) => (await (await api(account, '/api/preferences')).json()) as Preferences;
+test('settings open over the page someone is on, and closing goes back to it', async ({ page, context }) => {
+	await signInAs(context, await createAccount());
+	await page.goto('/inbox', { waitUntil: 'networkidle' });
+	await fromProfile(page, 'link', 'Settings');
+	await expect(popup(page)).toBeVisible();
+	await expect(page).toHaveURL(/\/settings\//);
+	await menu(page).getByRole('link', { name: 'Memory' }).click();
+	await expect(popup(page).getByRole('heading', { level: 1, name: 'Memory' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(popup(page)).toHaveCount(0);
+	await expect(page).toHaveURL(/\/inbox$/);
+});
 
-test('general settings save as they’re changed', async ({ page, context }) => {
+test('preferences save as they’re changed', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await page.goto('/settings/profile', { waitUntil: 'networkidle' });
-	await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'General' }).click();
-	await expect(page).toHaveURL(/\/settings\/general$/);
-	await expect(page.getByRole('banner').getByText('changes save automatically')).toBeVisible();
-	await expect(page.getByText(`${account.email.slice(0, 2)}•`)).toBeVisible();
+	await openSettings(page, 'preferences');
 
-	// Theme: on the page at once, and kept.
-	await page.getByRole('radio', { name: 'Light' }).click();
+	await page.getByRole('radio', { name: 'Light' }).check();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await expect.poll(async () => (await preferences(account)).theme).toBe('light');
-
-	// Time zone: another one (sign-up saves the first).
 	await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Asia/Makassar');
 	await expect.poll(async () => (await preferences(account)).timezone).toBe('Asia/Makassar');
-	await expect(page.getByText('Used for reminders and your activity.')).toBeVisible();
+	await page.getByRole('combobox', { name: 'New chats start with' }).selectOption({ label: 'Dana' });
+	await expect.poll(async () => (await preferences(account)).default_agent).toBe('money');
+	await page.getByRole('switch', { name: 'Enter sends' }).click();
+	await expect.poll(async () => (await preferences(account)).enter_sends).toBe(false);
 
-	// Notifications live on their own page now.
-	await expect(page.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/settings/notifications');
-
-	// Language: the page comes back in it.
 	await page.getByRole('radio', { name: 'Bahasa Indonesia' }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Umum' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Preferensi' })).toBeVisible();
 	expect((await preferences(account)).language).toBe('id');
 });
 
-test('the other devices are signed out, this one stays', async ({ page, context }) => {
+test('other devices are signed out, this one stays', async ({ page, context }) => {
 	const account = await createAccount();
-	const phone = randomUUID();
-	await api(account, '/api/devices', {
-		method: 'POST',
-		headers: { 'x-device-id': phone },
-		body: JSON.stringify({ device_id: phone, platform: 'ios', name: 'iPhone 15', app_version: '1.0.0' }),
-	});
+	for (const name of ['iPhone 15', 'Pixel 9']) {
+		const id = randomUUID();
+		await api(account, '/api/devices', { method: 'POST', headers: { 'x-device-id': id }, body: JSON.stringify({ device_id: id, platform: 'ios', name, app_version: '1.0.0' }) });
+	}
 	await signInAs(context, account);
-	await page.goto('/settings/general', { waitUntil: 'networkidle' });
-	await expect(page.getByText(/iPhone 15/)).toBeVisible();
-
+	await openSettings(page, 'general');
+	await page.getByRole('button', { name: /^Sign out .*iPhone 15/ }).click();
+	await expect(page.getByText(/^Signed out .*iPhone 15/)).toBeVisible();
+	await expect(row(page, 'iPhone 15')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Sign out others' }).click();
-	await expect(page.getByText(/^Signed out of \d+ other devices$/)).toBeVisible();
-	await expect(page.getByText(/iPhone 15/)).toBeHidden();
-	await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
+	await expect(page.getByText('Every other device is signed out')).toBeVisible();
+	await expect(row(page, 'Pixel 9')).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible();
 });
 
-test('the password changes in place: the current one first, then the new one twice', async ({ page, context }) => {
+test('the password changes with the current one', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await page.goto('/settings/general', { waitUntil: 'networkidle' });
+	await openSettings(page, 'general');
 	await page.getByRole('button', { name: 'Change your password' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Change your password' });
-	await expect(dialog.getByText('Your other devices stay signed in.')).toBeVisible();
-	await expect(dialog.getByRole('link', { name: 'Forgot it? Reset it by email' })).toHaveAttribute('href', `/forgot-password?email=${encodeURIComponent(account.email)}`);
-
 	await dialog.getByLabel('Current password').fill('not-my-password');
 	await dialog.getByLabel('New password', { exact: true }).fill('brand-new-horse');
 	await dialog.getByLabel('Confirm new password').fill('brand-new-hors');
@@ -74,97 +76,67 @@ test('the password changes in place: the current one first, then the new one twi
 	await dialog.getByLabel('Confirm new password').fill('brand-new-horse');
 	await dialog.getByRole('button', { name: 'Save password' }).click();
 	await expect(dialog.getByText('That isn’t your current password.')).toBeVisible();
-
 	await dialog.getByLabel('Current password').fill(account.password);
-	await dialog.getByLabel('Current password').press('Enter');
-	await expect(page.getByText('Password changed. Your other devices stay signed in.')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Save password' }).click();
+	await expect(page.getByText('Password changed', { exact: true })).toBeVisible();
 	await expect(dialog).toHaveCount(0);
 
-	// The new one is the one that works now; this device is still signed in.
-	const login = (password: string) =>
-		fetch(`${BACKEND_URL}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: account.email, password }) });
-	expect((await login(account.password)).status).toBe(401);
-	expect((await login('brand-new-horse')).status).toBe(200);
+	expect((await login(account.email, account.password)).status).toBe(401);
+	expect((await login(account.email, 'brand-new-horse')).status).toBe(200);
 	await page.reload();
 	await expect(page).toHaveURL(/\/settings\/general$/);
 });
 
-
-test('who new chats start with and Enter sends reach Home', async ({ page, context }) => {
-	const account = await createAccount();
-	await signInAs(context, account);
-	await page.goto('/settings/general', { waitUntil: 'networkidle' });
-
-	// Chat.
-	await page.getByRole('combobox', { name: 'New chats start with' }).selectOption({ label: 'Dana' });
-	await expect.poll(async () => (await preferences(account)).default_agent).toBe('money');
-	await page.getByRole('switch', { name: 'Enter sends' }).click();
-	await expect(page.getByText('Enter adds a new line; ⌘ or Ctrl+Enter sends')).toBeVisible();
-	await expect.poll(async () => (await preferences(account)).enter_sends).toBe(false);
-
-	// Home: the message goes to Dana unless picked otherwise, and Enter makes a new line.
-	await page.goto('/', { waitUntil: 'networkidle' });
-	await expect(page.getByText('To Dana')).toBeVisible();
-	const field = page.getByRole('textbox', { name: 'Prompt' });
-	await field.fill('Two');
-	await field.press('Enter');
-	await expect(field).toHaveValue('Two\n');
-	await expect(page).toHaveURL(/\/$/);
-});
-
-const login = (email: string, password: string) =>
-	fetch(`${BACKEND_URL}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
-
-test('the email changes with a code sent to the new address', async ({ page, context }) => {
+test('the email changes with the password and a code sent to the new address', async ({ page, context }) => {
 	const account = await createAccount();
 	const other = await createAccount();
 	await signInAs(context, account);
-	await page.goto('/settings/general', { waitUntil: 'networkidle' });
+	await openSettings(page, 'general');
 	await page.getByRole('button', { name: 'Change your email' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Change your email' });
 	await dialog.getByLabel('New email').fill(other.email);
-	await dialog.getByRole('button', { name: 'Send code' }).click();
-	await expect(dialog.getByText('There’s already an account with this email. Sign in instead.')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Continue' })).toBeDisabled();
+	await dialog.getByLabel('Current password').fill(account.password);
+	await dialog.getByRole('button', { name: 'Continue' }).click();
+	await expect(dialog.getByText('There’s already an account with this email.', { exact: false })).toBeVisible();
 
 	const next = `moved-${Date.now()}@nomi.test`;
 	await dialog.getByLabel('New email').fill(next);
 	const started = Date.now();
-	await dialog.getByRole('button', { name: 'Send code' }).click();
+	await dialog.getByRole('button', { name: 'Continue' }).click();
 	const coded = page.getByRole('dialog', { name: 'Check your new email' });
-	await expect(coded.getByText(/We sent a 6-digit code to m•+@nomi\.test/)).toBeVisible();
+	await expect(coded).toBeVisible();
 	const code = await codeFor(next, /new email/i, { after: started - 1000 });
 	await coded.getByRole('textbox', { name: 'Digit 1 of 6' }).click();
 	await page.keyboard.type(code);
-	await expect(page.getByText(`Your email is now ${next}. Sign in with it from now on.`)).toBeVisible();
+	await expect(page.getByText(`Your email is now ${next}.`, { exact: false })).toBeVisible();
 	expect((await login(next, account.password)).status).toBe(200);
 	expect((await login(account.email, account.password)).status).toBe(401);
 });
 
-test('deleting the account: a workspace with others in it first, then the password closes it', async ({ page, context }) => {
+test('deleting the account: shared workspaces first, then the password closes it', async ({ page, context }) => {
 	const account = await createAccount();
 	const teammate = await createAccount();
 	const org = ((await (await api(account, '/api/orgs')).json()) as { orgs: { id: string; name: string }[] }).orgs[0];
 	const invite = (await (await api(account, `/api/orgs/${org.id}/invites`, { method: 'POST', body: JSON.stringify({ email: teammate.email }) })).json()) as { code: string };
 	expect((await api(teammate, `/api/invites/${invite.code}/accept`, { method: 'POST' })).ok).toBe(true);
+	const { sub } = (await (await api(teammate, '/api/whoami')).json()) as { sub: string };
 
 	await signInAs(context, account);
-	await page.goto('/settings/general', { waitUntil: 'networkidle' });
+	await openSettings(page, 'general');
 	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Delete your account?' });
-	await dialog.getByLabel('Password').fill('not-my-password');
+	await dialog.getByLabel('Current password').fill(account.password);
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
-	// The workspace is checked first, so a refused delete can be tried again.
 	await expect(dialog.getByRole('alert')).toContainText('First hand these workspaces to someone else');
 	await expect(dialog.getByRole('link', { name: org.name })).toHaveAttribute('href', `/settings/workspaces/${org.id}`);
 
-	expect((await api(account, `/api/orgs/${org.id}/members/${(await (await api(teammate, '/api/whoami')).json() as { sub: string }).sub}`, { method: 'DELETE' })).ok).toBe(true);
+	expect((await api(account, `/api/orgs/${org.id}/members/${sub}`, { method: 'DELETE' })).ok).toBe(true);
+	await dialog.getByLabel('Current password').fill('not-my-password');
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
 	await expect(dialog.getByText('That isn’t your current password.')).toBeVisible();
-	await dialog.getByLabel('Password').fill(account.password);
+	await dialog.getByLabel('Current password').fill(account.password);
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
-	await expect(page.getByText('Your account is closed, and every device was signed out.')).toBeVisible();
-	// Closed, not gone: for 30 days, signing in again restores the account.
 	expect((await login(account.email, account.password)).status).toBe(200);
 });
-

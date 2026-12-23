@@ -30,6 +30,19 @@ export function usd(value: number): string {
 	return `$${value.toFixed(2)}`;
 }
 
+export const rupiah = (value: number): string => `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value)}`;
+
+type CrewUse = { agent_type: string | null; tokens: number; calls: number; spend_usd: number };
+
+export function usageByCrew(rows: CrewUse[]): CrewUse[] {
+	const nomi = rows.filter((row) => row.agent_type === 'supervisor' || row.agent_type === 'chitchat');
+	if (nomi.length < 2 && nomi[0]?.agent_type !== 'supervisor') return rows;
+	const sum = (pick: (row: CrewUse) => number) => nomi.reduce((total, row) => total + pick(row), 0);
+	const one = { agent_type: 'chitchat', tokens: sum((row) => row.tokens), calls: sum((row) => row.calls), spend_usd: sum((row) => row.spend_usd) };
+	const named = [one, ...rows.filter((row) => row.agent_type && !nomi.includes(row))].toSorted((a, b) => b.tokens - a.tokens);
+	return [...named, ...rows.filter((row) => !row.agent_type)];
+}
+
 export type Allowance = { used: number; projected: number; projectedShare: number; resets: string; daysLeft: number; current: boolean };
 
 /** What's used of the allowance, where this pace ends the month, and when it starts again. */

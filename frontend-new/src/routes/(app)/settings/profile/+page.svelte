@@ -1,492 +1,297 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUp, AtSign, ChartColumn, Ellipsis, Globe, GripVertical, Plus, Upload, UserRound, Users, X } from '@lucide/svelte';
-	import { invalidate, invalidateAll } from '$app/navigation';
-	import { page } from '$app/state';
+	import { ArrowUp, X } from '@lucide/svelte';
+	import { invalidate, invalidateAll, settingsPage } from '$lib/settings/popup.svelte';
+	import { settingsAction } from '$lib/settings/action';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { clock } from '$lib/clock';
 	import { dayKey } from '$lib/chat/dates';
-	import { pageAction } from '$lib/pageAction';
-	import { crewUsage, dayMonth, duration, heatmap, identityLine, modelUsage, mostActiveDay, statTiles, usernameProblem } from '$lib/settings/profile';
+	import { dayMonth, duration, heatmap, statTiles, usernameProblem } from '$lib/settings/profile';
 	import { formatTokens } from '$lib/adapters/shell';
-	import { toasts } from '$lib/ds/overlays/toasts.svelte';
-	import type { MenuEntry } from '$lib/ds/overlays/MenuPanel.svelte';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import IconButton from '$lib/ds/actions/IconButton.svelte';
-	import Menu from '$lib/ds/overlays/Menu.svelte';
-	import TextField from '$lib/ds/inputs/TextField.svelte';
-	import SectionLabel from '$lib/ds/status/SectionLabel.svelte';
-	import PreferenceRow from '$lib/ds/inbox/PreferenceRow.svelte';
-	import ProfileHeader from '$lib/ds/profile/ProfileHeader.svelte';
-	import ProfileAvatar from '$lib/ds/profile/ProfileAvatar.svelte';
-	import StatStrip from '$lib/ds/profile/StatStrip.svelte';
-	import ActivityHeatmap from '$lib/ds/profile/ActivityHeatmap.svelte';
-	import StatPanel from '$lib/ds/profile/StatPanel.svelte';
-	import UsageBars from '$lib/ds/profile/UsageBars.svelte';
-	import CrewUsage from '$lib/ds/profile/CrewUsage.svelte';
-	import ShowcaseCard from '$lib/ds/profile/ShowcaseCard.svelte';
-	import ShowcaseAdd from '$lib/ds/profile/ShowcaseAdd.svelte';
-	import SaveBar from '$lib/ds/profile/SaveBar.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { phoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
-	import PhoneBackBar from '$lib/ds/chrome/PhoneBackBar.svelte';
-	import PhoneSettingsGroup, { type SettingsRow } from '$lib/ds/settings/PhoneSettingsGroup.svelte';
-	import PhoneFormScreen from '$lib/ds/settings/PhoneFormScreen.svelte';
-	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
-	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
-	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
-	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
-	import PhoneProfileHeader from '$lib/ds/profile/PhoneProfileHeader.svelte';
-	import PhoneActivity from '$lib/ds/profile/PhoneActivity.svelte';
+	import { getThemeContext } from '$lib/themeContext';
+	import { toasts } from '$lib/ds/overlays/toasts.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Input from '$lib/ui/primitives/Input.svelte';
+	import Select from '$lib/ui/primitives/Select.svelte';
+	import Switch from '$lib/ui/primitives/Switch.svelte';
+	import Face from '$lib/ui/blocks/Face.svelte';
+	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
+	import SettingsGroup from '$lib/ui/blocks/SettingsGroup.svelte';
+	import SettingsScreen from '$lib/ui/blocks/SettingsScreen.svelte';
 
-	// Settings › Profile (App / Settings / Profile U9Gnrg): what the person has done (their numbers,
-	// a year of tokens, the models and crew they use) beside their public profile (photo, name,
-	// username, what's shown) and their showcase, saved together. The photo saves on its own.
-	// Left out (AGENTS.md §9): the heatmap's Daily / Weekly / Cumulative switch (only Daily is
-	// drawn), the Insights panel and the hours in "Most active" (the backend has neither:
-	// BACKEND_TODO.md), and the top bar's Preview public profile and Copy link (v2 has no public
-	// profile page yet).
 	let { data } = $props();
 
+	const PATH = '/settings/profile';
 	const SHOWCASE_MAX = 3;
 	const language = getLocale();
 	const time = clock();
+	const guess = () => data.phone;
+	const phone = phoneView(guess());
+	const themes = getThemeContext();
+	const theme = $derived(themes?.theme ?? data.theme);
 	const profile = $derived(data.profile);
-	const name = $derived(profile.display_name || profile.username || profile.email.split('@')[0]);
-	// Activity days are counted in the person's saved zone, UTC when they saved none (the backend's rule).
-	const today = $derived(dayKey(time.now, data.timeZone ?? 'UTC'));
-	const map = $derived(heatmap(profile.activity, today, language));
-	const busiest = $derived(mostActiveDay(profile.activity, language));
-	const joined = $derived(dayMonth(new Date(profile.joined_at), language));
-	const weekdays = $derived(
-		[19, 21, 23].map((day) => new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(Date.UTC(2026, 9, day))) as [string, string, string],
-	);
+	const shownName = $derived(profile.display_name || profile.username || profile.email.split('@')[0]);
 
-	// The form, from the profile as saved; Discard and a save put it back to that.
-	type Featured = (typeof profile.showcase_projects)[number];
-	const saved = () => ({
-		name: profile.display_name ?? '',
-		username: profile.username ?? '',
-		showStats: profile.show_stats_publicly,
-		showCrew: profile.show_crew_publicly,
-		showcase: [...profile.showcase_projects] as Featured[],
-	});
-	let form = $state(saved());
+	let name = $derived(profile.display_name ?? '');
+	let username = $derived(profile.username ?? '');
+	let showStats = $derived(profile.show_stats_publicly);
+	let showCrew = $derived(profile.show_crew_publicly);
 	let saving = $state(false);
-	let failed = $state<{ field?: string; message: string }>();
-	$effect.pre(() => {
-		// A new profile from the server (saved here, or the photo changed) starts the form again.
-		void profile;
-		form = saved();
-	});
+	let failed = $state<string>();
 
-	const changes = $derived(
-		[
-			form.name.trim() !== (profile.display_name ?? ''),
-			form.username.trim().replace(/^@/, '') !== (profile.username ?? ''),
-			form.showStats !== profile.show_stats_publicly,
-			form.showCrew !== profile.show_crew_publicly,
-			form.showcase.map((one) => one.id).join() !== profile.showcase_projects.map((one) => one.id).join(),
-		].filter(Boolean).length,
-	);
-
-	// The username, checked as it's typed (after a pause): its rules here, whether it's free there.
 	let check = $state<{ name: string; available: boolean; reason: string | null }>();
-	const wanted = $derived(form.username.trim().replace(/^@/, ''));
-	const link = $derived(`${page.url.host}/@${wanted}`);
+	const wanted = $derived(username.trim().replace(/^@/, ''));
+	const link = $derived(`${settingsPage.url.host}/@${wanted}`);
 	$effect(() => {
-		const name = wanted;
-		if (!name || name === profile.username || usernameProblem(name)) return;
+		const typed = wanted;
+		if (!typed || typed === profile.username || usernameProblem(typed)) return;
 		const wait = setTimeout(async () => {
-			const answer = await fetch(`/settings/profile/username?name=${encodeURIComponent(name)}`).then((response) => (response.ok ? response.json() : null)).catch(() => null);
-			if (answer) check = { name, ...answer };
+			const answer = await fetch(`${PATH}/username?name=${encodeURIComponent(typed)}`).then((response) => (response.ok ? response.json() : null)).catch(() => null);
+			if (answer) check = { name: typed, ...answer };
 		}, 400);
 		return () => clearTimeout(wait);
 	});
-	const usernameError = $derived(
-		failed?.field === 'username' && failed.message ? failed.message : usernameProblem(wanted) ?? (check?.name === wanted && !check.available ? (check.reason ?? m.profile_username_taken()) : undefined),
-	);
-	const usernameHelper = $derived(
-		!wanted ? m.profile_username_help() : wanted === profile.username ? m.profile_username_yours({ link }) : check?.name === wanted && check.available ? m.profile_username_free({ link }) : m.profile_username_help(),
-	);
+	const usernameError = $derived(failed ?? usernameProblem(wanted) ?? (check?.name === wanted && !check.available ? (check.reason ?? m.profile_username_taken()) : undefined));
+	const usernameHelper = $derived(check?.name === wanted && check.available ? m.profile_username_free({ link }) : wanted ? link : m.profile_username_help());
+	const changed = $derived(name.trim() !== (profile.display_name ?? '') || wanted !== (profile.username ?? ''));
 
-	async function save(): Promise<boolean> {
-		failed = undefined;
+	type Change = { display_name?: string; username?: string; show_stats_publicly?: boolean; show_crew_publicly?: boolean; showcase?: string[] };
+	async function save(change: Change): Promise<boolean> {
+		const all = {
+			display_name: profile.display_name ?? '',
+			username: profile.username ?? '',
+			show_stats_publicly: profile.show_stats_publicly,
+			show_crew_publicly: profile.show_crew_publicly,
+			showcase: profile.showcase_projects.map((one) => one.id),
+			...change,
+		};
 		saving = true;
-		const result = await pageAction('/settings/profile', 'save', {
-			display_name: form.name,
-			username: form.username,
-			show_stats_publicly: String(form.showStats),
-			show_crew_publicly: String(form.showCrew),
-			showcase: JSON.stringify(form.showcase.map((one) => one.id)),
+		const answer = await settingsAction(PATH, 'save', {
+			display_name: all.display_name,
+			username: all.username,
+			show_stats_publicly: String(all.show_stats_publicly),
+			show_crew_publicly: String(all.show_crew_publicly),
+			showcase: JSON.stringify(all.showcase),
 		});
 		saving = false;
-		if (!result.ok) {
-			failed = { field: result.field, message: result.message };
-			if (result.message && result.field !== 'username') toasts.show({ kind: 'error', title: m.action_failed(), detail: result.message });
+		if (!answer.ok) {
+			if (answer.problem?.field === 'username') failed = answer.problem.message;
+			else if (answer.problem) toasts.show({ kind: 'error', title: m.general_save_failed(), detail: answer.problem.message });
 			return false;
 		}
-		toasts.show({ kind: 'success', title: m.profile_saved() });
-		await invalidate('app:profile');
-		await invalidate('app:shell');
+		await refresh();
 		return true;
 	}
+	const refresh = () => Promise.all([invalidate('app:profile'), invalidate('app:shell')]);
 
-	// The photo: chosen, sent as it is to the backend, which keeps it on the profile.
+	async function saveDetails() {
+		if (saving || !changed || usernameError) return;
+		if (await save({ display_name: name, username })) toasts.show({ kind: 'success', title: m.profile_saved() });
+	}
+
 	let picker: HTMLInputElement | undefined = $state();
 	let uploading = $state(false);
-
 	async function upload(file: File, again = true): Promise<void> {
 		uploading = true;
 		const response = await fetch('/profile/avatar', { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }).catch(() => null);
 		if (response?.status === 401 && again) {
-			// The sign-in ran out: reloading renews it; then once more.
 			await invalidateAll();
 			return upload(file, false);
 		}
 		uploading = false;
 		if (!response?.ok) {
 			const said = response ? await response.text().catch(() => '') : '';
-			toasts.show({ kind: 'error', title: m.profile_photo_failed(), detail: said || undefined });
-			return;
+			return void toasts.show({ kind: 'error', title: m.profile_photo_failed(), detail: said || undefined });
 		}
 		toasts.show({ kind: 'success', title: m.profile_photo_saved() });
-		await invalidate('app:profile');
-		await invalidate('app:shell');
+		await refresh();
 	}
-
 	async function removePhoto() {
-		const result = await pageAction('/settings/profile', 'removePhoto');
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.profile_photo_failed(), detail: result.message });
-			return;
-		}
-		toasts.show({ kind: 'success', title: m.profile_photo_removed() });
-		await invalidate('app:profile');
-		await invalidate('app:shell');
+		const answer = await settingsAction(PATH, 'removePhoto');
+		if (answer.ok) return void (await refresh());
+		if (answer.problem) toasts.show({ kind: 'error', title: m.profile_photo_failed(), detail: answer.problem.message });
 	}
 
-	// The showcase: up to three live projects, in the order they show.
-	const addable = $derived(data.live.filter((project) => !form.showcase.some((one) => one.id === project.id)));
-
-	function move(index: number, by: -1 | 1) {
-		const next = [...form.showcase];
-		[next[index], next[index + by]] = [next[index + by], next[index]];
-		form.showcase = next;
+	const showcase = $derived(profile.showcase_projects);
+	const addable = $derived(data.live.filter((project) => !showcase.some((one) => one.id === project.id)));
+	let adding = $state('');
+	const show = (ids: string[]) => save({ showcase: ids });
+	function raise(index: number) {
+		const ids = showcase.map((one) => one.id);
+		[ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
+		void show(ids);
 	}
 
-	function showcaseMenu(index: number): MenuEntry[] {
-		return [
-			...(index > 0 ? [{ label: m.profile_move_up(), icon: ArrowUp, onselect: () => move(index, -1) }] : []),
-			...(index < form.showcase.length - 1 ? [{ label: m.profile_move_down(), icon: ArrowDown, onselect: () => move(index, 1) }] : []),
-			{ label: m.profile_remove_feature(), icon: X, danger: true, onselect: () => (form.showcase = form.showcase.filter((_, at) => at !== index)) },
-		];
-	}
-
-	const candidates = $derived<MenuEntry[]>(
-		addable.map((project) => ({
-			label: project.name,
-			onselect: () => (form.showcase = [...form.showcase, { id: project.id, name: project.name, description: null, status: 'live', deploy_url: null, build_duration_secs: null }]),
-		})),
-	);
-
-	// On a phone (Flow / Mobile — You & Settings, step 7): the person, then Details, Activity, the
-	// public switches and Showcase down one column. Each field opens its own screen with its own
-	// Save; the switches and the showcase save as they change (and go back if they can't), so
-	// there's no unsaved-changes bar. A quarter of activity, not a year: a year is too small to read.
-	const guess = () => data.phone;
-	const phone = phoneView(guess());
-	const screen = phoneScreen();
-	let field = $state<'name' | 'username' | null>(null);
-	let sheet = $state<'photo' | 'add' | null>(null);
-	let tools = $state<number | null>(null);
-	$effect(() => {
-		screen.inside = phone.current && field !== null;
-		return () => (screen.inside = false);
-	});
-
-	const quarter = $derived(heatmap(profile.activity, today, language, 13));
-	const quarterBusiest = $derived(mostActiveDay(quarter.weeks.flat().filter((day) => day !== null), language));
-	const tiles = $derived(statTiles(profile.stats, profile.joined_at, language));
-	const phoneTiles = $derived([tiles[0], tiles.find((tile) => tile.current)].filter((tile) => tile !== undefined));
-	const handle = $derived([profile.username && `@${profile.username}`, m.profile_joined({ date: dayMonth(new Date(profile.joined_at), language, true) })].filter(Boolean).join(' · '));
-
-	/** A switch or the showcase changed: saved now, and put back if it can't be. */
-	async function saveNow() {
-		if (!(await save())) form = saved();
-	}
-
-	function openField(which: 'name' | 'username') {
-		form = saved();
-		failed = undefined;
-		field = which;
-	}
-
-	function closeField() {
-		form = saved();
-		failed = undefined;
-		field = null;
-	}
-
-	async function saveField() {
-		if (saving || fieldUnchanged || (field === 'username' && usernameError)) return;
-		if (await save()) field = null;
-	}
-
-	const fieldUnchanged = $derived(field === 'name' ? form.name.trim() === (profile.display_name ?? '') : wanted === (profile.username ?? ''));
-
-	/** A featured project's sheet: move it, or take it off; saved as it's picked. */
-	function showcaseActions(index: number) {
-		const then = (change: () => void) => () => {
-			tools = null;
-			change();
-			void saveNow();
-		};
-		return [
-			...(index > 0 ? [{ label: m.profile_move_up(), onclick: then(() => move(index, -1)) }] : []),
-			...(index < form.showcase.length - 1 ? [{ label: m.profile_move_down(), onclick: then(() => move(index, 1)) }] : []),
-			{ label: m.profile_remove_feature(), danger: true, onclick: then(() => (form.showcase = form.showcase.filter((_, at) => at !== index))) },
-		];
-	}
-
-	const showcaseRows = $derived<SettingsRow[]>([
-		...form.showcase.map((project, index) => ({
-			key: project.id,
-			icon: Globe,
-			label: project.name,
-			sub: project.build_duration_secs ? m.profile_built({ time: duration(project.build_duration_secs) }) : m.profile_built_plain(),
-			meta: m.profile_live(),
-			tone: 'accent' as const,
-			onclick: () => (tools = index),
-		})),
-		...(form.showcase.length < SHOWCASE_MAX
-			? [
-					candidates.length
-						? { key: 'add', icon: Plus, label: m.profile_showcase_add(), onclick: () => (sheet = 'add') }
-						: { key: 'add', icon: Plus, label: m.profile_showcase_add(), sub: m.profile_showcase_none() },
-				]
-			: []),
-	]);
+	const today = $derived(dayKey(time.now, data.timeZone ?? 'UTC'));
+	const map = $derived(heatmap(profile.activity, today, language, phone.current ? 20 : 40));
+	const tiles = $derived(statTiles(profile.stats, profile.joined_at, language).filter((_, index) => index !== 2));
+	const dayLine = (one: { date: string; tokens: number }) => `${dayMonth(new Date(`${one.date}T00:00:00Z`), language)} · ${formatTokens(one.tokens)}`;
 </script>
 
 <svelte:head><title>{m.settings_profile()} · {m.app_name()}</title></svelte:head>
 
-{#snippet photoInput()}
-	<input
-		bind:this={picker}
-		type="file"
-		accept="image/png,image/jpeg,image/webp,image/gif"
-		hidden
-		onchange={(event) => {
-			const file = event.currentTarget.files?.[0];
-			event.currentTarget.value = '';
-			if (file) void upload(file);
+<SettingsScreen title={m.settings_profile()} phone={phone.current} {theme} back={{ href: '/settings', label: m.settings_nav() }}>
+	<form
+		class="pf"
+		onsubmit={(event) => {
+			event.preventDefault();
+			void saveDetails();
 		}}
-	/>
-{/snippet}
+	>
+		<div class="pf-photo">
+			<Face name={shownName} src={profile.avatar_url} size={64} />
+			<Button size="sm" loading={uploading} onclick={() => picker?.click()}>{m.profile_change_photo()}</Button>
+			{#if profile.avatar_url}<Button size="sm" variant="ghost" onclick={removePhoto}>{m.profile_remove_photo()}</Button>{/if}
+			<input
+				bind:this={picker}
+				type="file"
+				accept="image/png,image/jpeg,image/webp,image/gif"
+				hidden
+				onchange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					event.currentTarget.value = '';
+					if (file) void upload(file);
+				}}
+			/>
+		</div>
+		<div class="pf-fields">
+			<Input label={m.profile_display_name()} name="display_name" bind:value={name} autocomplete="name" />
+			<Input label={m.profile_username()} name="username" bind:value={username} autocomplete="username" helper={usernameHelper} error={usernameError} oninput={() => (failed = undefined)} />
+		</div>
+		{#if changed}<div><Button size="sm" variant="primary" type="submit" loading={saving} disabled={!!usernameError}>{m.profile_save()}</Button></div>{/if}
+	</form>
 
-{#if phone.current}
-	<div class="h-full overflow-y-auto">
-		{#if field}
-			<PhoneFormScreen
-				backLabel={m.settings_profile()}
-				onback={closeField}
-				title={field === 'name' ? m.profile_display_name() : m.profile_username()}
-				sub={field === 'name' ? m.phone_profile_name_sub() : undefined}
-				onsubmit={saveField}
-			>
-				{#if field === 'name'}
-					<TextField label={m.profile_display_name()} name="display_name" bind:value={form.name} autocomplete="name" />
-				{:else}
-					<TextField label={m.profile_username()} name="username" bind:value={form.username} mono autocomplete="username" helper={usernameHelper} error={usernameError} oninput={() => (failed = undefined)} />
-				{/if}
-				{#snippet action()}
-					<PhoneButton label={m.profile_save()} disabled={saving || fieldUnchanged || (field === 'username' && !!usernameError)} onclick={saveField} />
+	<SettingsGroup title={m.profile_activity()}>
+		<dl class="pf-stats">
+			{#each tiles as tile (tile.label)}<div><dt>{tile.label}</dt><dd>{tile.value}</dd></div>{/each}
+		</dl>
+		<div class="pf-map" role="img" aria-label={m.profile_activity_total({ total: formatTokens(map.total) })} style:--weeks={map.weeks.length}>
+			{#each map.weeks as week, index (index)}
+				<span class="pf-week">{#each week as one, at (at)}<i data-level={one?.level} class:pf-none={!one} title={one ? dayLine(one) : undefined}></i>{/each}</span>
+			{/each}
+		</div>
+	</SettingsGroup>
+
+	<SettingsGroup title={m.profile_public()}>
+		<SettingRow title={m.profile_show_stats()} hint={m.profile_show_stats_body()}>
+			{#snippet control()}<Switch label={m.profile_show_stats()} checked={showStats} onchange={async (on) => ((showStats = on), (await save({ show_stats_publicly: on })) || (showStats = !on))} />{/snippet}
+		</SettingRow>
+		<SettingRow title={m.profile_show_crew()} hint={m.profile_show_crew_body()}>
+			{#snippet control()}<Switch label={m.profile_show_crew()} checked={showCrew} onchange={async (on) => ((showCrew = on), (await save({ show_crew_publicly: on })) || (showCrew = !on))} />{/snippet}
+		</SettingRow>
+	</SettingsGroup>
+
+	<SettingsGroup title={m.profile_showcase()} note={showcase.length || addable.length ? undefined : m.profile_showcase_none()}>
+		{#snippet action()}<span class="pf-count">{m.profile_showcase_count({ count: showcase.length })}</span>{/snippet}
+		{#each showcase as project, index (project.id)}
+			<SettingRow title={project.name} hint={project.build_duration_secs ? m.profile_built({ time: duration(project.build_duration_secs) }) : undefined}>
+				{#snippet control()}
+					{#if index > 0}<Button size="sm" variant="ghost" iconOnly ariaLabel="{m.profile_move_up()}: {project.name}" onclick={() => raise(index)}><Icon icon={ArrowUp} size={16} /></Button>{/if}
+					<Button size="sm" variant="ghost" iconOnly ariaLabel="{m.profile_remove_feature()}: {project.name}" onclick={() => show(showcase.filter((one) => one.id !== project.id).map((one) => one.id))}><Icon icon={X} size={16} /></Button>
 				{/snippet}
-			</PhoneFormScreen>
-		{:else}
-			<PhoneBackBar label={m.nav_you()} href="/settings">
-				{#snippet trailing()}
-					{#if profile.avatar_url}
-						<button
-							type="button"
-							aria-label={m.phone_profile_more()}
-							class="inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-text outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus"
-							onclick={() => (sheet = 'photo')}
-						>
-							<Ellipsis size={22} strokeWidth={1.5} aria-hidden="true" />
-						</button>
-					{/if}
-				{/snippet}
-			</PhoneBackBar>
-			<PhoneProfileHeader {name} line={handle} src={profile.avatar_url ?? undefined} photo={m.profile_change_photo()} busy={uploading} onphoto={() => picker?.click()} />
-			{@render photoInput()}
-			<div class="flex flex-col gap-5 px-4 pb-8">
-				<PhoneSettingsGroup
-					label={m.phone_profile_details()}
-					rows={[
-						{ key: 'name', icon: UserRound, label: m.profile_display_name(), meta: profile.display_name ?? undefined, onclick: () => openField('name') },
-						{ key: 'username', icon: AtSign, label: m.profile_username(), meta: profile.username ?? undefined, mono: true, onclick: () => openField('username') },
-					]}
+			</SettingRow>
+		{/each}
+		{#if showcase.length < SHOWCASE_MAX && addable.length}
+			<div class="pf-add">
+				<Select
+					options={[{ value: '', label: m.profile_showcase_add() }, ...addable.map((project) => ({ value: project.id, label: project.name }))]}
+					bind:value={adding}
+					onchange={async (id) => {
+						if (id) await show([...showcase.map((one) => one.id), id]);
+						adding = '';
+					}}
 				/>
-				<section aria-labelledby="phone-activity" class="flex flex-col gap-2">
-					<h2 id="phone-activity" class="px-1 font-mono text-label tracking-label text-text-3 uppercase">{m.profile_activity()}</h2>
-					<PhoneActivity
-						tiles={phoneTiles}
-						total={m.phone_profile_weeks({ total: formatTokens(quarter.total) })}
-						weeks={quarter.weeks}
-						note={quarterBusiest ? m.phone_profile_busiest({ day: quarterBusiest }) : undefined}
-					/>
-				</section>
-				<PhoneSettingsGroup
-					label={m.profile_public()}
-					rows={[
-						{
-							key: 'stats',
-							icon: ChartColumn,
-							label: m.profile_show_stats(),
-							sub: m.profile_show_stats_body(),
-							toggle: { checked: form.showStats, disabled: saving, onchange: (on) => ((form.showStats = on), void saveNow()) },
-						},
-						{
-							key: 'crew',
-							icon: Users,
-							label: m.profile_show_crew(),
-							sub: m.profile_show_crew_body(),
-							toggle: { checked: form.showCrew, disabled: saving, onchange: (on) => ((form.showCrew = on), void saveNow()) },
-						},
-					]}
-				/>
-				<div class="flex flex-col gap-2">
-					<PhoneSettingsGroup label={m.profile_showcase()} note={m.profile_showcase_count({ count: form.showcase.length })} rows={showcaseRows} />
-					<p class="px-1 text-phone-sm leading-firm text-text-3">{m.profile_showcase_note()}</p>
-				</div>
 			</div>
 		{/if}
-	</div>
-	<ActionSheet
-		open={sheet === 'photo'}
-		title={m.phone_profile_photo()}
-		cancel={m.action_cancel()}
-		actions={[
-			{ label: m.profile_change_photo(), onclick: () => ((sheet = null), picker?.click()) },
-			{ label: m.profile_remove_photo(), danger: true, onclick: () => ((sheet = null), void removePhoto()) },
-		]}
-		onclose={() => sheet === 'photo' && (sheet = null)}
-	/>
-	<ActionSheet
-		open={tools !== null}
-		title={tools !== null ? (form.showcase[tools]?.name ?? '') : ''}
-		cancel={m.action_cancel()}
-		actions={tools !== null ? showcaseActions(tools) : []}
-		onclose={() => (tools = null)}
-	/>
-	<BottomSheet open={sheet === 'add'} title={m.profile_showcase_add()} onclose={() => sheet === 'add' && (sheet = null)}>
-		{#each addable as project (project.id)}
-			<SheetOption
-				label={project.name}
-				onclick={() => {
-					sheet = null;
-					form.showcase = [...form.showcase, { id: project.id, name: project.name, description: null, status: 'live', deploy_url: null, build_duration_secs: null }];
-					void saveNow();
-				}}
-			/>
-		{/each}
-	</BottomSheet>
-{:else}
+	</SettingsGroup>
+</SettingsScreen>
 
-<div class="flex h-full flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
-	<div class="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-7 pb-6 lg:px-8 xl:overflow-y-auto">
-		<ProfileHeader {name} line={identityLine(profile, language)} avatar={profile.avatar_url ?? undefined} />
-		<StatStrip tiles={statTiles(profile.stats, profile.joined_at, language)} />
-		<section aria-labelledby="activity" class="flex flex-col gap-3">
-			<header class="flex min-h-7.5 items-center gap-2.5">
-				<h2 id="activity" class="text-ui font-medium text-text">{m.profile_activity()}</h2>
-				<span class="font-mono text-label text-text-3">{m.profile_activity_total({ total: formatTokens(map.total) })}</span>
-			</header>
-			<ActivityHeatmap
-				label={m.profile_activity_total({ total: formatTokens(map.total) })}
-				weeks={map.weeks}
-				months={map.months}
-				days={weekdays}
-				note={busiest ? m.profile_activity_note({ day: busiest, date: joined }) : m.profile_joined({ date: joined })}
-				less={m.profile_less()}
-				more={m.profile_more()}
-			/>
-		</section>
-		<div class="grid gap-4 md:grid-cols-2">
-			<StatPanel title={m.profile_models()} meta={m.profile_models_meta()}>
-				<UsageBars bars={modelUsage(profile.top_models)} empty={m.profile_models_empty()} />
-			</StatPanel>
-			<StatPanel title={m.profile_crew()} meta={m.profile_crew_meta()}>
-				<CrewUsage crew={crewUsage(profile.crew_usage)} empty={m.profile_crew_empty()} />
-			</StatPanel>
-		</div>
-	</div>
+<style>
+	.pf {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
 
-	<aside class="flex shrink-0 flex-col border-t border-border bg-bg xl:w-90 xl:overflow-y-auto xl:border-t-0 xl:border-l">
-		<form
-			class="flex flex-col gap-3.5 border-b border-border px-4 pt-4.5 pb-4.25 xl:pr-5 xl:pl-4.75"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void save();
-			}}
-		>
-			<SectionLabel label={m.profile_public()} />
-			<div class="flex items-center gap-3">
-				<ProfileAvatar {name} src={profile.avatar_url ?? undefined} size={40} />
-				<Button label={m.profile_change_photo()} variant="secondary" iconStart={Upload} loading={uploading} onclick={() => picker?.click()} />
-				{#if profile.avatar_url}<Button label={m.profile_remove_photo()} variant="ghost" onclick={removePhoto} />{/if}
-				{@render photoInput()}
-			</div>
-			<TextField label={m.profile_display_name()} name="display_name" bind:value={form.name} autocomplete="name" />
-			<TextField label={m.profile_username()} name="username" bind:value={form.username} mono autocomplete="username" helper={usernameHelper} error={usernameError} oninput={() => (failed = undefined)} />
-			<PreferenceRow title={m.profile_show_stats()} description={m.profile_show_stats_body()} checked={form.showStats} onchange={(on) => (form.showStats = on)} />
-			<PreferenceRow title={m.profile_show_crew()} description={m.profile_show_crew_body()} checked={form.showCrew} onchange={(on) => (form.showCrew = on)} />
-			<SaveBar
-				pending={changes === 1 ? m.profile_unsaved_one() : m.profile_unsaved({ count: changes })}
-				dirty={changes > 0}
-				{saving}
-				discard={m.profile_discard()}
-				save={m.profile_save()}
-				ondiscard={() => {
-					form = saved();
-					failed = undefined;
-				}}
-			/>
-		</form>
+	.pf-photo {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
 
-		<section aria-labelledby="showcase" class="flex flex-col gap-3 px-4 py-4.5 xl:pr-5 xl:pl-4.75">
-			<h2 id="showcase" class="flex items-center justify-between font-mono text-label font-normal text-text-3">
-				<span class="tracking-label uppercase">{m.profile_showcase()}</span>
-				<span>{m.profile_showcase_count({ count: form.showcase.length })}</span>
-			</h2>
-			{#each form.showcase as project, index (project.id)}
-				<ShowcaseCard
-					name={project.name}
-					status={m.profile_live()}
-					meta={project.build_duration_secs ? m.profile_built({ time: duration(project.build_duration_secs) }) : m.profile_built_plain()}
-					href={project.deploy_url ?? undefined}
-				>
-					{#snippet tools()}
-						<Menu items={showcaseMenu(index)} align="end">
-							{#snippet trigger(props)}<IconButton icon={GripVertical} label={m.profile_showcase_tools({ name: project.name })} variant="ghost" {...props} />{/snippet}
-						</Menu>
-					{/snippet}
-				</ShowcaseCard>
-			{/each}
-			{#if form.showcase.length < SHOWCASE_MAX}
-				{#if candidates.length}
-					<Menu items={candidates}>
-						{#snippet trigger(props)}<ShowcaseAdd label={m.profile_showcase_add()} {...props} />{/snippet}
-					</Menu>
-				{:else}
-					<ShowcaseAdd label={m.profile_showcase_add()} disabled aria-describedby="showcase-none" />
-					<p id="showcase-none" class="text-caption text-text-3">{m.profile_showcase_none()}</p>
-				{/if}
-			{/if}
-			<p class="text-caption text-text-3">{m.profile_showcase_note()}</p>
-		</section>
-	</aside>
-</div>
-{/if}
+	.pf-fields {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+		align-items: start;
+		gap: 16px;
+	}
+
+	.pf-stats {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+		gap: 16px;
+		margin: 0;
+		padding: 16px 0;
+	}
+
+	dt {
+		font-size: 12.5px;
+		color: var(--nv-text-3);
+	}
+
+	dd {
+		margin: 2px 0 0;
+		font-size: var(--nv-text-lg);
+		font-weight: var(--nv-weight-medium);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.pf-map {
+		display: grid;
+		grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
+		gap: 3px;
+	}
+
+	.pf-week {
+		display: grid;
+		gap: 3px;
+	}
+
+	.pf-map i {
+		aspect-ratio: 1;
+		border-radius: 3px;
+		background: var(--nv-surface-hover);
+	}
+
+	.pf-map i[data-level='1'] {
+		background: color-mix(in oklab, var(--nv-accent) 30%, var(--nv-surface));
+	}
+
+	.pf-map i[data-level='2'] {
+		background: color-mix(in oklab, var(--nv-accent) 50%, var(--nv-surface));
+	}
+
+	.pf-map i[data-level='3'] {
+		background: color-mix(in oklab, var(--nv-accent) 75%, var(--nv-surface));
+	}
+
+	.pf-map i[data-level='4'] {
+		background: var(--nv-accent);
+	}
+
+	.pf-map .pf-none {
+		background: transparent;
+	}
+
+	.pf-count {
+		font-size: 12.5px;
+		color: var(--nv-text-3);
+	}
+
+	.pf-add {
+		max-width: 260px;
+		padding: 12px 0;
+	}
+</style>

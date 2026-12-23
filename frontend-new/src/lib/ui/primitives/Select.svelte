@@ -11,6 +11,7 @@
 		id?: string;
 		name?: string;
 		label?: string;
+		ariaLabel?: string;
 		options: SelectOption[];
 		value?: string;
 		error?: string;
@@ -23,6 +24,7 @@
 		id,
 		name,
 		label,
+		ariaLabel,
 		options,
 		value = $bindable(''),
 		error,
@@ -46,6 +48,7 @@
 			{name}
 			{disabled}
 			bind:value
+			aria-label={ariaLabel}
 			aria-invalid={error ? 'true' : undefined}
 			aria-describedby={error ? errorId : undefined}
 			class="nv-sel"

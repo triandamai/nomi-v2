@@ -1,3 +1,5 @@
+import { m } from '$lib/paraglide/messages';
+
 export type BrandKitPaletteSet = {
 	bg: string;
 	surface: string;
@@ -75,13 +77,13 @@ export const BRAND_KIT_LIMITS = {
 
 export const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
 
-export const PALETTE_FIELDS: readonly { key: keyof BrandKitPaletteSet; label: string }[] = [
-	{ key: 'bg', label: 'Background' },
-	{ key: 'surface', label: 'Surface' },
-	{ key: 'ink', label: 'Text' },
-	{ key: 'muted', label: 'Muted text' },
-	{ key: 'accent', label: 'Accent' },
-	{ key: 'border', label: 'Border' },
+export const PALETTE_FIELDS: readonly { key: keyof BrandKitPaletteSet; label: () => string }[] = [
+	{ key: 'bg', label: m.brand_kit_color_bg },
+	{ key: 'surface', label: m.brand_kit_color_surface },
+	{ key: 'ink', label: m.brand_kit_color_ink },
+	{ key: 'muted', label: m.brand_kit_color_muted },
+	{ key: 'accent', label: m.brand_kit_color_accent },
+	{ key: 'border', label: m.brand_kit_color_border },
 ];
 
 export const DEFAULT_BRAND_KIT_PALETTE: BrandKitPaletteSet = {
@@ -123,50 +125,50 @@ export function parseRadiusInput(raw: string): { value: number | null; error: st
 	const trimmed = raw.trim();
 	if (!trimmed) return { value: null, error: null };
 	if (!INTEGER_PATTERN.test(trimmed)) {
-		return { value: null, error: 'Corner radius must be a whole number between 0 and 48.' };
+		return { value: null, error: m.brand_kit_err_radius() };
 	}
 	const parsed = Number.parseInt(trimmed, 10);
 	if (parsed < 0 || parsed > BRAND_KIT_LIMITS.maxRadiiPx) {
-		return { value: null, error: 'Corner radius must be a whole number between 0 and 48.' };
+		return { value: null, error: m.brand_kit_err_radius() };
 	}
 	return { value: parsed, error: null };
 }
 
 export function validateLogoFile(file: File | null | undefined): string | null {
-	if (!file) return 'Choose an image file to upload.';
+	if (!file) return m.brand_kit_err_file();
 	if (!ALLOWED_LOGO_TYPES.includes(file.type as (typeof ALLOWED_LOGO_TYPES)[number])) {
-		return 'Choose a PNG, JPEG, WebP, or GIF image.';
+		return m.brand_kit_err_type();
 	}
-	if (file.size === 0) return 'That image file looks empty. Choose another file.';
+	if (file.size === 0) return m.brand_kit_err_empty();
 	if (file.size > BRAND_KIT_LIMITS.maxLogoBytes) {
-		return 'Choose a logo image that is 2 MB or smaller.';
+		return m.brand_kit_err_size();
 	}
 	return null;
 }
 
 export function humanBrandKitError(status: number, rawMessage?: string): string {
 	const lower = (rawMessage ?? '').toLowerCase();
-	if (status === 401) return 'Your session ended. Sign in again to save changes.';
-	if (status === 403) return 'Only workspace owners and admins can change brand kits.';
-	if (status === 404) return 'This brand kit could not be found. Refresh the page and try again.';
-	if (status === 413 || lower.includes('at most 2 mb')) return 'Choose a logo image that is 2 MB or smaller.';
+	if (status === 401) return m.brand_kit_err_session();
+	if (status === 403) return m.brand_kit_err_role();
+	if (status === 404) return m.brand_kit_err_missing();
+	if (status === 413 || lower.includes('at most 2 mb')) return m.brand_kit_err_size();
 	if (status === 422 || lower.includes('reference') || lower.includes('fetch')) {
-		return 'We could not read colors from that website link. Try another link or enter colors manually.';
+		return m.brand_kit_err_site();
 	}
 	if (lower.includes('name is required') || lower.includes('name must be')) {
-		return 'Enter a name for this brand kit.';
+		return m.brand_kit_err_name();
 	}
-	if (lower.includes('hex color')) return 'Enter a valid 6-digit hex color like #2563EB.';
-	if (lower.includes('radii_px')) return 'Corner radius must be a whole number between 0 and 48.';
+	if (lower.includes('hex color')) return m.brand_kit_err_hex();
+	if (lower.includes('radii_px')) return m.brand_kit_err_radius();
 	if (lower.includes('https://') || lower.includes('http://')) {
-		return 'Website link must start with https:// or http://.';
+		return m.brand_kit_err_link();
 	}
 	if (lower.includes('png, jpeg, webp or gif') || lower.includes('image format')) {
-		return 'Choose a PNG, JPEG, WebP, or GIF image.';
+		return m.brand_kit_err_type();
 	}
-	if (lower.includes('logo image is empty')) return 'That image file looks empty. Choose another file.';
-	if (status >= 500 || status === 0) return 'We could not reach the server right now. Try again in a moment.';
-	return 'Could not save this brand kit. Check your details and try again.';
+	if (lower.includes('logo image is empty')) return m.brand_kit_err_empty();
+	if (status >= 500 || status === 0) return m.brand_kit_err_server();
+	return m.brand_kit_err_save();
 }
 
 export function formStateFromBrandKit(kit: BrandKit | null): BrandKitFormState {
@@ -209,33 +211,33 @@ export function validateBrandKitForm(state: BrandKitFormState, extractFromUrl = 
 	const errors: BrandKitFormErrors = {};
 	const nameLen = [...state.name.trim()].length;
 	if (nameLen === 0 || nameLen > BRAND_KIT_LIMITS.maxNameChars) {
-		errors.name = 'Enter a name for this brand kit.';
+		errors.name = m.brand_kit_err_name();
 	}
 	const url = state.sourceUrl.trim();
 	if (url) {
 		if ([...url].length > BRAND_KIT_LIMITS.maxSourceUrlChars) {
-			errors.sourceUrl = 'Website link is too long.';
+			errors.sourceUrl = m.brand_kit_err_link_long();
 		} else if (!(url.startsWith('https://') || url.startsWith('http://'))) {
-			errors.sourceUrl = 'Website link must start with https:// or http://.';
+			errors.sourceUrl = m.brand_kit_err_link();
 		}
 	} else if (extractFromUrl) {
-		errors.sourceUrl = 'Paste a website link starting with https:// or http://.';
+		errors.sourceUrl = m.brand_kit_err_link_needed();
 	}
 	if (!extractFromUrl) {
 		const invalid = PALETTE_FIELDS.some(({ key }) => !validateHex(state.palette[key]));
-		if (invalid) errors.palette = 'Enter a valid 6-digit hex color like #2563EB.';
+		if (invalid) errors.palette = m.brand_kit_err_hex();
 	}
 	const fontTooLong = [state.headingFont, state.bodyFont, state.monoFont].some(
 		(value) => [...value.trim()].length > BRAND_KIT_LIMITS.maxFontChars,
 	);
-	if (fontTooLong) errors.typography = 'Font names must be 120 characters or fewer.';
+	if (fontTooLong) errors.typography = m.brand_kit_err_fonts();
 	const radius = parseRadiusInput(state.radiiInput);
 	if (radius.error) errors.radiiInput = radius.error;
 	if ([...state.toneNotes].length > BRAND_KIT_LIMITS.maxToneChars) {
-		errors.toneNotes = 'Tone notes must be 1,000 characters or fewer.';
+		errors.toneNotes = m.brand_kit_err_tone();
 	}
 	if ([...state.dosAndDonts].length > BRAND_KIT_LIMITS.maxDosAndDontsChars) {
-		errors.dosAndDonts = 'Brand rules must be 1,000 characters or fewer.';
+		errors.dosAndDonts = m.brand_kit_err_rules();
 	}
 	return errors;
 }

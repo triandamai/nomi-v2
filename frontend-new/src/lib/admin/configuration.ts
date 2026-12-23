@@ -28,7 +28,7 @@ export const CONFIG_GROUP_SECTIONS: Record<Exclude<ConfigGroupKey, 'other'>, rea
 	core: ['attachments', 'storage', 'smtp'],
 	auth: ['auth_access', 'google', 'github'],
 	runtime: ['domains', 'hosting', 'build_runner', 'relay', 'sandbox'],
-	features: ['agent_loop', 'playground', 'support_feature'],
+	features: ['agent_loop', 'playground', 'support_feature', 'community', 'open_connector'],
 	payments: ['payment', 'xendit', 'doku', 'billing'],
 };
 

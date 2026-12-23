@@ -11,7 +11,7 @@ export type PlatformStatus = {
 	beta: 'open' | 'closed';
 };
 
-export type Access = { beta: 'open' | 'closed'; blocked: boolean; playground: boolean; launchDate: string; story: BetaStory | null };
+export type Access = { beta: 'open' | 'closed'; blocked: boolean; playground: boolean; launchDate: string; story: BetaStory | null; community: string | null };
 
 export const LAUNCH_DATE = '2027-02-07';
 
@@ -46,8 +46,8 @@ export async function getAccess(event: ApiEvent): Promise<Access | null> {
 		try {
 			const response = await apiFetch(event, '/api/platform/access', undefined, { signedOut: 'return' });
 			if (!response.ok) return null;
-			const body = (await response.json()) as { beta: 'open' | 'closed'; blocked: boolean; playground?: boolean; launch_date: string; story: BetaStory | null };
-			return { beta: body.beta, blocked: body.blocked, playground: body.playground ?? false, launchDate: body.launch_date, story: body.story };
+			const body = (await response.json()) as { beta: 'open' | 'closed'; blocked: boolean; playground?: boolean; launch_date: string; story: BetaStory | null; community?: string | null };
+			return { beta: body.beta, blocked: body.blocked, playground: body.playground ?? false, launchDate: body.launch_date, story: body.story, community: body.community ?? null };
 		} catch {
 			return null;
 		}

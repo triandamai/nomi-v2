@@ -1,14 +1,17 @@
 <script lang="ts">
+	import { getAccountContext } from '$lib/accountContext';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import {
 		Bell,
+		BookOpen,
 		Brain,
 		Building2,
 		ChevronRight,
 		Cpu,
+		HelpCircle,
+		Lightbulb,
 		PanelLeftOpen,
-		Layers,
 		LogOut,
 		Moon,
 		Plug,
@@ -21,7 +24,7 @@
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { phoneView } from '$lib/phone.svelte';
-	import { getThemeContext } from '$lib/ds/chrome/themeContext';
+	import { getThemeContext } from '$lib/themeContext';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import ChatWorkspaceShell from '../ChatWorkspaceShell.svelte';
 
@@ -30,8 +33,10 @@
 		icon: typeof User;
 		label: string;
 		meta?: string;
+		away?: boolean;
 	};
 
+	const account = getAccountContext();
 	let { data } = $props();
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
@@ -39,7 +44,7 @@
 	let drawerOpen = $state(false);
 
 	$effect(() => {
-		if (!phone.current) void goto('/settings/profile', { replaceState: true });
+		if (!phone.current) void goto('/settings/general', { replaceState: true });
 	});
 
 	const resolvedTheme = $derived<'dark' | 'light'>(
@@ -68,36 +73,38 @@
 		data.usage ? Math.max(0, Math.min(100, Math.round(data.usage.card.used * 100))) : 0,
 	);
 
-	const legalTermsVersion = $derived(data.legal?.documents.find((doc) => doc.document === 'terms')?.current);
 	const groups = $derived<{ label: string; rows: SettingsLinkRow[] }[]>([
 		{
 			label: m.settings_account(),
 			rows: [
-				{ href: '/settings/profile', icon: User, label: m.settings_profile() },
-				{ href: '/settings/general', icon: Settings2, label: m.settings_general() },
+				{ href: '/settings/general', icon: User, label: m.settings_account() },
+				{ href: '/settings/preferences', icon: Settings2, label: m.settings_preferences() },
 				{ href: '/settings/notifications', icon: Bell, label: m.settings_notifications() },
 			],
 		},
 		{
 			label: m.settings_ai(),
 			rows: [
-				{ href: '/settings/crew', icon: Users, label: m.settings_crew(), meta: data.crew.rows.length ? String(data.crew.rows.length) : undefined },
-				{ href: '/settings/models', icon: Cpu, label: m.settings_models() },
-				{ href: '/settings/memory', icon: Brain, label: m.settings_memory() },
-				{ href: '/settings/gen-ui', icon: Layers, label: m.settings_gen_ui() },
+				{ href: '/settings/crew', icon: Users, label: m.settings_crew() },
+				{ href: '/settings/skills', icon: Lightbulb, label: m.skill_title() },
+				{ href: '/settings/memory', icon: Brain, label: m.settings_memory_short() },
+				{ href: '/settings/connections', icon: Plug, label: m.settings_connections() },
+				{ href: '/settings/models', icon: Cpu, label: m.settings_models_keys() },
 			],
 		},
 		{
 			label: m.settings_workspace(),
 			rows: [
-				{ href: '/settings/workspaces', icon: Building2, label: m.settings_workspaces(), meta: data.workspaces.length ? String(data.workspaces.length) : undefined },
-				{ href: '/settings/connections', icon: Plug, label: m.settings_connections() },
+				{ href: '/settings/workspaces', icon: Building2, label: m.settings_workspace_settings() },
+				{ href: '/settings/legal', icon: Scale, label: m.settings_legal() },
 			],
 		},
 		{
-			label: m.settings_legal_group(),
+			label: m.account_help(),
 			rows: [
-				{ href: '/settings/legal', icon: Scale, label: m.settings_legal(), meta: legalTermsVersion ? `v${legalTermsVersion}` : undefined },
+				{ href: '/docs', icon: BookOpen, label: m.account_docs(), away: true },
+				{ href: '/settings/help', icon: HelpCircle, label: m.account_help() },
+				...(data.community ? [{ href: data.community, icon: Users, label: m.account_community(), away: true }] : []),
 			],
 		},
 	]);
@@ -122,7 +129,7 @@
 				<button
 					type="button"
 					class="ms-glass"
-					aria-label="Open navigation menu"
+					aria-label={m.inbox_open_navigation()}
 					onclick={() => (drawerOpen = true)}
 				>
 					<Icon icon={PanelLeftOpen} size={18} />
@@ -134,7 +141,7 @@
 				<button
 					type="button"
 					class="ms-glass"
-					aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+					aria-label={resolvedTheme === 'dark' ? m.home_nav_theme_light() : m.home_nav_theme_dark()}
 					onclick={toggleTheme}
 				>
 					<Icon icon={resolvedTheme === 'dark' ? Sun : Moon} size={18} />
@@ -184,7 +191,7 @@
 							<h2 class="ms-group-label">{group.label}</h2>
 							<div class="ms-card">
 								{#each group.rows as row (row.href)}
-									<a href={row.href} class="ms-row">
+									<a href={row.href} class="ms-row" target={row.away ? '_blank' : undefined} rel={row.away ? 'noreferrer' : undefined}>
 										<span class="ms-row-ic"><Icon icon={row.icon} size={18} /></span>
 										<span class="ms-row-label">{row.label}</span>
 										{#if row.meta}
@@ -197,12 +204,10 @@
 						</section>
 					{/each}
 
-					<form method="POST" action="/sign-out">
-						<button type="submit" class="ms-logout">
-							<Icon icon={LogOut} size={18} />
-							<span>{m.settings_logout()}</span>
-						</button>
-					</form>
+					<button type="button" class="ms-logout" onclick={() => account?.signOut()}>
+						<Icon icon={LogOut} size={18} />
+						<span>{m.settings_logout()}</span>
+					</button>
 				</div>
 			</div>
 		</div>

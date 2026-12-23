@@ -191,8 +191,6 @@
 		align-items: center;
 		gap: 12px;
 		padding: 32px 16px;
-		border-radius: var(--nv-r-lg);
-		background: radial-gradient(50% 50% at 50% 50%, var(--nv-aura-4), transparent);
 		text-align: center;
 	}
 

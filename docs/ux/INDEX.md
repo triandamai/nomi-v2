@@ -101,6 +101,8 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 | [SET-05](flows/SET-05-plan-and-billing.md) | Understand my plan, credits and payments | `/(app)/settings/plan` | `designed` |
 | [SET-06](flows/SET-06-workspace-data-and-account.md) | Manage a workspace, export my data or delete my account | `/(app)/settings/workspaces`, `/(app)/settings/workspaces/[id]`, `/(app)/settings/legal` | `proposed` |
 | [SET-07](flows/SET-07-gen-ui-source.md) | Choose a Generative UI source | `/(app)/settings/gen-ui` | `proposed` |
+| [SET-08](flows/SET-08-skills.md) | Teach the crew a skill | `/(app)/settings/skills` | `proposed` |
+| [SET-09](flows/SET-09-docs-help-and-community.md) | Find an answer or ask the team | `/docs`, `/docs/[slug]`, `/(app)/settings/help` | `proposed` |
 
 ## SYS — System states
 

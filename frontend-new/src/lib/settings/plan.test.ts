@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageMonth } from '$lib/adapters/api';
-import { allowance, dayBars, daysIn, fitNote, modelSpend, monthName, shiftMonth, usageCsv, usageStats, usd } from './plan';
+import { allowance, dayBars, daysIn, fitNote, modelSpend, monthName, shiftMonth, usageCsv, usageStats, usd, rupiah, usageByCrew } from './plan';
 
 const usage = (extra: Partial<UsageMonth> = {}): UsageMonth => ({
 	plan: { id: 'free', name: 'Free', card_tone: 'plain', monthly_tokens: 1_000_000, custom_quota: false },
@@ -127,4 +127,17 @@ describe('the usage export', () => {
 		const odd = usage({ by_day: [], by_model: [{ ...usage().by_model[0], label: 'gpt "4o", mini' }] });
 		expect(usageCsv(odd).split('\n').at(-1)).toBe('"gpt ""4o"", mini",nomi,13500,40,0.06');
 	});
+});
+
+describe('tokens by crew member', () => {
+	const row = (agent_type: string | null, tokens: number) => ({ agent_type, tokens, calls: 1, spend_usd: 0.1 });
+
+	it('counts what Nomi does behind the scenes as Nomi, most used first and the rest last', () => {
+		const rows = usageByCrew([row('design', 300), row('chitchat', 200), row('supervisor', 150), row(null, 900)]);
+		expect(rows.map((one) => [one.agent_type, one.tokens, one.calls])).toEqual([['chitchat', 350, 2], ['design', 300, 1], [null, 900, 1]]);
+	});
+});
+
+describe('prices', () => {
+	it('writes rupiah the way the plans do', () => expect(rupiah(2_390_400)).toBe('Rp 2.390.400'));
 });

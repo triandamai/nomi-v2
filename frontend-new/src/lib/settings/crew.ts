@@ -1,6 +1,19 @@
 import { m } from '$lib/paraglide/messages';
 import type { CrewMember } from '$lib/adapters/api';
 
+export type MemoryReach = 'all' | 'own' | 'none';
+export type MemberUses = {
+	memory: MemoryReach;
+	learned: number;
+	apps: { app: string; name: string; on: boolean }[];
+	skills: { id: string; name: string; on: boolean }[];
+};
+export type OpenMember = { type: string; uses: MemberUses; how: string; routines: number };
+
+const BEHIND = ['supervisor', 'personality'];
+export const takesTasks = (type: string) => !BEHIND.includes(type);
+export const alwaysOn = (type: string) => type === 'chitchat' || BEHIND.includes(type);
+
 // Settings › Crew (App / Settings / Crew vVUeh): the crew as the backend has it, in the pen's
 // groups. CORE is Nomi and the Supervisor, always on; SPECIALISTS the other built-in members;
 // CUSTOM the ones an admin made. A member is chosen by its agent type (`?member=`).

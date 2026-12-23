@@ -50,7 +50,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, fetch, url, requ
 		if (access?.playground) redirect(303, '/play');
 		if (access?.blocked) redirect(303, '/beta-closed');
 		if (onboarding?.needed) redirect(303, here === '/' ? '/first-run' : `/first-run?redirect_to=${encodeURIComponent(here)}`);
-		return { ...shell, releaseNotes, legal, restored: takeRestored(cookies), phone: looksLikePhone(userAgent, request.headers.get('sec-ch-ua-mobile')) };
+		return { ...shell, community: access?.community ?? null, releaseNotes, legal, restored: takeRestored(cookies), phone: looksLikePhone(userAgent, request.headers.get('sec-ch-ua-mobile')) };
 	} catch (error) {
 		// The sign-in couldn't be renewed: sign in again and come back to this page.
 		if (isRedirect(error) && error.location === SIGN_IN_PATH) redirect(303, signIn);

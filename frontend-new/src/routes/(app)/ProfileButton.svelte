@@ -14,7 +14,7 @@
 	let props: Props = $props();
 
 	const account = getAccountContext();
-	const shell = $derived(page.data as { person?: { email?: string | null }; workspaces?: { id: string; name: string; chosen?: boolean }[] } | undefined);
+	const shell = $derived(page.data as { person?: { email?: string | null }; community?: string | null } | undefined);
 </script>
 
-<ProfileMenu {...props} email={shell?.person?.email ?? undefined} workspaces={shell?.workspaces} onWorkspace={account?.chooseWorkspace} onSignOut={account?.signOut} />
+<ProfileMenu {...props} email={shell?.person?.email ?? undefined} community={shell?.community} onSignOut={account?.signOut} />

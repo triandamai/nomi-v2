@@ -470,7 +470,7 @@
 								onchange={(next) => onSaveAutopilot?.({ standard_audit_enabled: next })}
 							/>
 						{:else}
-							<Button variant="secondary" size="sm" href="/settings/billing">{m.seo_audit_upgrade()}</Button>
+							<Button variant="secondary" size="sm" href="/settings/plan">{m.seo_audit_upgrade()}</Button>
 						{/if}
 					</div>
 
@@ -492,7 +492,7 @@
 								onchange={(next) => onSaveAutopilot?.({ comprehensive_audit_enabled: next })}
 							/>
 						{:else}
-							<Button variant="secondary" size="sm" href="/settings/billing">{m.seo_audit_upgrade()}</Button>
+							<Button variant="secondary" size="sm" href="/settings/plan">{m.seo_audit_upgrade()}</Button>
 						{/if}
 					</div>
 				</div>
