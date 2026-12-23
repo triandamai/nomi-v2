@@ -23,6 +23,7 @@ pub enum Purpose {
     ChangeEmail,
     /// Confirms closing a signed-in account.
     DeleteAccount,
+    ConfirmIdentity,
 }
 
 impl Purpose {
@@ -32,6 +33,7 @@ impl Purpose {
             Purpose::Login => "login",
             Purpose::ChangeEmail => "change_email",
             Purpose::DeleteAccount => "delete_account",
+            Purpose::ConfirmIdentity => "confirm_identity",
         }
     }
 
@@ -40,6 +42,7 @@ impl Purpose {
             "register" => Purpose::Register,
             "change_email" => Purpose::ChangeEmail,
             "delete_account" => Purpose::DeleteAccount,
+            "confirm_identity" => Purpose::ConfirmIdentity,
             _ => Purpose::Login,
         }
     }
@@ -191,7 +194,7 @@ pub async fn start_for_email(
 }
 
 /// Starts a code that confirms something a signed-in person asked (`ChangeEmail`, sent to
-/// `email`, the new address; `DeleteAccount`, sent to the account's own). An earlier open code
+/// `email`, the new address; the others, sent to the account's own). An earlier open code
 /// for the same purpose stops working; sign-in codes are left alone.
 pub async fn start_for_account(pool: &PgPool, user_id: Uuid, purpose: Purpose, email: Option<&str>) -> Result<(Challenge, String), CodeError> {
     let recent: i64 =

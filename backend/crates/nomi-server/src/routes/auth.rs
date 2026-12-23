@@ -6,6 +6,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::account_notices::{self, AccountNotice, Recipient};
 use crate::app::AppState;
 use crate::sign_in_codes::{code_email, reset_email, EmailCodes};
 use nomi_auth::{
@@ -13,7 +14,7 @@ use nomi_auth::{
     extractor::AuthClaims,
     password_reset::{self, ChangeError, ResetError},
     login::{check_password, issue_access_token, issue_sign_in_token, login, switch_active_org},
-    refresh_token::{issue_refresh_token, refresh_access_token, revoke_refresh_token, tag_device},
+    refresh_token::{end_other_sign_ins, issue_refresh_token, refresh_access_token, revoke_refresh_token, tag_device},
     registration::{register_user, OrgMode},
 };
 
@@ -146,9 +147,9 @@ pub(crate) async fn email_the_code(mailer: &dyn nomi_mail::Mailer, challenge: &C
     })
 }
 
-/// Where emailed codes go out: the sign-in mailer, or the configured one when password sign-in
+/// Where emails about signing in and the account go out: the sign-in mailer, or the configured one when password sign-in
 /// doesn't ask for codes (`AUTH_EMAIL_CODES=off`) but someone signs in with their email alone.
-pub(crate) fn code_mailer(state: &AppState) -> std::sync::Arc<dyn nomi_mail::Mailer> {
+pub(crate) fn account_mailer(state: &AppState) -> std::sync::Arc<dyn nomi_mail::Mailer> {
     match &state.email_codes {
         EmailCodes::Required(mailer) => mailer.clone(),
         EmailCodes::Off => nomi_mail::configured(),
@@ -324,7 +325,7 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     if policy.blocks_both(&email) {
         return Err(json_error(StatusCode::FORBIDDEN, "auth_restricted"));
     }
-    let mailer = code_mailer(&state);
+    let mailer = account_mailer(&state);
     // An address held by an account closed past its grace is free again: this makes a new account.
     let mut conn = state.pool.acquire().await.map_err(|e| code_error(CodeError::Db(e)))?;
     nomi_auth::closed_account::release_expired(&mut conn, &email, None).await.map_err(|e| code_error(CodeError::Db(e)))?;
@@ -407,7 +408,7 @@ pub async fn resend_handler(State(state): State<AppState>, Json(req): Json<Chall
     enforce_challenge_access(&state.pool, req.challenge_id).await?;
     let (challenge, code) = email_code::resend(&state.pool, req.challenge_id).await.map_err(code_error)?;
     let locale = challenge_locale(&state, &challenge).await;
-    email_the_code(code_mailer(&state).as_ref(), &challenge, &code, locale).await?;
+    email_the_code(account_mailer(&state).as_ref(), &challenge, &code, locale).await?;
     Ok(Json(VerificationInfo::from(&challenge)))
 }
 
@@ -456,6 +457,31 @@ pub async fn logout_handler(
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to revoke refresh token"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn sign_out_others_handler(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    headers: HeaderMap,
+    Json(req): Json<RefreshRequest>,
+) -> Result<StatusCode, JsonError> {
+    let this_device = super::devices::device_id(&headers);
+    let signed_out = end_other_sign_ins(&state.pool, claims.sub, &req.refresh_token, this_device).await.map_err(|e| {
+        tracing::error!(error = %e, "signing out the other devices failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "failed")
+    })?;
+    let Some(devices) = signed_out else {
+        return Err(json_error(StatusCode::BAD_REQUEST, "unknown_sign_in"));
+    };
+    for device_id in devices {
+        crate::presence::announce(claims.sub, &nomi_realtime::UserEnvelope::DeviceSignedOut { device_id });
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn tell_password_changed(state: &AppState, user_id: Uuid) {
+    let person = Recipient::of(&state.pool, user_id).await;
+    account_notices::tell(account_mailer(state), person, AccountNotice::PasswordChanged);
 }
 
 #[derive(Deserialize)]
@@ -522,7 +548,10 @@ pub struct ResetRequest {
 /// Chooses the new password with an emailed link; the account is signed out everywhere.
 pub async fn reset_handler(State(state): State<AppState>, Json(req): Json<ResetRequest>) -> Result<StatusCode, JsonError> {
     match password_reset::finish(&state.pool, &req.token, &req.password).await {
-        Ok(_) => Ok(StatusCode::NO_CONTENT),
+        Ok(user_id) => {
+            tell_password_changed(&state, user_id).await;
+            Ok(StatusCode::NO_CONTENT)
+        }
         Err(ResetError::Expired) => Err(json_error(StatusCode::GONE, "expired")),
         Err(ResetError::TooShort) => Err(json_error(StatusCode::BAD_REQUEST, "too_short")),
         Err(e) => {
@@ -537,6 +566,8 @@ pub struct ChangePasswordRequest {
     /// Required when the account has a password already.
     pub current_password: Option<String>,
     pub new_password: String,
+    pub challenge_id: Option<Uuid>,
+    pub code: Option<String>,
 }
 
 /// `PUT /api/auth/password`: sets or changes the signed-in person's password. Other devices stay
@@ -546,8 +577,17 @@ pub async fn change_password_handler(
     AuthClaims(claims): AuthClaims,
     Json(req): Json<ChangePasswordRequest>,
 ) -> Result<StatusCode, JsonError> {
+    if req.new_password.chars().count() < password_reset::MIN_PASSWORD_LENGTH {
+        return Err(json_error(StatusCode::BAD_REQUEST, "too_short"));
+    }
+    if let (Some(challenge_id), Some(code)) = (req.challenge_id, req.code.as_deref()) {
+        email_code::verify_for_account(&state.pool, challenge_id, claims.sub, Purpose::ConfirmIdentity, code).await.map_err(code_error)?;
+    }
     match password_reset::change(&state.pool, claims.sub, req.current_password.as_deref(), &req.new_password).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(()) => {
+            tell_password_changed(&state, claims.sub).await;
+            Ok(StatusCode::NO_CONTENT)
+        }
         Err(ChangeError::TooShort) => Err(json_error(StatusCode::BAD_REQUEST, "too_short")),
         Err(ChangeError::WrongPassword) => Err(json_error(StatusCode::FORBIDDEN, "wrong_password")),
         Err(ChangeError::NoAccount) => Err(json_error(StatusCode::NOT_FOUND, "no_password_account")),

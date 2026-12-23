@@ -57,6 +57,13 @@ pub fn code_email(challenge: &Challenge, code: &str, locale: Locale) -> Email {
             "sign_in.delete_account_warning",
             "sign_in.delete_account_reason",
         ),
+        Purpose::ConfirmIdentity => (
+            "sign_in.confirm_identity_subject",
+            "sign_in.confirm_identity_title",
+            "sign_in.confirm_identity_intro",
+            "sign_in.confirm_identity_warning",
+            "sign_in.confirm_identity_reason",
+        ),
     };
     let minutes = (CODE_TTL_SECONDS / 60).to_string();
     BrandedEmail {

@@ -74,6 +74,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/login", post(auth_routes::login_handler))
         .route("/api/auth/refresh", post(auth_routes::refresh_handler))
         .route("/api/auth/logout", post(auth_routes::logout_handler))
+        .route(
+            "/api/auth/sign-out-others",
+            post(auth_routes::sign_out_others_handler),
+        )
         .route("/api/auth/verify", post(auth_routes::verify_handler))
         .route("/api/auth/start", post(auth_routes::start_handler))
         .route(
@@ -88,6 +92,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/account/delete/code",
             post(crate::routes::account::start_delete),
+        )
+        .route(
+            "/api/account/confirm/code",
+            post(crate::routes::account::start_confirm),
         )
         .route(
             "/api/account/email",

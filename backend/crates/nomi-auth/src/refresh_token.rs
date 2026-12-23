@@ -93,6 +93,41 @@ pub async fn revoke_device(pool: &PgPool, user_id: Uuid, device_id: Uuid) -> Res
     Ok(revoked.rows_affected())
 }
 
+pub async fn end_other_sign_ins(
+    pool: &PgPool,
+    user_id: Uuid,
+    raw_refresh_token: &str,
+    this_device: Option<Uuid>,
+) -> Result<Option<Vec<Uuid>>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let kept: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, device_id FROM refresh_tokens WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() FOR UPDATE",
+    )
+    .bind(hash_token(raw_refresh_token))
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((kept, noted_device)) = kept else { return Ok(None) };
+    sqlx::query("UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL")
+        .bind(user_id)
+        .bind(kept)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM web_push_subscriptions WHERE user_id = $1").bind(user_id).execute(&mut *tx).await?;
+    let signed_out = match noted_device.or(this_device) {
+        Some(kept_device) => {
+            sqlx::query_scalar("DELETE FROM devices WHERE user_id = $1 AND id <> $2 RETURNING id")
+                .bind(user_id)
+                .bind(kept_device)
+                .fetch_all(&mut *tx)
+                .await?
+        }
+        None => Vec::new(),
+    };
+    tx.commit().await?;
+    Ok(Some(signed_out))
+}
+
 pub async fn revoke_refresh_token(pool: &PgPool, raw_refresh_token: &str) -> Result<(), sqlx::Error> {
     let token_hash = hash_token(raw_refresh_token);
     sqlx::query("UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1")

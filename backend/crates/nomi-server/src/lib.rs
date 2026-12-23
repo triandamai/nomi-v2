@@ -1,3 +1,4 @@
+pub mod account_notices;
 pub mod configuration;
 pub mod data_export;
 pub mod app;
