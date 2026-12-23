@@ -11,6 +11,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "4949c0cf1f7546813357c786ecf344a0342588573d823a100366df75859e8006",
         "5b0f95a346fd546168dc9d4d15518351a663aeb608fc87a9407e785d8ca1cd37",
         "0a505fe1c54fbc2c2f9cf297dc5d3ac845e64f1517e6b3db6151a2034cfae1fe",
+        "4f841e8fc32ad07de408d0e347dcb2a5762372a2415956e618c399beaa25f4f7",
     ]),
     ("agents/design-change-rules", &[
         "d98a1f82a8914987d223ef2ddbfd681d581d25d0e38e530bc0c0c1b44407951e",
@@ -21,15 +22,18 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("agents/design-media-rules", &[
         "7a534adccdf4b744a9cbb0c204a3fe6f878a5c884a83bd8cc16865925cf6e39d",
+        "f1e7d05d0afb808072c95e5f817e1a7a75c8feaba2bb855102ce06ccc9838760",
     ]),
     ("agents/design-preview-rules", &[
         "d659e6876f304d2d071f05ffb51723d6fde1e1d9d5094f75fb3ae560a041c711",
         "709df88781949fd66d1c66b68867cf533fc2bccefedff04a9f748b1f0396b6b3",
         "8d3ea5e3f7af9bdacc3fad59ef7662a43e42ff444b93a3d0666e5dd3d7f8a451",
         "1795dfea55e43375f80fc95d751a2887589afd4e61e1206253923103648b8432",
+        "45b566fecad344c7652e3b814caf65237168e9dfd4a36c15043c3cafda8b825c",
     ]),
     ("agents/design-references-rules", &[
         "d722476cf52ec99204ee778d3a72363a46f0662590080d32b43206a7f471e4a9",
+        "a969ea483cc250c12926c0dbfce0e56af9762f902cfd105d792d155ac074191f",
     ]),
     ("agents/files", &[
         "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",

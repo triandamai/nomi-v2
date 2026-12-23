@@ -1952,6 +1952,7 @@ impl Tool for GenerateVisualDirections {
                         "properties": {
                             "id": {"type": "string"},
                             "name": {"type": "string"},
+                            "idea": {"type": "string", "description": design_directions::IDEA_DESCRIPTION},
                             "summary": {"type": "string"},
                             "rationale": {"type": "string"},
                             "trade_offs": {"type": "array", "items": {"type": "string"}},
@@ -1975,7 +1976,7 @@ impl Tool for GenerateVisualDirections {
                             "taste_card_slug": {"type": "string", "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used"},
                             "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
                         },
-                        "required": ["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
+                        "required": ["id", "name", "idea", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
                     }
                 }
             },

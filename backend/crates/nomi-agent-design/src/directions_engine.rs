@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use crate::library::{closest_reference, taste_card, Mode, Reference};
 use crate::live_drawing::{LiveArtboard, LiveUpdates};
+use crate::render::{canonical_hex6, variable_colours, DEFAULT_PURPLES};
+use crate::taste_lint::idea_note;
 use crate::tools::{apply_pen_patch, picture_of};
 
 /// Artboard geometry preset based on what the user is building.
@@ -469,6 +471,10 @@ fn normalize_worker_document(
     obj.remove("variables");
     obj.insert("id".into(), json!(screen_id));
     obj.insert("name".into(), json!(artboard_name(slot, dir)));
+    match (&dir.idea, screen_type) {
+        (Some(idea), ScreenType::Landing) => obj.insert("context".into(), json!(idea_note(idea))),
+        _ => obj.remove("context"),
+    };
     obj.insert("x".into(), json!(x));
     obj.insert("y".into(), json!(0));
     if !obj.contains_key("width") {
@@ -477,11 +483,25 @@ fn normalize_worker_document(
     if !obj.contains_key("height") {
         obj.insert("height".into(), json!(h));
     }
+    say_which_purples_were_chosen(&mut vars, dir, &prefix);
     Some((frame, vars))
 }
 
 fn audit_single_artboard(frame: &Value, vars: &Map<String, Value>) -> Vec<String> {
     measured_problems(&single_artboard_file(frame, vars).content)
+}
+
+fn say_which_purples_were_chosen(vars: &mut Map<String, Value>, dir: &Direction, prefix: &str) {
+    for colour in &dir.palette {
+        let Some(hex) = canonical_hex6(&colour.hex).filter(|hex| DEFAULT_PURPLES.contains(&hex.as_str())) else { continue };
+        if !vars.values().any(|variable| variable_colours(variable).contains(&hex)) {
+            vars.insert(format!("{prefix}chosen-{}", hex.trim_start_matches('#')), json!({"type": "color", "value": hex}));
+        }
+        let reason = idea_note(&format!("{}, a colour of this direction", colour.name));
+        for variable in vars.values_mut().filter(|variable| variable_colours(variable).contains(&hex)) {
+            variable["context"] = json!(reason);
+        }
+    }
 }
 
 pub fn measured_problems(pen: &str) -> Vec<String> {
@@ -540,16 +560,29 @@ fn needs_a_new_photo(diagnostic: &str) -> bool {
     diagnostic.starts_with(crate::render::MISSING_PHOTOS)
 }
 
+const LOOKING_TASTE_SECTIONS: [&str; 2] = ["The last 20%", "Ready to send"];
 const WORKER_CRAFT_SECTIONS: [&str; 2] = ["Choose the Mode First", "Anti-Slop Bans & Interface Precision"];
 
+fn guide(topic: &str) -> String {
+    crate::library::read_design_skill(&json!({"topic": topic})).unwrap_or_default().trim().to_string()
+}
+
 fn pen_guide() -> String {
-    crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap_or_default().trim().to_string()
+    guide("pen-format")
 }
 
 fn craft_rules() -> String {
-    let guide = crate::library::read_design_skill(&json!({"topic": "sora-craft"})).unwrap_or_default();
-    let sections: Vec<&str> = guide.split("\n## ").filter(|s| WORKER_CRAFT_SECTIONS.iter().any(|title| s.lines().next().is_some_and(|heading| heading.contains(title)))).map(str::trim).collect();
-    sections.join("\n\n## ")
+    sections_of("sora-craft", &WORKER_CRAFT_SECTIONS)
+}
+
+fn sections_of(topic: &str, titles: &[&str]) -> String {
+    let guide = guide(topic);
+    let sections: Vec<String> = guide.split("\n## ").filter(|s| titles.iter().any(|title| s.lines().next().is_some_and(|heading| heading.contains(title)))).map(|section| format!("## {}", section.trim())).collect();
+    sections.join("\n\n")
+}
+
+fn idea_line(dir: &Direction) -> String {
+    dir.idea.as_ref().map(|idea| format!("Idea: {idea}\n")).unwrap_or_default()
 }
 
 fn slot_prefix(slot: usize) -> String {
@@ -574,18 +607,16 @@ fn build_worker_prompts(
     rag_memory: Option<&str>,
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
-    let (pen_guide, craft_rules) = (pen_guide(), craft_rules());
+    let (pen_guide, taste_guide, craft_rules) = (pen_guide(), guide("sora-taste"), craft_rules());
 
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
          Output ONLY one valid OpenPencil `.pen` JSON object (`{{\"version\":\"1.0\",\"variables\":{{...}},\"children\":[{{...}}]}}`) \
          with a SINGLE top-level frame of {w}x{h}px. No prose, no markdown fences.\n\
-         Use real Google Fonts from the direction, crisp hierarchy, tabular-nums for metrics, zero placeholder lorem ipsum, \
-         and zero overlapping elements.\n\
-         Taste Skill 2.6 rules: for public pages, make the offer and next step obvious within 3 seconds in the first screen; \
-         for dashboards/apps, stay task-first with real work areas and zero marketing hero fluff. \
-         Zero eyebrows above headings, zero decorative section numbers, zero identical 3-card feature trios, \
-         zero glowing dots/neon accents, and zero preset purple/violet gradients.\n\n\
+         Build the whole artboard on the direction's idea, with its fonts and colours. Use a crisp hierarchy, tabular-nums for metrics, \
+         zero placeholder lorem ipsum, and zero overlapping elements.\n\
+         For public pages, make the offer and next step obvious within 3 seconds in the first screen; \
+         for dashboards/apps, stay task-first with real work areas and zero marketing hero fluff.\n\n\
          ## Layout contract\n\
          - Paragraphs and headlines: `\"textGrowth\":\"fixed-width\"` with `\"width\":\"fill_container\"`, inside a `\"layout\":\"vertical\"` frame.\n\
          - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
@@ -593,8 +624,10 @@ fn build_worker_prompts(
          - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
          ## Craft Rules\n\
          These are the rules Sora works by. You have no tools and draw this one artboard only: use only the photos and copy given to you, \
-         skip any step that calls a tool, and leave out section counts and motion. Colours and fonts come from the direction.\n\n\
-         ## {craft_rules}\n\n\
+         skip any step that calls a tool, and leave out section counts and motion. Colours and fonts come from the direction. \
+         Where Sora's Taste and a rule after it differ, Sora's Taste wins.\n\n\
+         {taste_guide}\n\n\
+         {craft_rules}\n\n\
          ## OpenPencil Format Reference\n{pen_guide}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {
@@ -606,7 +639,7 @@ fn build_worker_prompts(
     let mut user = format!(
         "Design Direction #{n}: {name} (id: {id})\n\
          Screen Type: {st} ({w}x{h}px)\n\
-         Summary: {summary}\n\
+         {idea}Summary: {summary}\n\
          Layout Strategy: {layout}\n\
          Palette: {palette}\n\
          Typography: Heading={heading}, Body={body}\n\
@@ -615,6 +648,7 @@ fn build_worker_prompts(
         name = dir.name,
         id = dir.id,
         st = screen_type.as_str(),
+        idea = idea_line(dir),
         summary = dir.summary,
         layout = dir.layout,
         palette = palette_list.join(", "),
@@ -642,7 +676,7 @@ const REPAIR_TASK: &str = "You repair one `.pen` artboard for Nomi Sora. Change 
 
 pub const LOOKING_TASK: &str = "You are Nomi Sora, looking at the picture of one artboard you just drew. Judge the picture, not the code. \
      Look for what the person would notice: half-empty screens, cards stretched past their content, text cut off, wrapped badly or overlapping, uneven edges and gaps, \
-     weak contrast, a missing or badly cropped photo, a headline or main button that doesn't stand out, and anything that breaks the direction's palette, type or layout. \
+     weak contrast, a missing or badly cropped photo, a headline or main button that doesn't stand out, an idea that doesn't read at once, and anything that breaks the direction's palette, type or layout. \
      Fix what is wrong and leave the rest alone; never restyle a design that already works. \
      When the picture looks right and no problem is listed, or you can't see the picture and no problem is listed, reply `{\"ops\":[]}`.";
 
@@ -674,6 +708,10 @@ fn edited_artboard((frame, vars): &Artboard, ops: &[Value], slot: usize) -> Opti
     if !stays_in_place {
         return None;
     }
+    match frame.get("context") {
+        Some(context) => edited["context"] = context.clone(),
+        None => drop(edited.as_object_mut()?.remove("context")),
+    }
     settle_row_labels(&mut edited);
     give_elements_their_own_ids(&mut edited, &slot_prefix(slot));
     Some((edited, doc.get("variables")?.as_object()?.clone()))
@@ -701,16 +739,18 @@ async fn repaired_artboard(
 }
 
 pub fn looking_prompts(dir: &Direction, screen_type: ScreenType, artboard: &str, measured_problems: &[String]) -> (String, String) {
-    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let finishing_rules = sections_of("sora-taste", &LOOKING_TASTE_SECTIONS);
+    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n{finishing_rules}\n\n## OpenPencil Format Reference\n{}", pen_guide());
     let palette: Vec<String> = dir.palette.iter().map(|c| format!("{}={}", c.name, c.hex)).collect();
     let problems = match measured_problems {
         [] => "none".to_string(),
         found => format!("\n- {}", found.join("\n- ")),
     };
     let user = format!(
-        "Direction: {} — {}\nLayout: {}\nPalette: {}\nTypography: {} and {}\nScreen: {}\nProblems already measured: {problems}\n\n## The artboard in the picture\n{artboard}",
+        "Direction: {} — {}\n{}Layout: {}\nPalette: {}\nTypography: {} and {}\nScreen: {}\nProblems already measured: {problems}\n\n## The artboard in the picture\n{artboard}",
         dir.name,
         dir.summary,
+        idea_line(dir),
         dir.layout,
         palette.join(", "),
         dir.typography.heading,
@@ -998,6 +1038,7 @@ mod tests {
             Direction {
                 id: "warm-editorial".into(),
                 name: "Warm Editorial".into(),
+                idea: None,
                 summary: "Calm sunlit paper surface with crisp serif headers.".into(),
                 rationale: "Fits artisanal hospitality".into(),
                 trade_offs: vec!["Softer contrast for dense data".into()],
@@ -1015,6 +1056,7 @@ mod tests {
             Direction {
                 id: "clean-swiss".into(),
                 name: "Clean Swiss".into(),
+                idea: None,
                 summary: "High-precision monochrome grid with cobalt accent.".into(),
                 rationale: "Fast scanning for repeat users".into(),
                 trade_offs: vec!["Feels more utilitarian".into()],
@@ -1032,6 +1074,7 @@ mod tests {
             Direction {
                 id: "obsidian-craft".into(),
                 name: "Obsidian Craft".into(),
+                idea: None,
                 summary: "Focused dark canvas with amber highlights.".into(),
                 rationale: "Premium studio mood".into(),
                 trade_offs: vec!["Dark default may feel bold".into()],
@@ -1356,6 +1399,85 @@ mod tests {
         assert!(section("Anti-Slop Bans").contains("Photography over vector clipart"));
         assert!(!system.contains("White Link Blue"), "the palette comes from the direction, not from the guide's table");
         assert!(system.contains("You have no tools"), "the worker isn't left trying to call the tools the guide mentions");
+    }
+
+    fn direction_with_an_idea() -> Direction {
+        Direction { idea: Some("The oven is the clock of the street.".into()), ..sample_directions().remove(0) }
+    }
+
+    #[test]
+    fn a_worker_draws_with_the_whole_taste_guide_and_the_directions_idea() {
+        let (system, user) = build_worker_prompts(0, &direction_with_an_idea(), ScreenType::Landing, &json!({}), &[], None, None);
+        let guide = crate::library::read_design_skill(&json!({"topic": "sora-taste"})).unwrap();
+        assert!(system.contains(guide.trim()));
+        assert!(user.contains("Idea: The oven is the clock of the street."), "{user}");
+        let (_, without) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
+        assert!(!without.contains("Idea:"), "{without}");
+    }
+
+    #[test]
+    fn a_worker_isnt_told_two_different_things_about_a_look() {
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
+        for ban in ["Zero eyebrows above headings", "zero identical 3-card feature trios"] {
+            assert!(!system.contains(ban), "{ban:?} has no room for a reason");
+        }
+    }
+
+    #[test]
+    fn looking_checks_the_idea_and_the_finishing_rules() {
+        let (system, user) = looking_prompts(&direction_with_an_idea(), ScreenType::Landing, "{}", &[]);
+        let guide = crate::library::read_design_skill(&json!({"topic": "sora-taste"})).unwrap();
+        for heading in ["The last 20%", "Ready to send"] {
+            let section = guide.split("\n## ").find(|s| s.starts_with(heading)).unwrap_or_else(|| panic!("the guide has {heading:?}"));
+            assert!(system.contains(section.trim()), "she looks with {heading:?}");
+        }
+        assert!(user.contains("Idea: The oven is the clock of the street."), "{user}");
+    }
+
+    #[test]
+    fn a_landing_page_carries_its_idea_and_an_app_screen_is_held_to_the_app_checks() {
+        let raw = json!({"type": "frame", "fill": "#0B1F4B", "children": []});
+        let drawn = |dir: &Direction, screen_type| normalize_worker_document(raw.clone(), 0, dir, screen_type).unwrap().0;
+        assert_eq!(drawn(&direction_with_an_idea(), ScreenType::Landing)["context"], "idea: The oven is the clock of the street.");
+        for screen_type in [ScreenType::WebApp, ScreenType::Mobile] {
+            assert!(drawn(&direction_with_an_idea(), screen_type).get("context").is_none());
+        }
+        assert!(drawn(&sample_directions()[0], ScreenType::Landing).get("context").is_none(), "no idea, no excuse");
+    }
+
+    #[test]
+    fn a_directions_own_colour_is_never_called_a_cliche_even_after_the_design_is_saved() {
+        let purple_button = |fill: &str, variables: Value| {
+            json!({"version": "1.0", "variables": variables, "children": [{
+                "type": "frame", "layout": "vertical", "fill": "#FFFFFF",
+                "children": [{"id": "main-button", "type": "frame", "width": 200, "height": 48, "fill": fill}]
+            }]})
+        };
+        let cliches = |raw: Value, dir: &Direction| {
+            let (frame, vars) = normalize_worker_document(raw, 0, dir, ScreenType::WebApp).unwrap();
+            let saved = single_artboard_file(&frame, &vars).content;
+            measured_problems(&saved).into_iter().filter(|d| d.contains("Taste (palette)")).count()
+        };
+        let nobody_chose_it = sample_directions().remove(0);
+        let mut chosen = nobody_chose_it.clone();
+        chosen.palette.push(Colour { name: "Brand".into(), hex: "#6366f1".into() });
+        for (fill, variables) in [("$brand", json!({"brand": {"type": "color", "value": "#6366F1"}})), ("#6366F1", json!({}))] {
+            assert_eq!(cliches(purple_button(fill, variables.clone()), &nobody_chose_it), 1, "{fill}");
+            assert_eq!(cliches(purple_button(fill, variables), &chosen), 0, "{fill}");
+        }
+    }
+
+    #[test]
+    fn a_later_edit_cannot_change_which_checks_a_screen_is_held_to() {
+        let draft = |dir: &Direction, screen_type| normalize_worker_document(json!({"type": "frame", "fill": "#FFFFFF", "children": []}), 0, dir, screen_type).unwrap();
+        let edited = |artboard: &Artboard, context: Value| {
+            let ops = [json!({"op": "update", "id": "design-1", "props": {"context": context, "gap": 24}})];
+            edited_artboard(artboard, &ops, 0).unwrap().0
+        };
+        let app = edited(&draft(&direction_with_an_idea(), ScreenType::WebApp), json!("idea: neon because it glows"));
+        assert!(app.get("context").is_none() && app["gap"] == 24, "{app}");
+        let landing = edited(&draft(&direction_with_an_idea(), ScreenType::Landing), Value::Null);
+        assert_eq!(landing["context"], "idea: The oven is the clock of the street.");
     }
 
     #[tokio::test]

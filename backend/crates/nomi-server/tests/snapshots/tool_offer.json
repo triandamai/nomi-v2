@@ -2217,6 +2217,10 @@
                 "id": {
                   "type": "string"
                 },
+                "idea": {
+                  "description": "The one idea this direction is built on, in one sentence: what a stranger should get from it, taken from the brief and never a mood or a style",
+                  "type": "string"
+                },
                 "imagery": {
                   "type": "string"
                 },
@@ -2293,6 +2297,7 @@
               "required": [
                 "id",
                 "name",
+                "idea",
                 "summary",
                 "rationale",
                 "trade_offs",
@@ -3492,6 +3497,10 @@
                   "description": "A short stable slug, lowercase with dashes; keep it when you refine the direction",
                   "type": "string"
                 },
+                "idea": {
+                  "description": "The one idea this direction is built on, in one sentence: what a stranger should get from it, taken from the brief and never a mood or a style",
+                  "type": "string"
+                },
                 "imagery": {
                   "description": "Photos, illustration or none, and their style",
                   "type": "string"
@@ -3564,6 +3573,7 @@
               "required": [
                 "id",
                 "name",
+                "idea",
                 "summary",
                 "rationale",
                 "trade_offs",
@@ -3651,7 +3661,7 @@
       }
     },
     "read_design_skill": {
-      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills, or search:<keywords> to find Taste References):\ntaste (3): Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, 14 palettes, DS v4 precision) and taste-copywriting plain UI copy\nstyles (3): eight curated 2026 directions, starter token systems, and Local Taste Library (447 product cards + 168 named Internet Aesthetics via search:<keywords>)\ncanvas (3): OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)\ncomponents (1): Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)\ndecks (2): studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs\nvideo (2): Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (2): screen and document architecture for marketing websites and Indonesian business docs\n\nStart with:\n- sora-craft: Read first: Nomi's unified craft rulebook blending Taste Skill 2.6.0, Impeccable, Interface Design, Emil Kowalski, Tactile Design, and DS v4 Interface Craft — 3-second opening clarity, Operate/Persuade/Read modes, 14 trade-matched palettes, anti-slop bans, tactile layering, and collision-free .pen execution.\n- sora-critique: Unified render-as-evidence visual audit blending Taste Skill 2.6.0 (image-text, tracking, covered hit-test, 320px reflow, peer comparison), REA-Web ui-review rubric, Impeccable, Tactile Design, What-is-NOT-Slop restraint filter, Hard Refuse list, and surgical patch_preview moves.\n- styles-index: Curated menu of eight 2026 visual direction archetypes with concrete hex palettes, font pairings, and surface recipes for proposing 2-4 genuinely distinct directions.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
+      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills, or search:<keywords> to find Taste References):\ntaste (4): sora-taste (the idea, 26 ways to build a design, 40 fonts), then Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, DS v4 precision) and taste-copywriting plain UI copy\nstyles (3): eight curated 2026 directions, starter token systems, and Local Taste Library (447 product cards + 168 named Internet Aesthetics via search:<keywords>)\ncanvas (3): OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)\ncomponents (1): Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)\ndecks (2): studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs\nvideo (2): Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (2): screen and document architecture for marketing websites and Indonesian business docs\n\nStart with:\n- sora-taste: Read first, before every other guide: Sora's taste. One idea from the brief carries the whole design, every choice needs a reason, and the details meet the standard of a designer with 5 to 10 years of experience. Holds 26 ways to build a design and 40 fonts with character.\n- sora-craft: Read after sora-taste: Nomi's unified craft rulebook blending Taste Skill 2.6.0, Impeccable, Interface Design, Emil Kowalski, Tactile Design, and DS v4 Interface Craft — 3-second opening clarity, Operate/Persuade/Read modes, building a palette from one colour, looks that need a reason, tactile layering, and collision-free .pen execution.\n- sora-critique: Unified render-as-evidence visual audit blending Taste Skill 2.6.0 (image-text, tracking, covered hit-test, 320px reflow, peer comparison), REA-Web ui-review rubric, Impeccable, Tactile Design, What-is-NOT-Slop restraint filter, Hard Refuse list, and surgical patch_preview moves.\n- styles-index: Eight 2026 visual archetypes with example grounds, accents and surface recipes, used to check that 2-4 directions are genuinely distinct after each has its own idea.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
       "input_schema": {
         "properties": {
           "reference": {

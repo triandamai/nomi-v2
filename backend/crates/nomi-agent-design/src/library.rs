@@ -31,7 +31,7 @@ include!(concat!(env!("OUT_DIR"), "/library.rs"));
 pub const MAX_SKILL_BYTES: usize = 16_000;
 
 pub const AREAS: &[(&str, &str)] = &[
-    ("taste", "Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, 14 palettes, DS v4 precision) and taste-copywriting plain UI copy"),
+    ("taste", "sora-taste (the idea, 26 ways to build a design, 40 fonts), then Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, DS v4 precision) and taste-copywriting plain UI copy"),
     ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (447 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
     ("canvas", "OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)"),
     ("components", "Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)"),
@@ -43,7 +43,7 @@ pub const AREAS: &[(&str, &str)] = &[
 
 const SHORT_WORD: usize = 3;
 
-pub const START_HERE: &[&str] = &["sora-craft", "sora-critique", "styles-index", "pen-format", "image-art-direction"];
+pub const START_HERE: &[&str] = &["sora-taste", "sora-craft", "sora-critique", "styles-index", "pen-format", "image-art-direction"];
 
 /// A skill's frontmatter.
 #[derive(Debug, Clone, PartialEq)]
@@ -416,7 +416,7 @@ mod tests {
         let mut listed: Vec<(String, String)> = LIBRARY.iter().map(|s| (s.area.to_string(), s.name.to_string())).collect();
         listed.sort();
         assert_eq!(listed, skill_folders());
-        assert_eq!(LIBRARY.len(), 18, "expected 18 consolidated Nomi skills (incl. taste-references, taste-copywriting, reverse-engineer-web), got {}", LIBRARY.len());
+        assert_eq!(LIBRARY.len(), 19, "expected 19 consolidated Nomi skills (incl. sora-taste, taste-references, taste-copywriting, reverse-engineer-web), got {}", LIBRARY.len());
     }
 
     #[test]
@@ -651,6 +651,78 @@ mod tests {
             assert!(!used.is_empty(), "{name} sets its spacing with gap");
             let between: Vec<&f64> = used.iter().filter(|gap| !STEPS.contains(gap)).collect();
             assert!(between.is_empty(), "{name} uses spaces between the steps: {between:?}");
+        }
+    }
+
+    fn taste_guide(reference: Option<&str>) -> String {
+        read_design_skill(&json!({"topic": "sora-taste", "reference": reference.unwrap_or_default()})).unwrap()
+    }
+
+    #[test]
+    fn sora_starts_from_her_taste_guide() {
+        assert_eq!(START_HERE[0], "sora-taste");
+        let guide = taste_guide(None);
+        for said in ["one idea", "floor, not a ceiling", "needs a reason", "in one sentence", "Ready to send", "The last 20%", "the person's own brand"] {
+            assert!(guide.contains(said), "the taste guide says {said:?}");
+        }
+        assert!(guide.len() <= 9_000, "every drawing worker carries it, so it stays short: {} bytes", guide.len());
+    }
+
+    #[test]
+    fn the_taste_guide_offers_26_ways_to_build_a_design() {
+        let moves = taste_guide(Some("moves"));
+        assert_eq!(moves.lines().filter(|line| line.starts_with("**")).count(), 26);
+    }
+
+    #[test]
+    fn the_taste_guide_offers_40_fonts_with_their_weights() {
+        let fonts = taste_guide(Some("fonts"));
+        let rows: Vec<Vec<&str>> = fonts.lines().filter(|line| line.starts_with("| ") && !line.starts_with("| Font")).map(|line| line.trim_matches('|').split('|').map(str::trim).collect()).collect();
+        assert_eq!(rows.len(), 40);
+        for row in &rows {
+            assert!(row.len() == 4 && row.iter().all(|cell| !cell.is_empty()), "{row:?}");
+            assert!(row[1].starts_with(|c: char| c.is_ascii_digit()), "{row:?} says which weights it has");
+        }
+        let names: HashSet<&str> = rows.iter().map(|row| row[0]).collect();
+        assert_eq!(names.len(), 40, "no font is listed twice");
+        assert!(fonts.contains("Use Google Fonts only"));
+    }
+
+    #[test]
+    fn the_taste_guide_names_no_person_company_or_collected_picture() {
+        for text in [taste_guide(None), taste_guide(Some("moves")), taste_guide(Some("fonts"))] {
+            for private in ["Mario", "Pinterest", "Replicas", "HEX", "Sumble", "Julius", "QuizGecko", "Barsky", "Pins:", "[guess]", "http"] {
+                assert!(!text.contains(private), "the guide says {private:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn fonts_and_colours_come_from_the_idea_not_from_a_short_list() {
+        let craft = read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
+        assert!(!craft.contains("Pick ONE Google Fonts pairing") && !craft.contains("Pick ONE committed palette below"), "{craft}");
+        assert!(!craft.contains("White Link Blue"), "ready-made palettes aren't the first thing she sees");
+        let palettes = read_design_skill(&json!({"topic": "sora-craft", "reference": "worked-palettes"})).unwrap();
+        assert!(palettes.contains("White Link Blue") && palettes.contains("examples"), "{palettes}");
+    }
+
+    #[test]
+    fn no_guide_asks_for_a_number_of_sections() {
+        for skill in ["sora-craft", "templates-web"] {
+            let guide = read_design_skill(&json!({"topic": skill})).unwrap();
+            for quota in [">= 8", ">=8", "At least 8"] {
+                assert!(!guide.contains(quota), "{skill} fills a page to reach a count: {quota}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_look_is_only_ruled_out_when_nothing_in_the_idea_asks_for_it() {
+        for skill in ["sora-craft", "sora-critique", "styles-index"] {
+            let guide = read_design_skill(&json!({"topic": skill})).unwrap();
+            for line in guide.lines().filter(|line| line.contains("uppercase mono labels") || line.contains("card trios") || line.contains("serif type")) {
+                assert!(line.contains("idea"), "{skill} rules out a look without asking for a reason: {line}");
+            }
         }
     }
 

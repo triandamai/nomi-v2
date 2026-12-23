@@ -57,7 +57,7 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
         .await
         .unwrap();
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
-    for topic in ["sora-craft", "styles-index"] {
+    for topic in ["sora-taste", "sora-craft", "styles-index"] {
         log(pool, session_id, json!({"tool_name": "read_design_skill", "input": {"topic": topic}, "result": "# …", "is_error": false})).await;
     }
     (session_id, user_id)

@@ -45,6 +45,17 @@ const VECTOR_PRIMITIVE_TYPES: &[&str] = &["rectangle", "ellipse", "path", "polyg
 const SPARKLE_ICON_NAMES: &[&str] = &["sparkle", "sparkles", "wand", "wand-2", "wand-sparkles", "magic"];
 const PROMPT_BAR_TOKENS: &[&str] = &["prompt-bar", "prompt_bar", "prompt bar", "composer", "chat-input", "chat input", "ask-bar", "ask bar"];
 
+const IDEA_PREFIX: &str = "idea:";
+const SAY_THE_REASON: &str = "remove it, or if the design's idea needs it, set its `context` to `idea: <the reason>`";
+
+pub(crate) fn idea_note(idea: &str) -> String {
+    format!("{IDEA_PREFIX} {}", idea.trim())
+}
+
+pub(crate) fn serves_an_idea(node: &Value) -> bool {
+    node.get("context").and_then(Value::as_str).and_then(|context| context.trim().strip_prefix(IDEA_PREFIX)).is_some_and(|idea| !idea.trim().is_empty())
+}
+
 fn contains_placeholder(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     PLACEHOLDER_TERMS.iter().copied().find(|term| lower.contains(term))
@@ -369,6 +380,7 @@ fn check_value_strings_for_tokens(
     file: &str,
     node_id: Option<&str>,
     value: &Value,
+    has_an_idea: bool,
     issues: &mut Vec<TasteLintIssue>,
 ) {
     match value {
@@ -382,7 +394,7 @@ fn check_value_strings_for_tokens(
                     penalty: 20,
                 });
             }
-            if let Some(hex) = find_purple_cliche(s) {
+            if let Some(hex) = find_purple_cliche(s).filter(|_| !has_an_idea) {
                 issues.push(TasteLintIssue {
                     file: file.to_string(),
                     node_id: node_id.map(ToString::to_string),
@@ -394,7 +406,7 @@ fn check_value_strings_for_tokens(
         }
         Value::Array(arr) => {
             for item in arr {
-                check_value_strings_for_tokens(file, node_id, item, issues);
+                check_value_strings_for_tokens(file, node_id, item, has_an_idea, issues);
             }
         }
         Value::Object(obj) => {
@@ -402,7 +414,7 @@ fn check_value_strings_for_tokens(
                 if k == "children" {
                     continue;
                 }
-                check_value_strings_for_tokens(file, node_id, v, issues);
+                check_value_strings_for_tokens(file, node_id, v, has_an_idea, issues);
             }
         }
         _ => {}
@@ -411,7 +423,8 @@ fn check_value_strings_for_tokens(
 
 fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
     let node_id = node.get("id").and_then(Value::as_str);
-    check_value_strings_for_tokens(file, node_id, node, issues);
+    let has_an_idea = serves_an_idea(node);
+    check_value_strings_for_tokens(file, node_id, node, has_an_idea, issues);
 
     if is_photo_slot_frame(node)
         && !has_image_fill_recursive(node)
@@ -437,12 +450,12 @@ fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
     if is_text {
         if let Some(content) = node.get("content").and_then(Value::as_str) {
             let trimmed = content.trim();
-            if DECORATIVE_INDEXES.contains(&trimmed) {
+            if !has_an_idea && DECORATIVE_INDEXES.contains(&trimmed) {
                 issues.push(TasteLintIssue {
                     file: file.to_string(),
                     node_id: node_id.map(ToString::to_string),
                     rule: "decorative_index_number".to_string(),
-                    detail: format!("Decorative standalone index number \"{trimmed}\""),
+                    detail: format!("Decorative standalone index number \"{trimmed}\"; {SAY_THE_REASON}"),
                     penalty: 10,
                 });
             }
@@ -452,7 +465,8 @@ fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
                 .get("textCase")
                 .and_then(Value::as_str)
                 .is_some_and(|c| c.eq_ignore_ascii_case("upper"));
-            if font_size.is_some_and(|s| s <= 12.0)
+            if !has_an_idea
+                && font_size.is_some_and(|s| s <= 12.0)
                 && letter_spacing.is_some_and(|ls| ls >= 1.0)
                 && (text_case_upper || is_all_caps_text(trimmed))
             {
@@ -460,7 +474,7 @@ fn lint_node(file: &str, node: &Value, issues: &mut Vec<TasteLintIssue>) {
                     file: file.to_string(),
                     node_id: node_id.map(ToString::to_string),
                     rule: "eyebrow_spam".to_string(),
-                    detail: format!("Small tracked uppercase eyebrow \"{trimmed}\""),
+                    detail: format!("Small tracked uppercase eyebrow \"{trimmed}\"; {SAY_THE_REASON}"),
                     penalty: 10,
                 });
             }
@@ -515,7 +529,7 @@ pub fn lint_pen_files(files: &[(&str, &str)]) -> TasteLintReport {
         match doc.get("variables").and_then(Value::as_object) {
             Some(vars) => {
                 for val in vars.values() {
-                    check_value_strings_for_tokens(path, None, val, &mut issues);
+                    check_value_strings_for_tokens(path, None, val, serves_an_idea(val), &mut issues);
                 }
             }
             None => {
@@ -635,6 +649,33 @@ mod tests {
         assert!(!report.passed);
         assert_eq!(report.issues.iter().filter(|i| i.rule == "decorative_index_number").count(), 2);
         assert!(report.issues.iter().any(|i| i.rule == "eyebrow_spam" && i.node_id.as_deref() == Some("eyebrow")));
+    }
+
+    #[test]
+    fn a_part_that_says_which_idea_it_serves_keeps_its_look() {
+        let ticket = |context: &str| {
+            serde_json::json!({
+                "variables": { "brand": { "type": "color", "value": "#6366F1", "context": context } },
+                "children": [{ "id": "ticket", "type": "frame", "children": [
+                    { "id": "field", "type": "text", "content": "TANGGAL", "fontSize": 11, "letterSpacing": 2, "context": context },
+                    { "id": "stop", "type": "text", "content": "01", "fontSize": 24, "context": context },
+                    { "id": "copy", "type": "text", "content": "Lorem ipsum", "fontSize": 14, "context": context }
+                ] }]
+            })
+            .to_string()
+        };
+        let rules = |context: &str| -> Vec<String> { lint_pen_files(&[("canvas.pen", &ticket(context))]).issues.into_iter().map(|issue| issue.rule).collect() };
+        assert_eq!(rules("idea: printed like the train ticket the trip starts with"), ["placeholder_slop"], "no idea excuses filler text");
+        for no_reason in ["idea:", "a nice label", ""] {
+            assert_eq!(rules(no_reason), ["ai_purple_cliche", "eyebrow_spam", "decorative_index_number", "placeholder_slop"], "{no_reason:?}");
+        }
+    }
+
+    #[test]
+    fn a_flagged_label_says_how_to_keep_it_when_the_idea_needs_it() {
+        let pen = r##"{ "variables": {}, "children": [{ "id": "label", "type": "text", "content": "TANGGAL", "fontSize": 11, "letterSpacing": 2 }] }"##;
+        let flagged = diagnostics(&[("canvas.pen", pen)]);
+        assert!(flagged.len() == 1 && flagged[0].contains("idea:"), "{flagged:?}");
     }
 
     #[test]

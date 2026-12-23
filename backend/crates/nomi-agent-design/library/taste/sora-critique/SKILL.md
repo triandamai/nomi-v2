@@ -6,7 +6,7 @@ source: "Nomi Design Library (taste-skill 2.6.0, REA-Web ui-review, impeccable, 
 ---
 # Sora Critique: Render-as-Evidence Audit & Surgical Polish
 
-Read this alongside `sora-craft` and `pen-format` before saving v1, and apply it immediately when inspecting the inline rendered PNG returned by `save_preview` or `patch_preview` (or `screenshot_preview` on decks/videos). **The render is the evidence; source nodes or DOM only support it. When a screen feels busy, remove before adding.**
+Read `sora-taste` first: judge the idea before the details, and where the two differ it wins. Read this alongside `sora-craft` and `pen-format` before saving v1, and apply it immediately when inspecting the inline rendered PNG returned by `save_preview` or `patch_preview` (or `screenshot_preview` on decks/videos). **The render is the evidence; source nodes or DOM only support it. When a screen feels busy, remove before adding.**
 
 ## 0. Render-as-Evidence & Pass 0 (Squint + Taste 2.6 Checks)
 Every finding MUST cite **four concrete items**: `(1) criterion or layer`, `(2) findable element/node location`, `(3) viewport width`, and `(4) measured evidence` in the rendered PNG or Rust diagnostics (e.g., `"Label sits 24px from its own field and 8px from the next row at 390px"`—never `"spacing feels tight"`). **Drop taste-only nitpicks** and hypotheticals unanchored to a real node or defect.
@@ -40,10 +40,11 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
    - **3-second opening & truth check:** Does the opening name the subject + one fact the photo cannot tell within 3 seconds, with 2–4 word verb+object buttons (`"Send"` sends), price/terms kept outside buttons, labeled demos/samples, and zero invented claims/timings/urgency?
    - Concentric radii (`outer = inner + padding`), `1px` photo outlines, one-color icons, optical icon padding, and parent-aware step-shift elevation.
 
-## 2. The Hard Refuse List (Eliminate Before Saving v1)
-- **NO eyebrows / kickers** (`01 - FEATURED`, `OUR PHILOSOPHY`), **NO `01/02/03` decorative numbers**, **NO uppercase mono labels**, **NO routine arrows** tacked onto every button/link, **NO repeated giant brand names**, **NO invented monogram marks**, and **NO accent italics** in headlines.
+## 2. The Refuse List (Eliminate Before Saving v1)
+A look on this list may stay when the brand or the idea asks for that exact one and its part says so (`"context": "idea: ..."`). Defects have no excuse: clipping, overlap, weak contrast, filler text, sample-data leaks and clipart in a photo slot.
+- **Without a reason from the idea: NO eyebrows / kickers** (`01 - FEATURED`, `OUR PHILOSOPHY`), **NO `01/02/03` decorative numbers**, **NO uppercase mono labels**, **NO routine arrows** tacked onto every button/link, **NO repeated giant brand names**, **NO invented monogram marks**, and **NO accent italics** in headlines.
 - **NO border soup or lazy 3-card icon trios:** Never wrap every tile, KPI, and row in 4-sided grey boxes (`use space or {"bottom": 1}`), and never repeat `[icon] + [heading] + [2-line blurb]` trios.
-- **NO preset purple, neon glow, or muddy cream chrome:** Pull color from real material or light, reserve cream strictly for visible surfaces, keep icons one-color, and use serif type only for supplied identity or explicit request.
+- **NO preset purple, neon glow, or muddy cream chrome:** Pull color from real material or light, reserve cream strictly for visible surfaces, keep icons one-color, and use serif type when the brand or the idea asks for it.
 - **NO grey-filled secondary buttons in light mode**, **NO solid red destructive triggers on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode padding/radius forks** (dark changes color & black shadow only, never lighter glow shadows).
 - **NO raw default frame names** (`"frame"`) on design-system strips, **NO one-sided accent stripes** (`{"left": 3}`), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
 - **NO vector clipart in photo slots, NO redundant pills on product photos & NO sample-data leaks:** Never substitute geometric vector drawings for F&B/product/portrait photography, never stamp redundant category badges on clean product tiles, never drop Y-axis ticks or inject off-domain indigo bars on neutral dark observability charts, and never leak `"Sample telemetry"` or `"Contoh data"` disclaimers.
@@ -63,7 +64,7 @@ Never strip intentional distinctiveness back into generic templates. If unsure w
 - **Zero-busywork rule:** If the inline PNG from `save_preview` or `patch_preview` returns **0 diagnostics** AND passes Pass 0 + all audit layers above, **present immediately**—do NOT invent taste-only edits or call an extra `screenshot_preview`.
 - **Consolidate systemic fixes:** Fix the earliest diverging band and all remaining measured defects in **ONE surgical `patch_preview` call** (never rewrite `canvas.pen` via `save_preview`):
   - **`fix-layout`**: Resolve `covered` hit-tests, `320px` reflow overflows, text collisions (`textGrowth: "fixed-width"`, `height: "fit_content"`), clipped bottom rows, wrapped currency amounts, missing icons, or unaligned columns.
-  - **`distill`**: Strip border soup, eyebrows, `01/02` chrome, uppercase mono labels, decorative badges, or card trios so the primary task breathes.
+  - **`distill`**: Strip border soup, and any eyebrows, `01/02` chrome, uppercase mono labels, decorative badges, or card trios the idea doesn't ask for, so the primary task breathes.
   - **`polish`**: Fix `image-text` scrims/contrast, `tracking` width-first breaks, concentric radii, optical icon padding, one-color icons, or missing `_images/` fills.
   - **`bolder` / `quieter`**: Strengthen flat display-to-body contrast (`>= 2.2x`) OR strip excess accent/glow back to neutral ink so only the primary CTA pops.
   - **`add screen`**: Append or replace a screen cleanly via `{"op": "insert", "parent_id": "root", "node": {...}}`.
