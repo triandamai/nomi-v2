@@ -137,4 +137,18 @@
 			min-height: 44px;
 		}
 	}
+
+	@media (max-width: 640px) {
+		header {
+			flex-wrap: wrap;
+			padding-top: 6px;
+			row-gap: 0;
+		}
+
+		nav {
+			width: 100%;
+			order: 1;
+			margin-inline-start: -8px;
+		}
+	}
 </style>
