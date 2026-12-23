@@ -64,16 +64,21 @@ permission checks and secret redaction. `SUMOPOD_DEV_TRANSACTION_POOLER_URL` and
 or new dependency was added. Per-application production connections remain operator-managed and
 out of this global development setting.
 
+The Fly egress allowlist is a saved-only `DomainList` setting in the existing Sandbox section. It
+is rendered by the existing Admin form; a non-empty allowlist is required for Fly to be considered
+ready.
+
 The owner will perform the real connection check against an approved non-production database.
 Neither Fly nor Sumopod provider connectivity was tested against live resources in this slice.
 
-Local checks: `cargo test --manifest-path backend/Cargo.toml -p nomi-settings --lib` passed all 21
-tests, `cargo check --manifest-path backend/Cargo.toml -p nomi-server` passed,
-`git diff --check` passed, and all relative Markdown links resolve. The database-backed Admin
-persistence/redaction test compiles but could not run because `DATABASE_URL` is not configured.
-The focused rustfmt check still reports broad pre-existing formatting drift in these Rust files;
-no unrelated whole-file reformat was applied. Earlier Fly-provider checks passed all 94
-`nomi-sandbox` tests. No live Fly or Sumopod resources were contacted.
+Local checks: `nomi-settings --lib` passed all 22 tests; the Fly provider integration target passed
+18 tests and the unsupported-provider egress-refusal test passed; `nomi-worker --lib` passed all 22
+tests; `cargo check -p nomi-server -p nomi-worker` and `cargo test --no-run -p nomi-server -p
+nomi-worker` passed. The `nomi-server --lib` suite had 301 passes; its two MCP database tests
+could not start because `DATABASE_URL` is not configured. `git diff --check` and relative Markdown
+link checks passed. The focused rustfmt check still reports broad pre-existing formatting drift in
+these Rust files; no unrelated whole-file reformat was applied. No live Fly or Sumopod resources
+were contacted.
 
 ## Executive summary
 
