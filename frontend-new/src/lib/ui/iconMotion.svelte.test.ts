@@ -1,4 +1,4 @@
-import { CalendarClock, Inbox, Settings } from '@lucide/svelte';
+import { Bell, CalendarClock, Inbox, Settings } from '@lucide/svelte';
 import { mount, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -35,6 +35,7 @@ beforeEach(async () => {
 	press(v4, 'Inbox', Inbox);
 	press(v4, 'Schedule', CalendarClock);
 	press(v4, 'Settings', Settings, true);
+	press(v4, 'Notifications', Bell);
 	const old = document.createElement('div');
 	document.body.append(old);
 	press(old, 'Elsewhere', Inbox);
@@ -85,4 +86,8 @@ it('leaves disabled buttons alone', async () => {
 	touch('Settings', 'pointerup');
 	await settle();
 	expect(moved.has('Settings')).toBe(false);
+});
+
+it('lets a moving icon pass its own edges without being cut off', () => {
+	expect(getComputedStyle(button('Notifications').element().querySelector('svg')!).overflow).toBe('visible');
 });

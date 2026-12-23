@@ -38,11 +38,8 @@ permissions:
   contents: read
 
 env:
-  # The project's JVM toolchain (native/gradle/libs.versions.toml: jvm-toolchain), then the one
-  # Gradle itself runs on (native/gradle/gradle-daemon-jvm.properties).
-  JAVA_VERSION: |
-    17
-    21
+  # The project's JVM toolchain (native/gradle/libs.versions.toml: jvm-toolchain).
+  JAVA_VERSION: "17"
   # compileSdk 37 (Compose 1.12 / lifecycle 2.11 need it); the runner image may not ship it yet.
   ANDROID_PLATFORM: "platforms;android-37.0"
   GRADLE_OPTS: -Dorg.gradle.daemon=false

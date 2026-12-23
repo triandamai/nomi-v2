@@ -1,3 +1,5 @@
+import './iconMotion.css';
+
 const PRESSABLE = 'a, button, summary, label, [role="button"], [role="menuitem"], [role="option"], [role="radio"], [role="tab"]';
 const UNAVAILABLE = ':disabled, [aria-disabled="true"]';
 
