@@ -1,137 +1,131 @@
 import { expect, test, type Page } from '../support/test';
 import { api, createAccount, signInAs, type Account } from './support/accounts';
-import { fireReminder, seedNotification } from './support/seed';
+import { seedNotification } from './support/seed';
+import { askApproval, askToMove, askToPublish, homeOf, invite, makeProject } from './support/requests';
 
-// The Inbox against the real backend (App / Inbox BFoiZ): what needs the person (unread
-// notifications, a reminder that went off), reading and opening them, the quick reminder read from
-// one line, cancelling with undo, the filters, and which emails they get.
+type Requests = { approvals: { message_id: string }[]; publish_requests: unknown[]; invites: unknown[]; transfers: unknown[]; count: number };
 
-type Reminder = { id: string; title: string; status: string; recurrence: string | null };
+const waiting = async (account: Account) => (await (await api(account, '/api/inbox/requests')).json()) as Requests;
+const unread = async (account: Account) => ((await (await api(account, '/api/notifications')).json()) as { unread: number }).unread;
+const row = (page: Page, title: string | RegExp) => page.locator('li[data-entry]').filter({ has: page.getByRole('heading', { name: title }) });
+const pill = (page: Page, name: RegExp) => page.getByRole('radiogroup', { name: 'Show', exact: true }).getByRole('radio', { name });
 
-async function reminders(account: Account): Promise<Reminder[]> {
-	const list = (await (await api(account, '/api/reminders')).json()) as { upcoming: Reminder[]; past: Reminder[] };
-	return [...list.upcoming, ...list.past];
+async function openInbox(page: Page) {
+	await page.goto('/inbox', { waitUntil: 'networkidle' });
+	await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 }
 
-const quick = (page: Page) => page.getByRole('textbox', { name: 'Quick reminder' });
-// A row of the feed (Coming up lists the same titles).
-const row = (page: Page, title: string) => page.locator('li[data-entry]').filter({ has: page.getByText(title, { exact: true }) });
-
-test('notifications that need the person are read, opened and all marked read', async ({ page, context }) => {
+test('updates are marked read, opened and all marked read', async ({ page, context }) => {
 	const account = await createAccount();
 	await seedNotification(account.email, { title: 'Your plan is now Pro', body: '1M tokens a month from today.' });
 	await seedNotification(account.email, { title: 'Your chats moved', body: 'See them all in one place.', link: '/chats' });
 	await seedNotification(account.email, { kind: 'promo', title: 'Nomi speaks Javanese now', body: 'Try it in any chat.', read: true });
 	await signInAs(context, account);
-	await page.goto('/inbox', { waitUntil: 'networkidle' });
+	await openInbox(page);
 
-	await expect(page.getByRole('banner').getByText('2 need you · 0 coming up this week')).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Needs you 2/ })).toBeVisible();
-	const plan = page.getByRole('article', { name: 'Your plan is now Pro' });
-	await expect(plan.getByText('1M tokens a month from today.')).toBeVisible();
-	await expect(row(page, 'Nomi speaks Javanese now')).toBeVisible();
+	await expect(pill(page, /^All 3$/)).toBeVisible();
+	await expect(pill(page, /^Unread 2$/)).toBeVisible();
+	await expect(pill(page, /^Needs you 0$/)).toBeVisible();
+	await expect(row(page, 'Your plan is now Pro').getByText('1M tokens a month from today.')).toBeVisible();
 
-	await plan.getByRole('button', { name: 'Mark read' }).click();
-	await expect(plan).toBeHidden();
-	await expect(page.getByRole('radio', { name: /Needs you 1/ })).toBeVisible();
+	await pill(page, /^Unread/).click();
+	await expect(row(page, 'Nomi speaks Javanese now')).toHaveCount(0);
+	await row(page, 'Your plan is now Pro').getByRole('button', { name: 'Mark read' }).click();
+	await expect(row(page, 'Your plan is now Pro')).toHaveCount(0);
+	await expect(pill(page, /^Unread 1$/)).toBeVisible();
 
-	// Opening one marks it read and goes where it points.
-	await page.getByRole('article', { name: 'Your chats moved' }).getByRole('button', { name: 'Open' }).click();
+	await row(page, 'Your chats moved').getByRole('button', { name: 'Your chats moved' }).click();
 	await expect(page).toHaveURL(/\/chats$/);
-	const after = (await (await api(account, '/api/notifications')).json()) as { unread: number };
-	expect(after.unread).toBe(0);
+	expect(await unread(account)).toBe(0);
 
-	// Mark all read, from the top bar.
 	await seedNotification(account.email, { title: 'Usage at 80%', body: 'You have 200k tokens left this month.' });
-	await page.goto('/inbox', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('article', { name: 'Usage at 80%' })).toBeVisible();
-	await page.getByRole('banner').getByRole('button', { name: 'Mark all read' }).click();
+	await openInbox(page);
+	await page.getByRole('button', { name: 'Mark all read' }).click();
 	await expect(page.getByText('All marked read')).toBeVisible();
-	await expect(page.getByRole('article', { name: 'Usage at 80%' })).toBeHidden();
-	await expect(page.getByRole('banner').getByRole('button', { name: 'Mark all read' })).toBeDisabled();
-
-	// Updates shows only notifications.
-	await page.getByRole('radio', { name: /Updates/ }).click();
-	await expect(row(page, 'Nomi speaks Javanese now')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Mark all read' })).toBeDisabled();
+	expect(await unread(account)).toBe(0);
 });
 
-test('a quick reminder is read from one line, set, and cancelled with undo', async ({ page, context }) => {
+test('a crew approval is read, declined with undo, then approved', async ({ page, context }) => {
 	const account = await createAccount();
+	const { message } = await askApproval(account, { description: 'Send the September invoice to Budi', input: { to: 'budi@warungkopi.id', subject: 'Invoice September' } });
 	await signInAs(context, account);
-	await page.goto('/inbox', { waitUntil: 'networkidle' });
-	await expect(page.getByText('Nothing in the next 7 days.')).toBeVisible();
+	await openInbox(page);
+	const ask = page.locator(`li[data-entry="${message}"]`);
+	await expect(pill(page, /^Needs you 1$/)).toBeVisible();
 
-	// "New reminder" puts the person in the line.
-	await page.getByRole('banner').getByRole('button', { name: 'New reminder' }).click();
-	await expect(quick(page)).toBeFocused();
+	await ask.getByRole('button', { name: 'Details' }).click();
+	await expect(ask.getByText('budi@warungkopi.id')).toBeVisible();
 
-	// A day with no time: it asks for one.
-	await quick(page).fill('water the plants tomorrow');
-	await expect(page.getByText('add a time')).toBeVisible();
-	await quick(page).press('Enter');
-	await expect(page.getByText('Say when, like “at 10am” or “tomorrow at 9”.')).toBeVisible();
-
-	// Every month: the chips say what was read, and it lands in the backend as monthly.
-	await quick(page).fill('pay rent every 25th at 10am');
-	await expect(page.getByText('monthly', { exact: true })).toBeVisible();
-	await expect(page.getByText('10:00', { exact: true })).toBeVisible();
-	await quick(page).press('Enter');
-	await expect(page.getByText(/^Reminder set for .+ · 10:00$/)).toBeVisible();
-	await expect(quick(page)).toHaveValue('');
-	await expect.poll(async () => (await reminders(account)).map((one) => [one.title, one.recurrence])).toEqual([['Pay rent', 'monthly']]);
-
-	// In two hours: in Coming up, and under Reminders with its tools.
-	await quick(page).fill('stretch in 2 hours');
-	await quick(page).press('Enter');
-	await expect(page.getByRole('complementary').getByText('Stretch', { exact: true })).toBeVisible();
-	await page.getByRole('radio', { name: /Reminders/ }).click();
-	await expect(row(page, 'Stretch').getByText(/^in (1h 59m|2h)/)).toBeVisible();
-	await expect(row(page, 'Pay rent').getByText('reminder · every month, day 25')).toBeVisible();
-
-	// Cancelled, then undone: it comes back and the backend never heard.
-	await row(page, 'Stretch').getByRole('button', { name: 'More for Stretch' }).click();
-	await page.getByRole('menuitem', { name: 'Cancel reminder' }).click();
-	await expect(row(page, 'Stretch')).toBeHidden();
+	await ask.getByRole('button', { name: 'Decline' }).click();
+	await expect(ask).toHaveCount(0);
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(row(page, 'Stretch')).toBeVisible();
+	await expect(ask).toBeVisible();
+	expect((await waiting(account)).approvals[0].message_id).toBe(message);
 
-	// Cancelled for good: sent after its ten seconds.
-	await row(page, 'Stretch').getByRole('button', { name: 'More for Stretch' }).click();
-	await page.getByRole('menuitem', { name: 'Cancel reminder' }).click();
-	await expect.poll(async () => (await reminders(account)).find((one) => one.title === 'Stretch')?.status, { timeout: 20_000 }).toBe('cancelled');
+	await ask.getByRole('button', { name: 'Approve' }).click();
+	await expect(page.getByText('Approved. Tara carries on now.')).toBeVisible();
+	await expect(ask).toHaveCount(0);
+	expect((await waiting(account)).count).toBe(0);
 });
 
-test('a reminder that went off needs the person until it’s done, or snoozed', async ({ page, context }) => {
-	const account = await createAccount();
-	const due = new Date(Date.now() + 3_600_000).toISOString();
-	const made = async (title: string) => (await (await api(account, '/api/reminders', { method: 'POST', body: JSON.stringify({ title, due_at: due }) })).json()) as Reminder;
-	const [call, pay] = [await made('Call Siti'), await made('Pay PLN')];
-	await fireReminder(call.id);
-	await fireReminder(pay.id);
-	await signInAs(context, account);
-	await page.goto('/inbox', { waitUntil: 'networkidle' });
+test('a workspace invite is joined, or declined, and Mark all read never clears it', async ({ page, context }) => {
+	const [dewi, sari, budi] = await Promise.all([createAccount({ workspace: 'Warung Kopi' }), createAccount({ workspace: 'Kedai Senja' }), createAccount()]);
+	const [joining, declining] = [await invite(dewi, budi), await invite(sari, budi)];
+	await seedNotification(budi.email, { title: 'Usage at 80%', body: 'You have 200k tokens left this month.' });
+	await signInAs(context, budi);
+	await openInbox(page);
+	await expect(pill(page, /^Needs you 2$/)).toBeVisible();
 
-	const card = page.getByRole('article', { name: 'Call Siti' });
-	await expect(card.getByText('reminder · once')).toBeVisible();
-	await card.getByRole('button', { name: 'Done' }).click();
-	await expect(page.getByText('Marked done')).toBeVisible();
-	await expect(card).toBeHidden();
+	await page.getByRole('button', { name: 'Mark all read' }).click();
+	await expect(page.getByText('All marked read')).toBeVisible();
+	await expect(pill(page, /^Needs you 2$/)).toBeVisible();
 
-	await page.getByRole('article', { name: 'Pay PLN' }).getByRole('button', { name: 'Snooze 1 hour' }).click();
-	await expect(page.getByText('Snoozed for an hour')).toBeVisible();
-	await expect(page.getByRole('article', { name: 'Pay PLN' })).toBeHidden();
-	await expect(page.getByRole('complementary').getByText('Pay PLN', { exact: true })).toBeVisible();
-	expect((await reminders(account)).map((one) => [one.title, one.status]).sort()).toEqual([
-		['Call Siti', 'done'],
-		['Pay PLN', 'active'],
-	]);
+	await page.locator(`li[data-entry="${joining}"]`).getByRole('button', { name: 'Join' }).click();
+	await expect(page.getByText('You joined Warung Kopi')).toBeVisible();
+	await page.locator(`li[data-entry="${declining}"]`).getByRole('button', { name: 'Decline' }).click();
+	await expect(page.getByText('Invite declined')).toBeVisible();
+	await expect(page.locator(`li[data-entry="${declining}"]`)).toHaveCount(0);
+	expect((await waiting(budi)).count).toBe(0);
+	const orgs = ((await (await api(budi, '/api/orgs')).json()) as { orgs: { name: string }[] }).orgs.map((org) => org.name);
+	expect(orgs).toContain('Warung Kopi');
+	expect(orgs).not.toContain('Kedai Senja');
 });
 
-test('how notices reach you is set in Settings › Notifications', async ({ page, context }) => {
-	const account = await createAccount();
-	await signInAs(context, account);
-	await page.goto('/inbox', { waitUntil: 'networkidle' });
-	await page.getByRole('link', { name: 'Notifications', exact: true }).click();
-	await expect(page).toHaveURL(/\/settings\/notifications$/);
-	await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+test('a project move is accepted only after it’s confirmed', async ({ page, context }) => {
+	const [dewi, budi] = await Promise.all([createAccount(), createAccount({ workspace: 'Budi Studio' })]);
+	const project = await makeProject(dewi, 'Prezip');
+	await askToMove(dewi, budi, project, 'Prezip');
+	await signInAs(context, budi);
+	await openInbox(page);
+	const move = row(page, /Prezip/).filter({ has: page.getByRole('button', { name: 'Accept' }) });
+
+	await move.getByRole('button', { name: 'Accept' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Move Prezip to Budi Studio?' });
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	expect((await waiting(budi)).transfers).toHaveLength(1);
+
+	await move.getByRole('button', { name: 'Accept' }).click();
+	await dialog.getByRole('button', { name: 'Accept the move' }).click();
+	await expect(page.getByText('Prezip is now in Budi Studio')).toBeVisible();
+	const { projects } = (await (await api(budi, `/api/projects?org_id=${await homeOf(budi)}`)).json()) as { projects: { id: string }[] };
+	expect(projects.map((one) => one.id)).toContain(project);
+});
+
+test('a teammate’s publish request is confirmed before it goes out, and can be declined', async ({ page, context }) => {
+	const [owner, sari] = await Promise.all([createAccount(), createAccount()]);
+	const project = await makeProject(owner, 'Kedai Senja');
+	await askToPublish(owner, sari, project, 'New menu page');
+	await signInAs(context, owner);
+	await openInbox(page);
+	const ask = row(page, /Kedai Senja/).filter({ has: page.getByRole('button', { name: 'Publish' }) });
+
+	await ask.getByRole('button', { name: 'Publish' }).click();
+	await page.getByRole('dialog', { name: 'Publish Kedai Senja?' }).getByRole('button', { name: 'Cancel' }).click();
+	expect((await waiting(owner)).publish_requests).toHaveLength(1);
+
+	await ask.getByRole('button', { name: 'Decline' }).click();
+	await expect(page.getByText(/^Declined .+’s request$/)).toBeVisible();
+	await expect(ask).toHaveCount(0);
+	expect((await waiting(owner)).count).toBe(0);
 });

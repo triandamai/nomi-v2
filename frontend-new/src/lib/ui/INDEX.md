@@ -2,6 +2,12 @@
 
 Read this index before creating or choosing any UI component. Every file in `primitives/`, `blocks/`, and `shells/` is two-way synced by `src/lib/ui/lint/uiSystemLint.test.ts`.
 
+## Icons (`src/lib/icons/index.ts`)
+
+One pack for the whole app: [movingicons.dev](https://www.movingicons.dev/icons) (`@jis3r/icons`). Import by Lucide name from `@lucide/svelte` as always; the build draws it with the pack icon named in `src/lib/icons/index.ts`. Show it with `Icon.svelte`. A new icon needs one line there: the same name when the pack has it, else the closest meaning. `icons.test.ts` fails without it. Never add another pack.
+
+Icons move when their button or link is hovered, tapped or reached by keyboard (`src/lib/ui/iconMotion.ts`), and stay still under reduced motion.
+
 ## Primitives (`src/lib/ui/primitives/`)
 
 - Button: primary, secondary, ghost, or danger action control in `sm`, `md` or `lg` (44px), `width="full"` to fill its column. `href` renders a link (with `target`); `name`, `value` and `form` post with a form; `loading` sets `aria-busy` and ignores presses. 44px tall on touch. Use iconOnly with ariaLabel for icon buttons. `src/lib/ui/primitives/Button.svelte`
@@ -17,7 +23,7 @@ Read this index before creating or choosing any UI component. Every file in `pri
 - Badge: compact status or count pill (`neutral`, `accent`, `warn`, `danger`, `violet`) with optional dot. Use Button for clickable actions. `src/lib/ui/primitives/Badge.svelte`
 - Card: surface container (`flat`, `panel`, `floating`) with concentric corners. Use StateBanner for empty, loading, error, or offline states. `src/lib/ui/primitives/Card.svelte`
 - Dialog: accessible modal on Desktop/Tablet that becomes a bottom sheet on Mobile. Use Popover for lightweight anchored menus. `src/lib/ui/primitives/Dialog.svelte`
-- Popover: anchored floating menu on Desktop/Tablet that becomes a bottom sheet on Mobile. Use Dialog for confirmations or forms. `src/lib/ui/primitives/Popover.svelte`
+- Popover: anchored floating menu on Desktop/Tablet that becomes a bottom sheet on Mobile; `side="top"` opens it upwards. Use Dialog for confirmations or forms. `src/lib/ui/primitives/Popover.svelte`
 - Toast: persistent `role="status"` live-region status stack. Use StateBanner for inline persistent errors. `src/lib/ui/primitives/Toast.svelte`
 - Skeleton: calm loading placeholder (`line`, `card`, `circle`, static under reduced motion). Use StateBanner kind="loading" for full section placeholders. `src/lib/ui/primitives/Skeleton.svelte`
 - Prose: sanitized server-rendered markdown HTML primitive using `--nv-*` tokens, `light-dark(var(--shiki-light), var(--shiki-dark))` code blocks inside `data-nv-scroll`, and responsive tables (`CHAT-03`, `BUILD-01`, `MARKET-04`). Use CodeDiffCard for standalone syntax/diff cards with copy and collapse controls. `src/lib/ui/primitives/Prose.svelte`
@@ -31,7 +37,7 @@ Read this index before creating or choosing any UI component. Every file in `pri
 - PromptComposer: Aura-rimmed prompt box with Attach, optional App/Deck/Chat mode pills (`showModes`), ModelPicker, voice, and dynamic emerald CTA or Stop button (`running` + `onstop`; 1-row Desktop, sleek single-row Mobile with `+` attach/mode sheet). Use Input for simple search bars. `src/lib/ui/blocks/PromptComposer.svelte`
 - StarterChips: bare-mascot quick prompt chips (wrap Desktop, horizontal swipe Mobile). Use Segmented for stateful filters. `src/lib/ui/blocks/StarterChips.svelte`
 - CommunityCard: real 16:9 UI screenshot card with translucent inset outline and zero gradient overlay. Use ProjectCard for the user's own apps. `src/lib/ui/blocks/CommunityCard.svelte`
-- CrewRow: crew messenger thread row with bare 32px mascot (or 2×2 room cluster), role pill, Needs you/unread dot, and preview. Use InboxRow for checklist reminders. `src/lib/ui/blocks/CrewRow.svelte`
+- CrewRow: crew messenger thread row with bare 32px mascot (or 2×2 room cluster), role pill, Needs you/unread dot, and preview. Use InboxRow for requests and updates. `src/lib/ui/blocks/CrewRow.svelte`
 - ThinkingTimeline: borderless text-shimmer thinking trigger + aligned vertical rail with edits, reasoning, chips, and emerald Finished check (no orb). Use BuildConsole for raw terminal logs. `src/lib/ui/blocks/ThinkingTimeline.svelte`
 - FileChip: one file picked in a composer, as it uploads (`uploading` with its progress track), lands (`ready`), fails (`failed`, with Retry), can't be read (`rejected`) or can't be seen by the model (`warning`); a remove button always, its label from the route. The route owns the upload (ComposerUploads) and writes `detail`. Use Badge for a static tag. `src/lib/ui/blocks/FileChip.svelte`
 - ModelPicker: Nomi Credits vs BYOK model picker + Low/Medium/High reasoning segmented tray (popover Desktop, bottom sheet Mobile). Use Select for non-model choices. `src/lib/ui/blocks/ModelPicker.svelte`
@@ -56,11 +62,13 @@ Read this index before creating or choosing any UI component. Every file in `pri
 - PeerCursor: pure presentational collaborator pointer and name pill overlay positioned via percentage or pixel coordinates with reduced-motion respect (`BUILD-08`, `BUILD-02`). Use PresenceStrip for the top-bar teammate roster and Follow controls. `src/lib/ui/blocks/PeerCursor.svelte`
 - ProjectCard: user app card with bare mascot, dotless soft status badge, optional `titleSlot`/`menu` slots (`menuOpen` z-index lift), DB/version metadata, Export, and Open workspace or custom primary action. Use CommunityCard for public showcase builds. `src/lib/ui/blocks/ProjectCard.svelte`
 - SettingsShell: full 10-section settings layout (left sub-rail Desktop, horizontal pills Tablet/Mobile). Use AppShell for top-level app navigation. `src/lib/ui/blocks/SettingsShell.svelte`
+- WorkEntry: one job a crew member does at a set time: planned (outline), running, waiting, done, quiet, failed or stopped. Shows when and what; `status` is a few words, only when it needs someone. What the crew wrote back stays in the opened job, never on the card. `roomy` shows the mascot (day lists and phones); without it, it fits a board cell. Not a card for apps, use ProjectCard. `src/lib/ui/blocks/WorkEntry.svelte`
 - SettingRow: standardized accessible setting row pairing title/hint with a trailing control. Use InboxRow for dismissible notifications. `src/lib/ui/blocks/SettingRow.svelte`
 - PlanCard: Starter plan credit meter (`Manage ↗`, 5px emerald bar, usage %, reset date). Use StateBanner kind="cost" for single-action estimates. `src/lib/ui/blocks/PlanCard.svelte`
-- InboxRow: notification/reminder row with 44px-extended check target, bare mascot, and Open action. Use CrewRow for chat threads. `src/lib/ui/blocks/InboxRow.svelte`
+- InboxRow: Inbox row for a request or update: who (20px mascot or initials), unread dot that marks read, and one of whole-row open, inline answers (thumb-size on phones) or a trailing menu. Use CrewRow for chat threads. `src/lib/ui/blocks/InboxRow.svelte`
 - WorkspaceModeSwitch: shared 2-tab `Crew | App` sidebar rail mode switcher with identical sizing, concentric radii, and APG keyboard navigation across Home, Chats, and Build Workspace. Use Segmented for in-page controls. `src/lib/ui/blocks/WorkspaceModeSwitch.svelte`
-- AppSpine: shared left icon navigation rail (`Nomi` mascot, `Home`, `Crew`, `Apps`, `Inbox`, sidebar toggle, theme switch, `Settings`, avatar) with identical 36px sizing and 8px spacing across `ChatWorkspaceShell` and `WorkspacePage`. `src/lib/ui/blocks/AppSpine.svelte`
+- AppSpine: shared left icon navigation rail (`Nomi` mascot, `Home`, `Crew`, `Schedule`, `Apps`, `Inbox`, then only the `profile` slot at the bottom) with identical 36px sizing and 8px spacing across `ChatWorkspaceShell` and `WorkspacePage`. Clicking the page you are on (`current`, `onCurrent`) shows or hides the side panel; theme and settings live in ProfileMenu. `src/lib/ui/blocks/AppSpine.svelte`
+- ProfileMenu: the avatar at the bottom of AppSpine and the short popup it opens upwards: email, workspaces when there are several, light or dark mode, settings and log out. Keep it short; everything else about the account lives in Settings. `src/lib/ui/blocks/ProfileMenu.svelte`
 - StateBanner: Nomi's 5 honest system states (`empty`, `loading`, `offline`, `error`, `cost`). Use Toast for transient confirmations. `src/lib/ui/blocks/StateBanner.svelte`
 - WaitlistForm: public waitlist sign-up, an email field and its button on one row (stacking below 440px of container). `full` adds an optional disclosure for business type and what to build; `inline` is email only; `align` centres the note; `labelHidden` keeps the email label for screen readers only, where the button already names the action. It has closed `idle / submitting / done / closed / error / offline` states and field errors through `aria-describedby`. Presentational: the route wires `action`, `attach` (enhance) and copy. Use AuthCard for account sign-in. `src/lib/ui/blocks/WaitlistForm.svelte`
 

@@ -1,5 +1,5 @@
 import { expect, test } from '../support/test';
-import { api, createAccount, signInAs, type Account } from './support/accounts';
+import { api, createAccount, signInAs } from './support/accounts';
 import { seedNotification } from './support/seed';
 
 // Home, Inbox and You on a phone against the real backend (Flow / Mobile — Home, Inbox & You):
@@ -10,12 +10,6 @@ const PDF = Buffer.from(
 );
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 test.use({ viewport: { width: 390, height: 844 }, userAgent: IPHONE, hasTouch: true });
-
-type Reminder = { title: string; status: string };
-async function reminders(account: Account): Promise<Reminder[]> {
-	const list = (await (await api(account, '/api/reminders')).json()) as { upcoming: Reminder[]; past: Reminder[] };
-	return [...list.upcoming, ...list.past];
-}
 
 test('Home on a phone: the greeting by first name, the slide-out drawer, a file attached, and asking starts a chat', async ({ page, context }) => {
 	const account = await createAccount();
@@ -42,7 +36,7 @@ test('Home on a phone: the greeting by first name, the slide-out drawer, a file 
 	await expect(page.getByRole('main').getByText('bca-oct-2026.pdf')).toBeVisible();
 });
 
-test('the Inbox on a phone: the line under the title, cards that need the person, Mark all read, and New reminder in a sheet', async ({ page, context }) => {
+test('the Inbox on a phone: updates to read, Mark all read, and the all-clear', async ({ page, context }) => {
 	const account = await createAccount();
 	await seedNotification(account.email, { title: 'Your plan is now Pro', body: '1M tokens a month from today.' });
 	await seedNotification(account.email, { title: 'Your chats moved', body: 'See them all in one place.', link: '/chats' });
@@ -52,32 +46,20 @@ test('the Inbox on a phone: the line under the title, cards that need the person
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeVisible();
-	await expect(page.getByRole('main').getByText('3 need you · 0 coming up this week')).toBeVisible();
-	await expect(page.getByRole('tab', { name: /Needs you 3/ })).toBeVisible();
+	const filters = page.getByRole('radiogroup', { name: 'Show', exact: true });
+	await filters.getByRole('radio', { name: /^Unread 3$/ }).click();
 
-	// Mark read on a card takes it out of Needs you.
 	const plan = page.getByRole('article', { name: 'Your plan is now Pro' });
 	await plan.getByRole('button', { name: 'Mark read' }).click();
-	await expect(plan).toBeHidden();
-	await expect(page.getByRole('main').getByText('2 need you · 0 coming up this week')).toBeVisible();
+	await expect(plan).toHaveCount(0);
+	await expect(filters.getByRole('radio', { name: /^Unread 2$/ })).toBeVisible();
 
-	// Mark all read, from beside the title: the all-clear state, as C6vql9 draws it.
 	await page.getByRole('button', { name: 'Mark all read' }).click();
 	await expect(page.getByText('All marked read')).toBeVisible();
-	await expect(page.getByText('Approvals, invites and anything the crew can’t finish alone land here first.')).toBeVisible();
+	await expect(page.getByText('No unread updates')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Mark all read' })).toBeDisabled();
 	expect(((await (await api(account, '/api/notifications')).json()) as { unread: number }).unread).toBe(0);
-
-	// New reminder floats over the tab bar and opens the quick reminder in a sheet.
-	await page.getByRole('button', { name: 'New reminder' }).click();
-	const sheet = page.getByRole('dialog', { name: 'New reminder' });
-	const line = sheet.getByRole('textbox', { name: 'Quick reminder' });
-	await line.fill('stretch tomorrow at 4pm');
-	await line.press('Enter');
-	await expect(page.getByText(/^Reminder set for .+ · 16:00$/)).toBeVisible();
-	await expect(sheet).toHaveCount(0);
-	await expect.poll(async () => (await reminders(account)).map((one) => [one.title, one.status])).toEqual([['Stretch', 'active']]);
-	await expect(page.getByRole('main').getByText('Stretch', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Show all' }).click();
 });
 
 test('Settings on a phone: opened from the drawer, shows profile, plan, grouped settings, back, and Log out', async ({ page, context }) => {
