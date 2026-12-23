@@ -1,9 +1,9 @@
 # App Builder integration architecture audit
 
-**Status:** Milestone 0 is complete; Milestone 1 is in progress. The first Fly Sprites adapter
-slice is implemented. Sumopod's operator-managed development connection contract is documented and
-available through the existing encrypted Admin configuration; live connectivity and application
-resource registration remain outstanding.
+**Status:** Milestone 0 is complete; Milestones 1 and 2 are in progress. The Fly Sprites adapter
+slice, Admin-managed egress allowlist, and Sumopod's operator-managed development connection
+contract are implemented. Live provider connectivity, database-backed Admin verification, and
+application resource registration remain outstanding.
 
 ## Delivery tracker
 
@@ -15,7 +15,7 @@ only after its exit criteria and tests are met.
 | --- | --- |
 | 0 — Architecture audit | Complete |
 | 1 — Provider foundations | In progress |
-| 2 — Workspace lifecycle | Not started |
+| 2 — Workspace lifecycle | In progress |
 | 3 — Preview | Not started |
 | 4 — Production build | Not started |
 | 5 — Production deploy | Not started |
@@ -25,7 +25,7 @@ only after its exit criteria and tests are met.
 
 - [x] Make Sprite creation explicitly request durable storage.
 - [x] Add checkpoint create/restore operations with stable IDs and provider-confirmed completion.
-- [x] Add network-policy read/write and ensure App Builder policy is applied before workspace start.
+- [x] Add provider-level network-policy read/write with validation and before-start ordering.
 - [x] Define the supported Sumopod development connection contract without undocumented management API calls.
 - [x] Add the shared development connection URLs to existing Admin Configuration as encrypted secrets.
 - [ ] Run the database-backed Admin persistence/redaction test (local `DATABASE_URL` is not configured).
@@ -34,7 +34,7 @@ only after its exit criteria and tests are met.
 
 ### Remaining phase task ledger
 
-- **Milestone 2 — Workspace lifecycle:** [ ] connect project workspace create/start/stop/exec/checkpoint/restore to the existing reconciler and coding-agent tools; [ ] authorize each command; [ ] test idempotency and organization isolation.
+- **Milestone 2 — Workspace lifecycle (in progress):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [ ] connect checkpoint/restore to existing commands and tools without a second control path; [ ] verify per-command authorization and idempotency; [ ] test organization isolation.
 - **Milestone 3 — Preview:** [ ] extend Cloudflare host routing for authorized workspace previews; [ ] support WebSockets and inactive-workspace wake; [ ] test authorization and bounded provider failures.
 - **Milestone 4 — Production build:** [ ] freeze an immutable project source snapshot; [ ] validate and build existing pinned SSR templates; [ ] create/push OCI images and record digests; [ ] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
@@ -45,14 +45,14 @@ only after its exit criteria and tests are met.
 The existing `nomi-sandbox::FlySpritesProvider` is extended; no new crate or dependency was added.
 Sprite creation explicitly disables ephemeral disk. Checkpoints use stable caller-supplied IDs,
 return success only after the API's completion frame, and verify an existing checkpoint before
-treating a retry as success. Network-policy creation provisions the Sprite stopped, writes a
-validated non-empty allowlist using the documented request fields, normalizes response-only
-`action`/`protocol` defaults, and only then starts it; unsupported providers refuse this operation
-instead of silently starting an unrestricted sandbox. Fly rate-limit responses preserve
-`Retry-After`; wiring checkpoint retries through the existing reconciler remains part of Milestone 2.
+treating a retry as success. Admin → Configuration → Sandbox now requires a saved Fly egress domain
+allowlist before Fly can create or resume workspaces. The existing `SandboxManager` passes HTTPS
+domain rules to the provider before creation and reapplies them before resume; missing policy keeps
+provider credentials available only for stop-only cleanup. Boat and Nirvana retain their existing
+create/resume path. Fly rate-limit responses preserve `Retry-After`.
 
-The Fly provider operations do not yet connect to project commands/tools or their Admin settings.
-Those remain tracked above and in Milestones 2 and 1 respectively.
+Checkpoint operations remain provider-level only; wiring them through the existing command and
+event lifecycle is still tracked in Milestone 2.
 
 Sumopod's official documentation index lists API references for its AI and Managed Payment
 products, but not database management. The database guides document dashboard-driven provisioning

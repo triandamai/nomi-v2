@@ -232,6 +232,7 @@ pub const SANDBOX: SectionDef = SectionDef {
         saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
         field("fly_api_base", "FLY_SPRITES_API_BASE", Kind::Text),
         field("fly_api_token", "FLY_SPRITES_API_TOKEN", Kind::Secret),
+        saved_only("fly_egress_domains", Kind::DomainList),
         saved_only("fly_image", Kind::Text),
         saved_only("size", Kind::Choice(&["small", "default", "large"])),
         saved_only("idle_stop_secs", Kind::Number),
@@ -833,7 +834,13 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
     if section.get("enabled").as_deref() != Some("on") || section.get(provider.switch()).as_deref() == Some("off") {
         return SandboxSetup::Off;
     }
-    match sandbox_fields_missing(section) {
+    let mut fields = sandbox_fields_missing(section);
+    if provider == SandboxProvider::Fly
+        && section.get("fly_egress_domains").is_none_or(|value| value.trim().is_empty())
+    {
+        fields.push("fly_egress_domains");
+    }
+    match fields {
         fields if fields.is_empty() => SandboxSetup::Ready,
         fields => SandboxSetup::Missing { fields },
     }
@@ -1064,7 +1071,12 @@ mod tests {
         let boat_no_key = sandbox_section(&[("enabled", "on"), ("provider", "boat")]);
         assert_eq!(runtime_for_section(&boat_no_key, user), RUNTIME_BROWSER);
 
-        let fly = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_api_token", "fm2_tok")]);
+        let fly = sandbox_section(&[
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
         assert_eq!(runtime_for_section(&fly, user), RUNTIME_SANDBOX);
         let fly_no_token = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
         assert_eq!(runtime_for_section(&fly_no_token, user), RUNTIME_BROWSER);
@@ -1085,7 +1097,27 @@ mod tests {
         assert_eq!(sandbox_setup(&fly_off), SandboxSetup::Off);
 
         let fly_missing = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
-        assert_eq!(sandbox_setup(&fly_missing), SandboxSetup::Missing { fields: vec!["fly_api_token"] });
+        assert_eq!(
+            sandbox_setup(&fly_missing),
+            SandboxSetup::Missing { fields: vec!["fly_api_token", "fly_egress_domains"] }
+        );
+    }
+
+    #[test]
+    fn fly_sprites_requires_an_admin_configured_egress_allowlist() {
+        let no_allowlist = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_api_token", "fm2_tok")]);
+        assert_eq!(
+            sandbox_setup(&no_allowlist),
+            SandboxSetup::Missing { fields: vec!["fly_egress_domains"] }
+        );
+
+        let allowlisted = sandbox_section(&[
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org,github.com"),
+        ]);
+        assert_eq!(sandbox_setup(&allowlisted), SandboxSetup::Ready);
     }
 
     #[test]
