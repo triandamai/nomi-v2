@@ -9,8 +9,8 @@
 	import { readSearch, toggleCategory, withoutFilters, withParam } from '$refs/search-query';
 	import type { Matches } from '$server/search';
 
-	type Props = { params: URLSearchParams; matches: Matches };
-	let { params, matches }: Props = $props();
+	type Props = { params: URLSearchParams; matches?: Matches; opens?: string };
+	let { params, matches, opens = '' }: Props = $props();
 
 	let dialog = $state<HTMLDialogElement>();
 	let list = $state<HTMLDivElement>();
@@ -34,6 +34,7 @@
 		fresh = matches;
 		dialog.showModal();
 		dialog.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+		if (!matches) change(fromTheTop(draft));
 	}
 
 	async function change(link: string) {
@@ -58,7 +59,7 @@
 	function apply() {
 		dialog?.close();
 		const link = fromTheTop(draft);
-		if (link !== fromTheTop(params)) goto(link, { keepFocus: true });
+		if (opens || link !== fromTheTop(params)) goto(`${opens}${link}`, { keepFocus: true });
 	}
 </script>
 
