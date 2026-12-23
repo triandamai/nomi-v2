@@ -85,7 +85,7 @@
 		display: flex;
 		align-items: center;
 		gap: 4px;
-		margin-inline-start: auto;
+		margin-inline: auto -7px;
 	}
 
 	main {
@@ -130,6 +130,10 @@
 		nav a {
 			min-height: 44px;
 			padding-inline: 8px;
+		}
+
+		.actions {
+			margin-inline-end: -14px;
 		}
 
 		.actions :global(.nv-btn) {
