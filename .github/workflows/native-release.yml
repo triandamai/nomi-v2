@@ -9,7 +9,9 @@ permissions:
   contents: read
 
 env:
-  JAVA_VERSION: "17"
+  JAVA_VERSION: |
+    17
+    21
   ANDROID_PLATFORM: "platforms;android-37.0"
   GRADLE_OPTS: -Dorg.gradle.daemon=false
 
