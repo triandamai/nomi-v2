@@ -6,7 +6,6 @@
 	import Input from '$lib/ui/primitives/Input.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
-	import TopBar from '$lib/ui/shells/TopBar.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
 	import { GROUPS, type GroupKey } from '$refs/categories';
 
@@ -29,14 +28,9 @@
 <svelte:head><title>Edit {ref.title} · Sora references</title></svelte:head>
 
 <SiteShell>
-	{#snippet topbar(menu)}
-		<TopBar title="Edit" surface="transparent">
-			{#snippet trailing()}
-				<Button variant="ghost" size="sm" href="/ref/{ref.id}">Cancel</Button>
-				<Button variant="primary" size="sm" type="submit" form="edit" loading={saving}>Save</Button>
-				{@render menu()}
-			{/snippet}
-		</TopBar>
+	{#snippet actions()}
+		<Button variant="ghost" size="sm" href="/ref/{ref.id}">Cancel</Button>
+		<Button variant="primary" size="sm" type="submit" form="edit" loading={saving}>Save</Button>
 	{/snippet}
 
 	<div class="page" bind:this={scroller} data-nv-scroll>

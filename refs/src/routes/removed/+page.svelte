@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import TopBar from '$lib/ui/shells/TopBar.svelte';
 	import ListPage from '$refs/components/ListPage.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
@@ -13,9 +12,6 @@
 <svelte:head><title>Removed · Sora references</title></svelte:head>
 
 <SiteShell>
-	{#snippet topbar(menu)}
-		<TopBar surface="transparent">{#snippet trailing()}{@render menu()}{/snippet}</TopBar>
-	{/snippet}
 	{#if data.refs.length}
 		<ListPage title="Removed" about="Hidden from the library and from Sora. Bring one back at any time.">
 			<ul>

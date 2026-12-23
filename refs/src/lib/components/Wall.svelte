@@ -1,65 +1,64 @@
 <script lang="ts">
 	import { labelOf } from '$refs/categories';
+	import { GAP_SHARE, ROWS_PER_COLUMN_WIDTH, rowSpan, type Columns } from '$refs/columns';
 	import type { RefCard } from '$server/search';
 
-	let { refs, label }: { refs: RefCard[]; label: string } = $props();
+	let { refs, label, columns }: { refs: RefCard[]; label: string; columns: Columns } = $props();
 
-	const NARROWEST = 0.5;
-	const WIDEST = 2.4;
-	const NOTE = 1.6;
-	const TAKES_FULL_ROW_ON_PHONE = 1.2;
 	const FIRST_ROWS = 12;
-
-	const shapeOf = ({ width, height }: RefCard) => (width && height ? Math.min(WIDEST, Math.max(NARROWEST, width / height)) : NOTE);
 </script>
 
-<ul class="wall" aria-label={label}>
-	{#each refs as ref, i (ref.id)}
-		{@const shape = shapeOf(ref)}
-		<li style:--shape={shape} class:wide={shape > TAKES_FULL_ROW_ON_PHONE}>
-			<a href="/ref/{ref.id}" style:background-color={ref.colour}>
-				{#if ref.width}
-					<img src="/picture/{ref.id}/small" alt={ref.title} loading={i < FIRST_ROWS ? 'eager' : 'lazy'} decoding="async" />
-					<span class="title" aria-hidden="true">{ref.title}</span>
-				{:else}
-					<span class="note">
-						<span class="kind">{labelOf('kind', ref.kind)}</span>
-						<strong>{ref.title}</strong>
-						<span>{ref.take}</span>
-					</span>
-				{/if}
-			</a>
-		</li>
-	{/each}
-</ul>
+<div class="frame" style:--wide={columns.wide} style:--phone={columns.phone} style:--rows={ROWS_PER_COLUMN_WIDTH} style:--gap-share={GAP_SHARE}>
+	<ul class="wall" aria-label={label}>
+		{#each refs as ref, i (ref.id)}
+			<li style:grid-row-end="span {rowSpan(ref.width, ref.height)}">
+				<a href="/ref/{ref.id}" style:background-color={ref.colour}>
+					{#if ref.width}
+						<img src="/picture/{ref.id}/small" alt={ref.title} loading={i < FIRST_ROWS ? 'eager' : 'lazy'} decoding="async" />
+						<span class="title" aria-hidden="true">{ref.title}</span>
+					{:else}
+						<span class="note">
+							<span class="kind">{labelOf('kind', ref.kind)}</span>
+							<strong>{ref.title}</strong>
+							<span>{ref.take}</span>
+						</span>
+					{/if}
+				</a>
+			</li>
+		{/each}
+	</ul>
+</div>
 
 <style>
+	.frame {
+		--columns: var(--wide);
+		container-type: inline-size;
+	}
+
 	.wall {
-		--row: 240px;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		margin: 0;
+		--column: calc(100cqw / (var(--columns) + (var(--columns) - 1) * var(--gap-share)));
+		--gap: calc(var(--column) * var(--gap-share));
+		display: grid;
+		grid-auto-flow: dense;
+		grid-auto-rows: calc(var(--column) / var(--rows));
+		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+		column-gap: var(--gap);
+		margin: 0 0 calc(var(--gap) * -1);
 		padding: 0;
 		list-style: none;
 	}
 
-	.wall::after {
-		content: '';
-		flex: 1e6 1 0;
-	}
-
 	li {
-		flex: var(--shape) 1 calc(var(--shape) * var(--row));
-		max-width: calc(var(--shape) * var(--row) * 1.6);
+		min-height: 0;
+		padding-bottom: var(--gap);
 	}
 
 	a {
 		position: relative;
 		display: block;
 		overflow: hidden;
-		aspect-ratio: var(--shape);
-		border-radius: var(--nv-r-md);
+		height: 100%;
+		border-radius: var(--nv-r-xl);
 		background-color: var(--nv-surface-2);
 		color: var(--nv-text);
 		text-decoration: none;
@@ -85,23 +84,18 @@
 
 	.title {
 		position: absolute;
-		inset: auto 8px 8px;
+		inset: auto 12px 12px;
 		width: fit-content;
-		max-width: calc(100% - 16px);
+		max-width: calc(100% - 24px);
 		overflow: hidden;
-		padding: 4px 8px;
-		border-radius: var(--nv-r-xs);
+		padding: 5px 12px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-elevated);
 		font-size: var(--nv-text-meta);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		opacity: 0;
 		transition: opacity var(--nv-dur-fast) ease;
-	}
-
-	a:focus-visible {
-		outline: 2px solid var(--nv-accent);
-		outline-offset: 2px;
 	}
 
 	a:focus-visible .title {
@@ -137,26 +131,12 @@
 	}
 
 	@media (max-width: 640px) {
-		.wall {
-			display: grid;
-			grid-auto-flow: dense;
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+		.frame {
+			--columns: var(--phone);
 		}
 
-		.wall::after {
-			display: none;
-		}
-
-		li {
-			max-width: none;
-		}
-
-		li:not(.wide) a {
-			aspect-ratio: 3 / 4;
-		}
-
-		.wide {
-			grid-column: 1 / -1;
+		a {
+			border-radius: var(--nv-r-lg);
 		}
 	}
 </style>

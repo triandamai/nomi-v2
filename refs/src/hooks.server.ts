@@ -5,6 +5,8 @@ import { SESSION_COOKIE } from '$server/session-cookie';
 
 const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/];
 
+const NEVER_REDIRECTED = [/^\/picture\//, /^\/counts\/?$/];
+
 const PRIVATE_HEADERS = {
 	'X-Frame-Options': 'DENY',
 	'X-Content-Type-Options': 'nosniff',
@@ -19,7 +21,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.person = token ? await personForSession(token) : null;
 
 	if (!event.locals.person && !OPEN_PATHS.some((path) => path.test(pathname))) {
-		if (pathname.startsWith('/picture/')) error(401, 'Sign in to see this picture.');
+		if (NEVER_REDIRECTED.some((path) => path.test(pathname))) error(401, 'Sign in to see this.');
 		const next = `${pathname}${search}`;
 		redirect(303, next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`);
 	}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_KEYS, GROUPS } from './categories';
-import { chosenCategories, readSearch, toggleCategory, UnknownCategoryError, withoutCategory } from './search-query';
+import { chosenCategories, readSearch, toggleCategory, UnknownCategoryError, withoutCategory, withoutFilters, wallSize } from './search-query';
 
 const read = (query: string) => readSearch(new URLSearchParams(query));
 
@@ -58,10 +58,28 @@ describe('category links', () => {
 		expect(withoutCategory(params, 'kind')).toBe('?styles=stamp&q=solo&mix=a1');
 	});
 
+	it('resets every filter but keeps the words and the mix', () => {
+		expect(withoutFilters(new URLSearchParams('kind=poster&styles=stamp&topics=coffee&cards=1&q=solo&page=4&mix=a1'))).toBe('?q=solo&mix=a1');
+	});
+
 	it('lists what is chosen with its label', () => {
 		expect(chosenCategories(read('kind=poster&moves=stepped-blocks'))).toEqual([
 			{ group: 'kind', key: 'poster', label: 'Poster' },
 			{ group: 'moves', key: 'stepped-blocks', label: 'Stepped blocks' },
 		]);
+	});
+});
+
+describe('wallSize', () => {
+	it('doubles with every step, so a long scroll needs few steps', () => {
+		expect([1, 2, 3, 4].map((page) => wallSize(page))).toEqual([48, 96, 192, 384]);
+	});
+
+	it('can start smaller', () => {
+		expect([1, 2, 3].map((page) => wallSize(page, 24))).toEqual([24, 48, 96]);
+	});
+
+	it('stays a sensible number however far the address asks for', () => {
+		expect(wallSize(10_000)).toBe(12_288);
 	});
 });

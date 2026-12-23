@@ -87,4 +87,10 @@ suite('searchRefs', () => {
 		const groups: GroupKey[] = ['topics', 'subject'];
 		expect(groups.map((group) => counts[group])).toEqual([{ coffee: 1, 'batik-and-cloth': 1 }, { food: 1, culture: 1 }]);
 	});
+
+	it('tells how many designs a choice would show before it is applied', async () => {
+		const { total, counts } = await search.countMatches({ styles: ['stamp'], page: 1, mix: '', textCards: false });
+		expect(total).toBe(2);
+		expect(counts.kind).toEqual({ poster: 2 });
+	});
 });
