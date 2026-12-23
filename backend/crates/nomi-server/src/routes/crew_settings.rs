@@ -245,7 +245,7 @@ async fn uses_of(state: &AppState, user_id: Uuid, agent_type: &str) -> Result<Us
         .map(|one| AppUse { on: !off.contains(&one.app), app: one.app, name: one.app_name })
         .collect();
     apps.dedup_by(|a, b| a.app == b.app);
-    let skills = nomi_tools_skills::store::list(&mut conn, user_id, nomi_tools_skills::store::EVERYONE)
+    let skills = nomi_tools_skills::store::list(&mut conn, user_id, nomi_tools_skills::store::EVERY_MEMBER)
         .await
         .map_err(&failed)?
         .into_iter()

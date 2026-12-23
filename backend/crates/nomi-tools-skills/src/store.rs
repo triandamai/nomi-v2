@@ -10,8 +10,7 @@ use uuid::Uuid;
 /// Postgres' code for a unique violation.
 const UNIQUE_VIOLATION: &str = "23505";
 
-/// Whose skills every crew member can read.
-pub const EVERYONE: &str = "everyone";
+pub const EVERY_MEMBER: &str = "everyone";
 
 const ON_FOR_MEMBER: &str = "s.user_id = $1 AND s.agent_type IN ($2, 'everyone') AND s.enabled \
      AND NOT EXISTS (SELECT 1 FROM user_agent_off o WHERE o.user_id = $1 AND o.agent_type = $2 AND o.kind = 'skill' AND o.key = s.id::text)";

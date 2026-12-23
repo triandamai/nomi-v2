@@ -169,7 +169,7 @@ impl Tool for SaveSkill {
         let (name, description, instructions) = (field("name")?, one_line(field("description")?), field("instructions")?);
         let text = format!("---\nname: {}\ndescription: \"{description}\"\n---\n\n{instructions}\n", tidy_name(name));
         let skill = validate(&text, vec![]).map_err(|e| e.detail())?;
-        match store::insert(&mut **conn, ctx.user_id, store::EVERYONE, &skill, Origin::Nomi, None).await {
+        match store::insert(&mut **conn, ctx.user_id, store::EVERY_MEMBER, &skill, Origin::Nomi, None).await {
             Ok(saved) => Ok(ToolOutcome::text(format!("Saved \"{}\". The whole crew can use it from the next message.", saved.name))),
             Err(StoreError::NameTaken) => Err(format!("there is already a skill called {name}: pick another name")),
             Err(StoreError::TooMany) => Err("they have as many skills as fit: ask which one to remove in Settings › Skills".to_string()),

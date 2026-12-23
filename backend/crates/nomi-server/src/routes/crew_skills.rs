@@ -94,7 +94,7 @@ fn store_error(e: StoreError) -> SkillApiError {
 
 /// The member's key, when this person has it in their crew.
 async fn member_type(state: &AppState, user_id: Uuid, agent_type: &str) -> Result<(String, &'static [nomi_skills::BuiltinSkill]), SkillApiError> {
-    if agent_type == store::EVERYONE {
+    if agent_type == store::EVERY_MEMBER {
         return Ok((agent_type.to_string(), &[]));
     }
     let member = member(state, user_id, agent_type).await.map_err(|(_, what)| SkillApiError::NotFound(what))?;
@@ -349,7 +349,7 @@ pub struct LibraryItem {
 }
 
 pub async fn library(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<Vec<LibraryItem>>, SkillApiError> {
-    let mine = store::list(&mut *conn(&state).await?, claims.sub, store::EVERYONE).await.map_err(internal("failed to load the skills"))?;
+    let mine = store::list(&mut *conn(&state).await?, claims.sub, store::EVERY_MEMBER).await.map_err(internal("failed to load the skills"))?;
     let added = |skill: &LibrarySkill| mine.iter().any(|one| one.name == skill.slug);
     Ok(Json(library::LIBRARY.iter().map(|skill| LibraryItem { skill, added: added(skill) }).collect()))
 }
@@ -372,7 +372,7 @@ pub async fn add_from_library(
     Path(slug): Path<String>,
 ) -> Result<(StatusCode, Json<SavedSkill>), SkillApiError> {
     let skill = library::find(&slug).ok_or_else(skill_not_found)?.parsed();
-    save(&state, claims.sub, store::EVERYONE, Imported { skill, skipped: vec![] }, Origin::Library, None).await
+    save(&state, claims.sub, store::EVERY_MEMBER, Imported { skill, skipped: vec![] }, Origin::Library, None).await
 }
 
 #[cfg(test)]

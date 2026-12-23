@@ -8,7 +8,7 @@ use nomi_mail::{Email, Mailer};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::notifications::email_target;
+use crate::notifications::open_account_email_target;
 use crate::waitlist::short_date;
 
 pub enum AccountNotice {
@@ -24,7 +24,7 @@ pub struct Recipient {
 
 impl Recipient {
     pub async fn of(pool: &PgPool, user_id: Uuid) -> Option<Self> {
-        let (email, locale) = email_target(pool, user_id).await?;
+        let (email, locale) = open_account_email_target(pool, user_id).await?;
         Some(Recipient { email, locale })
     }
 }

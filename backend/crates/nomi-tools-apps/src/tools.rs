@@ -137,6 +137,12 @@ impl Tool for RunAppAction {
     fn group(&self) -> &'static str {
         GROUP
     }
+    fn keywords(&self) -> &'static [&'static str] {
+        match self.changes {
+            true => &["connected app", "send", "create", "update", "delete"],
+            false => &["connected app", "gmail", "notion", "slack", "look up"],
+        }
+    }
     fn offer(&self, ctx: &OfferContext<'_>) -> Option<ToolDefinition> {
         offered(self.definition(), ctx)
     }

@@ -147,8 +147,6 @@ pub(crate) async fn email_the_code(mailer: &dyn nomi_mail::Mailer, challenge: &C
     })
 }
 
-/// Where emails about signing in and the account go out: the sign-in mailer, or the configured one when password sign-in
-/// doesn't ask for codes (`AUTH_EMAIL_CODES=off`) but someone signs in with their email alone.
 pub(crate) fn account_mailer(state: &AppState) -> std::sync::Arc<dyn nomi_mail::Mailer> {
     match &state.email_codes {
         EmailCodes::Required(mailer) => mailer.clone(),
