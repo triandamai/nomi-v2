@@ -18,22 +18,24 @@
 	<ListPage title="People">
 		{#if data.people}
 			<div class="team">
-				<OneFieldForm
-					action="?/invite"
-					type="email"
-					name="email"
-					label="Email"
-					button="Make invite link"
-					value={form?.email}
-					error={form?.inviteProblem}
-					onresult={(result) => {
-						if (result.type === 'success') invited = { email: result.data?.invited, link: result.data?.link };
-					}}
-				/>
-				{#if invited}
-					<CopyBox code={invited.link} button="Copy link">
-						<p role="status">Send this link to {invited.email}. It works once, for 7 days, and is shown only now.</p>
-					</CopyBox>
+				{#if data.canInvite}
+					<OneFieldForm
+						action="?/invite"
+						type="email"
+						name="email"
+						label="Email"
+						button="Make invite link"
+						value={form?.email}
+						error={form?.inviteProblem}
+						onresult={(result) => {
+							if (result.type === 'success') invited = { email: result.data?.invited, link: result.data?.link };
+						}}
+					/>
+					{#if invited}
+						<CopyBox code={invited.link} button="Copy link">
+							<p role="status">Send this link to {invited.email}. It works once, for 7 days, and is shown only now.</p>
+						</CopyBox>
+					{/if}
 				{/if}
 				<ul>
 					{#each data.people as person (person.id)}

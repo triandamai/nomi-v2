@@ -21,6 +21,12 @@ export function signInGuard(now: () => number = Date.now) {
 				failures.set(key, { count: (found?.count ?? 0) + 1, since: found?.since ?? now() });
 			}
 		},
+		undo(...keys: string[]) {
+			for (const key of keys) {
+				const found = recent(key);
+				if (found) failures.set(key, { ...found, count: Math.max(0, found.count - 1) });
+			}
+		},
 		succeeded(...keys: string[]) {
 			for (const key of keys) failures.delete(key);
 		},
@@ -33,5 +39,5 @@ export function safeNext(next: string | null): string {
 	if (!next?.startsWith('/')) return '/';
 	const here = 'http://refs.invalid';
 	const url = URL.canParse(next, here) ? new URL(next, here) : null;
-	return url?.origin === here ? `${url.pathname}${url.search}` : '/';
+	return url?.origin === here && !url.pathname.startsWith('//') ? `${url.pathname}${url.search}` : '/';
 }
