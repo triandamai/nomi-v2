@@ -14,6 +14,7 @@ As a user, I want to set my name, photo, language, theme and sign-in, so that No
 
 ## Acceptance
 - Theme, language and time zone save as they’re picked.
+- The account menu switches between System, Light and Dark in place, and says how much of the plan is used.
 - Leaving with a typed name unsaved asks first.
 - Changing the email, password or closing the account asks for the password or an emailed code.
 - Any other device can be signed out, one at a time or all at once.
@@ -42,6 +43,8 @@ As a user, I want to set my name, photo, language, theme and sign-in, so that No
 
 ## Components
 - `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/ProfileMenu.svelte`
+- `src/lib/ui/blocks/ThemeSwitch.svelte`
 - `src/lib/ui/blocks/SettingsScreen.svelte`
 - `src/lib/ui/blocks/SettingsGroup.svelte`
 - `src/lib/ui/blocks/SettingRow.svelte`
