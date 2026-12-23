@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { line, raised = false, children }: { line: string; raised?: boolean; children?: Snippet } = $props();
+	let { line, raised = false, children }: { line?: string; raised?: boolean; children?: Snippet } = $props();
 </script>
 
 <div class="place" class:raised>
-	<div class="bar">
-		<p role="status">{line}</p>
+	<div class="bar" class:compact={!line}>
+		{#if line}<p role="status">{line}</p>{/if}
 		{@render children?.()}
 	</div>
 </div>
@@ -43,7 +43,13 @@
 		pointer-events: auto;
 	}
 
-	.bar > :global(.nv-btn) {
+	.compact {
+		width: auto;
+		gap: 2px;
+		padding-inline-start: 6px;
+	}
+
+	.bar :global(.nv-btn) {
 		min-height: 44px;
 		border-radius: var(--nv-r-pill);
 	}
