@@ -415,6 +415,23 @@ pub trait AgentCodeInteractor: Send + Sync {
 
     async fn run_command(&self, ctx: CodeContext, req: CommandRequest) -> Result<CommandStatus, String>;
 
+    /// Creates a provider checkpoint using a stable caller-supplied ID. Runtimes that do not
+    /// support durable workspace checkpoints keep the default refusal.
+    async fn create_checkpoint(
+        &self,
+        _ctx: CodeContext,
+        _checkpoint_id: &str,
+        _comment: Option<&str>,
+    ) -> Result<String, String> {
+        Err("workspace checkpoints are only supported by Fly Sprites workspaces".to_string())
+    }
+
+    /// Restores a provider checkpoint by its stable ID. Runtimes that do not support restore
+    /// keep the default refusal.
+    async fn restore_checkpoint(&self, _ctx: CodeContext, _checkpoint_id: &str) -> Result<(), String> {
+        Err("workspace checkpoint restore is only supported by Fly Sprites workspaces".to_string())
+    }
+
     /// Ensures dev mode (the managed dev server / preview runtime) is running and ready.
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String>;
 
@@ -472,6 +489,7 @@ struct InMemoryState {
     dev_mode: DevModeStatus,
     preview_url: Option<String>,
     executed_commands: Vec<String>,
+    checkpoints: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl InMemoryCodeInteractor {
@@ -503,6 +521,7 @@ impl InMemoryCodeInteractor {
                 dev_mode,
                 preview_url,
                 executed_commands: Vec::new(),
+                checkpoints: BTreeMap::new(),
             }),
         }
     }
@@ -665,6 +684,35 @@ impl AgentCodeInteractor for InMemoryCodeInteractor {
         let mut s = self.state.lock().unwrap();
         s.executed_commands.push(req.command.clone());
         Ok(s.command_responses.get(&req.command).cloned().unwrap_or_else(|| s.default_command_status.clone()))
+    }
+
+    async fn create_checkpoint(
+        &self,
+        _ctx: CodeContext,
+        checkpoint_id: &str,
+        _comment: Option<&str>,
+    ) -> Result<String, String> {
+        let mut s = self.state.lock().unwrap();
+        if s.kind != CodeEnvironmentKind::FlySandbox {
+            return Err("workspace checkpoints are only supported by Fly Sprites workspaces".to_string());
+        }
+        let files = s.files.clone();
+        s.checkpoints.entry(checkpoint_id.to_string()).or_insert(files);
+        Ok(checkpoint_id.to_string())
+    }
+
+    async fn restore_checkpoint(&self, _ctx: CodeContext, checkpoint_id: &str) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        if s.kind != CodeEnvironmentKind::FlySandbox {
+            return Err("workspace checkpoint restore is only supported by Fly Sprites workspaces".to_string());
+        }
+        let files = s
+            .checkpoints
+            .get(checkpoint_id)
+            .cloned()
+            .ok_or_else(|| format!("workspace checkpoint {checkpoint_id} was not found"))?;
+        s.files = files;
+        Ok(())
     }
 
     async fn ensure_dev_mode(&self, _ctx: CodeContext, _timeout: Duration) -> Result<DevModeStatus, String> {

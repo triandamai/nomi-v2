@@ -28,6 +28,8 @@ pub const RUNNER_FRESH_SECS: i64 = 30;
 pub const RUNNER_TOUCH_EVERY_SECS: i64 = 10;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 180;
 const MAX_TIMEOUT_SECS: u64 = 600;
+/// Internal provider action stored in the existing project-run queue, never a shell program.
+pub const WORKSPACE_CHECKPOINT_COMMAND: &str = "__nomi_workspace_checkpoint";
 /// Adaptive poll delay for waiting on `project_runs`: starts fast (100ms) for quick checks
 /// (`npm run check`) and backs off to 500ms for longer installs/builds.
 pub(crate) fn poll_delay(attempt: u32) -> Duration {
@@ -276,10 +278,11 @@ pub async fn files_version(conn: &mut PgConnection, project_id: Uuid) -> Result<
 pub async fn claim_runs(conn: &mut PgConnection, project_id: Uuid) -> Result<Vec<ClaimedRun>, sqlx::Error> {
     let mut rows: Vec<(Uuid, String, Value, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
         "UPDATE project_runs SET status = 'running', started_at = now() WHERE id IN ( \
-             SELECT id FROM project_runs WHERE project_id = $1 AND status = 'pending' ORDER BY created_at FOR UPDATE SKIP LOCKED) \
+             SELECT id FROM project_runs WHERE project_id = $1 AND status = 'pending' AND command <> $2 ORDER BY created_at FOR UPDATE SKIP LOCKED) \
          RETURNING id, command, args, created_at",
     )
     .bind(project_id)
+    .bind(WORKSPACE_CHECKPOINT_COMMAND)
     .fetch_all(&mut *conn)
     .await?;
     rows.sort_by_key(|r| r.3);

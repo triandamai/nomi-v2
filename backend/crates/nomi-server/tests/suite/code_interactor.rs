@@ -12,7 +12,7 @@ use nomi_server::code_interactor::{
     BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
     WebContainerInteractor,
 };
-use nomi_server::configuration::SandboxBackend;
+use nomi_server::configuration::{Rollout, SandboxBackend, SandboxConfig};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -128,4 +128,56 @@ async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat
     let deleted = nirvana.delete_file(ctx, "src/routes/+page.svelte").await.unwrap();
     assert!(deleted.existed);
     assert_eq!(wc.read_file(ctx, "src/routes/+page.svelte").await.unwrap(), ReadFileResult::NotFound);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn checkpoint_tools_verify_project_access_before_queueing_provider_actions(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app
+        .person(&format!("checkpoint-owner-{}@test.local", Uuid::new_v4()))
+        .await;
+    let other = app
+        .person(&format!("checkpoint-other-{}@test.local", Uuid::new_v4()))
+        .await;
+    let project_id = app.project(&owner, "checkpoint-auth").await.0;
+    let config = SandboxConfig {
+        backend: SandboxBackend::Fly { image: None },
+        api_base: "https://sprites.invalid".to_string(),
+        api_key: "test-token".to_string(),
+        network_policy: None,
+        size: nomi_sandbox::Size::Small,
+        idle_stop_secs: 600,
+        auto_stop_secs: 3600,
+        rollout: Rollout::All,
+        starts_per_minute: 100,
+        starts_per_hour: 100,
+        monthly_minutes_per_user: 10_000,
+        reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+    };
+    let interactor =
+        FlyCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage())
+            .with_config(config);
+    let create_result = interactor
+        .create_checkpoint(CodeContext::new(project_id, other.id), "unauthorized", None)
+        .await;
+    let restore_result = interactor
+        .restore_checkpoint(
+            CodeContext::new(project_id, other.id),
+            "existing-checkpoint",
+        )
+        .await;
+
+    assert!(
+        create_result.is_err() && restore_result.is_err(),
+        "an unrelated organization cannot create or restore another organization's workspace checkpoint"
+    );
+    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_runs WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        queued, 0,
+        "authorization fails before an operation is queued"
+    );
 }
