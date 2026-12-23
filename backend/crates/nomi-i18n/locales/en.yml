@@ -5,6 +5,8 @@ engine:
   cut_off: "I ran out of room before I could finish that. Ask me to continue, or to keep it shorter."
   approve_delete: "Delete %{path}"
   approve_overwrite: "Overwrite %{path}"
+  approve_app: "%{app}: %{action}"
+  approve_skill: "Save the skill “%{name}”"
   approve_run_on: "Run %{tool} on %{path}"
   approve_run: "Run %{tool}"
   approve_make_image: "Make an image: %{prompt}"
@@ -335,3 +337,6 @@ waitlist:
   wave_greeting: "Hi,"
   wave_greeting_named: "Hi %{name},"
   reason: "You got this email because you joined the Nomi waiting list."
+
+help:
+  replied_title: "The Nomi team replied"

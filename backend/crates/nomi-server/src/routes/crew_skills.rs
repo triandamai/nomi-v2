@@ -18,6 +18,7 @@ use uuid::Uuid;
 use nomi_auth::extractor::AuthClaims;
 use nomi_skills::{frontmatter, validate, Reference, SkillError};
 use nomi_tools_skills::import::{self, ImportError, Imported};
+use nomi_tools_skills::library::{self, LibrarySkill};
 use nomi_tools_skills::store::{self, Origin, SkillRow, StoreError};
 
 use crate::app::AppState;
@@ -93,6 +94,9 @@ fn store_error(e: StoreError) -> SkillApiError {
 
 /// The member's key, when this person has it in their crew.
 async fn member_type(state: &AppState, user_id: Uuid, agent_type: &str) -> Result<(String, &'static [nomi_skills::BuiltinSkill]), SkillApiError> {
+    if agent_type == store::EVERYONE {
+        return Ok((agent_type.to_string(), &[]));
+    }
     let member = member(state, user_id, agent_type).await.map_err(|(_, what)| SkillApiError::NotFound(what))?;
     Ok((member.agent_type, member.agent.builtin_skills()))
 }
@@ -335,6 +339,40 @@ pub async fn delete(State(state): State<AppState>, AuthClaims(claims): AuthClaim
     } else {
         Err(skill_not_found())
     }
+}
+
+#[derive(Serialize)]
+pub struct LibraryItem {
+    #[serde(flatten)]
+    pub skill: &'static LibrarySkill,
+    pub added: bool,
+}
+
+pub async fn library(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<Vec<LibraryItem>>, SkillApiError> {
+    let mine = store::list(&mut *conn(&state).await?, claims.sub, store::EVERYONE).await.map_err(internal("failed to load the skills"))?;
+    let added = |skill: &LibrarySkill| mine.iter().any(|one| one.name == skill.slug);
+    Ok(Json(library::LIBRARY.iter().map(|skill| LibraryItem { skill, added: added(skill) }).collect()))
+}
+
+#[derive(Serialize)]
+pub struct LibraryDetail {
+    #[serde(flatten)]
+    pub skill: &'static LibrarySkill,
+    pub text: String,
+}
+
+pub async fn library_skill(AuthClaims(_claims): AuthClaims, Path(slug): Path<String>) -> Result<Json<LibraryDetail>, SkillApiError> {
+    let skill = library::find(&slug).ok_or_else(skill_not_found)?;
+    Ok(Json(LibraryDetail { skill, text: nomi_skills::body(skill.text) }))
+}
+
+pub async fn add_from_library(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(slug): Path<String>,
+) -> Result<(StatusCode, Json<SavedSkill>), SkillApiError> {
+    let skill = library::find(&slug).ok_or_else(skill_not_found)?.parsed();
+    save(&state, claims.sub, store::EVERYONE, Imported { skill, skipped: vec![] }, Origin::Library, None).await
 }
 
 #[cfg(test)]

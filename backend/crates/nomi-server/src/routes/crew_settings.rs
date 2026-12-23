@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use nomi_agent_core::personal_crew::{self, CreateMemberError, CrewTemplate, Level, SoulVersion, SOUL_MAX_CHARS};
+use nomi_agent_core::personal_crew::{self, CreateMemberError, CrewTemplate, Level, MemberEdit, MemoryReach, Usable, SoulVersion, SOUL_MAX_CHARS};
 use nomi_agent_core::SubAgent;
 use nomi_auth::extractor::AuthClaims;
 use nomi_llm::ToolDefinition;
@@ -101,6 +101,16 @@ pub struct UpdateMember {
     /// The member's tools, replacing the ones it has: only for a member of the person's own.
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub shape: Option<String>,
+    #[serde(default)]
+    pub tone: Option<String>,
+    #[serde(default)]
+    pub memory: Option<MemoryReach>,
 }
 
 #[derive(Serialize)]
@@ -126,8 +136,13 @@ pub async fn update_member(
             format!("{} can't be switched off", member.name),
         ));
     }
-    if req.tools.is_some() && !member.is_own {
+    let edit = MemberEdit { name: req.name, role: req.role, shape: req.shape, tone: req.tone };
+    if (req.tools.is_some() || edit != MemberEdit::default()) && !member.is_own {
         return Err(not_found());
+    }
+    let known = |list: &[&str], picked: &Option<String>| picked.as_deref().is_none_or(|one| list.contains(&one));
+    if !known(crate::routes::agents::SHAPES, &edit.shape) || !known(crate::routes::agents::TONES, &edit.tone) {
+        return Err(bad("unknown look"));
     }
     let mut conn = state
         .pool
@@ -143,6 +158,17 @@ pub async fn update_member(
         }
         None => None,
     };
+    if edit != MemberEdit::default() {
+        let id: Uuid = member.agent_type.parse().map_err(|_| not_found())?;
+        let registry = crate::build_agent_registry(&state.pool, state.project_storage.clone(), state.tool_catalog.clone());
+        let crew_names: Vec<String> = registry.agents().iter().map(|a| a.display_name().into_owned()).collect();
+        personal_crew::edit_member(&mut conn, claims.sub, id, edit, &crew_names).await.map_err(member_error("failed to save the member"))?;
+    }
+    if let Some(memory) = req.memory {
+        personal_crew::set_memory_reach(&mut conn, claims.sub, &member.agent_type, memory)
+            .await
+            .map_err(internal("failed to save what the member remembers"))?;
+    }
     if let Some(enabled) = req.enabled {
         personal_crew::set_enabled(&mut conn, claims.sub, &member.agent_type, enabled)
             .await
@@ -167,6 +193,101 @@ pub async fn update_member(
         enabled,
         tools,
     }))
+}
+
+fn member_error(context: &'static str) -> impl FnOnce(CreateMemberError) -> ApiError {
+    move |e| match e {
+        CreateMemberError::Invalid(m) => bad(m),
+        CreateMemberError::Taken(m) | CreateMemberError::TooMany(m) => (StatusCode::CONFLICT, m),
+        CreateMemberError::PlanLimit(m) => (StatusCode::PAYMENT_REQUIRED, m),
+        CreateMemberError::Db(err) => internal(context)(err),
+    }
+}
+
+#[derive(Serialize)]
+pub struct AppUse {
+    app: String,
+    name: String,
+    on: bool,
+}
+
+#[derive(Serialize)]
+pub struct SkillUse {
+    id: Uuid,
+    name: String,
+    on: bool,
+}
+
+#[derive(Serialize)]
+pub struct Uses {
+    memory: MemoryReach,
+    learned: i64,
+    apps: Vec<AppUse>,
+    skills: Vec<SkillUse>,
+}
+
+async fn uses_of(state: &AppState, user_id: Uuid, agent_type: &str) -> Result<Uses, ApiError> {
+    let failed = internal("failed to load what the member uses");
+    let mut conn = state.pool.acquire().await.map_err(&failed)?;
+    let off = personal_crew::switched_off(&mut conn, user_id, agent_type).await.map_err(&failed)?;
+    let memory = personal_crew::memory_reach(&mut conn, user_id, agent_type).await;
+    let learned = sqlx::query_scalar("SELECT count(*) FROM memory_items WHERE user_id = $1 AND learned_by = $2 AND archived_at IS NULL")
+        .bind(user_id)
+        .bind(agent_type)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(&failed)?;
+    let mut apps: Vec<AppUse> = nomi_tools_apps::store::list(&mut conn, user_id)
+        .await
+        .map_err(&failed)?
+        .into_iter()
+        .filter(|one| one.status == nomi_tools_apps::store::ACTIVE)
+        .map(|one| AppUse { on: !off.contains(&one.app), app: one.app, name: one.app_name })
+        .collect();
+    apps.dedup_by(|a, b| a.app == b.app);
+    let skills = nomi_tools_skills::store::list(&mut conn, user_id, nomi_tools_skills::store::EVERYONE)
+        .await
+        .map_err(&failed)?
+        .into_iter()
+        .filter(|one| one.enabled)
+        .map(|one| SkillUse { on: !off.contains(&one.id.to_string()), id: one.id, name: one.name })
+        .collect();
+    Ok(Uses { memory, learned, apps, skills })
+}
+
+pub async fn uses(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(agent_type): Path<String>) -> Result<Json<Uses>, ApiError> {
+    let member = member(&state, claims.sub, &agent_type).await?;
+    Ok(Json(uses_of(&state, claims.sub, &member.agent_type).await?))
+}
+
+#[derive(Deserialize)]
+pub struct SetUse {
+    kind: Usable,
+    key: String,
+    on: bool,
+}
+
+pub async fn set_use(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(agent_type): Path<String>,
+    Json(req): Json<SetUse>,
+) -> Result<Json<Uses>, ApiError> {
+    let member = member(&state, claims.sub, &agent_type).await?;
+    let current = uses_of(&state, claims.sub, &member.agent_type).await?;
+    let known = match req.kind {
+        Usable::App => current.apps.iter().any(|one| one.app == req.key),
+        Usable::Skill => current.skills.iter().any(|one| one.id.to_string() == req.key),
+    };
+    if !known {
+        return Err((StatusCode::NOT_FOUND, "no such app or skill".to_string()));
+    }
+    let mut conn = state.pool.acquire().await.map_err(internal("failed to save what the member uses"))?;
+    personal_crew::set_usable(&mut conn, claims.sub, &member.agent_type, req.kind, &req.key, req.on)
+        .await
+        .map_err(internal("failed to save what the member uses"))?;
+    drop(conn);
+    Ok(Json(uses_of(&state, claims.sub, &member.agent_type).await?))
 }
 
 #[derive(Serialize)]
@@ -592,12 +713,7 @@ pub async fn create_member(
         &crew_names,
     )
     .await
-    .map_err(|e| match e {
-        CreateMemberError::Invalid(m) => bad(m),
-        CreateMemberError::Taken(m) | CreateMemberError::TooMany(m) => (StatusCode::CONFLICT, m),
-        CreateMemberError::PlanLimit(m) => (StatusCode::PAYMENT_REQUIRED, m),
-        CreateMemberError::Db(err) => internal("failed to add the member")(err),
-    })?;
+    .map_err(member_error("failed to add the member"))?;
     Ok((
         StatusCode::CREATED,
         Json(NewMemberResponse {
@@ -634,6 +750,7 @@ pub async fn delete_member(
         "user_agent_soul_versions",
         // Its skills' references go with them (ON DELETE CASCADE).
         "user_agent_skills",
+        "user_agent_off",
     ] {
         sqlx::query(&format!(
             "DELETE FROM {table} WHERE user_id = $1 AND agent_type = $2"

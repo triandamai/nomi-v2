@@ -21,6 +21,7 @@ nomi-llm = { path = "../nomi-llm" }
 nomi-embedding = { path = "../nomi-embedding" }
 nomi-attachments = { path = "../nomi-attachments" }
 nomi-payment = { path = "../nomi-payment" }
+nomi-tools-apps = { path = "../nomi-tools-apps" }
 nomi-usage = { path = "../nomi-usage" }
 nomi-mail = { path = "../nomi-mail" }
 nomi-i18n = { path = "../nomi-i18n" }

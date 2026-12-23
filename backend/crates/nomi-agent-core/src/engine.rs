@@ -290,7 +290,12 @@ async fn run_agent_turn_in_reply(
     // latest messages are sent in full). With any, read_chat_history can read them again.
     let earlier = crate::chat_episodes::earlier_in_chat(conn, session_id).await?;
     let has_history = earlier.is_some();
-    let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills };
+    let apps = nomi_tools_apps::store::usable(&mut **conn, user_id, agent.agent_type().as_ref()).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "can't load the member's apps; offering none");
+        Vec::new()
+    });
+    let apps = apps.into_iter().map(|one| one.app_name).collect();
+    let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills, apps };
     tools.extend(engine_tools_for(agent, registry, &inputs));
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
@@ -304,7 +309,8 @@ async fn run_agent_turn_in_reply(
 
     // What the person lets Nomi do with memory (Settings → Memory).
     let memory_settings = crate::memory_settings::load(&mut **conn, user_id).await;
-    let memories = if agent.uses_memory() {
+    let memory_reach = crate::personal_crew::memory_reach(&mut **conn, user_id, agent.agent_type().as_ref()).await;
+    let memories = if agent.uses_memory() && memory_reach != crate::personal_crew::MemoryReach::None {
         let last_user_text = messages
             .iter()
             .rev()
@@ -316,7 +322,7 @@ async fn run_agent_turn_in_reply(
             .unwrap_or_default();
         if should_retrieve_memories(&last_user_text) {
             let embed_started = std::time::Instant::now();
-            let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text).await;
+            let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text, memory_reach.only_learned_by(agent.agent_type().as_ref())).await;
             timings.embed_ms = embed_started.elapsed().as_millis() as u64;
             memory::within_budget(found, memory_settings.memory_budget)
         } else {
@@ -377,7 +383,7 @@ async fn run_agent_turn_in_reply(
     };
 
     // The profile Nomi keeps of the person, unless they turned it off.
-    let profile_block = match agent.uses_memory() {
+    let profile_block = match agent.uses_memory() && memory_reach == crate::personal_crew::MemoryReach::All {
         true => crate::memory_settings::profile_for_agents(conn, user_id, &memory_settings)
             .await
             .map(|profile| format!("{}\n{profile}", crate::prompts::MEMORY_PROFILE_HEADING)),
@@ -387,7 +393,7 @@ async fn run_agent_turn_in_reply(
     // What the person did lately across their chats (recent_activity): every agent sees it, so
     // whoever picks up a new chat knows what they were up to, unless they turned off searching
     // past chats.
-    let past_chats_block = match memory_settings.search_past_chats {
+    let past_chats_block = match memory_settings.search_past_chats && memory_reach == crate::personal_crew::MemoryReach::All {
         true => crate::recent_activity::for_person(&mut **conn, user_id)
             .await?
             .map(|note| format!("{}\n{note}", crate::prompts::RECENT_ACTIVITY_HEADING)),
@@ -563,7 +569,7 @@ async fn run_agent_turn_in_reply(
         let llm_started = std::time::Instant::now();
         let response = loop {
             let streamed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let result = match provider.complete_stream(request.clone()).await {
+            let result = match nomi_llm::asked_by(&agent_type, provider.complete_stream(request.clone())).await {
                 Err(e) => Err(e),
                 Ok(stream) => match mqtt {
                     Some((publisher, turn_job_id)) => {

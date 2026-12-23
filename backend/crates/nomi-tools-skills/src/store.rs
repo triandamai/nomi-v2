@@ -10,6 +10,12 @@ use uuid::Uuid;
 /// Postgres' code for a unique violation.
 const UNIQUE_VIOLATION: &str = "23505";
 
+/// Whose skills every crew member can read.
+pub const EVERYONE: &str = "everyone";
+
+const ON_FOR_MEMBER: &str = "s.user_id = $1 AND s.agent_type IN ($2, 'everyone') AND s.enabled \
+     AND NOT EXISTS (SELECT 1 FROM user_agent_off o WHERE o.user_id = $1 AND o.agent_type = $2 AND o.kind = 'skill' AND o.key = s.id::text)";
+
 /// How a skill came in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -17,6 +23,8 @@ pub enum Origin {
     Typed,
     Upload,
     Link,
+    Library,
+    Nomi,
 }
 
 impl Origin {
@@ -25,6 +33,8 @@ impl Origin {
             Origin::Typed => "typed",
             Origin::Upload => "upload",
             Origin::Link => "link",
+            Origin::Library => "library",
+            Origin::Nomi => "nomi",
         }
     }
 
@@ -32,6 +42,8 @@ impl Origin {
         match text {
             "upload" => Origin::Upload,
             "link" => Origin::Link,
+            "library" => Origin::Library,
+            "nomi" => Origin::Nomi,
             _ => Origin::Typed,
         }
     }
@@ -149,7 +161,7 @@ pub async fn get(conn: &mut PgConnection, user_id: Uuid, agent_type: &str, id: U
 
 /// The person's switched-on skill of that name for the member, with its references.
 pub async fn find_enabled(conn: &mut PgConnection, user_id: Uuid, agent_type: &str, name: &str) -> Result<Option<(SkillRow, Vec<Reference>)>, sqlx::Error> {
-    let raw: Option<Raw> = sqlx::query_as(&format!("{SELECT} WHERE s.user_id = $1 AND s.agent_type = $2 AND s.name = $3 AND s.enabled"))
+    let raw: Option<Raw> = sqlx::query_as(&format!("{SELECT} WHERE {ON_FOR_MEMBER} AND s.name = $3 ORDER BY s.agent_type = 'everyone' LIMIT 1"))
         .bind(user_id)
         .bind(agent_type)
         .bind(name)
@@ -166,9 +178,9 @@ pub async fn find_enabled(conn: &mut PgConnection, user_id: Uuid, agent_type: &s
 
 /// The member's index for this person: switched-on skills, by name.
 pub async fn index(conn: &mut PgConnection, user_id: Uuid, agent_type: &str) -> Result<Vec<SkillEntry>, sqlx::Error> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT name, description FROM user_agent_skills WHERE user_id = $1 AND agent_type = $2 AND enabled ORDER BY name",
-    )
+    let rows: Vec<(String, String)> = sqlx::query_as(&format!(
+        "SELECT DISTINCT ON (s.name) s.name, s.description FROM user_agent_skills s WHERE {ON_FOR_MEMBER} ORDER BY s.name, s.agent_type = 'everyone'"
+    ))
     .bind(user_id)
     .bind(agent_type)
     .fetch_all(conn)
@@ -306,8 +318,9 @@ pub async fn delete(conn: &mut PgConnection, user_id: Uuid, agent_type: &str, id
         .bind(user_id)
         .bind(agent_type)
         .bind(id)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+    sqlx::query("DELETE FROM user_agent_off WHERE user_id = $1 AND kind = 'skill' AND key = $2").bind(user_id).bind(id.to_string()).execute(conn).await?;
     Ok(done.rows_affected() > 0)
 }
 

@@ -41,12 +41,13 @@ pub async fn retrieve_relevant_memories(
     current_provider: &str,
     current_model: &str,
     limit: i64,
+    learned_by: Option<&str>,
 ) -> Result<Vec<RetrievedMemory>, TurnError> {
     let literal = to_vector_literal(query_embedding);
     let rows: Vec<(Uuid, String, String, f64)> = sqlx::query_as(
         "SELECT id, content, kind, similarity FROM ( \
              SELECT id, content, kind, weight, (1 - (embedding <=> $4::vector)) AS similarity FROM memory_items \
-             WHERE user_id = $1 AND embedding_provider = $2 AND embedding_model = $3 AND archived_at IS NULL \
+             WHERE user_id = $1 AND embedding_provider = $2 AND embedding_model = $3 AND archived_at IS NULL AND ($7::text IS NULL OR learned_by = $7) \
          ) m WHERE similarity >= $6 \
          ORDER BY similarity * sqrt(weight) DESC \
          LIMIT $5",
@@ -57,6 +58,7 @@ pub async fn retrieve_relevant_memories(
     .bind(&literal)
     .bind(limit)
     .bind(min_similarity())
+    .bind(learned_by)
     .fetch_all(&mut **conn)
     .await?;
 
@@ -142,6 +144,7 @@ pub async fn try_retrieve_memories(
     embedding_provider: &dyn nomi_embedding::EmbeddingProvider,
     user_id: uuid::Uuid,
     text: &str,
+    learned_by: Option<&str>,
 ) -> Vec<RetrievedMemory> {
     const MEMORY_RETRIEVAL_LIMIT: i64 = 5;
     let Some(embedding) = embed_query_cached_with_timeout(embedding_provider, text, QUERY_EMBED_TIMEOUT).await else {
@@ -154,6 +157,7 @@ pub async fn try_retrieve_memories(
         embedding_provider.provider_name(),
         embedding_provider.model_id(),
         MEMORY_RETRIEVAL_LIMIT,
+        learned_by,
     )
     .await
     .unwrap_or_default()

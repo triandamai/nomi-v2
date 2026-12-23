@@ -10,9 +10,11 @@ pub mod fake;
 pub mod media;
 pub mod file_notes;
 pub mod redact;
+mod crew;
 mod user_message;
 
 pub use types::*;
+pub use crew::{asked_by, current_crew_member};
 pub use config::{build_provider, ModelConfig, ProviderKind};
 pub use user_message::{FailureDetails, KeyHealth};
 

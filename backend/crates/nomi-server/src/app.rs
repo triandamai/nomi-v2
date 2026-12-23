@@ -521,6 +521,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/agents/:type/skills/:id/refresh",
             post(crate::routes::crew_skills::refresh),
         )
+        .route(
+            "/api/agents/:type/uses",
+            get(crate::routes::crew_settings::uses).put(crate::routes::crew_settings::set_use),
+        )
+        .route("/api/skills/library", get(crate::routes::crew_skills::library))
+        .route(
+            "/api/skills/library/:slug",
+            get(crate::routes::crew_skills::library_skill).post(crate::routes::crew_skills::add_from_library),
+        )
         .route("/api/home", get(home_routes::home_summary))
         .route("/api/home/updates", get(home_routes::updates_page))
         .route("/api/home/today", get(home_routes::today_page))
@@ -543,6 +552,12 @@ pub fn build_router(state: AppState) -> Router {
             "/api/connections/catalog",
             get(crate::routes::connections_catalog::get_catalog),
         )
+        .route("/api/connections/apps", get(crate::routes::apps::browse))
+        .route("/api/connections/apps/:slug", get(crate::routes::apps::open))
+        .route("/api/connections/apps/:slug/icon", get(crate::routes::apps::icon))
+        .route("/api/connections/apps/:slug/connect", post(crate::routes::apps::connect))
+        .route("/api/connections/my-apps", get(crate::routes::apps::mine))
+        .route("/api/connections/my-apps/:id", delete(crate::routes::apps::disconnect))
         .route(
             "/api/connections/mcp",
             get(crate::routes::connections_catalog::list_mcp)
@@ -819,6 +834,13 @@ pub fn build_router(state: AppState) -> Router {
             put(crate::routes::support::update_article)
                 .delete(crate::routes::support::delete_article),
         )
+        .route("/api/docs", get(crate::routes::docs::list))
+        .route("/api/docs/:slug", get(crate::routes::docs::read))
+        .route("/api/help", get(crate::routes::help::mine).post(crate::routes::help::ask))
+        .route("/api/help/:id/replies", post(crate::routes::help::reply))
+        .route("/api/admin/support/messages", get(crate::routes::help::admin_list))
+        .route("/api/admin/support/messages/:id/reply", post(crate::routes::help::admin_reply))
+        .route("/api/admin/support/messages/:id/close", post(crate::routes::help::admin_close))
         .route(
             "/api/admin/support/drafts",
             get(crate::routes::support::list_drafts),

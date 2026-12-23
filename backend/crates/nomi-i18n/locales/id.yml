@@ -5,6 +5,8 @@ engine:
   cut_off: "Maaf, ruangku keburu habis sebelum selesai. Minta aku melanjutkan, atau minta versi yang lebih singkat, ya."
   approve_delete: "Hapus %{path}"
   approve_overwrite: "Timpa %{path}"
+  approve_app: "%{app}: %{action}"
+  approve_skill: "Simpan skill “%{name}”"
   approve_run_on: "Jalankan %{tool} pada %{path}"
   approve_run: "Jalankan %{tool}"
   approve_make_image: "Buat gambar: %{prompt}"
@@ -335,3 +337,6 @@ waitlist:
   wave_greeting: "Halo,"
   wave_greeting_named: "Halo %{name},"
   reason: "Kamu dapet email ini karena gabung daftar tunggu Nomi."
+
+help:
+  replied_title: "Tim Nomi membalas pesanmu"
