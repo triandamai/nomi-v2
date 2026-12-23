@@ -13,7 +13,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::mcp_ops::{format_listing, McpOps, SharedMcpOps, CARRY_ON};
+use nomi_agent_core::mcp_ops::{format_listing, McpOps, SharedMcpOps, CARRY_ON, SORA_REFS};
 use nomi_agent_core::design_artifact::{self, ArtifactFile, DesignArtifact, Manifest, ID_ATTRIBUTE, PEN_ENTRY};
 use nomi_agent_core::design_approval;
 use nomi_agent_core::design_draft;
@@ -30,6 +30,7 @@ use nomi_realtime::StreamEnvelope;
 
 use crate::directions_engine::{draw_directions, side_by_side_canvas, DirectionArtboardOutcome, DirectionsJob};
 use crate::live_drawing::DrawingUpdate;
+use crate::references;
 
 const STOP_CHECK_EVERY: Duration = Duration::from_secs(1);
 
@@ -413,11 +414,13 @@ pub struct UseConnectedTool {
 #[async_trait]
 impl Tool for UseConnectedTool {
     fn definition(&self) -> ToolDefinition {
+        let no_approval = if self.mcp.has_references() { format!(" Looking through {SORA_REFS} needs no approval.") } else { String::new() };
         ToolDefinition {
             name: USE_CONNECTED_TOOL.to_string(),
-            description: "Call one tool from list_connected_tools: its server and tool exactly as listed, and arguments that fit \
-                          its inputs. The person approves it first. If it fails, carry on without it."
-                .to_string(),
+            description: format!(
+                "Call one tool from list_connected_tools: its server and tool exactly as listed, and arguments that fit \
+                 its inputs. The person approves it first.{no_approval} If it fails, carry on without it."
+            ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -460,7 +463,9 @@ pub fn proposed_message(version: i32, brief_version: Option<i32>, set: &DesignDi
 
 /// `propose_directions`: checks the set, saves it as the chat's next version and shows the
 /// person the choice.
-pub struct ProposeDirections;
+pub struct ProposeDirections {
+    pub mcp: SharedMcpOps,
+}
 
 #[async_trait]
 impl Tool for ProposeDirections {
@@ -487,6 +492,7 @@ impl Tool for ProposeDirections {
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Directions).await?;
+        references::seen_before_directions(conn, session_id, self.mcp.as_ref()).await?;
         let set = DesignDirections::parse(&input)?;
         let brief_version = design_brief::latest(&mut **conn, session_id).await.ok().flatten().map(|(version, _)| version);
         let version = design_directions::save(&mut **conn, session_id, agent_session_id, user_id, brief_version, &set).await.map_err(|e| {
@@ -1920,11 +1926,64 @@ impl Tool for BrowseReference {
 /// lessons, and attaches the overview screenshot for immediate review.
 pub struct GenerateVisualDirections {
     pub worker: crate::directions_engine::SharedDirectionWorker,
+    pub mcp: SharedMcpOps,
 }
 
 #[async_trait]
 impl Tool for GenerateVisualDirections {
     fn definition(&self) -> ToolDefinition {
+        let mut input_schema = json!({
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Short project/exploration title (e.g. 'Kopi Pagi — 3 Directions')"},
+                "screen_type": {"type": "string", "enum": ["landing", "webapp", "mobile"], "description": "Artboard geometry: landing (1280x1800), webapp (1280x900), or mobile (390x844)"},
+                "shared_copy": {
+                    "type": "object",
+                    "description": "Real domain copy shared across all 3 directions for apples-to-apples comparison (brand, headline, subhead, primary_cta, secondary_cta, nav_items, metrics)"
+                },
+                "hero_image": {"type": "string", "description": "Optional _images/<file> path shared across directions"},
+                "directions": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 4,
+                    "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include taste_card_slug and inline pen JSON",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "summary": {"type": "string"},
+                            "rationale": {"type": "string"},
+                            "trade_offs": {"type": "array", "items": {"type": "string"}},
+                            "palette": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {"name": {"type": "string"}, "hex": {"type": "string"}},
+                                    "required": ["name", "hex"]
+                                }
+                            },
+                            "typography": {
+                                "type": "object",
+                                "properties": {"heading": {"type": "string"}, "body": {"type": "string"}},
+                                "required": ["heading", "body"]
+                            },
+                            "layout": {"type": "string"},
+                            "imagery": {"type": "string"},
+                            "recommended": {"type": "boolean"},
+                            "images": {"type": "array", "items": {"type": "string"}, "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image"},
+                            "taste_card_slug": {"type": "string", "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used"},
+                            "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
+                        },
+                        "required": ["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
+                    }
+                }
+            },
+            "required": ["screen_type", "shared_copy", "directions"]
+        });
+        if self.mcp.has_references() {
+            input_schema["properties"]["directions"]["items"]["properties"]["references"] = references::schema();
+        }
         ToolDefinition {
             name: GENERATE_VISUAL_DIRECTIONS.to_string(),
             description: "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one \
@@ -1935,55 +1994,7 @@ impl Tool for GenerateVisualDirections {
                           When the screens show food, products, places or people, first read image-art-direction and make the \
                           photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos."
                 .to_string(),
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string", "description": "Short project/exploration title (e.g. 'Kopi Pagi — 3 Directions')"},
-                    "screen_type": {"type": "string", "enum": ["landing", "webapp", "mobile"], "description": "Artboard geometry: landing (1280x1800), webapp (1280x900), or mobile (390x844)"},
-                    "shared_copy": {
-                        "type": "object",
-                        "description": "Real domain copy shared across all 3 directions for apples-to-apples comparison (brand, headline, subhead, primary_cta, secondary_cta, nav_items, metrics)"
-                    },
-                    "hero_image": {"type": "string", "description": "Optional _images/<file> path shared across directions"},
-                    "directions": {
-                        "type": "array",
-                        "minItems": 2,
-                        "maxItems": 4,
-                        "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include taste_card_slug and inline pen JSON",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": {"type": "string"},
-                                "name": {"type": "string"},
-                                "summary": {"type": "string"},
-                                "rationale": {"type": "string"},
-                                "trade_offs": {"type": "array", "items": {"type": "string"}},
-                                "palette": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {"name": {"type": "string"}, "hex": {"type": "string"}},
-                                        "required": ["name", "hex"]
-                                    }
-                                },
-                                "typography": {
-                                    "type": "object",
-                                    "properties": {"heading": {"type": "string"}, "body": {"type": "string"}},
-                                    "required": ["heading", "body"]
-                                },
-                                "layout": {"type": "string"},
-                                "imagery": {"type": "string"},
-                                "recommended": {"type": "boolean"},
-                                "images": {"type": "array", "items": {"type": "string"}, "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image"},
-                                "taste_card_slug": {"type": "string", "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used"},
-                                "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
-                            },
-                            "required": ["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
-                        }
-                    }
-                },
-                "required": ["screen_type", "shared_copy", "directions"]
-            }),
+            input_schema,
         }
     }
 
@@ -1998,6 +2009,8 @@ impl Tool for GenerateVisualDirections {
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
         let set = DesignDirections::parse(&input)?;
+        let seen = references::seen_before_directions(conn, session_id, self.mcp.as_ref()).await?;
+        let moodboards = references::moodboards(&input, &set.directions, &seen)?;
         let screen_type = crate::directions_engine::ScreenType::parse(input.get("screen_type").and_then(Value::as_str));
         let shared_copy = input.get("shared_copy").cloned().unwrap_or_else(|| json!({}));
         let hero_image = input.get("hero_image").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
@@ -2062,6 +2075,7 @@ impl Tool for GenerateVisualDirections {
             photos: &photos,
             inline_pens: &inline_pens,
             taste_slugs: &taste_slugs,
+            moodboards: &moodboards,
             rag_memory: rag_block.as_deref(),
             live: ctx.mqtt.is_some().then_some(&live),
         };
@@ -2234,8 +2248,8 @@ pub fn own_tools(
         Box::new(ReadDesignSkill),
         Box::new(BrowseReference),
         Box::new(GenerateImage { config: images.clone() }),
-        Box::new(ProposeDirections),
-        Box::new(GenerateVisualDirections { worker: direction_worker.clone() }),
+        Box::new(ProposeDirections { mcp: mcp.clone() }),
+        Box::new(GenerateVisualDirections { worker: direction_worker.clone(), mcp: mcp.clone() }),
         Box::new(SavePreview { publisher: publisher.clone() }),
         Box::new(PatchPreview),
         Box::new(ReadPreview),
@@ -2311,7 +2325,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_propose_tool_takes_the_directions_schema() {
-        let tool = ProposeDirections.definition();
+        let tool = ProposeDirections { mcp: std::sync::Arc::new(nomi_agent_core::mcp_ops::NoMcpOps) }.definition();
         assert_eq!(tool.name, PROPOSE_DIRECTIONS);
         assert_eq!(tool.input_schema, nomi_agent_core::design_directions::directions_input_schema());
     }
@@ -2707,7 +2721,7 @@ pub(crate) mod tests {
         let browse_def = BrowseReference.definition();
         assert_eq!(browse_def.name, BROWSE_REFERENCE);
         assert_eq!(browse_def.input_schema["required"], json!(["url"]));
-        let dir_def = GenerateVisualDirections { worker }.definition();
+        let dir_def = GenerateVisualDirections { worker, mcp: std::sync::Arc::new(nomi_agent_core::mcp_ops::NoMcpOps) }.definition();
         assert_eq!(dir_def.name, GENERATE_VISUAL_DIRECTIONS);
         assert_eq!(dir_def.input_schema["required"], json!(["screen_type", "shared_copy", "directions"]));
         assert_eq!(target_slug(None), "all");

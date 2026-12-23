@@ -1,11 +1,12 @@
 //! The person's MCP servers as the crew reaches them: their own servers only, public addresses
 //! only, and one failing server never hides the rest.
 
-use nomi_server::mcp_ops::ServerMcpOps;
+use nomi_agent_core::mcp_ops::SORA_REFS;
+use nomi_server::mcp_ops::{ReferenceSite, ServerMcpOps};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
-use wiremock::matchers::{body_partial_json, method};
+use wiremock::matchers::{body_partial_json, header, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// `NOMI_WEB_ALLOW_PRIVATE` is process-wide, so the tests that set or clear it take turns.
@@ -106,4 +107,87 @@ async fn builtin_design_mcp_servers_merge_without_duplicating_user_overrides(poo
     let deduped = mcp.tools(ada).await;
     assert_eq!(deduped.tools.len(), 1);
     std::env::remove_var(ALLOW_PRIVATE);
+}
+
+const SITE_KEY: &str = "refs-key-for-tests";
+
+fn site(url: &str) -> ReferenceSite {
+    ReferenceSite { url: url.to_string(), key: SITE_KEY.to_string(), answers_within: std::time::Duration::from_millis(400) }
+}
+
+async fn reference_site(delay: std::time::Duration) -> MockServer {
+    let server = MockServer::start().await;
+    for (rpc_method, result) in [
+        ("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "sora-refs", "version": "1"}})),
+        ("tools/list", json!({"tools": [{"name": "search_refs"}]})),
+        ("tools/call", json!({"content": [{"type": "text", "text": "12 designs fit."}]})),
+    ] {
+        Mock::given(method("POST"))
+            .and(header("authorization", format!("Bearer {SITE_KEY}").as_str()))
+            .and(body_partial_json(json!({"method": rpc_method})))
+            .respond_with(rpc(result).set_delay(delay))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST")).and(body_partial_json(json!({"method": "notifications/initialized"}))).respond_with(ResponseTemplate::new(202)).mount(&server).await;
+    server
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_reaches_the_reference_site_with_its_key(pool: PgPool) {
+    let _env = ENV.lock().await;
+    std::env::set_var(ALLOW_PRIVATE, "1");
+    let refs = reference_site(std::time::Duration::ZERO).await;
+    let ada = person(&pool).await;
+    let mcp = ServerMcpOps::with_references(pool.clone(), site(&refs.uri()));
+
+    assert!(mcp.has_references());
+    assert!(!ServerMcpOps::shared(pool.clone()).has_references());
+    assert_eq!(mcp.tools(ada).await.tools.iter().map(|t| (t.server.as_str(), t.tool.as_str())).collect::<Vec<_>>(), [(SORA_REFS, "search_refs")]);
+    assert_eq!(mcp.call(ada, SORA_REFS, "search_refs", json!({"kind": "poster"})).await.as_deref(), Ok("12 designs fit."));
+    std::env::remove_var(ALLOW_PRIVATE);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_persons_own_server_never_takes_the_reference_sites_name_or_key(pool: PgPool) {
+    let _env = ENV.lock().await;
+    std::env::set_var(ALLOW_PRIVATE, "1");
+    let refs = reference_site(std::time::Duration::ZERO).await;
+    let theirs = references_server().await;
+    let ada = person(&pool).await;
+    connect(&pool, ada, "Sora-Refs", &theirs.uri()).await;
+    connect(&pool, ada, "Mine", &format!("{}/mine", theirs.uri())).await;
+    let mcp = ServerMcpOps::with_references(pool.clone(), site(&refs.uri()));
+
+    assert_eq!(mcp.call(ada, "sora-refs", "search_refs", json!({})).await.as_deref(), Ok("12 designs fit."));
+    assert_eq!(mcp.call(ada, "Mine", "search_references", json!({})).await.as_deref(), Ok("Three references"));
+    assert_eq!(mcp.tools(ada).await.tools.len(), 2, "the site and the other server");
+    for request in theirs.received_requests().await.unwrap() {
+        assert!(!request.headers.contains_key("authorization"), "the key went to someone else's server");
+    }
+    std::env::remove_var(ALLOW_PRIVATE);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_slow_reference_site_does_not_hold_sora_up(pool: PgPool) {
+    let _env = ENV.lock().await;
+    std::env::set_var(ALLOW_PRIVATE, "1");
+    let refs = reference_site(std::time::Duration::from_secs(5)).await;
+    let ada = person(&pool).await;
+    let mcp = ServerMcpOps::with_references(pool.clone(), site(&refs.uri()));
+
+    let started = std::time::Instant::now();
+    assert_eq!(mcp.call(ada, SORA_REFS, "search_refs", json!({})).await.unwrap_err(), "it took too long to answer");
+    assert_eq!(mcp.tools(ada).await.unavailable, [(SORA_REFS.to_string(), "it took too long to answer".to_string())]);
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    std::env::remove_var(ALLOW_PRIVATE);
+}
+
+#[test]
+fn the_reference_site_needs_an_address_and_a_key() {
+    let given = |url: &str, key: &str| ReferenceSite::from_settings(Some(url.to_string()), Some(key.to_string()));
+    assert_eq!(given("https://refs.nomi.build/", " key ").map(|site| (site.url, site.key)), Some(("https://refs.nomi.build/api/mcp".to_string(), "key".to_string())));
+    assert!(given("https://refs.nomi.build", " ").is_none());
+    assert!(given("", "key").is_none());
+    assert!(ReferenceSite::from_settings(None, None).is_none());
 }
