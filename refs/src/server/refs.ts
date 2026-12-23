@@ -2,7 +2,7 @@ import { labelProblem, type RefLabels } from '$refs/ref-labels';
 import { sql } from './db';
 import type { RefCard } from './search';
 
-const LONGEST = { title: 80, take: 300, skip: 300 } as const;
+export const LONGEST = { title: 80, take: 300, skip: 300 } as const;
 
 export type RefState = 'waiting' | 'live' | 'hidden';
 export type OpenedRef = RefLabels & {
@@ -16,6 +16,7 @@ export type OpenedRef = RefLabels & {
 	width: number | null;
 	height: number | null;
 	state: RefState;
+	savedBy: string | null;
 	editedBy: string | null;
 	editedAt: Date | null;
 };
@@ -24,9 +25,19 @@ export type RefEdit = RefLabels & { title: string; take: string; skip: string };
 export async function openRef(id: string): Promise<OpenedRef | null> {
 	const [ref] = await sql()<OpenedRef[]>`
 		SELECT refs.id, title, maker, source_url AS "sourceUrl", take, skip, palette, picture_width AS width, picture_height AS height,
-			kind, styles, topics, moves, subject, character, state, people.name AS "editedBy", edited_at AS "editedAt"
-		FROM refs LEFT JOIN people ON people.id = edited_by WHERE refs.id = ${id}`;
+			kind, styles, topics, moves, subject, character, state, agent_keys.name AS "savedBy", people.name AS "editedBy", edited_at AS "editedAt"
+		FROM refs LEFT JOIN people ON people.id = edited_by LEFT JOIN agent_keys ON agent_keys.id = saved_with WHERE refs.id = ${id}`;
 	return ref ?? null;
+}
+
+export type RefNotes = RefLabels & { id: string; title: string; take: string; skip: string };
+
+export async function describeRefs(ids: string[]): Promise<RefNotes[]> {
+	return [
+		...(await sql()<RefNotes[]>`
+			SELECT id, title, take, skip, kind, styles, topics, moves, subject, character
+			FROM refs WHERE id = ANY(${ids}) AND state = 'live' ORDER BY array_position(${ids}::text[], id)`),
+	];
 }
 
 const isSimilar = ({ id, kind, subject, styles }: OpenedRef) => sql()`
@@ -65,15 +76,19 @@ export async function saveRef(id: string, edit: RefEdit, personId: number): Prom
 	return null;
 }
 
-export async function setRemoved(id: string, removed: boolean, personId: number): Promise<void> {
-	await sql()`UPDATE refs SET state = ${removed ? 'hidden' : 'live'}, edited_at = now(), edited_by = ${personId} WHERE id = ${id}`;
+export async function setRemoved(ids: string[], removed: boolean, personId: number): Promise<void> {
+	await sql()`
+		UPDATE refs SET state = ${removed ? 'hidden' : 'live'}, edited_at = now(), edited_by = ${personId}
+		WHERE id = ANY(${ids}) AND (state = 'hidden') = ${!removed}`;
 }
 
-export async function removedRefs(): Promise<{ id: string; title: string; kind: string }[]> {
-	return [...(await sql()<{ id: string; title: string; kind: string }[]>`SELECT id, title, kind FROM refs WHERE state = 'hidden' ORDER BY edited_at DESC NULLS LAST, id`)];
+export type RemovedRef = { id: string; title: string; hasPicture: boolean };
+
+export async function removedRefs(): Promise<RemovedRef[]> {
+	return [...(await sql()<RemovedRef[]>`SELECT id, title, picture_tag IS NOT NULL AS "hasPicture" FROM refs WHERE state = 'hidden' ORDER BY edited_at DESC NULLS LAST, id`)];
 }
 
-export async function pictureTag(id: string): Promise<string | null> {
-	const [row] = await sql()<{ tag: string | null }[]>`SELECT picture_tag AS tag FROM refs WHERE id = ${id} AND state = 'live'`;
+export async function pictureTag(id: string, where: 'library' | 'removed' = 'library'): Promise<string | null> {
+	const [row] = await sql()<{ tag: string | null }[]>`SELECT picture_tag AS tag FROM refs WHERE id = ${id} AND (state = 'hidden') = ${where === 'removed'}`;
 	return row?.tag ?? null;
 }

@@ -125,6 +125,8 @@ export async function setDisabled(personId: number, disabled: boolean, changedBy
 	if (personId === changedBy) return;
 	await sql().begin(async (tx) => {
 		await tx`UPDATE people SET disabled = ${disabled} WHERE id = ${personId}`;
-		if (disabled) await tx`DELETE FROM sessions WHERE person_id = ${personId}`;
+		if (!disabled) return;
+		await tx`DELETE FROM sessions WHERE person_id = ${personId}`;
+		await tx`UPDATE agent_keys SET revoked_at = now() WHERE created_by = ${personId} AND revoked_at IS NULL`;
 	});
 }

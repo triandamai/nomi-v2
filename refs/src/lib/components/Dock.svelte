@@ -83,7 +83,7 @@
 		display: flex;
 		width: min(440px, 100%);
 		padding: 6px;
-		border-radius: 20px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-elevated);
 		box-shadow:
 			0 0 0 1px var(--nv-border),
@@ -110,7 +110,7 @@
 	label {
 		align-self: stretch;
 		gap: 10px;
-		padding-inline-start: 12px;
+		padding-inline-start: 16px;
 		cursor: text;
 	}
 
@@ -161,8 +161,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		gap: 8px;
-		padding-inline: 14px;
-		border-radius: 14px;
+		padding-inline: 18px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		user-select: none;

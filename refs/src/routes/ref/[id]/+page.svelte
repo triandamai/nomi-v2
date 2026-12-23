@@ -15,6 +15,7 @@
 
 	const ref = $derived(data.ref);
 	const isRemoved = $derived(ref.state === 'hidden');
+	const isWaiting = $derived(ref.state === 'waiting');
 	const sourceHost = $derived(ref.sourceUrl ? new URL(ref.sourceUrl).hostname.replace(/^www\./, '') : '');
 	const rows = $derived(GROUP_KEYS.map((group) => ({ group, keys: [ref[group]].flat() })).filter(({ keys }) => keys.length));
 
@@ -47,6 +48,11 @@
 				<form method="POST" action="?/remove" use:enhance>
 					<Button type="submit" size="sm"><Icon icon={Trash2} />Remove</Button>
 				</form>
+				{#if isWaiting}
+					<form method="POST" action="?/add" use:enhance>
+						<Button type="submit" size="sm" variant="primary">Add to library</Button>
+					</form>
+				{/if}
 			{/if}
 		</div>
 		{#if isRemoved}
@@ -64,6 +70,7 @@
 				{/if}
 				<div class="facts">
 					<div class="intro">
+						{#if isWaiting}<p class="quiet waiting">Waiting for a check{ref.savedBy ? `, saved by ${ref.savedBy}` : ''}. Look at the categories before you add it.</p>{/if}
 						<h1>{ref.title}</h1>
 						{#if ref.maker}<p class="quiet">{ref.maker}</p>{/if}
 						{#if ref.sourceUrl}
@@ -198,6 +205,10 @@
 
 	.quiet {
 		color: var(--nv-text-2);
+	}
+
+	.waiting {
+		margin-bottom: 12px;
 	}
 
 	.small {
