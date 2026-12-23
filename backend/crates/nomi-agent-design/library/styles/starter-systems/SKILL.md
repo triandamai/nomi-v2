@@ -6,7 +6,7 @@ source: "Nomi Design Library"
 ---
 # Starter Token Systems
 
-Use these pre-verified variable maps in `canvas.pen` so every surface, text, border, and semantic state meets WCAG AA contrast in both light and dark modes and maps 1:1 to Koda's shadcn-svelte tokens.
+The names and the contrast between steps are what to keep; the colours and fonts come from the direction the person picked. Use these pre-verified variable maps in `canvas.pen` so every surface, text, border, and semantic state meets WCAG AA contrast in both light and dark modes and maps 1:1 to Koda's shadcn-svelte tokens.
 
 ## Canonical Variable Names (MUST Use)
 - Colors: `color-background`, `color-foreground`, `color-card`, `color-muted`, `color-muted-foreground`, `color-border`, `color-primary`, `color-primary-foreground`, `color-destructive`, `color-success`, `color-warning`.

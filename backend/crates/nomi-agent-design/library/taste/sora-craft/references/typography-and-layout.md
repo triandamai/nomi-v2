@@ -3,11 +3,11 @@
 Distilled from Taste Skill 2.6.0 (`Leonxlnx/taste-skill`), Nomi's `better-typography`, `better-layout`, and `nomi-interface-craft` skills for `.pen`, decks, and web interfaces.
 
 ## 1. Type Scale, Width-First Fitting & Clearance
-- **Fewer fonts, sizes, and weights:** Stick to 1–2 loaded font families and at most `5–6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). Reserve serif fonts strictly for supplied brand identities or explicit user requests. Nothing people must read drops below `12px` (`15–16px` minimum for mobile body and inputs).
+- **Fewer fonts, sizes, and weights:** Stick to 1–2 loaded font families and at most `5–6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). A serif is right when the brand or the idea asks for it. Nothing people must read drops below `12px` (`15–16px` minimum for mobile body and inputs).
 - **Adjust width and line breaks before tightening tracking:** When a headline or label feels too wide, adjust container width (`max-width` / `width`) and intentional line breaks **first**—never crush letter-spacing just to cram oversized words onto one line. Tighten display tracking gently (`-0.02em` to `-0.03em`) only after line breaks read cleanly; keep body tracking at `0`.
-- **Check accents, descenders, and line-height gaps:** Inspect stacked display lines, diacritics, and ascenders/descenders (`g`, `j`, `p`, `q`, `y`) so tight display leading (`1.08–1.18`) never collides across lines or clips inside `overflow: hidden` / tight padding boxes.
-- **Role-based line height:** Display `1.08–1.18`, section headings `1.2–1.3`, UI labels `1.25–1.35`, body prose `1.45–1.6`.
-- **Sentence case & no uppercase mono chrome:** Keep authored headings, nav, and labels in sentence case. Skip uppercase monospace eyebrow labels (`01 // SYSTEM`) and accent italics in display headlines.
+- **Check accents, descenders, and line-height gaps:** Inspect stacked display lines, diacritics, and ascenders/descenders (`g`, `j`, `p`, `q`, `y`) so tight display leading (`1.0–1.1`) never collides across lines or clips inside `overflow: hidden` / tight padding boxes.
+- **Role-based line height:** Display `1.0–1.1`, section headings `1.2–1.3`, UI labels `1.25–1.35`, body prose `1.45–1.6`.
+- **Sentence case & no uppercase mono chrome:** Keep authored headings, nav, and labels in sentence case. Leave out uppercase monospace eyebrow labels (`01 // SYSTEM`) and accent italics unless the idea asks for them, and always inside product screens.
 - **Tabular numbers everywhere values compare or change:** Always apply `tabularNums: true` (`font-variant-numeric: tabular-nums`) on currency (`Rp 4.250.000`), deltas (`+ Rp 150.000`), timestamps, OTP slots, step counters (`2 dari 5`), KPI tiles, and tables.
 
 ## 2. Navigation, Grouping & 320px Large-Font Reflow

@@ -25,13 +25,13 @@ pub enum Step {
 
 pub fn required(step: Step) -> &'static [&'static str] {
     match step {
-        Step::Directions => &["sora-craft", "styles-index"],
-        Step::Preview(Kind::Design) => &["pen-format", "sora-critique"],
-        Step::Preview(Kind::Asset) => &["pen-format", "visual-assets", "sora-critique"],
-        Step::Preview(Kind::Deck) => &["decks-html-ppt"],
-        Step::Preview(Kind::Video) => &["video-composition", "video-motion-craft"],
+        Step::Directions => &["sora-taste", "sora-craft", "styles-index"],
+        Step::Preview(Kind::Design) => &["sora-taste", "pen-format", "sora-critique"],
+        Step::Preview(Kind::Asset) => &["sora-taste", "pen-format", "visual-assets", "sora-critique"],
+        Step::Preview(Kind::Deck) => &["sora-taste", "decks-html-ppt"],
+        Step::Preview(Kind::Video) => &["sora-taste", "video-composition", "video-motion-craft"],
         Step::Handoff => &["components-handoff", "starter-systems"],
-        Step::Image => &["image-art-direction"],
+        Step::Image => &["sora-taste", "image-art-direction"],
     }
 }
 
@@ -74,13 +74,13 @@ mod tests {
 
     #[test]
     fn each_step_names_the_skills_it_needs() {
-        assert_eq!(required(Step::Directions), ["sora-craft", "styles-index"]);
-        assert_eq!(required(Step::Preview(Kind::Design)), ["pen-format", "sora-critique"]);
-        assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "visual-assets", "sora-critique"]);
-        assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt"]);
-        assert_eq!(required(Step::Preview(Kind::Video)), ["video-composition", "video-motion-craft"]);
+        assert_eq!(required(Step::Directions), ["sora-taste", "sora-craft", "styles-index"]);
+        assert_eq!(required(Step::Preview(Kind::Design)), ["sora-taste", "pen-format", "sora-critique"]);
+        assert_eq!(required(Step::Preview(Kind::Asset)), ["sora-taste", "pen-format", "visual-assets", "sora-critique"]);
+        assert_eq!(required(Step::Preview(Kind::Deck)), ["sora-taste", "decks-html-ppt"]);
+        assert_eq!(required(Step::Preview(Kind::Video)), ["sora-taste", "video-composition", "video-motion-craft"]);
         assert_eq!(required(Step::Handoff), ["components-handoff", "starter-systems"]);
-        assert_eq!(required(Step::Image), ["image-art-direction"]);
+        assert_eq!(required(Step::Image), ["sora-taste", "image-art-direction"]);
     }
 
     #[test]
@@ -118,10 +118,10 @@ mod tests {
         assert_eq!(
             missing(
                 Step::Directions,
-                &read(&["sora-craft", "styles-index", "pen-format"])
+                &read(&["sora-taste", "sora-craft", "styles-index", "pen-format"])
             ),
             None
         );
-        assert_eq!(missing(Step::Preview(Kind::Deck), &read(&["decks-html-ppt"])), None);
+        assert_eq!(missing(Step::Preview(Kind::Deck), &read(&["sora-taste", "decks-html-ppt"])), None);
     }
 }

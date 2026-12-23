@@ -9,7 +9,7 @@ Product-UI discipline distilled in our own words from `smmd999/product-design-ru
 
 ## 2. Text, Typography & Icons
 - **Zero floating muted helper copy:** On non-data views, avoid orphaned muted helper sentences floating outside containers. Place guidance inside structured containers, tooltips, or progressive disclosure rows.
-- **Deliberate typography:** Avoid `Instrument Serif` and bland stock defaults when sharper loaded pairings fit (`Plus Jakarta Sans`, `Switzer`, `Space Grotesk`, `Fraunces` when editorial serif is requested). Keep monospace strictly functional (code blocks, commit SHAs, tabular Rupiah/KPI metrics)—never decorative mono eyebrows or `001` section prefixes.
+- **Deliberate typography:** Avoid `Instrument Serif` and bland stock defaults; choose from `fonts` in `sora-taste` for the idea. Keep monospace strictly functional (code blocks, commit SHAs, tabular Rupiah/KPI metrics)—never decorative mono eyebrows or `001` section prefixes.
 - **No AI sparkle clichés & clean attachment affordances:** Never reach for sparkle/magic-wand icons (`sparkle`, `sparkles`, `wand`) to signify AI features; use `+` (`plus`) rather than a paperclip icon for file/prompt attachments. Match filled vs. stroked icon weights deliberately to the product's tone.
 - **No generic initials avatars:** Never ship flat 2-letter monogram circles (`NK`, `RP`, `JD`) for people or team lists; use real portraits (`_images/...`) or intentional geometric/dithered motifs.
 

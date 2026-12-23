@@ -140,8 +140,8 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 11] = [
-    "sora-craft", "sora-critique", "styles-index", "pen-format",
+const EVERY_REQUIRED_SKILL: [&str; 12] = [
+    "sora-taste", "sora-craft", "sora-critique", "styles-index", "pen-format",
     "visual-assets", "decks-html-ppt", "video-composition", "video-motion-craft",
     "components-handoff", "starter-systems", "image-art-direction",
 ];
@@ -173,7 +173,8 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
 
     let early = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
     assert!(
-        early.contains("sora-craft")
+        early.contains("sora-taste")
+            && early.contains("sora-craft")
             && early.contains("styles-index")
             && early.contains("read_design_skill"),
         "{early}"
@@ -188,7 +189,7 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
         .unwrap();
     let (elsewhere, _) = chat(&pool).await;
     assert_ne!(elsewhere, session_id);
-    read_skills(&pool, session_id, &["Sora-Craft"]).await;
+    read_skills(&pool, session_id, &["Sora-Taste", "Sora-Craft"]).await;
     let half = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
     assert!(
         half.contains("styles-index") && !half.contains("sora-craft"),

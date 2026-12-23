@@ -5,7 +5,7 @@
 //! emits an SVG, and rasterizes it to PNG via `resvg` so Sora can visually inspect every screen,
 //! component, or element she creates before showing it to the user.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -302,6 +302,7 @@ fn layout_pen_screens(
 ) -> Result<(Vec<LaidOutScreen>, Vec<String>, bool), String> {
     let doc = MergedPen::parse(files)?;
     let mut diagnostics = Vec::new();
+    let chosen_colours: HashSet<String> = doc.variables.values().filter(|variable| crate::taste_lint::serves_an_idea(variable)).flat_map(variable_colours).collect();
 
     // Lay out every top-level frame, carrying theme forward as OpenPencil does.
     let mut active_theme = "light".to_string();
@@ -339,6 +340,7 @@ fn layout_pen_screens(
             x: screen_x,
             y: screen_y,
             theme: screen_theme,
+            chosen_colours: chosen_colours.clone(),
             node,
         });
     }
@@ -1123,6 +1125,7 @@ struct LaidOutNode {
     opacity: f64,
     rotation: f64,
     clip: bool,
+    serves_an_idea: bool,
     fills: Vec<ResolvedFill>,
     radii: [f64; 4],
     stroke: Option<StrokeSpec>,
@@ -1138,6 +1141,7 @@ struct LaidOutScreen {
     x: f64,
     y: f64,
     theme: String,
+    chosen_colours: HashSet<String>,
     node: LaidOutNode,
 }
 
@@ -1154,6 +1158,7 @@ fn layout_node(
     let opacity = raw.get("opacity").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 1.0);
     let rotation = raw.get("rotation").and_then(Value::as_f64).unwrap_or(0.0);
     let clip = raw.get("clip").and_then(Value::as_bool).unwrap_or(false);
+    let serves_an_idea = crate::taste_lint::serves_an_idea(raw);
     let fills = resolve_fills(raw.get("fill"), ctx, diagnostics);
     let radii = parse_radii(raw.get("cornerRadius"), ctx, diagnostics);
     let stroke = parse_stroke(raw.get("stroke"), ctx, diagnostics);
@@ -1231,6 +1236,7 @@ fn layout_node(
             opacity,
             rotation,
             clip,
+            serves_an_idea,
             fills: Vec::new(),
             radii,
             stroke: Some(icon_stroke),
@@ -1351,6 +1357,7 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
+                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -1393,6 +1400,7 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
+                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -1467,6 +1475,7 @@ fn layout_node(
                     opacity,
                     rotation,
                     clip,
+                    serves_an_idea,
                     fills,
                     radii,
                     stroke,
@@ -1645,6 +1654,7 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
+                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -2383,7 +2393,15 @@ fn contrast_ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-fn canonical_hex6(color: &str) -> Option<String> {
+pub(crate) const DEFAULT_PURPLES: &[&str] = &["#6366f1", "#4f46e5", "#8b5cf6"];
+
+pub(crate) fn variable_colours(variable: &Value) -> Vec<String> {
+    let value = variable.get("value").unwrap_or(&Value::Null);
+    let per_theme = value.as_array().into_iter().flatten().filter_map(|entry| entry.get("value"));
+    per_theme.chain([value]).filter_map(Value::as_str).filter_map(canonical_hex6).collect()
+}
+
+pub(crate) fn canonical_hex6(color: &str) -> Option<String> {
     let (hex, _) = split_hex_alpha(color);
     let h = hex.strip_prefix('#')?;
     if h.len() == 6 {
@@ -2411,7 +2429,7 @@ fn rgb_chroma_hsl(rgb: [f64; 3]) -> (f64, f64, f64) {
     (chroma, sat, light)
 }
 
-struct ScreenTasteStats {
+struct ScreenTasteStats<'a> {
     font_sizes: Vec<f64>,
     total_frames: usize,
     stroked_frames: usize,
@@ -2426,6 +2444,7 @@ struct ScreenTasteStats {
     dark_screen_light_leaks: Vec<String>,
     photo_placeholders: usize,
     real_images: usize,
+    chosen_colours: &'a HashSet<String>,
 }
 
 pub(crate) const MISSING_PHOTOS: &str = "Taste (imagery)";
@@ -2530,11 +2549,10 @@ fn walk_taste(
                     }
                 }
                 if let Some(hex6) = canonical_hex6(raw) {
-                    const SLOP_INDIGOS: &[&str] = &["#6366f1", "#4f46e5", "#8b5cf6"];
                     const DEAD_GREYS: &[&str] = &["#cccccc", "#d1d5db", "#e5e7eb", "#9ca3af"];
                     let is_divider = node.w <= 3.0 || node.h <= 3.0;
-                    if SLOP_INDIGOS.contains(&hex6.as_str()) {
-                        if stats.slop_color_nodes.len() < 3 {
+                    if DEFAULT_PURPLES.contains(&hex6.as_str()) {
+                        if !node.serves_an_idea && !stats.chosen_colours.contains(&hex6) && stats.slop_color_nodes.len() < 3 {
                             stats.slop_color_nodes.push(format!(
                                 "`{}` uses default AI-slop indigo/violet `{hex6}`",
                                 node.id
@@ -2644,6 +2662,7 @@ fn is_design_system(id: &str, name: &str) -> bool {
 fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diagnostics: &mut Vec<String>) {
     for screen in screens {
         let is_ds = is_design_system(&screen.id, &screen.name);
+        let may_use_strong_colour = reference_mode || screen.node.serves_an_idea;
 
         let default_bg = if screen.theme == "dark" {
             [0.09, 0.09, 0.11]
@@ -2676,6 +2695,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
             dark_screen_light_leaks: Vec::new(),
             photo_placeholders: 0,
             real_images: 0,
+            chosen_colours: &screen.chosen_colours,
         };
 
         walk_taste(&screen.node, default_bg, None, true, root_is_dark, &mut stats);
@@ -2727,7 +2747,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
             ));
         }
 
-        if !reference_mode && !stats.neon_nodes.is_empty() {
+        if !may_use_strong_colour && !stats.neon_nodes.is_empty() {
             diagnostics.push(format!(
                 "Taste (neon) on `{}`: high-saturation neon on dark background ({}) — use clean neutral dark grounds (#09090B–#18181B) and a restrained accent.",
                 screen.id,
@@ -2735,7 +2755,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
             ));
         }
 
-        if !reference_mode && !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
+        if !may_use_strong_colour && !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
             let mut places = Vec::new();
             if let Some(hex) = &stats.root_tinted_surface {
                 places.push(format!("root canvas (`{hex}`)"));
@@ -2750,6 +2770,7 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diag
 
         let screen_area = (screen.node.w * screen.node.h).max(1.0);
         if !is_ds
+            && !screen.node.serves_an_idea
             && (stats.accent_fill_nodes >= 6
                 || (stats.accent_fill_nodes >= 4 && stats.accent_fill_area / screen_area > 0.15))
         {
@@ -3659,7 +3680,7 @@ mod tests {
         let ctx = ResolveCtx { vars: &doc.variables, components: &doc.components, theme: "light", images: &empty, fontdb: db.as_ref() };
         let mut diag = Vec::new();
         let node = layout_node(&doc.children[0], &ctx, None, None, None, &mut diag);
-        let screen = LaidOutScreen { id: "primitives-screen".into(), name: "Primitives".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
+        let screen = LaidOutScreen { id: "primitives-screen".into(), name: "Primitives".into(), x: 0.0, y: 0.0, theme: "light".into(), chosen_colours: HashSet::new(), node };
         let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
         assert!(svg.contains("<radialGradient"), "expected <radialGradient> in {svg}");
         assert!(svg.contains("<feMerge>"), "expected <feMerge> for multi-layer shadows in {svg}");
@@ -3722,7 +3743,7 @@ mod tests {
         let ellipsis_node = node.children[0].text.as_ref().unwrap();
         assert_eq!(ellipsis_node.lines.len(), 1);
         assert!(ellipsis_node.lines[0].ends_with('…'), "expected ellipsis in {:?}", ellipsis_node.lines);
-        let screen = LaidOutScreen { id: "type-screen".into(), name: "Typography".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
+        let screen = LaidOutScreen { id: "type-screen".into(), name: "Typography".into(), x: 0.0, y: 0.0, theme: "light".into(), chosen_colours: HashSet::new(), node };
         let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
         assert!(svg.contains(r#"font-variant-numeric="tabular-nums""#), "expected tabular-nums in {svg}");
     }
@@ -3902,6 +3923,72 @@ mod tests {
             "expected clipped-row diagnostic on clip:true frame, got: {:?}",
             shot.diagnostics
         );
+    }
+
+    #[test]
+    fn a_purple_part_is_a_cliche_until_it_says_which_idea_it_serves() {
+        let flagged = |on_part: &str, on_screen: &str| {
+            let pen = json!({"version": "1.0", "children": [{
+                "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900, "fill": "#FFFFFF", "context": on_screen,
+                "children": [{"type": "frame", "id": "ube", "width": 200, "height": 48, "fill": "#6366F1", "context": on_part}]
+            }]})
+            .to_string();
+            let found = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("home"), None).unwrap().diagnostics;
+            found.iter().any(|d| d.contains("Taste (palette)"))
+        };
+        assert!(flagged("", ""));
+        assert!(!flagged("idea: the colour of the ube filling", ""));
+        assert!(flagged("", "idea: a bakery seen from inside the oven"), "an idea for the whole screen doesn't explain a stray purple");
+    }
+
+    #[test]
+    fn a_purple_variable_that_says_its_idea_is_never_a_cliche_wherever_it_is_used() {
+        let flagged = |variable: Value| {
+            let pen = json!({"version": "1.0", "variables": {"brand": variable}, "children": [{
+                "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900, "fill": "#FFFFFF",
+                "children": [
+                    {"type": "frame", "id": "by-name", "width": 200, "height": 48, "fill": "$brand"},
+                    {"type": "frame", "id": "by-hex", "width": 200, "height": 48, "fill": "#6366f1"}
+                ]
+            }]})
+            .to_string();
+            let found = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("home"), None).unwrap().diagnostics;
+            found.iter().filter(|d| d.contains("Taste (palette)")).count()
+        };
+        assert_eq!(flagged(json!({"type": "color", "value": "#6366F1"})), 2);
+        assert_eq!(flagged(json!({"type": "color", "value": "#6366F1", "context": "idea: the brand's own violet"})), 0);
+        assert_eq!(flagged(json!({"type": "color", "value": [{"value": "#6366F1", "theme": {"theme": "light"}}], "context": "idea: the brand's own violet"})), 0);
+    }
+
+    #[test]
+    fn a_screen_that_says_its_idea_keeps_a_strong_colour_but_not_an_unreadable_one() {
+        let screen = |context: Option<&str>, ink: &str| {
+            let block = |n: u32| json!({"type": "rectangle", "id": format!("block-{n}"), "width": 200, "height": 100, "fill": "#FF1F3D"});
+            let mut frame = json!({
+                "type": "frame", "id": "poster", "name": "Poster", "x": 0, "y": 0, "width": 1280, "height": 1800,
+                "layout": "vertical", "padding": 24, "gap": 16, "fill": "#0B1F4B",
+                "children": [
+                    {"type": "text", "id": "title", "content": "Pesta rakyat", "fontSize": 96, "fill": ink},
+                    block(1), block(2), block(3), block(4), block(5), block(6)
+                ]
+            });
+            if let Some(context) = context {
+                frame["context"] = json!(context);
+            }
+            let pen = json!({"version": "1.0", "children": [frame]}).to_string();
+            render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("poster"), None).unwrap().diagnostics
+        };
+        let strong_colour = ["Taste (neon)", "Taste (surface neutrality)", "Taste (accent overuse)"];
+        let flagged = |found: &[String], check: &str| found.iter().any(|d| d.contains(check));
+
+        let without_a_reason = screen(None, "#FFFFFF");
+        let with_a_reason = screen(Some("idea: the red flags over the square"), "#FFFFFF");
+        for check in strong_colour {
+            assert!(flagged(&without_a_reason, check), "{check}: {without_a_reason:?}");
+            assert!(!flagged(&with_a_reason, check), "{check}: {with_a_reason:?}");
+        }
+        let unreadable = screen(Some("idea: the red flags over the square"), "#14285A");
+        assert!(flagged(&unreadable, "Taste (contrast)"), "{unreadable:?}");
     }
 
     #[test]

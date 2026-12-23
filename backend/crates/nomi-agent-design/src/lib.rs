@@ -470,11 +470,13 @@ mod tests {
     #[test]
     fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
         let core = DesignAgent::new().system_prompt();
-        assert!(core.contains("read_design_skill") && core.contains("sora-craft") && core.contains("styles-index"), "{core}");
-        for said in ["read_design_skill", "pen-format", "sora-craft", "sora-critique", "screenshot_preview"] {
+        assert!(core.contains("read_design_skill") && core.contains("sora-taste, sora-craft") && core.contains("styles-index"), "{core}");
+        assert!(core.contains("its idea in one sentence"), "each direction starts from an idea: {core}");
+        for said in ["read_design_skill", "pen-format", "sora-taste", "sora-craft", "sora-critique", "screenshot_preview"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
-        assert!(DESIGN_PREVIEW_RULES.contains("Taste wins"), "where her craft notes and Taste differ, Taste decides");
+        assert!(DESIGN_PREVIEW_RULES.contains("sora-taste wins"), "where the guides differ, her taste guide decides");
+        assert!(DESIGN_MEDIA_RULES.contains("sora-taste"), "decks, videos and posters follow it too");
     }
 
     #[test]
