@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use nomi_sandbox::plan::{backoff, StartLimiter};
-use nomi_sandbox::{CreateSpec, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxProvider, SandboxState, Ttl};
+use nomi_sandbox::{
+    CreateSpec, NetworkPolicy, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxInfo,
+    SandboxProvider, SandboxState, Ttl,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -217,6 +220,41 @@ type Exit = ReconcileOutcome;
 
 fn db<T>(result: Result<T, sqlx::Error>) -> Result<T, Exit> {
     result.map_err(|e| ReconcileOutcome::Failed(format!("database: {e}")))
+}
+
+fn network_policy_for_backend<'a>(
+    backend: &SandboxBackend,
+    policy: Option<&'a NetworkPolicy>,
+) -> Result<Option<&'a NetworkPolicy>, SandboxError> {
+    if matches!(backend, SandboxBackend::Fly { .. }) && policy.is_none() {
+        return Err(SandboxError::Refused(
+            "Fly Sprites requires an egress allowlist in Admin → Configuration → Sandbox".to_string(),
+        ));
+    }
+    Ok(policy)
+}
+
+async fn create_provider_sandbox(
+    provider: &dyn SandboxProvider,
+    spec: CreateSpec,
+    policy: Option<&NetworkPolicy>,
+) -> Result<SandboxInfo, SandboxError> {
+    match policy {
+        Some(policy) => provider.create_with_network_policy(spec, policy.clone()).await,
+        None => provider.create(spec).await,
+    }
+}
+
+async fn resume_provider_sandbox(
+    provider: &dyn SandboxProvider,
+    id: &SandboxId,
+    spec: ResumeSpec,
+    policy: Option<&NetworkPolicy>,
+) -> Result<SandboxInfo, SandboxError> {
+    if let Some(policy) = policy {
+        provider.set_network_policy(id, policy.clone()).await?;
+    }
+    provider.resume(id, spec).await
 }
 
 impl SandboxManager {
@@ -593,7 +631,11 @@ impl SandboxManager {
             idempotency_key: format!("nomi-project-{}-{n}", row.project_id),
             labels: BTreeMap::from([(PROJECT_LABEL.to_string(), row.project_id.to_string())]),
         };
-        let info = match self.provider.create(spec).await {
+        let policy = match self.network_policy() {
+            Ok(policy) => policy,
+            Err(e) => return Err(self.provider_failed(row, e).await),
+        };
+        let info = match create_provider_sandbox(self.provider.as_ref(), spec, policy).await {
             Ok(info) => info,
             Err(e) => return Err(self.provider_failed(row, e).await),
         };
@@ -678,7 +720,18 @@ impl SandboxManager {
                     SandboxState::Stopped => {
                         self.take_start(&row).await?;
                         self.set_state(project_id, State::Starting).await?;
-                        match self.provider.resume(&existing, ResumeSpec { ttl: self.ttl() }).await {
+                        let policy = match self.network_policy() {
+                            Ok(policy) => policy,
+                            Err(e) => return Ok(self.provider_failed(&row, e).await),
+                        };
+                        match resume_provider_sandbox(
+                            self.provider.as_ref(),
+                            &existing,
+                            ResumeSpec { ttl: self.ttl() },
+                            policy,
+                        )
+                        .await
+                        {
                             Ok(_) => {
                                 let mut conn = db(self.pool.acquire().await)?;
                                 db(store::note_auto_stop(&mut conn, project_id, &existing.0, self.assumed_auto_stop()).await)?;
@@ -892,6 +945,10 @@ impl SandboxManager {
     /// `auto_stop` as the provider is asked for it.
     fn ttl(&self) -> Ttl {
         Ttl::Seconds(self.cfg.auto_stop_secs)
+    }
+
+    fn network_policy(&self) -> Result<Option<&NetworkPolicy>, SandboxError> {
+        network_policy_for_backend(&self.cfg.backend, self.cfg.network_policy.as_ref())
     }
 
     /// The auto-stop deadline assumed when the provider reports none: `auto_stop` from now.
@@ -1152,11 +1209,59 @@ pub async fn sandbox_check_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nomi_sandbox::{FakeProvider, NetworkPolicy};
+    use serde_json::json;
 
     /// A renewal interval short enough for a test.
     const EVERY: Duration = Duration::from_millis(10);
     /// A lease a few renewals long.
     const LEASE: Duration = Duration::from_millis(35);
+
+    #[tokio::test]
+    async fn fly_create_and_resume_refuse_to_fall_back_without_policy_support() {
+        let provider = FakeProvider::new();
+        let policy = NetworkPolicy {
+            rules: vec![json!({ "domain": "registry.npmjs.org", "port": 443 })],
+        };
+        let spec = CreateSpec {
+            size: nomi_sandbox::Size::Small,
+            ttl: Ttl::Seconds(600),
+            from_snapshot: None,
+            idempotency_key: "nomi-project-test-0".to_string(),
+            labels: BTreeMap::new(),
+        };
+
+        let error = create_provider_sandbox(&provider, spec.clone(), Some(&policy))
+            .await
+            .expect_err("providers without egress support must not start unrestricted");
+        assert!(matches!(error, SandboxError::Other(_)));
+        assert!(provider.calls().is_empty(), "a policy request never falls back to plain create");
+
+        let created = provider.create(spec).await.unwrap();
+        provider.stop(&created.id, false).await.unwrap();
+        let error = resume_provider_sandbox(
+            &provider,
+            &created.id,
+            ResumeSpec { ttl: Ttl::Seconds(600) },
+            Some(&policy),
+        )
+            .await
+            .expect_err("resume must stop if it cannot set the egress policy first");
+        assert!(matches!(error, SandboxError::Other(_)));
+        assert_eq!(
+            provider.calls(),
+            vec![
+                "create nomi-project-test-0".to_string(),
+                format!("stop {} force=false", created.id.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn fly_creation_fails_closed_when_no_egress_policy_is_available() {
+        assert!(network_policy_for_backend(&SandboxBackend::Fly { image: None }, None).is_err());
+        assert!(network_policy_for_backend(&SandboxBackend::Boat, None).is_ok());
+    }
 
     #[test]
     fn a_huge_provider_wait_is_capped_and_never_panics() {

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use nomi_sandbox::{
-    CreateSpec, FakeProvider, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxProvider,
-    SandboxState, Size,
+    CreateSpec, FakeProvider, NetworkPolicy, PreviewUrl, ResumeSpec, SandboxError, SandboxId,
+    SandboxProvider, SandboxState, Size,
 };
 
 fn spec() -> CreateSpec {
@@ -33,6 +33,28 @@ async fn create_then_stop_then_resume_keeps_files() {
     assert_eq!(
         p.files(&info.id).get("/work/a.txt").map(Vec::as_slice),
         Some(&b"hi"[..])
+    );
+}
+
+#[tokio::test]
+async fn provider_without_network_policy_support_refuses_to_start_unrestricted() {
+    let p = FakeProvider::new();
+    let err = p
+        .create_with_network_policy(
+            spec(),
+            NetworkPolicy {
+                rules: vec![serde_json::json!({
+                    "action": "allow",
+                    "domain": "registry.npmjs.org"
+                })],
+            },
+        )
+        .await
+        .expect_err("unsupported providers must not ignore egress requirements");
+    assert!(matches!(err, SandboxError::Other(_)));
+    assert!(
+        p.calls().is_empty(),
+        "no sandbox was created without policy support"
     );
 }
 

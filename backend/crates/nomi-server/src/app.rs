@@ -588,6 +588,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/connections/google/callback",
             post(connections_routes::complete_google),
         )
+        .route("/api/routines", get(crate::routes::routines::list).post(crate::routes::routines::create))
+        .route("/api/routines/schedule", get(crate::routes::routines::schedule))
+        .route(
+            "/api/routines/:id",
+            get(crate::routes::routines::open).put(crate::routes::routines::edit).delete(crate::routes::routines::delete),
+        )
+        .route("/api/routines/:id/pause", post(crate::routes::routines::pause))
+        .route("/api/routines/:id/resume", post(crate::routes::routines::resume))
+        .route("/api/routines/:id/test", post(crate::routes::routines::test))
         .route(
             "/api/reminders",
             get(reminders_routes::list_reminders).post(reminders_routes::create_reminder),
@@ -1369,6 +1378,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/users/:id/subscription",
             get(plans_routes::admin_get_subscription).put(plans_routes::admin_put_subscription),
         )
+        .route("/api/inbox/requests", get(crate::routes::inbox::requests))
         .route("/api/notifications", get(notifications_routes::list))
         .route(
             "/api/notifications/unread",

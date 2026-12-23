@@ -25,6 +25,7 @@ pub enum Kind {
     Deploy,
     /// A project was moved into one of the person's organizations.
     Project,
+    Routine,
 }
 
 impl Kind {
@@ -36,6 +37,7 @@ impl Kind {
             Kind::Promo => "promo",
             Kind::Deploy => "deploy",
             Kind::Project => "project",
+            Kind::Routine => "routine",
         }
     }
 

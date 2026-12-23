@@ -113,6 +113,7 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
 #[derive(Serialize)]
 pub struct UnreadCount {
     pub unread: i64,
+    pub needs_you: i64,
     /// The newest unread one, for the app to pop up when it arrives.
     pub latest: Option<LatestNotification>,
 }
@@ -132,7 +133,10 @@ pub async fn unread(State(state): State<AppState>, AuthClaims(claims): AuthClaim
             .fetch_optional(&state.pool)
             .await
             .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load notifications"))?;
-    Ok(Json(UnreadCount { unread: unread_count(&state, claims.sub).await?, latest }))
+    let needs_you = super::inbox::count_waiting(&state.pool, claims.sub)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load notifications"))?;
+    Ok(Json(UnreadCount { unread: unread_count(&state, claims.sub).await?, needs_you, latest }))
 }
 
 /// `POST /api/notifications/:id/read`.

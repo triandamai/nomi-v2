@@ -41,6 +41,8 @@ pub mod domain;
 pub mod dynamic_agents;
 pub mod google_auth;
 pub mod home;
+pub mod inbox;
+pub mod routines;
 pub mod llm_models;
 pub mod model_options;
 pub mod provider_connections;
