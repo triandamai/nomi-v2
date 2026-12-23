@@ -6,13 +6,19 @@
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import BoardChooser from '$refs/components/BoardChooser.svelte';
+	import Dock from '$refs/components/Dock.svelte';
 	import EndlessWall from '$refs/components/EndlessWall.svelte';
+	import FloatingBar from '$refs/components/FloatingBar.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
 	import { GROUP_KEYS, GROUPS, labelOf } from '$refs/categories';
+	import { readSearch } from '$refs/search-query';
 	import type { Snapshot } from './$types';
 
 	let { data } = $props();
+
+	const HALF_THE_SCREEN = '0px 0px -50% 0px';
+	const wholeLibrary = new URLSearchParams();
 
 	const ref = $derived(data.ref);
 	const isRemoved = $derived(ref.state === 'hidden');
@@ -23,6 +29,7 @@
 	let chooser = $state<BoardChooser>();
 	let cameFromHere = $state(false);
 	let scroller = $state<HTMLDivElement>();
+	let isAtSimilar = $state(false);
 	afterNavigate(({ from, to, type }) => {
 		if (from?.url.pathname === to?.url.pathname) return;
 		cameFromHere = Boolean(from);
@@ -36,112 +43,137 @@
 		},
 	};
 
+	function watchSimilar(similar: HTMLElement) {
+		const watcher = new IntersectionObserver((entries) => (isAtSimilar = entries.at(-1)!.isIntersecting), { root: scroller, rootMargin: HALF_THE_SCREEN });
+		watcher.observe(similar);
+		return () => {
+			watcher.disconnect();
+			isAtSimilar = false;
+		};
+	}
+
 	const goBack = () => (cameFromHere ? history.back() : goto('/'));
 </script>
 
 <svelte:head><title>{ref.title} · Sora references</title></svelte:head>
 
 <SiteShell>
-	<div class="page" bind:this={scroller} data-nv-scroll>
-		<div class="tools">
-			<Button variant="ghost" size="sm" onclick={goBack}><Icon icon={ArrowLeft} />Back</Button>
-			{#if !isRemoved}
-				{#if ref.state === 'live' && ref.width}
-					<Button size="sm" onclick={() => chooser?.open([ref.id])}><Icon icon={LayoutDashboard} />Moodboard</Button>
-				{/if}
-				<Button size="sm" href="/ref/{ref.id}/edit" ariaLabel="Edit"><Icon icon={Pencil} /><span class="word">Edit</span></Button>
-				<form method="POST" action="?/remove" use:enhance>
-					<Button type="submit" size="sm" ariaLabel="Remove"><Icon icon={Trash2} /><span class="word">Remove</span></Button>
-				</form>
-				{#if isWaiting}
-					<form method="POST" action="?/add" use:enhance>
-						<Button type="submit" size="sm" variant="primary">Add to library</Button>
+	<div class="stage">
+		{#if isAtSimilar}
+			<div class="bars"><Dock params={wholeLibrary} input={readSearch(wholeLibrary)} opens="/" /></div>
+		{:else if !isRemoved}
+			<div class="bars">
+				<FloatingBar>
+					{#if ref.state === 'live' && ref.width}
+						<Button variant="ghost" onclick={() => chooser?.open([ref.id])}><Icon icon={LayoutDashboard} />Moodboard</Button>
+					{/if}
+					<Button variant="ghost" href="/ref/{ref.id}/edit"><Icon icon={Pencil} />Edit</Button>
+					<form method="POST" action="?/remove" use:enhance>
+						<Button type="submit" variant="ghost"><Icon icon={Trash2} />Remove</Button>
 					</form>
+					{#if isWaiting}
+						<form method="POST" action="?/add" use:enhance>
+							<Button type="submit" variant="primary">Add to library</Button>
+						</form>
+					{/if}
+				</FloatingBar>
+			</div>
+		{/if}
+		<div class="page" bind:this={scroller} data-nv-scroll>
+			<div class="back">
+				<Button variant="ghost" size="sm" onclick={goBack}><Icon icon={ArrowLeft} />Back</Button>
+			</div>
+			{#if isRemoved}
+				<Quiet line="“{ref.title}” is removed. Nobody can find it, and neither can Sora." heading>
+					<form method="POST" action="?/restore" use:enhance>
+						<Button type="submit" size="sm">Bring it back</Button>
+					</form>
+				</Quiet>
+			{:else}
+				<article>
+					{#if ref.width && ref.height}
+						<div class="picture">
+							<img src="/picture/{ref.id}/large" width={ref.width} height={ref.height} alt={ref.title} style:background-color={ref.palette[0]} />
+						</div>
+					{/if}
+					<div class="facts">
+						<div class="intro">
+							{#if isWaiting}<p class="quiet waiting">Waiting for a check{ref.savedBy ? `, saved by ${ref.savedBy}` : ''}. Look at the categories before you add it.</p>{/if}
+							<h1>{ref.title}</h1>
+							{#if ref.maker}<p class="quiet">{ref.maker}</p>{/if}
+							{#if ref.sourceUrl}
+								<a class="source" href={ref.sourceUrl} target="_blank" rel="noreferrer noopener">{sourceHost}<Icon icon={ExternalLink} size={14} /></a>
+							{:else}
+								<p class="quiet">No source link saved</p>
+							{/if}
+						</div>
+						{#if ref.take}
+							<div><h2>Take</h2><p>{ref.take}</p></div>
+						{/if}
+						{#if ref.skip}
+							<div><h2>Skip</h2><p>{ref.skip}</p></div>
+						{/if}
+						<dl>
+							{#each rows as { group, keys } (group)}
+								<div>
+									<dt>{GROUPS[group].label}</dt>
+									<dd>
+										{#each keys as key (key)}<a href="/?{group}={key}">{labelOf(group, key)}</a>{/each}
+									</dd>
+								</div>
+							{/each}
+							{#if ref.palette.length}
+								<div>
+									<dt>Colours</dt>
+									<dd class="colours">
+										{#each ref.palette as colour (colour)}<span><i style:background-color={colour}></i>{colour}</span>{/each}
+									</dd>
+								</div>
+							{/if}
+						</dl>
+						{#if ref.editedBy}<p class="quiet small">Last changed by {ref.editedBy}</p>{/if}
+					</div>
+				</article>
+				{#if data.similar.length}
+					<section {@attach watchSimilar}>
+						<h2>Similar designs</h2>
+						<EndlessWall refs={data.similar} total={data.similarTotal} page={data.page} label="Similar designs" columns={data.columns} {scroller} />
+					</section>
 				{/if}
 			{/if}
 		</div>
-		{#if isRemoved}
-			<Quiet line="“{ref.title}” is removed. Nobody can find it, and neither can Sora." heading>
-				<form method="POST" action="?/restore" use:enhance>
-					<Button type="submit" size="sm">Bring it back</Button>
-				</form>
-			</Quiet>
-		{:else}
-			<article>
-				{#if ref.width && ref.height}
-					<div class="picture">
-						<img src="/picture/{ref.id}/large" width={ref.width} height={ref.height} alt={ref.title} style:background-color={ref.palette[0]} />
-					</div>
-				{/if}
-				<div class="facts">
-					<div class="intro">
-						{#if isWaiting}<p class="quiet waiting">Waiting for a check{ref.savedBy ? `, saved by ${ref.savedBy}` : ''}. Look at the categories before you add it.</p>{/if}
-						<h1>{ref.title}</h1>
-						{#if ref.maker}<p class="quiet">{ref.maker}</p>{/if}
-						{#if ref.sourceUrl}
-							<a class="source" href={ref.sourceUrl} target="_blank" rel="noreferrer noopener">{sourceHost}<Icon icon={ExternalLink} size={14} /></a>
-						{:else}
-							<p class="quiet">No source link saved</p>
-						{/if}
-					</div>
-					{#if ref.take}
-						<div><h2>Take</h2><p>{ref.take}</p></div>
-					{/if}
-					{#if ref.skip}
-						<div><h2>Skip</h2><p>{ref.skip}</p></div>
-					{/if}
-					<dl>
-						{#each rows as { group, keys } (group)}
-							<div>
-								<dt>{GROUPS[group].label}</dt>
-								<dd>
-									{#each keys as key (key)}<a href="/?{group}={key}">{labelOf(group, key)}</a>{/each}
-								</dd>
-							</div>
-						{/each}
-						{#if ref.palette.length}
-							<div>
-								<dt>Colours</dt>
-								<dd class="colours">
-									{#each ref.palette as colour (colour)}<span><i style:background-color={colour}></i>{colour}</span>{/each}
-								</dd>
-							</div>
-						{/if}
-					</dl>
-					{#if ref.editedBy}<p class="quiet small">Last changed by {ref.editedBy}</p>{/if}
-				</div>
-			</article>
-			{#if data.similar.length}
-				<section>
-					<h2>Similar designs</h2>
-					<EndlessWall refs={data.similar} total={data.similarTotal} page={data.page} label="Similar designs" columns={data.columns} {scroller} />
-				</section>
-			{/if}
-		{/if}
 	</div>
 </SiteShell>
 
 <BoardChooser bind:this={chooser} />
 
 <style>
-	.page {
+	.stage {
+		position: relative;
 		display: flex;
 		min-height: 0;
 		flex: 1;
+	}
+
+	.bars {
+		position: absolute;
+		inset: 0;
+		z-index: 10;
+		pointer-events: none;
+	}
+
+	.page {
+		display: flex;
+		min-width: 0;
+		flex: 1;
 		flex-direction: column;
 		overflow-y: auto;
-		padding: 8px 24px 40px;
+		padding: 8px 24px calc(104px + env(safe-area-inset-bottom));
 	}
 
-	.tools {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding-bottom: 24px;
-	}
-
-	.tools > :global(:first-child) {
-		margin-inline: -8px auto;
+	.back {
+		margin-inline-start: -8px;
+		padding-bottom: 16px;
 	}
 
 	article {
@@ -282,6 +314,16 @@
 		font-weight: var(--nv-weight-medium);
 	}
 
+	@media (prefers-reduced-motion: no-preference) {
+		.bars {
+			transition: opacity var(--nv-dur-base) var(--nv-ease-out);
+
+			@starting-style {
+				opacity: 0;
+			}
+		}
+	}
+
 	@media (hover: hover) and (pointer: fine) {
 		:is(.source, dd a):hover {
 			text-decoration: underline;
@@ -302,11 +344,7 @@
 
 	@media (max-width: 768px) {
 		.page {
-			padding: 8px 16px calc(32px + env(safe-area-inset-bottom));
-		}
-
-		.word {
-			display: none;
+			padding: 8px 16px calc(88px + env(safe-area-inset-bottom));
 		}
 
 		.source,
