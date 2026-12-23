@@ -100,7 +100,7 @@ async function search(args: Arguments): Promise<ToolAnswer> {
 	const next = input.page < found.pageCount ? `For more, search again with page: ${input.page + 1} and mix: "${input.mix}".` : 'That is the last page.';
 	const words = text(`${found.total} designs fit. Page ${input.page} of ${found.pageCount}. ${next}\n\n${notes.map((ref, at) => describe(ref, at + 1)).join('\n\n')}`);
 	if (!withPictures || input.textCards) return { content: [words] };
-	return { content: [words, image(await contactSheet(await Promise.all(notes.map(({ id }) => pictureOf(id, 'small')))))] };
+	return { content: [words, image({ bytes: await contactSheet(await Promise.all(notes.map(({ id }) => pictureOf(id, 'small')))), mimeType: 'image/jpeg' })] };
 }
 
 async function open(args: Arguments): Promise<ToolAnswer> {

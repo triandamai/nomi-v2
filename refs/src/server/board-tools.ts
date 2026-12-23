@@ -86,7 +86,7 @@ async function show(board: Board, origin: string): Promise<ToolAnswer> {
 		return [`${at + 1}. ${isDesign(tile) ? `${board.designs[tile.ref].title} (id ${tile.ref})` : `Colour ${tile.colour}`}`];
 	});
 	const words = [`"${board.title}" (id ${board.id}), template ${board.template}. People see it here: ${origin}/boards/${board.id}`, ...lines];
-	return { content: [text(words.join('\n')), image(await boardPicture(board, (ref) => pictureOf(ref, 'small')))] };
+	return { content: [text(words.join('\n')), image({ bytes: await boardPicture(board, (ref) => pictureOf(ref, 'small')), mimeType: 'image/jpeg' })] };
 }
 
 async function make(args: Arguments, { keyId, origin }: Caller): Promise<ToolAnswer> {

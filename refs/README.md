@@ -80,4 +80,47 @@ The database tests wipe their database, so its name must end in `_test`. Without
 
 ## Put it online
 
-`docker build -f refs/Dockerfile .` from the repository root makes the image. It needs `DATABASE_URL`, `ORIGIN`, `REFS_SETUP_TOKEN` and the `S3_*` settings from `.env.example`. Behind a proxy, also set `ADDRESS_HEADER` (for example `X-Forwarded-For`), so the limit on wrong passwords counts each visitor and not the proxy. The image already sets `BODY_SIZE_LIMIT`, so agents can upload pictures up to 16 MB.
+The site runs on a Cloudflare Worker, with Postgres on our own servers and the pictures in an S3-compatible bucket. `wrangler.jsonc` names the Worker, its address and the settings that are no secret.
+
+1. Make the database, as described under [The database](#the-database).
+2. Put Hyperdrive in front of it, so that many visitors share a few database connections: `npx wrangler hyperdrive create nomi-refs --caching-disabled --connection-string=<address>`. Caching must be off: with it, people would see old boards, and a person who signed out would stay signed in for a minute. Add the id it prints to `wrangler.jsonc` as `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id>" }]`. Without it, every picture on a page opens its own database connection.
+3. Make a private bucket and a key that can read and write it.
+4. Set each secret with `npx wrangler secret put <name>`: `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `REFS_PORTAL_KEY`. Set `S3_REGION` in `wrangler.jsonc` if the bucket needs one.
+5. Give Portal the same key as `DESK_SIGN_IN_KEY`.
+6. Run `npm run deploy`.
+7. Fill the library from a computer: put the same database and `S3_*` settings in `.env`, leave `REFS_PICTURES_DIR` empty, and run the import.
+
+The Worker needs the paid Workers plan, because drawing a search sheet takes about a third of a second of computing. New pictures are made smaller by Cloudflare Images: two changes for each design an agent adds, and one a month for each larger design an agent opens. Searches and moodboards use none.
+
+To try the Worker on your computer, run `npm run build:worker`, then `npm run worker -- --env-file <file>` with the settings above and `DATABASE_URL` in that file.
+
+`src/server/platform.ts` has what only works on a computer, and `platform.worker.ts` the same for the Worker. The Worker build swaps one for the other.
+
+## The database
+
+Everything except the picture files is in Postgres: designs, people, sign-ins, agent keys and moodboards.
+
+| Table | What it holds |
+|---|---|
+| `refs` | Every design: title, maker, source, categories, what to take and skip, colours, picture size and state (live, waiting or removed) |
+| `boards` | Moodboards |
+| `people` | Who can sign in, with their role. Comes from Portal at each sign-in |
+| `sessions` | Open sign-ins. Only hashes |
+| `agent_keys` | Keys for agents. Only hashes, with how often each was used |
+| `invites` | Not used when people sign in with Portal |
+| `schema_migrations` | Which files in `migrations/` have run |
+
+Postgres 16 is what the tests use. No extensions are needed. The library takes about 10 MB, so the smallest disk is enough. Make an empty database with its own user:
+
+```sql
+CREATE ROLE refs LOGIN PASSWORD '<a long random password>';
+CREATE DATABASE refs OWNER refs;
+REVOKE CONNECT ON DATABASE refs FROM PUBLIC;
+```
+
+- Do not make the tables by hand. The site makes them on the first visit, and adds new ones after an update.
+- The user has to own the database, because it makes the tables. It needs no other rights on the server.
+- Hyperdrive connects over TLS and checks the certificate, so a self-signed one is refused unless its CA is uploaded to Cloudflare. If the database cannot have a public address, use a Cloudflare Tunnel.
+- With a firewall, let in [Cloudflare's addresses](https://www.cloudflare.com/ips/) and the computer that runs the import.
+- Leave room for at least 30 connections.
+- Make a daily backup. Moodboards, removed designs and designs added by agents are nowhere else.

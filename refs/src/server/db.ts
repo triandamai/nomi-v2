@@ -1,28 +1,52 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import postgres from 'postgres';
 import { migrate } from './migrate.ts';
 
-let client: postgres.Sql | null = null;
+const MOST_PER_REQUEST = 4;
+
+const ownDb = new AsyncLocalStorage<postgres.Sql>();
+let shared: postgres.Sql | null = null;
+let isReady = false;
 let ready: Promise<void> | null = null;
 
+const connect = (url: string, max: number) => postgres(url, { max, idle_timeout: 30, onnotice: () => {} });
+
 export function sql(): postgres.Sql {
-	if (!client) {
+	const own = ownDb.getStore();
+	if (own) return own;
+	if (!shared) {
 		const url = process.env.DATABASE_URL;
 		if (!url) throw new Error('DATABASE_URL is not set. Copy refs/.env.example to refs/.env and point it at Postgres.');
-		client = postgres(url, { max: 10, idle_timeout: 30, onnotice: () => {} });
+		shared = connect(url, 10);
 	}
-	return client;
+	return shared;
 }
 
-export function ensureReady(): Promise<void> {
-	ready ??= migrate(sql()).catch((problem) => {
+export async function runWithOwnDb<T>(url: string, run: () => Promise<T>, afterAnswer: (closing: Promise<unknown>) => void): Promise<T> {
+	const db = connect(url, MOST_PER_REQUEST);
+	try {
+		return await ownDb.run(db, run);
+	} finally {
+		afterAnswer(db.end({ timeout: 5 }));
+	}
+}
+
+async function prepare(): Promise<void> {
+	await migrate(sql());
+	isReady = true;
+}
+
+export async function ensureReady(): Promise<void> {
+	if (isReady) return;
+	if (ownDb.getStore()) return prepare();
+	ready ??= prepare().finally(() => {
 		ready = null;
-		throw problem;
 	});
 	return ready;
 }
 
 export async function closeDb(): Promise<void> {
-	await client?.end({ timeout: 5 });
-	client = null;
-	ready = null;
+	await shared?.end({ timeout: 5 });
+	shared = null;
+	isReady = false;
 }

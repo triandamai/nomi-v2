@@ -54,3 +54,9 @@ export async function openTestDb(): Promise<TestDb> {
 		close: closeDb,
 	};
 }
+
+const partsOf = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+
+export function isNearly(colour: string, wanted: string): boolean {
+	return partsOf(colour).every((part, i) => Math.abs(part - partsOf(wanted)[i]) <= 2);
+}

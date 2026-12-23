@@ -1,0 +1,23 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "nomi-refs",
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"compatibility_date": "2025-09-01",
+	"compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env", "global_fetch_strictly_public"],
+	"keep_vars": true,
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [{ "pattern": "refs.nomi.build", "custom_domain": true }],
+	"assets": {
+		"directory": ".svelte-kit/cloudflare",
+		"binding": "ASSETS"
+	},
+	"images": { "binding": "IMAGES" },
+	"placement": { "mode": "smart" },
+	"observability": { "enabled": true },
+	"vars": {
+		"REFS_EMAIL_DOMAIN": "nomi.build",
+		"REFS_PORTAL_URL": "https://portal.nomi.build",
+		"S3_REGION": "auto"
+	}
+}
