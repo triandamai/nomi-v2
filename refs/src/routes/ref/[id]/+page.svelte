@@ -137,7 +137,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding-bottom: 16px;
+		padding-bottom: 24px;
 	}
 
 	.tools > :global(:first-child) {
@@ -166,11 +166,12 @@
 
 	.facts {
 		position: sticky;
-		top: 0;
+		top: 24px;
 		display: flex;
 		flex-direction: column;
-		gap: 20px;
+		gap: 24px;
 		font-size: var(--nv-text-body);
+		line-height: 20px;
 	}
 
 	article:not(:has(.picture)) {
@@ -188,6 +189,7 @@
 	h1 {
 		font-size: var(--nv-text-lg);
 		font-weight: var(--nv-weight-medium);
+		line-height: 24px;
 		text-wrap: balance;
 	}
 
@@ -226,7 +228,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-		padding-top: 20px;
+		padding-top: 24px;
 		border-top: 1px solid var(--nv-border);
 	}
 
@@ -249,6 +251,10 @@
 	:is(.source, dd a):focus-visible {
 		outline: 2px solid var(--nv-accent);
 		outline-offset: 2px;
+	}
+
+	.colours {
+		row-gap: 4px;
 	}
 
 	.colours span {
@@ -286,7 +292,7 @@
 	@media (max-width: 900px) {
 		article {
 			grid-template-columns: minmax(0, 1fr);
-			gap: 20px;
+			gap: 24px;
 		}
 
 		.facts {
@@ -306,10 +312,11 @@
 		.source,
 		dd a {
 			min-height: 44px;
+			margin-block: -12px;
 		}
 
 		dd {
-			gap: 0 18px;
+			gap: 24px 18px;
 		}
 	}
 </style>
