@@ -41,6 +41,7 @@ async-trait = "0.1"
 axum = { version = "0.7", features = ["ws"] }
 hex = "0.4"
 nomi-agent-chitchat = { path = "../nomi-agent-chitchat" }
+nomi-agent-money = { path = "../nomi-agent-money" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 nomi-test-support = { path = "../nomi-test-support" }
 tower = { version = "0.4", features = ["util"] }

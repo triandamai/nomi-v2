@@ -2,97 +2,146 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::PgPool;
+use chrono_tz::Tz;
+use sqlx::pool::PoolConnection;
+use sqlx::postgres::PgListener;
+use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
+use nomi_agent_core::schedule::{next_run, Repeat};
 use nomi_agent_core::{AgentRegistry, LoopOutcome, NotificationDelivery};
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
 
 use nomi_server::bootstrap::build_embedding_provider_from_settings_or_env;
+use nomi_server::notifications::{Kind, Notice};
+use nomi_turn::routine_runs::{self, Ended};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
 /// Room for an agent's reply (thinking gets its own budget on top). A ceiling, not a target:
 /// plans, drafts and tables need far more than a chat line.
 const REMINDER_MAX_TOKENS: u32 = 8192;
 
-// pub, not pub(crate): backend/crates/nomi-server/tests/scheduler_worker.rs is a separate
-// integration-test crate and needs to call claim_next/process_claimed_job and construct/read
-// ClaimedJob directly to test the claim loop and job processing without spinning the infinite
-// polling loop in `run`.
+const RUN_REQUESTED_CHANNEL: &str = "routine_runs_channel";
+const NOTHING_TO_REPORT: &str = "NOTHING_TO_REPORT";
+const ONLY_WHEN_IT_MATTERS: &str = "Only write to the person if something needs their attention. If nothing does, reply with exactly NOTHING_TO_REPORT and nothing else.";
+
+const JOB_COLUMNS: &str = "j.id, j.session_id, j.user_id, j.target_agent_type, j.label, j.prompt, j.quiet, \
+     j.recurrence, j.recurrence_weekday, j.recurrence_day_of_month, j.run_at";
+const LIVING_OWNER: &str = "NOT EXISTS (SELECT 1 FROM users u WHERE u.id = j.user_id AND u.deleted_at IS NOT NULL)";
+
+#[derive(sqlx::FromRow)]
 pub struct ClaimedJob {
     pub id: Uuid,
     pub session_id: Uuid,
     pub user_id: Uuid,
     pub target_agent_type: String,
+    pub label: String,
     pub prompt: String,
+    pub quiet: bool,
     pub recurrence: Option<String>,
     pub recurrence_weekday: Option<i16>,
     pub recurrence_day_of_month: Option<i16>,
     pub run_at: DateTime<Utc>,
+    #[sqlx(default)]
+    pub test_run: Option<Uuid>,
 }
 
 pub async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error> {
-    let row: Option<(Uuid, Uuid, Uuid, String, String, Option<String>, Option<i16>, Option<i16>, DateTime<Utc>)> =
-        sqlx::query_as(
-            "WITH claimed AS ( \
-                 SELECT id FROM scheduled_jobs \
-                 WHERE status = 'active' AND run_at <= now() AND claimed_at IS NULL \
-                   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = scheduled_jobs.user_id AND u.deleted_at IS NOT NULL) \
-                 ORDER BY run_at \
-                 FOR UPDATE SKIP LOCKED \
-                 LIMIT 1 \
-             ) \
-             UPDATE scheduled_jobs SET claimed_at = now() \
-             WHERE id IN (SELECT id FROM claimed) \
-             RETURNING id, session_id, user_id, target_agent_type, prompt, recurrence, \
-                       recurrence_weekday, recurrence_day_of_month, run_at",
-        )
-        .fetch_optional(pool)
-        .await?;
-
-    Ok(row.map(
-        |(id, session_id, user_id, target_agent_type, prompt, recurrence, recurrence_weekday, recurrence_day_of_month, run_at)| ClaimedJob {
-            id,
-            session_id,
-            user_id,
-            target_agent_type,
-            prompt,
-            recurrence,
-            recurrence_weekday,
-            recurrence_day_of_month,
-            run_at,
-        },
+    sqlx::query_as(&format!(
+        "UPDATE scheduled_jobs j SET claimed_at = now() WHERE j.id = ( \
+             SELECT j.id FROM scheduled_jobs j \
+             WHERE j.status = 'active' AND j.run_at <= now() AND j.claimed_at IS NULL AND {LIVING_OWNER} \
+             ORDER BY j.run_at FOR UPDATE SKIP LOCKED LIMIT 1 \
+         ) RETURNING {JOB_COLUMNS}"
     ))
+    .fetch_optional(pool)
+    .await
 }
 
-pub(crate) use nomi_agent_core::scheduled_jobs::next_occurrence;
+pub async fn claim_test_run(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error> {
+    sqlx::query_as(&format!(
+        "UPDATE routine_runs r SET status = 'running', started_at = now() FROM scheduled_jobs j \
+         WHERE j.id = r.job_id AND r.id = ( \
+             SELECT r.id FROM routine_runs r JOIN scheduled_jobs j ON j.id = r.job_id \
+             WHERE r.status = 'queued' AND {LIVING_OWNER} ORDER BY r.created_at FOR UPDATE OF r SKIP LOCKED LIMIT 1 \
+         ) RETURNING {JOB_COLUMNS}, r.id AS test_run"
+    ))
+    .fetch_optional(pool)
+    .await
+}
 
-async fn finish_one_time_or_advance_recurring(pool: &PgPool, job: &ClaimedJob) {
-    match &job.recurrence {
-        Some(recurrence) => {
-            let next_run_at = next_occurrence(job.run_at, recurrence, job.recurrence_weekday, job.recurrence_day_of_month);
-            let _ = sqlx::query("UPDATE scheduled_jobs SET run_at = $2, claimed_at = NULL, last_fired_at = now() WHERE id = $1")
-                .bind(job.id)
-                .bind(next_run_at)
-                .execute(pool)
-                .await;
+pub async fn release_interrupted(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE routine_runs SET status = 'failed', finished_at = now() WHERE status = 'running' AND started_at < now() - interval '1 hour'")
+        .execute(pool)
+        .await?;
+    let cut_off: Vec<ClaimedJob> = sqlx::query_as(&format!(
+        "SELECT {JOB_COLUMNS} FROM scheduled_jobs j WHERE j.status = 'active' AND j.claimed_at < now() - interval '1 hour'"
+    ))
+    .fetch_all(pool)
+    .await?;
+    for job in cut_off {
+        let mut conn = pool.acquire().await?;
+        finish_one_time_or_advance_recurring(&mut conn, &job).await?;
+    }
+    Ok(())
+}
+
+async fn owner_zone(conn: &mut PoolConnection<Postgres>, user_id: Uuid) -> Tz {
+    nomi_agent_core::scheduled_jobs::get_user_timezone(conn, user_id).await.parse().unwrap_or(Tz::UTC)
+}
+
+async fn finish_one_time_or_advance_recurring(conn: &mut PoolConnection<Postgres>, job: &ClaimedJob) -> Result<(), sqlx::Error> {
+    let zone = owner_zone(conn, job.user_id).await;
+    let planned = job.run_at.with_timezone(&zone);
+    let repeat = job.recurrence.as_deref().and_then(|every| Repeat::parse(every, job.recurrence_weekday, job.recurrence_day_of_month, planned.date_naive()));
+    let Some(repeat) = repeat else {
+        return sqlx::query("UPDATE scheduled_jobs SET status = 'completed', last_fired_at = now() WHERE id = $1").bind(job.id).execute(&mut **conn).await.map(|_| ());
+    };
+    let next = next_run(job.run_at.max(Utc::now()), planned.time(), repeat, zone);
+    sqlx::query("UPDATE scheduled_jobs SET run_at = CASE WHEN run_at = $3 THEN $2 ELSE run_at END, claimed_at = NULL, last_fired_at = now() WHERE id = $1")
+        .bind(job.id)
+        .bind(next)
+        .bind(job.run_at)
+        .execute(&mut **conn)
+        .await
+        .map(|_| ())
+}
+
+async fn start_run(conn: &mut PoolConnection<Postgres>, job: &ClaimedJob) -> Result<Uuid, sqlx::Error> {
+    if let Some(run) = job.test_run {
+        return Ok(run);
+    }
+    sqlx::query_scalar("INSERT INTO routine_runs (job_id, trigger, status, started_at) VALUES ($1, 'schedule', 'running', now()) RETURNING id")
+        .bind(job.id)
+        .fetch_one(&mut **conn)
+        .await
+}
+
+async fn say_in_chat(conn: &mut PoolConnection<Postgres>, mqtt: Option<&MqttPublisher>, session_id: Uuid, author: &str, text: &str) {
+    let posted: Result<Uuid, sqlx::Error> =
+        sqlx::query_scalar("INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id")
+            .bind(session_id)
+            .bind(text)
+            .bind(author)
+            .fetch_one(&mut **conn)
+            .await;
+    match (posted, mqtt) {
+        (Ok(message_id), Some(publisher)) => {
+            let _ = publisher.publish(session_id, &StreamEnvelope::MessageCreated { message_id }).await;
         }
-        None => {
-            let _ = sqlx::query("UPDATE scheduled_jobs SET status = 'completed', last_fired_at = now() WHERE id = $1")
-                .bind(job.id)
-                .execute(pool)
-                .await;
-        }
+        (Err(e), _) => tracing::error!(error = %e, %session_id, "scheduler worker: couldn't post a routine's result"),
+        _ => {}
     }
 }
 
-/// Runs one claimed job to completion: looks up its target agent, runs a real agent turn with
-/// `job.prompt` as the task, posts the result as a chat message authored by the target agent
-/// itself (not "Supervisor" — a fired reminder is the literal deliverable the user asked for, not
-/// a background status report), calls `notification.deliver` best-effort, then either completes
-/// (one-time) or advances `run_at` (recurring). Exposed as a standalone function (rather than
-/// inlined into `run`'s loop) so it's directly testable without spinning the infinite polling loop.
+async fn tell_inbox(pool: &PgPool, job: &ClaimedJob, title: String, body: String) {
+    let notice = Notice { kind: Kind::Routine, title, body, link: Some(format!("/chat/{}", job.session_id)) };
+    if let Err(e) = nomi_server::notifications::send(pool, job.user_id, notice).await {
+        tracing::warn!(error = %e, job_id = %job.id, "scheduler worker: couldn't send a routine's result to the inbox");
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn process_claimed_job(
     pool: &PgPool,
@@ -106,23 +155,25 @@ pub async fn process_claimed_job(
 ) {
     let Some(agent) = registry.find(&job.target_agent_type) else {
         tracing::warn!(job_id = %job.id, target = %job.target_agent_type, "scheduler worker: unknown target agent, cancelling job");
-        let _ = sqlx::query("UPDATE scheduled_jobs SET status = 'cancelled', cancelled_at = now() WHERE id = $1")
-            .bind(job.id)
-            .execute(pool)
-            .await;
+        let _ = sqlx::query("UPDATE scheduled_jobs SET status = 'cancelled', cancelled_at = now() WHERE id = $1").bind(job.id).execute(pool).await;
         return;
     };
 
-    let mut conn = match pool.acquire().await {
-        Ok(conn) => conn,
+    let started = async {
+        let mut conn = pool.acquire().await?;
+        let run = start_run(&mut conn, &job).await?;
+        Ok::<_, sqlx::Error>((conn, run))
+    };
+    let (mut conn, run) = match started.await {
+        Ok(started) => started,
         Err(e) => {
-            tracing::warn!(job_id = %job.id, error = %e, "scheduler worker: failed to acquire connection");
+            tracing::warn!(job_id = %job.id, error = %e, "scheduler worker: couldn't start a run");
             return;
         }
     };
 
-    let messages = vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: job.prompt.clone() }] }];
-
+    let task = if job.quiet { format!("{}\n\n{ONLY_WHEN_IT_MATTERS}", job.prompt) } else { job.prompt.clone() };
+    let messages = vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: task }] }];
     let outcome = nomi_agent_core::run_agent_turn(
         &mut conn,
         mqtt.map(|m| (m, job.id)),
@@ -139,80 +190,61 @@ pub async fn process_claimed_job(
     )
     .await;
 
-    match outcome {
-        // Said out loud or shown as a view: it's already in the chat; the notification carries its words.
-        Ok(LoopOutcome::Posted { text, .. }) => {
-            let _ = notification.deliver(job.user_id, &text).await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
-        }
+    let recorded = match outcome {
+        Ok(LoopOutcome::Reply { text, .. }) if job.quiet && text.contains(NOTHING_TO_REPORT) => routine_runs::finish(&mut conn, run, Ended::Quiet, None).await,
         Ok(LoopOutcome::Reply { text, .. }) | Ok(LoopOutcome::Completed { summary: text, .. }) => {
-            let message_id: Option<Uuid> = sqlx::query_scalar(
-                "INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id",
-            )
-            .bind(job.session_id)
-            .bind(&text)
-            .bind(agent.display_name().as_ref())
-            .fetch_one(&mut *conn)
-            .await
-            .ok();
-            if let (Some(message_id), Some(publisher)) = (message_id, mqtt) {
-                let _ = publisher.publish(job.session_id, &StreamEnvelope::MessageCreated { message_id }).await;
-            }
+            say_in_chat(&mut conn, mqtt, job.session_id, agent.display_name().as_ref(), &text).await;
             let _ = notification.deliver(job.user_id, &text).await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
+            tell_inbox(pool, &job, job.label.clone(), routine_runs::summary(&text)).await;
+            routine_runs::finish(&mut conn, run, Ended::Done, Some(&text)).await
         }
-        // A fired reminder whose agent hands the work to a specialist: queue it in the background.
+        Ok(LoopOutcome::Posted { text, .. }) | Ok(LoopOutcome::AwaitingAnswer { text, .. }) => {
+            let _ = notification.deliver(job.user_id, &text).await;
+            tell_inbox(pool, &job, job.label.clone(), routine_runs::summary(&text)).await;
+            routine_runs::finish(&mut conn, run, Ended::Done, Some(&text)).await
+        }
         Ok(LoopOutcome::HandOff { target_agent, task }) => {
             let _ = nomi_agent_core::delegation::create_delegation(&mut conn, mqtt.map(|p| (p, job.id)), job.session_id, &job.target_agent_type, &target_agent, &task, job.user_id)
                 .await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
+            routine_runs::finish(&mut conn, run, Ended::Done, None).await
         }
-        // The user stopped their agents while this run was in flight. Only this run ends; a
-        // recurring reminder still fires next time.
-        Ok(LoopOutcome::Cancelled) => {
-            tracing::info!(job_id = %job.id, "scheduler worker: fired reminder was stopped by the user");
-            finish_one_time_or_advance_recurring(pool, &job).await;
-        }
-        // The agent asked the person something; the card is already in the chat.
-        Ok(LoopOutcome::AwaitingAnswer { text, .. }) => {
-            let _ = notification.deliver(job.user_id, &text).await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
-        }
-        Ok(LoopOutcome::AwaitingApproval { .. }) => {
-            tracing::info!(job_id = %job.id, "scheduler worker: fired reminder needed a tool approval it can't get unattended");
-            let notice = "Your reminder needed a tool approval it can't get automatically, so it didn't complete.";
-            let _ = sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3)")
-                .bind(job.session_id)
-                .bind(notice)
-                .bind(agent.display_name().as_ref())
-                .execute(&mut *conn)
-                .await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
-        }
+        Ok(LoopOutcome::Cancelled) => routine_runs::finish(&mut conn, run, Ended::Stopped, None).await,
+        Ok(LoopOutcome::AwaitingApproval { message_id }) => routine_runs::wait_for(&mut conn, run, message_id).await,
         Err(e) => {
-            tracing::warn!(job_id = %job.id, error = %e, "scheduler worker: fired reminder failed");
+            tracing::warn!(job_id = %job.id, error = %e, "scheduler worker: a routine's run failed");
             let locale = nomi_agent_core::user_locale(&mut conn, job.user_id).await;
             let sorry = locale.tf("turn.scheduled_failed", &[("reason", &e.user_message_in(locale))]);
-            let _ = sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3)")
-                .bind(job.session_id)
-                .bind(&sorry)
-                .bind(agent.display_name().as_ref())
-                .execute(&mut *conn)
-                .await;
-            finish_one_time_or_advance_recurring(pool, &job).await;
+            say_in_chat(&mut conn, mqtt, job.session_id, agent.display_name().as_ref(), &sorry).await;
+            tell_inbox(pool, &job, locale.tf("routine.failed_title", &[("name", &job.label)]), locale.t("routine.failed_body")).await;
+            routine_runs::finish(&mut conn, run, Ended::Failed, Some(&sorry)).await
+        }
+    };
+    if let Err(e) = recorded {
+        tracing::error!(error = %e, job_id = %job.id, "scheduler worker: couldn't record how a run ended");
+    }
+    if job.test_run.is_none() {
+        if let Err(e) = finish_one_time_or_advance_recurring(&mut conn, &job).await {
+            tracing::error!(error = %e, job_id = %job.id, "scheduler worker: couldn't plan the next run");
         }
     }
 
-    // This run streamed its progress into the chat under its own turn id; close it so the chat
-    // stops showing it as working.
     if let Some(publisher) = mqtt {
         let _ = publisher.publish(job.session_id, &StreamEnvelope::TurnCompleted { turn_job_id: job.id, message_id: Uuid::nil() }).await;
     }
 }
 
-/// Runs the scheduler-worker loop forever: every `POLL_INTERVAL`, claims and fires every due
-/// `scheduled_jobs` row. Poll-only, unlike `delegation_worker.rs`'s LISTEN/NOTIFY — the trigger
-/// here is elapsed time, not a row insert, so there's nothing useful for a notify to wake early.
+async fn claim_any(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error> {
+    match claim_test_run(pool).await? {
+        Some(job) => Ok(Some(job)),
+        None => claim_next(pool).await,
+    }
+}
+
+async fn until_due_or_asked(listener: &mut Option<PgListener>) {
+    let Some(asked) = listener else { return tokio::time::sleep(POLL_INTERVAL).await };
+    let _ = tokio::time::timeout(POLL_INTERVAL, asked.recv()).await;
+}
+
 pub async fn run(
     pool: PgPool,
     mqtt: MqttPublisher,
@@ -225,15 +257,24 @@ pub async fn run(
     tracing::info!("scheduler worker: polling for due reminders every {:?}", POLL_INTERVAL);
     let registry = nomi_server::build_agent_registry(&pool, project_storage.clone(), nomi_server::build_tool_catalog(project_storage));
 
-    loop {
-        tokio::time::sleep(POLL_INTERVAL).await;
+    let mut asked = PgListener::connect_with(&pool).await.ok();
+    if let Some(listener) = asked.as_mut() {
+        if let Err(e) = listener.listen(RUN_REQUESTED_CHANNEL).await {
+            tracing::warn!(error = %e, "scheduler worker: test runs wait for the next poll");
+        }
+    }
 
-        // Projects' own domains and live apps' addresses, each looked at every few minutes.
+    loop {
+        until_due_or_asked(&mut asked).await;
+        if let Err(e) = release_interrupted(&pool).await {
+            tracing::error!(error = %e, "scheduler worker: couldn't release runs a restart cut off");
+        }
+
         nomi_server::routes::custom_domains::recheck_due(&pool).await;
         nomi_server::routes::site_visits::probe_due(&pool, &http_client).await;
 
         loop {
-            let claimed = match claim_next(&pool).await {
+            let claimed = match claim_any(&pool).await {
                 Ok(Some(job)) => job,
                 Ok(None) => break,
                 Err(e) => {
@@ -248,57 +289,5 @@ pub async fn run(
 
             process_claimed_job(&pool, Some(&mqtt), s3.as_ref(), provider.as_ref(), embedding_provider.as_ref(), &registry, notification.as_ref(), claimed).await;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::TimeZone;
-
-    #[test]
-    fn daily_advances_by_exactly_24_hours() {
-        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "daily", None, None);
-        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 21, 11, 0, 0).unwrap());
-    }
-
-    #[test]
-    fn weekly_advances_to_the_next_matching_weekday() {
-        // 2026-09-20 is a Sunday (weekday 0). Target weekday 3 = Wednesday.
-        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "weekly", Some(3), None);
-        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 23, 11, 0, 0).unwrap());
-    }
-
-    #[test]
-    fn weekly_rolls_a_full_week_when_today_already_matches() {
-        // 2026-09-20 is a Sunday (weekday 0). Target weekday 0 = Sunday.
-        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "weekly", Some(0), None);
-        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 27, 11, 0, 0).unwrap());
-    }
-
-    #[test]
-    fn monthly_advances_to_the_next_month_same_day() {
-        let from = Utc.with_ymd_and_hms(2026, 9, 15, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "monthly", None, Some(15));
-        assert_eq!(next, Utc.with_ymd_and_hms(2026, 10, 15, 11, 0, 0).unwrap());
-    }
-
-    #[test]
-    fn monthly_clamps_to_the_target_months_last_day() {
-        // day_of_month = 31 scheduled from January lands on February's last valid day (28, 2026
-        // is not a leap year), not an invalid date and not rolling into March.
-        let from = Utc.with_ymd_and_hms(2026, 1, 31, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "monthly", None, Some(31));
-        assert_eq!(next, Utc.with_ymd_and_hms(2026, 2, 28, 11, 0, 0).unwrap());
-    }
-
-    #[test]
-    fn monthly_wraps_from_december_into_january_of_the_next_year() {
-        let from = Utc.with_ymd_and_hms(2026, 12, 10, 11, 0, 0).unwrap();
-        let next = next_occurrence(from, "monthly", None, Some(10));
-        assert_eq!(next, Utc.with_ymd_and_hms(2027, 1, 10, 11, 0, 0).unwrap());
     }
 }

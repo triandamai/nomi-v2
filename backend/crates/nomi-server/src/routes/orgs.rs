@@ -1272,6 +1272,7 @@ pub struct MyInvite {
     /// Projects in the workspace.
     pub projects: i64,
     pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
     #[sqlx(skip)]
     pub project: Option<MyInviteProject>,
     #[serde(skip)]
@@ -1291,15 +1292,17 @@ pub struct MyInvites {
     pub invites: Vec<MyInvite>,
 }
 
-/// `GET /api/invites`: the open invites to the signed-in person's addresses, newest first, for
-/// workspaces they aren't in yet.
-pub async fn list_my_invites(
-    State(state): State<AppState>,
-    AuthClaims(claims): AuthClaims,
-) -> Result<Json<MyInvites>, ApiError> {
-    let emails = my_emails(&state.pool, claims.sub).await?;
+pub(crate) const OPEN_INVITES: &str = "FROM org_invites i \
+     JOIN organizations o ON o.id = i.org_id AND o.deleted_at IS NULL \
+     LEFT JOIN projects pr ON pr.id = i.project_id \
+     WHERE lower(i.email) IN (SELECT lower(email) FROM web_credentials WHERE user_id = $1 \
+                              UNION SELECT lower(email) FROM google_identities WHERE user_id = $1) \
+       AND i.used_at IS NULL AND i.declined_at IS NULL AND i.expires_at > now() \
+       AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = i.org_id AND m.user_id = $1 AND m.status = 'active')";
+
+pub(crate) async fn open_invites(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Vec<MyInvite>, sqlx::Error> {
     let mut invites: Vec<MyInvite> = sqlx::query_as(&format!(
-        "SELECT i.code, i.org_id, o.name AS org_name, i.role, i.expires_at, \
+        "SELECT i.code, i.org_id, o.name AS org_name, i.role, i.expires_at, i.created_at, \
                 (SELECT count(*) FROM projects p WHERE p.org_id = i.org_id) AS projects, \
                 i.project_id, pr.name AS project_name, \
                 (SELECT {NAME_SQL} FROM users u \
@@ -1307,23 +1310,26 @@ pub async fn list_my_invites(
                    LEFT JOIN web_credentials w ON w.user_id = u.id \
                    LEFT JOIN google_identities g ON g.user_id = u.id \
                    WHERE u.id = i.invited_by) AS inviter \
-         FROM org_invites i \
-         JOIN organizations o ON o.id = i.org_id AND o.deleted_at IS NULL \
-         LEFT JOIN projects pr ON pr.id = i.project_id \
-         WHERE lower(i.email) = ANY($1) AND i.used_at IS NULL AND i.declined_at IS NULL AND i.expires_at > now() \
-           AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = i.org_id AND m.user_id = $2 AND m.status = 'active') \
-         ORDER BY i.created_at DESC"
+         {OPEN_INVITES} ORDER BY i.created_at DESC"
     ))
-    .bind(&emails)
-    .bind(claims.sub)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("failed to list invites"))?;
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
     for invite in &mut invites {
         if let (Some(id), Some(name)) = (invite.project_id, invite.project_name.clone()) {
             invite.project = Some(MyInviteProject { id, name });
         }
     }
+    Ok(invites)
+}
+
+/// `GET /api/invites`: the open invites to the signed-in person's addresses, newest first, for
+/// workspaces they aren't in yet.
+pub async fn list_my_invites(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<Json<MyInvites>, ApiError> {
+    let invites = open_invites(&state.pool, claims.sub).await.map_err(internal("failed to list invites"))?;
     Ok(Json(MyInvites { invites }))
 }
 

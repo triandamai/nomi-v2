@@ -161,6 +161,9 @@ email:
   privacy: "Kebijakan Privasi"
   terms: "Syarat dan Ketentuan"
   notification_settings: "Pengaturan notifikasi"
+routine:
+  failed_title: "%{name} belum selesai"
+  failed_body: "Buka obrolannya untuk melihat yang terjadi, atau jalankan lagi."
 notify:
   open_in_app: "Buka Nomi lalu ke %{where} untuk melihatnya."
   open_button: "Buka di Nomi"
