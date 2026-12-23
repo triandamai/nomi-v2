@@ -13,7 +13,7 @@ export function textOf(args: Arguments, name: string, longest = LONGEST_TEXT): s
 	if (typeof value !== 'string') throw new BadArgument(`"${name}" must be text.`);
 	if (value.includes('\0')) throw new BadArgument(`"${name}" has a character that cannot be used.`);
 	if (value.length > longest) throw new BadArgument(`"${name}" can have at most ${longest} characters.`);
-	return value.trim() || undefined;
+	return value.replace(/\s+/g, ' ').trim() || undefined;
 }
 
 function yesOrNo(args: Arguments, name: string, otherwise: boolean): boolean {

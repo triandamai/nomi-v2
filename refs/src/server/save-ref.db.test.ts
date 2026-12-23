@@ -98,6 +98,12 @@ suite('saving a design with an agent', () => {
 		expect((await call('search_refs', { topics: 'coffee' })).text).toContain('Kopi Tuku menu board');
 	});
 
+	it('keeps every text on one line, so other agents can read the list', async () => {
+		const { id } = await save({ title: 'Two\nlines', take: 'One idea.\n\nAnd why.' });
+		const [saved] = await sql()`SELECT title, take FROM refs WHERE id = ${id}`;
+		expect({ ...saved }).toEqual({ title: 'Two lines', take: 'One idea. And why.' });
+	});
+
 	it('takes one picture per upload address, and lets the agent try again after a bad one', async () => {
 		const { id, token } = await save({ title: 'Warung sign' });
 		expect(await upload(token, 'not a picture')).toMatchObject({ status: 400, text: expect.stringContaining('PNG, JPEG, WebP, AVIF or GIF') });
