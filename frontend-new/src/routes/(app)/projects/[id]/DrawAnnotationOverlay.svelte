@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUpRight, Pen, Send, Square, Trash2, Undo2, X } from '@lucide/svelte';
+	import { ArrowUpRight, Pen, Send, SquarePlus, Trash2, Undo2, X } from '@lucide/svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 
 	type DrawTool = 'freehand' | 'arrow' | 'box';
@@ -240,7 +240,7 @@
 					<ArrowUpRight size={15} strokeWidth={1.9} aria-hidden="true" />
 				</button>
 				<button type="button" class="da-tool" data-active={tool === 'box' ? 'true' : undefined} aria-pressed={tool === 'box'} aria-label="Box" onclick={() => (tool = 'box')}>
-					<Square size={15} strokeWidth={1.9} aria-hidden="true" />
+					<SquarePlus size={15} strokeWidth={1.9} aria-hidden="true" />
 				</button>
 				<span class="da-sep" aria-hidden="true"></span>
 				<button type="button" class="da-tool" aria-label="Undo" disabled={strokes.length === 0 || sending} onclick={undo}>

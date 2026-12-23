@@ -13,7 +13,7 @@ describe('MessageUser states', () => {
 	it('shows it is sending, a little faded', async () => {
 		const { container } = await render(MessageUser, { text: 'Kirim bukti transfer ke Bu Sri ya', status: 'sending' });
 		await expect.element(page.getByText('sending…')).toBeVisible();
-		expect(container.querySelector('svg.lucide-loader-circle')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-loader-pinwheel')).not.toBeNull();
 		expect(getComputedStyle(page.getByText('Kirim bukti transfer ke Bu Sri ya').element()).opacity).toBe('0.85');
 	});
 

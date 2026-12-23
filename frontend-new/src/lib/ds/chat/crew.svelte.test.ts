@@ -38,7 +38,7 @@ describe('Hand-off and limits', () => {
 				{ agent: 'nomi', title: "Open Netflix's cancel page", detail: 'netflix.com/cancelplan', href: 'https://netflix.com/cancelplan', external: true },
 			],
 		});
-		expect(container.querySelector('svg.lucide-shield')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-shield-check')).not.toBeNull();
 		await page.getByRole('button', { name: /Remind me 3 days before the next charge/ }).click();
 		expect(onclick).toHaveBeenCalledOnce();
 		const link = page.getByRole('link', { name: /Open Netflix's cancel page/ });
@@ -157,8 +157,8 @@ describe('Background work and session', () => {
 		await expect.element(page.getByText('Supervisor stopped 3 tasks')).toBeVisible();
 		expect(page.getByRole('listitem').elements()).toHaveLength(3);
 		expect(container.querySelector('svg.lucide-check')).not.toBeNull();
-		expect(container.querySelector('svg.lucide-square')).not.toBeNull();
-		expect(container.querySelector('svg.lucide-circle-dashed')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-octagon-x')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-clock')).not.toBeNull();
 		await expect.element(page.getByText('Nothing that left Nomi was undone.')).toBeVisible();
 		await page.getByRole('button', { name: 'Resume' }).click();
 		expect(onresume).toHaveBeenCalledOnce();
