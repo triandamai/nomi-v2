@@ -3,15 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestEvent } from '@sveltejs/kit';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PUT } from '../routes/api/uploads/[token]/+server';
 import { setUp, type Person } from './accounts';
 import { makeKey, recordKeyUse, turnOffKey, type Agent } from './agent-keys';
 import { sql } from './db';
 import { answerMcp } from './mcp';
+import { platform } from './platform';
 import { openRef, pictureTag, setRemoved } from './refs';
 import { approveRef, countWaiting, waitingRefs } from './save-ref';
-import { openTestDb, type TestDb } from './test-db';
+import { isNearly, openTestDb, type TestDb } from './test-db';
 
 const suite = process.env.REFS_TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -47,7 +48,7 @@ suite('saving a design with an agent', () => {
 		return { text: result.content[0].text as string, isError: Boolean(result.isError) };
 	};
 	const upload = async (token: string, body: BodyInit) => {
-		const request = new Request(`https://refs.nomi.build/api/uploads/${token}`, { method: 'PUT', body });
+		const request = new Request(`https://refs.nomi.build/api/uploads/${token}`, { method: 'PUT', body, ...(body instanceof ReadableStream && { duplex: 'half' }) });
 		const response = await PUT({ params: { token }, request } as unknown as RequestEvent & Parameters<typeof PUT>[0]);
 		return { status: response.status, text: await response.text() };
 	};
@@ -88,7 +89,7 @@ suite('saving a design with an agent', () => {
 
 		expect((await upload(token, await picture('#cc2200'))).status).toBe(200);
 		expect((await waitingRefs()).map((ref) => ref.id)).toEqual([id]);
-		expect(await openRef(id)).toMatchObject({ state: 'waiting', title: 'Kopi Tuku menu board', maker: 'Studio Sejauh', topics: ['coffee'], width: 800, savedBy: 'Claude Code', palette: ['#cc2200'] });
+		expect(await openRef(id)).toMatchObject({ state: 'waiting', title: 'Kopi Tuku menu board', maker: 'Studio Sejauh', topics: ['coffee'], width: 800, savedBy: 'Claude Code', palette: [expect.toSatisfy((colour: string) => isNearly(colour, '#cc2200'))] });
 		expect(await pictureTag(id)).not.toBeNull();
 		expect((await call('search_refs', { topics: 'coffee' })).text).toContain('No design fits');
 		expect((await call('open_ref', { id })).isError).toBe(true);
@@ -106,13 +107,13 @@ suite('saving a design with an agent', () => {
 
 	it('takes one picture per upload address, and lets the agent try again after a bad one', async () => {
 		const { id, token } = await save({ title: 'Warung sign' });
-		expect(await upload(token, 'not a picture')).toMatchObject({ status: 400, text: expect.stringContaining('PNG, JPEG, WebP, AVIF or GIF') });
+		expect(await upload(token, 'not a picture')).toMatchObject({ status: 400, text: expect.stringContaining('PNG, JPEG, WebP or GIF') });
 		expect((await upload(token, '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"/>')).status).toBe(400);
 		expect((await upload(token, await picture('#0044cc', 200))).text).toContain('at least 400 pixels wide');
 		expect((await upload(token, await picture('#0044cc'))).status).toBe(200);
 		expect((await upload(token, await picture('#00cc44'))).status).toBe(404);
 		expect((await upload('made-up', await picture('#00cc44'))).status).toBe(404);
-		expect((await openRef(id))?.palette).toEqual(['#0044cc']);
+		expect((await openRef(id))?.palette).toEqual([expect.toSatisfy((colour: string) => isNearly(colour, '#0044cc'))]);
 	});
 
 	it('keeps one picture when two arrive at the same address together', async () => {
@@ -157,6 +158,38 @@ suite('saving a design with an agent', () => {
 		expect(await upload(token, noise.subarray(0, noise.length / 2))).toEqual({ status: 400, text: 'The picture is damaged, or of a kind that cannot be read. Send it again as a PNG or JPEG.' });
 		const huge = await sharp({ create: { width: 10_000, height: 6_000, channels: 3, background: '#fff' } }).png().toBuffer();
 		expect(await upload(token, huge)).toMatchObject({ status: 400, text: expect.stringContaining('50 million pixels') });
+	});
+
+	it('stops reading an upload that is too large, before it is all in memory', async () => {
+		const { token } = await save({ title: 'Too heavy' });
+		let sent = 0;
+		const endless = new ReadableStream({ pull: (stream) => { sent += 1; stream.enqueue(new Uint8Array(1024 * 1024)); if (sent === 200) stream.close(); } });
+		expect((await upload(token, endless)).status).toBe(413);
+		expect(sent).toBeLessThan(25);
+	});
+
+	it('says so when a page is longer than this server can make smaller', async () => {
+		const { token } = await save({ title: 'Longer than allowed' });
+		const usual = platform.longestSide;
+		platform.longestSide = 900;
+		expect(await upload(token, await picture('#654654'))).toEqual({ status: 400, text: 'A side of the picture can be at most 900 pixels. This one is 800 by 1000.' });
+		platform.longestSide = usual;
+	});
+
+	it('reads nothing that is sent to an address nobody was given', async () => {
+		let sent = 0;
+		const endless = new ReadableStream({ pull: (stream) => { sent += 1; stream.enqueue(new Uint8Array(1024 * 1024)); if (sent === 200) stream.close(); } });
+		expect((await upload('made-up', endless)).status).toBe(404);
+		expect(sent).toBeLessThan(3);
+	});
+
+	it('takes the next picture while another one never finishes', async () => {
+		const [stuck, next] = [await save({ title: 'Never finishes' }), await save({ title: 'Goes on' })];
+		const shrink = vi.spyOn(platform, 'shrinkToWebp').mockReturnValueOnce(new Promise(() => {}));
+		void upload(stuck.token, await picture('#123123'));
+		await vi.waitFor(() => expect(shrink).toHaveBeenCalled());
+		expect((await upload(next.token, await picture('#321321'))).status).toBe(200);
+		shrink.mockRestore();
 	});
 
 	it('closes an upload address after an hour', async () => {

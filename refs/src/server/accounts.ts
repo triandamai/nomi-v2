@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 import { sql } from './db';
 import { askPortal, usesPortal, type Portal, type SignInRefusal } from './portal';
-import { hashPassword, hashToken, isPassword, newToken, sameSecret } from './secrets';
+import { hashPassword, hashToken, isPassword, newToken, NOBODYS_HASH, sameSecret } from './secrets';
 
 const SESSION_DAYS = 30;
 const INVITE_DAYS = 7;
@@ -59,11 +59,9 @@ export async function setUp(first: { email: string; name: string; password: stri
 	});
 }
 
-const unknownPersonHash = hashPassword(newToken());
-
 export async function signIn(email: string, password: string): Promise<{ person: Person } | SignInRefusal> {
 	const [row] = await sql()<(PersonRow & { password_hash: string })[]>`SELECT id, email, name, role, disabled, password_hash FROM people WHERE email = ${cleanEmail(email)}`;
-	const matches = await isPassword(password.slice(0, LONGEST_PASSWORD), row?.password_hash ?? (await unknownPersonHash));
+	const matches = await isPassword(password.slice(0, LONGEST_PASSWORD), row?.password_hash ?? NOBODYS_HASH);
 	if (!row || !matches) return { problem: 'That email and password don’t match.', isWrongPassword: true };
 	if (row.disabled) return { problem: ACCOUNT_OFF, isWrongPassword: false };
 	return { person: { id: row.id, email: row.email, name: row.name, role: row.role } };

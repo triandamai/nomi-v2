@@ -39,12 +39,21 @@ describe('contactSheet', () => {
 describe('largePictures', () => {
 	const sizes = async (width: number, height: number) => {
 		const { pictures, isCut } = await largePictures(await picture(width, height, '#ff0000'));
-		return { sizes: await Promise.all(pictures.map(async (jpeg) => sharp(jpeg).metadata().then((found) => `${found.format} ${found.width}x${found.height}`))), isCut };
+		return { sizes: await Promise.all(pictures.map(async ({ bytes, mimeType }) => {
+			const found = await sharp(bytes).metadata();
+			expect(mimeType).toBe(`image/${found.format}`);
+			return `${found.format} ${found.width}x${found.height}`;
+		})), isCut };
 	};
 
 	it('gives an ordinary picture whole', async () => {
-		expect(await sizes(1600, 1200)).toEqual({ sizes: ['jpeg 1400x1050'], isCut: false });
-		expect(await sizes(736, 981)).toEqual({ sizes: ['jpeg 736x981'], isCut: false });
+		expect(await sizes(1600, 1200)).toEqual({ sizes: ['webp 1400x1050'], isCut: false });
+		expect(await sizes(736, 981)).toEqual({ sizes: ['webp 736x981'], isCut: false });
+	});
+
+	it('gives a picture that already fits as it is stored', async () => {
+		const stored = await picture(736, 981, '#ff0000');
+		expect((await largePictures(stored)).pictures[0].bytes).toBe(stored);
 	});
 
 	it('gives a long page in parts that stay wide enough to read', async () => {

@@ -1,17 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type postgres from 'postgres';
-import sharp from 'sharp';
 import { sql } from './db';
 import { downloadPicture } from './download-picture';
 import { savePicture } from './import-refs';
 import { KnownPicture, PictureProblem } from './picture-problem';
-import { hashOf, pictureStore } from './pictures';
-import { preparePicture, type PreparedPicture } from './prepare-picture';
+import { pictureStore } from './pictures';
+import { platform } from './platform';
+import { measure, preparePicture, type PreparedPicture } from './prepare-picture';
 import type { RefEdit, RefState } from './refs';
 import type { RefCard } from './search';
 import { hashToken, newToken } from './secrets';
 
-const FORMATS = ['png', 'jpeg', 'webp', 'heif', 'gif'];
 const SMALLEST_WIDTH = 400;
 const MOST_PIXELS = 50_000_000;
 const UPLOAD_HOURS = 1;
@@ -20,25 +19,19 @@ export type NewRef = RefEdit & { maker: string; sourceUrl: string; pictureUrl?: 
 export type SavedRef = { id: string; uploadToken: string | null };
 type KeptPicture = Awaited<ReturnType<typeof savePicture>>;
 
-async function checkPicture(bytes: Uint8Array): Promise<void> {
-	const found = await sharp(bytes, { limitInputPixels: false }).metadata().catch(() => null);
-	if (!found || !FORMATS.includes(found.format)) throw new PictureProblem('This is not a picture that can be read. Send a PNG, JPEG, WebP, AVIF or GIF.');
-	const { width, height } = found.autoOrient;
-	if (width < SMALLEST_WIDTH) throw new PictureProblem(`The picture must be at least ${SMALLEST_WIDTH} pixels wide. This one is ${width}.`);
-	if (width * height > MOST_PIXELS) throw new PictureProblem('The picture has more than 50 million pixels. Send a smaller one.');
+function checkPicture(bytes: Uint8Array): void {
+	const size = measure(bytes);
+	if (!size) throw new PictureProblem('This is not a picture that can be read. Send a PNG, JPEG, WebP or GIF.');
+	if (size.width < SMALLEST_WIDTH) throw new PictureProblem(`The picture must be at least ${SMALLEST_WIDTH} pixels wide. This one is ${size.width}.`);
+	if (Math.max(size.width, size.height) > platform.longestSide) throw new PictureProblem(`A side of the picture can be at most ${platform.longestSide} pixels. This one is ${size.width} by ${size.height}.`);
+	if (size.width * size.height > MOST_PIXELS) throw new PictureProblem('The picture has more than 50 million pixels. Send a smaller one.');
 }
 
-let lastRead: Promise<unknown> = Promise.resolve();
-
-function readPicture(bytes: Uint8Array): Promise<PreparedPicture> {
-	const reading = lastRead.then(async () => {
-		await checkPicture(bytes);
-		return preparePicture(bytes).catch((cause) => {
-			throw new PictureProblem('The picture is damaged, or of a kind that cannot be read. Send it again as a PNG or JPEG.', { cause });
-		});
+async function readPicture(bytes: Uint8Array): Promise<PreparedPicture> {
+	checkPicture(bytes);
+	return preparePicture(bytes).catch((cause) => {
+		throw new PictureProblem('The picture is damaged, or of a kind that cannot be read. Send it again as a PNG or JPEG.', { cause });
 	});
-	lastRead = reading.catch(() => {});
-	return reading;
 }
 
 async function checkIsNew(db: postgres.ISql, tag: string): Promise<void> {
@@ -55,10 +48,9 @@ async function checkIsNew(db: postgres.ISql, tag: string): Promise<void> {
 
 async function keepPicture(id: string, bytes: Uint8Array, write: (db: postgres.ISql, picture: KeptPicture) => Promise<void>): Promise<void> {
 	const prepared = await readPicture(bytes);
-	const tag = hashOf(prepared.large);
 	await sql().begin(async (db) => {
-		await db`SELECT pg_advisory_xact_lock(hashtext(${tag}))`;
-		await checkIsNew(db, tag);
+		await db`SELECT pg_advisory_xact_lock(hashtext(${prepared.tag}))`;
+		await checkIsNew(db, prepared.tag);
 		await write(db, await savePicture(pictureStore(process.env), id, prepared));
 	});
 }
@@ -81,12 +73,16 @@ export async function saveNewRef({ sourceUrl, pictureUrl, ...plain }: NewRef, ke
 
 const stillNeedsPicture = (db: postgres.ISql, id: string) => db`id = ${id} AND state = 'waiting' AND picture_tag IS NULL`;
 
+const isOpenFor = (token: string) => sql()`
+	upload_hash = ${hashToken(token)} AND upload_until > now() AND state = 'waiting' AND picture_tag IS NULL
+	AND agent_keys.id = saved_with AND agent_keys.revoked_at IS NULL`;
+
+export async function isUploadOpen(token: string): Promise<boolean> {
+	return (await sql()`SELECT 1 FROM refs, agent_keys WHERE ${isOpenFor(token)}`).length > 0;
+}
+
 async function claimUpload(token: string): Promise<string | null> {
-	const [ref] = await sql()<{ id: string }[]>`
-		UPDATE refs SET upload_hash = NULL FROM agent_keys
-		WHERE upload_hash = ${hashToken(token)} AND upload_until > now() AND state = 'waiting' AND picture_tag IS NULL
-			AND agent_keys.id = saved_with AND agent_keys.revoked_at IS NULL
-		RETURNING refs.id`;
+	const [ref] = await sql()<{ id: string }[]>`UPDATE refs SET upload_hash = NULL FROM agent_keys WHERE ${isOpenFor(token)} RETURNING refs.id`;
 	return ref?.id ?? null;
 }
 

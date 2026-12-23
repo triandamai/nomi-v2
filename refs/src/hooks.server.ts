@@ -1,6 +1,6 @@
 import { error, redirect, type Handle, type HandleServerError } from '@sveltejs/kit';
 import { personForSession } from '$server/accounts';
-import { ensureReady } from '$server/db';
+import { ensureReady, runWithOwnDb } from '$server/db';
 import { SESSION_COOKIE } from '$server/session-cookie';
 
 const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/api\/mcp\/?$/, /^\/api\/uploads\/[^/]+\/?$/];
@@ -21,7 +21,7 @@ const PRIVATE_HEADERS = {
 	'X-Robots-Tag': 'noindex, nofollow',
 };
 
-export const handle: Handle = async ({ event, resolve }) => {
+const answer: Handle = async ({ event, resolve }) => {
 	const { pathname, search } = event.url;
 	if (!pathname.startsWith('/api/') && isTooLarge(event.request)) error(413, 'That is too large.');
 	await ensureReady();
@@ -37,6 +37,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	for (const [name, value] of Object.entries(PRIVATE_HEADERS)) response.headers.set(name, value);
 	return response;
+};
+
+export const handle: Handle = (request) => {
+	const { env, ctx } = request.event.platform ?? {};
+	const url = env?.HYPERDRIVE?.connectionString ?? env?.DATABASE_URL;
+	if (!url || !ctx) return answer(request);
+	return runWithOwnDb(url, async () => answer(request), (closing) => ctx.waitUntil(closing));
 };
 
 export const handleError: HandleServerError = ({ error: problem, status, message }) => {

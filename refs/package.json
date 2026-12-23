@@ -9,6 +9,9 @@
 	"scripts": {
 		"dev": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js dev --port 5190 --strictPort",
 		"build": "vite build",
+		"build:worker": "DEPLOY_TARGET=cloudflare vite build",
+		"worker": "wrangler dev --port 5191",
+		"deploy": "npm run build:worker && wrangler deploy",
 		"preview": "PORT=5190 BODY_SIZE_LIMIT=16M node --env-file=.env build/index.js",
 		"prepare": "node scripts/link-ds.mjs && (svelte-kit sync || echo \"\")",
 		"check": "svelte-kit sync && node scripts/check.mjs",
@@ -21,22 +24,28 @@
 		"@fontsource-variable/geist-mono": "5.3.0",
 		"@fontsource/fraunces": "5.3.0",
 		"@lucide/svelte": "1.63.0",
+		"@sveltejs/adapter-cloudflare": "7.2.10",
 		"@sveltejs/adapter-node": "5.5.8",
 		"@sveltejs/kit": "2.70.4",
 		"@sveltejs/vite-plugin-svelte": "7.3.0",
 		"@tailwindcss/vite": "4.3.3",
 		"@types/node": "26.2.0",
 		"open-bot-avatar": "0.2.1",
+		"sharp": "0.35.6",
 		"svelte": "5.56.9",
 		"svelte-check": "4.7.6",
 		"tailwindcss": "4.3.3",
 		"typescript": "6.0.3",
 		"vite": "8.2.6",
-		"vitest": "4.1.12"
+		"vitest": "4.1.12",
+		"wrangler": "4.151.1"
 	},
 	"dependencies": {
+		"@jsquash/jpeg": "1.6.0",
+		"@jsquash/resize": "2.1.1",
+		"@jsquash/webp": "1.5.0",
 		"aws4fetch": "1.0.20",
-		"postgres": "3.4.9",
-		"sharp": "0.35.6"
+		"image-size": "2.4.0",
+		"postgres": "3.4.9"
 	}
 }
