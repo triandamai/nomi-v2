@@ -3,9 +3,6 @@ import { m } from '$lib/paraglide/messages';
 import type { PaymentResult, PlanPayment, PlanQuote, PlansForUser, PlanSubscription, PlanTerm, UsageMonth } from '$lib/adapters/api';
 import { apiFetch, type ApiEvent } from './api';
 
-// Settings › Plan & usage's calls to the backend, as the person: a month of their usage (this
-// one unless asked), the plans and which one they're on, what they paid, and buying a plan. Logic and API use from the old app (frontend/src/routes/(app)/billing).
-
 export type PlanData = { usage: UsageMonth; plans: PlansForUser | null; terms: PlanTerm[]; subscription: PlanSubscription | null; payments: PlanPayment[] };
 
 async function read<T>(event: ApiEvent, path: string): Promise<T | null> {

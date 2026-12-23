@@ -11,11 +11,6 @@ import type { Verification } from '$lib/server/signIn';
 import { readApiError } from '$lib/server/apiError';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Settings › General (App / Settings / General m7lvY1): how the person signs in, their language,
- * zone and theme, which emails they get, and their devices. Every change saves as it's made
- * (`autosave` puts that in the top bar); the theme, language and zone through /preferences.
- */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:general');
 	const data = await loadAccount(event);
@@ -40,7 +35,6 @@ async function codeFailure(response: Response) {
 	return null;
 }
 
-/** What proves it's them: the password, or the code emailed to their address. */
 function proofOf(form: FormData): Record<string, string> {
 	const password = String(form.get('password') ?? '');
 	const code = sixDigits(form);

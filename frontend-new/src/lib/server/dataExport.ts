@@ -1,6 +1,5 @@
 import { apiFetch, type ApiEvent } from './api';
 
-/** Where "Download my data" stands (`GET /api/account/export`). */
 export type ExportJob = { kind: 'none' } | { kind: 'preparing' } | { kind: 'ready'; sizeBytes: number; expiresAt: string } | { kind: 'failed' } | { kind: 'unavailable' };
 
 type ExportStatus = { status: 'pending' | 'building' | 'ready' | 'failed'; size_bytes: number | null; expires_at: string | null } | null;
