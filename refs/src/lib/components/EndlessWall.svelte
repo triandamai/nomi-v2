@@ -5,11 +5,12 @@
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Wall from '$refs/components/Wall.svelte';
 	import type { Columns } from '$refs/columns';
+	import type { Pick } from '$refs/pick';
 	import { withParam } from '$refs/search-query';
 	import type { RefCard } from '$server/search';
 
-	type Props = { refs: RefCard[]; total: number; page: number; label: string; columns: Columns; scroller?: HTMLElement };
-	let { refs, total, page, label, columns, scroller }: Props = $props();
+	type Props = { refs: RefCard[]; total: number; page: number; label: string; columns: Columns; scroller?: HTMLElement; pick?: Pick };
+	let { refs, total, page, label, columns, scroller, pick }: Props = $props();
 
 	const LOAD_AHEAD = '1600px';
 
@@ -53,7 +54,7 @@
 	}
 </script>
 
-<Wall {refs} {label} {columns} />
+<Wall {refs} {label} {columns} {pick} />
 {#if hasMore}
 	{#key refs.length}<div {@attach watchEnd}></div>{/key}
 {/if}

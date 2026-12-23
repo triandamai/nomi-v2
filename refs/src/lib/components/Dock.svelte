@@ -6,8 +6,8 @@
 	import { chosenCategories, withParam, type SearchInput } from '$refs/search-query';
 	import type { Matches } from '$server/search';
 
-	type Props = { params: URLSearchParams; input: SearchInput; matches: Matches };
-	let { params, input, matches }: Props = $props();
+	type Props = { params: URLSearchParams; input: SearchInput; matches?: Matches; opens?: string };
+	let { params, input, matches, opens = '' }: Props = $props();
 
 	const applied = $derived(input.text ?? '');
 	let words = $derived(applied);
@@ -19,7 +19,7 @@
 	function search(event: SubmitEvent) {
 		event.preventDefault();
 		field?.blur();
-		goto(withParam(params, 'q', words.trim()), { keepFocus: true });
+		goto(`${opens}${withParam(params, 'q', words.trim())}`, { keepFocus: true });
 	}
 
 	function clearWords() {
@@ -67,7 +67,7 @@
 	</div>
 </div>
 
-<FilterWindow bind:this={filters} {params} {matches} />
+<FilterWindow bind:this={filters} {params} {matches} {opens} />
 
 <style>
 	.place {

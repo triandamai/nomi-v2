@@ -3,6 +3,7 @@
 	import { Check } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import FloatingBar from '$refs/components/FloatingBar.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
 
@@ -54,12 +55,7 @@
 				</ul>
 			</div>
 			{#if chosen.length}
-				<div class="place">
-					<div class="bar">
-						<p role="status">{chosen.length} chosen</p>
-						<Button type="submit" variant="primary" loading={restoring}>Bring back</Button>
-					</div>
-				</div>
+				<FloatingBar line="{chosen.length} chosen"><Button type="submit" variant="primary" loading={restoring}>Bring back</Button></FloatingBar>
 			{/if}
 		</form>
 	{:else}
@@ -83,10 +79,6 @@
 
 	.choosing {
 		padding-bottom: 112px;
-	}
-
-	p {
-		margin: 0;
 	}
 
 	ul {
@@ -163,35 +155,6 @@
 	label:has(:focus-visible) {
 		outline: 2px solid var(--nv-accent);
 		outline-offset: 2px;
-	}
-
-	.place {
-		position: absolute;
-		inset: auto 16px calc(20px + env(safe-area-inset-bottom));
-		display: flex;
-		justify-content: center;
-		pointer-events: none;
-	}
-
-	.bar {
-		display: flex;
-		width: min(440px, 100%);
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 10px 10px 10px 24px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-elevated);
-		box-shadow:
-			0 0 0 1px var(--nv-border),
-			var(--nv-shadow-float);
-		font-size: var(--nv-text-control);
-		font-variant-numeric: tabular-nums;
-		pointer-events: auto;
-	}
-
-	.bar > :global(.nv-btn) {
-		border-radius: var(--nv-r-pill);
 	}
 
 	@media (max-width: 768px) {

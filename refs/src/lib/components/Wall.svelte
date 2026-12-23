@@ -1,29 +1,49 @@
 <script lang="ts">
+	import { Check } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { labelOf } from '$refs/categories';
 	import { GAP_SHARE, ROWS_PER_COLUMN_WIDTH, rowSpan, type Columns } from '$refs/columns';
+	import type { Pick } from '$refs/pick';
 	import type { RefCard } from '$server/search';
 
-	let { refs, label, columns }: { refs: RefCard[]; label: string; columns: Columns } = $props();
+	let { refs, label, columns, pick }: { refs: RefCard[]; label: string; columns: Columns; pick?: Pick } = $props();
 
 	const FIRST_ROWS = 12;
 </script>
+
+{#snippet face(ref: RefCard, i: number)}
+	{#if ref.width}
+		<img src="/picture/{ref.id}/small" alt={ref.title} loading={i < FIRST_ROWS ? 'eager' : 'lazy'} decoding="async" draggable={!pick} />
+		<span class="title" aria-hidden="true">{ref.title}</span>
+	{:else}
+		<span class="note">
+			<span class="kind">{labelOf('kind', ref.kind)}</span>
+			<strong>{ref.title}</strong>
+			<span>{ref.take}</span>
+		</span>
+	{/if}
+{/snippet}
 
 <div class="frame" style:--wide={columns.wide} style:--phone={columns.phone} style:--rows={ROWS_PER_COLUMN_WIDTH} style:--gap-share={GAP_SHARE}>
 	<ul class="wall" aria-label={label}>
 		{#each refs as ref, i (ref.id)}
 			<li style:grid-row-end="span {rowSpan(ref.width, ref.height)}">
-				<a href="/ref/{ref.id}" style:background-color={ref.colour}>
-					{#if ref.width}
-						<img src="/picture/{ref.id}/small" alt={ref.title} loading={i < FIRST_ROWS ? 'eager' : 'lazy'} decoding="async" />
-						<span class="title" aria-hidden="true">{ref.title}</span>
-					{:else}
-						<span class="note">
-							<span class="kind">{labelOf('kind', ref.kind)}</span>
-							<strong>{ref.title}</strong>
-							<span>{ref.take}</span>
-						</span>
-					{/if}
-				</a>
+				{#if pick}
+					<button
+						type="button"
+						class="card"
+						style:background-color={ref.colour}
+						aria-pressed={pick.has(ref.id)}
+						disabled={!ref.width}
+						onclick={() => pick.toggle(ref)}
+						onpointerdown={(event) => pick.grab?.(event, ref)}
+					>
+						{@render face(ref, i)}
+						<span class="mark" aria-hidden="true"><Icon icon={Check} size={14} /></span>
+					</button>
+				{:else}
+					<a href="/ref/{ref.id}" class="card" style:background-color={ref.colour}>{@render face(ref, i)}</a>
+				{/if}
 			</li>
 		{/each}
 	</ul>
@@ -53,19 +73,24 @@
 		padding-bottom: var(--gap);
 	}
 
-	a {
+	.card {
 		position: relative;
 		display: block;
 		overflow: hidden;
+		width: 100%;
 		height: 100%;
+		padding: 0;
+		border: 0;
 		border-radius: var(--nv-r-xl);
 		background-color: var(--nv-surface-2);
 		color: var(--nv-text);
+		font: inherit;
+		text-align: start;
 		text-decoration: none;
 		touch-action: manipulation;
 	}
 
-	a::after {
+	.card::after {
 		content: '';
 		position: absolute;
 		inset: 0;
@@ -98,14 +123,50 @@
 		transition: opacity var(--nv-dur-fast) ease;
 	}
 
-	a:focus-visible .title {
+	a.card:focus-visible .title {
 		opacity: 1;
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		a:hover .title {
+		a.card:hover .title {
 			opacity: 1;
 		}
+	}
+
+	button {
+		cursor: pointer;
+		user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	button:disabled {
+		cursor: default;
+		opacity: 0.4;
+	}
+
+	.mark {
+		position: absolute;
+		right: 8px;
+		bottom: 8px;
+		display: inline-flex;
+		width: 24px;
+		height: 24px;
+		align-items: center;
+		justify-content: center;
+		border: 2px solid #fff;
+		border-radius: var(--nv-r-pill);
+		background: rgb(0 0 0 / 0.25);
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+		color: transparent;
+	}
+
+	[aria-pressed='true'] .mark {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	[aria-pressed='true'] img {
+		opacity: 0.6;
 	}
 
 	.note {
@@ -135,7 +196,7 @@
 			--columns: var(--phone);
 		}
 
-		a {
+		.card {
 			border-radius: var(--nv-r-lg);
 		}
 	}

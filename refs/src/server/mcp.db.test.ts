@@ -48,13 +48,14 @@ suite('the MCP', () => {
 		const { result } = await ask('initialize', { protocolVersion: '2025-03-26' });
 		expect(result).toMatchObject({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'sora-refs' } });
 		expect(result.instructions).toContain('list_categories');
+		expect(result.instructions).toContain('make_moodboard');
 		expect((await ask('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion).toBe('2025-06-18');
 		expect(await ask('ping')).toMatchObject({ result: {} });
 	});
 
-	it('offers three tools that only read', async () => {
+	it('offers tools that only read the library, and tools for moodboards', async () => {
 		const { result } = await ask('tools/list');
-		expect(result.tools.map(({ name, annotations }: any) => [name, annotations.readOnlyHint])).toEqual([['list_categories', true], ['search_refs', true], ['open_ref', true]]);
+		expect(result.tools.map(({ name, annotations }: any) => [name, annotations.readOnlyHint])).toEqual([['list_categories', true], ['search_refs', true], ['open_ref', true], ['make_moodboard', false], ['change_moodboard', false], ['open_moodboard', true]]);
 	});
 
 	it('stays silent on notifications and explains a call it does not know', async () => {

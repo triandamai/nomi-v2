@@ -5,7 +5,7 @@ import { SESSION_COOKIE } from '$server/session-cookie';
 
 const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/api\/mcp\/?$/, /^\/api\/uploads\/[^/]+\/?$/];
 
-const NEVER_REDIRECTED = [/^\/picture\//, /^\/removed\/./, /^\/counts\/?$/];
+const NEVER_REDIRECTED = [/^\/picture\//, /^\/removed\/./, /^\/counts\/?$/, /^\/boards\/choose\/?$/, /^\/boards\/[^/]+\/save\/?$/];
 
 const LARGEST_FORM = 512 * 1024;
 

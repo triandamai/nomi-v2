@@ -59,11 +59,11 @@ suite('who can see what', () => {
 		}
 	};
 
-	it.each(['/', '/?q=kopi', '/ref/0276', '/ref/0276/edit', '/removed', '/people', '/waiting', '/anything'])('sends a stranger from %s to sign in', async (path) => {
+	it.each(['/', '/?q=kopi', '/ref/0276', '/ref/0276/edit', '/removed', '/people', '/waiting', '/boards', '/boards/abc', '/anything'])('sends a stranger from %s to sign in', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 303, location: path === '/' ? '/login' : `/login?next=${encodeURIComponent(path)}` });
 	});
 
-	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small', '/counts', '/counts?kind=poster'])('gives a stranger nothing at %s', async (path) => {
+	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small', '/counts', '/counts?kind=poster', '/boards/abc/save', '/boards/choose'])('gives a stranger nothing at %s', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 401 });
 		expect(await visit(path, { token: 'made-up' })).toMatchObject({ status: 401 });
 	});

@@ -35,6 +35,9 @@ Any agent that speaks MCP over HTTP can search the library. Connect it on the Pe
 | `list_categories` | Every category with its rule and number of designs |
 | `search_refs` | 24 designs a page that fit every category given, with notes and one picture where each design has its number |
 | `open_ref` | One design with a large picture |
+| `make_moodboard` | Puts designs on a moodboard, in one of the templates people use |
+| `change_moodboard` | Changes its title, template or designs, or swaps two places |
+| `open_moodboard` | One moodboard as a picture, with the design at each number |
 | `save_ref` | Adds a design. Only for keys that can add |
 
 A saved design waits until a person has looked at its categories and added it; nobody finds it before that. Its picture comes from a public address, or from an upload address that takes one picture within an hour. A picture the library already has is refused, and so is one that a person removed.
