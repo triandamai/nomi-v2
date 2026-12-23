@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "INBOX-01",
   "route": "/(app)/inbox",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-23T12:29:04.000Z",
   "sections": [
     {
       "id": "inbox-01-main",
-      "title": "INBOX-01 — Unified Inbox: Approvals, Kala Reminders & Build Updates",
+      "title": "INBOX-01 — One inbox for what needs you and what changed",
       "frameIds": [
         "inbox-01-desktop",
         "inbox-01-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "inbox-01-desktop",
-      "name": "1 · Inbox (Needs You, Reminders, Scheduled Crew)",
+      "name": "1 · Inbox (Needs you, Updates)",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -26,12 +26,9 @@
       "platform": "web",
       "liveRoute": "/inbox",
       "agents": [
-        "tara",
-        "kala",
-        "koda",
-        "dana"
+        "tara"
       ],
-      "caption": "Filter All / Needs you / Reminders / Updates and add quick natural-language reminders.",
+      "caption": "Approve, join, accept or publish from the row. Filter All / Needs you / Unread.",
       "captures": {
         "dark": "docs/ux/flows/captures/INBOX-01/inbox-desktop-dark.webp",
         "light": "docs/ux/flows/captures/INBOX-01/inbox-desktop-light.webp"
@@ -49,9 +46,9 @@
       "platform": "web",
       "liveRoute": "/inbox",
       "agents": [
-        "kala"
+        "tara"
       ],
-      "caption": "390px mobile Inbox with snap-scrolling tabs and quick-reminder sheet.",
+      "caption": "390px Inbox with answers under each request.",
       "captures": {
         "dark": "docs/ux/flows/captures/INBOX-01/inbox-mobile-dark.webp",
         "light": "docs/ux/flows/captures/INBOX-01/inbox-mobile-light.webp"

@@ -88,6 +88,7 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 |---|---|---|---|
 | [INBOX-01](flows/INBOX-01-approvals-and-reminders.md) | Handle everything that needs me in one inbox | `/(app)/inbox` | `designed` |
 | [INBOX-02](flows/INBOX-02-notifications.md) | Get calm notifications when work finishes or needs me | `/(app)/inbox`, `/(app)/settings/notifications` | `proposed` |
+| [INBOX-03](flows/INBOX-03-routines.md) | Hand the crew work that repeats | `/(app)/schedule` | `designed` |
 
 ## SET — Settings
 
