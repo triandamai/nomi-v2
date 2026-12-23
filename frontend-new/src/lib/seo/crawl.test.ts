@@ -39,6 +39,7 @@ describe('sitemap.xml', () => {
 		expect(app).toContain('<loc>https://app.nomi.build/register</loc>');
 		expect(app).toContain('<loc>https://app.nomi.build/sign-in</loc>');
 		expect(app).toContain('<loc>https://app.nomi.build/play</loc>');
+		expect(app).toContain('<loc>https://app.nomi.build/docs</loc>');
 		expect(app).not.toContain('manifesto');
 		const landing = sitemapXml(new URL('https://nomi.build/sitemap.xml'), split);
 		expect(landing).toContain('<loc>https://nomi.build/</loc>');

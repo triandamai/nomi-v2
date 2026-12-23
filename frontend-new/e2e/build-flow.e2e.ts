@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fromProfile } from './backend/support/profile';
+import { pickTheme } from './backend/support/profile';
 import { expect, test, type BrowserContext, type Page } from './support/test';
 
 const BASE_URL = 'http://localhost:4175';
@@ -92,7 +92,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await expect(root).toHaveAttribute('data-theme', 'dark');
 		const [toLightResponse] = await Promise.all([
 			page.waitForResponse((res) => res.url().endsWith('/preferences') && res.request().method() === 'PUT'),
-			fromProfile(page, 'button', 'Light mode'),
+			pickTheme(page, 'Light'),
 		]);
 		expect(toLightResponse.status()).toBe(204);
 		await expect(root).toHaveAttribute('data-theme', 'light');
@@ -104,7 +104,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 
 		const [toDarkResponse] = await Promise.all([
 			page.waitForResponse((res) => res.url().endsWith('/preferences') && res.request().method() === 'PUT'),
-			fromProfile(page, 'button', 'Dark mode'),
+			pickTheme(page, 'Dark'),
 		]);
 		expect(toDarkResponse.status()).toBe(204);
 		await expect(root).toHaveAttribute('data-theme', 'dark');

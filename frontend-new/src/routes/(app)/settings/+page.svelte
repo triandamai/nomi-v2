@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { getAccountContext } from '$lib/accountContext';
-	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import {
 		Bell,
@@ -13,12 +12,11 @@
 		Lightbulb,
 		PanelLeftOpen,
 		LogOut,
-		Moon,
 		Plug,
 		Scale,
 		Settings2,
 		Sparkles,
-		Sun,
+		SunMoon,
 		User,
 		Users,
 	} from '@lucide/svelte';
@@ -26,6 +24,7 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { getThemeContext } from '$lib/themeContext';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import ThemeSwitch from '$lib/ui/blocks/ThemeSwitch.svelte';
 	import ChatWorkspaceShell from '../ChatWorkspaceShell.svelte';
 
 	type SettingsLinkRow = {
@@ -46,19 +45,6 @@
 	$effect(() => {
 		if (!phone.current) void goto('/settings/general', { replaceState: true });
 	});
-
-	const resolvedTheme = $derived<'dark' | 'light'>(
-		(themeCtx?.theme ?? data.theme) === 'light' || (themeCtx?.theme ?? data.theme) === 'dark'
-			? ((themeCtx?.theme ?? data.theme) as 'dark' | 'light')
-			: browser && window.matchMedia('(prefers-color-scheme: light)').matches
-				? 'light'
-				: 'dark',
-	);
-
-	function toggleTheme() {
-		const next = resolvedTheme === 'dark' ? 'light' : 'dark';
-		if (themeCtx) void themeCtx.changeTheme(next);
-	}
 
 	const initials = $derived(
 		data.person.name
@@ -138,14 +124,7 @@
 					{/if}
 				</button>
 				<h1 class="ms-title">{m.nav_settings()}</h1>
-				<button
-					type="button"
-					class="ms-glass"
-					aria-label={resolvedTheme === 'dark' ? m.home_nav_theme_light() : m.home_nav_theme_dark()}
-					onclick={toggleTheme}
-				>
-					<Icon icon={resolvedTheme === 'dark' ? Sun : Moon} size={18} />
-				</button>
+				<span></span>
 			</header>
 
 			<div class="ms-scroll" data-nv-scroll>
@@ -203,6 +182,14 @@
 							</div>
 						</section>
 					{/each}
+
+					<div class="ms-card">
+						<div class="ms-row">
+							<span class="ms-row-ic"><Icon icon={SunMoon} size={18} /></span>
+							<span class="ms-row-label" aria-hidden="true">{m.account_theme()}</span>
+							<ThemeSwitch theme={themeCtx?.theme ?? data.theme} onTheme={(next) => void themeCtx?.changeTheme(next)} />
+						</div>
+					</div>
 
 					<button type="button" class="ms-logout" onclick={() => account?.signOut()}>
 						<Icon icon={LogOut} size={18} />

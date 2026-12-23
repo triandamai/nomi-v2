@@ -38,7 +38,7 @@ test('each kind of notice is set by push, email and Inbox, and saves as it’s t
 
 	// Quiet hours: on, a later night, off.
 	const quiet = page.getByRole('combobox', { name: 'Quiet hours' });
-	await expect(quiet).toBeDisabled();
+	await expect(quiet).toHaveCount(0);
 	await page.getByRole('switch', { name: 'Quiet hours' }).click();
 	await expect.poll(async () => (await settings(account)).quiet_hours).toEqual({ start: '22:00', end: '06:00' });
 	await quiet.selectOption('23:00-07:00');
@@ -51,17 +51,15 @@ test.describe('on a phone', () => {
 	const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 	test.use({ viewport: { width: 390, height: 844 }, userAgent: IPHONE, hasTouch: true });
 
-	test('a type opens a sheet of switches', async ({ page, context }) => {
+	test('each kind of notice is ticked in place', async ({ page, context }) => {
 		const account = await createAccount();
 		await signInAs(context, account);
 		await page.goto('/settings', { waitUntil: 'networkidle' });
 		await page.getByRole('region', { name: 'Account' }).getByRole('link', { name: /Notifications/ }).click();
 		await expect(page).toHaveURL(/\/settings\/notifications$/);
-		await page.getByRole('button', { name: /^Deploy ready/ }).click();
-		const sheet = page.getByRole('dialog', { name: 'Deploy ready' });
-		await sheet.getByRole('switch', { name: /^Email/ }).click();
+		await page.getByRole('checkbox', { name: 'Deploy ready by Email' }).check();
 		await expect.poll(async () => (await type(account, 'deploy_ready')).email).toBe(true);
-		await sheet.getByRole('switch', { name: /^Push/ }).click();
+		await page.getByRole('checkbox', { name: 'Deploy ready by Push' }).uncheck();
 		await expect.poll(async () => (await type(account, 'deploy_ready')).push).toBe(false);
 	});
 });

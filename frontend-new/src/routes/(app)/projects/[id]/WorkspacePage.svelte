@@ -3154,7 +3154,6 @@
 						<ProfileButton
 							name={ws.myName || m.nav_account()}
 							initials={ws.initials}
-							dark={theme === 'dark'}
 							onTheme={(next) => void themeCtx?.changeTheme(next)}
 						/>
 					{/snippet}

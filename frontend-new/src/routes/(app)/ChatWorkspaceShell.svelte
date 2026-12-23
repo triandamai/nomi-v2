@@ -1167,7 +1167,7 @@
 	bind:this={rootEl}
 	class="cws-root"
 	data-nv-root
-	data-theme={resolvedTheme}
+	data-theme={browser ? resolvedTheme : currentTheme}
 >
 	<MobileDrawer
 		bind:open={drawerOpen}
@@ -1222,7 +1222,6 @@
 						name={personName || m.nav_account()}
 						{initials}
 						active={activeSpine === 'settings'}
-						dark={resolvedTheme === 'dark'}
 						onTheme={pickTheme}
 					/>
 				{/snippet}

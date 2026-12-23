@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { api, createAccount, signInAs, type Account } from './support/accounts';
-import { fromProfile } from './support/profile';
+import { fromProfile, pickTheme } from './support/profile';
 import { BACKEND_URL } from './support/env';
 
 // The signed-in app shell against the real backend (App / Home Vr4nn, the account menu LkJLt and
@@ -91,16 +91,24 @@ test('the theme picked in the sidebar applies at once and stays after a reload',
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await open(page, '/inbox');
 
-	await fromProfile(page, 'button', 'Light mode');
+	await pickTheme(page, 'Light');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await expect.poll(async () => (await json<{ theme: string }>(api(account, '/api/preferences'))).theme).toBe('light');
 
 	await page.reload({ waitUntil: 'networkidle' });
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-	await fromProfile(page, 'button', 'Dark mode');
+	await pickTheme(page, 'Dark');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 	await expect.poll(async () => (await json<{ theme: string }>(api(account, '/api/preferences'))).theme).toBe('dark');
+});
+
+test('on System the first page a light device gets is already light', async ({ page, context }) => {
+	const account = await createAccount();
+	await signInAs(context, account);
+	await page.emulateMedia({ colorScheme: 'light' });
+	const html = await (await context.request.get('/inbox')).text();
+	expect(html).toMatch(/<div[^>]*data-nv-root[^>]*data-theme="system"/);
 });
 
 test('a new workspace can be made, then picked for projects, and that stays', async ({ page, context }) => {
@@ -125,8 +133,10 @@ test('a new workspace can be made, then picked for projects, and that stays', as
 		return list.orgs.find((org) => org.id === list.project_org_id)?.name;
 	};
 	await expect.poll(chosen).toBe('Warung Dinda');
+	const before = page.url();
 	await which.selectOption('E2E space');
 	await expect.poll(chosen).toBe('E2E space');
+	await expect(page).not.toHaveURL(before);
 	await page.reload({ waitUntil: 'networkidle' });
 	await expect(which.locator('option:checked')).toHaveText('E2E space');
 });

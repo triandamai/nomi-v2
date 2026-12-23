@@ -66,22 +66,17 @@ test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sh
 	await expect(page).toHaveURL(/\/settings$/);
 });
 
-test('You holds the settings pages and Log out: a page opened from it goes back to it', async ({ page, context }) => {
+test('Settings holds the settings pages and Log out: a page opened from it goes back to it', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
 
 	await page.goto('/settings/profile', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
-	// No drawer: You is the way to the rest of Settings.
-	await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveCount(0);
-	// Profile is its own phone screen: its back bar names You.
-	await page.getByRole('main').getByRole('link', { name: 'You' }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings$/);
-	await page.getByRole('region', { name: 'Account' }).getByRole('link', { name: /General/ }).click();
+	await page.getByRole('region', { name: 'Account' }).getByRole('link', { name: /^Account/ }).click();
 	await expect(page).toHaveURL(/\/settings\/general$/);
 
-	// General is its own phone screen: its back bar names You.
-	await page.getByRole('main').getByRole('link', { name: 'You' }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await page.getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/sign-in$/);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain('refresh_token');

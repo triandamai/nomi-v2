@@ -1,32 +1,35 @@
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { BookOpen, Building2, HelpCircle, LogOut, Moon, Settings, Sun, Users } from '@lucide/svelte';
+	import { BookOpen, Building2, Gauge, HelpCircle, LogOut, Settings, SunMoon, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import type { Theme } from '$lib/theme';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import ThemeSwitch from './ThemeSwitch.svelte';
 
-	type Row = { label: string; icon: ComponentProps<typeof Icon>['icon']; href?: string; away?: boolean; run?: () => void };
+	type Row = { label: string; icon: ComponentProps<typeof Icon>['icon']; meta?: string; href?: string; away?: boolean; run?: () => void };
 	type Props = {
 		name: string;
 		initials: string;
 		email?: string;
 		community?: string | null;
-		dark?: boolean;
+		plan?: { name: string; used: number } | null;
+		theme: Theme;
 		active?: boolean;
-		onTheme: (theme: 'light' | 'dark') => void;
+		onTheme: (theme: Theme) => void;
 		onSignOut?: () => void;
 	};
 
-	let { name, initials, email, community, dark = false, active = false, onTheme, onSignOut }: Props = $props();
+	let { name, initials, email, community, plan, theme, active = false, onTheme, onSignOut }: Props = $props();
 
 	let open = $state(false);
 	let button = $state<HTMLButtonElement>();
 	let menu = $state<HTMLDivElement>();
 
 	const rows = $derived<Row[]>([
-		{ label: dark ? m.account_light_mode() : m.account_dark_mode(), icon: dark ? Sun : Moon, run: () => onTheme(dark ? 'light' : 'dark') },
 		{ label: m.nav_settings(), icon: Settings, href: '/settings' },
 		{ label: m.settings_workspace_settings(), icon: Building2, href: '/settings/workspaces' },
+		...(plan ? [{ label: plan.name, meta: m.plan_used({ percent: String(plan.used) }), icon: Gauge, href: '/settings/plan' }] : []),
 	]);
 	const support = $derived<Row[]>([
 		{ label: m.account_docs(), icon: BookOpen, href: '/docs', away: true },
@@ -63,6 +66,7 @@
 	{#snippet inside()}
 		<Icon icon={item.icon} size={16} />
 		<span class="pm-label">{item.label}</span>
+		{#if item.meta}<span class="pm-meta">{item.meta}</span>{/if}
 	{/snippet}
 	{#if item.href}
 		<a class="pm-row" href={item.href} target={item.away ? '_blank' : undefined} rel={item.away ? 'noreferrer' : undefined} onclick={() => (open = false)}>{@render inside()}</a>
@@ -82,6 +86,9 @@
 			<p>{email ?? name}</p>
 			<div class="pm-group">{#each rows as item (item.label)}{@render row(item)}{/each}</div>
 			<div class="pm-group">{#each support as item (item.label)}{@render row(item)}{/each}</div>
+			<div class="pm-group">
+				<div class="pm-row pm-theme"><Icon icon={SunMoon} size={16} /><span class="pm-label" aria-hidden="true">{m.account_theme()}</span><ThemeSwitch {theme} {onTheme} /></div>
+			</div>
 			{#if onSignOut}
 				<div class="pm-group">{@render row({ label: m.settings_logout(), icon: LogOut, run: onSignOut })}</div>
 			{/if}
@@ -178,9 +185,22 @@
 		color: var(--nv-text);
 	}
 
+	.pm-meta {
+		flex-shrink: 0;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.pm-theme {
+		min-height: 40px;
+		padding-inline-end: 4px;
+		cursor: default;
+	}
+
 	@media (hover: hover) and (pointer: fine) {
 		.pm-avatar:hover,
-		.pm-row:hover {
+		.pm-row:not(.pm-theme):hover {
 			background: var(--nv-surface-hover);
 		}
 	}

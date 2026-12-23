@@ -187,7 +187,7 @@
 
 	{#if usage.by_model.length}
 		<SettingsGroup title={m.plan_by_model()} note={usage.spend_usd > 0 ? m.plan_spend_note() : undefined}>
-			{#snippet action()}<Button size="sm" variant="ghost" href={data.csv}>{m.plan_export()}</Button>{/snippet}
+			{#snippet action()}<Button size="sm" variant="ghost" href={data.csv} download>{m.plan_export()}</Button>{/snippet}
 			{#each usage.by_model as row, index (index)}
 				<SettingRow title={row.label} hint={row.source === 'own_key' ? m.plan_source_own() : undefined}>{#snippet control()}{@render amount(row)}{/snippet}</SettingRow>
 			{/each}

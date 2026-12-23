@@ -59,7 +59,7 @@
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/settings/workspaces/org-2",
+      "liveRoute": "/settings/workspaces",
       "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-06/workspaces-mobile-dark.webp",

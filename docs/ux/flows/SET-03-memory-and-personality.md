@@ -17,7 +17,8 @@ As a user, I want to see, correct or forget what the crew remembers and how Nomi
 - A forgotten memory can be undone for a moment.
 - Learning can be switched off, and memory exported as a file.
 - What Sora learned about design taste can be forgotten too.
-- An earlier way Nomi sounded can be restored, under Crew.
+- An earlier way Nomi sounded can be restored, on Nomi’s page under Crew.
+- Each crew member has one page: its instructions, apps, skills and what it remembers.
 
 ## Happy path
 1. Open Memory and read what the crew remembers.

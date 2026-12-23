@@ -8,7 +8,8 @@ const props = () => ({
 	name: 'Budi Santoso',
 	initials: 'BS',
 	email: 'budi@nomi.test',
-	dark: true,
+	theme: 'dark' as const,
+	plan: { name: 'Free plan', used: 34 },
 	onTheme: vi.fn(),
 	onSignOut: vi.fn(),
 });
@@ -22,8 +23,8 @@ describe('ProfileMenu', () => {
 		expect(menu().query()).toBeNull();
 		await avatar().click();
 		await expect.element(menu().getByText('budi@nomi.test')).toBeVisible();
-		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings', '/settings/workspaces', '/docs', '/settings/help']);
-		expect(menu().getByRole('button').elements().map((row) => row.textContent!.trim())).toEqual(['Light mode', 'Log out']);
+		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings', '/settings/workspaces', '/settings/plan', '/docs', '/settings/help']);
+		expect(menu().getByRole('button').elements().map((row) => row.textContent!.trim())).toEqual(['Log out']);
 	});
 
 	it('runs what you pick and closes', async () => {
@@ -37,16 +38,27 @@ describe('ProfileMenu', () => {
 		}
 	});
 
-	it('switches to the other mode, and names where it goes', async () => {
+	it('switches the theme in place, above Log out', async () => {
 		const given = props();
-		const { rerender } = await render(ProfileMenu, { props: given });
+		await render(ProfileMenu, { props: given });
 		await avatar().click();
-		await menu().getByRole('button', { name: 'Light mode' }).click();
-		expect(given.onTheme).toHaveBeenCalledWith('light');
-		await rerender({ dark: false });
+		const theme = menu().getByRole('radiogroup', { name: 'Theme' });
+		await expect.element(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
+		await theme.getByRole('radio', { name: 'Light' }).click();
+		expect(given.onTheme).toHaveBeenLastCalledWith('light');
+		await theme.getByRole('radio', { name: 'System' }).click();
+		expect(given.onTheme).toHaveBeenLastCalledWith('system');
+		await expect.element(theme).toBeVisible();
+		const logOut = menu().getByRole('button', { name: 'Log out' });
+		expect(theme.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(logOut.element().getBoundingClientRect().top);
+	});
+
+	it('says how much of the plan is used, and leaves the row out when that isn’t known', async () => {
+		const { rerender } = await render(ProfileMenu, { props: props() });
 		await avatar().click();
-		await menu().getByRole('button', { name: 'Dark mode' }).click();
-		expect(given.onTheme).toHaveBeenLastCalledWith('dark');
+		await expect.element(menu().getByRole('link', { name: 'Free plan 34% used' })).toHaveAttribute('href', '/settings/plan');
+		await rerender({ plan: null });
+		expect(menu().getByRole('link', { name: /Free plan/ }).query()).toBeNull();
 	});
 
 	it('opens the community in its own tab once there is a link for it', async () => {
@@ -59,9 +71,9 @@ describe('ProfileMenu', () => {
 	it('works by keyboard and gives focus back', async () => {
 		await render(ProfileMenu, { props: props() });
 		await avatar().click();
-		await expect.element(menu().getByRole('button', { name: 'Light mode' })).toHaveFocus();
-		await userEvent.keyboard('{ArrowDown}');
 		await expect.element(menu().getByRole('link', { name: 'Settings', exact: true })).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.element(menu().getByRole('link', { name: 'Workspace settings' })).toHaveFocus();
 		await userEvent.keyboard('{Escape}');
 		expect(menu().query()).toBeNull();
 		await expect.element(avatar()).toHaveFocus();

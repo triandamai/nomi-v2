@@ -30,7 +30,7 @@ test('the images Sora made sit under what she says, open large and download', as
 	await expect(page.getByText('2 images', { exact: true })).toBeVisible();
 	const second = page.getByRole('img', { name: 'Image 2 of 2' });
 	await expect(second).toBeVisible();
-	expect(await second.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);
+	await expect.poll(() => second.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);
 
 	const download = page.getByRole('link', { name: 'Download image 2' });
 	await expect(download).toHaveAttribute('href', `/design-images/${sessionId}/${files[1]}?download`);

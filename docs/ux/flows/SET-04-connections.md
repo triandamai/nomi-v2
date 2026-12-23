@@ -3,7 +3,7 @@
 - **Status:** `proposed`
 - **Domain:** SET
 - **Routes:** `/(app)/settings/connections`
-- **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`
+- **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`, `apps.rs`, `nomi-tools-apps`
 - **Preview:** `/settings/connections`
 - **Flow:** `docs/ux/flows/SET-04-connections.flow.json`
 - **PR:** none yet
@@ -13,15 +13,17 @@
 As a builder, I want to connect Google, GitHub, Hevy and design tools and see what each is for, so that the crew works with my real tools.
 
 ## Acceptance
+- Every app in the OpenConnector directory can be searched and browsed by kind.
 - Each app says what it’s for, and the account once connected.
 - Disconnecting names who stops being able to use it.
 - A refused key or token says why and isn’t kept.
 
 ## Happy path
 1. Open Connections.
-2. Connect GitHub with a token.
-3. Add a design tool by its address.
-4. Disconnect one, after reading what stops.
+2. Search for Notion, press Connect and sign in there.
+3. Connect GitHub with a token.
+4. Add a design tool by its address.
+5. Disconnect one, after reading what stops.
 
 ## States
 | State | Behaviour |
@@ -49,7 +51,7 @@ As a builder, I want to connect Google, GitHub, Hevy and design tools and see wh
 ## Design system decisions
 - Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: `settings/connections/DesignToolsMcpSection.svelte`.
+- Route-local: `settings/connections/AppsSection.svelte`, `settings/connections/DesignToolsMcpSection.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light

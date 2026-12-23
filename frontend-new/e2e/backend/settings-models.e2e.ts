@@ -20,9 +20,9 @@ test('models and keys, and a provider that can’t be reached', async ({ page, c
 	await expect(page.getByRole('dialog', { name: 'Connect Anthropic' }).getByLabel('API key')).toHaveAttribute('type', 'password');
 	await page.getByRole('dialog', { name: 'Connect Anthropic' }).getByRole('button', { name: 'Models' }).click();
 
-	await dialog.getByPlaceholder('Search providers').fill('endpoint');
-	await dialog.getByRole('button', { name: /Custom endpoint/ }).click();
-	const custom = page.getByRole('dialog', { name: /^Connect .*ustom/ });
+	await dialog.getByPlaceholder('Search providers').fill('custom');
+	await dialog.getByRole('button', { name: /Custom OpenAI-compatible/ }).click();
+	const custom = page.getByRole('dialog', { name: 'Connect Custom OpenAI-compatible provider' });
 	await custom.getByLabel('Address').fill('https://127.0.0.1:9/v1');
 	await custom.getByRole('button', { name: 'Check and connect' }).click();
 	await expect(custom.getByLabel('Address')).toHaveAttribute('aria-invalid', 'true', { timeout: 30_000 });

@@ -155,7 +155,7 @@
 <svelte:head><title>{m.settings_memory_short()} · {m.app_name()}</title></svelte:head>
 
 <SettingsScreen title={m.settings_memory_short()} phone={phone.current} {theme} back={{ href: '/settings', label: m.settings_nav() }}>
-	{#snippet actions()}{#if data.memories.length}<Button size="sm" variant="ghost" href={data.exportLink.href}>{m.phone_memory_export()}</Button>{/if}{/snippet}
+	{#snippet actions()}{#if data.memories.length}<Button size="sm" variant="ghost" href={data.exportLink.href} download>{m.phone_memory_export()}</Button>{/if}{/snippet}
 
 	{#if data.profile}
 		<form

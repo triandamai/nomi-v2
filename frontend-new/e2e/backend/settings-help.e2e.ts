@@ -1,11 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { createAccount, signInAs } from './support/accounts';
+import { createAccount, signInAgain, signInAs } from './support/accounts';
 import { makePlatformAdmin } from './support/db';
+
+async function makeAdmin() {
+	const account = await createAccount();
+	await makePlatformAdmin(account.email);
+	return signInAgain(account);
+}
 
 test('a person asks the team, an admin replies, and the reply comes back to them', async ({ browser, page, context }) => {
 	const ana = await createAccount();
-	const helper = await createAccount();
-	await makePlatformAdmin(helper.email);
+	const helper = await makeAdmin();
 	const question = `Aplikasiku tidak bisa dibuka ${Date.now()}`;
 
 	await signInAs(context, ana);
@@ -39,14 +44,15 @@ test('a skill from Nomi is read, added and switched off', async ({ page, context
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	const use = page.getByRole('switch', { name: /Invoices/ });
 	await expect(use).toBeChecked();
+	const saved = page.waitForResponse((response) => response.request().method() === 'POST');
 	await use.click();
+	expect((await saved).ok()).toBe(true);
 	await page.reload({ waitUntil: 'networkidle' });
 	await expect(use).not.toBeChecked();
 });
 
 test('an article put in the documentation can be read by anyone', async ({ browser, page, context }) => {
-	const helper = await createAccount();
-	await makePlatformAdmin(helper.email);
+	const helper = await makeAdmin();
 	await signInAs(context, helper);
 	const title = `Pindah domain ${Date.now()}`;
 	await page.goto('/admin/support/articles/new', { waitUntil: 'networkidle' });

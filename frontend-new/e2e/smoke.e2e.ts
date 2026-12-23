@@ -110,14 +110,13 @@ test.describe('on a phone', () => {
 		userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
 		hasTouch: true,
 	});
-	test('a settings page that couldn’t load says what happened, offers Try again, and keeps the way back to You', async ({ page, context }) => {
+	test('a settings page that couldn’t load says what happened, offers Try again, and keeps the way back to Settings', async ({ page, context }) => {
 		await context.addCookies([{ name: 'access_token', value: 'e2e-token', url: 'http://localhost:4175' }]);
 		await page.goto('/settings/memory');
-		await expect(page.getByRole('heading', { level: 1, name: 'Memory & context' })).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1, name: 'Memory' })).toBeVisible();
 		await expect(page.getByRole('alert')).toContainText('Your memory couldn’t load.');
 		await expect(page.getByRole('alert')).toContainText('Nothing you saved is lost.');
-		await expect(page.getByRole('main').getByRole('link', { name: 'You', exact: true })).toHaveAttribute('href', '/settings');
-		await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('href', '/settings');
 		await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/error.png` : 'test-results/phone-settings-error.png' });
 		await page.getByRole('button', { name: 'Try again' }).click();
 		await expect(page.getByRole('alert')).toContainText('Your memory couldn’t load.');

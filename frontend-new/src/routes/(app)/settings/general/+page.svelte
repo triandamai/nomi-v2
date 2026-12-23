@@ -212,7 +212,7 @@
 		<SettingRow title={m.legal_settings_export()} hint={exportSays}>
 			{#snippet control()}
 				{#if job.kind === 'ready'}
-					<Button size="sm" href={EXPORT_FILE}>{m.legal_settings_export_download()}</Button>
+					<Button size="sm" href={EXPORT_FILE} download>{m.legal_settings_export_download()}</Button>
 				{:else if job.kind !== 'unavailable'}
 					<Button size="sm" loading={busy === 'export'} disabled={job.kind === 'preparing'} onclick={askExport}>
 						{job.kind === 'preparing' ? m.legal_settings_export_preparing_button() : job.kind === 'failed' ? m.legal_settings_export_again() : m.legal_settings_export_request()}

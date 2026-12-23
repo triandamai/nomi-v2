@@ -17,7 +17,8 @@ test('the crew: a member, Koda’s model, and how Nomi sounds', async ({ page, c
 
 	await openSettings(page, 'crew?member=money');
 	await expect(page.getByRole('heading', { level: 1, name: 'Dana' })).toBeVisible();
-	await expect(page.getByText('Works on the model of the chat it’s helping in.')).toBeVisible();
+	await expect(page.getByText('Apps', { exact: true })).toBeVisible();
+	await expect(page.getByText('Skills', { exact: true }).last()).toBeVisible();
 
 	await openSettings(page, 'crew?member=personality');
 	await expect(row(page, 'Formal, full sentences').getByText('current')).toBeVisible();
