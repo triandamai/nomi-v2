@@ -1,6 +1,7 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { readPage, wallSize } from '$refs/search-query';
 import { countSimilar, openRef, setRemoved, similarRefs } from '$server/refs';
+import { approveRef } from '$server/save-ref';
 import type { Actions, PageServerLoad } from './$types';
 
 const FIRST_SIMILAR = 24;
@@ -15,6 +16,14 @@ export const load: PageServerLoad = async ({ params, url }) => {
 };
 
 export const actions: Actions = {
-	remove: ({ params, locals }) => setRemoved(params.id, true, locals.person!.id),
-	restore: ({ params, locals }) => setRemoved(params.id, false, locals.person!.id),
+	remove: async ({ params, locals }) => {
+		const wasWaiting = (await openRef(params.id))?.state === 'waiting';
+		await setRemoved([params.id], true, locals.person!.id);
+		if (wasWaiting) redirect(303, '/waiting');
+	},
+	add: async ({ params, locals }) => {
+		await approveRef(params.id, locals.person!.id);
+		redirect(303, '/waiting');
+	},
+	restore: ({ params, locals }) => setRemoved([params.id], false, locals.person!.id),
 };

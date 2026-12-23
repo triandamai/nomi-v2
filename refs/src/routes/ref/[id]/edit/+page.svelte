@@ -51,7 +51,7 @@
 				<div role="alert"><StateBanner kind="error" title="Not saved" detail={form.problem} /></div>
 			{/if}
 			<div class="top">
-				{#if ref.width && ref.state === 'live'}
+				{#if ref.width && ref.state !== 'hidden'}
 					<img src="/picture/{ref.id}/small" alt={ref.title} style:background-color={ref.palette[0]} />
 				{/if}
 				<div class="fields">

@@ -12,7 +12,8 @@
 	const links = $derived([
 		{ href: '/', label: 'Library' },
 		{ href: '/removed', label: 'Removed' },
-		...(page.data.person?.isAdmin ? [{ href: '/people', label: 'People' }] : []),
+		...(page.data.waiting ? [{ href: '/waiting', label: `Waiting ${page.data.waiting}` }] : []),
+		{ href: '/people', label: 'People' },
 	]);
 </script>
 

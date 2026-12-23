@@ -1,7 +1,8 @@
 import { findCategory, GROUP_KEYS, GROUPS, labelOf, type GroupKey } from './categories.ts';
 
-const LONGEST_TEXT = 100;
-const LAST_PAGE = 10_000;
+export const LONGEST_TEXT = 100;
+export const LAST_PAGE = 10_000;
+export const LONGEST_MIX = 16;
 const FIRST_WALL = 48;
 const MOST_DOUBLINGS = 8;
 
@@ -33,7 +34,7 @@ export function readPage(given: string | null): number {
 export function readSearch(params: URLSearchParams): SearchInput {
 	const input: SearchInput = {
 		page: readPage(params.get('page')),
-		mix: (params.get('mix') ?? '').slice(0, 16),
+		mix: (params.get('mix') ?? '').slice(0, LONGEST_MIX),
 		textCards: params.get('cards') === '1',
 	};
 	for (const group of GROUP_KEYS) {

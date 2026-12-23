@@ -72,10 +72,10 @@ suite('a reference', () => {
 	});
 
 	it('takes a removed design out of search and pictures, and brings it back', async () => {
-		await refs.setRemoved('0002', true, personId);
+		await refs.setRemoved(['0002'], true, personId);
 		expect(await refs.pictureTag('0002')).toBeNull();
 		expect((await refs.removedRefs()).map((ref) => ref.id).sort()).toEqual(['0002', '0005']);
-		await refs.setRemoved('0002', false, personId);
+		await refs.setRemoved(['0002'], false, personId);
 		expect(await refs.pictureTag('0002')).toBe('tag-0002');
 		expect((await refs.removedRefs()).map((ref) => ref.id)).toEqual(['0005']);
 	});

@@ -3,9 +3,16 @@ import { personForSession } from '$server/accounts';
 import { ensureReady } from '$server/db';
 import { SESSION_COOKIE } from '$server/session-cookie';
 
-const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/];
+const OPEN_PATHS = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/api\/mcp\/?$/, /^\/api\/uploads\/[^/]+\/?$/];
 
-const NEVER_REDIRECTED = [/^\/picture\//, /^\/counts\/?$/];
+const NEVER_REDIRECTED = [/^\/picture\//, /^\/removed\/./, /^\/counts\/?$/];
+
+const LARGEST_FORM = 512 * 1024;
+
+function isTooLarge({ headers }: Request): boolean {
+	const length = headers.get('content-length');
+	return length === null ? headers.has('transfer-encoding') : Number(length) > LARGEST_FORM;
+}
 
 const PRIVATE_HEADERS = {
 	'X-Frame-Options': 'DENY',
@@ -15,8 +22,9 @@ const PRIVATE_HEADERS = {
 };
 
 export const handle: Handle = async ({ event, resolve }) => {
-	await ensureReady();
 	const { pathname, search } = event.url;
+	if (!pathname.startsWith('/api/') && isTooLarge(event.request)) error(413, 'That is too large.');
+	await ensureReady();
 	const token = event.cookies.get(SESSION_COOKIE);
 	event.locals.person = token ? await personForSession(token) : null;
 

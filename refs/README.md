@@ -26,12 +26,30 @@ npm run import -- path/to/bundle.json
 
 A bundle is a JSON list. Each entry has an id, title, maker, source link, categories, what to take, what to skip and the path of its picture (or `null`). The import checks every entry before it writes anything. It is safe to run again: it updates designs that nobody touched and leaves alone the ones the team has edited or removed.
 
+## Connect an agent
+
+Any agent that speaks MCP over HTTP can search the library. Connect it on the People page, which shows the exact settings for Claude Code, Codex, Cursor and others. A key is shown once, only its hash is stored, and turning it off works at once. Turning off a person also stops the keys they made.
+
+| Tool | What it does |
+|---|---|
+| `list_categories` | Every category with its rule and number of designs |
+| `search_refs` | 24 designs a page that fit every category given, with notes and one picture where each design has its number |
+| `open_ref` | One design with a large picture |
+| `save_ref` | Adds a design. Only for keys that can add |
+
+A saved design waits until a person has looked at its categories and added it; nobody finds it before that. Its picture comes from a public address, or from an upload address that takes one picture within an hour. A picture the library already has is refused, and so is one that a person removed.
+
+There is no limit on calls. Agents that can only sign in with OAuth, such as connectors on claude.ai, cannot connect yet.
+
 ## Where things are
 
 | Path | What it holds |
 |---|---|
 | `src/lib/categories.ts` | Every type, topic, style, way to build, subject and character, with its rule |
-| `src/server/search.ts` | The one search, `searchRefs`, used by the wall |
+| `src/server/search.ts` | The one search, `searchRefs`, used by the wall and by agents |
+| `src/server/mcp.ts` | What an agent is told; `mcp-tools.ts` has its tools |
+| `src/server/save-ref.ts` | Designs that agents add |
+| `src/server/agent-keys.ts` | The keys agents use |
 | `src/server/import-refs.ts` | The import |
 | `src/server/pictures.ts` | Pictures in a folder, or in an S3-compatible bucket |
 | `src/hooks.server.ts` | The sign-in wall in front of every page and picture |
@@ -51,4 +69,4 @@ The database tests wipe their database, so its name must end in `_test`. Without
 
 ## Put it online
 
-`docker build -f refs/Dockerfile .` from the repository root makes the image. It needs `DATABASE_URL`, `ORIGIN`, `REFS_SETUP_TOKEN` and the `S3_*` settings from `.env.example`. Behind a proxy, also set `ADDRESS_HEADER` (for example `X-Forwarded-For`), so the limit on wrong passwords counts each visitor and not the proxy.
+`docker build -f refs/Dockerfile .` from the repository root makes the image. It needs `DATABASE_URL`, `ORIGIN`, `REFS_SETUP_TOKEN` and the `S3_*` settings from `.env.example`. Behind a proxy, also set `ADDRESS_HEADER` (for example `X-Forwarded-For`), so the limit on wrong passwords counts each visitor and not the proxy. The image already sets `BODY_SIZE_LIMIT`, so agents can upload pictures up to 16 MB.

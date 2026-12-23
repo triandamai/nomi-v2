@@ -9,3 +9,4 @@
 | 22 Dec 2026 | Design Studio canvas matches the exported image (`KAN-222`) | The UX gate has been paused since 3 Dec 2026. No new screens or copy. Compared with the export on 66 screens and checked in the Studio at 1440 and 390 px. |
 | 23 Dec 2026 | Sora references, a new private team site in `refs/` (`KAN-227`) | The UX gate has been paused since 3 Dec 2026. Built on `$lib/ui`, with empty, loading, error and populated states, and checked at 1440, 1280, 900 and 375 px in dark and light. |
 | 23 Dec 2026 | Endless wall, search bar and filter window in Sora references (`KAN-228`) | The UX gate has been paused since 3 Dec 2026. Built on `$lib/ui`, and checked at 1440 px dark and 375 px light. |
+| 23 Dec 2026 | Agents in People, the Waiting page and the Removed gallery in Sora references (`KAN-229`) | The UX gate has been paused since 3 Dec 2026. Built on `$lib/ui`, and checked at 1280 px dark and 375 px light. |

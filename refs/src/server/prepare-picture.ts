@@ -19,7 +19,7 @@ type Colour = { share: number; rgb: [number, number, number] };
 const hex = ({ rgb }: Colour) => `#${rgb.map((part) => Math.round(part).toString(16).padStart(2, '0')).join('')}`;
 const distance = (a: Colour, b: Colour) => Math.hypot(...a.rgb.map((part, i) => part - b.rgb[i]));
 
-async function mainColours(source: string): Promise<string[]> {
+async function mainColours(source: string | Uint8Array): Promise<string[]> {
 	const { data } = await sharp(source).resize(64, 64, { fit: 'fill', kernel: 'nearest' }).flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
 	const groups = new Map<number, { count: number; sum: [number, number, number] }>();
 	for (let i = 0; i < data.length; i += 3) {
@@ -42,11 +42,9 @@ async function mainColours(source: string): Promise<string[]> {
 	return kept.map(hex);
 }
 
-export async function preparePicture(source: string): Promise<PreparedPicture> {
-	const [small, large, palette] = await Promise.all([
-		sharp(source).rotate().resize({ width: SMALL_WIDTH, withoutEnlargement: true }).webp({ quality: 74 }).toBuffer(),
-		sharp(source).rotate().resize({ ...LARGE, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true }),
-		mainColours(source),
-	]);
+export async function preparePicture(source: string | Uint8Array): Promise<PreparedPicture> {
+	const large = await sharp(source).rotate().resize({ ...LARGE, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer({ resolveWithObject: true });
+	const small = await sharp(large.data).resize({ width: SMALL_WIDTH, withoutEnlargement: true }).webp({ quality: 74 }).toBuffer();
+	const palette = await mainColours(source);
 	return { small: new Uint8Array(small), large: new Uint8Array(large.data), width: large.info.width, height: large.info.height, palette };
 }

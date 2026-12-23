@@ -12,7 +12,7 @@ RUN node scripts/link-ds.mjs && npm run build
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production BODY_SIZE_LIMIT=16M
 COPY refs/package.json refs/package-lock.json refs/.npmrc ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY --from=builder /repo/refs/build ./build
