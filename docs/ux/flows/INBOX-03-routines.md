@@ -6,7 +6,7 @@
 - **Backend:** `routines.rs`, `scheduler_worker.rs`
 - **Preview:** `/ds?section=inbox-states`
 - **Flow:** `docs/ux/flows/INBOX-03-routines.flow.json`
-- **PR:** none yet
+- **PR:** #677 (backend #676)
 - **E2E:** `frontend-new/e2e/backend/routines.e2e.ts`
 
 ## User story

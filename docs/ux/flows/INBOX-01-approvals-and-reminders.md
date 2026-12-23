@@ -6,7 +6,7 @@
 - **Backend:** `inbox.rs`, `notifications.rs`, `approval_actions.rs`
 - **Preview:** `/redesign?view=inbox`
 - **Flow:** `docs/ux/flows/INBOX-01-approvals-and-reminders.flow.json`
-- **PR:** none yet
+- **PR:** #677 (backend #676)
 - **E2E:** `frontend-new/e2e/backend/inbox.e2e.ts`
 
 ## User story
