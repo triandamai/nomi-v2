@@ -53,6 +53,7 @@ impl ServerSandboxOps {
             backend: Default::default(),
             api_base: String::new(),
             api_key: String::new(),
+            network_policy: None,
             size: nomi_sandbox::Size::Small,
             idle_stop_secs: crate::configuration::DEFAULT_IDLE_STOP_SECS,
             auto_stop_secs: crate::configuration::DEFAULT_AUTO_STOP_SECS,

@@ -232,6 +232,7 @@ pub const SANDBOX: SectionDef = SectionDef {
         saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
         field("fly_api_base", "FLY_SPRITES_API_BASE", Kind::Text),
         field("fly_api_token", "FLY_SPRITES_API_TOKEN", Kind::Secret),
+        saved_only("fly_egress_domains", Kind::DomainList),
         saved_only("fly_image", Kind::Text),
         saved_only("size", Kind::Choice(&["small", "default", "large"])),
         saved_only("idle_stop_secs", Kind::Number),
@@ -248,6 +249,21 @@ pub const SANDBOX: SectionDef = SectionDef {
         // What the hourly sweep does with provider sandboxes no project owns: only log them
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
+    ],
+};
+
+/// The shared Sumopod PostgreSQL instance used during development. SSR uses the transaction
+/// pooler; schema changes and migrations use the direct connection. Production URLs are assigned
+/// per published app and are not stored in this global section.
+pub const SUMOPOD: SectionDef = SectionDef {
+    name: "sumopod",
+    fields: &[
+        field(
+            "dev_transaction_pooler_url",
+            "SUMOPOD_DEV_TRANSACTION_POOLER_URL",
+            Kind::Secret,
+        ),
+        field("dev_direct_url", "SUMOPOD_DEV_DIRECT_URL", Kind::Secret),
     ],
 };
 
@@ -332,7 +348,7 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 18] = [
+pub const SECTIONS: [&SectionDef; 19] = [
     &ATTACHMENTS,
     &STORAGE,
     &GOOGLE,
@@ -346,6 +362,7 @@ pub const SECTIONS: [&SectionDef; 18] = [
     &DOKU,
     &BILLING,
     &SANDBOX,
+    &SUMOPOD,
     &PLAYGROUND,
     &SUPPORT_FEATURE,
     &HOSTING,
@@ -817,7 +834,13 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
     if section.get("enabled").as_deref() != Some("on") || section.get(provider.switch()).as_deref() == Some("off") {
         return SandboxSetup::Off;
     }
-    match sandbox_fields_missing(section) {
+    let mut fields = sandbox_fields_missing(section);
+    if provider == SandboxProvider::Fly
+        && section.get("fly_egress_domains").is_none_or(|value| value.trim().is_empty())
+    {
+        fields.push("fly_egress_domains");
+    }
+    match fields {
         fields if fields.is_empty() => SandboxSetup::Ready,
         fields => SandboxSetup::Missing { fields },
     }
@@ -1048,7 +1071,12 @@ mod tests {
         let boat_no_key = sandbox_section(&[("enabled", "on"), ("provider", "boat")]);
         assert_eq!(runtime_for_section(&boat_no_key, user), RUNTIME_BROWSER);
 
-        let fly = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_api_token", "fm2_tok")]);
+        let fly = sandbox_section(&[
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
         assert_eq!(runtime_for_section(&fly, user), RUNTIME_SANDBOX);
         let fly_no_token = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
         assert_eq!(runtime_for_section(&fly_no_token, user), RUNTIME_BROWSER);
@@ -1069,7 +1097,27 @@ mod tests {
         assert_eq!(sandbox_setup(&fly_off), SandboxSetup::Off);
 
         let fly_missing = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
-        assert_eq!(sandbox_setup(&fly_missing), SandboxSetup::Missing { fields: vec!["fly_api_token"] });
+        assert_eq!(
+            sandbox_setup(&fly_missing),
+            SandboxSetup::Missing { fields: vec!["fly_api_token", "fly_egress_domains"] }
+        );
+    }
+
+    #[test]
+    fn fly_sprites_requires_an_admin_configured_egress_allowlist() {
+        let no_allowlist = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_api_token", "fm2_tok")]);
+        assert_eq!(
+            sandbox_setup(&no_allowlist),
+            SandboxSetup::Missing { fields: vec!["fly_egress_domains"] }
+        );
+
+        let allowlisted = sandbox_section(&[
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org,github.com"),
+        ]);
+        assert_eq!(sandbox_setup(&allowlisted), SandboxSetup::Ready);
     }
 
     #[test]
@@ -1138,6 +1186,26 @@ mod tests {
         let domains = section.fields.iter().find(|f| f.name == "allowed_domains").expect("allowed_domains field");
         assert_eq!(domains.env, Some("AUTH_ALLOWED_DOMAINS"));
         assert_eq!(domains.kind, Kind::DomainList);
+    }
+
+    #[test]
+    fn sumopod_development_connections_are_admin_managed_secrets() {
+        let section = section_named("sumopod").expect("Sumopod must be configurable in Admin");
+        let pooler = section
+            .fields
+            .iter()
+            .find(|field| field.name == "dev_transaction_pooler_url")
+            .expect("transaction pooler URL field");
+        assert_eq!(pooler.env, Some("SUMOPOD_DEV_TRANSACTION_POOLER_URL"));
+        assert_eq!(pooler.kind, Kind::Secret);
+
+        let direct = section
+            .fields
+            .iter()
+            .find(|field| field.name == "dev_direct_url")
+            .expect("direct connection URL field");
+        assert_eq!(direct.env, Some("SUMOPOD_DEV_DIRECT_URL"));
+        assert_eq!(direct.kind, Kind::Secret);
     }
 
     #[test]

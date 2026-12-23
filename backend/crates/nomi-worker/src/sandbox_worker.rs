@@ -14,7 +14,7 @@ use futures_util::stream::{self, StreamExt};
 use futures_util::FutureExt;
 use nomi_sandbox::{
     BoatConfig, BoatProvider, FlySpritesConfig, FlySpritesProvider, NirvanaConfig, NirvanaProvider,
-    SandboxId, SandboxProvider,
+    NetworkPolicy, SandboxId, SandboxProvider,
 };
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
@@ -273,10 +273,21 @@ impl SandboxWorker {
 }
 
 /// What makes two configs need different managers (the key is compared, never logged).
-type Signature = (SandboxBackend, String, String, String, u64, u64, u32, u32, ReaperMode);
+type Signature = (SandboxBackend, String, String, String, u64, u64, u32, u32, ReaperMode, Option<NetworkPolicy>);
 
 fn signature(cfg: &SandboxConfig) -> Signature {
-    (cfg.backend.clone(), cfg.api_base.clone(), cfg.api_key.clone(), format!("{:?}", cfg.size), cfg.idle_stop_secs, cfg.auto_stop_secs, cfg.starts_per_minute, cfg.starts_per_hour, cfg.reaper_mode)
+    (
+        cfg.backend.clone(),
+        cfg.api_base.clone(),
+        cfg.api_key.clone(),
+        format!("{:?}", cfg.size),
+        cfg.idle_stop_secs,
+        cfg.auto_stop_secs,
+        cfg.starts_per_minute,
+        cfg.starts_per_hour,
+        cfg.reaper_mode,
+        cfg.network_policy.clone(),
+    )
 }
 
 fn build_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> Arc<dyn SandboxProvider> {
@@ -405,6 +416,30 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_admin_egress_policy_change_rebuilds_the_worker_manager() {
+        let mut cfg = SandboxConfig {
+            backend: SandboxBackend::Fly { image: None },
+            api_base: "https://api.sprites.dev".to_string(),
+            api_key: "token".to_string(),
+            network_policy: None,
+            size: nomi_sandbox::Size::Small,
+            idle_stop_secs: 600,
+            auto_stop_secs: 3600,
+            rollout: nomi_server::configuration::Rollout::All,
+            starts_per_minute: 10,
+            starts_per_hour: 100,
+            monthly_minutes_per_user: 1000,
+            reaper_mode: ReaperMode::DryRun,
+        };
+        let before = signature(&cfg);
+        cfg.network_policy = Some(NetworkPolicy {
+            rules: vec![serde_json::json!({ "domain": "registry.npmjs.org", "port": 443 })],
+        });
+
+        assert_ne!(before, signature(&cfg));
+    }
 
     #[tokio::test]
     async fn a_panicking_task_is_caught_and_the_caller_carries_on() {
