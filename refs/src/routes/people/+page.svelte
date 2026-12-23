@@ -2,7 +2,6 @@
 	import { enhance } from '$app/forms';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
-	import TopBar from '$lib/ui/shells/TopBar.svelte';
 	import ListPage from '$refs/components/ListPage.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
 
@@ -20,9 +19,6 @@
 <svelte:head><title>People · Sora references</title></svelte:head>
 
 <SiteShell>
-	{#snippet topbar(menu)}
-		<TopBar surface="transparent">{#snippet trailing()}{@render menu()}{/snippet}</TopBar>
-	{/snippet}
 	<ListPage title="People" about="Only people here can see the library.">
 		<form
 			class="invite"

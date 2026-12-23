@@ -58,7 +58,7 @@ suite('who can see what', () => {
 		expect(await visit(path)).toMatchObject({ status: 303, location: path === '/' ? '/login' : `/login?next=${encodeURIComponent(path)}` });
 	});
 
-	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small'])('gives a stranger nothing at %s', async (path) => {
+	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small', '/counts', '/counts?kind=poster'])('gives a stranger nothing at %s', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 401 });
 		expect(await visit(path, { token: 'made-up' })).toMatchObject({ status: 401 });
 	});

@@ -1,14 +1,15 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { afterNavigate, goto } from '$app/navigation';
-	import { ExternalLink, Pencil, Trash2 } from '@lucide/svelte';
+	import { ArrowLeft, ExternalLink, Pencil, Trash2 } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import TopBar from '$lib/ui/shells/TopBar.svelte';
+	import EndlessWall from '$refs/components/EndlessWall.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
-	import Wall from '$refs/components/Wall.svelte';
 	import { GROUP_KEYS, GROUPS, labelOf } from '$refs/categories';
+	import type { Snapshot } from './$types';
 
 	let { data } = $props();
 
@@ -19,31 +20,35 @@
 
 	let cameFromHere = $state(false);
 	let scroller = $state<HTMLDivElement>();
-	afterNavigate(({ from, type }) => {
+	afterNavigate(({ from, to, type }) => {
+		if (from?.url.pathname === to?.url.pathname) return;
 		cameFromHere = Boolean(from);
 		if (type !== 'popstate') scroller?.scrollTo({ top: 0 });
 	});
+	export const snapshot: Snapshot<number> = {
+		capture: () => scroller?.scrollTop ?? 0,
+		restore: async (top) => {
+			await tick();
+			scroller?.scrollTo({ top });
+		},
+	};
+
 	const goBack = () => (cameFromHere ? history.back() : goto('/'));
 </script>
 
 <svelte:head><title>{ref.title} · Sora references</title></svelte:head>
 
 <SiteShell>
-	{#snippet topbar(menu)}
-		<TopBar surface="transparent" showBack onBack={goBack}>
-			{#snippet trailing()}
-				{#if !isRemoved}
-					<Button variant="ghost" size="sm" href="/ref/{ref.id}/edit"><Icon icon={Pencil} />Edit</Button>
-					<form method="POST" action="?/remove" use:enhance>
-						<Button type="submit" variant="ghost" size="sm"><Icon icon={Trash2} />Remove</Button>
-					</form>
-				{/if}
-				{@render menu()}
-			{/snippet}
-		</TopBar>
-	{/snippet}
-
 	<div class="page" bind:this={scroller} data-nv-scroll>
+		<div class="tools">
+			<Button variant="ghost" size="sm" onclick={goBack}><Icon icon={ArrowLeft} />Back</Button>
+			{#if !isRemoved}
+				<Button size="sm" href="/ref/{ref.id}/edit"><Icon icon={Pencil} />Edit</Button>
+				<form method="POST" action="?/remove" use:enhance>
+					<Button type="submit" size="sm"><Icon icon={Trash2} />Remove</Button>
+				</form>
+			{/if}
+		</div>
 		{#if isRemoved}
 			<Quiet line="“{ref.title}” is removed. Nobody can find it, and neither can Sora." heading>
 				<form method="POST" action="?/restore" use:enhance>
@@ -97,7 +102,7 @@
 			{#if data.similar.length}
 				<section>
 					<h2>Similar designs</h2>
-					<Wall refs={data.similar} label="Similar designs" />
+					<EndlessWall refs={data.similar} total={data.similarTotal} page={data.page} label="Similar designs" columns={data.columns} {scroller} />
 				</section>
 			{/if}
 		{/if}
@@ -112,6 +117,17 @@
 		flex-direction: column;
 		overflow-y: auto;
 		padding: 8px 24px 40px;
+	}
+
+	.tools {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding-bottom: 16px;
+	}
+
+	.tools > :global(:first-child) {
+		margin-inline: -8px auto;
 	}
 
 	article {
