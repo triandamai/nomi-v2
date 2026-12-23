@@ -35,8 +35,8 @@ suite('accounts', () => {
 
 	it('signs in with the right password only', async () => {
 		expect(await accounts.signIn(' MARIO@nomi.build', password)).toMatchObject({ person: { id: admin.id } });
-		expect(await accounts.signIn('mario@nomi.build', 'salah-sekali')).toEqual({ problem: 'That email and password don’t match.' });
-		expect(await accounts.signIn('nobody@nomi.build', password)).toEqual({ problem: 'That email and password don’t match.' });
+		expect(await accounts.signIn('mario@nomi.build', 'salah-sekali')).toEqual({ problem: 'That email and password don’t match.', isWrongPassword: true });
+		expect(await accounts.signIn('nobody@nomi.build', password)).toEqual({ problem: 'That email and password don’t match.', isWrongPassword: true });
 	});
 
 	it('keeps a session until sign-out, and stores only a hash of its token', async () => {
@@ -77,7 +77,7 @@ suite('accounts', () => {
 		const { token } = await accounts.startSession(person.id);
 		await accounts.setDisabled(person.id, true, admin.id);
 		expect(await accounts.personForSession(token)).toBeNull();
-		expect(await accounts.signIn('trian@nomi.build', password)).toEqual({ problem: 'This account is turned off. Ask an admin.' });
+		expect(await accounts.signIn('trian@nomi.build', password)).toEqual({ problem: 'This account is turned off. Ask an admin.', isWrongPassword: false });
 	});
 
 	it('does not let an admin turn off their own account', async () => {

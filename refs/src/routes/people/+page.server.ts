@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { invite, listPeople, setDisabled, type Person } from '$server/accounts';
 import { listKeys, makeKey, turnOffKey } from '$server/agent-keys';
 import { readForm } from '$server/form';
+import { usesPortal } from '$server/portal';
 import type { Actions, PageServerLoad } from './$types';
 
 function signedIn(locals: App.Locals): Person {
@@ -19,6 +20,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const person = signedIn(locals);
 	return {
 		people: person.role === 'admin' ? await listPeople() : null,
+		canInvite: !usesPortal(),
 		ownId: person.id,
 		keys: await listKeys(person),
 		mcpAddress: `${url.origin}/api/mcp`,

@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 import { sql } from './db';
+import { askPortal, usesPortal, type Portal, type SignInRefusal } from './portal';
 import { hashPassword, hashToken, isPassword, newToken, sameSecret } from './secrets';
 
 const SESSION_DAYS = 30;
@@ -8,6 +9,7 @@ const SHORTEST_PASSWORD = 10;
 const LONGEST_PASSWORD = 200;
 const SHORTEST_SETUP_TOKEN = 12;
 const FIRST_ACCOUNT_LOCK = 727_002;
+const ACCOUNT_OFF = 'This account is turned off. Ask an admin.';
 
 export type Person = { id: number; email: string; name: string; role: 'admin' | 'member' };
 export type PersonRow = Person & { disabled: boolean };
@@ -28,7 +30,7 @@ function newAccountProblem(name: string, password: string): string | null {
 }
 
 export async function needsSetup(): Promise<boolean> {
-	return (await sql()`SELECT 1 FROM people LIMIT 1`).length === 0;
+	return !usesPortal() && (await sql()`SELECT 1 FROM people LIMIT 1`).length === 0;
 }
 
 function isSetupToken(given: string): boolean {
@@ -59,21 +61,25 @@ export async function setUp(first: { email: string; name: string; password: stri
 
 const unknownPersonHash = hashPassword(newToken());
 
-export async function signIn(email: string, password: string): Promise<{ person: Person } | Problem> {
+export async function signIn(email: string, password: string): Promise<{ person: Person } | SignInRefusal> {
 	const [row] = await sql()<(PersonRow & { password_hash: string })[]>`SELECT id, email, name, role, disabled, password_hash FROM people WHERE email = ${cleanEmail(email)}`;
 	const matches = await isPassword(password.slice(0, LONGEST_PASSWORD), row?.password_hash ?? (await unknownPersonHash));
-	if (!row || !matches) return { problem: 'That email and password don’t match.' };
-	if (row.disabled) return { problem: 'This account is turned off. Ask an admin.' };
+	if (!row || !matches) return { problem: 'That email and password don’t match.', isWrongPassword: true };
+	if (row.disabled) return { problem: ACCOUNT_OFF, isWrongPassword: false };
 	return { person: { id: row.id, email: row.email, name: row.name, role: row.role } };
 }
 
-export async function personFromPortal(address: string, name: string): Promise<{ person: Person } | { refused: 'address' | 'off' }> {
-	const email = cleanEmail(address);
-	if (emailProblem(email)) return { refused: 'address' };
+export async function signInWithPortal(portal: Portal, address: string, password: string): Promise<{ person: Person } | SignInRefusal> {
+	const answer = await askPortal(portal, cleanEmail(address), password);
+	if ('problem' in answer) return answer;
+	const { email, name, role } = answer.person;
+	const problem = emailProblem(email);
+	if (problem) return { problem, isWrongPassword: false };
 	const password_hash = await hashPassword(newToken());
-	await sql().begin((tx) => addPerson(tx, { email, name: name.trim() || email.split('@')[0], password_hash, role: 'member' }));
-	const [{ disabled, ...person }] = await sql()<PersonRow[]>`SELECT id, email, name, role, disabled FROM people WHERE email = ${email}`;
-	return disabled ? { refused: 'off' } : { person };
+	const [{ disabled, ...person }] = await sql()<PersonRow[]>`
+		INSERT INTO people ${sql()({ email, name, role, password_hash })}
+		ON CONFLICT (email) DO UPDATE SET role = excluded.role RETURNING id, email, name, role, disabled`;
+	return disabled ? { problem: ACCOUNT_OFF, isWrongPassword: false } : { person };
 }
 
 export async function startSession(personId: number, days = SESSION_DAYS): Promise<{ token: string; expiresAt: Date }> {
@@ -100,6 +106,7 @@ export async function listPeople(): Promise<PersonRow[]> {
 }
 
 export async function invite(address: string, invitedBy: number): Promise<{ email: string; token: string } | Problem> {
+	if (usesPortal()) return { problem: 'Everyone on the team signs in with their Portal account.' };
 	const email = cleanEmail(address);
 	const problem = emailProblem(email);
 	if (problem) return { problem };
@@ -114,11 +121,13 @@ export async function invite(address: string, invitedBy: number): Promise<{ emai
 }
 
 export async function invitedEmail(token: string): Promise<string | null> {
+	if (usesPortal()) return null;
 	const [row] = await sql()<{ email: string }[]>`SELECT email FROM invites WHERE token_hash = ${hashToken(token)} AND used_at IS NULL AND expires_at > now()`;
 	return row?.email ?? null;
 }
 
 export async function join(token: string, { name, password }: { name: string; password: string }): Promise<{ person: Person } | Problem> {
+	if (usesPortal()) return { problem: 'Sign in with your Portal account instead.' };
 	const problem = newAccountProblem(name, password);
 	if (problem) return { problem };
 	const password_hash = await hashPassword(password);

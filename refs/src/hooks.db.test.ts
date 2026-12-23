@@ -68,7 +68,7 @@ suite('who can see what', () => {
 		expect(await visit(path, { token: 'made-up' })).toMatchObject({ status: 401 });
 	});
 
-	it.each(['/login', '/login/portal', '/login/portal/back', '/setup', '/invite/abc', '/health', '/api/uploads/abc'])('leaves %s open', async (path) => {
+	it.each(['/login', '/setup', '/invite/abc', '/health', '/api/uploads/abc'])('leaves %s open', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 200 });
 	});
 

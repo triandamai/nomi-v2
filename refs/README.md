@@ -18,9 +18,13 @@ npm run dev
 
 Open <http://localhost:5190>. The first visit asks for the `REFS_SETUP_TOKEN` from `.env` (12 characters or more) and makes the first account an admin. Admins invite everyone else from the People page.
 
-### Sign in with Portal
+### Sign in with Portal accounts
 
-Set `REFS_PORTAL_URL`, `REFS_PORTAL_CLIENT_ID` and `REFS_PORTAL_CLIENT_SECRET`, and the sign-in page offers "Continue with Portal". Portal must run its OpenID provider and allow `<ORIGIN>/login/portal/back` as a return address. Everyone with a team address gets a member account the first time, without an invite. Turning a person off on the People page also stops their Portal sign-in. Without these three settings, people sign in with email and password.
+Set `REFS_PORTAL_URL` to Portal's address and `REFS_PORTAL_KEY` to the same key as Portal's `DESK_SIGN_IN_KEY`. The team then signs in here with their Portal email and password. Setup and invites are not needed: the first sign-in makes the account, and its role comes from Portal every time. The site sends the password to Portal to be checked and never keeps it.
+
+A sign-in lasts 7 days. Turning a person off in Portal, or changing their role there, counts from their next sign-in here. To end it at once and stop their agent keys, turn them off on the People page too.
+
+Without these two settings, people sign in with an account made here. With only one of them, nobody can sign in.
 
 ## Fill it
 
