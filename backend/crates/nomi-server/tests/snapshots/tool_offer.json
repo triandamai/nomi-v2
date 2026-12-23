@@ -180,10 +180,13 @@
         "run_command",
         "ensure_dev_mode",
         "get_preview_url",
+        "create_workspace_checkpoint",
+        "restore_workspace_checkpoint",
         "publish_project"
       ],
       "own_needs_approval": {
         "add_attachment": false,
+        "create_workspace_checkpoint": false,
         "delete_file": false,
         "edit_file": false,
         "ensure_dev_mode": false,
@@ -192,6 +195,7 @@
         "publish_project": true,
         "read_file": false,
         "read_guide": false,
+        "restore_workspace_checkpoint": false,
         "run_command": false,
         "search_files": false,
         "write_file": false,
@@ -1103,6 +1107,7 @@
     "complete_reminder": "reminders",
     "create_project": "planning",
     "create_reminder": "reminders",
+    "create_workspace_checkpoint": "coding",
     "delete_file": "coding",
     "delete_record": "records",
     "docs_append": "workspace",
@@ -1151,6 +1156,7 @@
     "remove_reminder": "reminders",
     "rename_project": "planning",
     "reset_chat_personality": "personality",
+    "restore_workspace_checkpoint": "coding",
     "rollback_personality": "personality",
     "run_background_task": "background",
     "run_command": "coding",
@@ -1910,6 +1916,29 @@
           "label",
           "prompt",
           "target_agent"
+        ],
+        "type": "object"
+      }
+    },
+    "create_workspace_checkpoint": {
+      "description": "Create a durable Fly Sprites workspace checkpoint. Supply a stable checkpoint_id; retrying with the same ID is safe. The optional comment is for operators.",
+      "input_schema": {
+        "properties": {
+          "checkpoint_id": {
+            "description": "Stable provider checkpoint ID; reuse it when retrying this operation",
+            "type": "string"
+          },
+          "comment": {
+            "description": "Optional short note for the checkpoint",
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "checkpoint_id"
         ],
         "type": "object"
       }
@@ -3888,6 +3917,25 @@
         "type": "object"
       }
     },
+    "restore_workspace_checkpoint": {
+      "description": "Restore a durable Fly Sprites workspace checkpoint by its stable checkpoint_id. Canonical project files are synchronized again before the next command.",
+      "input_schema": {
+        "properties": {
+          "checkpoint_id": {
+            "description": "The ID returned by create_workspace_checkpoint",
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "checkpoint_id"
+        ],
+        "type": "object"
+      }
+    },
     "review_build": {
       "description": "Check what Koda built against the design that was handed over: it looks for the handoff's colours, fonts and element ids in the project's files and says which are there and which aren't. It can't judge spacing or feel. Checks this chat's project unless you name another.",
       "input_schema": {
@@ -4641,6 +4689,10 @@
       "gateable": false,
       "quiet": true
     },
+    "create_workspace_checkpoint": {
+      "gateable": true,
+      "quiet": false
+    },
     "delegate_to_agent": {
       "gateable": false,
       "quiet": true
@@ -4902,6 +4954,10 @@
       "quiet": false
     },
     "reset_chat_personality": {
+      "gateable": true,
+      "quiet": false
+    },
+    "restore_workspace_checkpoint": {
       "gateable": true,
       "quiet": false
     },
