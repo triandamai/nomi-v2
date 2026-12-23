@@ -65,7 +65,7 @@
 <dialog bind:this={dialog} aria-label="Filter designs" onclose={() => (find = '')} onclick={(event) => event.target === dialog && dialog.close()}>
 	<div class="window">
 		<header>
-			<label>
+			<label data-nv-search-field>
 				<Icon icon={Search} size={16} />
 				<input bind:value={find} type="text" autocomplete="off" maxlength={40} placeholder="Find a filter" aria-label="Find a filter" />
 			</label>
@@ -155,11 +155,15 @@
 		cursor: text;
 	}
 
+	label:focus-within {
+		box-shadow: none;
+		color: var(--nv-text);
+	}
+
 	input {
 		width: 100%;
 		min-width: 0;
 		border: 0;
-		outline: none;
 		background: transparent;
 		color: var(--nv-text);
 		font-size: 16px;

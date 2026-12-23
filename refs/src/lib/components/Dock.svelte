@@ -43,7 +43,7 @@
 
 <div class="place">
 	<div class="dock">
-		<form role="search" onsubmit={search}>
+		<form role="search" onsubmit={search} data-nv-search-field>
 			<label>
 				<Icon icon={Search} size={18} />
 				<input
@@ -102,6 +102,11 @@
 		align-items: center;
 	}
 
+	form:focus-within {
+		box-shadow: none;
+		color: var(--nv-text);
+	}
+
 	label {
 		align-self: stretch;
 		gap: 10px;
@@ -113,7 +118,6 @@
 		width: 100%;
 		min-width: 0;
 		border: 0;
-		outline: none;
 		background: transparent;
 		color: var(--nv-text);
 		font-size: 16px;
