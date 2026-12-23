@@ -2,25 +2,17 @@ import { GROUP_KEYS, GROUPS, labelOf } from '$refs/categories';
 import type { RefLabels } from '$refs/ref-labels';
 import { UnknownCategoryError } from '$refs/search-query';
 import { contactSheet, largePictures } from './contact-sheet';
-import type { Agent } from './agent-keys';
+import { BOARD_CALLS, BOARD_TOOLS } from './board-tools';
 import { BadArgument, searchArguments, textOf, type Arguments } from './mcp-arguments';
 import { NEW_REF_SCHEMA, newRefArguments } from './new-ref-arguments';
 import { PictureProblem } from './picture-problem';
-import { pictureKey, pictureStore, type PictureSize } from './pictures';
 import { describeRefs, openRef, type RefNotes } from './refs';
 import { saveNewRef } from './save-ref';
 import { countCategories, searchRefs, type SearchPage } from './search';
+import { image, pictureOf, refused, text, type Caller, type ToolAnswer } from './tool-answer';
 
 const DESIGNS_PER_PAGE = 24;
 const LONGEST_NOTE = 160;
-
-type Part = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: 'image/jpeg' };
-export type Caller = Agent & { origin: string };
-export type ToolAnswer = { content: Part[]; isError?: true };
-
-const text = (words: string): Part => ({ type: 'text', text: words });
-const image = (jpeg: Buffer): Part => ({ type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' });
-const refused = (words: string): ToolAnswer => ({ content: [text(words)], isError: true });
 
 const categorySchema = (group: (typeof GROUP_KEYS)[number]) => ({
 	description: `${GROUPS[group].label}: one key from list_categories, or a list. ${GROUPS[group].picks === 'any' ? 'A design fits when it has any of them.' : 'A design must have all of them.'}`,
@@ -70,17 +62,7 @@ const SAVE_TOOL = {
 	annotations: { readOnlyHint: false, destructiveHint: false },
 };
 
-export const toolsFor = ({ canAdd }: Caller) => (canAdd ? [...READING_TOOLS, SAVE_TOOL] : READING_TOOLS);
-
-async function pictureOf(id: string, size: PictureSize): Promise<Uint8Array | null> {
-	try {
-		const stream = await pictureStore(process.env).read(pictureKey(id, size));
-		return stream && new Uint8Array(await new Response(stream).arrayBuffer());
-	} catch (problem) {
-		console.error(`The ${size} picture of ${id} could not be read.`, problem);
-		return null;
-	}
-}
+export const toolsFor = ({ canAdd }: Caller) => [...READING_TOOLS, ...BOARD_TOOLS, ...(canAdd ? [SAVE_TOOL] : [])];
 
 async function listCategories(): Promise<ToolAnswer> {
 	const counts = await countCategories({ page: 1, mix: '', textCards: false });
@@ -153,7 +135,7 @@ async function save(args: Arguments, { canAdd, keyId, origin }: Caller): Promise
 	return { content: [text(lines.join('\n'))] };
 }
 
-const CALLS: Record<string, (args: Arguments, caller: Caller) => Promise<ToolAnswer>> = { list_categories: listCategories, search_refs: search, open_ref: open, save_ref: save };
+const CALLS: Record<string, (args: Arguments, caller: Caller) => Promise<ToolAnswer>> = { list_categories: listCategories, search_refs: search, open_ref: open, save_ref: save, ...BOARD_CALLS };
 
 export const isTool = (name: string) => Object.hasOwn(CALLS, name);
 

@@ -9,8 +9,10 @@
 
 	let { actions, children }: { actions?: Snippet; children: Snippet } = $props();
 
+	const isHere = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
 	const links = $derived([
 		{ href: '/', label: 'Library' },
+		{ href: '/boards', label: 'Moodboards' },
 		{ href: '/removed', label: 'Removed' },
 		...(page.data.waiting ? [{ href: '/waiting', label: `Waiting ${page.data.waiting}` }] : []),
 		{ href: '/people', label: 'People' },
@@ -23,7 +25,7 @@
 		<a href="/" class="brand" aria-label="Sora references"><Mascot agent="sora" size={32} /></a>
 		<nav aria-label="Pages">
 			{#each links as { href, label } (href)}
-				<a {href} aria-current={page.url.pathname === href ? 'page' : undefined}>{label}</a>
+				<a {href} aria-current={isHere(href) ? 'page' : undefined}>{label}</a>
 			{/each}
 		</nav>
 		<div class="actions">
@@ -66,6 +68,7 @@
 
 	nav a {
 		display: inline-flex;
+		flex-shrink: 0;
 		min-height: 36px;
 		align-items: center;
 		padding-inline: 10px;
@@ -154,6 +157,8 @@
 			width: 100%;
 			order: 1;
 			margin-inline-start: -8px;
+			overflow-x: auto;
+			scrollbar-width: none;
 		}
 	}
 </style>

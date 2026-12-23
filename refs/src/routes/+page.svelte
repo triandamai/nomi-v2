@@ -5,8 +5,10 @@
 	import { Columns3, Shuffle, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import BoardChooser from '$refs/components/BoardChooser.svelte';
 	import Dock from '$refs/components/Dock.svelte';
 	import EndlessWall from '$refs/components/EndlessWall.svelte';
+	import FloatingBar from '$refs/components/FloatingBar.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
 	import { findCategory, GROUPS } from '$refs/categories';
@@ -22,6 +24,15 @@
 
 	let scroller = $state<HTMLDivElement>();
 	let columns = $derived(data.columns);
+	let chooser = $state<BoardChooser>();
+	let chosenRefs = $state<string[] | null>(null);
+
+	const pick = $derived(
+		chosenRefs && {
+			has: (id: string) => chosenRefs?.includes(id) ?? false,
+			toggle: ({ id }: { id: string }) => (chosenRefs = chosenRefs?.includes(id) ? chosenRefs.filter((other) => other !== id) : [...(chosenRefs ?? []), id]),
+		},
+	);
 
 	const params = $derived(page.url.searchParams);
 	const chosen = $derived(chosenCategories(data.input));
@@ -60,6 +71,7 @@
 
 <SiteShell>
 	{#snippet actions()}
+		<Button variant="ghost" size="sm" onclick={() => (chosenRefs = chosenRefs ? null : [])}>{chosenRefs ? 'Cancel' : 'Choose'}</Button>
 		{#each SCREENS as screen (screen)}
 			<span class={screen}>
 				<Button variant="ghost" size="sm" ariaLabel="Columns: {columns[screen]}" onclick={() => changeColumns(screen)}><Icon icon={Columns3} />{columns[screen]}</Button>
@@ -90,7 +102,7 @@
 
 			{#if data.refs.length}
 				<div class="results">
-					<EndlessWall refs={data.refs} total={data.total} page={data.input.page} label={heading} {columns} {scroller} />
+					<EndlessWall refs={data.refs} total={data.total} page={data.input.page} label={heading} {columns} {scroller} pick={pick ?? undefined} />
 				</div>
 			{:else}
 				<Quiet line={data.wider.length ? 'No design fits all of this. Try it with less:' : 'No design fits this yet.'}>
@@ -102,9 +114,16 @@
 				</Quiet>
 			{/if}
 		</div>
+		{#if chosenRefs}
+			<FloatingBar line={chosenRefs.length ? `${chosenRefs.length} chosen` : 'Choose designs for a moodboard'} raised>
+				<Button variant="primary" disabled={!chosenRefs.length} onclick={() => chooser?.open(chosenRefs ?? [])}>Moodboard</Button>
+			</FloatingBar>
+		{/if}
 		<Dock {params} input={data.input} matches={data} />
 	</div>
 </SiteShell>
+
+<BoardChooser bind:this={chooser} />
 
 <style>
 	.phone {

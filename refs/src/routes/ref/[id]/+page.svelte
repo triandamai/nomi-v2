@@ -2,9 +2,10 @@
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { afterNavigate, goto } from '$app/navigation';
-	import { ArrowLeft, ExternalLink, Pencil, Trash2 } from '@lucide/svelte';
+	import { ArrowLeft, ExternalLink, LayoutDashboard, Pencil, Trash2 } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import BoardChooser from '$refs/components/BoardChooser.svelte';
 	import EndlessWall from '$refs/components/EndlessWall.svelte';
 	import Quiet from '$refs/components/Quiet.svelte';
 	import SiteShell from '$refs/components/SiteShell.svelte';
@@ -19,6 +20,7 @@
 	const sourceHost = $derived(ref.sourceUrl ? new URL(ref.sourceUrl).hostname.replace(/^www\./, '') : '');
 	const rows = $derived(GROUP_KEYS.map((group) => ({ group, keys: [ref[group]].flat() })).filter(({ keys }) => keys.length));
 
+	let chooser = $state<BoardChooser>();
 	let cameFromHere = $state(false);
 	let scroller = $state<HTMLDivElement>();
 	afterNavigate(({ from, to, type }) => {
@@ -44,9 +46,12 @@
 		<div class="tools">
 			<Button variant="ghost" size="sm" onclick={goBack}><Icon icon={ArrowLeft} />Back</Button>
 			{#if !isRemoved}
-				<Button size="sm" href="/ref/{ref.id}/edit"><Icon icon={Pencil} />Edit</Button>
+				{#if ref.state === 'live' && ref.width}
+					<Button size="sm" onclick={() => chooser?.open([ref.id])}><Icon icon={LayoutDashboard} />Moodboard</Button>
+				{/if}
+				<Button size="sm" href="/ref/{ref.id}/edit" ariaLabel="Edit"><Icon icon={Pencil} /><span class="word">Edit</span></Button>
 				<form method="POST" action="?/remove" use:enhance>
-					<Button type="submit" size="sm"><Icon icon={Trash2} />Remove</Button>
+					<Button type="submit" size="sm" ariaLabel="Remove"><Icon icon={Trash2} /><span class="word">Remove</span></Button>
 				</form>
 				{#if isWaiting}
 					<form method="POST" action="?/add" use:enhance>
@@ -115,6 +120,8 @@
 		{/if}
 	</div>
 </SiteShell>
+
+<BoardChooser bind:this={chooser} />
 
 <style>
 	.page {
@@ -290,6 +297,10 @@
 	@media (max-width: 768px) {
 		.page {
 			padding: 8px 16px calc(32px + env(safe-area-inset-bottom));
+		}
+
+		.word {
+			display: none;
 		}
 
 		.source,

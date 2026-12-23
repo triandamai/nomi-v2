@@ -33,7 +33,7 @@ const DIGITS: Record<string, Segment[]> = {
 	9: ['top', 'middle', 'bottom', 'topLeft', 'topRight', 'bottomRight'],
 };
 
-function badge(number: number): Buffer {
+export function badge(number: number): Buffer {
 	const digits = [...String(number)];
 	const width = digits.length * (DIGIT.width + DIGIT.gap) - DIGIT.gap + PADDING * 2;
 	const height = DIGIT.height + PADDING * 2;
