@@ -75,6 +75,22 @@ pub fn is_builtin_readonly_design_mcp(server: &str, tool: &str) -> bool {
     false
 }
 
+pub const SORA_REFS: &str = "sora-refs";
+
+const SORA_REFS_WITHOUT_APPROVAL: &[&str] = &["list_categories", "search_refs", "open_ref", "make_moodboard", "change_moodboard", "open_moodboard"];
+
+pub fn is_reference_site(server: &str) -> bool {
+    server.trim().eq_ignore_ascii_case(SORA_REFS)
+}
+
+pub fn named_design(line: &str) -> Option<&str> {
+    line.trim_end().strip_suffix(')')?.rsplit_once("(id ").map(|(_, id)| id)
+}
+
+pub fn runs_without_approval(server: &str, tool: &str) -> bool {
+    is_builtin_readonly_design_mcp(server, tool) || (is_reference_site(server) && SORA_REFS_WITHOUT_APPROVAL.contains(&tool.trim()))
+}
+
 #[async_trait]
 pub trait McpOps: Send + Sync {
     /// Every tool on `user_id`'s servers. Never fails: a server that can't be used is listed
@@ -90,6 +106,10 @@ pub trait McpOps: Send + Sync {
     async fn call_with_media(&self, user_id: Uuid, server: &str, tool: &str, arguments: Value) -> Result<McpCallOutput, String> {
         let text = self.call(user_id, server, tool, arguments).await?;
         Ok(McpCallOutput { text, images: Vec::new() })
+    }
+
+    fn has_references(&self) -> bool {
+        false
     }
 }
 
@@ -196,6 +216,25 @@ mod tests {
         let text = format_listing(&McpListing { tools: vec![ro, rw], unavailable: vec![] });
         assert!(text.contains("tool \"sora_search_references\" (read-only): Find references."), "{text}");
         assert!(!text.contains("tool \"sora_record_lesson\" (read-only)"), "{text}");
+    }
+
+    #[test]
+    fn a_design_is_named_by_the_id_at_the_end_of_its_line() {
+        assert_eq!(named_design("2. Kopi (id 7) poster (id r406)"), Some("r406"));
+        assert_eq!(named_design("   Take: One word fills the page."), None);
+        assert_eq!(named_design("40 designs fit. Page 1 of 2."), None);
+    }
+
+    #[test]
+    fn sora_uses_the_reference_site_without_asking_but_never_adds_to_it() {
+        for tool in ["list_categories", "search_refs", "open_ref", "make_moodboard", "change_moodboard", "open_moodboard"] {
+            assert!(runs_without_approval(SORA_REFS, tool), "{tool}");
+        }
+        for (server, tool) in [(SORA_REFS, "save_ref"), (SORA_REFS, "anything_new"), ("Refs", "search_refs"), ("internet-aesthetics", "send_feedback")] {
+            assert!(!runs_without_approval(server, tool), "{server}/{tool}");
+        }
+        assert!(runs_without_approval("internet-aesthetics", "search_aesthetics"));
+        assert!(!NoMcpOps.has_references());
     }
 
     #[test]
