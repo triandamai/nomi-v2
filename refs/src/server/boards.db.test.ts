@@ -69,6 +69,7 @@ suite('moodboards', () => {
 		[{ title: 'Waiting', refs: ['new'] }, 'new'],
 		[{ title: 'A note', refs: ['note'] }, 'note'],
 		[{ title: 'Too small', refs: ids(7), template: 'six' as const }, '6'],
+		[{ title: 'A word from the language', refs: ['constructor'] }, 'constructor'],
 	])('refuses %j', async (asked, words) => {
 		expect(await makeBoard(asked, { personId: mario.id })).toEqual({ problem: expect.stringContaining(words) });
 	});
@@ -117,6 +118,25 @@ suite('moodboards', () => {
 		expect(Object.keys(board.designs)).toEqual(['d29']);
 	});
 
+	it('still saves a board after one of its designs is removed from the library', async () => {
+		const id = idOf(await makeBoard({ title: 'Open while removed', refs: ['d26', 'd27'] }, { personId: mario.id }));
+		const { title, template, tiles, version } = (await openBoard(id))!;
+		await setRemoved(['d26'], true, mario.id);
+		expect(await saveBoard(id, { title, template, tiles, version })).toEqual({ version: 2 });
+		expect(refsOn((await openBoard(id))!.tiles)).toEqual(['d27']);
+	});
+
+	it('says so when a saved board was deleted', async () => {
+		const id = idOf(await makeBoard({ title: 'Gone', refs: ['d1'] }, { personId: mario.id }));
+		const { title, template, tiles, version } = (await openBoard(id))!;
+		await deleteBoard(id);
+		expect(await saveBoard(id, { title, template, tiles, version })).toEqual({ problem: 'This moodboard was deleted.' });
+	});
+
+	it.each([null, 7, 'text', []])('refuses a save that is no board: %j', async (body) => {
+		expect(await saveBoard('any', body)).toEqual({ problem: 'This moodboard cannot be read.' });
+	});
+
 	it('deletes a board', async () => {
 		const id = idOf(await makeBoard({ title: 'Delete me', refs: [] }, { personId: mario.id }));
 		await deleteBoard(id);
@@ -153,7 +173,24 @@ suite('moodboards', () => {
 		expect(opened.picture).toBeTruthy();
 	});
 
+	it('keeps the order a person gave when an agent repeats the template', async () => {
+		const id = idOf(await makeBoard({ title: 'By hand', refs: ids(6) }, { personId: mario.id }));
+		const { title, template, tiles, version } = (await openBoard(id))!;
+		const byHand = [...tiles].reverse();
+		await saveBoard(id, { title, template, tiles: byHand, version });
+		await call('change_moodboard', { id, title: 'Same layout', template: 'six' });
+		expect((await openBoard(id))!.tiles).toEqual(byHand);
+	});
+
+	it('does not swap by number when the change moves every design', async () => {
+		const id = idOf(await makeBoard({ title: 'Grows', refs: ids(6) }, { personId: mario.id }));
+		const { tiles } = (await openBoard(id))!;
+		expect(await call('change_moodboard', { id, add: ['d8'], swap: [1, 2] })).toMatchObject({ isError: true, text: expect.stringContaining('swap') });
+		expect((await openBoard(id))!.tiles).toEqual(tiles);
+	});
+
 	it.each([
+		['make_moodboard', { title: 'A hidden character', refs: ['d1\0'] }, '"refs"'],
 		['make_moodboard', { title: 'No designs' }, '"refs"'],
 		['make_moodboard', { title: 'Bad template', refs: ['d1'], template: 'spiral' }, 'six, twelve, rising, corner'],
 		['open_moodboard', { id: 'nope' }, 'nope'],

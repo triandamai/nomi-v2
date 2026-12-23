@@ -67,4 +67,26 @@ describe('boardSaver', () => {
 		expect(seen.at(-1)).toEqual({ name: 'stale' });
 		expect(sent.map(({ title }) => title)).toEqual(['', 'a']);
 	});
+
+	it('knows when a change has not reached the site yet', async () => {
+		let finish = () => {};
+		answer = () => new Promise((done) => (finish = () => done({ version: 2 })));
+		const saver = start();
+		expect(saver.hasUnsaved()).toBe(false);
+		saver.change(draft('a'));
+		expect(saver.hasUnsaved()).toBe(true);
+		await vi.runAllTimersAsync();
+		expect(saver.hasUnsaved()).toBe(true);
+		finish();
+		await vi.runAllTimersAsync();
+		expect(saver.hasUnsaved()).toBe(false);
+	});
+
+	it('has nothing left to save once someone else changed the board', async () => {
+		const saver = start();
+		answer = async () => ({ isStale: true });
+		saver.change(draft('a'));
+		await vi.runAllTimersAsync();
+		expect(saver.hasUnsaved()).toBe(false);
+	});
 });

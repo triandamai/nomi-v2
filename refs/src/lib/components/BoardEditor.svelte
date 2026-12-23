@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ArrowLeftRight, Download, Move, Plus, Trash2, Undo2, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -43,10 +43,10 @@
 	const GLIDE_MS = 280;
 	const KEY_STEP = 24;
 	const MOST_SWATCHES = 6;
-	const ARROWS: Record<string, [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+	const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 	type Mode = 'select' | 'swap' | 'slide';
-	type Hold = { x: number; y: number; at: number | null; ref: RefCard | null; moving: HTMLElement | null; isMoved: boolean };
+	type Hold = { pointer: number; x: number; y: number; at: number | null; ref: RefCard | null; moving: HTMLElement | null; isMoved: boolean };
 
 	const first = untrack(() => board);
 	let title = $state(first.title);
@@ -64,6 +64,9 @@
 	let ghost = $state<HTMLElement>();
 	let tray = $state<HTMLElement>();
 	let deleting = $state<SmallWindow>();
+	let leaving = $state<SmallWindow>();
+	let leave = () => {};
+	let mayLeave = false;
 	let hold: Hold | null = null;
 	let skipClick = false;
 
@@ -82,6 +85,7 @@
 		first.version,
 		async (body): Promise<SaveAnswer> => {
 			const answer = await fetch(`/boards/${first.id}/save`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+			if (answer.status === 401) return { problem: 'Sign in again to save this.' };
 			if (!answer.ok) throw new Error();
 			return answer.json();
 		},
@@ -89,7 +93,18 @@
 	);
 	const save = () => saver.change({ title, ...layout });
 
-	beforeNavigate(() => void saver.flush());
+	beforeNavigate(async ({ to, delta, willUnload, cancel }) => {
+		if (willUnload || mayLeave || !to || to.url.pathname === page.url.pathname || !saver.hasUnsaved()) return;
+		cancel();
+		leave = () => {
+			mayLeave = true;
+			if (delta) history.go(delta);
+			else goto(to.url);
+		};
+		await saver.flush();
+		if (saver.hasUnsaved()) leaving?.open();
+		else leave();
+	});
 
 	const placesOnStage = () => [...(stage?.querySelectorAll<HTMLElement>('[data-place]') ?? [])];
 
@@ -173,10 +188,25 @@
 		selected = selected === at ? null : at;
 	}
 
+	async function focusPlace(at: number | null) {
+		await tick();
+		stage?.querySelector<HTMLElement>(`[data-place="${at}"] .spot`)?.focus({ preventScroll: true });
+	}
+
+	function useMode(next: Mode) {
+		mode = next;
+		focusPlace(selected);
+	}
+
+	function finish() {
+		focusPlace(selected);
+		clearSelection();
+	}
+
 	function setTile(tile: Tile | null) {
 		if (selected === null) return;
 		changeTiles(layout.tiles.with(selected, tile));
-		if (!tile) clearSelection();
+		if (!tile) finish();
 	}
 
 	const placeUnder = (x: number, y: number) => {
@@ -190,7 +220,7 @@
 		if (event.button !== 0 || (at !== null && !layout.tiles[at])) return;
 		if (event.pointerType !== 'mouse' && (at === null || selected !== at)) return;
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-		hold = { x: event.clientX, y: event.clientY, at, ref, moving: null, isMoved: false };
+		hold = { pointer: event.pointerId, x: event.clientX, y: event.clientY, at, ref, moving: null, isMoved: false };
 	}
 
 	function slideBy(at: number, x: number, y: number) {
@@ -201,7 +231,8 @@
 	}
 
 	async function onpointermove(event: PointerEvent) {
-		if (!hold) return;
+		if (hold?.pointer !== event.pointerId) return;
+		if (event.pointerType === 'mouse' && !event.buttons) return onpointercancel(event);
 		const [dx, dy] = [event.clientX - hold.x, event.clientY - hold.y];
 		if (!hold.isMoved) {
 			if (Math.hypot(dx, dy) < DRAG_STARTS) return;
@@ -228,8 +259,8 @@
 		target = hold && under !== hold.at ? under : null;
 	}
 
-	function onpointerup() {
-		if (!hold) return;
+	function onpointerup(event: PointerEvent) {
+		if (hold?.pointer !== event.pointerId) return;
 		const { at, ref, moving, isMoved } = hold;
 		const drop = target;
 		hold = null;
@@ -237,15 +268,17 @@
 		carried = null;
 		if (!isMoved) return;
 		skipClick = true;
-		if (mode === 'slide') return save();
+		setTimeout(() => (skipClick = false));
+		if (mode === 'slide' && at !== null) return save();
 		if (drop === null) return void (moving && glide(() => {}, moving));
 		clearSelection();
 		changeTiles(ref ? putDesign(layout.tiles, drop, ref.id, designs) : swapTiles(layout.tiles, at!, drop), moving);
 	}
 
-	function onpointercancel() {
-		if (hold?.moving) glide(() => {}, hold.moving);
-		if (hold?.isMoved && mode === 'slide') save();
+	function onpointercancel(event: PointerEvent) {
+		if (hold?.pointer !== event.pointerId) return;
+		if (hold.moving) glide(() => {}, hold.moving);
+		if (hold.isMoved && mode === 'slide' && hold.at !== null) save();
 		hold = null;
 		target = null;
 		carried = null;
@@ -289,7 +322,7 @@
 </script>
 
 <svelte:head><title>{title} · Sora references</title></svelte:head>
-<svelte:window {onkeydown} {onpointermove} {onpointerup} {onpointercancel} onpagehide={() => saver.flush()} onbeforeunload={(event) => status.name === 'failed' && event.preventDefault()} />
+<svelte:window {onkeydown} {onpointermove} {onpointerup} {onpointercancel} onpagehide={() => saver.flush()} onbeforeunload={(event) => saver.hasUnsaved() && event.preventDefault()} />
 
 <SiteShell>
 	{#snippet actions()}
@@ -350,9 +383,9 @@
 						{/each}
 					</div>
 					<p class="status" role="status">
-						{#if notice}{notice}
-						{:else if status.name === 'failed'}{status.problem} <Button variant="ghost" size="sm" onclick={() => saver.flush()}>Try again</Button>
+						{#if status.name === 'failed'}{status.problem} <Button variant="ghost" size="sm" onclick={() => saver.flush()}>Try again</Button>
 						{:else if status.name === 'stale'}Someone else changed this board. <Button variant="ghost" size="sm" onclick={() => location.reload()}>Load theirs</Button>
+						{:else if notice}{notice}
 						{:else}{status.name === 'saving' ? 'Saving…' : 'Saved'}{/if}
 					</p>
 				</div>
@@ -360,12 +393,12 @@
 			{#if selected !== null}
 				<FloatingBar {line}>
 					{#if mode === 'swap'}
-						<Button variant="ghost" onclick={() => (mode = 'select')}>Cancel</Button>
+						<Button variant="ghost" onclick={() => useMode('select')}>Cancel</Button>
 					{:else if mode === 'slide'}
-						<Button variant="primary" onclick={clearSelection}>Done</Button>
+						<Button variant="primary" onclick={finish}>Done</Button>
 					{:else if isDesign(picked)}
-						<Button variant="ghost" iconOnly ariaLabel="Swap with another place" onclick={() => (mode = 'swap')}><Icon icon={ArrowLeftRight} /></Button>
-						<Button variant="ghost" iconOnly ariaLabel="Move the picture inside its place" onclick={() => (mode = 'slide')}><Icon icon={Move} /></Button>
+						<Button variant="ghost" iconOnly ariaLabel="Swap with another place" onclick={() => useMode('swap')}><Icon icon={ArrowLeftRight} /></Button>
+						<Button variant="ghost" iconOnly ariaLabel="Move the picture inside its place" onclick={() => useMode('slide')}><Icon icon={Move} /></Button>
 						<Button variant="ghost" iconOnly ariaLabel="Take off the board" onclick={() => setTile(null)}><Icon icon={X} /></Button>
 					{:else}
 						{#each swatches as colour (colour)}
@@ -394,8 +427,23 @@
 	<img class="ghost" bind:this={ghost} src="/picture/{carried.id}/small" alt="" />
 {/if}
 
+<SmallWindow bind:this={leaving} title="Leave without saving?">
+	<p>{status.name === 'failed' ? status.problem : 'The last change is not saved.'}</p>
+	<Button variant="danger" size="lg" onclick={() => leave()}>Leave</Button>
+</SmallWindow>
+
 <SmallWindow bind:this={deleting} title="Delete this moodboard?">
-	<form method="POST" action="?/delete" use:enhance>
+	<form
+		method="POST"
+		action="?/delete"
+		use:enhance={() => {
+			mayLeave = true;
+			return async ({ result, update }) => {
+				mayLeave = result.type === 'redirect';
+				await update();
+			};
+		}}
+	>
 		<p>It can’t be brought back. The designs stay in the library.</p>
 		<Button type="submit" variant="danger" size="lg">Delete</Button>
 	</form>

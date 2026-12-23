@@ -40,7 +40,7 @@ export const BOARD_TOOLS = [
 			required: ['id'],
 			additionalProperties: false,
 		},
-		annotations: { readOnlyHint: false, destructiveHint: false },
+		annotations: { readOnlyHint: false, destructiveHint: true },
 	},
 	{
 		name: 'open_moodboard',
@@ -54,6 +54,7 @@ export const BOARD_TOOLS = [
 function idsOf(args: Arguments, name: string): string[] {
 	const given = args[name] ?? [];
 	if (!Array.isArray(given) || !given.every((ref) => typeof ref === 'string')) throw new BadArgument(`"${name}" must be a list of ids.`);
+	if (given.some((ref) => ref.includes('\0'))) throw new BadArgument(`"${name}" has a character that cannot be used.`);
 	if (given.length > MOST_DESIGNS) throw new BadArgument(`"${name}" can have at most ${MOST_DESIGNS} ids.`);
 	return given;
 }
@@ -105,12 +106,13 @@ async function change(args: Arguments, { origin }: Caller): Promise<ToolAnswer> 
 	const added = await withDesigns(sql(), kept, idsOf(args, 'add'));
 	if ('problem' in added) throw new BadArgument(added.problem);
 	let next = added;
-	if (asked) {
+	if (asked && asked !== next.template) {
 		const layout = withTemplate(next, asked, next.designs);
 		if (!layout) throw new BadArgument(`The template "${asked}" is too small for this moodboard.`);
 		next = { ...next, ...layout };
 	}
 	if (swap) {
+		if (next.template !== board.template) throw new BadArgument('"swap" uses the numbers of the old layout, and this change moves every design. Change the layout first, then swap.');
 		if (!swap.every((at) => at in next.tiles)) throw new BadArgument(`"swap" needs numbers from 1 to ${next.tiles.length}.`);
 		next = { ...next, tiles: swapTiles(next.tiles, ...swap) };
 	}

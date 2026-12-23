@@ -45,5 +45,7 @@ export function boardSaver(version: number, send: (body: BoardDraft & { version:
 		timer = setTimeout(flush, PAUSE);
 	}
 
-	return { change, flush };
+	const hasUnsaved = () => !isStale && Boolean(waiting || running);
+
+	return { change, flush, hasUnsaved };
 }
