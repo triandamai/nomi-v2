@@ -335,16 +335,11 @@ async fn choose_backend(
     backend: &str,
     relay: &dyn RelayOps,
 ) -> Result<Option<String>, String> {
-    let (current, has_built_code): (String, bool) =
-        sqlx::query_as("SELECT backend, (version > 0 OR (template IS NULL AND EXISTS (SELECT 1 FROM project_files WHERE project_id = $1))) FROM projects WHERE id = $1")
-            .bind(project_id)
-            .fetch_one(&mut **conn)
-            .await
-            .map_err(db_error)?;
+    let current: String = sqlx::query_scalar("SELECT backend FROM projects WHERE id = $1").bind(project_id).fetch_one(&mut **conn).await.map_err(db_error)?;
     if backend == current {
         return Ok(None);
     }
-    if has_built_code {
+    if nomi_agent_core::build_flow::app_exists(conn, project_id).await.map_err(db_error)? {
         return Ok(Some(format!(
             "It keeps its {current} backend: it already has files, and moving an app to {backend} is a separate task."
         )));

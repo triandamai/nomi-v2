@@ -1,0 +1,103 @@
+{
+  "board": {
+    "version": "1.0",
+    "variables": {
+      "d1-ink": { "type": "color", "value": "#1C1917" },
+      "d1-accent": { "type": "color", "value": "#B45309" },
+      "d1-gap": { "type": "number", "value": 16 }
+    },
+    "children": [
+      {
+        "id": "kit",
+        "type": "frame",
+        "children": [
+          {
+            "id": "button",
+            "type": "frame",
+            "reusable": true,
+            "fill": "$d1-accent",
+            "children": [{ "id": "label", "type": "text", "content": "Pesan", "fill": "#FFFFFF" }]
+          },
+          {
+            "id": "menu-card",
+            "type": "frame",
+            "reusable": true,
+            "children": [
+              { "id": "name", "type": "text", "content": "Kopi susu", "fill": "$d1-ink" },
+              { "id": "order", "type": "ref", "ref": "button", "descendants": { "label": { "content": "Tambah" } } }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "home",
+        "type": "frame",
+        "fill": "#FAF7F2",
+        "children": [
+          { "id": "title", "type": "text", "content": "Kopi Senja", "fill": "$d1-ink" },
+          { "id": "aren", "type": "ref", "ref": "menu-card", "descendants": { "name": { "content": "Kopi aren" } } },
+          { "id": "tubruk", "type": "ref", "ref": "menu-card" }
+        ]
+      },
+      {
+        "id": "about",
+        "type": "frame",
+        "children": [{ "id": "title", "type": "text", "content": "Tentang kami", "fill": "$d1-ink" }]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "the words and colour of one part",
+      "edits": [{ "screen": "home", "part": "title", "text": "Kopi Senja Dago", "fill": "$d1-accent" }],
+      "expect": { "/children/1/children/0/content": "Kopi Senja Dago", "/children/1/children/0/fill": "$d1-accent", "/children/2/children/0/content": "Tentang kami" }
+    },
+    {
+      "name": "the colour of the screen itself",
+      "edits": [{ "screen": "home", "part": "home", "fill": "#FFFFFF" }],
+      "expect": { "/children/1/fill": "#FFFFFF" }
+    },
+    {
+      "name": "one copy of a card, and not the others",
+      "edits": [{ "screen": "home", "part": "tubruk/name", "text": "Kopi tubruk" }],
+      "expect": { "/children/1/children/2/descendants/name/content": "Kopi tubruk", "/children/0/children/1/children/0/content": "Kopi susu", "/children/1/children/1/descendants/name/content": "Kopi aren" }
+    },
+    {
+      "name": "a second change to a copy keeps the first",
+      "edits": [
+        { "screen": "home", "part": "aren/name", "fill": "#2F6F4E" },
+        { "screen": "home", "part": "aren/name", "text": "Es kopi aren" }
+      ],
+      "expect": { "/children/1/children/1/descendants/name/content": "Es kopi aren", "/children/1/children/1/descendants/name/fill": "#2F6F4E" }
+    },
+    {
+      "name": "a button inside a copy of a card",
+      "edits": [{ "screen": "home", "part": "tubruk/order/label", "fill": "#111111" }],
+      "expect": {
+        "/children/1/children/2/descendants/order/descendants/label/fill": "#111111",
+        "/children/1/children/2/descendants/order/descendants/label/content": "Tambah",
+        "/children/0/children/1/children/1/descendants/label/content": "Tambah"
+      }
+    },
+    {
+      "name": "a card that is not a copy has no parts of its own copy",
+      "edits": [{ "screen": "kit", "part": "button/label", "text": "Beli" }],
+      "gone": "button/label"
+    },
+    {
+      "name": "the button every copy comes from",
+      "edits": [{ "screen": "kit", "part": "label", "text": "Beli" }],
+      "expect": { "/children/0/children/0/children/0/content": "Beli" }
+    },
+    {
+      "name": "a part Sora has taken away",
+      "edits": [{ "screen": "home", "part": "promo", "text": "Diskon" }],
+      "gone": "promo"
+    },
+    {
+      "name": "a part that isn't in the card",
+      "edits": [{ "screen": "home", "part": "aren/price", "text": "Rp 18.000" }],
+      "gone": "aren/price"
+    }
+  ]
+}

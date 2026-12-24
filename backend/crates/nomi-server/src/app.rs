@@ -268,6 +268,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/:id/design/swap-palette",
             post(crate::routes::design_studio::swap_palette),
         )
+        .route("/api/sessions/:id/design/edit", post(crate::routes::design_studio::edit))
         .route(
             "/api/sessions/:id/design/publish",
             post(crate::routes::design_studio::publish),
