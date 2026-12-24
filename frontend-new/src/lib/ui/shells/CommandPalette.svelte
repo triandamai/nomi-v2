@@ -223,7 +223,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: 12vh 16px 20px;
-		background: oklch(0 0 0 / 0.56);
+		background: var(--nv-scrim);
 	}
 
 	.cp-panel {

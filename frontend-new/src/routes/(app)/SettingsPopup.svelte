@@ -293,7 +293,7 @@
 	.sp-scrim {
 		position: absolute;
 		inset: 0;
-		background: oklch(0 0 0 / 0.48);
+		background: var(--nv-scrim);
 		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 	}
 

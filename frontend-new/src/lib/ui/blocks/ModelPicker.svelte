@@ -867,8 +867,7 @@
 			position: fixed;
 			inset: 0;
 			z-index: 75;
-			background: oklch(0 0 0 / 0.44);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 			transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 		}
 

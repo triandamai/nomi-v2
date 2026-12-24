@@ -4,8 +4,6 @@ import { page, userEvent } from 'vitest/browser';
 import DialogFixture from './DialogFixture.svelte';
 import { tokenBackground, tokenColor } from '../test-utils';
 
-// Dialogs sit on nm-overlay, above everything, and keep focus inside until they close.
-
 describe('Dialog', () => {
 	it('opens above everything on the overlay, named by its title and described', async () => {
 		await render(DialogFixture);
@@ -19,7 +17,7 @@ describe('Dialog', () => {
 		expect(style.backgroundColor).toBe(tokenBackground('nm-surface'));
 		expect(style.outlineColor).toBe(tokenColor('nm-border-strong'));
 		expect(style.boxShadow).toContain('0px 8px 24px');
-		expect(getComputedStyle(element, '::backdrop').backgroundColor).toBe(tokenBackground('nm-overlay'));
+		expect(getComputedStyle(element, '::backdrop').backgroundColor).toBe('oklch(0 0 0 / 0.48)');
 		await expect.element(page.getByRole('textbox', { name: 'Type the project name to confirm' })).toHaveFocus();
 	});
 

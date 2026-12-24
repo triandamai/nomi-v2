@@ -76,8 +76,7 @@
 	}
 
 	.mso-dlg::backdrop {
-		background: oklch(0 0 0 / 0.52);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 	}
 
 	.mso-sheet {

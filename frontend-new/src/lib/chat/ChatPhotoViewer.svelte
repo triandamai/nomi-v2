@@ -103,8 +103,7 @@
 	}
 
 	.cpv-dialog::backdrop {
-		background: oklch(0 0 0 / 0.56);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 	}
 
 	.cpv-dialog[data-phone='true'] {

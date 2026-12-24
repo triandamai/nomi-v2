@@ -5928,8 +5928,7 @@
 		z-index: 90;
 		display: flex;
 		align-items: flex-end;
-		background: oklch(0 0 0 / 0.48);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 		opacity: 1;
 	}
 

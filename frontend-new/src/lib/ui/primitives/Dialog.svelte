@@ -312,8 +312,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 20px;
-		background: oklch(0 0 0 / 0.48);
-		backdrop-filter: blur(6px);
+		background: var(--nv-scrim);
 		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 	}
 

@@ -1711,7 +1711,7 @@
 			position: fixed;
 			inset: var(--nv-topbar-h) 0 0 0;
 			z-index: 35;
-			background: oklch(0 0 0 / 0.45);
+			background: var(--nv-scrim);
 		}
 
 		.fl-sidebar {

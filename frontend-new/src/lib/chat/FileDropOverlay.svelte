@@ -40,8 +40,7 @@
 		padding: 20px;
 		border-radius: var(--nv-r-xl);
 		border: 2px dashed var(--nv-accent);
-		background: color-mix(in oklab, var(--nv-bg) 82%, transparent);
-		backdrop-filter: blur(8px);
+		background: color-mix(in oklab, var(--nv-bg) 92%, transparent);
 		pointer-events: none;
 		transition: opacity var(--nv-dur-fast) var(--nv-ease-out);
 	}

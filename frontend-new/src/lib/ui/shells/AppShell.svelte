@@ -153,8 +153,7 @@
 			inset: 0;
 			left: 54px;
 			z-index: 55;
-			background: oklch(0 0 0 / 0.36);
-			backdrop-filter: blur(2px);
+			background: var(--nv-scrim);
 		}
 
 		.as-rail {

@@ -2289,7 +2289,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: 80px 16px 24px;
-		background: oklch(0 0 0 / 0.45);
+		background: var(--nv-scrim);
 	}
 
 	.cws-cmd-panel {

@@ -26,7 +26,7 @@
 	--color-danger-bg: var(--nm-danger-bg);
 	--color-danger-border: var(--nm-danger-border);
 	--color-focus: var(--nm-focus);
-	--color-overlay: var(--nm-overlay);
+	--color-overlay: oklch(0 0 0 / 0.48);
 	--color-shadow: var(--nm-shadow);
 	--color-warning: var(--nm-warning);
 	--color-warning-bg: var(--nm-warning-bg);

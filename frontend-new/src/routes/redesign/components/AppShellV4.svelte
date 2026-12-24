@@ -1911,8 +1911,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 20px;
-		background: oklch(0 0 0 / 0.56);
-		backdrop-filter: blur(6px);
+		background: var(--nv-scrim);
 	}
 
 	.modal-panel {
@@ -2217,8 +2216,7 @@
 			position: fixed;
 			inset: 0 0 0 54px;
 			z-index: 50;
-			background: oklch(0 0 0 / 0.42);
-			backdrop-filter: blur(3px);
+			background: var(--nv-scrim);
 		}
 
 		.context-rail {
