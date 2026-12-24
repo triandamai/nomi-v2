@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { Download, Image, X, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';

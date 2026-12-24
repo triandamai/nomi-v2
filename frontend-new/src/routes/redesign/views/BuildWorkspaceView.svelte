@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { tick } from 'svelte';
 	import {
 		Activity,

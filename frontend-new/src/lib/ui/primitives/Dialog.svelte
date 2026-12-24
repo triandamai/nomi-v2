@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import type { Snippet } from 'svelte';
 	import { X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';

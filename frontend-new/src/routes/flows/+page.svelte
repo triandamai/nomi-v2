@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { browser, dev } from '$app/environment';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';

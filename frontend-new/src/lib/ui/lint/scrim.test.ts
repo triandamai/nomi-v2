@@ -24,3 +24,13 @@ it('puts the same plain scrim behind every dialog, sheet and drawer', () => {
 	});
 	expect(problems).toEqual([]);
 });
+
+it('gives every file that uses the scrim its colour', () => {
+	const missing = svelteFiles(src)
+		.filter((file) => {
+			const source = readFileSync(file, 'utf8');
+			return source.includes('var(--nv-scrim)') && !source.includes("import '$lib/ui/scrim.css'");
+		})
+		.map((file) => relative(src, file));
+	expect(missing).toEqual([]);
+});

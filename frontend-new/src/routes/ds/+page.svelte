@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { page } from '$app/state';
 	import {
 		ArrowLeft,

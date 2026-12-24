@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { browser } from '$app/environment';
 	import { ArrowUpRight, ChevronRight, ChevronUp, Pin, X } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';

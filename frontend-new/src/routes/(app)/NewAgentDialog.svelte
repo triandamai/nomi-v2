@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { Check, X } from '@lucide/svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import '$lib/ui/scrim.css';
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { ArrowUpRight, Check, ChevronDown, Cpu } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Skeleton from '../primitives/Skeleton.svelte';

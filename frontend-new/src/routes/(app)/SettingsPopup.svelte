@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import '$lib/ui/scrim.css';
 	import { onMount, tick, type Component, type Snippet } from 'svelte';
 	import { Bell, Brain, Building2, Cpu, CreditCard, HelpCircle, Lightbulb, LogOut, Plug, Scale, SlidersHorizontal, User, Users, X } from '@lucide/svelte';
 	import { afterNavigate, beforeNavigate, goto, preloadData, pushState, replaceState } from '$app/navigation';

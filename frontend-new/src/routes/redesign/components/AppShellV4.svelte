@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import type { Snippet } from 'svelte';
 	import {
 		Activity,
