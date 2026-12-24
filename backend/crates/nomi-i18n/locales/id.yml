@@ -94,7 +94,10 @@ crew:
   role_supervisor: "Memantau kru, dan menghentikannya saat kamu minta"
   role_reminders: "Mengingatkanmu tepat waktu, dan menyimpan pengingatmu"
   role_files: "Membaca lampiranmu dan meneruskannya ke agen yang tepat"
-  role_workspace: "Bekerja di akun Google-mu sendiri: Gmail, Sheets, Docs, Drive, Calendar"
+  role_workspace: "Gmail, Docs, Sheets, Drive, dan Calendar milikmu"
+  role_health: "Latihan, rutinitas, dan progres"
+  role_inspector: "Mengecek aplikasimu jalan, dan kenapa bermasalah"
+  role_design: "Mendesain situs, aplikasi, slide, dan video"
 workspace:
   card_event: "Acara kalender"
   card_starts: "Mulai"

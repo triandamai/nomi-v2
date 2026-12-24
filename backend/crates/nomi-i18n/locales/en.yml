@@ -94,7 +94,10 @@ crew:
   role_supervisor: "Keeps track of the crew, and stops it when you ask"
   role_reminders: "Reminds you on time, and keeps your reminders"
   role_files: "Reads what you attach and passes it to the right agent"
-  role_workspace: "Works in your own Google account: Gmail, Sheets, Docs, Drive, Calendar"
+  role_workspace: "Your Gmail, Docs, Sheets, Drive and Calendar"
+  role_health: "Workouts, routines and progress"
+  role_inspector: "Checks if your app is up, and why it breaks"
+  role_design: "Designs sites, apps, slides and videos"
 workspace:
   card_event: "Calendar event"
   card_starts: "Starts"
