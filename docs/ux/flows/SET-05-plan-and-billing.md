@@ -13,7 +13,8 @@
 As an Indonesian builder, I want to see what I use and pay in Rupiah with no surprises, so that I never get an unexpected bill.
 
 ## Acceptance
-- Usage shows how much is used, by day, by crew member and by model, and when it resets.
+- Usage shows the share of the month’s allowance that is used, by crew member and by model, and when it resets.
+- Every plan admin has switched on shows as a card with its price, limits and models, for 1, 6 or 12 months.
 - The exact total in Rupiah, coupon included, is shown before paying.
 - Automatic renewal can be switched off at any time.
 - A payment that’s waiting can be continued or cancelled, and past ones are listed.
@@ -21,7 +22,7 @@ As an Indonesian builder, I want to see what I use and pay in Rupiah with no sur
 ## Happy path
 1. Open Plan & usage and see what’s left this month.
 2. See which crew member used the most.
-3. Choose a plan, a length and a coupon, and read the total.
+3. Compare the plan cards, pick one and a length, add a coupon, and read the total.
 4. Pay, and come back to the new plan.
 
 ## States
@@ -50,7 +51,7 @@ As an Indonesian builder, I want to see what I use and pay in Rupiah with no sur
 ## Design system decisions
 - Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: `settings/plan/PlanDialog.svelte`.
+- Route-local: `settings/plan/PlanOffers.svelte`, `settings/plan/PlanDialog.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light in the preview
