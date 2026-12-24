@@ -694,6 +694,13 @@ pub const FLOW_STAGE_BUILDING: &str = "Koda is building. Nobody hands him the sa
 pub const FLOW_STAGE_BUILT: &str = "Koda has built it. A change goes to whoever makes it (a new look to Sora, a new \
      feature through Rena's plan, a fix to Koda), and it is published when the person asks.";
 
+pub const FLOW_KODA_ASKED: &str = "the person asked Koda by name before the first version exists. When they want it \
+     built, Koda builds the first version now, whatever the crew still had open: no plan, directions or approval is \
+     needed first. Start from the approved design when there is one, else from Rena's newest plan, else from what the \
+     person wrote here. Choose sensible defaults for what is missing, say in the summary which ones, and don't ask \
+     about them; use ask_user only for something the build is useless without. When they only asked a question, \
+     answer it.";
+
 /// What every agent reads in a presentation or video project (`build_flow::media_context`).
 pub const MEDIA_FLOW_GUIDE: &str = "This project is a presentation or a video, and Sora makes it end to end: no plan from \
      Rena, no directions to pick, no handoff and no Koda. She makes a version, the person looks at it in its studio and \

@@ -277,3 +277,26 @@ async fn brief_uses_interactor_environment_and_runtime_note(pool: PgPool) {
     let brief = coding.domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &messages).await.expect("a brief");
     assert!(brief.contains("sandbox on Nomi's servers"), "remote sandbox interactor includes the sandbox guide");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_builds_at_once_when_the_person_asks_him_by_name(pool: PgPool) {
+    let seeded = seed(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let handed = vec![said("Bikin web kasir")];
+    let waiting = agent().domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &handed).await.unwrap();
+    assert!(waiting.contains(nomi_agent_core::prompts::FLOW_STAGE_DISCOVERY), "nobody asked him: the order stands");
+
+    let asked = vec![said("Bikin web kasir"), said("@Koda bangun sekarang")];
+    let brief = agent().domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &asked).await.unwrap();
+    assert!(brief.contains(nomi_agent_core::prompts::FLOW_KODA_ASKED), "{brief}");
+    assert!(!brief.contains(nomi_agent_core::prompts::FLOW_STAGE_DISCOVERY) && !brief.contains("The order is fixed"), "nothing tells him to wait");
+
+    let answered = vec![said("@Koda bangun sekarang"), said("yang pertama saja")];
+    let brief = agent().domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &answered).await.unwrap();
+    assert!(brief.contains(nomi_agent_core::prompts::FLOW_KODA_ASKED), "still his after they answer a question of his");
+
+    sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1").bind(seeded.project_id).execute(&pool).await.unwrap();
+    let brief = agent().domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &asked).await.unwrap();
+    assert!(brief.contains(nomi_agent_core::prompts::FLOW_STAGE_BUILT), "a built app is past this");
+}

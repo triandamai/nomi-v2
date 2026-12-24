@@ -237,6 +237,20 @@ pub async fn context_for(conn: &mut PgConnection, session_id: Uuid) -> Option<St
     Some(context(facts.stage(nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await)))
 }
 
+pub async fn context_when_koda_is_asked(conn: &mut PgConnection, session_id: Uuid) -> Option<String> {
+    let facts = facts(conn, session_id).await.ok()?;
+    if !facts.has_project {
+        return None;
+    }
+    if facts.media {
+        return Some(media_context(&facts));
+    }
+    if facts.building || facts.built {
+        return Some(context(facts.stage(nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await)));
+    }
+    Some(format!("{} {}", prompts::FLOW_NOW, prompts::FLOW_KODA_ASKED))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

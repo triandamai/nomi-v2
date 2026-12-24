@@ -333,7 +333,12 @@ impl SubAgent for CodingAgent {
         )
         .await?;
         // Where the build stands, so he knows what he was handed and when he is done.
-        Some(match nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await {
+        let flow = if brief::asked_by_name(messages, &self.display_name()) {
+            nomi_agent_core::build_flow::context_when_koda_is_asked(&mut **conn, session_id).await
+        } else {
+            nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await
+        };
+        Some(match flow {
             Some(flow) => format!("{brief}\n\n{flow}"),
             None => brief,
         })
