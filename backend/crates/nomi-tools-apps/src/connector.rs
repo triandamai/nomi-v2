@@ -505,6 +505,8 @@ fn catalog_from(toolkits: Vec<Toolkit>) -> Catalog {
 
 #[cfg(test)]
 mod tests {
+    use axum::Json;
+
     use super::*;
 
     fn toolkit(slug: &str, name: &str, category: &str, methods: Value) -> Toolkit {
@@ -541,5 +543,167 @@ mod tests {
         assert!(is_app_slug("google-calendar") && !is_app_slug("../x") && !is_app_slug(""));
         assert!(is_action_slug("GMAIL_USERS_MESSAGES_SEND") && !is_action_slug("gmail/send"));
         assert!(is_connection_id("conn_123") && !is_connection_id("conn/123"));
+    }
+
+    type Asked = Arc<std::sync::Mutex<Vec<String>>>;
+
+    async fn fake() -> (Connector, Asked) {
+        use axum::extract::Request;
+        use axum::http::{header, StatusCode};
+        use axum::response::{IntoResponse, Response};
+
+        async fn answer(request: Request) -> Response {
+            let (path, query) = (request.uri().path().to_string(), request.uri().query().unwrap_or_default().to_string());
+            let keyed = request.headers().contains_key("x-api-key");
+            let body = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+            let sent: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let tool = |slug: &str, app: &str, deprecated: bool| json!({ "slug": slug, "name": slug, "toolkit": app, "deprecated": deprecated, "annotations": { "readOnlyHint": true } });
+            match path.as_str() {
+                "/api/v1/toolkits" if query.contains("cursor=second") => Json(json!({ "items": [
+                    { "slug": "notion", "name": "Notion", "authMethods": [{ "id": "notion.key", "kind": "api_key", "status": "available", "connectionMode": "credential_submit" }] },
+                    { "slug": "zoom", "name": "Zoom", "authMethods": [{ "id": "zoom.oauth2", "kind": "oauth2", "status": "available" }] },
+                ] }))
+                .into_response(),
+                "/api/v1/toolkits" => Json(json!({ "nextCursor": "second", "items": [
+                    { "slug": "gmail", "name": "Gmail", "authMethods": [{ "id": "gmail.oauth2", "kind": "oauth2" }] },
+                    { "slug": "slack", "name": "Slack", "authMethods": [{ "id": "slack.oauth2", "kind": "oauth2", "managedAvailable": true }] },
+                ] }))
+                .into_response(),
+                "/api/v1/auth-configs" if sent["slug"] == "notion" => Json(json!({ "authConfigId": "made_for_notion" })).into_response(),
+                "/api/v1/auth-configs" => Json(json!({ "items": [
+                    { "id": "off", "toolkitSlug": "zoom", "disabled": true },
+                    { "id": "gmail_config", "toolkitSlug": "gmail" },
+                ] }))
+                .into_response(),
+                link if link.ends_with("/connect-links") => {
+                    Json(json!({ "url": format!("https://apps.test/{}", sent["authConfigId"].as_str().unwrap_or("managed")), "connectionId": "conn_1" })).into_response()
+                }
+                "/api/v1/tools" => Json(json!({ "items": [tool("GMAIL_LIST", "gmail", false), tool("GMAIL_OLD", "gmail", true)] })).into_response(),
+                "/api/v1/tools/search" => {
+                    Json(json!({ "items": [tool("GMAIL_LIST", "gmail", false), tool("SLACK_LIST", "slack", false), tool("GMAIL_OLD", "gmail", true)] })).into_response()
+                }
+                "/api/v1/tools/GMAIL_LIST" => Json(tool("GMAIL_LIST", "gmail", false)).into_response(),
+                "/api/v1/tools/GMAIL_LIST/execute" if sent["arguments"]["fail"] == true => Json(json!({ "successful": false, "data": "no such label" })).into_response(),
+                "/api/v1/tools/GMAIL_LIST/execute" => Json(json!({ "successful": true, "data": { "from": sent["connectedAccountId"], "keyed": keyed } })).into_response(),
+                "/api/v1/connections" => Json(json!({ "items": [{ "id": "conn_1", "toolkitSlug": "gmail", "status": "active" }] })).into_response(),
+                "/api/v1/connections/conn_1" => Json(json!({})).into_response(),
+                "/api/v1/connections/busy" => (StatusCode::CONFLICT, Json(json!({ "message": "This connection is in use." }))).into_response(),
+                "/api/v1/connections/broken" => StatusCode::BAD_GATEWAY.into_response(),
+                "/api/logo/gmail" => ([(header::CONTENT_TYPE, "image/svg+xml")], "<svg/>").into_response(),
+                "/api/logo/page" => ([(header::CONTENT_TYPE, "text/html")], "<script/>").into_response(),
+                "/api/logo/huge" => ([(header::CONTENT_TYPE, "image/png")], vec![0u8; MAX_ICON_BYTES + 1]).into_response(),
+                _ => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+
+        let asked = Asked::default();
+        let log = asked.clone();
+        let app = axum::Router::new().fallback(move |request: Request| {
+            log.lock().unwrap().push(format!("{} {}", request.method(), request.uri().path()));
+            answer(request)
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (Connector::new(&base, Some("key".into())).unwrap(), asked)
+    }
+
+    fn times(asked: &Asked, what: &str) -> usize {
+        asked.lock().unwrap().iter().filter(|one| *one == what).count()
+    }
+
+    #[tokio::test]
+    async fn the_catalog_reads_every_page_once() {
+        let (connector, asked) = fake().await;
+        let names: Vec<String> = connector.catalog().await.unwrap().apps.iter().map(|app| app.name.clone()).collect();
+        assert_eq!(names, ["Gmail", "Notion", "Slack", "Zoom"]);
+        connector.catalog().await.unwrap();
+        assert_eq!(times(&asked, "GET /api/v1/toolkits"), 2);
+        assert_eq!(name_now("notion").as_deref(), Some("Notion"));
+        assert_eq!(connector.app("trello").await.unwrap_err(), ConnectorError::NotFound);
+    }
+
+    #[tokio::test]
+    async fn only_apps_a_person_can_really_connect_are_ready() {
+        let (connector, _) = fake().await;
+        let mut ready: Vec<String> = connector.connectable().await.unwrap().into_iter().collect();
+        ready.sort();
+        assert_eq!(ready, ["gmail", "notion", "slack"]);
+        let looking = Connector::new(&connector.base, None).unwrap();
+        assert!(looking.connectable().await.unwrap().is_empty());
+        assert!(looking.auth_configs().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_link_uses_the_set_up_we_have_or_makes_one() {
+        let (connector, asked) = fake().await;
+        let user = Uuid::new_v4();
+        for (slug, address) in [("gmail", "https://apps.test/gmail_config"), ("slack", "https://apps.test/managed"), ("notion", "https://apps.test/made_for_notion")] {
+            let app = connector.app(slug).await.unwrap();
+            let link = connector.link(&app, user).await.unwrap();
+            assert_eq!((link.url.as_str(), link.connection_id.as_str()), (address, "conn_1"));
+        }
+        assert_eq!(times(&asked, "POST /api/v1/auth-configs"), 1);
+        let zoom = connector.app("zoom").await.unwrap();
+        assert_eq!(connector.link(&zoom, user).await.unwrap_err(), ConnectorError::AppNotReady);
+        let looking = Connector::new(&connector.base, None).unwrap();
+        assert_eq!(looking.link(&zoom, user).await.unwrap_err(), ConnectorError::NotSetUp);
+    }
+
+    #[tokio::test]
+    async fn actions_leave_out_retired_ones_and_other_apps() {
+        let (connector, asked) = fake().await;
+        let slugs = |actions: Vec<Action>| actions.into_iter().map(|a| a.slug).collect::<Vec<_>>();
+        assert_eq!(slugs(connector.actions("gmail").await.unwrap()), ["GMAIL_LIST"]);
+        assert_eq!(slugs(connector.search_actions("list email", "gmail", 8).await.unwrap()), ["GMAIL_LIST"]);
+        assert!(connector.action("GMAIL_LIST").await.unwrap().reads_only);
+        let before = asked.lock().unwrap().len();
+        assert_eq!(connector.action("../connections").await.unwrap_err(), ConnectorError::NotFound);
+        assert_eq!(asked.lock().unwrap().len(), before);
+    }
+
+    #[tokio::test]
+    async fn running_an_action_gives_its_answer_or_says_what_the_app_said() {
+        let (connector, _) = fake().await;
+        let action = connector.action("GMAIL_LIST").await.unwrap();
+        assert_eq!(connector.run(&action, "conn_1", &json!({})).await.unwrap(), json!({ "from": "conn_1", "keyed": true }));
+        let refused = connector.run(&action, "conn_1", &json!({ "fail": true })).await.unwrap_err();
+        assert!(matches!(&refused, ConnectorError::Refused(why) if why.contains("no such label")));
+    }
+
+    #[tokio::test]
+    async fn disconnecting_is_done_when_the_connection_is_already_gone() {
+        let (connector, asked) = fake().await;
+        assert_eq!(connector.connections(Uuid::new_v4()).await.unwrap()[0].app, "gmail");
+        assert_eq!(connector.disconnect("conn_1").await, Ok(()));
+        assert_eq!(connector.disconnect("long_gone").await, Ok(()));
+        assert_eq!(connector.disconnect("busy").await, Err(ConnectorError::Refused("This connection is in use.".into())));
+        assert!(matches!(connector.disconnect("broken").await, Err(ConnectorError::Unreachable(_))));
+        let before = asked.lock().unwrap().len();
+        assert_eq!(connector.disconnect("../toolkits").await, Err(ConnectorError::NotFound));
+        assert_eq!(asked.lock().unwrap().len(), before);
+    }
+
+    #[tokio::test]
+    async fn an_icon_is_a_small_picture_or_nothing() {
+        let (connector, _) = fake().await;
+        assert_eq!(connector.icon("gmail").await.unwrap(), ("image/svg+xml".to_string(), b"<svg/>".to_vec()));
+        for other in ["page", "huge", "missing"] {
+            assert_eq!(connector.icon(other).await.unwrap_err(), ConnectorError::NotFound, "{other}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connector_that_is_down_is_said_plainly() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let down = Connector::new(&base, Some("key".into())).unwrap();
+        for said in [down.catalog().await.unwrap_err(), down.icon("gmail").await.unwrap_err()] {
+            assert!(said.to_string().starts_with("the connector can't be reached") && !said.to_string().contains(&base), "{said}");
+        }
+        assert_eq!(ConnectorError::NotSetUp.to_string(), "connecting apps isn't set up on this server");
+        assert_eq!(ConnectorError::AppNotReady.to_string(), "this app isn't set up on this server yet");
+        assert_eq!(ConnectorError::Refused("no".into()).to_string(), "no");
     }
 }
