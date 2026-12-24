@@ -865,6 +865,12 @@ pub const KODA_BRIEF_PLAN_UNREADABLE: &str = "couldn't be loaded here: call read
 pub const KODA_BRIEF_NO_PLAN: &str = "No plan from Rena in this chat: work from the task and the conversation, and ask with ask_user \
      if something you can't sensibly assume is missing.";
 
+pub const KODA_BRIEF_PLAN_AGREED: &str = "Build exactly this: its pages in this order, its look, and what it says about data. Leave out what it leaves out. \
+     Give each step in update_todos the page_id of the page it builds, so the person sees the page ticked in their plan. A page \
+     you can't build now goes in left_out with the reason in plain words.";
+
+pub const KODA_BRIEF_PLAN_DONE: &str = "Every page of this plan is built or left out. It says what was agreed; now do what the person asks.";
+
 pub const KODA_BRIEF_BUILD_FIRST: &str = "No plan, and none is needed: work from what the person wrote. What they left open is yours to choose.";
 
 /// Before Sora's handoff of the approved design.
@@ -943,6 +949,31 @@ pub const ASK_ALONG_NEEDS_A_PICK: &str = "Every question needs one option marked
 
 pub const ANSWERS_NOTE: &str = "The person answered the questions you asked while building. Go by this from now on, and change what you already \
      built where it differs:";
+
+pub const ASK_BEFORE_A_PLAN: &str = "Ask the person what you need to know before you write the plan, as a card in the chat with answers they can tap. \
+     One card, once, with at most three questions, and only where a different answer would give a different plan (who may see the \
+     data, how people pay). Each question has 2-4 short options, with recommended: true on exactly the one you would pick. Write a \
+     label as the answer itself, and add a helper line when it isn't obvious why you ask. Never ask what they already told you, \
+     what the app is called, or what you can simply decide: write that under `assumed` in the plan. Your turn ends here; their \
+     answers arrive as their next message. Call it on its own, and don't repeat the questions in your reply.";
+
+pub const ASK_BEFORE_A_PLAN_AGAIN: &str = "You already asked for this plan. Choose the sensible answers yourself, write them under `assumed`, and call write_plan now.";
+
+pub const WRITE_PLAN_IN_PARTS: &str = "Write the plan on one page: the app's name and its parts. The person reads it, changes any line they like, and \
+     says yes with a button; then Koda builds exactly this. Send the whole plan every time: each call is a new version. Keep the \
+     id of every page that stays. Plain words and short lines, in the person's language.";
+
+pub const PLAN_MODE_CHANGES_NOTHING: &str = "Plan mode is on: nothing in the project changes until the person says yes to the plan. Read, ask, or call write_plan.";
+
+pub const BUILDER_WRITES_NO_PLAN: &str = "You are building: a plan is written in Plan mode, which the person turns on. Keep your steps in update_todos and go on.";
+
+pub const PLAN_MODE_NOW: &str = "## The plan as it stands\nThe person may have changed lines themselves: their version counts. Start a new version from this one.";
+
+pub const PLAN_MODE_NO_PLAN: &str = "## The plan as it stands\nThere is none yet.";
+
+pub const PLAN_MODE_WHAT_KODA_DID: &str = "## What Koda did here last, oldest first\nRead the files themselves before you plan a change to them.";
+
+pub const PLAN_MODE_NOTHING_DONE: &str = "## What Koda did here last\nNothing yet: the project only has its starter files.";
 
 pub const STEER_NOTE: &str = "This came in while you were working. Fit it into what you are doing, change what you already built where it asks for \
      that, then carry on with the rest:";

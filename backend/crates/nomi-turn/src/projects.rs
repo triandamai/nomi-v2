@@ -7,6 +7,8 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use nomi_agent_core::build::{BuildOrder, Mode};
+use nomi_agent_core::build_intent::wants_plan;
 use nomi_agent_core::{ContentBlock as RichBlock, TurnError};
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
 
@@ -83,6 +85,11 @@ pub async fn move_to_new_project(
     move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, agent_display_name, Lead::Rena).await
 }
 
+pub(crate) async fn plans_first(conn: &mut PoolConnection<Postgres>, turn_job_id: Option<Uuid>, text: &str) -> Result<bool, sqlx::Error> {
+    let mode: Option<Mode> = sqlx::query_scalar("SELECT mode FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(&mut **conn).await?;
+    Ok(mode == Some(Mode::Plan) || wants_plan(text))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn move_to_new_project_with_mode(
     conn: &mut PoolConnection<Postgres>,
@@ -123,12 +130,14 @@ pub async fn move_to_new_project_with_mode(
     .await?;
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
     let build_order = nomi_settings::config::new_project_build_order().await;
-    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime, build_order) VALUES ($1, $2, $3, $4, $5) RETURNING id")
+    let chat_mode = if build_order == BuildOrder::BuildFirst.as_str() && lead == Lead::Rena { Mode::Plan } else { Mode::Build };
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime, build_order, chat_mode) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id")
         .bind(user_id)
         .bind(project_session_id)
         .bind(&name)
         .bind(runtime)
         .bind(build_order)
+        .bind(chat_mode)
         .fetch_one(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content) VALUES ($1, $2, $3)")

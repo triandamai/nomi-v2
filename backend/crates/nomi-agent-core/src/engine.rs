@@ -12,6 +12,7 @@ use crate::locale::Locale;
 use crate::memory;
 use crate::permissions;
 use crate::personal_crew::Level;
+use crate::plan_mode::Part;
 use crate::registry::AgentRegistry;
 use crate::subagent::SubAgent;
 use crate::tool_catalog::ToolCatalog;
@@ -334,10 +335,10 @@ async fn run_agent_turn_in_reply(
     let apps = apps.into_iter().map(|one| one.app_name).collect();
     let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills, apps };
     tools.extend(engine_tools_for(agent, registry, &inputs));
-    let building = crate::build_flow::is_the_builder(conn, session_id, agent_type.as_ref(), turn_job_id).await;
-    if building {
-        tools = tools.into_iter().map(|tool| if tool.name == ASK_USER_TOOL_NAME { crate::questions::ask_along_tool_definition(tool) } else { tool }).collect();
-    }
+    let part = crate::plan_mode::part(conn, session_id, agent_type.as_ref(), turn_job_id).await;
+    let building = part == Part::Builder;
+    let has_plan = building && crate::plan_parts::current(conn, session_id).await?.is_some();
+    tools = part.shape(tools, registry.tool_catalog().map(|c| c.as_ref()), &inputs.switches, has_plan);
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
     // In a project's chat, its tools default to that project: no one asks the person for an id.
@@ -497,6 +498,10 @@ async fn run_agent_turn_in_reply(
         "max" => nomi_llm::ReasoningEffort::Max,
         _ => agent.default_reasoning_effort().unwrap_or(nomi_llm::ReasoningEffort::Medium),
     };
+    let (plan_mode_block, plan_now_block) = match part {
+        Part::Planner => (Some(nomi_soul::body(nomi_soul::ids::PLAN_MODE).to_string()), Some(crate::plan_mode::context(conn, session_id).await?)),
+        _ => (None, None),
+    };
     // Keep the static prefix ahead of per-turn volatile blocks so provider prompt caches hit.
     let system_prompt = assemble_system_prompt(
         vec![
@@ -511,6 +516,7 @@ async fn run_agent_turn_in_reply(
             personality_block,
             soul_block,
             gen_ui_block,
+            plan_mode_block,
             chat_project_block,
             issue_chat_block,
         ],
@@ -524,6 +530,7 @@ async fn run_agent_turn_in_reply(
             crew_board_block,
             notes_board_block,
             project_crew_context_block,
+            plan_now_block,
             current_time_block,
         ],
     );
@@ -829,7 +836,11 @@ async fn run_agent_turn_in_reply(
                 _ => None,
             });
             if let Some(input) = asked {
-                match parse_questions(input) {
+                let card = match part {
+                    Part::Planner => crate::questions::before_a_plan(conn, session_id, agent.display_name().as_ref(), input).await,
+                    _ => parse_questions(input),
+                };
+                match card {
                     Ok((block, text)) => {
                         let message_id = post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), &text, Some(&block)).await;
                         update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;

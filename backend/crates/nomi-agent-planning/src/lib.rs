@@ -93,7 +93,7 @@ impl SubAgent for PlanningAgent {
         user_id: Uuid,
         messages: &[LlmMessage],
     ) -> Option<String> {
-        if !is_app_chat(conn, session_id, messages).await {
+        if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() || !is_app_chat(conn, session_id, messages).await {
             return None;
         }
         let playbook = discovery::app_context_for(&mut **conn, session_id, user_id).await;

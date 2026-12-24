@@ -255,23 +255,6 @@ pub async fn context_for(conn: &mut PgConnection, session_id: Uuid) -> Option<St
     Some(context(facts.stage(nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await)))
 }
 
-pub async fn is_the_builder(conn: &mut PgConnection, session_id: Uuid, agent_type: &str, turn_job_id: Option<Uuid>) -> bool {
-    if agent_type != CODING_AGENT_TYPE {
-        return false;
-    }
-    sqlx::query_scalar(
-        "SELECT COALESCE((SELECT j.mode FROM turn_jobs j WHERE j.id = $2), p.chat_mode) = 'build' FROM projects p \
-         WHERE p.session_id = $1 AND p.build_order = 'build_first' AND p.kind = 'web' ORDER BY p.created_at DESC LIMIT 1",
-    )
-    .bind(session_id)
-    .bind(turn_job_id)
-    .fetch_optional(conn)
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or(false)
-}
-
 pub async fn build_first_project(conn: &mut PgConnection, session_id: Uuid) -> Option<Uuid> {
     sqlx::query_scalar("SELECT id FROM projects WHERE session_id = $1 AND build_order = 'build_first' AND kind = 'web' ORDER BY created_at DESC LIMIT 1")
         .bind(session_id)

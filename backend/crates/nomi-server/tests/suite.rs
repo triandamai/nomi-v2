@@ -101,6 +101,8 @@ mod orgs_routes;
 mod overview_routes;
 #[path = "suite/personality_routes.rs"]
 mod personality_routes;
+#[path = "suite/plan_routes.rs"]
+mod plan_routes;
 #[path = "suite/playground_routes.rs"]
 mod playground_routes;
 #[path = "suite/plan_run_routes.rs"]

@@ -24,6 +24,7 @@ pub mod ids {
     pub const BUILD_FLOW_GUIDE: &str = "core/build-flow-guide";
     pub const MEDIA_FLOW_GUIDE: &str = "core/media-flow-guide";
     pub const BUILD_FIRST: &str = "core/build-first";
+    pub const PLAN_MODE: &str = "core/plan-mode";
     pub const ISSUE_CHAT: &str = "core/issue-chat";
     pub const MEMBER_SOUL_WRAPPER: &str = "core/member-soul-wrapper";
     pub const PERSONAL_MEMBER_TEMPLATE: &str = "core/personal-member-template";
@@ -250,6 +251,16 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/core/build-first.md"),
+    },
+    SoulSpec {
+        id: ids::PLAN_MODE,
+        group: SoulGroup::Core,
+        slug: "plan-mode",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/plan-mode.md"),
     },
     SoulSpec {
         id: ids::ISSUE_CHAT,

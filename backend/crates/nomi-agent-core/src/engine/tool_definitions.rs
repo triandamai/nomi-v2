@@ -130,7 +130,7 @@ pub(super) fn ask_user_tool_definition() -> ToolDefinition {
     }
 }
 
-pub(super) fn read_plan_tool_definition() -> ToolDefinition {
+pub(crate) fn read_plan_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: READ_PLAN_TOOL_NAME.to_string(),
         description: "Read the latest plan drafted in this chat: what was agreed with the person, including \

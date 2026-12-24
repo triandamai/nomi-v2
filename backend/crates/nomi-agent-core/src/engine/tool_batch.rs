@@ -129,7 +129,7 @@ pub(super) async fn with_chat_project(
     let (project_id, _) = crate::chat_project::of_chat(conn, session_id, user_id).await?;
     let mut definitions = agent.tools();
     definitions.extend(agent.chat_tools(conn, session_id, user_id, conversation).await);
-    let takes_project = |name: &str| definitions.iter().any(|t| t.name == name && crate::chat_project::takes_project(t));
+    let takes_project = |name: &str| crate::plan_mode::reads_the_project(name) || definitions.iter().any(|t| t.name == name && crate::chat_project::takes_project(t));
     let mut changed = false;
     let filled = blocks
         .iter()
@@ -200,18 +200,21 @@ pub(super) async fn resolve_tool_batch_in_reply(
     conversation_so_far: &[LlmMessage],
     already_decided: &[(String, bool)],
 ) -> Result<ToolBatchOutcome, TurnError> {
+    let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
     let locale = crate::locale::user_locale(conn, user_id).await;
     let filled = with_chat_project(conn, agent, session_id, user_id, tool_use_blocks, conversation_so_far).await;
     let tool_use_blocks = filled.as_deref().unwrap_or(tool_use_blocks);
     // What the person lets this member do (Settings › Crew › Permissions), by tool.
     let levels = crate::personal_crew::member_levels(conn, user_id, agent.agent_type().as_ref()).await;
+    let part = crate::plan_mode::part(conn, session_id, agent.agent_type().as_ref(), turn_job_id).await;
+    let reads_only = |name: &str| part == Part::Planner && crate::plan_mode::reads_the_project(name);
     for block in tool_use_blocks {
         if let ContentBlock::ToolUse { id, name, input, .. } = block {
             if already_decided.iter().any(|(decided_id, _)| decided_id == id) {
                 continue;
             }
-            if !is_gateable(registry.tool_catalog().map(|c| c.as_ref()), name) {
+            if !is_gateable(registry.tool_catalog().map(|c| c.as_ref()), name) || reads_only(name) || !part.allows(name) {
                 continue;
             }
             let decision = match levels.get(name.as_str()) {
@@ -340,6 +343,8 @@ pub(super) async fn resolve_tool_batch_in_reply(
             let mut tool_media: Vec<crate::content_block::ToolMedia> = Vec::new();
             let (result_text, is_error, rich_block) = if !own_tools.contains(name) && !switches.allows(name) {
                 (format!("The {name} tool is switched off. Don't call it again; do without it."), true, None)
+            } else if !part.allows(name) {
+                (part.refusal().to_string(), true, None)
             } else if name.as_str() == COMPLETE_TASK_TOOL_NAME {
                 (input.get("summary").and_then(|v| v.as_str()).unwrap_or_default().to_string(), false, None)
             } else if name.as_str() == DELEGATE_TOOL_NAME {
@@ -428,7 +433,12 @@ pub(super) async fn resolve_tool_batch_in_reply(
                     Err(err) => (err, true, None),
                 }
             } else if name.as_str() == UPDATE_TODOS_TOOL_NAME {
-                match parse_todo_items(input) {
+                let ticked = match (part, crate::plan_parts::marks(input)) {
+                    (Part::Builder, Ok(marks)) => crate::plan_parts::mark_pages(conn, mqtt.map(|(p, _)| p), session_id, &marks, locale).await,
+                    (Part::Builder, Err(err)) => Err(err),
+                    _ => Ok(()),
+                };
+                match ticked.and_then(|()| parse_todo_items(input)) {
                     Ok(items) => match upsert_todo_list(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, agent.display_name().as_ref(), conversation_so_far, items).await {
                         Ok(text) => (text, false, None),
                         Err(err) => (err, true, None),
@@ -440,8 +450,14 @@ pub(super) async fn resolve_tool_batch_in_reply(
                     Ok((card, told)) => (told, false, Some(card)),
                     Err(err) => (err, true, None),
                 }
-            } else if name.as_str() == READ_PLAN_TOOL_NAME && agent.reads_plans() {
+            } else if name.as_str() == READ_PLAN_TOOL_NAME && (agent.reads_plans() || part == Part::Planner) {
                 (read_latest_plan(conn, s3, session_id).await, false, None)
+            } else if name.as_str() == WRITE_PLAN_TOOL_NAME && part == Part::Planner {
+                let author = crate::plan_parts::Author { session_id, agent_session_id, user_id, name: agent_name.as_ref(), locale };
+                match crate::plan_parts::write(conn, mqtt.map(|(p, _)| p), &author, input).await {
+                    Ok(text) => (text, false, None),
+                    Err(err) => (err, true, None),
+                }
             } else if name.as_str() == WRITE_PLAN_TOOL_NAME && agent.supports_plans() {
                 match write_agent_plan(conn, s3, mqtt.map(|(p, _)| p), session_id, agent_session_id, user_id, agent.display_name().as_ref(), input).await {
                     Ok(text) => (text, false, None),
@@ -455,7 +471,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
             } else if let Some(tool) = registry
                 .tool_catalog()
                 .and_then(|c| c.get(name))
-                .filter(|t| t.approval() == Approval::Never && offered_to(*t, agent))
+                .filter(|t| reads_only(name) || t.approval() == Approval::Never && offered_to(*t, agent))
             {
                 // A generic tool this agent is offered (web, records, reminders, background
                 // tasks, speaking, attached files) runs straight away.

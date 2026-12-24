@@ -1,15 +1,25 @@
 use nomi_llm::{ContentBlock as LlmBlock, LlmMessage, LlmRole, ToolDefinition};
 use serde_json::{json, Value};
+use sqlx::PgConnection;
+use uuid::Uuid;
 use std::collections::HashSet;
 
 use crate::content_block::{ContentBlock, Question};
-use crate::prompts::{ASKED_ALONG, ASK_ALONG, ASK_ALONG_AGAIN, ASK_ALONG_NEEDS_A_PICK, ANSWERS_NOTE};
+use crate::prompts::{ASKED_ALONG, ASK_BEFORE_A_PLAN, ASK_BEFORE_A_PLAN_AGAIN, ASK_ALONG, ASK_ALONG_AGAIN, ASK_ALONG_NEEDS_A_PICK, ANSWERS_NOTE};
 
 pub const MOST_ALONG: usize = 3;
 const CHOSEN: &str = "✓";
 
-pub(crate) fn ask_along_tool_definition(mut tool: ToolDefinition) -> ToolDefinition {
-    tool.description = ASK_ALONG.to_string();
+pub(crate) fn ask_along_tool_definition(tool: ToolDefinition) -> ToolDefinition {
+    short_card(tool, ASK_ALONG)
+}
+
+pub(crate) fn ask_before_a_plan_tool_definition(tool: ToolDefinition) -> ToolDefinition {
+    short_card(tool, ASK_BEFORE_A_PLAN)
+}
+
+fn short_card(mut tool: ToolDefinition, description: &str) -> ToolDefinition {
+    tool.description = description.to_string();
     tool.input_schema["properties"]["questions"]["maxItems"] = json!(MOST_ALONG);
     tool
 }
@@ -54,6 +64,11 @@ pub(crate) fn along(input: &Value, conversation: &[LlmMessage], batch: &[LlmBloc
     if asked_before(conversation, batch, results) {
         return Err(ASK_ALONG_AGAIN.to_string());
     }
+    let (intro, questions) = with_picks(input)?;
+    Ok((ContentBlock::Questions { intro, questions, blocking: false }, ASKED_ALONG.to_string()))
+}
+
+fn with_picks(input: &Value) -> Result<(Option<String>, Vec<Question>), String> {
     let (block, _) = crate::engine::parse_questions(input)?;
     let ContentBlock::Questions { intro, questions, .. } = block else { return Err("ask a question".to_string()) };
     if questions.len() > MOST_ALONG {
@@ -62,8 +77,26 @@ pub(crate) fn along(input: &Value, conversation: &[LlmMessage], batch: &[LlmBloc
     if questions.iter().any(|q| picks(q).is_empty()) {
         return Err(ASK_ALONG_NEEDS_A_PICK.to_string());
     }
-    let block = ContentBlock::Questions { intro, questions, blocking: false };
-    Ok((block, ASKED_ALONG.to_string()))
+    Ok((intro, questions))
+}
+
+pub(crate) async fn before_a_plan(conn: &mut PgConnection, session_id: Uuid, asked_by: &str, input: &Value) -> Result<(ContentBlock, String), String> {
+    let asked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = $1 AND m.agent_display_name = $2 AND m.content_blocks->0->>'kind' = 'questions' \
+           AND m.created_at > COALESCE((SELECT max(created_at) FROM agent_plans WHERE session_id = $1 AND parts IS NOT NULL), '-infinity') \
+           AND m.created_at > COALESCE((SELECT max(created_at) FROM turn_jobs WHERE session_id = $1 AND mode = 'build' AND origin = 'person'), '-infinity'))",
+    )
+    .bind(session_id)
+    .bind(asked_by)
+    .fetch_one(conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    if asked {
+        return Err(ASK_BEFORE_A_PLAN_AGAIN.to_string());
+    }
+    let (intro, questions) = with_picks(input)?;
+    let text = as_text(intro.as_deref(), &questions, true);
+    Ok((ContentBlock::Questions { intro, questions, blocking: true }, text))
 }
 
 fn asked_before(conversation: &[LlmMessage], batch: &[LlmBlock], results: &[LlmBlock]) -> bool {

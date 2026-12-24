@@ -293,6 +293,18 @@ health:
   card_minutes: "%{count} mnt"
   card_set_one: "1 set"
   card_sets: "%{count} set"
+plan:
+  pages: "Halaman"
+  data: "Data"
+  look: "Tampilan"
+  not_included: "Belum termasuk"
+  assumed: "Aku anggap"
+  technical: "Detail teknis"
+  changes: "Yang berubah"
+  stays: "Yang tetap"
+  existing_data: "Data yang sudah ada"
+  left_out: "%{page}: belum dibuat. %{why}"
+  build_it: "Bangun sesuai rencana"
 build:
   verified: "✓ Sudah dicek pada file terakhir"
   failing: "✗ Belum berjalan"

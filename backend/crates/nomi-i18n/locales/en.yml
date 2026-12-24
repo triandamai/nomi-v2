@@ -293,6 +293,18 @@ health:
   card_minutes: "%{count} min"
   card_set_one: "1 set"
   card_sets: "%{count} sets"
+plan:
+  pages: "Pages"
+  data: "Data"
+  look: "Look"
+  not_included: "Not included yet"
+  assumed: "What I assumed"
+  technical: "Technical details"
+  changes: "What changes"
+  stays: "What stays"
+  existing_data: "The data you already have"
+  left_out: "%{page}: not built yet. %{why}"
+  build_it: "Build it as planned"
 build:
   verified: "✓ Checked on the final files"
   failing: "✗ Not working yet"

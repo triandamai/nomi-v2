@@ -449,8 +449,12 @@ async fn run_locked_turn(
     if build_request && !in_project && nomi_settings::config::new_project_build_order().await == BuildOrder::BuildFirst.as_str() {
         let koda = registry.find(projects::CODING_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
         if let (Some(koda), true) = (koda, projects::is_web_session(conn, session_id).await?) {
-            let name = koda.display_name();
-            return projects::move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, name.as_ref(), projects::Lead::Koda).await;
+            let (lead, first) = match &planning {
+                Some(rena) if projects::plans_first(conn, turn_job_id, text).await? => (projects::Lead::Rena, rena),
+                _ => (projects::Lead::Koda, &koda),
+            };
+            let name = first.display_name();
+            return projects::move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, name.as_ref(), lead).await;
         }
     }
     if let (Some(planning), true) = (&planning, build_request) {

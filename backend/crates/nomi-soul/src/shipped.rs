@@ -87,7 +87,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "2130e3f6eaf9d284a628763007c4f31ad78145bfa163bec7891ad460285cde20",
     ]),
     ("core/build-first", &[
-        "d748563da57a7a534b5d2b4412dffcc9a8cfada04dfcdd7dba931f547997961e",
+        "fd1473a6a0105d9a6970c0fa51508a8a4ee43bb5dc091f942744ccfa8101e3e4",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -127,6 +127,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/personal-member-template", &[
         "cd6c1386d61fd3c132389e6a875a1dd86c8b12d1800a3f4ccb35267e721ee44f",
+    ]),
+    ("core/plan-mode", &[
+        "4b1c2f68d9999c14645fc056270fcafc9548d9dae58f4798b2d539fbd48ca901",
     ]),
     ("core/reasoning-style", &[
         "64e3887ef84f82e3ec4864822ac925a79ba2b9af9c3a6c1194eea2f007f50fc0",
