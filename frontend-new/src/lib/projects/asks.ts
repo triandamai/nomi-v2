@@ -1,3 +1,4 @@
+import type { SendWhen } from '$lib/adapters/build';
 import { m } from '$lib/paraglide/messages';
 import { clock } from '$lib/chat/dates';
 import { initials, peerFor } from './peers';
@@ -8,7 +9,7 @@ import { initials, peerFor } from './peers';
 // design system's props.
 
 /** One ask in the chat's line, as `turn_queue.rs` gives it. */
-export type QueuedAsk = { id: string; text: string; who: string; mine: boolean; state: 'running' | 'next' | 'queued'; created_at: string };
+export type QueuedAsk = { id: string; text: string; who: string; mine: boolean; state: 'running' | 'next' | 'queued'; created_at: string; message_id?: string | null; when?: SendWhen; started_at?: string | null };
 
 /** A request to publish, as `publish_requests.rs` gives it. */
 export type PublishRequestRow = {

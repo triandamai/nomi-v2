@@ -3,6 +3,7 @@ import type { CrewId } from '$lib/ds/agents/crew';
 import type { ClarifyQuestion } from '$lib/ds/chat/clarify';
 import type { Cell } from '$lib/ds/chat/table';
 import type { RenderedMessage } from './api';
+import { buildReady, planParts, type BuildReady, type PlanParts } from './build';
 import { crewIdOf } from './chat';
 
 // What a reply carries beyond its text (its content blocks, the pages it read, the memories it
@@ -22,9 +23,10 @@ export type DiffFileItem = { path: string; status: 'modified' | 'added' | 'delet
 export type SourceSpanItem = { page: number; rects: [number, number, number, number][]; label: string; totalIdr?: number };
 
 export type ReplyBlock =
-	| { kind: 'clarify'; key: string; agent: CrewId; title: string; questions: ClarifyQuestion[]; asked: string[] }
+	| { kind: 'clarify'; key: string; messageId: string; agent: CrewId; title: string; blocking: boolean; questions: ClarifyQuestion[]; asked: string[]; ids: string[]; answers: (string[] | null)[] }
 	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string; resultUrl?: string; remembered?: boolean }
-	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string }
+	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string; version: number; parts: PlanParts | null }
+	| ({ kind: 'ready'; key: string } & BuildReady)
 	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting' }[] }
 	| { kind: 'list'; key: string; title: string; style: 'bullet' | 'numbered' | 'check'; items: { title: string; detail?: string; meta?: string; done?: boolean; href?: string }[] }
 	| { kind: 'table'; key: string; title: string; columns: string[]; rows: Cell[][]; source?: string }
@@ -430,12 +432,16 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 		const key = `${message.id}-${index}`;
 		switch (block.kind) {
 			case 'questions': {
-				const questions = list<{ question: string; helper?: string | null; options: { label: string; detail?: string | null; recommended?: boolean }[]; multiple?: boolean }>(block.questions);
+				const questions = list<{ id?: string; answer?: string[] | null; question: string; helper?: string | null; options: { label: string; detail?: string | null; recommended?: boolean }[]; multiple?: boolean }>(block.questions);
 				items.push({
 					kind: 'clarify',
 					key,
+					messageId: message.id,
 					agent,
-					title: str(block.intro) ?? m.clarify_default_title(),
+					blocking: block.blocking !== false,
+					ids: questions.map((question) => question.id ?? ''),
+					answers: questions.map((question) => (Array.isArray(question.answer) ? question.answer : null)),
+					title: str(block.intro) ?? (block.blocking === false ? '' : m.clarify_default_title()),
 					asked: questions.map((question) => question.question),
 					questions: questions.map((question, number) => ({
 						topic: m.clarify_topic({ number: String(number + 1) }),
@@ -505,7 +511,18 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 				items.push({ kind: 'summary', key, replaced: Number(block.replaced ?? 0) });
 				break;
 			case 'plan':
-				items.push({ kind: 'plan', key, planId: String(block.plan_id), agentSessionId: String(block.agent_session_id), title: String(block.title ?? '') });
+				items.push({
+					kind: 'plan',
+					key,
+					planId: String(block.plan_id),
+					agentSessionId: String(block.agent_session_id),
+					title: String(block.title ?? ''),
+					version: typeof block.version === 'number' ? block.version : 1,
+					parts: planParts(block.parts),
+				});
+				break;
+			case 'build_ready':
+				items.push({ kind: 'ready', key, ...buildReady(block) });
 				break;
 			case 'todo_list': {
 				const todo = list<{ text?: unknown; status?: unknown }>(block.items).flatMap((item) =>
