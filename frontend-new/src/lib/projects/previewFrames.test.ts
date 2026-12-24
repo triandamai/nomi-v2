@@ -52,6 +52,15 @@ describe('the app on screen', () => {
 		expect(frames.back!.url).toBe('https://preview.example/menu?token=t0k&kategori=kopi#atas');
 	});
 
+	it('opens another page behind the one on screen, then shows it', () => {
+		const frames = open();
+		const before = frames.front;
+		frames.open('/laporan');
+		expect([frames.front, frames.back!.url]).toEqual([before, 'https://preview.example/laporan?token=t0k']);
+		frames.ready(frames.back!.key);
+		expect(frames.front!.url).toBe('https://preview.example/laporan?token=t0k');
+	});
+
 	it('ten updates in a row load the newest one only', () => {
 		const frames = open();
 		for (let version = 2; version <= 11; version += 1) frames.answered({ version, ok: true });

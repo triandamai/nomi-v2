@@ -7,7 +7,7 @@ export type OpenQuestions = Clarify & { from: { id: string; name: string | null 
 
 export function openQuestions(entries: ThreadEntry[], language: string): OpenQuestions | null {
 	const latest = entries.filter((entry): entry is Extract<ThreadEntry, { type: 'reply' }> => entry.type === 'reply' && entry.latest && !entry.failure);
-	for (const message of latest.flatMap((entry) => [entry.message, ...entry.cards]).reverse()) {
+	for (const message of latest.flatMap((entry) => [...entry.lead, entry.message, ...entry.cards]).reverse()) {
 		const asked = replyBlocks(message, { language }).find((block): block is Clarify => block.kind === 'clarify' && block.blocking);
 		if (asked) return { ...asked, from: { id: message.id, name: message.agent_display_name } };
 	}

@@ -50,6 +50,12 @@ export class PreviewFrames {
 		this.#silence = setTimeout(() => (this.back?.base === this.front?.base ? this.#then() : this.#show()), SILENT_MS);
 	}
 
+	open(path: string) {
+		if (this.#base === null) return;
+		clearTimeout(this.#silence);
+		this.back = this.#frame(path);
+	}
+
 	reload() {
 		if (this.#base !== null && !this.back) this.#load();
 	}

@@ -1856,7 +1856,8 @@
 					onresumed={ws.handleChatResumed}
 					onevent={ws.handleChatEvent}
 					after={together}
-					buildable={ws.project.status === 'planning' && !ws.viewer}
+					buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
+					build={ws.build}
 				/>
 			</div>
 
@@ -3793,7 +3794,8 @@
 								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
 								after={together}
-								buildable={ws.project.status === 'planning' && !ws.viewer}
+								buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
+								build={ws.build}
 							/>
 							{#if dropping}
 								<div class="ws-drop-overlay">

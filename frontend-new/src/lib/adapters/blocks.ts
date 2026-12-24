@@ -27,7 +27,7 @@ export type ReplyBlock =
 	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string; resultUrl?: string; remembered?: boolean }
 	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string; version: number; parts: PlanParts | null }
 	| ({ kind: 'ready'; key: string } & BuildReady)
-	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting' }[] }
+	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting'; path?: string }[] }
 	| { kind: 'list'; key: string; title: string; style: 'bullet' | 'numbered' | 'check'; items: { title: string; detail?: string; meta?: string; done?: boolean; href?: string }[] }
 	| { kind: 'table'; key: string; title: string; columns: string[]; rows: Cell[][]; source?: string }
 	| { kind: 'comparison'; key: string; title: string; options: string[]; rows: { label: string; values: string[] }[]; recommended?: number; verdict?: string }
@@ -525,9 +525,11 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 				items.push({ kind: 'ready', key, ...buildReady(block) });
 				break;
 			case 'todo_list': {
-				const todo = list<{ text?: unknown; status?: unknown }>(block.items).flatMap((item) =>
-					str(item.text) ? [{ text: String(item.text), state: item.status === 'done' ? ('done' as const) : item.status === 'in_progress' ? ('running' as const) : ('waiting' as const) }] : [],
-				);
+				const todo = list<{ text?: unknown; status?: unknown; path?: unknown }>(block.items).flatMap((item) => {
+					const [text, path] = [str(item.text), str(item.path)];
+					const state = item.status === 'done' ? ('done' as const) : item.status === 'in_progress' ? ('running' as const) : ('waiting' as const);
+					return text ? [{ text, state, ...(path && { path }) }] : [];
+				});
 				if (todo.length) items.push({ kind: 'todo', key, agent, items: todo });
 				break;
 			}

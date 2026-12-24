@@ -70,6 +70,7 @@ import { Canvas, type PeerOnPart } from '$lib/canvas/canvas.svelte';
 import type { CanvasTool } from '$lib/canvas/modes';
 import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
 import { pagePath } from '$lib/canvas/words';
+import type { BuildContext } from '$lib/chat/build/context';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -486,6 +487,14 @@ export class Workspace {
 				}
 			: null,
 	);
+	openPage = (path: string) => {
+		this.view = 'preview';
+		this.workspaceView = 'pane';
+		if (!this.stacked || pagePath(path) === this.currentPreviewPath) return;
+		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
+		this.frames.open(path);
+	};
+	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { openPage: this.openPage } : null);
 	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it

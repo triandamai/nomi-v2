@@ -30,6 +30,7 @@
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Prose from '$lib/ui/primitives/Prose.svelte';
@@ -117,6 +118,7 @@
 	let demoSeg = $state('high');
 	let demoDialogOpen = $state(false);
 	let demoPopoverOpen = $state(false);
+	let demoWhen = $state('next');
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
 	let demoCanvasMode = $state<CanvasMode>('select');
@@ -650,6 +652,17 @@
 										</div>
 									{/snippet}
 								</Popover>
+								<ChoiceMenu
+									ariaLabel="When Koda picks it up"
+									value={demoWhen}
+									choices={[
+										{ value: 'next', title: 'Next', detail: 'Koda picks it up in the next step' },
+										{ value: 'after', title: 'After this', detail: 'Starts once this work is finished' },
+									]}
+									onpick={(value) => (demoWhen = value)}
+								>
+									{#snippet trigger()}<span>{demoWhen === 'next' ? 'Next' : 'After this'}</span>{/snippet}
+								</ChoiceMenu>
 								<Button variant="secondary" onclick={() => pushToast('Published v3', 'Live at warung-kopi.nomi.build')}>
 									<span>Fire toast</span>
 								</Button>
@@ -914,7 +927,7 @@
 									agent="koda"
 									title="Koda’s build checklist"
 									todoItems={[
-										{ text: 'Build QRIS checkout page', state: 'done' },
+										{ text: 'Build QRIS checkout page', state: 'done', openLabel: 'Open QRIS checkout', onopen: () => pushToast('Opened in the preview', undefined, 'info') },
 										{ text: 'Connect order history list', state: 'running' },
 										{ text: 'Test your app before publishing', state: 'waiting' },
 									]}
