@@ -309,6 +309,22 @@ describe('finished text', () => {
 	});
 });
 
+describe('the steps of each agent', () => {
+	const doing = (session: string, detail: string, subject: string): ChatEvent => ({ kind: 'AgentPhaseChanged', agent_session_id: session, phase: 'calling_tool', detail, subject });
+
+	it('say whose they are, and don’t repeat the same one', () => {
+		const state = play([
+			[doing('koda', 'write_file', 'src/routes/menu/+page.svelte'), 1],
+			[doing('sora', 'web_search', 'palet warung kopi'), 2],
+			[doing('koda', 'write_file', 'src/routes/menu/+page.svelte'), 3],
+		]);
+		expect(state.activities).toEqual([
+			{ by: 'koda', tool: 'write_file', target: 'src/routes/menu/+page.svelte', kind: 'edit' },
+			{ by: 'sora', tool: 'web_search', target: 'palet warung kopi', kind: 'search' },
+		]);
+	});
+});
+
 describe('retryInfo', () => {
 	it('counts down to the next attempt from the phase detail', () => {
 		const detail = JSON.stringify({ attempt: 2, max: 10, retry_at: '2026-10-21T08:14:24Z' });

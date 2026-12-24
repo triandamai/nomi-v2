@@ -10,45 +10,29 @@ import type { ChatEvent } from './events';
 export type Phase = { phase: string; detail: string | null; subject: string | null };
 
 export type LiveActivityStep = {
+	by: string;
 	tool: string;
 	target?: string;
 	kind: 'read' | 'edit' | 'run' | 'search' | 'think' | 'check';
 };
 
-function phaseToActivity(phase: string, detail: string | null, subject: string | null): LiveActivityStep | null {
-	if (phase === 'waiting' || phase === 'writing_reply' || phase === 'retrying') return null;
-	if (phase === 'running_command') {
-		return { tool: 'Ran', target: detail ?? subject ?? 'command', kind: 'run' };
-	}
-	if (phase === 'calling_tool' && detail) {
-		const kind: LiveActivityStep['kind'] =
-			detail === 'write_file' || detail === 'write_files' || detail === 'edit_file' || detail === 'delete_file'
-				? 'edit'
-				: detail === 'run_command'
-					? 'run'
-					: detail === 'web_search' || detail === 'search_files'
-						? 'search'
-						: detail === 'read_file' || detail === 'read_web_page' || detail === 'list_files'
-							? 'read'
-							: 'think';
-		const label =
-			detail === 'write_file' || detail === 'write_files'
-				? 'Writing'
-				: detail === 'edit_file'
-					? 'Editing'
-					: detail === 'delete_file'
-						? 'Deleting'
-						: detail === 'read_file'
-							? 'Reading'
-							: detail === 'web_search'
-								? 'Searching web'
-								: detail === 'search_files'
-									? 'Searching files'
-									: detail === 'run_command'
-										? 'Running'
-										: detail.replace(/_/g, ' ');
-		return { tool: label, target: subject ?? undefined, kind };
-	}
+const KINDS: Record<string, LiveActivityStep['kind']> = {
+	write_file: 'edit',
+	write_files: 'edit',
+	edit_file: 'edit',
+	delete_file: 'edit',
+	run_command: 'run',
+	web_search: 'search',
+	search_files: 'search',
+	read_file: 'read',
+	read_web_page: 'read',
+	read_guide: 'read',
+	list_files: 'read',
+};
+
+function phaseToActivity(by: string, phase: string, detail: string | null, subject: string | null): LiveActivityStep | null {
+	if (phase === 'running_command') return { by, tool: 'run_command', target: detail ?? subject ?? undefined, kind: 'run' };
+	if (phase === 'calling_tool' && detail) return { by, tool: detail, target: subject ?? undefined, kind: KINDS[detail] ?? 'think' };
 	return null;
 }
 
@@ -91,7 +75,7 @@ export type LiveTurn = {
 	sessions: Record<string, { agent: string; model: string | null; startedAt: number }>;
 	phase: Phase | null;
 	/** Tool/phase steps observed live during the current turn for ThinkingTimeline. */
-	activities?: LiveActivityStep[];
+	activities: LiveActivityStep[];
 	/** The person stopped the crew: what streams after that is ignored. */
 	stopRequested: boolean;
 	/** The reply ended short of a message, with what was written kept. */
@@ -135,7 +119,7 @@ export function otherStreams(turn: LiveTurn): AgentStream[] {
 export function turnSent(turn: LiveTurn, now: number): LiveTurn {
 	const fresh = { ...idleTurn(), pending: true, startedAt: now };
 	if (turn.end || turn.stopRequested || turn.openTurns.length === 0) return fresh;
-	return { ...fresh, agent: turn.agent, openTurns: turn.openTurns, streams: turn.streams, settling: turn.settling, sessions: turn.sessions };
+	return { ...fresh, agent: turn.agent, openTurns: turn.openTurns, streams: turn.streams, settling: turn.settling, sessions: turn.sessions, activities: turn.activities };
 }
 
 /** The supervisor answered a stop: nothing more is coming, and what was written stays as stopped. */
@@ -301,9 +285,9 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 			const known = turn.sessions[event.agent_session_id];
 			const agent = event.agent_display_name ?? known?.agent ?? turn.agent;
 			const model = event.model ?? known?.model ?? null;
-			const nextStep = phaseToActivity(event.phase, event.detail ?? null, event.subject ?? null);
-			const prevActivities = turn.activities ?? [];
-			const last = prevActivities.at(-1);
+			const nextStep = phaseToActivity(event.agent_session_id, event.phase, event.detail ?? null, event.subject ?? null);
+			const prevActivities = turn.activities;
+			const last = prevActivities.findLast((step) => step.by === event.agent_session_id);
 			const activities =
 				isWaiting
 					? prevActivities

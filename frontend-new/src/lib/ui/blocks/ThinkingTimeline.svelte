@@ -13,19 +13,29 @@
 		chips?: string[];
 	};
 
+	export type ThinkingLabels = {
+		working?: string;
+		done?: (elapsed: string) => string;
+		steps?: (count: number) => string;
+		finished?: string;
+	};
+
 	type Props = {
+		labels?: ThinkingLabels;
+		meta?: string;
 		elapsed?: string;
 		steps: ThinkingStep[];
 		defaultOpen?: boolean;
 		working?: boolean;
 	};
 
-	let { elapsed = '4s', steps, defaultOpen = false, working = false }: Props = $props();
+	let { elapsed = '4s', steps, defaultOpen = false, working = false, labels = {}, meta }: Props = $props();
 
 	let chosen = $state<boolean | null>(null);
 	const open = $derived(chosen ?? defaultOpen);
 
-	const summaryLabel = $derived(working ? 'Thinking…' : `Worked for ${elapsed}`);
+	const summaryLabel = $derived(working ? (labels.working ?? 'Thinking…') : (labels.done?.(elapsed) ?? `Worked for ${elapsed}`));
+	const stepsLabel = $derived(labels.steps?.(steps.length) ?? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`);
 
 	function iconFor(kind?: ThinkingStep['kind']) {
 		if (kind === 'edit') return FileCode2;
@@ -45,7 +55,8 @@
 		onclick={() => (chosen = !open)}
 	>
 		<span class="tl-trigger-text" data-working={working}>{summaryLabel}</span>
-		<span class="tl-trigger-meta">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
+		{#if meta}<span class="tl-trigger-meta">· {meta}</span>{/if}
+		{#if steps.length > 0}<span class="tl-trigger-meta">· {stepsLabel}</span>{/if}
 		<span class="tl-chev" data-open={open ? 'true' : undefined} aria-hidden="true">
 			<Icon icon={ChevronRight} size={13} />
 		</span>
@@ -107,7 +118,7 @@
 						</span>
 					</span>
 					<div class="tl-content">
-						<span class="tl-done-label">Finished</span>
+						<span class="tl-done-label">{labels.finished ?? 'Finished'}</span>
 					</div>
 				</li>
 			{/if}

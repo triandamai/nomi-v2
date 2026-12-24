@@ -196,4 +196,12 @@ describe('a reply while it is written', () => {
 		await settle();
 		expect(Math.abs(box.scrollTop - at)).toBeLessThan(2);
 	});
+
+	it('says which page Koda is writing and how far they are', async () => {
+		const socket = await openChat();
+		socket.say(delta({ ContentBlockStart: { index: 1, block: { ToolUse: { id: 't1', name: 'write_file' } } } }));
+		socket.say(delta({ ToolInputDelta: { index: 1, partial_json: '{"path":"src/routes/keranjang/+page.svelte","content":"<h1>\\nKeranjang\\n' } }));
+		await expect.element(page.getByRole('button', { name: /Writing Keranjang · 3 lines/ })).toBeVisible();
+		expect(host.textContent).not.toContain('+page.svelte');
+	});
 });

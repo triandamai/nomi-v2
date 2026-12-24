@@ -24,6 +24,7 @@
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
+	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
 	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -61,7 +62,7 @@
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
-	import ThinkingTimeline, { type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
+	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
@@ -411,7 +412,7 @@
 		const cleaned = chunks.map((c) => c.trim()).filter(Boolean);
 		if (cleaned.length === 0) return [];
 		return cleaned.map((text, idx) => ({
-			tool: cleaned.length === 1 ? 'Thought' : `Step ${idx + 1}`,
+			tool: cleaned.length === 1 ? m.work_thought() : m.work_thought_step({ step: String(idx + 1) }),
 			detail: text,
 			kind: 'think',
 		}));
@@ -1331,6 +1332,22 @@
 		if (phase.phase === 'thinking') return m.reasoning_thinking();
 		return m.phase_working();
 	});
+	const stepsOf = (stream: AgentStream | null): ThinkingStep[] =>
+		turn.activities.filter((step) => !stream || step.by === stream.key).map((step) => ({ tool: workVerb(step.tool), target: step.target, kind: step.kind }));
+	const linesOf = (stream: AgentStream | null) => (stream?.reply.file?.lines ? m.work_lines({ count: String(stream.reply.file.lines) }) : undefined);
+	function workingLabel(stream: AgentStream | null): string {
+		if (stream?.reply.file && stream.reply.tool) return workLabel(stream.reply.tool.name, stream.reply.file.path);
+		if (stream && stream !== mainStream) return m.reasoning_thinking();
+		if (turn.phase?.phase === 'calling_tool' && turn.phase.detail) return workLabel(turn.phase.detail, turn.phase.subject);
+		if (turn.phase?.phase === 'running_command') return workLabel('run_command');
+		return phaseLabel;
+	}
+	const thinkingLabels = (stream: AgentStream | null = null): ThinkingLabels => ({
+		working: workingLabel(stream),
+		done: (time) => m.work_took({ time }),
+		steps: (count) => (count === 1 ? m.work_steps_one() : m.work_steps({ count: String(count) })),
+		finished: m.work_finished(),
+	});
 	const retrying = $derived(turn.phase?.phase === 'retrying' ? retryInfo(turn.phase.detail, tickNow) : null);
 
 	// Files (UX contract audit-chat-files: G3, G4, G6, G12, built on what the backend has). Each file
@@ -2166,7 +2183,8 @@
 						{/if}
 						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
 							<ThinkingTimeline
-								elapsed={v4ThinkingElapsed(message.id)}
+								labels={thinkingLabels()}
+								elapsed={v4ThinkingElapsed(message.id, entry.turnStart ? Date.parse(message.created_at) - Date.parse(entry.turnStart) : null)}
 								steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
 							/>
 						{/if}
@@ -2480,7 +2498,7 @@
 					</div>
 					<div class="cv-v4-rbody">
 						{#if stream.thinking}
-							<ThinkingTimeline working={!stream.reply.text} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+							<ThinkingTimeline working={!stream.reply.text} labels={thinkingLabels(stream)} meta={linesOf(stream)} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
 						{/if}
 						{#if stream.reply.text}
 							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{stream.reply.text}</p>
@@ -2505,12 +2523,13 @@
 					{:else if retrying}
 						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
 					{/if}
-					{@const liveActivities = turn.activities ?? []}
+					{@const liveActivities = stepsOf(mainStream)}
 					{#if mainThinking || liveActivities.length > 0}
 						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
 							<ThinkingTimeline
 								working={!writtenText && working}
-								defaultOpen={!writtenText && working}
+								labels={thinkingLabels(mainStream)}
+								meta={linesOf(mainStream)}
 								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
 								steps={[
 									...liveActivities,
@@ -2522,9 +2541,10 @@
 						<div class="cv-v4-live-step">
 							<ThinkingTimeline
 								working
-								defaultOpen
+								labels={thinkingLabels(mainStream)}
+								meta={linesOf(mainStream)}
 								elapsed={elapsed || '1s'}
-								steps={[{ tool: phaseLabel, kind: 'think' }]}
+								steps={[]}
 							/>
 						</div>
 					{/if}
