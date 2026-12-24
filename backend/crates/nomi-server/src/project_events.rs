@@ -43,6 +43,13 @@ pub fn preview_ready_envelope(version: i64, ok: bool) -> serde_json::Value {
     json!({ "kind": "PreviewReady", "version": version, "ok": ok })
 }
 
+pub fn preview_ready(project_id: Uuid, version: i64, ok: bool) {
+    let Some(publisher) = PUBLISHER.get() else { return };
+    if let Err(e) = publisher.try_publish_to(&topic(project_id), &preview_ready_envelope(version, ok)) {
+        tracing::debug!(error = %e, %project_id, "couldn't tell the project's pages about its preview");
+    }
+}
+
 type SandboxObserver = Box<dyn Fn(Uuid, &str) + Send + Sync>;
 
 static SANDBOX_OBSERVER: OnceLock<SandboxObserver> = OnceLock::new();

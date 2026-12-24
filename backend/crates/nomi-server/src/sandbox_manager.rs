@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod warm;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use nomi_sandbox::plan::{backoff, StartLimiter};
@@ -68,6 +70,8 @@ const _: () = assert!(AUTO_STOP_RETRY_CAP.as_secs() < AUTO_STOP_EXTEND_BEFORE.as
 /// The shortest time between two restarts of a dev server that stopped answering in a live
 /// sandbox, so one that keeps crashing isn't restarted on every liveness pass.
 pub const DEVSERVER_RESTART_GAP: Duration = Duration::from_secs(10 * 60);
+const ANSWER_TRIES: u32 = 2;
+const ANSWER_AFTER: Duration = Duration::from_millis(250);
 /// Recorded (`devserver_restart_reason`) when the liveness pass restarts a dev server.
 const DEVSERVER_NOT_ANSWERING: &str = "the dev server stopped answering on its port in a running sandbox";
 /// How long before its auto-stop a sandbox that stops by itself after `auto_stop` is extended.
@@ -608,6 +612,7 @@ impl SandboxManager {
     async fn set_state(&self, project_id: Uuid, state: State) -> Result<(), Exit> {
         let mut conn = db(self.pool.acquire().await)?;
         db(store::set_state(&mut conn, project_id, state, None).await)?;
+        drop(conn);
         self.announce(project_id, state, None).await;
         Ok(())
     }
@@ -930,6 +935,7 @@ impl SandboxManager {
     }
 
     async fn bring_up(&self, row: SandboxRow) -> Result<ReconcileOutcome, Exit> {
+        let row = self.with_a_warm_one(row).await;
         let project_id = row.project_id;
         let mut id = row.sandbox_id.clone().map(SandboxId);
         // A sandbox we already have: find out where it is.
@@ -1025,7 +1031,34 @@ impl SandboxManager {
         .await;
         db(result)?;
         self.announce(project_id, State::Running, None).await;
+        if preview.is_some() {
+            self.tell_whether_it_works(project_id, &id, version, true).await;
+        }
         Ok(ReconcileOutcome::Settled)
+    }
+
+    async fn works_now(&self, project_id: Uuid, id: &SandboxId) -> bool {
+        for _ in 0..ANSWER_TRIES {
+            tokio::time::sleep(ANSWER_AFTER).await;
+            if self.steps.dev_server_answers(project_id, id).await.unwrap_or(false) {
+                return true;
+            }
+        }
+        false
+    }
+
+    async fn tell_whether_it_works(&self, project_id: Uuid, id: &SandboxId, version: i64, ok: bool) {
+        let saved = sqlx::query("UPDATE project_sandboxes SET answered_version = $3, answered_ok = $4 WHERE project_id = $1 AND sandbox_id = $2")
+            .bind(project_id)
+            .bind(&id.0)
+            .bind(version)
+            .bind(ok)
+            .execute(&self.pool)
+            .await;
+        if let Err(e) = saved {
+            tracing::warn!(%project_id, error = %e, "sandbox: saving whether the preview works failed");
+        }
+        crate::project_events::preview_ready(project_id, version, ok);
     }
 
     /// A running sandbox whose project moved on: copy the changed files in, install again if the
@@ -1057,9 +1090,13 @@ impl SandboxManager {
             }
         }
         let mut preview = row.preview_url.clone();
+        let mut started = false;
         if (preview.is_none() || restart) && failure.is_none() {
             match self.steps.start_preview(project_id, id).await {
-                Ok(url) => preview = Some(url.url),
+                Ok(url) => {
+                    preview = Some(url.url);
+                    started = true;
+                }
                 // The old server was killed for the start: there is no preview now.
                 Err(StepError::Usable(why)) => {
                     preview = None;
@@ -1091,6 +1128,10 @@ impl SandboxManager {
         .await;
         db(result)?;
         self.announce(project_id, State::Running, None).await;
+        if preview.is_some() {
+            let works = started || self.works_now(project_id, id).await;
+            self.tell_whether_it_works(project_id, id, version, works).await;
+        }
         Ok(ReconcileOutcome::Settled)
     }
 

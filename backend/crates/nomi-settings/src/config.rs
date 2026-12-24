@@ -253,6 +253,8 @@ pub const SANDBOX: SectionDef = SectionDef {
         // What the hourly sweep does with provider sandboxes no project owns: only log them
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
+        saved_only("lanes", Kind::Number),
+        saved_only("warm_min", Kind::Number),
     ],
 };
 

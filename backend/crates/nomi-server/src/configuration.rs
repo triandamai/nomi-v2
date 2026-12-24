@@ -103,6 +103,8 @@ pub const MIN_AUTO_STOP_SECS: u64 = 60 * 60;
 const DEFAULT_STARTS_PER_MINUTE: u32 = 10;
 /// Sandbox starts allowed per hour, under boat.dev's own limit of 60.
 const DEFAULT_STARTS_PER_HOUR: u32 = 50;
+pub const DEFAULT_LANES: u32 = 32;
+const DEFAULT_WARM_MIN: u32 = 3;
 /// Sandbox minutes a user may use per month.
 const DEFAULT_MONTHLY_MINUTES_PER_USER: u32 = 600;
 
@@ -154,6 +156,8 @@ pub struct SandboxConfig {
     pub starts_per_hour: u32,
     pub monthly_minutes_per_user: u32,
     pub reaper_mode: ReaperMode,
+    pub lanes: u32,
+    pub warm_min: u32,
 }
 
 // The key never reaches a log.
@@ -247,6 +251,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         starts_per_hour: count("starts_per_hour", DEFAULT_STARTS_PER_HOUR),
         monthly_minutes_per_user: count("monthly_minutes_per_user", DEFAULT_MONTHLY_MINUTES_PER_USER),
         reaper_mode: if section.get("reaper_mode").as_deref() == Some("delete") { ReaperMode::Delete } else { ReaperMode::DryRun },
+        lanes: count("lanes", DEFAULT_LANES),
+        warm_min: count("warm_min", DEFAULT_WARM_MIN),
     })
 }
 

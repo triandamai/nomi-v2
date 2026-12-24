@@ -2,8 +2,10 @@
   "available": true,
   "error": null,
   "phase": "running",
+  "preview_ok": true,
   "preview_ready": true,
   "preview_url": "https://preview.example",
+  "preview_version": 12,
   "runtime": "sandbox",
   "starter": true,
   "state": "running"

@@ -47,6 +47,8 @@ fn cfg(minutes: u32) -> SandboxConfig {
         starts_per_hour: 1000,
         monthly_minutes_per_user: minutes,
         reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     }
 }
 

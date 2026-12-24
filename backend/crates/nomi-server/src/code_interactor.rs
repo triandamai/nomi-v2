@@ -738,6 +738,8 @@ impl RoutingCodeInteractor {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         };
         self.boat = self.boat.with_config(config.clone()).with_timing(poll, Some(cap));
         self.nirvana = self.nirvana.with_config(config.clone()).with_timing(poll, Some(cap));
@@ -902,6 +904,8 @@ mod tests {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         }
     }
 

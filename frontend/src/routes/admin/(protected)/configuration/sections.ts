@@ -124,6 +124,8 @@ export const SECTIONS: Record<string, { title: () => string; lede: () => string;
 			starts_per_hour: { label: m.config_sandbox_starts_per_hour },
 			monthly_minutes_per_user: { label: m.config_sandbox_monthly_minutes_per_user },
 			reaper_mode: { label: m.config_sandbox_reaper_mode, hint: m.config_sandbox_reaper_mode_hint },
+			lanes: { label: m.config_sandbox_lanes, hint: m.config_sandbox_lanes_hint },
+			warm_min: { label: m.config_sandbox_warm_min, hint: m.config_sandbox_warm_min_hint },
 		},
 	},
 	billing: {

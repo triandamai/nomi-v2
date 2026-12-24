@@ -107,6 +107,8 @@ mod plan_routes;
 mod playground_routes;
 #[path = "suite/plan_run_routes.rs"]
 mod plan_run_routes;
+#[path = "suite/preview_from_the_start.rs"]
+mod preview_from_the_start;
 #[path = "suite/project_activity_routes.rs"]
 mod project_activity_routes;
 #[path = "suite/project_builder_routes.rs"]

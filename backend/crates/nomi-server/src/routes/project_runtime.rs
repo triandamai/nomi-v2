@@ -251,6 +251,7 @@ pub struct Snapshot {
 /// `GET /api/projects/:id/snapshot`: every file with its content, to start the preview.
 pub async fn snapshot(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<Snapshot>, ApiError> {
     ensure_owner(&state, project_id, claims.sub).await?;
+    crate::sandbox_steps::give_starter_files(&state.pool, &state.project_storage, project_id).await;
     let manifest = manifest_of(&state, project_id).await?;
     let store = &state.project_storage;
     let files: Vec<Option<SnapshotFile>> = stream::iter(manifest.files)

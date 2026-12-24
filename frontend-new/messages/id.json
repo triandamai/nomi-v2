@@ -6892,5 +6892,22 @@
 	"studio_look_sent": "Koda sedang memasang tampilan ini di aplikasimu",
 	"studio_koda_busy": "Koda masih mengerjakan yang lain. Coba lagi setelah selesai.",
 	"admin_cfg_agent_loop_build_concurrency": "Proses bangun bersamaan",
-	"admin_cfg_agent_loop_build_order": "Cara proyek baru dibangun"
+	"admin_cfg_agent_loop_build_order": "Cara proyek baru dibangun",
+	"admin_cfg_sandbox_lanes": "Proyek yang dikerjakan bersamaan, per server",
+	"admin_cfg_sandbox_warm_min": "Sandbox siap pakai yang selalu disiapkan",
+	"preview_starter": "Contoh awal. Koda sedang mengubahnya jadi milikmu",
+	"preview_starter_short": "Contoh awal",
+	"preview_updating": "Memperbarui",
+	"preview_running": "Aplikasi jalan",
+	"preview_place": "Menyiapkan tempat",
+	"preview_starting": "Menjalankan aplikasi",
+	"preview_soon": "Aplikasinya muncul sendiri di sini. Kamu bisa lanjut ngobrol.",
+	"preview_asleep": "Tidur",
+	"preview_wake": "Bangunkan aplikasi",
+	"preview_waking": "Membangunkan aplikasi",
+	"choice_keeps_working": "{name} tetap bekerja. Ganti kalau ada yang tidak cocok.",
+	"choice_go_on": "Lanjut dengan pilihan ini",
+	"choice_change": "Ganti",
+	"choice_changed": "Diganti jadi {answer}. {name} sudah tahu",
+	"choice_not_sent": "Belum terkirim. Coba lagi."
 }

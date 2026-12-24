@@ -92,6 +92,8 @@ pub struct SandboxResponse {
     /// starts neither the sandbox nor the browser's runtime.
     pub preview_ready: bool,
     pub starter: bool,
+    pub preview_version: Option<i64>,
+    pub preview_ok: Option<bool>,
 }
 
 async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
@@ -135,6 +137,8 @@ async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<S
         error,
         preview_ready,
         starter,
+        preview_version: status.as_ref().filter(|_| running).and_then(|s| s.answered_version),
+        preview_ok: status.as_ref().filter(|_| running).and_then(|s| s.answered_ok),
     })
 }
 

@@ -668,6 +668,8 @@ pub struct Status {
     pub last_error: Option<String>,
     /// Set while the row is held back, so a row in `error` with a future time is cooling down.
     pub retry_at: Option<DateTime<Utc>>,
+    pub answered_version: Option<i64>,
+    pub answered_ok: Option<bool>,
 }
 
 /// Touch the last_active_at timestamp while the user is actively viewing/connected.
@@ -681,7 +683,7 @@ pub async fn touch_active(conn: &mut PgConnection, project_id: Uuid) -> Result<(
 
 /// The project's sandbox as the page should see it, or `None` if it has no sandbox.
 pub async fn status(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<Status>, sqlx::Error> {
-    let row = sqlx::query("SELECT desired, state, preview_url, last_error, retry_at FROM project_sandboxes WHERE project_id = $1")
+    let row = sqlx::query("SELECT desired, state, preview_url, last_error, retry_at, answered_version, answered_ok FROM project_sandboxes WHERE project_id = $1")
         .bind(project_id)
         .fetch_optional(conn)
         .await?;
@@ -694,6 +696,8 @@ pub async fn status(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<
             preview_url: r.try_get("preview_url")?,
             last_error: r.try_get("last_error")?,
             retry_at: r.try_get("retry_at")?,
+            answered_version: r.try_get("answered_version")?,
+            answered_ok: r.try_get("answered_ok")?,
         })
     })
     .transpose()

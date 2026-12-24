@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use nomi_sandbox::{PreviewUrl, ProcessHandle, SandboxError, SandboxId};
+use nomi_sandbox::{PreviewUrl, ProcessHandle, SandboxError, SandboxId, SandboxProvider};
 use uuid::Uuid;
 
 use crate::sandbox_steps::ServerSteps;
@@ -142,6 +142,18 @@ fn answered(stdout: &str) -> bool {
     stdout.trim().trim_matches('\'').parse::<u16>().map(|c| (FIRST_ANSWER_CODE..=LAST_ANSWER_CODE).contains(&c)).unwrap_or(false)
 }
 
+pub(crate) async fn install(provider: &dyn SandboxProvider, sandbox: &SandboxId) -> Result<(), DevServerError> {
+    let mut done = provider.exec(sandbox, &install_command(false), INSTALL_TIMEOUT).await?;
+    if needs_forced_install(done.exit_code, &format!("{}{}", done.stdout, done.stderr)) {
+        done = provider.exec(sandbox, &install_command(true), INSTALL_TIMEOUT).await?;
+    }
+    match done.exit_code {
+        Some(0) => Ok(()),
+        Some(code) => Err(DevServerError::Install(format!("npm install exited with {code}: {}", tail(&format!("{}{}", done.stdout, done.stderr))))),
+        None => Err(DevServerError::Install("npm install timed out".to_string())),
+    }
+}
+
 impl ServerSteps {
     /// Install what the project needs, start its dev server, wait until it answers and return the
     /// address its port is served at.
@@ -234,17 +246,7 @@ impl ServerSteps {
         if has_modules && stored.as_deref() == Some(stamp.as_str()) {
             return Ok(false);
         }
-        let mut done = self.provider.exec(sandbox, &install_command(false), INSTALL_TIMEOUT).await?;
-        if needs_forced_install(done.exit_code, &format!("{}{}", done.stdout, done.stderr)) {
-            done = self.provider.exec(sandbox, &install_command(true), INSTALL_TIMEOUT).await?;
-        }
-        if done.exit_code != Some(0) {
-            let why = match done.exit_code {
-                Some(code) => format!("npm install exited with {code}: {}", tail(&format!("{}{}", done.stdout, done.stderr))),
-                None => "npm install timed out".to_string(),
-            };
-            return Err(DevServerError::Install(why));
-        }
+        install(self.provider.as_ref(), sandbox).await?;
         sqlx::query("UPDATE project_sandboxes SET deps_hash = $3 WHERE project_id = $1 AND sandbox_id = $2").bind(project_id).bind(&sandbox.0).bind(&stamp).execute(&self.pool).await?;
         Ok(true)
     }

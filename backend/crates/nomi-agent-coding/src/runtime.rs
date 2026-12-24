@@ -370,6 +370,7 @@ pub struct BuildState {
     pub planned: bool,
     /// Work of Koda's in its chat has ended before (finished, failed or stopped).
     pub build_ended: bool,
+    pub build_first: bool,
 }
 
 impl BuildState {
@@ -378,18 +379,19 @@ impl BuildState {
     /// while it is still being planned, designed or first built. A project brought in from
     /// elsewhere previews as it always did.
     pub fn ready_to_preview(self) -> bool {
-        !self.planned || self.build_ended
+        self.build_first || !self.planned || self.build_ended
     }
 }
 
 /// `BuildState` for a project as things are saved now.
 pub async fn build_state(conn: &mut PgConnection, project_id: Uuid) -> Result<BuildState, sqlx::Error> {
-    let (planned, build_ended): (bool, bool) = sqlx::query_as(
+    let (planned, build_ended, build_first): (bool, bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS(SELECT 1 FROM agent_plans a WHERE a.session_id = p.session_id) \
              OR EXISTS(SELECT 1 FROM agent_sessions s WHERE s.session_id = p.session_id AND s.agent_type = $3), \
            EXISTS(SELECT 1 FROM agent_delegations d WHERE d.session_id = p.session_id AND d.target_agent_type = $2 AND d.status NOT IN ('pending', 'claimed', 'processing')) \
-             OR p.status = 'ready' \
+             OR p.status = 'ready', \
+           p.build_order = 'build_first' \
          FROM projects p WHERE p.id = $1",
     )
     .bind(project_id)
@@ -397,7 +399,7 @@ pub async fn build_state(conn: &mut PgConnection, project_id: Uuid) -> Result<Bu
     .bind(nomi_agent_core::crew::PLANNING_AGENT_TYPE)
     .fetch_one(conn)
     .await?;
-    Ok(BuildState { planned, build_ended })
+    Ok(BuildState { planned, build_ended, build_first })
 }
 
 /// What to hand Koda after a failed check: the chat it belongs to and the task.
@@ -433,10 +435,13 @@ pub async fn record_check(conn: &mut PgConnection, project_id: Uuid, files_versi
         return Ok(None);
     }
     let busy: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'processing'))",
+        "SELECT EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'processing')) \
+         OR EXISTS(SELECT 1 FROM turn_jobs j JOIN projects p ON p.session_id = j.session_id \
+                   WHERE p.id = $3 AND p.build_order = 'build_first' AND j.mode = 'build' AND j.status IN ('pending', 'processing'))",
     )
     .bind(session_id)
     .bind(CODING_AGENT_TYPE)
+    .bind(project_id)
     .fetch_one(&mut *conn)
     .await?;
     if busy {
@@ -459,14 +464,19 @@ mod tests {
 
     #[test]
     fn a_project_the_crew_is_building_previews_only_after_kodas_first_build() {
-        assert!(!BuildState { planned: true, build_ended: false }.ready_to_preview(), "still planned, designed or first built");
-        assert!(BuildState { planned: true, build_ended: true }.ready_to_preview(), "his first build ended; later changes keep it");
+        assert!(!BuildState { planned: true, build_ended: false, build_first: false }.ready_to_preview(), "still planned, designed or first built");
+        assert!(BuildState { planned: true, build_ended: true, build_first: false }.ready_to_preview(), "his first build ended; later changes keep it");
+    }
+
+    #[test]
+    fn a_project_koda_builds_first_previews_from_the_start() {
+        assert!(BuildState { planned: true, build_ended: false, build_first: true }.ready_to_preview());
     }
 
     #[test]
     fn a_project_brought_in_from_elsewhere_previews_as_it_always_did() {
-        assert!(BuildState { planned: false, build_ended: false }.ready_to_preview());
-        assert!(BuildState { planned: false, build_ended: true }.ready_to_preview());
+        assert!(BuildState { planned: false, build_ended: false, build_first: false }.ready_to_preview());
+        assert!(BuildState { planned: false, build_ended: true, build_first: false }.ready_to_preview());
     }
 
     #[test]

@@ -153,6 +153,8 @@ async fn checkpoint_tools_verify_project_access_before_queueing_provider_actions
         starts_per_hour: 100,
         monthly_minutes_per_user: 10_000,
         reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     };
     let interactor =
         FlyCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage())

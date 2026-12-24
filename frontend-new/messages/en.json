@@ -6892,5 +6892,22 @@
 	"studio_look_sent": "Koda is putting this look on your app",
 	"studio_koda_busy": "Koda is still working on something. Try again when that's done.",
 	"admin_cfg_agent_loop_build_concurrency": "Builds at once",
-	"admin_cfg_agent_loop_build_order": "How a new project is built"
+	"admin_cfg_agent_loop_build_order": "How a new project is built",
+	"admin_cfg_sandbox_lanes": "Projects worked on at the same time, per server",
+	"admin_cfg_sandbox_warm_min": "Ready-made sandboxes to keep waiting",
+	"preview_starter": "Starter app. Koda is turning it into yours",
+	"preview_starter_short": "Starter",
+	"preview_updating": "Updating",
+	"preview_running": "Running",
+	"preview_place": "Getting a place ready",
+	"preview_starting": "Starting the app",
+	"preview_soon": "It shows up here by itself. You can keep chatting.",
+	"preview_asleep": "Asleep",
+	"preview_wake": "Wake the app",
+	"preview_waking": "Waking the app",
+	"choice_keeps_working": "{name} keeps working. Change anything that doesn't fit.",
+	"choice_go_on": "Go on with these",
+	"choice_change": "Change",
+	"choice_changed": "Changed to {answer}. {name} knows",
+	"choice_not_sent": "That didn't go through. Try again."
 }
