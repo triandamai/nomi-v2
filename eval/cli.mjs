@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { NomiEvalClient } from './lib/client.mjs';
 import { compareToBaseline, formatMarkdownReport, summarizeRun } from './lib/report.mjs';
 import { RELEASE_SMOKE_SCENARIOS } from './suites/release-smoke.mjs';
+import { runJourneySuite } from './suites/journey.mjs';
 import { SORA_BENCHMARK_SCENARIOS, judgeSoraArtifact, validateSoraArtifact } from './suites/sora-benchmark.mjs';
 
 export function parseArgs(argv) {
@@ -57,7 +58,7 @@ export function parseArgs(argv) {
 		else if (arg === '--judge') opts.judge = true;
 		else if (arg === '--judge-model') opts.judgeModel = next();
 		else if (arg === '--baseline') opts.baseline = next();
-		else if (arg === '--save-baseline') opts.saveBaseline = next();
+		else if (arg === '--save-baseline' || arg === '--save') opts.saveBaseline = next();
 		else if (arg === '--fail-on-regression') opts.failOnRegression = true;
 		else if (arg === '--out') opts.outDir = resolve(next());
 	}
@@ -116,7 +117,7 @@ async function run() {
 		throw new Error('EVAL_LLM_API_KEY is required in --mode live');
 	}
 
-	const scenarios = selectScenarios(opts.suite, opts.agent);
+	const scenarios = opts.suite === 'journey' ? [] : selectScenarios(opts.suite, opts.agent);
 	const client = new NomiEvalClient(opts.apiUrl);
 
 	console.log(`Waiting for isolated Nomi backend at ${opts.apiUrl}...`);
@@ -134,6 +135,11 @@ async function run() {
 		apiKey: opts.apiKey,
 		baseUrl: opts.baseUrl || null,
 	});
+
+	if (opts.suite === 'journey') {
+		if (!(await runJourneySuite(client, opts))) process.exitCode = 1;
+		return;
+	}
 
 	const results = [];
 	const isSoraSuite = opts.suite.startsWith('sora-');

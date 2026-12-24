@@ -1,0 +1,22 @@
+[
+  {
+    "id": "kasir",
+    "prompt": "Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian"
+  },
+  {
+    "id": "cuci-sepatu",
+    "prompt": "Buatkan landing page untuk jasa cuci sepatu di Bandung, ada harga dan tombol WhatsApp"
+  },
+  {
+    "id": "salon",
+    "prompt": "Aku butuh booking online buat salon, pelanggan pilih layanan, tanggal, dan jam"
+  },
+  {
+    "id": "invoice",
+    "prompt": "Bikin aplikasi invoice buat freelancer, bisa tandai sudah dibayar"
+  },
+  {
+    "id": "rotan",
+    "prompt": "Katalog produk kerajinan rotan, bisa cari dan filter kategori"
+  }
+]
