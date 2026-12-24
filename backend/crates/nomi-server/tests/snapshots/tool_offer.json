@@ -22,7 +22,11 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "nothing_ready": [
           "complete_task",
@@ -41,7 +45,11 @@
           "cancel_reminder",
           "find_tools",
           "create_agent",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "voice_off": [
           "complete_task",
@@ -62,7 +70,11 @@
           "create_agent",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "web_search_off": [
           "complete_task",
@@ -83,7 +95,11 @@
           "create_agent",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ]
       },
       "own": [],
@@ -109,7 +125,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -126,7 +145,10 @@
           "ask_user",
           "read_plan",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -145,7 +167,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -164,7 +189,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -218,7 +246,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -235,7 +266,10 @@
           "ask_user",
           "read_plan",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -254,7 +288,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -273,7 +310,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -328,7 +368,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -344,7 +387,10 @@
           "update_todos",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -362,7 +408,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -380,7 +429,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [],
@@ -403,7 +455,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -417,7 +472,10 @@
           "post_crew_note",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -433,7 +491,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -449,7 +510,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -509,7 +573,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -524,7 +591,10 @@
           "post_crew_note",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -541,7 +611,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -558,7 +631,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -595,7 +671,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -609,7 +688,10 @@
           "post_crew_note",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -625,7 +707,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -641,7 +726,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -678,7 +766,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -692,7 +783,10 @@
           "post_crew_note",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -708,7 +802,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -724,7 +821,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -760,7 +860,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -777,7 +880,10 @@
           "write_plan",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -796,7 +902,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -815,7 +924,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -846,7 +958,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -860,7 +975,10 @@
           "post_crew_note",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -876,7 +994,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -892,7 +1013,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -928,7 +1052,11 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "nothing_ready": [
           "complete_task",
@@ -943,7 +1071,11 @@
           "ask_user",
           "find_tools",
           "create_agent",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "voice_off": [
           "complete_task",
@@ -960,7 +1092,11 @@
           "create_agent",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ],
         "web_search_off": [
           "complete_task",
@@ -977,7 +1113,11 @@
           "create_agent",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app",
+          "save_skill"
         ]
       },
       "own": [
@@ -1007,7 +1147,10 @@
           "web_search",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "nothing_ready": [
           "complete_task",
@@ -1022,7 +1165,10 @@
           "update_todos",
           "ask_user",
           "find_tools",
-          "read_web_page"
+          "read_web_page",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "voice_off": [
           "complete_task",
@@ -1039,7 +1185,10 @@
           "find_tools",
           "web_search",
           "read_web_page",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ],
         "web_search_off": [
           "complete_task",
@@ -1056,7 +1205,10 @@
           "find_tools",
           "read_web_page",
           "speak",
-          "read_attachment"
+          "read_attachment",
+          "find_app_actions",
+          "read_app",
+          "change_app"
         ]
       },
       "own": [
@@ -1100,6 +1252,7 @@
     "calendar_events": "workspace",
     "cancel_background_task": "background",
     "cancel_reminder": "reminders",
+    "change_app": "apps",
     "complete_reminder": "reminders",
     "create_project": "planning",
     "create_reminder": "reminders",
@@ -1112,6 +1265,7 @@
     "edit_file": "coding",
     "edit_reminder": "reminders",
     "ensure_dev_mode": "coding",
+    "find_app_actions": "apps",
     "get_preview_url": "coding",
     "gmail_draft": "workspace",
     "gmail_read": "workspace",
@@ -1143,6 +1297,7 @@
     "list_reminders": "reminders",
     "list_transactions": "money",
     "log_transaction": "money",
+    "read_app": "apps",
     "read_attachment": "attachments",
     "read_file": "coding",
     "read_guide": "coding",
@@ -1155,6 +1310,7 @@
     "run_background_task": "background",
     "run_command": "coding",
     "save_record": "records",
+    "save_skill": "skills",
     "search_files": "coding",
     "set_budget": "money",
     "set_month_start": "money",
@@ -1477,6 +1633,26 @@
         },
         "required": [
           "reminder_id"
+        ],
+        "type": "object"
+      }
+    },
+    "change_app": {
+      "description": "Do something in an app the person connected: send, create, update or delete. The person approves it first. Take the action and its arguments from find_app_actions. Connected apps: Gmail.",
+      "input_schema": {
+        "properties": {
+          "action": {
+            "description": "The action's name from find_app_actions, e.g. GMAIL_USERS_MESSAGES_LIST",
+            "type": "string"
+          },
+          "arguments": {
+            "description": "The action's arguments",
+            "type": "object"
+          }
+        },
+        "required": [
+          "action",
+          "arguments"
         ],
         "type": "object"
       }
@@ -2119,6 +2295,26 @@
         },
         "required": [
           "project_id"
+        ],
+        "type": "object"
+      }
+    },
+    "find_app_actions": {
+      "description": "Find what can be done in an app the person connected (Gmail, Notion, Slack and so on). Returns actions with the arguments each one takes. Run a reading action with read_app and any other with change_app. Connected apps: Gmail.",
+      "input_schema": {
+        "properties": {
+          "app": {
+            "description": "The connected app, by its name in the list",
+            "type": "string"
+          },
+          "query": {
+            "description": "What to do, in English, e.g. \"list unread emails\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "query"
         ],
         "type": "object"
       }
@@ -3640,6 +3836,26 @@
         "type": "object"
       }
     },
+    "read_app": {
+      "description": "Read from an app the person connected. Changes nothing there. Take the action and its arguments from find_app_actions. Connected apps: Gmail.",
+      "input_schema": {
+        "properties": {
+          "action": {
+            "description": "The action's name from find_app_actions, e.g. GMAIL_USERS_MESSAGES_LIST",
+            "type": "string"
+          },
+          "arguments": {
+            "description": "The action's arguments",
+            "type": "object"
+          }
+        },
+        "required": [
+          "action",
+          "arguments"
+        ],
+        "type": "object"
+      }
+    },
     "read_attachment": {
       "description": "Read the text of a file the user attached (a document, spreadsheet, slides, PDF, or the transcript or description Nomi made of an image, audio or video). Use it when the file's text in the conversation was cut short, or to read a file from earlier in the chat. Read on from where the last part ended with `offset`.",
       "input_schema": {
@@ -4097,6 +4313,31 @@
         "required": [
           "collection",
           "data"
+        ],
+        "type": "object"
+      }
+    },
+    "save_skill": {
+      "description": "Save a skill for the person's whole crew: written instructions for a job they do again and again. Use it when they ask to make or save a skill. First learn how they do the job, asking only what you can't tell, then write it. They approve it before it's saved, and find it in Settings › Skills.",
+      "input_schema": {
+        "properties": {
+          "description": {
+            "description": "When to use it, in one or two sentences starting with \"Use when\"",
+            "type": "string"
+          },
+          "instructions": {
+            "description": "The steps, rules and an example, in markdown",
+            "type": "string"
+          },
+          "name": {
+            "description": "Lowercase words joined by -, e.g. weekly-sales-report",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "instructions"
         ],
         "type": "object"
       }
@@ -4617,6 +4858,10 @@
       "gateable": false,
       "quiet": true
     },
+    "change_app": {
+      "gateable": true,
+      "quiet": false
+    },
     "complete_reminder": {
       "gateable": true,
       "quiet": false
@@ -4680,6 +4925,10 @@
     "ensure_dev_mode": {
       "gateable": true,
       "quiet": false
+    },
+    "find_app_actions": {
+      "gateable": false,
+      "quiet": true
     },
     "find_tools": {
       "gateable": false,
@@ -4849,6 +5098,10 @@
       "gateable": true,
       "quiet": false
     },
+    "read_app": {
+      "gateable": true,
+      "quiet": false
+    },
     "read_attachment": {
       "gateable": false,
       "quiet": false
@@ -4928,6 +5181,10 @@
     "save_record": {
       "gateable": false,
       "quiet": true
+    },
+    "save_skill": {
+      "gateable": true,
+      "quiet": false
     },
     "screenshot_preview": {
       "gateable": true,

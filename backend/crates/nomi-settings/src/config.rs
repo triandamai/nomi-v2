@@ -278,6 +278,8 @@ pub const PLAYGROUND: SectionDef = SectionDef {
     ],
 };
 
+pub const COMMUNITY: SectionDef = SectionDef { name: "community", fields: &[field("discord_url", "NOMI_DISCORD_URL", Kind::Text)] };
+
 pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     name: "support_feature",
     fields: &[
@@ -340,6 +342,11 @@ pub const AUTH_ACCESS: SectionDef = SectionDef {
     ],
 };
 
+pub const OPEN_CONNECTOR: SectionDef = SectionDef {
+    name: "open_connector",
+    fields: &[field("url", "OPEN_CONNECTOR_URL", Kind::Text), field("api_key", "OPEN_CONNECTOR_API_KEY", Kind::Secret)],
+};
+
 /// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
 /// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
 /// has its own page, not a form in Admin → Configuration.
@@ -348,11 +355,12 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 19] = [
+pub const SECTIONS: [&SectionDef; 21] = [
     &ATTACHMENTS,
     &STORAGE,
     &GOOGLE,
     &GITHUB,
+    &OPEN_CONNECTOR,
     &SMTP,
     &AGENT_LOOP,
     &RELAY,
@@ -365,6 +373,7 @@ pub const SECTIONS: [&SectionDef; 19] = [
     &SUMOPOD,
     &PLAYGROUND,
     &SUPPORT_FEATURE,
+    &COMMUNITY,
     &HOSTING,
     &BUILD_RUNNER,
     &AUTH_ACCESS,

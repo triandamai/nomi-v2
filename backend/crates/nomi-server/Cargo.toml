@@ -13,6 +13,7 @@ nomi-embedding = { path = "../nomi-embedding" }
 nomi-realtime = { path = "../nomi-realtime" }
 nomi-auth = { path = "../nomi-auth" }
 nomi-settings = { path = "../nomi-settings" }
+nomi-tools-apps = { path = "../nomi-tools-apps" }
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-agent-money = { path = "../nomi-agent-money" }
 nomi-agent-reminders = { path = "../nomi-agent-reminders" }

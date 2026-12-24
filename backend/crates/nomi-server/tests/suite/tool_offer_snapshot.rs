@@ -21,6 +21,7 @@ fn scenarios() -> Vec<(&'static str, OfferInputs)> {
         mentions_files: files,
         has_history: false,
         skills: Vec::new(),
+        apps: vec!["Gmail".to_string()],
     };
     vec![
         ("all_ready", ready(ToolSwitches::default(), &[], true)),

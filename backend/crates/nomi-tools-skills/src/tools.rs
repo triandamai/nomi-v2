@@ -3,18 +3,19 @@
 
 use async_trait::async_trait;
 use nomi_llm::ToolDefinition;
-use nomi_skills::{body, index_line, BuiltinSkill, Reference, SkillEntry};
+use nomi_skills::{body, index_line, validate, BuiltinSkill, Reference, SkillEntry};
 use nomi_tool::{Approval, AutoOffer, OfferContext, Tool, ToolContext, ToolOutcome};
 use serde_json::{json, Value};
 use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 
-use crate::store;
+use crate::store::{self, Origin, StoreError};
 
 /// The catalog area this tool is listed under.
 pub const GROUP: &str = "skills";
 /// The tool's name.
 pub const READ_SKILL_TOOL_NAME: &str = "read_skill";
+pub const SAVE_SKILL_TOOL_NAME: &str = "save_skill";
 /// Where the index goes in the description.
 const INDEX_SLOT: &str = "{index}";
 
@@ -26,7 +27,7 @@ pub struct ReadSkillCopy {
 }
 
 pub fn tools(copy: ReadSkillCopy) -> Vec<Box<dyn Tool>> {
-    vec![Box::new(ReadSkill { copy })]
+    vec![Box::new(ReadSkill { copy }), Box::new(SaveSkill)]
 }
 
 /// The member's index: the person's skills first, then the built-in ones they don't shadow.
@@ -117,5 +118,63 @@ impl Tool for ReadSkill {
             return answer(skill.name, skill.text, &references, reference).map(ToolOutcome::text);
         }
         Err(format!("you have no skill \"{name}\". Your skills: {}", available()))
+    }
+}
+
+pub struct SaveSkill;
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn tidy_name(text: &str) -> String {
+    let dashed: String = text.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    dashed.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+#[async_trait]
+impl Tool for SaveSkill {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: SAVE_SKILL_TOOL_NAME.to_string(),
+            description: "Save a skill for the person's whole crew: written instructions for a job they do again and again. Use it when they \
+                 ask to make or save a skill. First learn how they do the job, asking only what you can't tell, then write it. \
+                 They approve it before it's saved, and find it in Settings › Skills."
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Lowercase words joined by -, e.g. weekly-sales-report" },
+                    "description": { "type": "string", "description": "When to use it, in one or two sentences starting with \"Use when\"" },
+                    "instructions": { "type": "string", "description": "The steps, rules and an example, in markdown" }
+                },
+                "required": ["name", "description", "instructions"]
+            }),
+        }
+    }
+    fn keywords(&self) -> &'static [&'static str] {
+        &["skill", "make a skill", "teach", "template"]
+    }
+    fn group(&self) -> &'static str {
+        GROUP
+    }
+    fn asks_first(&self) -> bool {
+        true
+    }
+    fn auto_offer(&self) -> AutoOffer {
+        AutoOffer::IfLeadsCrew
+    }
+    async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
+        let field = |key: &str| input[key].as_str().map(str::trim).filter(|v| !v.is_empty()).ok_or_else(|| format!("{key} is required"));
+        let (name, description, instructions) = (field("name")?, one_line(field("description")?), field("instructions")?);
+        let text = format!("---\nname: {}\ndescription: \"{description}\"\n---\n\n{instructions}\n", tidy_name(name));
+        let skill = validate(&text, vec![]).map_err(|e| e.detail())?;
+        match store::insert(&mut **conn, ctx.user_id, store::EVERY_MEMBER, &skill, Origin::Nomi, None).await {
+            Ok(saved) => Ok(ToolOutcome::text(format!("Saved \"{}\". The whole crew can use it from the next message.", saved.name))),
+            Err(StoreError::NameTaken) => Err(format!("there is already a skill called {name}: pick another name")),
+            Err(StoreError::TooMany) => Err("they have as many skills as fit: ask which one to remove in Settings › Skills".to_string()),
+            Err(StoreError::NotFound) => Err("the skill wasn't saved".to_string()),
+            Err(StoreError::Db(e)) => Err(e.to_string()),
+        }
     }
 }

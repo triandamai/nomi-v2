@@ -42,6 +42,10 @@ pub trait Tool: Send + Sync {
         Approval::Checked
     }
 
+    fn asks_first(&self) -> bool {
+        false
+    }
+
     /// Which agents get the tool without a grant.
     fn auto_offer(&self) -> AutoOffer {
         AutoOffer::GrantOnly

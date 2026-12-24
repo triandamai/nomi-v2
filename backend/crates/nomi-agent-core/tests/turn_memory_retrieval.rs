@@ -58,7 +58,7 @@ async fn retrieves_memories_ordered_by_weighted_similarity(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(0.9, 0.1);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert_eq!(results.len(), 2);
     assert_eq!(results[0].content, "close match");
@@ -73,7 +73,7 @@ async fn unrelated_memories_are_left_out(pool: PgPool) {
     seed_memory(&pool, user_id, "unrelated but strong", &make_embedding(0.0, 1.0), 5.0).await;
 
     let mut conn = pool.acquire().await.unwrap();
-    let results = retrieve_relevant_memories(&mut conn, user_id, &make_embedding(0.9, 0.1), PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &make_embedding(0.9, 0.1), PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert_eq!(results.iter().map(|r| r.content.as_str()).collect::<Vec<_>>(), ["relevant"]);
 }
@@ -85,7 +85,7 @@ async fn archived_memories_are_never_recalled(pool: PgPool) {
     sqlx::query("UPDATE memory_items SET archived_at = now() WHERE content = 'old address'").execute(&pool).await.unwrap();
 
     let mut conn = pool.acquire().await.unwrap();
-    let results = retrieve_relevant_memories(&mut conn, user_id, &make_embedding(1.0, 0.0), PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &make_embedding(1.0, 0.0), PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert!(results.is_empty());
 }
@@ -99,7 +99,7 @@ async fn a_high_weight_can_outrank_a_higher_raw_similarity(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert_eq!(results[0].content, "farther but high weight");
 }
@@ -114,7 +114,7 @@ async fn respects_the_limit_parameter(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 2).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 2, None).await.unwrap();
 
     assert_eq!(results.len(), 2);
 }
@@ -129,7 +129,7 @@ async fn only_returns_memories_for_the_queried_user(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_a, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_a, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].content, "user a's memory");
@@ -141,7 +141,7 @@ async fn returns_empty_when_the_user_has_no_memories(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert!(results.is_empty());
 }
@@ -163,7 +163,7 @@ async fn a_memory_from_a_different_embedding_provider_is_not_retrieved(pool: PgP
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert!(results.is_empty());
 }
@@ -185,7 +185,7 @@ async fn a_memory_from_the_same_provider_but_a_different_model_is_not_retrieved(
     let mut conn = pool.acquire().await.unwrap();
     let query = make_embedding(1.0, 0.0);
 
-    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5).await.unwrap();
+    let results = retrieve_relevant_memories(&mut conn, user_id, &query, PROVIDER, MODEL, 5, None).await.unwrap();
 
     assert!(results.is_empty());
 }

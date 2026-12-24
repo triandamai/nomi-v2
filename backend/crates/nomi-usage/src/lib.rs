@@ -102,6 +102,7 @@ impl LlmProvider for MeteredProvider {
         };
         let (pool, user_id, actor_user_id, tag, session_id) =
             (self.pool.clone(), self.user_id, self.actor_user_id, self.tag.clone(), self.session_id);
+        let crew_member = nomi_llm::current_crew_member();
         Ok(Box::pin(async_stream::stream! {
             let mut cached_input_tokens = 0;
             while let Some(event) = events.next().await {
@@ -116,7 +117,7 @@ impl LlmProvider for MeteredProvider {
                     // Recorded before the caller sees the end of the stream, so a finished turn's
                     // usage is always there to read. A failed write never fails the reply.
                     let tokens = Tokens { input: *input_tokens, output: *output_tokens, cached_input: cached_input_tokens };
-                    if let Err(e) = record_for_actor(&pool, user_id, actor_user_id, session_id, &tag, tokens).await {
+                    if let Err(e) = record_for_crew(&pool, user_id, actor_user_id, session_id, crew_member.as_deref(), &tag, tokens).await {
                         tracing::warn!(error = %e, %user_id, "failed to record llm usage");
                     }
                     if let Err(e) = playground::count(&pool, user_id, tokens).await {
@@ -200,20 +201,32 @@ pub async fn record_for_actor(
     tag: &ModelTag,
     tokens: Tokens,
 ) -> Result<(), sqlx::Error> {
+    record_for_crew(pool, user_id, actor_user_id, session_id, None, tag, tokens).await
+}
+
+async fn record_for_crew(
+    pool: &PgPool,
+    user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    crew_member: Option<&str>,
+    tag: &ModelTag,
+    tokens: Tokens,
+) -> Result<(), sqlx::Error> {
     if tokens.input == 0 && tokens.output == 0 {
         return Ok(());
     }
     let cached = tokens.cached_input.min(tokens.input);
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
                 CASE WHEN $4 = 'nomi' THEN \
                     (($8 - $10)::numeric * COALESCE(m.input_usd_per_mtok, 0) \
                      + $10::numeric * COALESCE(m.cached_input_usd_per_mtok, m.input_usd_per_mtok, 0) \
                      + $9::numeric * COALESCE(m.output_usd_per_mtok, 0)) / 1000000 \
                 ELSE 0 END, \
-                (SELECT id FROM sessions WHERE id = $11) \
+                (SELECT id FROM sessions WHERE id = $11), $12 \
          FROM (SELECT 1) one LEFT JOIN admin_llm_models m ON m.id = $3",
     )
     .bind(user_id)
@@ -227,6 +240,7 @@ pub async fn record_for_actor(
     .bind(tokens.output as i32)
     .bind(cached as i32)
     .bind(session_id)
+    .bind(crew_member)
     .execute(pool)
     .await?;
     Ok(())
@@ -292,6 +306,15 @@ pub struct MonthUsage {
     pub spend_usd: f64,
     pub by_day: Vec<DayUsage>,
     pub by_model: Vec<ModelUsage>,
+    pub by_crew: Vec<CrewUsage>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
+pub struct CrewUsage {
+    pub agent_type: Option<String>,
+    pub tokens: i64,
+    pub calls: i64,
+    pub spend_usd: f64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
@@ -439,7 +462,7 @@ pub async fn record_image(
     output_tokens: i64,
     usd: f64,
 ) -> Result<(), sqlx::Error> {
-    record_image_for_actor(conn, user_id, None, session_id, provider, model_id, output_tokens, usd).await
+    record_image_for_actor(conn, user_id, None, session_id, None, provider, model_id, output_tokens, usd).await
 }
 
 /// Records one image billed to `user_id`, preserving `actor_user_id` when a collaborator triggered it.
@@ -449,6 +472,7 @@ pub async fn record_image_for_actor(
     user_id: Uuid,
     actor_user_id: Option<Uuid>,
     session_id: Option<Uuid>,
+    crew_member: Option<&str>,
     provider: &str,
     model_id: &str,
     output_tokens: i64,
@@ -456,8 +480,8 @@ pub async fn record_image_for_actor(
 ) -> Result<(), sqlx::Error> {
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
-         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7))",
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type) \
+         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8)",
     )
     .bind(user_id)
     .bind(actor)
@@ -466,6 +490,7 @@ pub async fn record_image_for_actor(
     .bind(output_tokens.clamp(0, i32::MAX as i64) as i32)
     .bind(usd)
     .bind(session_id)
+    .bind(crew_member)
     .execute(conn)
     .await?;
     Ok(())
@@ -520,6 +545,16 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
     .fetch_all(pool)
     .await?;
 
+    let by_crew: Vec<CrewUsage> = sqlx::query_as(&format!(
+        "SELECT agent_type, ROUND(SUM({counted}))::bigint AS tokens, count(*) AS calls, SUM(cost_usd)::float8 AS spend_usd \
+         FROM llm_usage WHERE {IN_MONTH} GROUP BY agent_type ORDER BY agent_type IS NULL, tokens DESC"
+    ))
+    .bind(user_id)
+    .bind(&tz)
+    .bind(&month)
+    .fetch_all(pool)
+    .await?;
+
     Ok(MonthUsage {
         plan: plan_for(pool, user_id).await?,
         month,
@@ -534,5 +569,6 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
         spend_usd,
         by_day,
         by_model,
+        by_crew,
     })
 }

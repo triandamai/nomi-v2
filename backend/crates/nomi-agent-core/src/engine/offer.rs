@@ -25,6 +25,7 @@ pub struct OfferInputs {
     pub has_history: bool,
     /// The member's skills for this person, theirs first (built-in ones they don't shadow after).
     pub skills: Vec<nomi_skills::SkillEntry>,
+    pub apps: Vec<String>,
 }
 
 /// The generic tools the engine gives agents, as catalog tools, in the order they're offered:
@@ -38,6 +39,7 @@ pub fn engine_catalog_tools() -> Vec<Box<dyn Tool>> {
         crate::web::tools(),
         crate::voice::tools(speak),
         nomi_tools_attachments::tools(),
+        nomi_tools_apps::tools(),
         nomi_tools_skills::tools(nomi_tools_skills::ReadSkillCopy { description: crate::prompts::READ_SKILL_TOOL_DESCRIPTION }),
     ]
     .into_iter()
@@ -52,6 +54,7 @@ pub fn auto_offered_to(tool: &dyn Tool, agent: &dyn SubAgent) -> bool {
         AutoOffer::Everyone => true,
         AutoOffer::IfUsesRecords => agent.uses_records(),
         AutoOffer::IfSupportsReminders => agent.supports_reminders(),
+        AutoOffer::IfLeadsCrew => agent.creates_crew_members(),
     }
 }
 
@@ -88,7 +91,7 @@ fn catalog_offer(agent: &dyn SubAgent, registry: &AgentRegistry, inputs: &OfferI
 pub fn engine_tools_for(agent: &dyn SubAgent, registry: &AgentRegistry, inputs: &OfferInputs) -> Vec<ToolDefinition> {
     let off = &inputs.off;
     let targets = reminder_targets(registry, off);
-    let offer = OfferContext { reminder_targets: &targets, mentions_files: inputs.mentions_files, skills: &inputs.skills };
+    let offer = OfferContext { reminder_targets: &targets, mentions_files: inputs.mentions_files, skills: &inputs.skills, apps: &inputs.apps };
     let background = |t: &dyn Tool| t.group() == crate::background::GROUP;
     let gated = |t: &dyn Tool| matches!(t.auto_offer(), AutoOffer::IfUsesRecords | AutoOffer::IfSupportsReminders);
 

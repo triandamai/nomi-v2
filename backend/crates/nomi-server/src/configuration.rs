@@ -280,6 +280,11 @@ pub async fn support_feature_enabled_for_pool(pool: &sqlx::PgPool, settings_key:
     }
 }
 
+pub async fn community_url() -> Option<String> {
+    let url = config::current(&config::COMMUNITY).await.get("discord_url")?.trim().to_string();
+    url.starts_with("https://").then_some(url)
+}
+
 pub const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 300;
 
 /// Active app hosting provider chosen in Admin → Configuration → Hosting (`shipyard` by default).

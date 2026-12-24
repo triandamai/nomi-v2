@@ -188,6 +188,10 @@ async fn a_dynamic_agent_keeps_its_chosen_look_and_joins_everyones_crew(pool: Pg
     let agents = crew["agents"].as_array().unwrap();
     assert_eq!(agents[0]["name"], "Nomi");
     assert!(agents.iter().any(|a| a["agent_type"] == "money" && a["role"] == "Transactions, budgets, subscriptions"));
+    let long: Vec<_> = agents.iter().filter(|a| a["is_dynamic"] == false && a["role"].as_str().unwrap().chars().count() > 60).collect();
+    assert!(long.is_empty(), "a built-in's role fits on one line: {long:?}");
+    let design = agents.iter().find(|a| a["agent_type"] == "design").expect("Sora is in the crew");
+    assert_eq!(design["role"], "Designs sites, apps, slides and videos");
     let dynamic = agents.iter().find(|a| a["is_dynamic"] == true).expect("the dynamic agent is in the crew");
     assert_eq!(dynamic["agent_type"], created["id"]);
     assert_eq!(dynamic["shape"], "puffy7");

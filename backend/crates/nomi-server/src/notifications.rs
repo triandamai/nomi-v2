@@ -64,9 +64,7 @@ pub fn mailer() -> Arc<dyn Mailer> {
     MAILER.get_or_init(|| Arc::new(nomi_mail::LogMailer)).clone()
 }
 
-/// The address and language to email `user_id` at. A closed account gets no email. Whether a
-/// notice is emailed at all is its type's email channel (`notification_settings`).
-pub async fn email_target(pool: &PgPool, user_id: Uuid, _kind: Kind) -> Option<(String, Locale)> {
+pub async fn open_account_email_target(pool: &PgPool, user_id: Uuid) -> Option<(String, Locale)> {
     let row: Option<(Option<String>, String)> = sqlx::query_as(
         "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en') \
          FROM users u \
@@ -229,7 +227,7 @@ async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, category: Categ
 
     let pool = pool.clone();
     tokio::spawn(async move {
-        let Some((to, locale)) = email_target(&pool, user_id, notice.kind).await else { return };
+        let Some((to, locale)) = open_account_email_target(&pool, user_id).await else { return };
         // News and offers always carry a way out; without a token, they aren't emailed.
         let token = match notice.kind {
             Kind::Promo => match crate::unsubscribe::token_for(&pool, user_id).await {

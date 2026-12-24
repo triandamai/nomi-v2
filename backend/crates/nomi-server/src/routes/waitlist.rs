@@ -152,6 +152,7 @@ pub struct Access {
     pub playground: bool,
     pub launch_date: NaiveDate,
     pub story: Option<waitlist::BetaStory>,
+    pub community: Option<String>,
 }
 
 pub async fn access(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<Access>, ApiError> {
@@ -163,5 +164,5 @@ pub async fn access(State(state): State<AppState>, AuthClaims(claims): AuthClaim
         true => Some(waitlist::beta_story(&state.pool).await.map_err(failed)?),
         false => None,
     };
-    Ok(Json(Access { beta: beta.beta, blocked, playground, launch_date, story }))
+    Ok(Json(Access { beta: beta.beta, blocked, playground, launch_date, story, community: crate::configuration::community_url().await }))
 }

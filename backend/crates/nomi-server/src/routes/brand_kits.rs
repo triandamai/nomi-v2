@@ -10,9 +10,9 @@ use axum::{Json, Router};
 use nomi_agent_core::brand_kit::{
     self, BrandKit, BrandKitInput, BrandKitPalette, BrandKitTypography,
 };
-use nomi_agent_design::reference_browser::{browse_public_reference, ReferenceDigest};
+use nomi_agent_design::reference_browser::{browse_public_reference_with_capture, ReferenceDigest};
 use nomi_auth::extractor::AuthClaims;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -41,6 +41,7 @@ fn db_err(context: &'static str) -> impl Fn(sqlx::Error) -> ApiError {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/orgs/:org_id/brand-kits", get(list).post(create))
+        .route("/api/orgs/:org_id/brand-kits/read-site", post(read_site))
         .route(
             "/api/orgs/:org_id/brand-kits/:kit_id",
             put(update).delete(delete_kit),
@@ -179,6 +180,58 @@ fn typography_from_digest(digest: &ReferenceDigest) -> Option<BrandKitTypography
     })
 }
 
+#[derive(Debug, Serialize)]
+pub struct SiteBrand {
+    pub name: Option<String>,
+    pub palette: Option<BrandKitPalette>,
+    pub typography: Option<BrandKitTypography>,
+}
+
+fn name_from_title(title: &str) -> String {
+    [" | ", " · ", " • ", " — ", " – ", " - ", ": "]
+        .iter()
+        .fold(title.trim(), |name, mark| name.split(mark).next().unwrap_or(name).trim())
+        .chars()
+        .take(120)
+        .collect()
+}
+
+fn site_brand_from_digest(digest: &ReferenceDigest) -> Option<SiteBrand> {
+    let palette = palette_from_digest(digest);
+    let typography = typography_from_digest(digest);
+    if palette.is_none() && typography.is_none() {
+        return None;
+    }
+    let name = digest.title.as_deref().map(name_from_title).filter(|name| !name.is_empty());
+    Some(SiteBrand { name, palette, typography })
+}
+
+async fn read_reference(url: &str) -> Result<ReferenceDigest, ApiError> {
+    browse_public_reference_with_capture(url)
+        .await
+        .map(|capture| capture.digest)
+        .map_err(|msg| json_err(StatusCode::UNPROCESSABLE_ENTITY, msg))
+}
+
+#[derive(Deserialize)]
+pub struct ReadSiteInput {
+    pub url: String,
+}
+
+/// `POST /api/orgs/:org_id/brand-kits/read-site`: reads a public website's name, colors and fonts without saving anything.
+pub async fn read_site(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(org_id): Path<Uuid>,
+    Json(input): Json<ReadSiteInput>,
+) -> Result<Json<SiteBrand>, ApiError> {
+    require_manager(&state.pool, claims.sub, org_id).await.map_err(org_err)?;
+    let digest = read_reference(input.url.trim()).await?;
+    site_brand_from_digest(&digest)
+        .map(Json)
+        .ok_or_else(|| json_err(StatusCode::UNPROCESSABLE_ENTITY, "no colors or fonts found on that website"))
+}
+
 #[derive(Serialize)]
 pub struct BrandKitListResponse {
     pub brand_kits: Vec<BrandKit>,
@@ -212,9 +265,7 @@ pub async fn create(
                 .map_err(|msg| json_err(StatusCode::BAD_REQUEST, msg))?,
         );
     } else if let Some(url) = input.source_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let digest = browse_public_reference(url)
-            .await
-            .map_err(|msg| json_err(StatusCode::UNPROCESSABLE_ENTITY, msg))?;
+        let digest = read_reference(url).await?;
         if let Some(extracted_palette) = palette_from_digest(&digest) {
             input.palette = Some(extracted_palette);
         }
@@ -399,6 +450,22 @@ mod tests {
         let typo = typography_from_digest(&digest).unwrap();
         assert_eq!(typo.heading, "Space Grotesk");
         assert_eq!(typo.body, "Inter");
+    }
+
+    #[test]
+    fn reads_a_brand_name_colors_and_fonts_from_a_website() {
+        let mut digest = empty_digest(vec!["#fffaf3", "#2a1a10", "#c2410c"], vec!["Fraunces"]);
+        digest.title = Some("Kedai Senja | Kopi dan roti di Bandung".into());
+        let found = site_brand_from_digest(&digest).unwrap();
+        assert_eq!(found.name.as_deref(), Some("Kedai Senja"));
+        assert_eq!(found.palette.unwrap().accent, "#C2410C");
+        assert_eq!(found.typography.unwrap().heading, "Fraunces");
+
+        digest.title = Some("Kedai Senja • Kopi dan roti".into());
+        assert_eq!(site_brand_from_digest(&digest).unwrap().name.as_deref(), Some("Kedai Senja"));
+        digest.title = Some("Roti-roti".into());
+        assert_eq!(site_brand_from_digest(&digest).unwrap().name.as_deref(), Some("Roti-roti"));
+        assert!(site_brand_from_digest(&empty_digest(vec![], vec![])).is_none());
     }
 
     #[test]

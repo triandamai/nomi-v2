@@ -31,6 +31,7 @@ pub struct OfferContext<'a> {
     pub mentions_files: bool,
     /// The calling member's skills for this person, theirs first (`read_skill`'s index).
     pub skills: &'a [nomi_skills::SkillEntry],
+    pub apps: &'a [String],
 }
 
 /// Whether a call goes through the person's permission levels and the approval card.
@@ -53,6 +54,7 @@ pub enum AutoOffer {
     IfUsesRecords,
     /// Agents that take reminders (`SubAgent::supports_reminders`).
     IfSupportsReminders,
+    IfLeadsCrew,
 }
 
 impl<'a> ToolContext<'a> {
