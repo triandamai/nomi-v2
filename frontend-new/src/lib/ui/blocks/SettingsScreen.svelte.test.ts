@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import '$lib/ui/tokens.css';
-import SettingsScreenFixture from './SettingsScreenFixture.svelte';
+import SettingsScreenFixture from '$lib/settings/SettingsScreenFixture.svelte';
 
 const line = (node: Element, side: 'top' | 'bottom') => getComputedStyle(node).getPropertyValue(`border-${side}-width`);
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ImagePlus, Palette } from '@lucide/svelte';
+	import { ChevronRight, ImagePlus, Palette } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -16,19 +16,24 @@
 	import {
 		ALLOWED_LOGO_TYPES,
 		BRAND_KIT_LIMITS,
-		PALETTE_FIELDS,
+		MAIN_PALETTE_FIELDS,
+		MORE_PALETTE_FIELDS,
 		brandKitLogoHref,
 		buildBrandKitPayload,
+		fillFromSite,
 		formStateFromBrandKit,
 		humanBrandKitError,
-		normalizeHex,
 		paletteSwatches,
 		validateBrandKitForm,
-		validateHex,
 		validateLogoFile,
+		withScheme,
 		type BrandKit,
 		type BrandKitFormErrors,
+		type PaletteField,
+		type SiteBrand,
 	} from './brandKits';
+	import BrandColor from './BrandColor.svelte';
+	import BrandPreview from './BrandPreview.svelte';
 
 	type Props = { orgId: string; canManage: boolean; initialKits: BrandKit[]; initialError?: string };
 	let { orgId, canManage, initialKits, initialError = '' }: Props = $props();
@@ -63,7 +68,9 @@
 	let editing = $state<BrandKit | null>(null);
 	let form = $state(formStateFromBrandKit(null));
 	let errors = $state<BrandKitFormErrors>({});
-	let fromSite = $state(false);
+	let more = $state(false);
+	let reading = $state(false);
+	let filled = $state(false);
 	let failed = $state<string>();
 	let saving = $state(false);
 	let logo = $state<{ file: File; preview: string } | null>(null);
@@ -82,7 +89,9 @@
 		form = { ...formStateFromBrandKit(kit), ...(kits.length === 0 && { isDefault: true }) };
 		errors = {};
 		failed = undefined;
-		fromSite = false;
+		more = false;
+		reading = false;
+		filled = false;
 		dropLogo();
 		open = true;
 	}
@@ -99,12 +108,31 @@
 		if (!logoError) logo = { file, preview: URL.createObjectURL(file) };
 	}
 
+	async function readSite() {
+		const kit = editing;
+		form.sourceUrl = withScheme(form.sourceUrl);
+		errors.sourceUrl = validateBrandKitForm(form).sourceUrl;
+		filled = false;
+		if (errors.sourceUrl) return;
+		reading = true;
+		const read = await ask<SiteBrand>(`${base}/read-site`, sendJson('POST', { url: form.sourceUrl }));
+		if (!open || editing !== kit) return;
+		reading = false;
+		if (!read.ok) return void (errors.sourceUrl = read.message);
+		form = fillFromSite(form, read.data);
+		filled = true;
+	}
+
 	async function save() {
-		errors = validateBrandKitForm(form, fromSite);
+		form.sourceUrl = withScheme(form.sourceUrl);
+		errors = validateBrandKitForm(form);
 		failed = undefined;
-		if (Object.keys(errors).length) return;
+		if (Object.keys(errors).length) {
+			more ||= Boolean(errors.radiiInput || errors.dosAndDonts || errors.palette);
+			return;
+		}
 		saving = true;
-		const saved = await ask<BrandKit>(editing ? kitUrl(editing.id) : base, sendJson(editing ? 'PUT' : 'POST', buildBrandKitPayload(form, fromSite)));
+		const saved = await ask<BrandKit>(editing ? kitUrl(editing.id) : base, sendJson(editing ? 'PUT' : 'POST', buildBrandKitPayload(form)));
 		if (saved.ok) {
 			editing = saved.data;
 			keep(saved.data);
@@ -171,6 +199,10 @@
 	</SettingsGroup>
 {/if}
 
+{#snippet palette(fields: readonly PaletteField[])}
+	<div class="bk-palette">{#each fields as field (field.key)}<BrandColor label={field.label()} bind:value={form.palette[field.key]} />{/each}</div>
+{/snippet}
+
 <Dialog {open} title={editing?.name ?? m.brand_kit_new()} size="md" onclose={close}>
 	<form
 		id="brand-kit-form"
@@ -182,11 +214,11 @@
 		}}
 	>
 		{#if failed}<p class="bk-failed" role="alert">{failed}</p>{/if}
-		<Input label={m.brand_kit_name()} placeholder="Kedai Senja" maxlength={BRAND_KIT_LIMITS.maxNameChars} bind:value={form.name} error={errors.name} />
-		<div class="bk-line">
-			<span class="bk-logo">{#if logoSrc}<img src={logoSrc} alt="" />{:else}<Icon icon={ImagePlus} size={18} />{/if}</span>
-			<Button size="sm" onclick={() => picker?.click()}>{logoSrc ? m.brand_kit_logo_change() : m.brand_kit_logo_add()}</Button>
-			<span class="bk-quiet">{m.brand_kit_logo_hint()}</span>
+		<div class="bk-who">
+			<button type="button" class="bk-pick" aria-label={logoSrc ? m.brand_kit_logo_change() : m.brand_kit_logo_add()} title={m.brand_kit_logo_hint()} onclick={() => picker?.click()}>
+				{#if logoSrc}<img src={logoSrc} alt="" />{:else}<Icon icon={ImagePlus} size={20} /><span>{m.brand_kit_logo()}</span>{/if}
+			</button>
+			<Input label={m.brand_kit_name()} placeholder="Kedai Senja" maxlength={BRAND_KIT_LIMITS.maxNameChars} bind:value={form.name} error={errors.name} />
 			<input
 				bind:this={picker}
 				type="file"
@@ -200,32 +232,32 @@
 			/>
 		</div>
 		{#if logoError}<p class="bk-failed" role="alert">{logoError}</p>{/if}
-		<Input label={m.brand_kit_site()} inputmode="url" placeholder="https://kedaisenja.id" maxlength={BRAND_KIT_LIMITS.maxSourceUrlChars} bind:value={form.sourceUrl} error={errors.sourceUrl} />
-		{#if !editing}
-			<div class="bk-line bk-between"><span>{m.brand_kit_from_site()}</span><Switch label={m.brand_kit_from_site()} bind:checked={fromSite} /></div>
-		{/if}
-		{#if !fromSite}
-			<fieldset>
-				<legend>{m.brand_kit_colors()}</legend>
-				<div class="bk-palette">
-					{#each PALETTE_FIELDS as token (token.key)}
-						<label>
-							<input type="color" value={validateHex(form.palette[token.key]) ?? '#000000'} oninput={(event) => (form.palette[token.key] = normalizeHex(event.currentTarget.value))} />
-							<span>{token.label()}<small>{form.palette[token.key]}</small></span>
-						</label>
-					{/each}
-				</div>
-				{#if errors.palette}<p class="bk-failed" role="alert">{errors.palette}</p>{/if}
-			</fieldset>
-		{/if}
+		<div class="bk-site">
+			<Input label={m.brand_kit_site()} inputmode="url" placeholder="kedaisenja.id" maxlength={BRAND_KIT_LIMITS.maxSourceUrlChars} bind:value={form.sourceUrl} error={errors.sourceUrl} helper={filled ? m.brand_kit_site_filled() : undefined} />
+			<Button loading={reading} disabled={!form.sourceUrl.trim()} onclick={() => void readSite()}>{m.brand_kit_site_fill()}</Button>
+		</div>
+		<BrandPreview {form} logo={logoSrc} />
+		<fieldset>
+			<legend>{m.brand_kit_colors()}</legend>
+			{@render palette(MAIN_PALETTE_FIELDS)}
+			{#if errors.palette}<p class="bk-failed" role="alert">{errors.palette}</p>{/if}
+		</fieldset>
 		<div class="bk-pair">
 			<Input label={m.brand_kit_heading_font()} placeholder="Plus Jakarta Sans" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.headingFont} error={errors.typography} />
 			<Input label={m.brand_kit_body_font()} placeholder="Inter" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.bodyFont} />
-			<Input label={m.brand_kit_mono_font()} placeholder="JetBrains Mono" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.monoFont} />
-			<Input label={m.brand_kit_radius()} placeholder="12" inputmode="numeric" bind:value={form.radiiInput} error={errors.radiiInput} />
 		</div>
-		<Textarea label={m.brand_kit_tone()} rows={3} maxlength={BRAND_KIT_LIMITS.maxToneChars} placeholder={m.brand_kit_tone_example()} bind:value={form.toneNotes} error={errors.toneNotes} />
-		<Textarea label={m.brand_kit_rules()} rows={3} maxlength={BRAND_KIT_LIMITS.maxDosAndDontsChars} placeholder={m.brand_kit_rules_example()} bind:value={form.dosAndDonts} error={errors.dosAndDonts} />
+		<Textarea label={m.brand_kit_tone()} rows={2} maxlength={BRAND_KIT_LIMITS.maxToneChars} placeholder={m.brand_kit_tone_example()} bind:value={form.toneNotes} error={errors.toneNotes} />
+		<details bind:open={more}>
+			<summary><Icon icon={ChevronRight} size={16} />{m.brand_kit_more()}</summary>
+			<div class="bk-more">
+				{@render palette(MORE_PALETTE_FIELDS)}
+				<div class="bk-pair">
+					<Input label={m.brand_kit_mono_font()} placeholder="JetBrains Mono" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.monoFont} />
+					<Input label={m.brand_kit_radius()} placeholder="12" inputmode="numeric" bind:value={form.radiiInput} error={errors.radiiInput} />
+				</div>
+				<Textarea label={m.brand_kit_rules()} rows={2} maxlength={BRAND_KIT_LIMITS.maxDosAndDontsChars} placeholder={m.brand_kit_rules_example()} bind:value={form.dosAndDonts} error={errors.dosAndDonts} />
+			</div>
+		</details>
 		<div class="bk-line bk-between"><span>{m.brand_kit_use_by_default()}</span><Switch label={m.brand_kit_use_by_default()} bind:checked={form.isDefault} /></div>
 	</form>
 	{#snippet footer()}
@@ -316,7 +348,7 @@
 	.bk-palette,
 	.bk-pair {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 12px;
 	}
 
@@ -324,32 +356,96 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
-	.bk-palette label {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		cursor: pointer;
+	.bk-who,
+	.bk-site {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: start;
+		gap: 12px;
 	}
 
-	.bk-palette input {
-		width: 32px;
-		height: 32px;
-		flex-shrink: 0;
+	.bk-site {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+
+	.bk-site > :global(.nv-btn) {
+		margin-top: 23px;
+	}
+
+	.bk-pick {
+		display: flex;
+		width: 60px;
+		height: 60px;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 2px;
+		overflow: hidden;
 		padding: 0;
 		border: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-sm);
-		background: transparent;
+		border-radius: var(--nv-r-md);
+		background: var(--nv-surface-2);
+		font-size: 11px;
+		color: var(--nv-text-2);
 		cursor: pointer;
 	}
 
-	.bk-palette span {
-		display: flex;
-		flex-direction: column;
+	.bk-pick:hover {
+		color: var(--nv-text);
 	}
 
-	small {
-		font-size: 11px;
-		color: var(--nv-text-3);
+	.bk-pick:focus-visible,
+	summary:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: 2px;
+	}
+
+	.bk-pick img {
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+	}
+
+	summary {
+		display: inline-flex;
+		min-height: 32px;
+		align-items: center;
+		gap: 6px;
+		border-radius: var(--nv-r-sm);
+		list-style: none;
+		color: var(--nv-text-2);
+		cursor: pointer;
+	}
+
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	summary > :global(:first-child) {
+		transition: transform var(--nv-dur-fast) ease;
+	}
+
+	details[open] > summary > :global(:first-child) {
+		transform: rotate(90deg);
+	}
+
+	@media (max-width: 640px) {
+		.bk-pick {
+			width: 66px;
+			height: 66px;
+		}
+
+		.bk-site > :global(.nv-btn) {
+			min-height: 44px;
+		}
+	}
+
+	.bk-more {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding-top: 12px;
 	}
 
 	.bk-failed {

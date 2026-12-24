@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, Ellipsis } from '@lucide/svelte';
+	import { Ellipsis } from '@lucide/svelte';
 	import { invalidate, refreshInBackground, settingsPage } from '$lib/settings/popup.svelte';
 	import { settingsAction } from '$lib/settings/action';
 	import { m } from '$lib/paraglide/messages';
@@ -7,9 +7,9 @@
 	import { clock } from '$lib/clock';
 	import { dayKey } from '$lib/chat/dates';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
-	import type { PlanPayment } from '$lib/adapters/api';
+	import type { PlanOffer, PlanPayment } from '$lib/adapters/api';
 	import { dayMonth } from '$lib/settings/profile';
-	import { allowance, dayBars, monthName, rupiah, shiftMonth, usageByCrew, usd } from '$lib/settings/plan';
+	import { allowance, rupiah, usageByCrew, usd } from '$lib/settings/plan';
 	import { paymentOutcome } from '$lib/settings/checkout';
 	import { phoneView } from '$lib/phone.svelte';
 	import { getThemeContext } from '$lib/themeContext';
@@ -24,6 +24,7 @@
 	import SettingsGroup from '$lib/ui/blocks/SettingsGroup.svelte';
 	import SettingsScreen from '$lib/ui/blocks/SettingsScreen.svelte';
 	import PlanDialog from './PlanDialog.svelte';
+	import PlanOffers from './PlanOffers.svelte';
 
 	let { data } = $props();
 
@@ -41,12 +42,9 @@
 	const usage = $derived(data.usage);
 	const today = $derived(dayKey(time.now, usage.timezone));
 	const allowed = $derived(allowance(usage, today));
-	const month = $derived(monthName(usage.month, language));
 	const thisMonth = $derived(usage.month === usage.current_month);
-	const days = $derived(dayBars(usage, today, 'tokens').bars);
 	const used = $derived(Math.round(allowed.used * 100));
 	const plans = $derived((data.plans?.plans ?? []).filter((plan) => plan.is_active).toSorted((a, b) => a.sort_order - b.sort_order));
-	const current = $derived(plans.find((plan) => plan.id === data.plans?.current_plan_id));
 
 	const crew = $derived(
 		usageByCrew(usage.by_crew ?? []).map((row) => {
@@ -56,7 +54,8 @@
 		}),
 	);
 
-	let choosing = $state(false);
+	let buying = $state<PlanOffer | null>(null);
+	let length = $state('1');
 
 	const savedRenew = $derived(data.subscription?.auto_renew ?? false);
 	let renew = $derived(savedRenew);
@@ -109,10 +108,6 @@
 		return () => clearInterval(timer);
 	});
 
-	const monthHref = (by: number) => {
-		const next = shiftMonth(usage.month, by);
-		return next === usage.current_month ? PATH : `${PATH}?month=${next}`;
-	};
 	const returnHref = $derived(settingsPage.url.searchParams.has('payment') ? returned?.invoice_url : null);
 </script>
 
@@ -130,19 +125,14 @@
 		</div>
 	{/if}
 
-	<section class="pl-now" aria-label={m.plan_yours()}>
-		<div class="pl-top">
-			<div>
-				<h2>{usage.plan.name}</h2>
-				<p>{usage.plan.custom_quota || !current ? m.plan_line_custom({ allowance: formatTokens(usage.plan.monthly_tokens) }) : `${current.promo_price_label ?? current.price_label} · ${m.plan_tokens_month({ allowance: formatTokens(usage.plan.monthly_tokens) })}`}</p>
-			</div>
-			{#if data.plans && plans.length > 1}<Button variant="primary" onclick={() => (choosing = true)}>{m.plan_change()}</Button>{/if}
+	<section class="pl-now" aria-labelledby="pl-now-title">
+		<h2 id="pl-now-title">{m.plan_usage_of({ plan: usage.plan.name })}</h2>
+		<div class="pl-figures">
+			<p class="pl-share"><strong>{used}%</strong> {m.plan_used_word()}</p>
+			<p>{m.plan_used_of({ used: formatTokens(usage.tokens_used), allowance: formatTokens(usage.plan.monthly_tokens) })}{#if thisMonth}{' · '}{m.usage_resets({ date: dayMonth(new Date(`${allowed.resets}T00:00:00Z`), language) })}{/if}</p>
 		</div>
 		<div class="pl-track" role="meter" aria-label={m.plan_allowance()} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used} aria-valuetext={m.plan_used_of({ used: formatTokens(usage.tokens_used), allowance: formatTokens(usage.plan.monthly_tokens) })}><span data-full={used >= 100} style:transform="scaleX({allowed.used})"></span></div>
-		<div class="pl-foot">
-			<span>{m.plan_used_of({ used: formatTokens(usage.tokens_used), allowance: formatTokens(usage.plan.monthly_tokens) })}</span>
-			{#if thisMonth}<span>{m.usage_resets({ date: dayMonth(new Date(`${allowed.resets}T00:00:00Z`), language) })}</span>{/if}
-		</div>
+		<p>{m.plan_own_key_free()} <a href="/settings/models">{m.plan_own_key_link()}</a></p>
 		{#if data.subscription?.lapsed}<p>{m.plan_lapsed({ plan: usage.plan.name })}</p>{/if}
 	</section>
 
@@ -153,26 +143,7 @@
 		</SettingsGroup>
 	{/if}
 
-	<section class="pl-usage" aria-label={m.plan_usage_title()}>
-		<div class="pl-month">
-			<h2>{m.plan_usage_title()}</h2>
-			<nav aria-label={month}>
-				<Button size="sm" variant="ghost" iconOnly ariaLabel={m.plan_prev_month()} href={monthHref(-1)}><Icon icon={ChevronLeft} size={16} /></Button>
-				<span>{month}</span>
-				<Button size="sm" variant="ghost" iconOnly ariaLabel={m.plan_next_month()} disabled={thisMonth} href={thisMonth ? undefined : monthHref(1)}><Icon icon={ChevronRight} size={16} /></Button>
-			</nav>
-		</div>
-		{#if usage.calls}
-			<div class="pl-days" role="img" aria-label={m.plan_chart_label({ month })}>
-				{#each days as day (day.day)}
-					<span data-state={day.state} style:height="{Math.max(3, day.share * 100)}%" title={m.plan_day_tokens({ date: dayMonth(new Date(`${usage.month}-${String(day.day).padStart(2, '0')}T00:00:00Z`), language), value: formatTokens(day.value) })}></span>
-				{/each}
-			</div>
-			{#if usage.own_key_tokens > 0}<p>{m.plan_own_keys_note({ tokens: formatTokens(usage.own_key_tokens) })}</p>{/if}
-		{:else}
-			<p>{m.plan_nothing_used({ month })}</p>
-		{/if}
-	</section>
+	{#if data.plans}<PlanOffers offers={data.plans} {plans} terms={data.terms} onpick={(plan, months) => ((length = months), (buying = plan))} />{/if}
 
 	{#if crew.length}
 		<SettingsGroup title={m.plan_by_crew()}>
@@ -215,7 +186,7 @@
 	{/if}
 </SettingsScreen>
 
-{#if data.plans}<PlanDialog open={choosing} offers={data.plans} {plans} terms={data.terms} onclose={() => (choosing = false)} />{/if}
+<PlanDialog plan={buying} {length} terms={data.terms} onclose={() => (buying = null)} />
 
 <ConfirmDialog
 	open={cancelling !== null}
@@ -265,26 +236,43 @@
 		border-color: var(--nv-danger);
 	}
 
-	.pl-now,
-	.pl-usage {
+	.pl-now {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
-	}
-
-	.pl-top,
-	.pl-foot,
-	.pl-month {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		gap: 16px;
 	}
 
-	.pl-top h2 {
-		font-size: 20px;
+	.pl-now h2 {
+		font-size: 16px;
 		font-weight: var(--nv-weight-medium);
 		color: var(--nv-text);
+	}
+
+	.pl-figures {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 4px 16px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.pl-share {
+		font-size: 16px;
+	}
+
+	.pl-share strong {
+		font-size: 32px;
+		font-weight: var(--nv-weight-medium);
+		line-height: 1.1;
+		letter-spacing: -0.02em;
+		color: var(--nv-text);
+	}
+
+	.pl-now a {
+		color: var(--nv-text);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 
 	.pl-track {
@@ -304,45 +292,6 @@
 
 	.pl-track span[data-full='true'] {
 		background: var(--nv-danger);
-	}
-
-	.pl-foot {
-		font-size: 13px;
-		font-variant-numeric: tabular-nums;
-		color: var(--nv-text-2);
-	}
-
-	.pl-month h2 {
-		font-size: 16px;
-		font-weight: var(--nv-weight-medium);
-		color: var(--nv-text);
-	}
-
-	.pl-month nav {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		font-size: 13px;
-		color: var(--nv-text-2);
-	}
-
-	.pl-days {
-		display: flex;
-		height: 96px;
-		align-items: flex-end;
-		gap: 3px;
-	}
-
-	.pl-days span {
-		min-width: 0;
-		flex: 1;
-		border-radius: 2px;
-		background: var(--nv-border-strong);
-	}
-
-	.pl-days span[data-state='past'],
-	.pl-days span[data-state='today'] {
-		background: var(--nv-accent);
 	}
 
 	.pl-rest {

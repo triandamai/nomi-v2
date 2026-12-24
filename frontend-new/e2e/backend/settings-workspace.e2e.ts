@@ -73,6 +73,11 @@ test('a workspace is made, renamed, gets a brand kit, and is closed by typing it
 	await page.getByRole('button', { name: 'New brand kit' }).click();
 	const kit = page.getByRole('dialog', { name: 'New brand kit' });
 	await kit.getByLabel('Name', { exact: true }).fill('Kedai Senja');
+	await kit.getByLabel('Accent hex code').fill('c2410c');
+	await kit.getByLabel('Heading font').fill('Fraunces');
+	await expect(kit.getByRole('figure', { name: 'Preview' }).getByText('Kedai Senja')).toHaveCSS('font-family', /Fraunces/);
+	await kit.getByText('More options').click();
+	await expect(kit.getByLabel('Surface hex code')).toBeVisible();
 	await kit.getByRole('button', { name: 'Save' }).click();
 	await expect(row(page, 'Kedai Senja')).toContainText('In use');
 

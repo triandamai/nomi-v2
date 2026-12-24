@@ -4,13 +4,17 @@ import {
 	DEFAULT_BRAND_KIT_PALETTE,
 	brandKitLogoHref,
 	buildBrandKitPayload,
+	fillFromSite,
+	formStateFromBrandKit,
 	humanBrandKitError,
+	inkOn,
 	normalizeHex,
 	paletteHasAny,
 	parseRadiusInput,
 	validateBrandKitForm,
 	validateHex,
 	validateLogoFile,
+	withScheme,
 } from './brandKits';
 
 describe('brandKits helpers', () => {
@@ -121,7 +125,6 @@ describe('brandKits helpers', () => {
 				dosAndDonts: 'Use plain Bahasa Indonesia',
 				isDefault: true,
 			},
-			false,
 		);
 		expect(payload).toEqual({
 			name: 'Kopi Kita',
@@ -144,24 +147,6 @@ describe('brandKits helpers', () => {
 			tone_notes: 'Warm and direct',
 			dos_and_donts: 'Use plain Bahasa Indonesia',
 		});
-
-		const extractOnlyPayload = buildBrandKitPayload(
-			{
-				name: 'Auto Extract',
-				sourceUrl: 'https://kopikita.id',
-				palette: DEFAULT_BRAND_KIT_PALETTE,
-				headingFont: '',
-				bodyFont: '',
-				monoFont: '',
-				radiiInput: '',
-				toneNotes: '',
-				dosAndDonts: '',
-				isDefault: false,
-			},
-			true,
-		);
-		expect(extractOnlyPayload.palette).toBeUndefined();
-		expect(extractOnlyPayload.source_url).toBe('https://kopikita.id');
 	});
 
 	it('rewrites backend brand kit logo paths to workspace proxy paths and detects empty palettes', () => {
@@ -173,5 +158,24 @@ describe('brandKits helpers', () => {
 
 		expect(paletteHasAny({ bg: '', surface: '', ink: '', muted: '', accent: '', border: '' })).toBe(false);
 		expect(paletteHasAny({ bg: '#FFFFFF', surface: '', ink: '', muted: '', accent: '', border: '' })).toBe(true);
+	});
+
+	it('fills the form from a website and keeps a name someone already typed', () => {
+		const empty = formStateFromBrandKit(null);
+		const site = {
+			name: 'Kedai Senja',
+			palette: { ...DEFAULT_BRAND_KIT_PALETTE, accent: '#c2410c', bg: 'oops' },
+			typography: { heading: 'Fraunces', body: 'Inter' },
+		};
+		const filled = fillFromSite(empty, site);
+		expect(filled).toMatchObject({ name: 'Kedai Senja', headingFont: 'Fraunces', bodyFont: 'Inter' });
+		expect(filled.palette).toMatchObject({ accent: '#C2410C', bg: '#FFFFFF' });
+		expect(fillFromSite({ ...empty, name: 'Kopi Kita' }, site).name).toBe('Kopi Kita');
+		expect(fillFromSite({ ...empty, headingFont: 'Lora' }, { name: null, palette: null, typography: null })).toEqual({ ...empty, headingFont: 'Lora' });
+	});
+
+	it('picks readable text for a color and completes a bare web address', () => {
+		expect([inkOn('#FFFFFF'), inkOn('#111827'), inkOn('#059669'), inkOn('#FACC15')]).toEqual(['#000000', '#FFFFFF', '#FFFFFF', '#000000']);
+		expect([withScheme('kedaisenja.id'), withScheme('http://a.id'), withScheme('ftp://a.id'), withScheme(' ')]).toEqual(['https://kedaisenja.id', 'http://a.id', 'ftp://a.id', '']);
 	});
 });

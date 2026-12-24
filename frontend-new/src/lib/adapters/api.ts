@@ -441,6 +441,11 @@ export type PlanOffer = {
 	/** A month's price in rupiah when it can be bought; null: people join its waitlist. */
 	price_idr?: number | null;
 	promo_price_idr?: number | null;
+	max_projects?: number | null;
+	max_org_members?: number | null;
+	max_custom_crew?: number | null;
+	max_storage_mb?: number | null;
+	custom_domain?: boolean;
 };
 
 export type PlansForUser = {

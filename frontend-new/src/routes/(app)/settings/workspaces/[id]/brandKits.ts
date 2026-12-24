@@ -77,7 +77,11 @@ export const BRAND_KIT_LIMITS = {
 
 export const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
 
-export const PALETTE_FIELDS: readonly { key: keyof BrandKitPaletteSet; label: () => string }[] = [
+export type SiteBrand = { name: string | null; palette: BrandKitPalette | null; typography: BrandKitTypography | null };
+
+export type PaletteField = { key: keyof BrandKitPaletteSet; label: () => string };
+
+export const PALETTE_FIELDS: readonly PaletteField[] = [
 	{ key: 'bg', label: m.brand_kit_color_bg },
 	{ key: 'surface', label: m.brand_kit_color_surface },
 	{ key: 'ink', label: m.brand_kit_color_ink },
@@ -85,6 +89,10 @@ export const PALETTE_FIELDS: readonly { key: keyof BrandKitPaletteSet; label: ()
 	{ key: 'accent', label: m.brand_kit_color_accent },
 	{ key: 'border', label: m.brand_kit_color_border },
 ];
+
+const MAIN_COLORS: readonly (keyof BrandKitPaletteSet)[] = ['accent', 'bg', 'ink'];
+export const MAIN_PALETTE_FIELDS = MAIN_COLORS.map((key) => PALETTE_FIELDS.find((field) => field.key === key)!);
+export const MORE_PALETTE_FIELDS = PALETTE_FIELDS.filter((field) => !MAIN_COLORS.includes(field.key));
 
 export const DEFAULT_BRAND_KIT_PALETTE: BrandKitPaletteSet = {
 	bg: '#FFFFFF',
@@ -109,6 +117,33 @@ export function normalizeHex(raw: string): string {
 export function validateHex(raw: string): string | null {
 	const normalized = normalizeHex(raw);
 	return HEX_PATTERN.test(normalized) ? normalized : null;
+}
+
+export function inkOn(hex: string): '#000000' | '#FFFFFF' {
+	const value = validateHex(hex);
+	if (!value) return '#000000';
+	const [red, green, blue] = [1, 3, 5].map((at) => {
+		const channel = Number.parseInt(value.slice(at, at + 2), 16) / 255;
+		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3 ? '#000000' : '#FFFFFF';
+}
+
+export function withScheme(raw: string): string {
+	const url = raw.trim();
+	return !url || /^[a-z][a-z\d+.-]*:/i.test(url) ? url : `https://${url}`;
+}
+
+export function fillFromSite(state: BrandKitFormState, site: SiteBrand): BrandKitFormState {
+	const palette = { ...state.palette };
+	for (const { key } of PALETTE_FIELDS) palette[key] = validateHex(site.palette?.[key] ?? '') ?? palette[key];
+	return {
+		...state,
+		palette,
+		name: state.name.trim() ? state.name : (site.name ?? ''),
+		headingFont: site.typography?.heading || state.headingFont,
+		bodyFont: site.typography?.body || state.bodyFont,
+	};
 }
 
 export function paletteHasAny(palette: Partial<BrandKitPaletteSet> | null | undefined): boolean {
@@ -207,7 +242,7 @@ export function formStateFromBrandKit(kit: BrandKit | null): BrandKitFormState {
 	};
 }
 
-export function validateBrandKitForm(state: BrandKitFormState, extractFromUrl = false): BrandKitFormErrors {
+export function validateBrandKitForm(state: BrandKitFormState): BrandKitFormErrors {
 	const errors: BrandKitFormErrors = {};
 	const nameLen = [...state.name.trim()].length;
 	if (nameLen === 0 || nameLen > BRAND_KIT_LIMITS.maxNameChars) {
@@ -220,13 +255,8 @@ export function validateBrandKitForm(state: BrandKitFormState, extractFromUrl = 
 		} else if (!(url.startsWith('https://') || url.startsWith('http://'))) {
 			errors.sourceUrl = m.brand_kit_err_link();
 		}
-	} else if (extractFromUrl) {
-		errors.sourceUrl = m.brand_kit_err_link_needed();
 	}
-	if (!extractFromUrl) {
-		const invalid = PALETTE_FIELDS.some(({ key }) => !validateHex(state.palette[key]));
-		if (invalid) errors.palette = m.brand_kit_err_hex();
-	}
+	if (PALETTE_FIELDS.some(({ key }) => !validateHex(state.palette[key]))) errors.palette = m.brand_kit_err_hex();
 	const fontTooLong = [state.headingFont, state.bodyFont, state.monoFont].some(
 		(value) => [...value.trim()].length > BRAND_KIT_LIMITS.maxFontChars,
 	);
@@ -242,7 +272,7 @@ export function validateBrandKitForm(state: BrandKitFormState, extractFromUrl = 
 	return errors;
 }
 
-export function buildBrandKitPayload(state: BrandKitFormState, extractFromUrl: boolean): BrandKitInput {
+export function buildBrandKitPayload(state: BrandKitFormState): BrandKitInput {
 	const sourceUrl = state.sourceUrl.trim();
 	const radius = parseRadiusInput(state.radiiInput).value;
 	const heading = state.headingFont.trim();
@@ -256,16 +286,7 @@ export function buildBrandKitPayload(state: BrandKitFormState, extractFromUrl: b
 		dos_and_donts: state.dosAndDonts.trim(),
 	};
 	if (sourceUrl) payload.source_url = sourceUrl;
-	if (!extractFromUrl) {
-		payload.palette = {
-			bg: normalizeHex(state.palette.bg),
-			surface: normalizeHex(state.palette.surface),
-			ink: normalizeHex(state.palette.ink),
-			muted: normalizeHex(state.palette.muted),
-			accent: normalizeHex(state.palette.accent),
-			border: normalizeHex(state.palette.border),
-		};
-	}
+	payload.palette = Object.fromEntries(PALETTE_FIELDS.map(({ key }) => [key, normalizeHex(state.palette[key])])) as BrandKitPaletteSet;
 	if (heading || body || mono) {
 		payload.typography = { heading, body, mono: mono || null };
 	}

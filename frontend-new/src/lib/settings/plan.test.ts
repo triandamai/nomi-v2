@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageMonth } from '$lib/adapters/api';
-import { allowance, dayBars, daysIn, fitNote, modelSpend, monthName, shiftMonth, usageCsv, usageStats, usd, rupiah, usageByCrew } from './plan';
+import { allowance, daysIn, fitNote, modelSpend, shiftMonth, usageCsv, usageStats, usd, rupiah, usageByCrew } from './plan';
 
 const usage = (extra: Partial<UsageMonth> = {}): UsageMonth => ({
 	plan: { id: 'free', name: 'Free', card_tone: 'plain', monthly_tokens: 1_000_000, custom_quota: false },
@@ -27,10 +27,8 @@ const usage = (extra: Partial<UsageMonth> = {}): UsageMonth => ({
 });
 
 describe('months', () => {
-	it('count their days, name themselves and step back and forth', () => {
+	it('count their days and step back and forth', () => {
 		expect([daysIn('2026-10'), daysIn('2026-02'), daysIn('2028-02')]).toEqual([31, 28, 29]);
-		expect(monthName('2026-10', 'en')).toBe('October 2026');
-		expect(monthName('2026-10', 'id')).toBe('Oktober 2026');
 		expect([shiftMonth('2026-01', -1), shiftMonth('2026-12', 1)]).toEqual(['2025-12', '2027-01']);
 	});
 });
@@ -46,28 +44,6 @@ describe('the allowance', () => {
 
 	it('never shows more than full', () => {
 		expect(allowance(usage({ tokens_used: 2_000_000 }), '2026-10-21')).toMatchObject({ used: 1, projectedShare: 1 });
-	});
-});
-
-describe('day by day', () => {
-	it('is a bar for each day of the month: today in the accent, the days after it a stub', () => {
-		const chart = dayBars(usage(), '2026-10-21', 'tokens');
-		expect(chart.bars).toHaveLength(31);
-		expect(chart.bars[18]).toEqual({ day: 19, value: 4_100, share: 1, state: 'past' });
-		expect(chart.bars[20]).toMatchObject({ day: 21, state: 'today' });
-		expect(chart.bars[0]).toMatchObject({ day: 1, value: 0, state: 'empty' });
-		expect(chart.bars[21]).toMatchObject({ day: 22, state: 'future' });
-		expect(chart.peak).toEqual({ value: 4_100, date: '2026-10-19' });
-	});
-
-	it('shows spend instead of tokens when asked', () => {
-		expect(dayBars(usage(), '2026-10-21', 'spend').peak).toEqual({ value: 0.03, date: '2026-10-19' });
-	});
-
-	it('has no today or days ahead in a month that’s over', () => {
-		const chart = dayBars(usage({ month: '2026-09' }), '2026-10-21', 'tokens');
-		expect(chart.bars).toHaveLength(30);
-		expect(chart.bars.some((bar) => bar.state === 'today' || bar.state === 'future')).toBe(false);
 	});
 });
 

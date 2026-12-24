@@ -2,22 +2,10 @@ import { m } from '$lib/paraglide/messages';
 import type { UsageMonth } from '$lib/adapters/api';
 import { formatTokens } from '$lib/adapters/shell';
 
-// Settings › Plan & usage (App / Settings / Plan & usage C0og49): a month of usage as the pen
-// shows it. The allowance (what's used, where this pace ends the month, when it starts again),
-// a bar a day, the month's figures and models, and whether the plan fits. Days are the person's
-// (the backend counts them in their zone); spend is at list price, in dollars, as the backend
-// keeps it.
-
-const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 const iso = (at: Date) => at.toISOString().slice(0, 10);
 const clamp = (share: number) => Math.min(1, Math.max(0, share));
 
 export const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-
-/** "October 2026", in the person's language. */
-export function monthName(month: string, language: string): string {
-	return new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(utc(`${month}-01`));
-}
 
 export function shiftMonth(month: string, by: number): string {
 	return iso(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1))).slice(0, 7);
@@ -60,23 +48,6 @@ export function allowance(usage: UsageMonth, today: string): Allowance {
 		daysLeft: current ? days - elapsed + 1 : 0,
 		current,
 	};
-}
-
-export type DayBar = { day: number; value: number; share: number; state: 'past' | 'today' | 'future' | 'empty' };
-
-/** A bar for each day of the month against the busiest; today in the accent, the days after it stubs. */
-export function dayBars(usage: UsageMonth, today: string, unit: 'tokens' | 'spend'): { bars: DayBar[]; peak: { value: number; date: string } | null } {
-	const values = new Map(usage.by_day.map((day) => [day.date, unit === 'tokens' ? day.tokens : day.spend_usd]));
-	const most = Math.max(0, ...values.values());
-	let peak: { value: number; date: string } | null = null;
-	const bars = Array.from({ length: daysIn(usage.month) }, (_, index): DayBar => {
-		const date = `${usage.month}-${String(index + 1).padStart(2, '0')}`;
-		const value = values.get(date) ?? 0;
-		if (value > 0 && (!peak || value > peak.value)) peak = { value, date };
-		const state = date === today ? 'today' : date > today ? 'future' : value > 0 ? 'past' : 'empty';
-		return { day: index + 1, value, share: most > 0 ? value / most : 0, state };
-	});
-	return { bars, peak };
 }
 
 /** The month's figures: spend at list price, tokens in and out, and the requests. */
