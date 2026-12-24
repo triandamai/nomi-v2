@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type LiveTurn } from './turn';
+import { applyChatEvent, idleTurn, isWorking, mainStream, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type LiveTurn } from './turn';
 import type { ChatEvent } from './events';
 
 const T = 'turn-1';
 const delta = (event: unknown, turn = T): ChatEvent => ({ kind: 'Delta', turn_job_id: turn, event });
 const play = (events: [ChatEvent, number][], from: LiveTurn = turnSent(idleTurn(), 0)) => events.reduce((state, [event, at]) => applyChatEvent(state, event, at), from);
+
+const written = (turn: LiveTurn) => mainStream(turn)?.reply.text ?? '';
+const saved = (id: string, content: string, agent: string | null = null) => ({ id, sender: 'assistant' as const, content, agent_display_name: agent });
 
 describe('the live turn', () => {
 	it('works from the send until the turn completes, and times itself', () => {
@@ -13,10 +16,10 @@ describe('the live turn', () => {
 		expect(sent.startedAt).toBe(1000);
 		const streaming = play([[delta({ TextDelta: { index: 0, text: 'Food is ' } }), 1500]], sent);
 		expect(streaming.openTurns).toEqual([T]);
-		expect(streaming.reply.text).toBe('Food is ');
+		expect(written(streaming)).toBe('Food is ');
 		const done = play([[{ kind: 'TurnCompleted', turn_job_id: T, message_id: 'm1' }, 2000]], streaming);
 		expect(isWorking(done)).toBe(false);
-		expect(done.reply.text).toBe('');
+		expect(written(messageLanded(done, saved('m1', 'Food is ')))).toBe('');
 	});
 
 	it('streams the thinking, then says how long it took once the text starts', () => {
@@ -26,8 +29,8 @@ describe('the live turn', () => {
 			[delta({ ThinkingDelta: { index: 0, text: ' Food is up.' } }), 4000],
 			[delta({ TextDelta: { index: 1, text: 'Food' } }), 9000],
 		]);
-		expect(state.reply.thinking).toBe('Looking at October. Food is up.');
-		expect(state.thoughtFor).toBe(8000);
+		expect(mainStream(state)?.reply.thinking).toBe('Looking at October. Food is up.');
+		expect(mainStream(state)?.thoughtFor).toBe(3000);
 	});
 
 	it('knows who is answering and what they are doing', () => {
@@ -47,23 +50,25 @@ describe('the live turn', () => {
 			[{ kind: 'TurnFailed', turn_job_id: T, error: 'DeepSeek is having trouble right now. Try again in a moment.' }, 19000],
 		]);
 		expect(isWorking(state)).toBe(false);
-		expect(state.reply.text).toBe('Most of the difference is');
+		expect(written(state)).toBe('Most of the difference is');
 		expect(state.end).toEqual({ status: 'interrupted', elapsedMs: 19000, reason: 'DeepSeek is having trouble right now. Try again in a moment.' });
 	});
 
 	it('lets the failure notice speak when nothing was written yet', () => {
 		const state = play([[{ kind: 'TurnFailed', turn_job_id: T, error: 'Something went wrong talking to the AI provider.' }, 500]]);
 		expect(state.end).toBeNull();
-		expect(state.reply.text).toBe('');
+		expect(written(state)).toBe('');
 		expect(isWorking(state)).toBe(false);
 	});
 
 	it('hands over to the real message once it lands', () => {
 		const state = play([
 			[delta({ TextDelta: { index: 0, text: 'Hi' } }), 10],
+			[delta({ Done: {} }), 15],
 			[{ kind: 'MessageCreated', message_id: 'm2' }, 20],
 		]);
-		expect(state.reply.text).toBe('');
+		expect(written(state)).toBe('Hi');
+		expect(written(messageLanded(state, saved('m2', 'Hi')))).toBe('');
 	});
 
 	it('stops: what was written stays, marked stopped, and late deltas are ignored', () => {
@@ -72,17 +77,19 @@ describe('the live turn', () => {
 		expect(isWorking(stopped)).toBe(false);
 		expect(stopped.end).toEqual({ status: 'stopped', elapsedMs: 3000, reason: '' });
 		const late = play([[delta({ TextDelta: { index: 0, text: ' more' } }), 3100]], stopped);
-		expect(late.reply.text).toBe('Food is');
+		expect(written(late)).toBe('Food is');
 		expect(isWorking(late)).toBe(false);
 	});
 
 	it('a stop with nothing written leaves nothing behind', () => {
-		expect(turnStopped(turnSent(idleTurn(), 0), 10)).toMatchObject({ end: null, reply: { text: '' } });
+		const stopped = turnStopped(turnSent(idleTurn(), 0), 10);
+		expect(stopped.end).toBeNull();
+		expect(written(stopped)).toBe('');
 	});
 
 	it('a new send starts clean', () => {
 		const stopped = turnStopped(play([[delta({ TextDelta: { index: 0, text: 'x' } }), 1]]), 2);
-		expect(turnSent(stopped, 5)).toMatchObject({ end: null, stopRequested: false, reply: { text: '' }, startedAt: 5 });
+		expect(turnSent(stopped, 5)).toMatchObject({ end: null, stopRequested: false, streams: [], startedAt: 5 });
 	});
 
 	it('settles when the crew is done with the chat', () => {
@@ -154,7 +161,7 @@ describe('each agent’s stream', () => {
 			[{ kind: 'MessageCreated', message_id: 'm1' }, 2100],
 			[thinking('Now September.'), 3000],
 		]);
-		expect(state.reply.thinking).toBe('Now September.');
+		expect(mainStream(state)?.reply.thinking).toBe('Now September.');
 		expect(state.streams).toHaveLength(1);
 		expect(state.streams[0].thinking).toBe('Reading October.\n\nNow September.');
 	});
@@ -184,9 +191,121 @@ describe('each agent’s stream', () => {
 		expect(state.streams[0]).toMatchObject({ agent: 'Sora', model: 'gemini-2.5-pro' });
 	});
 
-	it('starts clean on the next send', () => {
-		const state = play([[thinking('Reading.'), 1000]]);
+	it('starts clean on the next send once the turn is over', () => {
+		const state = play([
+			[thinking('Reading.'), 1000],
+			[{ kind: 'TurnCompleted', turn_job_id: T, message_id: 'm1' }, 1500],
+		]);
 		expect(turnSent(state, 2000).streams).toEqual([]);
+	});
+});
+
+describe('two agents writing at once', () => {
+	const text = (words: string, session: string, turn = T): ChatEvent => ({ kind: 'Delta', turn_job_id: turn, agent_session_id: session, event: { TextDelta: { index: 0, text: words } } });
+	const over = (session: string, turn = T): ChatEvent => ({ kind: 'Delta', turn_job_id: turn, agent_session_id: session, event: { Done: {} } });
+	const started = (id: string, name: string): ChatEvent => ({ kind: 'AgentSessionStarted', agent_session_id: id, agent_type: name.toLowerCase(), agent_display_name: name });
+	const both: [ChatEvent, number][] = [
+		[started('koda', 'Koda'), 1],
+		[started('sora', 'Sora'), 2],
+		[text('A1', 'koda'), 3],
+		[text('B1', 'sora', 'turn-2'), 4],
+		[text('A2', 'koda'), 5],
+		[text('B2', 'sora', 'turn-2'), 6],
+	];
+	const textsOf = (turn: LiveTurn) => Object.fromEntries(turn.streams.map((stream) => [stream.agent, stream.reply.text]));
+
+	it('keep their own text', () => {
+		expect(textsOf(play(both, idleTurn()))).toEqual({ Koda: 'A1A2', Sora: 'B1B2' });
+	});
+
+	it('one finishing leaves the other one’s text alone', () => {
+		const state = play([...both, [over('koda'), 7], [{ kind: 'MessageCreated', message_id: 'm1' }, 8], [{ kind: 'TurnCompleted', turn_job_id: T, message_id: 'm1' }, 9]], idleTurn());
+		expect(textsOf(messageLanded(state, saved('m1', 'A1A2', 'Koda')))).toEqual({ Koda: '', Sora: 'B1B2' });
+	});
+
+	it('the same one stays the main one while both work', () => {
+		const state = play(both, idleTurn());
+		expect(mainStream(state)?.agent).toBe('Koda');
+		expect(otherStreams(state).map((stream) => stream.agent)).toEqual(['Sora']);
+	});
+
+	it('the other one takes over once the first is done', () => {
+		const state = play([...both, [over('koda'), 7], [{ kind: 'AgentPhaseChanged', agent_session_id: 'koda', phase: 'waiting', detail: null }, 8], [{ kind: 'MessageCreated', message_id: 'm1' }, 9]], idleTurn());
+		expect(mainStream(messageLanded(state, saved('m1', 'A1A2', 'Koda')))?.agent).toBe('Sora');
+		expect(otherStreams(messageLanded(state, saved('m1', 'A1A2', 'Koda')))).toEqual([]);
+	});
+
+	it('sending while Koda writes keeps what he has written', () => {
+		const sent = turnSent(play([[started('koda', 'Koda'), 1], [text('Halaman menu', 'koda'), 2]], idleTurn()), 10);
+		expect(written(sent)).toBe('Halaman menu');
+		expect(written(play([[text(' selesai', 'koda'), 11]], sent))).toBe('Halaman menu selesai');
+	});
+
+	it('an agent that starts after another one is done doesn’t show the earlier one’s thinking', () => {
+		const state = play(
+			[
+				[started('nomi', 'Nomi'), 1],
+				[{ kind: 'Delta', turn_job_id: T, agent_session_id: 'nomi', event: { ThinkingDelta: { index: 0, text: 'Asking Koda.' } } }, 2],
+				[{ kind: 'AgentSessionEnded', agent_session_id: 'nomi', reason: 'done' }, 3],
+				[started('koda', 'Koda'), 4],
+			],
+			idleTurn(),
+		);
+		expect(mainStream(state)).toBeNull();
+	});
+});
+
+describe('finished text', () => {
+	const words = delta({ TextDelta: { index: 0, text: 'Menu sudah jadi.' } });
+	const created = (id: string): ChatEvent => ({ kind: 'MessageCreated', message_id: id });
+	const finished: [ChatEvent, number][] = [
+		[words, 1],
+		[delta({ Done: {} }), 2],
+		[created('m1'), 3],
+		[{ kind: 'TurnCompleted', turn_job_id: T, message_id: 'm1' }, 4],
+	];
+
+	it('stays until its message is loaded', () => {
+		const state = play(finished);
+		expect(isWorking(state)).toBe(false);
+		expect(written(state)).toBe('Menu sudah jadi.');
+		expect(written(messageLanded(state, saved('m1', 'Menu sudah jadi.')))).toBe('');
+	});
+
+	it('goes when its message loads before the turn says it ended', () => {
+		const state = messageLanded(play(finished.slice(0, 3)), saved('m1', 'Menu sudah jadi.'));
+		expect(written(state)).toBe('');
+		expect(written(applyChatEvent(state, finished[3][0], 4))).toBe('');
+	});
+
+	it('stays when the message that loaded is only the thinking', () => {
+		const state = messageLanded(play(finished.slice(0, 3)), saved('m1', '🧠 Cek menu dulu.'));
+		expect(written(state)).toBe('Menu sudah jadi.');
+	});
+
+	it('goes with the turn’s own message, even when it was reworded on the way', () => {
+		const state = messageLanded(play(finished), saved('m1', 'Rencananya sudah kusimpan.', 'Rena'));
+		expect(written(state)).toBe('');
+	});
+
+	it('waits beside the next step when the crew goes on before it loaded', () => {
+		const state = play([[delta({ TextDelta: { index: 0, text: 'Lanjut keranjang.' } }), 5]], play(finished.slice(0, 3)));
+		expect(state.settling.map((item) => item.text)).toEqual(['Menu sudah jadi.']);
+		expect(written(state)).toBe('Lanjut keranjang.');
+		const landed = messageLanded(state, saved('m1', '💭 Menu sudah jadi.'));
+		expect(landed.settling).toEqual([]);
+		expect(written(landed)).toBe('Lanjut keranjang.');
+	});
+
+	it('that nobody saved makes room for the next step', () => {
+		const state = play([[delta({ TextDelta: { index: 0, text: 'Lanjut keranjang.' } }), 5]], play(finished.slice(0, 2)));
+		expect(state.settling).toEqual([]);
+		expect(written(state)).toBe('Lanjut keranjang.');
+	});
+
+	it('a turn that ends without a message of its own leaves nothing behind', () => {
+		const state = play([...finished.slice(0, 2), [{ kind: 'TurnCompleted', turn_job_id: T, message_id: '00000000-0000-0000-0000-000000000000' }, 4]]);
+		expect(written(state)).toBe('');
 	});
 });
 

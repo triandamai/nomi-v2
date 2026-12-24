@@ -6679,5 +6679,7 @@
 	"admin_cfg_open_connector": "Koneksi aplikasi",
 	"admin_cfg_open_connector_desc": "Server OpenConnector yang dipakai untuk menghubungkan aplikasi.",
 	"admin_cfg_open_connector_url": "Alamat server",
-	"admin_cfg_open_connector_api_key": "Kunci"
+	"admin_cfg_open_connector_api_key": "Kunci",
+	"chat_reply_not_loaded": "Balasannya sudah ada, tapi belum terbuka",
+	"chat_reply_not_loaded_detail": "Pekerjaanmu tersimpan. Cek koneksimu, lalu muat ulang."
 }

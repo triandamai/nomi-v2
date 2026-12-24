@@ -65,7 +65,15 @@ export type AgentStream = {
 	thoughtFor: number | null;
 	/** Its last model call ended: what it thinks next starts a new paragraph. */
 	paused: boolean;
+	turnId: string;
+	reply: LiveReply;
+	waitingFor: string[];
+	finalMessage: string | null;
 };
+
+export type Settling = { key: string; agent: string | null; text: string; waitingFor: string[] };
+
+type SavedMessage = { id: string; sender: 'user' | 'assistant'; content: string; agent_display_name: string | null };
 
 export type LiveTurn = {
 	/** Sent, and no turn has said anything yet. */
@@ -74,14 +82,11 @@ export type LiveTurn = {
 	openTurns: string[];
 	/** When the person sent, or the first turn spoke. */
 	startedAt: number | null;
-	reply: LiveReply;
-	thinkingStartedAt: number | null;
-	/** How long the thinking took, once the text started. */
-	thoughtFor: number | null;
 	/** Who's answering (a crew member Nomi handed it to). */
 	agent: string | null;
-	/** Each agent's thinking this turn, in the order they started. */
+	/** Each agent's own thinking and reply this turn, in the order they started. */
 	streams: AgentStream[];
+	settling: Settling[];
 	/** The agent sessions working this turn: who, on what model (said with its thinking phase), and since when. */
 	sessions: Record<string, { agent: string; model: string | null; startedAt: number }>;
 	phase: Phase | null;
@@ -99,11 +104,9 @@ export const idleTurn = (): LiveTurn => ({
 	pending: false,
 	openTurns: [],
 	startedAt: null,
-	reply: emptyStream(),
-	thinkingStartedAt: null,
-	thoughtFor: null,
 	agent: null,
 	streams: [],
+	settling: [],
 	sessions: {},
 	phase: null,
 	activities: [],
@@ -114,37 +117,46 @@ export const idleTurn = (): LiveTurn => ({
 
 export const isWorking = (turn: LiveTurn) => turn.pending || turn.openTurns.length > 0;
 
+const isOpen = (turn: LiveTurn, stream: AgentStream) => turn.openTurns.includes(stream.key);
+const hasText = (stream: AgentStream) => stream.reply.text.trim() !== '';
+const NIL_MESSAGE = '00000000-0000-0000-0000-000000000000';
+
+export function mainStream(turn: LiveTurn): AgentStream | null {
+	const open = turn.end ? undefined : turn.streams.find((stream) => isOpen(turn, stream));
+	return open ?? turn.streams.findLast(hasText) ?? turn.streams.findLast((stream) => stream.agent === null || stream.agent === turn.agent) ?? null;
+}
+
+export function otherStreams(turn: LiveTurn): AgentStream[] {
+	const main = mainStream(turn);
+	return turn.streams.filter((stream) => stream !== main && (isOpen(turn, stream) || hasText(stream)));
+}
+
 /** The person sent a message: a new turn is on its way. */
 export function turnSent(turn: LiveTurn, now: number): LiveTurn {
-	return { ...idleTurn(), pending: true, startedAt: now, agent: turn.openTurns.length ? turn.agent : null };
+	const fresh = { ...idleTurn(), pending: true, startedAt: now };
+	if (turn.end || turn.stopRequested || turn.openTurns.length === 0) return fresh;
+	return { ...fresh, agent: turn.agent, openTurns: turn.openTurns, streams: turn.streams, settling: turn.settling, sessions: turn.sessions };
 }
 
 /** The supervisor answered a stop: nothing more is coming, and what was written stays as stopped. */
 export function turnStopped(turn: LiveTurn, now: number): LiveTurn {
-	const written = turn.reply.text.trim() !== '';
 	return {
 		...turn,
 		pending: false,
 		openTurns: [],
 		phase: null,
-	activities: [],
+		activities: [],
 		stopRequested: true,
-		reply: written ? turn.reply : emptyStream(),
-		end: written ? { status: 'stopped', elapsedMs: now - (turn.startedAt ?? now), reason: '' } : null,
+		end: turn.streams.some(hasText) ? { status: 'stopped', elapsedMs: now - (turn.startedAt ?? now), reason: '' } : null,
 	};
 }
 
-function withStream(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>, now: number): AgentStream[] {
-	const tagged = (event.event ?? {}) as Record<string, { text?: unknown } | undefined>;
-	const thought = typeof tagged.ThinkingDelta?.text === 'string' ? tagged.ThinkingDelta.text : null;
-	const ended = 'Done' in tagged;
-	if (thought === null && !ended) return turn.streams;
-	const key = event.agent_session_id ?? event.turn_job_id;
+type Tagged = Record<string, { text?: unknown; input_tokens?: unknown; output_tokens?: unknown } | undefined>;
+
+function newStream(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>, now: number): AgentStream {
 	const session = event.agent_session_id ? turn.sessions[event.agent_session_id] : undefined;
-	const found = turn.streams.find((stream) => stream.key === key);
-	if (!found && thought === null) return turn.streams;
-	const stream: AgentStream = found ?? {
-		key,
+	return {
+		key: event.agent_session_id ?? event.turn_job_id,
 		agent: session?.agent ?? turn.agent,
 		model: session?.model ?? null,
 		startedAt: session?.startedAt ?? turn.startedAt ?? now,
@@ -152,18 +164,66 @@ function withStream(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>
 		thinkingStartedAt: null,
 		thoughtFor: null,
 		paused: false,
+		turnId: event.turn_job_id,
+		reply: emptyStream(),
+		waitingFor: [],
+		finalMessage: null,
 	};
-	const next: AgentStream =
-		thought === null
-			? { ...stream, paused: true }
-			: {
-					...stream,
-					thinking: stream.thinking + (stream.paused && stream.thinking ? '\n\n' : '') + thought,
-					thinkingStartedAt: stream.thinkingStartedAt ?? now,
-					thoughtFor: now - (stream.thinkingStartedAt ?? now),
-					paused: false,
-				};
-	return found ? turn.streams.map((each) => (each === found ? next : each)) : [...turn.streams, next];
+}
+
+function withDelta(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>, now: number): Pick<LiveTurn, 'streams' | 'settling'> {
+	const streams = turn.end ? turn.streams.map((each) => (isOpen(turn, each) ? each : { ...each, reply: emptyStream(), waitingFor: [] })) : turn.streams;
+	const key = event.agent_session_id ?? event.turn_job_id;
+	const found = streams.find((each) => each.key === key);
+	const before = found ?? newStream(turn, event, now);
+	const reply = applyStreamEvent(before.reply, event.event);
+	if (!found && reply === before.reply) return { streams, settling: turn.settling };
+
+	const tagged = (event.event ?? {}) as Tagged;
+	const thought = typeof tagged.ThinkingDelta?.text === 'string' ? tagged.ThinkingDelta.text : null;
+	const nextCall = before.reply.ended && !reply.ended;
+	const next: AgentStream = {
+		...before,
+		turnId: event.turn_job_id,
+		reply,
+		waitingFor: nextCall ? [] : before.waitingFor,
+		finalMessage: nextCall ? null : before.finalMessage,
+		paused: reply.ended,
+		...(thought !== null && {
+			thinking: before.thinking + (before.paused && before.thinking ? '\n\n' : '') + thought,
+			thinkingStartedAt: before.thinkingStartedAt ?? now,
+			thoughtFor: now - (before.thinkingStartedAt ?? now),
+		}),
+	};
+	const settling =
+		nextCall && hasText(before) && before.waitingFor.length > 0
+			? [...turn.settling, { key: `${key}:${before.waitingFor[0]}`, agent: before.agent, text: before.reply.text, waitingFor: before.waitingFor }]
+			: turn.settling;
+	return { streams: found ? streams.map((each) => (each === found ? next : each)) : [...streams, next], settling };
+}
+
+const plain = (content: string) => content.replace(/^💭\s*/, '').trim();
+
+export function messageLanded(turn: LiveTurn, message: SavedMessage): LiveTurn {
+	if (message.sender !== 'assistant' || turn.end) return turn;
+	const isThinking = message.content.startsWith('🧠');
+	const isCopyOf = (agent: string | null, text: string, waitingFor: string[]) =>
+		!isThinking && waitingFor.includes(message.id) && (agent === null || message.agent_display_name === null || agent === message.agent_display_name || plain(message.content) === text.trim());
+	const loaded = (waitingFor: string[]) => waitingFor.filter((id) => id !== message.id);
+
+	return {
+		...turn,
+		settling: turn.settling
+			.filter((item) => !isCopyOf(item.agent, item.text, item.waitingFor))
+			.map((item) => ({ ...item, waitingFor: loaded(item.waitingFor) }))
+			.filter((item) => item.waitingFor.length > 0),
+		streams: turn.streams.map((stream) => {
+			if (!stream.waitingFor.includes(message.id)) return stream;
+			const whole = stream.reply.ended || plain(message.content) === stream.reply.text.trim();
+			if (stream.finalMessage === message.id || (whole && isCopyOf(stream.agent, stream.reply.text, stream.waitingFor))) return { ...stream, reply: { ...emptyStream(), ended: true }, waitingFor: [] };
+			return { ...stream, waitingFor: loaded(stream.waitingFor) };
+		}),
+	};
 }
 
 /** Settles when nothing is left running. */
@@ -176,9 +236,6 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 	switch (event.kind) {
 		case 'Delta': {
 			if (turn.stopRequested) return turn;
-			const reply = applyStreamEvent(turn.end ? emptyStream() : turn.reply, event.event);
-			const thinkingStartedAt = turn.thinkingStartedAt ?? (reply.thinking && !turn.reply.thinking ? now : null);
-			const textStarted = reply.text !== '' && turn.reply.text === '';
 			const donePayload = ((event.event ?? {}) as Record<string, Record<string, unknown> | undefined>).Done;
 			const doneIn = typeof donePayload?.input_tokens === 'number' && Number.isFinite(donePayload.input_tokens) ? donePayload.input_tokens : 0;
 			const doneOut = typeof donePayload?.output_tokens === 'number' && Number.isFinite(donePayload.output_tokens) ? donePayload.output_tokens : 0;
@@ -191,28 +248,37 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				pending: false,
 				openTurns: turn.openTurns.includes(event.turn_job_id) ? turn.openTurns : [...turn.openTurns, event.turn_job_id],
 				startedAt: turn.startedAt ?? now,
-				reply,
-				streams: withStream(turn, event, now),
+				...withDelta(turn, event, now),
 				end: null,
-				thinkingStartedAt,
-				thoughtFor: turn.thoughtFor ?? (textStarted && thinkingStartedAt !== null ? now - thinkingStartedAt : null),
 				tokens,
 			};
 		}
-		case 'TurnCompleted':
-			return { ...closeTurn(turn, event.turn_job_id), reply: turn.end ? turn.reply : emptyStream(), stopRequested: false };
+		case 'TurnCompleted': {
+			const closed = { ...closeTurn(turn, event.turn_job_id), stopRequested: false };
+			if (turn.end) return closed;
+			const posted = event.message_id !== NIL_MESSAGE;
+			return {
+				...closed,
+				streams: turn.streams.map((stream) => {
+					if (stream.turnId !== event.turn_job_id || !hasText(stream)) return stream;
+					if (posted) return { ...stream, reply: { ...stream.reply, ended: true }, waitingFor: [event.message_id], finalMessage: event.message_id };
+					return stream.waitingFor.length > 0 ? stream : { ...stream, reply: emptyStream() };
+				}),
+			};
+		}
 		case 'TurnFailed': {
 			const closed = closeTurn(turn, event.turn_job_id);
 			// Cut off part-way: what was written stays, with the reason the server gave. With nothing
 			// written, the failure notice it posts in the chat says it instead.
-			if (turn.reply.text.trim() && !turn.stopRequested) {
+			const cut = turn.streams.some((stream) => stream.turnId === event.turn_job_id && hasText(stream));
+			if (cut && !turn.stopRequested) {
 				return { ...closed, end: { status: 'interrupted', elapsedMs: now - (turn.startedAt ?? now), reason: event.error } };
 			}
-			return { ...closed, reply: emptyStream(), stopRequested: false };
+			return { ...closed, stopRequested: false };
 		}
 		case 'MessageCreated':
-			// A posted message is what was streaming: the real one takes over.
-			return turn.end ? turn : { ...turn, reply: emptyStream() };
+			if (turn.end) return turn;
+			return { ...turn, streams: turn.streams.map((stream) => (hasText(stream) ? { ...stream, waitingFor: [...stream.waitingFor, event.message_id] } : stream)) };
 		case 'AgentSessionStarted':
 			if (turn.stopRequested) return turn;
 			return {

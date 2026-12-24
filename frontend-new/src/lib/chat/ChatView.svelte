@@ -24,7 +24,7 @@
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
-	import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
+	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
 	import { wordCount, workingFor } from '$lib/chat/thinking';
@@ -59,6 +59,7 @@
 	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
@@ -238,6 +239,8 @@
 	const outboxKey = $derived(`/chat/${data.chat.id}`);
 
 	let messages = $state<RenderedMessage[]>(untrack(() => data.messages));
+	const LOAD_RETRIES_MS = [500, 2000];
+	let unloaded = $state<string[]>([]);
 	// A project the crew starts here (Flow / Chat — Open the project you asked for): its card opens
 	// it by itself three seconds after it arrives, unless the person stays; only a card that arrived
 	// on this visit, once, and while the page is in view. The chat keeps a shortcut to it.
@@ -311,7 +314,19 @@
 	let olderFailed = $state(false);
 
 	const working = $derived(isWorking(turn));
-	const entries = $derived(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }));
+	const mainStream = $derived(mainStreamOf(turn));
+	const sideStreams = $derived(otherStreams(turn));
+	const liveAgent = $derived(mainStream?.agent ?? turn.agent);
+	const writtenText = $derived(mainStream?.reply.text ?? '');
+	const mainThinking = $derived(mainStream?.thinking ?? '');
+	const showsLive = $derived(working || Boolean(turn.end) || writtenText !== '' || turn.settling.length > 0);
+	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
+	const liveThinkers = $derived(showsLive ? turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi') : []);
+	const entries = $derived(
+		threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }).filter(
+			(entry, index, all) => !(entry.type === 'reply' && entry.thinkingOnly && liveThinkers.includes(nameOf(entry.message)) && !all.slice(index).some((later) => later.type === 'user')),
+		),
+	);
 	const crew = $derived(mentionOptions(data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
 		crew.map((option) => {
@@ -418,6 +433,7 @@
 				messages = incoming;
 				hasOlder = older;
 				turn = initialTurn(data.agentStatus);
+				unloaded = [];
 				void readCrewAtWork();
 				pending = [];
 				editing = null;
@@ -442,6 +458,8 @@
 				return;
 			}
 			messages = mergeReloaded(incoming, messages, hasOlder);
+			for (const message of incoming) turn = messageLanded(turn, message);
+			unloaded = unloaded.filter((each) => !incoming.some((message) => message.id === each));
 		});
 	});
 
@@ -453,12 +471,9 @@
 		return () => clearInterval(timer);
 	});
 	const elapsed = $derived(turn.startedAt === null ? '' : elapsedLabel(tickNow - turn.startedAt));
-	const mainStream = $derived(turn.streams.findLast((stream) => stream.agent === turn.agent) ?? turn.streams.at(-1));
-	const sideStreams = $derived(working ? turn.streams.filter((stream) => stream !== mainStream && turn.openTurns.includes(stream.key)) : []);
-	const mainThinking = $derived(mainStream?.thinking || turn.reply.thinking);
 	/** "deepseek-flash · Working for 20s": Nomi works on the chat's model; another agent's comes from
 	 * its session, and none is shown rather than a wrong one. */
-	function workingMeta(stream: AgentStream | undefined) {
+	function workingMeta(stream: AgentStream | null) {
 		const agent = stream?.agent ?? turn.agent;
 		const model = stream?.model ?? (!agent || agent === 'Nomi' ? modelLabel : undefined);
 		const since = stream?.startedAt ?? turn.startedAt ?? tickNow;
@@ -467,9 +482,25 @@
 
 	async function fetchMessage(id: string) {
 		if (hidden.has(id)) return;
-		const result = await callJson<RenderedMessage>(`${api}/messages/${id}`);
-		if (!result.ok || hidden.has(id)) return;
-		messages = upsert(messages, result.data);
+		const from = api;
+		for (const wait of [...LOAD_RETRIES_MS, null]) {
+			const result = await callJson<RenderedMessage>(`${from}/messages/${id}`);
+			if (from !== api || hidden.has(id)) return;
+			if (result.ok) {
+				messages = upsert(messages, result.data);
+				turn = messageLanded(turn, result.data);
+				unloaded = unloaded.filter((each) => each !== id);
+				return;
+			}
+			if (result.signedOut || result.status === 404) return;
+			if (wait === null) break;
+			await new Promise((resolve) => setTimeout(resolve, wait));
+		}
+		if (!unloaded.includes(id)) unloaded = [...unloaded, id];
+	}
+
+	function loadAgain() {
+		for (const id of unloaded) void fetchMessage(id);
 	}
 
 	const ACTIVITY = new Set<ChatEvent['kind']>(['QueueChanged', 'MessageCreated', 'TurnCompleted', 'TurnFailed', 'ChatSettled']);
@@ -503,7 +534,7 @@
 				if (retryWait !== null) retried = { after: new Date(before.startedAt ?? Date.now()).toISOString(), seconds: retryWait };
 				retryWait = null;
 				if (event.message_id !== NIL) {
-					const timed = before.streams.findLast((stream) => stream.thoughtFor)?.thoughtFor ?? before.thoughtFor;
+					const timed = before.streams.findLast((stream) => stream.turnId === event.turn_job_id && stream.thoughtFor)?.thoughtFor;
 					if (timed) thoughtFor = { ...thoughtFor, [event.message_id]: Math.max(1, Math.round(timed / 1000)) };
 					if (before.tokens && (before.tokens.input > 0 || before.tokens.output > 0)) {
 						replyTokens = { ...replyTokens, [event.message_id]: before.tokens };
@@ -778,7 +809,7 @@
 			}
 			header.crew = { replied: header.crew.replied, working: agentName };
 			onactivity?.();
-		} else if (!turn.pending && turn.openTurns.length > 0 && !turn.reply.text.trim()) {
+		} else if (!turn.pending && turn.openTurns.length > 0 && !turn.streams.some((stream) => stream.reply.text.trim())) {
 			turn = idleTurn();
 			header.crew = { replied: header.crew.replied, working: null };
 		}
@@ -1197,7 +1228,8 @@
 		const count = messages.length;
 		const added = seenCount < 0 ? 0 : count - seenCount;
 		seenCount = count;
-		void turn.reply.text;
+		void writtenText;
+		void turn.settling.length;
 		void pending.length;
 		if (prepending) return;
 		untrack(() => {
@@ -1278,7 +1310,6 @@
 		};
 	});
 
-	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
 	const replyMeta = (message: RenderedMessage, turnStart: string | null, extra?: string) =>
 		[clock(message.created_at, time.timeZone), turnDuration(turnStart, message.created_at), extra].filter(Boolean).join(' · ');
 	const reasoningLabel = (id: string) => (thoughtFor[id] ? m.reasoning_thought_for_time({ time: workingFor(thoughtFor[id] * 1000) }) : m.reasoning_thinking());
@@ -2133,7 +2164,7 @@
 						{/if}
 						{#if !entry.thinkingOnly}
 						{#if cutOff === message.id && turn.end && phone}
-							<p class="cv-v4-cut-text">{turn.reply.text}</p>
+							<p class="cv-v4-cut-text">{writtenText}</p>
 							<RunStateCard
 								kind="pending"
 								title={m.phone_net_cut({ seconds: String(Math.round(turn.end.elapsedMs / 1000)) })}
@@ -2143,7 +2174,7 @@
 								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
 							/>
 						{:else if cutOff === message.id && turn.end && pane}
-							<p class="cv-v4-stream-text">{turn.reply.text}</p>
+							<p class="cv-v4-stream-text">{writtenText}</p>
 							<RunStateCard
 								kind="pending"
 								title={turn.end.reason || m.meta_stopped()}
@@ -2153,7 +2184,7 @@
 								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
 							/>
 						{:else if cutOff === message.id && turn.end}
-							<ReplyText text={turn.reply.text} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
+							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
 							<RunStateCard
@@ -2440,14 +2471,19 @@
 						{/if}
 					</div>
 					<div class="cv-v4-rbody">
-						<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+						{#if stream.thinking}
+							<ThinkingTimeline working={!stream.reply.text} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+						{/if}
+						{#if stream.reply.text}
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{stream.reply.text}</p>
+						{/if}
 					</div>
 				</article>
 			{/each}
-			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
-				{@const liveId = mascotForName(turn.agent)}
-				{@const liveName = turn.agent ?? 'Nomi'}
-				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !turn.reply.text)}
+			{#if showsLive && !cutOff}
+				{@const liveId = mascotForName(liveAgent)}
+				{@const liveName = liveAgent ?? 'Nomi'}
+				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !writtenText)}
 				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
 					{#if retrying && phone}
@@ -2463,18 +2499,18 @@
 					{/if}
 					{@const liveActivities = turn.activities ?? []}
 					{#if mainThinking || liveActivities.length > 0}
-						<div class={!turn.reply.text && working ? 'cv-v4-live-step' : undefined}>
+						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
 							<ThinkingTimeline
-								working={!turn.reply.text && working}
-								defaultOpen={!turn.reply.text && working}
-								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
+								working={!writtenText && working}
+								defaultOpen={!writtenText && working}
+								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
 								steps={[
 									...liveActivities,
 									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
 								]}
 							/>
 						</div>
-					{:else if !turn.reply.text && working}
+					{:else if !writtenText && working}
 						<div class="cv-v4-live-step">
 							<ThinkingTimeline
 								working
@@ -2484,11 +2520,14 @@
 							/>
 						</div>
 					{/if}
-					{#if turn.reply.text}
-						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
-							<HighlightedReply text={turn.reply.text} {phone} fallbackAsCode={!hasCodeBlocks(turn.reply.text)} />
+					{#each turn.settling as item (item.key)}
+						<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{item.text}</p>
+					{/each}
+					{#if writtenText}
+						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: liveAgent }, { fromSupport: data.fromSupport })}
+							<HighlightedReply text={writtenText} {phone} fallbackAsCode={!hasCodeBlocks(writtenText)} />
 						{:else}
-							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{turn.reply.text}</p>
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{writtenText}</p>
 							{#if turn.end && turn.end.status === 'interrupted'}
 								<RunStateCard
 									kind="pending"
@@ -2513,6 +2552,10 @@
 						{@render liveInner()}
 					</div>
 				</article>
+			{/if}
+
+			{#if unloaded.length > 0}
+				<StateBanner kind="offline" title={m.chat_reply_not_loaded()} detail={m.chat_reply_not_loaded_detail()} actionLabel={m.workspace_reload()} onAction={loadAgain} />
 			{/if}
 
 			{#if !pane && madeFiles.length > 0}

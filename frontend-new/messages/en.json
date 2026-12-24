@@ -6679,5 +6679,7 @@
 	"admin_cfg_open_connector": "App connections",
 	"admin_cfg_open_connector_desc": "The OpenConnector server people connect their apps through.",
 	"admin_cfg_open_connector_url": "Server address",
-	"admin_cfg_open_connector_api_key": "Key"
+	"admin_cfg_open_connector_api_key": "Key",
+	"chat_reply_not_loaded": "A reply is ready but didn't load",
+	"chat_reply_not_loaded_detail": "Your work is saved. Check your connection, then reload it."
 }

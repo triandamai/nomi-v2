@@ -22,14 +22,8 @@
 
 	let { elapsed = '4s', steps, defaultOpen = false, working = false }: Props = $props();
 
-	let open = $state(false);
-	let initialized = false;
-	$effect(() => {
-		if (!initialized) {
-			open = defaultOpen;
-			initialized = true;
-		}
-	});
+	let chosen = $state<boolean | null>(null);
+	const open = $derived(chosen ?? defaultOpen);
 
 	const summaryLabel = $derived(working ? 'Thinking…' : `Worked for ${elapsed}`);
 
@@ -48,7 +42,7 @@
 		type="button"
 		class="tl-trigger"
 		aria-expanded={open}
-		onclick={() => (open = !open)}
+		onclick={() => (chosen = !open)}
 	>
 		<span class="tl-trigger-text" data-working={working}>{summaryLabel}</span>
 		<span class="tl-trigger-meta">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
