@@ -1,0 +1,167 @@
+//! Deterministic OCI image layout primitives for production build handoff.
+//!
+//! This module deliberately does not push to a registry: registry credentials and deployment
+//! ownership belong to the future Cloud Run provider adapter. It provides the immutable config
+//! and digest contract that adapter will consume.
+
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OciImagePlan {
+    pub project_id: Uuid,
+    pub publish_id: Uuid,
+    pub source_digest: String,
+    pub image_reference: String,
+    pub labels: Vec<(String, String)>,
+    pub entrypoint: Vec<String>,
+    pub environment: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OciImageError {
+    #[error("OCI image registry is not configured")]
+    RegistryMissing,
+    #[error("OCI image repository is invalid")]
+    RepositoryInvalid,
+    #[error("OCI image entrypoint is empty")]
+    EntrypointEmpty,
+}
+
+pub fn plan(
+    project_id: Uuid,
+    publish_id: Uuid,
+    source_digest: &str,
+    registry: Option<&str>,
+    repository: Option<&str>,
+    entrypoint: Vec<String>,
+    environment: Vec<(String, String)>,
+) -> Result<OciImagePlan, OciImageError> {
+    if entrypoint.is_empty() || entrypoint.iter().any(|part| part.trim().is_empty()) {
+        return Err(OciImageError::EntrypointEmpty);
+    }
+    let registry = registry
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or(OciImageError::RegistryMissing)?;
+    let repository = repository
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or(OciImageError::RepositoryInvalid)?;
+    if registry.contains(char::is_whitespace)
+        || repository.contains(char::is_whitespace)
+        || repository.starts_with('/')
+    {
+        return Err(OciImageError::RepositoryInvalid);
+    }
+    let source_digest = source_digest.trim().to_ascii_lowercase();
+    if source_digest.len() != 64 || !source_digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(OciImageError::RepositoryInvalid);
+    }
+    let tag = format!("source-{}", &source_digest[..16]);
+    let image_reference = format!("{registry}/{repository}:{tag}");
+    let labels = vec![
+        (
+            "org.opencontainers.image.source".to_string(),
+            source_digest.clone(),
+        ),
+        ("io.nomi.project".to_string(), project_id.to_string()),
+        ("io.nomi.publish".to_string(), publish_id.to_string()),
+    ];
+    Ok(OciImagePlan {
+        project_id,
+        publish_id,
+        source_digest,
+        image_reference,
+        labels,
+        entrypoint,
+        environment,
+    })
+}
+
+/// Digest the canonical image config payload before it is sent to a registry.
+pub fn config_digest(plan: &OciImagePlan) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(plan.image_reference.as_bytes());
+    hasher.update(b"\0");
+    for (key, value) in &plan.labels {
+        hasher.update(key.as_bytes());
+        hasher.update(b"=");
+        hasher.update(value.as_bytes());
+        hasher.update(b"\0");
+    }
+    for part in &plan.entrypoint {
+        hasher.update(part.as_bytes());
+        hasher.update(b"\0");
+    }
+    hex::encode(hasher.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_is_digest_addressed_and_labels_the_publish() {
+        let digest = "a".repeat(64);
+        let plan = plan(
+            Uuid::nil(),
+            Uuid::from_u128(1),
+            &digest,
+            Some("asia-docker.pkg.dev"),
+            Some("nomi/apps/demo"),
+            vec!["node".into(), "server.js".into()],
+            vec![("NODE_ENV".into(), "production".into())],
+        )
+        .unwrap();
+        assert_eq!(
+            plan.image_reference,
+            format!("asia-docker.pkg.dev/nomi/apps/demo:source-aaaaaaaaaaaaaaaa")
+        );
+        assert!(plan.labels.iter().any(
+            |(key, value)| key == "io.nomi.publish" && value == &Uuid::from_u128(1).to_string()
+        ));
+        assert_eq!(config_digest(&plan).len(), 64);
+    }
+
+    #[test]
+    fn plan_rejects_missing_registry_invalid_digest_and_empty_entrypoint() {
+        let digest = "b".repeat(64);
+        assert_eq!(
+            plan(
+                Uuid::nil(),
+                Uuid::nil(),
+                &digest,
+                None,
+                Some("apps/demo"),
+                vec!["node".into()],
+                vec![]
+            ),
+            Err(OciImageError::RegistryMissing)
+        );
+        assert_eq!(
+            plan(
+                Uuid::nil(),
+                Uuid::nil(),
+                "bad",
+                Some("registry"),
+                Some("apps/demo"),
+                vec!["node".into()],
+                vec![]
+            ),
+            Err(OciImageError::RepositoryInvalid)
+        );
+        assert_eq!(
+            plan(
+                Uuid::nil(),
+                Uuid::nil(),
+                &digest,
+                Some("registry"),
+                Some("apps/demo"),
+                vec![],
+                vec![]
+            ),
+            Err(OciImageError::EntrypointEmpty)
+        );
+    }
+}
