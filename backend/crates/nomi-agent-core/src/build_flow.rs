@@ -204,7 +204,8 @@ pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, s
            (SELECT artifact_version FROM design_approvals WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1), \
            (SELECT artifact_version FROM design_handoffs WHERE session_id = $1 ORDER BY version DESC LIMIT 1), \
            EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'claimed', 'processing')), \
-           EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status = 'completed')",
+           EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status = 'completed') \
+             OR EXISTS(SELECT 1 FROM projects WHERE session_id = $1 AND status = 'ready')",
     )
     .bind(session_id)
     .bind(CODING_AGENT_TYPE)

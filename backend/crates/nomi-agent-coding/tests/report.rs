@@ -229,7 +229,7 @@ async fn a_build_done_in_the_chat_itself_is_ready_and_can_be_previewed(pool: PgP
     use nomi_agent_coding::report::finish_chat_build;
     use nomi_agent_coding::runtime::build_state;
 
-    let (session_id, project_id, _) = seed(&pool, 2).await;
+    let (session_id, project_id, started) = seed(&pool, 2).await;
     sqlx::query("UPDATE projects SET status = 'building' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
     sqlx::query(
         "WITH speaker AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) SELECT user_id, 'web', 'budi' FROM projects WHERE session_id = $1 RETURNING id) \
@@ -245,18 +245,27 @@ async fn a_build_done_in_the_chat_itself_is_ready_and_can_be_previewed(pool: PgP
     assert!(!build_state(&mut conn, project_id).await.unwrap().ready_to_preview());
 
     wrote(&pool, project_id, "src/routes/+page.svelte").await;
-    sqlx::query("INSERT INTO messages (session_id, content, content_blocks, agent_display_name) VALUES ($1, 'wrote', $2, 'Koda')")
+    sqlx::query("INSERT INTO messages (session_id, content, content_blocks, agent_display_name, created_at) VALUES ($1, 'wrote', $2, 'Koda', $3)")
         .bind(session_id)
         .bind(json!([{ "kind": "file_write", "project_id": project_id, "path": "src/routes/+page.svelte" }]))
+        .bind(started)
         .execute(&pool)
         .await
         .unwrap();
-    ran(&pool, project_id, "build", Some(2), "failed", Some(1), "error", Utc::now()).await;
+    let koda = |event: &'static str| sqlx::query("INSERT INTO agent_events (session_id, agent_type, event_type) VALUES ($1, 'coding', $2)").bind(session_id).bind(event).execute(&pool);
+    koda("ToolCalled").await.unwrap();
+    finish_chat_build(&mut conn, session_id).await.unwrap();
+    assert!(!ready(pool.clone()).await, "Koda was stopped or is still at it");
+
+    koda("AgentCompleted").await.unwrap();
+    ran(&pool, project_id, "build", Some(2), "failed", Some(1), "error", started + Duration::minutes(1)).await;
     finish_chat_build(&mut conn, session_id).await.unwrap();
     assert!(!ready(pool.clone()).await, "a failing build isn't ready");
 
-    ran(&pool, project_id, "build", Some(2), "done", Some(0), "ok", Utc::now()).await;
+    ran(&pool, project_id, "build", Some(2), "done", Some(0), "ok", started + Duration::minutes(2)).await;
     finish_chat_build(&mut conn, session_id).await.unwrap();
     assert!(ready(pool.clone()).await);
     assert!(build_state(&mut conn, project_id).await.unwrap().ready_to_preview());
+    let facts = nomi_agent_core::build_flow::facts(&mut conn, session_id).await.unwrap();
+    assert_eq!(facts.stage(true), nomi_agent_core::build_flow::Stage::Built, "what they ask next goes to Koda");
 }

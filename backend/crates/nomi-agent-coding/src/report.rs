@@ -181,9 +181,14 @@ pub async fn finish_chat_build(conn: &mut PgConnection, session_id: Uuid) -> Res
     let building: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
         "SELECT p.id, MIN(m.created_at) FROM projects p JOIN messages m ON m.session_id = p.session_id \
          CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.content_blocks) = 'array' THEN m.content_blocks ELSE '[]' END) b \
-         WHERE p.session_id = $1 AND p.status = 'building' AND b->>'kind' IN ('file_write', 'file_writes', 'file_edit') GROUP BY p.id",
+         WHERE p.session_id = $1 AND p.status = 'building' AND b->>'kind' IN ('file_write', 'file_writes', 'file_edit') \
+           AND (SELECT e.event_type IN ('AgentReplied', 'AgentCompleted') FROM agent_events e \
+                WHERE e.session_id = $1 AND e.agent_type = $2 AND e.event_type IN ('ToolCalled', 'AgentReplied', 'AgentCompleted', 'AgentCancelled') \
+                ORDER BY e.created_at DESC LIMIT 1) \
+         GROUP BY p.id",
     )
     .bind(session_id)
+    .bind(crate::CODING_AGENT_TYPE)
     .fetch_optional(&mut *conn)
     .await?;
     let Some((project_id, since)) = building else { return Ok(()) };
