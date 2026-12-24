@@ -243,6 +243,22 @@ async fn koda_ticks_the_pages_and_says_why_he_left_one_out(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_page_in_his_list_says_where_it_is_in_the_app(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("Bikin web kasir", None).await;
+    let listed = json!({ "items": [
+        { "id": "1", "text": "Menu", "status": "done", "path": "/menu" },
+        { "id": "2", "text": "Laporan", "status": "in_progress", "path": "laporan" },
+        { "id": "3", "text": "Cek semuanya", "status": "pending" },
+        { "id": "4", "text": "Bantuan", "status": "pending", "path": "https://example.com" },
+    ] });
+    chat.next_turn(vec![uses("update_todos", listed), reply("Sudah.")]).await;
+    let items = &chat.cards("todo_list").await[0]["items"];
+    assert_eq!([&items[0]["path"], &items[1]["path"]], [&json!("/menu"), &json!("/laporan")]);
+    assert!(items[2].get("path").is_none() && items[3].get("path").is_none(), "{items}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn she_knows_what_koda_did(pool: PgPool) {
     let chat = Chat::open(&pool).await;
     chat.says("Bikin web kasir", None).await;

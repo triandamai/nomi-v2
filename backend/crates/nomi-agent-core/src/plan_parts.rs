@@ -392,6 +392,12 @@ pub struct Mark {
     pub why: Option<String>,
 }
 
+pub(crate) fn with_addresses(mut tool: ToolDefinition) -> ToolDefinition {
+    tool.input_schema["properties"]["items"]["items"]["properties"]["path"] =
+        json!({ "type": "string", "description": "When the step is a page of the app: its address in it, such as /menu. The person opens the page from the list" });
+    tool
+}
+
 pub(crate) fn with_pages(mut tool: ToolDefinition) -> ToolDefinition {
     tool.input_schema["properties"]["items"]["items"]["properties"]["page_id"] =
         json!({ "type": "string", "description": "The plan page this step builds, by its id (p1). The page is ticked in the plan with it" });

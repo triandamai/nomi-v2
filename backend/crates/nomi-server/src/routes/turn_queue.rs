@@ -154,17 +154,27 @@ pub async fn remove(
 ) -> Result<Json<Queue>, (StatusCode, &'static str)> {
     super::sessions::authorize_session_access(&state.pool, claims.sub, session_id).await?;
     super::sessions::refuse_project_viewer(&state.pool, claims.sub, session_id).await?;
-    let removed = sqlx::query(
-        "UPDATE turn_jobs SET status = 'cancelled', completed_at = now(), error = 'Removed from queue' \
-         WHERE id = $2 AND session_id = $1 AND status = 'pending'",
+    let failed = |_: sqlx::Error| (StatusCode::INTERNAL_SERVER_ERROR, "failed to remove the ask");
+    let mut tx = state.pool.begin().await.map_err(failed)?;
+    let removed: Option<Option<Uuid>> = sqlx::query_scalar(
+        "UPDATE turn_jobs j SET status = 'cancelled', completed_at = now(), error = 'Removed from queue' \
+         WHERE id = $2 AND session_id = $1 AND status = 'pending' \
+         RETURNING CASE WHEN EXISTS (SELECT 1 FROM projects p WHERE p.session_id = $1 AND p.build_order = 'build_first') THEN j.message_id END",
     )
     .bind(session_id)
     .bind(job_id)
-    .execute(&state.pool)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to remove the ask"))?;
-    if removed.rows_affected() == 0 {
-        return Err((StatusCode::CONFLICT, "that ask isn't waiting any more"));
+    .map_err(failed)?;
+    let taken_back = removed.ok_or((StatusCode::CONFLICT, "that ask isn't waiting any more"))?;
+    let blobs = match taken_back {
+        Some(message_id) => Some(super::message_delete::remove_only(&mut tx, message_id).await?),
+        None => None,
+    };
+    tx.commit().await.map_err(failed)?;
+    if let Some(blobs) = blobs {
+        super::message_delete::drop_blobs(blobs).await;
+        crate::chat_events::messages_deleted(claims.sub, session_id, taken_back.into_iter().collect());
     }
     if let Some(publisher) = crate::project_events::publisher() {
         let _ = publisher.try_publish_to(&format!("chat/{session_id}/stream"), &nomi_realtime::StreamEnvelope::QueueChanged);

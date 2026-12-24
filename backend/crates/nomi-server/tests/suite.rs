@@ -127,6 +127,8 @@ mod project_together_routes;
 mod project_versions_routes;
 #[path = "suite/projects_routes.rs"]
 mod projects_routes;
+#[path = "suite/message_taken_back.rs"]
+mod message_taken_back;
 #[path = "suite/question_answer_routes.rs"]
 mod question_answer_routes;
 #[path = "suite/relay_backend.rs"]

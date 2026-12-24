@@ -101,9 +101,15 @@ pub(super) fn parse_todo_items(input: &serde_json::Value) -> Result<Vec<crate::c
                 Some("done") => crate::content_block::TodoStatus::Done,
                 _ => return Err("each item's status must be pending, in_progress, or done".to_string()),
             };
-            Ok(crate::content_block::TodoItem { id, text, status })
+            let path = item.get("path").and_then(|v| v.as_str()).and_then(page_address);
+            Ok(crate::content_block::TodoItem { id, text, status, path })
         })
         .collect()
+}
+
+fn page_address(said: &str) -> Option<String> {
+    let said = said.trim();
+    (!said.is_empty() && !said.contains("://") && !said.starts_with("//")).then(|| format!("/{}", said.trim_start_matches('/')))
 }
 
 pub(super) fn todo_list_display_text(items: &[crate::content_block::TodoItem]) -> String {

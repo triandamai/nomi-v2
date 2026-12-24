@@ -87,7 +87,8 @@ impl Part {
             .filter(|tool| self.allows(&tool.name))
             .map(|tool| match (self, tool.name.as_str()) {
                 (Part::Builder, ASK_USER_TOOL_NAME) => crate::questions::ask_along_tool_definition(tool),
-                (Part::Builder, UPDATE_TODOS_TOOL_NAME) if has_plan => plan_parts::with_pages(tool),
+                (Part::Builder, UPDATE_TODOS_TOOL_NAME) if has_plan => plan_parts::with_pages(plan_parts::with_addresses(tool)),
+                (Part::Builder, UPDATE_TODOS_TOOL_NAME) => plan_parts::with_addresses(tool),
                 (Part::Planner, ASK_USER_TOOL_NAME) => crate::questions::ask_before_a_plan_tool_definition(tool),
                 (Part::Planner, WRITE_PLAN_TOOL_NAME) => plan_parts::write_plan_tool_definition(),
                 _ => tool,
