@@ -303,6 +303,29 @@ describe('finished text', () => {
 		expect(written(state)).toBe('Lanjut keranjang.');
 	});
 
+	describe('with a message the person sent meanwhile', () => {
+		const asked = { id: 'u1', sender: 'user' as const, content: 'Tambah jam buka', agent_display_name: null };
+		const noReply: ChatEvent = { kind: 'TurnCompleted', turn_job_id: T, message_id: '00000000-0000-0000-0000-000000000000' };
+
+		it('goes when the turn ends without a message of its own', () => {
+			const writing = play([[words, 1], [created('u1'), 2]]);
+			expect(written(messageLanded(writing, asked))).toBe('Menu sudah jadi.');
+			expect(written(applyChatEvent(messageLanded(writing, asked), noReply, 3))).toBe('');
+			expect(written(messageLanded(applyChatEvent(writing, noReply, 3), asked))).toBe('');
+		});
+
+		it('doesn’t stay beside the next step', () => {
+			const next = play([[words, 1], [created('u1'), 2], [delta({ Done: {} }), 3], [delta({ TextDelta: { index: 0, text: 'Lanjut.' } }), 4]]);
+			expect(messageLanded(next, asked).settling).toEqual([]);
+		});
+
+		it('still waits for the reply itself', () => {
+			const landed = messageLanded(play([[words, 1], [created('u1'), 2], ...finished.slice(1)]), asked);
+			expect(written(landed)).toBe('Menu sudah jadi.');
+			expect(written(messageLanded(landed, saved('m1', 'Menu sudah jadi.')))).toBe('');
+		});
+	});
+
 	it('a turn that ends without a message of its own leaves nothing behind', () => {
 		const state = play([...finished.slice(0, 2), [{ kind: 'TurnCompleted', turn_job_id: T, message_id: '00000000-0000-0000-0000-000000000000' }, 4]]);
 		expect(written(state)).toBe('');
@@ -379,6 +402,21 @@ describe('when something is slow or cut off', () => {
 	it('lets go of half a sentence nobody saved', () => {
 		const resumed = turnResumed(play([[words('Halaman me'), 2000]]));
 		expect(written(turnCaughtUp(messageLanded(resumed, saved('m9', 'Yang lama.'))))).toBe('');
+	});
+});
+
+describe('a reply whose server stopped half way', () => {
+	const words = (text: string, turn = T): ChatEvent => ({ kind: 'Delta', turn_job_id: turn, agent_session_id: 'koda', event: { TextDelta: { index: 0, text } } });
+	const thinking: ChatEvent = { kind: 'AgentPhaseChanged', agent_session_id: 'koda', phase: 'thinking', detail: null };
+
+	it('is written again from the start by the next server', () => {
+		const cut = play([[words('Halaman me'), 1], [thinking, 60_000]]);
+		expect(written(cut)).toBe('Halaman me');
+		expect(written(play([[words('Halaman menu sudah jadi.'), 61_000]], cut))).toBe('Halaman menu sudah jadi.');
+	});
+
+	it('isn’t joined to what the same agent writes for the next message', () => {
+		expect(written(play([[words('Halaman me'), 1], [words('Jam buka sudah ada.', 'turn-2'), 2]]))).toBe('Jam buka sudah ada.');
 	});
 });
 

@@ -163,12 +163,13 @@ function withDelta(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>,
 	const key = event.agent_session_id ?? event.turn_job_id;
 	const found = streams.find((each) => each.key === key);
 	const before = found ?? newStream(turn, event, now);
-	const reply = applyStreamEvent(before.reply, event.event);
+	const isNextReply = before.reply.ended || before.turnId !== event.turn_job_id;
+	const reply = applyStreamEvent(isNextReply ? { ...before.reply, ended: true } : before.reply, event.event);
 	if (!found && reply === before.reply) return { streams, settling: turn.settling };
 
 	const tagged = (event.event ?? {}) as Tagged;
 	const thought = typeof tagged.ThinkingDelta?.text === 'string' ? tagged.ThinkingDelta.text : null;
-	const nextCall = before.reply.ended && !reply.ended;
+	const nextCall = isNextReply && !reply.ended;
 	const next: AgentStream = {
 		...before,
 		turnId: event.turn_job_id,
@@ -194,10 +195,10 @@ const emptied: Pick<AgentStream, 'reply' | 'waitingFor' | 'missedSome'> = { repl
 const plain = (content: string) => content.replace(/^💭\s*/, '').trim();
 
 export function messageLanded(turn: LiveTurn, message: SavedMessage): LiveTurn {
-	if (message.sender !== 'assistant' || turn.end) return turn;
-	const isThinking = message.content.startsWith('🧠');
+	if (turn.end) return turn;
+	const isReply = message.sender === 'assistant' && !message.content.startsWith('🧠');
 	const isCopyOf = (agent: string | null, text: string, waitingFor: string[]) =>
-		!isThinking && waitingFor.includes(message.id) && (agent === null || message.agent_display_name === null || agent === message.agent_display_name || plain(message.content) === text.trim());
+		isReply && waitingFor.includes(message.id) && (agent === null || message.agent_display_name === null || agent === message.agent_display_name || plain(message.content) === text.trim());
 	const loaded = (waitingFor: string[]) => waitingFor.filter((id) => id !== message.id);
 
 	return {
@@ -207,11 +208,13 @@ export function messageLanded(turn: LiveTurn, message: SavedMessage): LiveTurn {
 			.map((item) => ({ ...item, waitingFor: loaded(item.waitingFor) }))
 			.filter((item) => item.waitingFor.length > 0),
 		streams: turn.streams.map((stream) => {
-			if (stream.missedSome && hasText(stream) && plain(message.content).startsWith(stream.reply.text.trim())) return { ...stream, ...emptied };
+			if (isReply && stream.missedSome && hasText(stream) && plain(message.content).startsWith(stream.reply.text.trim())) return { ...stream, ...emptied };
 			if (!stream.waitingFor.includes(message.id)) return stream;
 			const whole = stream.reply.ended || plain(message.content) === stream.reply.text.trim();
 			if (stream.finalMessage === message.id || (whole && isCopyOf(stream.agent, stream.reply.text, stream.waitingFor))) return { ...stream, ...emptied };
-			return { ...stream, waitingFor: loaded(stream.waitingFor) };
+			const waitingFor = loaded(stream.waitingFor);
+			const nothingComes = waitingFor.length === 0 && !stream.missedSome && !turn.openTurns.includes(stream.turnId);
+			return nothingComes ? { ...stream, ...emptied } : { ...stream, waitingFor };
 		}),
 	};
 }
@@ -306,7 +309,11 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				...turn,
 				openTurns,
 				sessions: agent ? { ...turn.sessions, [event.agent_session_id]: { agent, model, startedAt: known?.startedAt ?? now } } : turn.sessions,
-				streams: turn.streams.map((stream) => (stream.key === event.agent_session_id ? { ...stream, agent: agent ?? stream.agent, model: model ?? stream.model } : stream)),
+				streams: turn.streams.map((stream) =>
+					stream.key === event.agent_session_id
+						? { ...stream, agent: agent ?? stream.agent, model: model ?? stream.model, reply: event.phase === 'thinking' ? { ...stream.reply, ended: true } : stream.reply }
+						: stream,
+				),
 				agent: event.agent_display_name ?? turn.agent,
 				phase: isWaiting ? null : { phase: event.phase, detail: event.detail ?? null, subject: event.subject ?? null },
 				activities,
