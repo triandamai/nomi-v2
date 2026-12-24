@@ -233,3 +233,19 @@ async fn issues_are_filed_numbered_filtered_and_closed(pool: PgPool) {
     assert_eq!(project["open_issues"], 1);
     assert_eq!(project["org_name"], "Studio");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn reading_a_website_for_a_brand_kit_needs_a_manager_and_a_public_address(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let ana = sign_up(&router, "ana@example.com").await;
+    let budi = sign_up(&router, "budi@example.com").await;
+    let (org_id, ..) = studio_with_a_project(&router, &ana).await;
+    let uri = format!("/api/orgs/{org_id}/brand-kits/read-site");
+
+    let (status, _) = call(&router, "POST", &uri, json!({"url": "http://127.0.0.1:8080/"}), &budi).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&router, "POST", &uri, json!({"url": "http://127.0.0.1:8080/"}), &ana).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, listed) = call(&router, "GET", &format!("/api/orgs/{org_id}/brand-kits"), Value::Null, &ana).await;
+    assert_eq!(listed["brand_kits"], json!([]));
+}
