@@ -238,9 +238,8 @@ async fn sandbox_project_wakes_a_stopped_sandbox_and_runs_the_command(pool: PgPo
         }
     });
     let ops = ServerSandboxOps::new(f.pool.clone()).for_tests(TEST_POLL, WAKE_ROOM);
-    let mut conn = f.pool.acquire().await.unwrap();
     let input = json!({ "project_id": f.project.to_string(), "command": "npm run check" });
-    let answer = run_command_with(&mut conn, &ops, owner_of(&f).await, input).await.unwrap();
+    let answer = run_command_with(&mut nomi_agent_core::Db::new(&f.pool), &ops, owner_of(&f).await, input).await.unwrap();
     worker.await.unwrap();
     assert_eq!(answer, "$ npm run check\nexit code 0\nall good");
     let desired: String = sqlx::query_scalar("SELECT desired FROM project_sandboxes WHERE project_id = $1").bind(f.project).fetch_one(&f.pool).await.unwrap();
@@ -252,9 +251,8 @@ async fn a_sandbox_that_stays_down_gives_the_starting_message(pool: PgPool) {
     let f = fixture(pool).await;
     sqlx::query("UPDATE project_sandboxes SET state = 'starting' WHERE project_id = $1").bind(f.project).execute(&f.pool).await.unwrap();
     let ops = ServerSandboxOps::new(f.pool.clone()).for_tests(TEST_POLL, Duration::from_millis(100));
-    let mut conn = f.pool.acquire().await.unwrap();
     let input = json!({ "project_id": f.project.to_string(), "command": "npm run check" });
-    let answer = run_command_with(&mut conn, &ops, owner_of(&f).await, input).await.unwrap();
+    let answer = run_command_with(&mut nomi_agent_core::Db::new(&f.pool), &ops, owner_of(&f).await, input).await.unwrap();
     assert_eq!(answer, SANDBOX_STARTING);
     assert_eq!(statuses(&f).await.len(), 0);
 }

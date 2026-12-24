@@ -23,7 +23,7 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(1883);
 
-    let pool = sqlx::PgPool::connect(&database_url).await.expect("failed to connect to database");
+    let pool = settings::database::connect(&database_url).await.expect("failed to connect to database");
     tracing::info!("connected to database");
     sqlx::migrate!("../../migrations").run(&pool).await.expect("failed to run migrations");
     // The first legal drafts, once (drafts only: Admin › Legal publishes them).

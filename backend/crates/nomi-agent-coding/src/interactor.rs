@@ -232,7 +232,8 @@ impl AgentCodeInteractor for WebContainerInteractor {
         if !runner_online(&mut conn, ctx.project_id).await.map_err(|e| e.to_string())? {
             return Ok(CommandStatus::NotOpen);
         }
-        queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, false).await
+        drop(conn);
+        queue_and_wait_run(self.workspace.pool(), ctx.project_id, &words, req.timeout, false).await
     }
 
     async fn ensure_dev_mode(&self, ctx: CodeContext, _timeout: Duration) -> Result<DevModeStatus, String> {

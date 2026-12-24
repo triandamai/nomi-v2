@@ -115,28 +115,25 @@ async fn run_task_command(pool: &PgPool, claimed: &ClaimedBackgroundTask) -> Bac
     let timeout = Duration::from_secs(claimed.timeout_seconds.max(1) as u64);
 
     if let Some(project_id) = claimed.project_id {
-        if let Ok(mut conn) = pool.acquire().await {
-            let runtime: Option<String> = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_optional(&mut *conn).await.ok().flatten();
-            let online = nomi_agent_coding::runtime::runner_online(&mut conn, project_id).await.unwrap_or(false);
-            if task_route(runtime.as_deref(), online) == TaskRoute::Project {
-                let input = json!({
-                    "project_id": project_id.to_string(),
-                    "command": claimed.command,
-                    "timeout_seconds": claimed.timeout_seconds,
-                });
-                let sandbox = nomi_server::sandbox_ops::ServerSandboxOps::new(pool.clone());
-                match nomi_agent_coding::runtime::run_command_with(&mut conn, &sandbox, claimed.user_id, input).await {
-                    Ok(output) => return parse_project_runner_output(output),
-                    Err(err) => {
-                        return BackgroundCommandOutcome {
-                            status: "failed",
-                            exit_code: None,
-                            output: err.clone(),
-                            error: Some(err),
-                        };
-                    }
-                }
+        let on_the_host = match pool.acquire().await {
+            Ok(mut conn) => {
+                let runtime: Option<String> = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_optional(&mut *conn).await.ok().flatten();
+                let online = nomi_agent_coding::runtime::runner_online(&mut conn, project_id).await.unwrap_or(false);
+                task_route(runtime.as_deref(), online) == TaskRoute::HostShell
             }
+            Err(_) => true,
+        };
+        if !on_the_host {
+            let input = json!({
+                "project_id": project_id.to_string(),
+                "command": claimed.command,
+                "timeout_seconds": claimed.timeout_seconds,
+            });
+            let sandbox = nomi_server::sandbox_ops::ServerSandboxOps::new(pool.clone());
+            return match nomi_agent_coding::runtime::run_command_with(&mut nomi_agent_core::Db::new(pool), &sandbox, claimed.user_id, input).await {
+                Ok(output) => parse_project_runner_output(output),
+                Err(err) => BackgroundCommandOutcome { status: "failed", exit_code: None, output: err.clone(), error: Some(err) },
+            };
         }
     }
 

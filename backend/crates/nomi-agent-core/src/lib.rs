@@ -15,6 +15,7 @@ pub use nomi_tool::content_block;
 pub mod context;
 pub mod crew;
 pub mod crew_talk;
+mod db;
 pub mod delegation;
 pub mod craft_rules;
 pub mod design_approval;
@@ -74,6 +75,7 @@ pub use background::{
 pub use code_interactor::{AgentCodeInteractor, CodeCapabilities, CodeContext, CodeEnvironmentKind, SharedCodeInteractor};
 pub use content_block::{ApprovalStatus, ContentBlock, FileWriteEntry, TableColumn, TableVariant, TodoItem, TodoStatus, ToolMedia, ToolOutcome};
 pub use dynamic_agent::{DynamicAgent, DynamicAgentRow};
+pub use db::Db;
 pub use engine::{
     crew_tool_definitions, resolve_tool_batch, run_agent_turn, LoopOutcome, ToolBatchOutcome,
     COMPLETE_TASK_TOOL_NAME, CREATE_AGENT_TOOL_NAME, FIND_TOOLS_TOOL_NAME, DELEGATE_TOOL_NAME,

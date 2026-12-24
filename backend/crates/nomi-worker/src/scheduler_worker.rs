@@ -162,10 +162,10 @@ pub async fn process_claimed_job(
     let started = async {
         let mut conn = pool.acquire().await?;
         let run = start_run(&mut conn, &job).await?;
-        Ok::<_, sqlx::Error>((conn, run))
+        Ok::<_, sqlx::Error>(run)
     };
-    let (mut conn, run) = match started.await {
-        Ok(started) => started,
+    let run = match started.await {
+        Ok(run) => run,
         Err(e) => {
             tracing::warn!(job_id = %job.id, error = %e, "scheduler worker: couldn't start a run");
             return;
@@ -175,7 +175,7 @@ pub async fn process_claimed_job(
     let task = if job.quiet { format!("{}\n\n{ONLY_WHEN_IT_MATTERS}", job.prompt) } else { job.prompt.clone() };
     let messages = vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: task }] }];
     let outcome = nomi_agent_core::run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(pool),
         mqtt.map(|m| (m, job.id)),
         s3,
         provider,
@@ -189,6 +189,11 @@ pub async fn process_claimed_job(
         REMINDER_MAX_TOKENS,
     )
     .await;
+
+    let mut conn = match pool.acquire().await {
+        Ok(conn) => conn,
+        Err(e) => return tracing::error!(error = %e, job_id = %job.id, "scheduler worker: no database to record how a run ended"),
+    };
 
     let recorded = match outcome {
         Ok(LoopOutcome::Reply { text, .. }) if job.quiet && text.contains(NOTHING_TO_REPORT) => routine_runs::finish(&mut conn, run, Ended::Quiet, None).await,

@@ -260,14 +260,8 @@ impl RemoteSandboxInteractor {
         if let Some(comment) = comment {
             words.push(comment.to_string());
         }
-        let mut conn = self
-            .workspace
-            .pool()
-            .acquire()
-            .await
-            .map_err(|e| e.to_string())?;
         let status = queue_and_wait_run(
-            &mut conn,
+            self.workspace.pool(),
             ctx.project_id,
             &words,
             Duration::from_secs(300),
@@ -352,8 +346,7 @@ impl AgentCodeInteractor for RemoteSandboxInteractor {
             }
         }
 
-        let mut conn = self.workspace.pool().acquire().await.map_err(|e| e.to_string())?;
-        queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, true).await
+        queue_and_wait_run(self.workspace.pool(), ctx.project_id, &words, req.timeout, true).await
     }
 
     async fn create_checkpoint(

@@ -26,7 +26,7 @@ use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
 #[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
-use nomi_agent_core::{SubAgent, Tool, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
@@ -238,6 +238,31 @@ impl SubAgent for CodingAgent {
         tools
     }
 
+    async fn execute_long_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value) -> Option<Result<ToolOutcome, String>> {
+        if name == PUBLISH_TOOL_NAME {
+            db.rest();
+            return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
+        }
+        if RELAY_TOOL_NAMES.contains(&name) || name == "read_guide" {
+            return None;
+        }
+        let Some(interactor) = &self.code_interactor else {
+            return match name {
+                "run_command" => Some(runtime::run_command_with(db, self.sandbox_ops.as_ref(), ctx.user_id, input.clone()).await.map(ToolOutcome::text)),
+                _ => None,
+            };
+        };
+        db.rest();
+        let outcome = match interactor::execute_tool(interactor.as_ref(), ctx.user_id, name, input.clone()).await {
+            Ok(outcome) => outcome,
+            Err(e) => return Some(Err(e)),
+        };
+        Some(match db.conn().await {
+            Ok(conn) => Ok(relay::after_write(conn, &self.storage, self.relay_ops.as_ref(), ctx.user_id, name, input, outcome).await),
+            Err(e) => Err(e.to_string()),
+        })
+    }
+
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -247,18 +272,11 @@ impl SubAgent for CodingAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
-        if name == PUBLISH_TOOL_NAME {
-            return publish_from_tool(self.project_ops.as_ref(), user_id, &self.display_name(), &input).await.map(ToolOutcome::text);
-        }
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
         let outcome = if name == "read_guide" {
             guides::read_guide(&input).map(ToolOutcome::text)?
-        } else if let Some(interactor) = &self.code_interactor {
-            interactor::execute_tool(interactor.as_ref(), user_id, name, input.clone()).await?
-        } else if name == "run_command" {
-            runtime::run_command_with(conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else if name == ENSURE_DEV_MODE_TOOL_NAME {
             interactor::ensure_dev_mode_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else if name == GET_PREVIEW_URL_TOOL_NAME {

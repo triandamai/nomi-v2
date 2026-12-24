@@ -4281,6 +4281,7 @@ dependencies = [
 name = "nomi-turn"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "nomi-agent-chitchat",
  "nomi-agent-core",

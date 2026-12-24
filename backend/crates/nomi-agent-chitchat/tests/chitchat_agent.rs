@@ -53,7 +53,6 @@ async fn seed_user(pool: &PgPool) -> Uuid {
 #[sqlx::test(migrations = "../../migrations")]
 async fn end_turn_returns_the_reply_and_queues_the_exchange_to_learn_from(pool: PgPool) {
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // First response answers the user. The second is the memory extraction, which the memory
     // worker runs later from the queued exchange (ChitchatAgent::uses_memory() is true), never
@@ -63,7 +62,7 @@ async fn end_turn_returns_the_reply_and_queues_the_exchange_to_learn_from(pool: 
     let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -109,13 +108,12 @@ async fn end_turn_returns_the_reply_and_queues_the_exchange_to_learn_from(pool: 
 #[sqlx::test(migrations = "../../migrations")]
 async fn provider_failure_returns_an_error_and_extracts_no_memory(pool: PgPool) {
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::failure("provider unavailable");
     let embedder = FakeEmbeddingProvider::success(make_embedding(0.5));
     let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
 
     let result = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -161,13 +159,12 @@ async fn retrieved_memories_are_folded_into_the_system_prompt_and_reported_as_us
     .await
     .unwrap();
 
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Got it, no meat!"), text_response("NONE")]);
     let embedder = FakeEmbeddingProvider::success(make_embedding(1.0));
     let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -200,13 +197,12 @@ async fn retrieved_memories_are_folded_into_the_system_prompt_and_reported_as_us
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_failing_embedding_provider_does_not_prevent_a_normal_reply(pool: PgPool) {
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Still here!"), text_response("NONE")]);
     let embedder = FakeEmbeddingProvider::failure("embeddings unavailable");
     let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -248,14 +244,13 @@ async fn a_stored_personality_is_folded_into_chitchats_system_prompt(pool: PgPoo
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Fine, whatever."), text_response("NONE")]);
     let embedder = FakeEmbeddingProvider::success(make_embedding(0.5));
     let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,

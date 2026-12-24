@@ -93,7 +93,6 @@ async fn seed_user(pool: &PgPool) -> Uuid {
 async fn crew_agent_can_start_background_task_and_work_on_another_task_while_waiting(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(CrewSpecialistAgent)]));
     let provider = FakeLlmProvider::sequence(vec![
@@ -134,7 +133,7 @@ async fn crew_agent_can_start_background_task_and_work_on_another_task_while_wai
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,

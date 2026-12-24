@@ -181,6 +181,7 @@ pub const LEFT_OUT: &[LeftOut] = &[
     left_out("quota_alerts", HOUSEKEEPING),
     left_out("user_home_visits", HOUSEKEEPING),
     left_out("project_presence", HOUSEKEEPING),
+    left_out("chat_leases", HOUSEKEEPING),
     left_out("memory_upkeep", HOUSEKEEPING),
     left_out("agent_stop_requests", HOUSEKEEPING),
     left_out("agent_events", HOUSEKEEPING),

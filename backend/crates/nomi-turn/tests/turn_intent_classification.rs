@@ -28,8 +28,7 @@ async fn classifies_money_intent(pool: PgPool) {
     let provider = FakeLlmProvider::success(text_response("money"));
     let registry = registry();
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
-    let mut conn = pool.acquire().await.unwrap();
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "how much did I spend on food this month?").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "how much did I spend on food this month?").await;
     assert_eq!(agent.agent_type(), "money");
 }
 
@@ -38,8 +37,7 @@ async fn classifies_chitchat_intent(pool: PgPool) {
     let provider = FakeLlmProvider::success(text_response("chitchat"));
     let registry = registry();
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
-    let mut conn = pool.acquire().await.unwrap();
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "how's the weather today?").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "how's the weather today?").await;
     assert_eq!(agent.agent_type(), "chitchat");
 }
 
@@ -48,8 +46,7 @@ async fn is_case_and_whitespace_insensitive(pool: PgPool) {
     let provider = FakeLlmProvider::success(text_response("  Money  \n"));
     let registry = registry();
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
-    let mut conn = pool.acquire().await.unwrap();
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "budget please").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "budget please").await;
     assert_eq!(agent.agent_type(), "money");
 }
 
@@ -58,8 +55,7 @@ async fn unrecognized_text_falls_back_to_chitchat(pool: PgPool) {
     let provider = FakeLlmProvider::success(text_response("something else entirely"));
     let registry = registry();
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
-    let mut conn = pool.acquire().await.unwrap();
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "anything").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "anything").await;
     assert_eq!(agent.agent_type(), "chitchat");
 }
 
@@ -68,7 +64,6 @@ async fn provider_failure_falls_back_to_chitchat(pool: PgPool) {
     let provider = FakeLlmProvider::failure("provider down");
     let registry = registry();
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
-    let mut conn = pool.acquire().await.unwrap();
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "anything").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "anything").await;
     assert_eq!(agent.agent_type(), "chitchat");
 }

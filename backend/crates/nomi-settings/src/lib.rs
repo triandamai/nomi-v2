@@ -1,5 +1,6 @@
 pub mod config;
 pub mod crypto;
+pub mod database;
 pub mod llm_models;
 pub mod model_choices;
 pub mod provider_connections;

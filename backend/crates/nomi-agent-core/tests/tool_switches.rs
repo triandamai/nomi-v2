@@ -109,10 +109,9 @@ async fn run(pool: &PgPool, provider: &FakeLlmProvider) -> LoopOutcome {
 
 async fn run_as<const CUSTOM: bool>(pool: &PgPool, provider: &FakeLlmProvider) -> LoopOutcome {
     let (session_id, user_id, agent_session_id) = seed(pool).await;
-    let mut conn = pool.acquire().await.unwrap();
     let embedding = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(TestAgent::<CUSTOM>)]));
-    run_agent_turn(&mut conn, None, None, provider, &embedding, &registry, &TestAgent::<CUSTOM>, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, provider, &embedding, &registry, &TestAgent::<CUSTOM>, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap()
 }

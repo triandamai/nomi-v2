@@ -259,12 +259,14 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
     // A task can carry the user's files (the Files agent passes their tags along).
     nomi_agent_core::attachments::expand_messages(&mut conn, claimed.user_id, &mut messages).await;
 
+    drop(conn);
+
     // A stalled model or command mustn't hold a delegation slot forever.
     let limit = nomi_turn::delegation_time_limit().await;
     let outcome = match tokio::time::timeout(
         limit,
         nomi_agent_core::run_agent_turn(
-            &mut conn,
+            &mut nomi_agent_core::Db::new(pool),
             Some((mqtt, claimed.id)),
             s3.as_ref(),
             provider.as_ref(),
@@ -281,12 +283,13 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
     .await
     {
         Ok(outcome) => outcome,
-        Err(_) => {
-            // The run was dropped mid-step, maybe mid-query: carry on with a fresh connection.
-            if let Ok(fresh) = pool.acquire().await {
-                conn = fresh;
-            }
-            Err(nomi_agent_core::TurnError::TimedOut(limit))
+        Err(_) => Err(nomi_agent_core::TurnError::TimedOut(limit)),
+    };
+    let mut conn = match pool.acquire().await {
+        Ok(conn) => conn,
+        Err(e) => {
+            fail_and_notify(pool, mqtt, claimed.id, claimed.session_id, &e.to_string()).await;
+            return;
         }
     };
 
@@ -300,6 +303,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
     // How it went, for the person wherever they are in the app (not when they stopped it).
     let ended = if outcome.is_err() { nomi_turn::activity::Ended::Failed } else { nomi_turn::activity::Ended::Completed };
     let stopped = matches!(outcome, Ok(LoopOutcome::Cancelled));
+    let mut failure = None;
     match outcome {
                 Ok(LoopOutcome::Reply { text, .. }) | Ok(LoopOutcome::Completed { summary: text, .. }) | Ok(LoopOutcome::Posted { text, .. }) => {
                     // A build ends with what its checks showed on the final files, whatever the
@@ -336,7 +340,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                     )
                     .bind(claimed.id)
                     .bind(&text)
-                    .execute(pool)
+                    .execute(&mut *conn)
                     .await;
 
                     let _ = mqtt.publish(claimed.session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id: claimed.id }).await;
@@ -361,7 +365,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                     )
                     .bind(claimed.id)
                     .bind(format!("Handed to {target_agent}"))
-                    .execute(pool)
+                    .execute(&mut *conn)
                     .await;
                     let _ = mqtt.publish(claimed.session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id: claimed.id }).await;
                 }
@@ -378,7 +382,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                     )
                     .bind(claimed.id.to_string())
                     .bind(message_id.to_string())
-                    .execute(pool)
+                    .execute(&mut *conn)
                     .await;
                     let notice = format!(
                         "The {} agent is waiting on your approval for a tool call before it can continue.",
@@ -396,7 +400,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                     )
                     .bind(claimed.id)
                     .bind(&text)
-                    .execute(pool)
+                    .execute(&mut *conn)
                     .await;
                     let _ = mqtt.publish(claimed.session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id: claimed.id }).await;
                 }
@@ -408,7 +412,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                         "UPDATE agent_delegations SET status = 'cancelled', completed_at = now() WHERE id = $1 AND status = 'processing'",
                     )
                     .bind(claimed.id)
-                    .execute(pool)
+                    .execute(&mut *conn)
                     .await;
                     let _ = mqtt.publish(claimed.session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id: claimed.id }).await;
                 }
@@ -424,8 +428,12 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
                     // An error bubble that can hand the same task back (or, out of allowance, the
                     // card saying where to go next).
                     post_with_blocks(&mut conn, mqtt, claimed.session_id, agent.display_name().as_ref(), &sorry, Some(e.notice_blocks(Some(RetryTarget::Delegation { delegation_id: claimed.id })))).await;
-                    fail_and_notify(pool, mqtt, claimed.id, claimed.session_id, &e.to_string()).await;
+                    failure = Some(e.to_string());
                 }
+            }
+            drop(conn);
+            if let Some(error) = failure {
+                fail_and_notify(pool, mqtt, claimed.id, claimed.session_id, &error).await;
             }
             if !stopped {
                 nomi_turn::activity::announce(pool, mqtt, claimed.session_id, claimed.user_id, ended).await;

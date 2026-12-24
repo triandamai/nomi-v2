@@ -6,6 +6,7 @@ use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole, StopR
 use nomi_embedding::EmbeddingProvider;
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
 
+use crate::db::Db;
 use crate::error::TurnError;
 use crate::locale::Locale;
 use crate::memory;
@@ -202,7 +203,7 @@ async fn learn_from_turn(
 /// The whole turn is one reply (`crate::reply`): what its tools change is grouped by it.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_agent_turn(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -216,7 +217,7 @@ pub async fn run_agent_turn(
     max_tokens: u32,
 ) -> Result<LoopOutcome, TurnError> {
     crate::reply::within_reply(run_agent_turn_in_reply(
-        conn,
+        db,
         mqtt,
         s3,
         provider,
@@ -234,7 +235,7 @@ pub async fn run_agent_turn(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_agent_turn_in_reply(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -252,6 +253,7 @@ async fn run_agent_turn_in_reply(
     let provider = own_model.as_deref().unwrap_or(provider);
     let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
     end_on_the_person(&mut messages);
+    let conn = db.conn().await?;
     let mut tools = agent.tools();
     let mut own_tools = always_on_own_tools(agent);
     let chat_tools = agent.chat_tools(conn, session_id, user_id, &messages).await;
@@ -529,6 +531,7 @@ async fn run_agent_turn_in_reply(
             }
             tracing::info!(%session_id, %agent_session_id, agent = %agent_type, steps = turn_idx, "agent still making progress at its step limit: carrying on");
         }
+        let conn = db.conn().await?;
         if crate::stop::is_stop_requested(conn, user_id, session_id, &agent_type, started_at).await {
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
@@ -559,13 +562,11 @@ async fn run_agent_turn_in_reply(
             reasoning_effort,
         };
 
-        // The LLM call happens outside any DB transaction: holding a transaction open across
-        // a slow network round trip would needlessly extend how long this connection's locks
-        // are held.
         // A provider that can't be reached, is overloaded or rate limited is tried again (up to
         // LLM_MAX_ATTEMPTS), and the person sees the retry and its countdown instead of a silent
         // wait. A response that already started streaming isn't retried: they've seen part of it.
         let mut attempt: u32 = 1;
+        db.rest();
         let llm_started = std::time::Instant::now();
         let response = loop {
             let streamed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -615,26 +616,31 @@ async fn run_agent_turn_in_reply(
                     tracing::warn!(%session_id, attempt, error = %e, "model call failed; retrying in {delay:?}");
                     let retry_at = chrono::Utc::now() + chrono::Duration::from_std(delay).unwrap_or_default();
                     let detail = serde_json::json!({ "attempt": attempt + 1, "max": LLM_MAX_ATTEMPTS, "retry_at": retry_at }).to_string();
-                    update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_RETRYING, Some(&detail)).await;
+                    update_agent_phase(db.conn().await?, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_RETRYING, Some(&detail)).await;
+                    db.rest();
                     // Waits in short steps so a stop still lands quickly.
                     let mut waited = std::time::Duration::ZERO;
                     while waited < delay {
                         let step = std::time::Duration::from_millis(500).min(delay - waited);
                         tokio::time::sleep(step).await;
                         waited += step;
+                        let conn = db.conn().await?;
                         if crate::stop::is_stop_requested(conn, user_id, session_id, &agent_type, started_at).await {
                             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
                             return Ok(LoopOutcome::Cancelled);
                         }
+                        db.rest();
                     }
                     attempt += 1;
-                    update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None).await;
+                    update_agent_phase(db.conn().await?, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None).await;
+                    db.rest();
                 }
                 Err(e) => return Err(TurnError::LlmCallFailed(e)),
             }
         };
         timings.steps += 1;
         timings.llm_ms += llm_started.elapsed().as_millis() as u64;
+        let conn = db.conn().await?;
 
         // The LLM call is the slow step, so this is where a stop most often lands: drop the
         // response instead of replying or running its tools.
@@ -801,8 +807,9 @@ async fn run_agent_turn_in_reply(
         }
 
         let tools_started = std::time::Instant::now();
-        let batch_outcome = resolve_tool_batch_in_reply(conn, mqtt, s3, Some(provider), Some(embedding_provider), registry, agent, session_id, agent_session_id, user_id, &pending_tool_use_blocks, &messages, &[]).await?;
+        let batch_outcome = resolve_tool_batch_in_reply(db, mqtt, s3, Some(provider), Some(embedding_provider), registry, agent, session_id, agent_session_id, user_id, &pending_tool_use_blocks, &messages, &[]).await?;
         timings.tools_ms += tools_started.elapsed().as_millis() as u64;
+        let conn = db.conn().await?;
         match batch_outcome {
             ToolBatchOutcome::AwaitingApproval { message_id } => {
                 tracing::info!(%session_id, %agent_session_id, %message_id, "agent turn paused awaiting approval");
