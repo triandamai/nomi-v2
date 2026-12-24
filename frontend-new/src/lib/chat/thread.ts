@@ -176,3 +176,23 @@ export function turnDuration(askedAt: string | null, repliedAt: string): string 
 	if (!askedAt) return undefined;
 	return workingFor(Date.parse(repliedAt) - Date.parse(askedAt));
 }
+
+export type SavedWork = { reasoning: string[]; activities: ThinkingStep[] };
+
+export function withLiveWork(entries: ThreadEntry[], live: string[]): { shown: ThreadEntry[]; saved: Record<string, SavedWork> } {
+	const asked = entries.findLastIndex((entry) => entry.type === 'user');
+	const saved: Record<string, SavedWork> = {};
+	const shown = entries.filter((entry, index) => {
+		if (index <= asked || entry.type !== 'reply' || !entry.thinkingOnly) return true;
+		const agent = entry.message.agent_display_name ?? 'Nomi';
+		if (!live.includes(agent)) return true;
+		saved[agent] = { reasoning: entry.reasoning, activities: entry.activities };
+		return false;
+	});
+	return { shown, saved };
+}
+
+export const allSteps = (saved: ThinkingStep[], live: ThinkingStep[]): ThinkingStep[] => [
+	...saved.filter((step) => !live.some((now) => now.kind === step.kind && now.target === step.target)),
+	...live,
+];

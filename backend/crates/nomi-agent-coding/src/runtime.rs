@@ -389,6 +389,7 @@ pub async fn build_state(conn: &mut PgConnection, project_id: Uuid) -> Result<Bu
            EXISTS(SELECT 1 FROM agent_plans a WHERE a.session_id = p.session_id) \
              OR EXISTS(SELECT 1 FROM agent_sessions s WHERE s.session_id = p.session_id AND s.agent_type = $3), \
            EXISTS(SELECT 1 FROM agent_delegations d WHERE d.session_id = p.session_id AND d.target_agent_type = $2 AND d.status NOT IN ('pending', 'claimed', 'processing')) \
+             OR p.status = 'ready' \
          FROM projects p WHERE p.id = $1",
     )
     .bind(project_id)

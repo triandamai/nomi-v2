@@ -23,7 +23,7 @@
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
-	import { threadEntries, turnDuration } from '$lib/chat/thread';
+	import { allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
 	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
 	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
@@ -325,12 +325,11 @@
 	const mainThinking = $derived(mainStream?.thinking ?? '');
 	const showsLive = $derived(working || Boolean(turn.end) || writtenText !== '' || turn.settling.length > 0);
 	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
-	const liveThinkers = $derived(showsLive ? turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi') : []);
-	const entries = $derived(
-		threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }).filter(
-			(entry, index, all) => !(entry.type === 'reply' && entry.thinkingOnly && liveThinkers.includes(nameOf(entry.message)) && !all.slice(index).some((later) => later.type === 'user')),
-		),
+	const liveNames = $derived(
+		showsLive ? [...(turn.end?.status === 'interrupted' ? [] : [liveAgent ?? 'Nomi']), ...turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi')] : [],
 	);
+	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }), liveNames));
+	const entries = $derived(thread.shown);
 	const crew = $derived(mentionOptions(data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
 		crew.map((option) => {
@@ -1338,7 +1337,10 @@
 		return m.phase_working();
 	});
 	const stepsOf = (stream: AgentStream | null): ThinkingStep[] =>
-		turn.activities.filter((step) => !stream || step.by === stream.key).map((step) => ({ tool: workVerb(step.tool), target: step.target, kind: step.kind }));
+		allSteps(
+			thread.saved[(stream ? stream.agent : liveAgent) ?? 'Nomi']?.activities ?? [],
+			turn.activities.filter((step) => !stream || step.by === stream.key).map((step) => ({ tool: workVerb(step.tool), target: step.target, kind: step.kind })),
+		);
 	const linesOf = (stream: AgentStream | null) => (stream?.reply.file?.lines ? m.work_lines({ count: String(stream.reply.file.lines) }) : undefined);
 	function workingLabel(stream: AgentStream | null): string {
 		if (stream?.reply.file && stream.reply.tool) return workLabel(stream.reply.tool.name, stream.reply.file.path);
@@ -2511,7 +2513,7 @@
 					</div>
 					<div class="cv-v4-rbody">
 						{#if stream.thinking}
-							<ThinkingTimeline working={!stream.reply.text} labels={thinkingLabels(stream)} meta={linesOf(stream)} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+							<ThinkingTimeline working={!stream.reply.text} labels={thinkingLabels(stream)} meta={linesOf(stream)} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={[...stepsOf(stream), ...v4ThinkingSteps([stream.thinking])]} />
 						{/if}
 						{#if stream.reply.text}
 							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{stream.reply.text}</p>
@@ -2526,7 +2528,8 @@
 				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
 					{@const liveActivities = stepsOf(mainStream)}
-					{#if mainThinking || liveActivities.length > 0}
+					{@const thoughts = mainThinking ? [mainThinking] : (thread.saved[liveName]?.reasoning ?? [])}
+					{#if thoughts.length > 0 || liveActivities.length > 0}
 						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
 							<ThinkingTimeline
 								working={!writtenText && working}
@@ -2535,7 +2538,7 @@
 								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
 								steps={[
 									...liveActivities,
-									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
+									...v4ThinkingSteps(thoughts),
 								]}
 							/>
 						</div>

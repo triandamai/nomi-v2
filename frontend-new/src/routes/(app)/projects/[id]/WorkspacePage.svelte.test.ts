@@ -1045,6 +1045,18 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
+	it('looks at the project again once the crew finishes, so a new build can be previewed', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		chatFeeds.length = 0;
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({}) } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+
+		invalidated.length = 0;
+		chatFeeds[0].event({ kind: 'ChatSettled', outcome: 'done', waiting: null, agent: 'Koda' });
+		expect(invalidated).toContain('app:workspace-project');
+	});
+
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();

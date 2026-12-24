@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RenderedMessage } from '$lib/adapters/api';
-import { repeatsCard, threadEntries, turnDuration } from './thread';
+import { repeatsCard, threadEntries, turnDuration, withLiveWork } from './thread';
 
 let clock = 0;
 function msg(partial: Partial<RenderedMessage> & { at?: string }): RenderedMessage {
@@ -162,3 +162,23 @@ describe('a to-do list reply', () => {
 	});
 });
 
+
+describe('withLiveWork', () => {
+	const wrote = (path: string) => msg({ content: `Wrote ${path}`, content_blocks: [{ kind: 'file_write', path, content: 'a\nb', previous_content: null }], agent_display_name: 'Koda' });
+
+	it('hands the saved steps of who is working to their live reply', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const entries = threadEntries([user, wrote('menu.html'), wrote('keranjang.html')], options);
+		const { shown, saved } = withLiveWork(entries, ['Koda']);
+		expect(shown.map((entry) => entry.type)).toEqual(['day', 'user']);
+		expect(saved.Koda.activities.map((step) => step.target)).toEqual(['menu.html', 'keranjang.html']);
+	});
+
+	it('leaves everyone else’s steps, and an earlier turn’s, where they are', () => {
+		const first = msg({ sender: 'user', agent_display_name: null });
+		const old = wrote('menu.html');
+		const second = msg({ sender: 'user', agent_display_name: null });
+		expect(withLiveWork(threadEntries([first, old, second], options), ['Koda']).shown).toHaveLength(4);
+		expect(withLiveWork(threadEntries([first, old], options), ['Sora']).shown).toHaveLength(3);
+	});
+});

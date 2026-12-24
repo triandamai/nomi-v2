@@ -237,6 +237,7 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
             if let Some(message_id) = outcome.message_id {
                 nomi_server::user_events::announce_chat_reply(&turns.pool, &turns.mqtt, user_id, outcome.session_id, message_id, &outcome.reply);
             }
+            finish_build_in_chat(&turns.pool, outcome.session_id).await;
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, outcome.session_id, user_id, nomi_turn::activity::Ended::Completed).await;
             tracing::info!(resume_id = %claimed.id, "worker: approval resume completed");
         }
@@ -363,6 +364,7 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
     match result {
         Ok(outcome) => {
             let _ = queue::mark_completed(&turns.pool, claimed.id).await;
+            finish_build_in_chat(&turns.pool, claimed.session_id).await;
             let _ = turns.mqtt
                 .publish(
                     claimed.session_id,
@@ -388,6 +390,20 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, claimed.session_id, user_id, nomi_turn::activity::Ended::Failed).await;
             tracing::warn!(job_id = %claimed.id, error = %e, "worker: turn job failed");
         }
+    }
+}
+
+async fn finish_build_in_chat(pool: &PgPool, session_id: Uuid) {
+    let settled = nomi_turn::activity::chat_activity(pool, session_id, nomi_turn::activity::Ended::Completed).await;
+    if !matches!(settled, Ok(Some(nomi_realtime::UserEnvelope::ChatActivity { waiting: None, .. }))) {
+        return;
+    }
+    let finished = match pool.acquire().await {
+        Ok(mut conn) => nomi_agent_coding::report::finish_chat_build(&mut conn, session_id).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = finished {
+        tracing::warn!(%session_id, error = %e, "worker: couldn't tell whether the build in this chat is done");
     }
 }
 

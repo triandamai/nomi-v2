@@ -1224,7 +1224,7 @@ export class Workspace {
 				this.view = 'design';
 			}
 			void invalidate('app:workspace-project');
-		}
+		} else if (event.kind === 'ChatSettled') void invalidate('app:workspace-project');
 	};
 	handleChatResumed = () => {
 		this.soraTracker = createSoraTracker();

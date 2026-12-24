@@ -208,6 +208,19 @@ describe('a reply while it is written', () => {
 		expect(host.textContent).not.toContain('+page.svelte');
 	});
 
+	it('keeps one Koda block while the pages come in', async () => {
+		answers.f1 = async () =>
+			json({ ...reply('f1', '📝 Wrote `menu.html`'), content_blocks: [{ kind: 'file_write', path: 'menu.html', content: '<h1>Menu</h1>', previous_content: null }], created_at: '2026-12-24T10:00:09Z' });
+		status = { agent_session_id: 'koda', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null };
+		const socket = await openChat();
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', agent_display_name: 'Koda', phase: 'calling_tool', detail: 'write_file', subject: 'menu.html' });
+		socket.say({ kind: 'MessageCreated', message_id: 'f1' });
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', agent_display_name: 'Koda', phase: 'calling_tool', detail: 'write_file', subject: 'keranjang.html' });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(host.querySelectorAll('article[aria-label="Koda"]').length).toBe(1);
+		await expect.element(page.getByText(/2 (steps|langkah)/)).toBeVisible();
+	});
+
 	it('says one calm line when the connection drops, then goes on where Koda is', async () => {
 		const socket = await openChat();
 		socket.say(text('Menu dulu, '));
