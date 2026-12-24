@@ -60,6 +60,7 @@ import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
+import { editingApi } from '$lib/canvas/api';
 import { Canvas } from '$lib/canvas/canvas.svelte';
 import type { CanvasTool } from '$lib/canvas/modes';
 import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
@@ -1318,7 +1319,7 @@ export class Workspace {
 		const pin = readPin(raw);
 		if (pin) return this.placePin(pin);
 		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
-		if (msg.type !== 'nomi:preview-state') return;
+		if (msg.type !== 'nomi:preview-state' || this.#backToPlace(msg.path)) return;
 		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
 		const scrollY = typeof msg.scrollY === 'number' && Number.isFinite(msg.scrollY) ? Math.max(0, msg.scrollY) : this.previewFocus.scrollY;
 		const path = typeof msg.path === 'string' && msg.path ? msg.path.slice(0, 300) : this.previewFocus.path;
@@ -1337,7 +1338,31 @@ export class Workspace {
 	readonly canvas = new Canvas(
 		(message) => this.previewFrame?.contentWindow?.postMessage(message, '*'),
 		() => this.canvasTools,
+		{ ...editingApi(() => this.projectId), saved: (saved) => this.#onEditsSaved(saved) },
 	);
+	#returnTo: { scrollX: number; scrollY: number; path: string; tries: number } | null = null;
+	frameLoading = () => {
+		if (this.canvas.mode === 'edit') this.#returnTo ??= { ...this.previewFocus, tries: 3 };
+		this.canvas.loading();
+	};
+	#backToPlace(path: unknown): boolean {
+		const back = this.#returnTo;
+		if (!back) return false;
+		back.tries -= 1;
+		if (path === back.path || back.tries === 0) this.#returnTo = null;
+		this.previewFrame?.contentWindow?.postMessage({ type: 'nomi:preview-sync', scrollX: back.scrollX, scrollY: back.scrollY, path: back.path }, '*');
+		return true;
+	}
+	#onEditsSaved = ({ version, before }: { version: number | null; before: number | null }) => {
+		if (version !== null) void invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_saved(), ...(before !== null && { action: { label: m.canvas_restore(), onclick: () => void this.restoreBefore(before) } }) });
+	};
+	restoreBefore = async (before: number) => {
+		const response = await fetch(`/projects/${this.projectId}/versions/${before}/restore`, { method: 'POST' }).catch(() => null);
+		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.canvas_restore_failed() });
+		await invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_restored() });
+	};
 	comments = $state<PreviewComment[]>([]);
 	commentsLoading = $state(false);
 	commentsError = $state<string | null>(null);
@@ -1485,7 +1510,7 @@ export class Workspace {
 		return this.#readingQueue;
 	}
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
-	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['select', 'draw', 'comment']);
+	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
 	readonly line = $derived(askLine(this.asks));
 	readonly movable = $derived(this.viewer ? -1 : movableAsk(this.asks));
 	async letFirst(index: number) {

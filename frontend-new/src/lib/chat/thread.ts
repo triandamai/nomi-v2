@@ -1,6 +1,7 @@
 import type { RenderedMessage } from '$lib/adapters/api';
 import { dayKey, dayLabel } from './dates';
 import { failureOf, type Failure } from './failure';
+import { handEditOf, type HandEdit } from './handEdit';
 import { groupReasoning } from './reasoning';
 import type { ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 import { workingFor } from './thinking';
@@ -14,6 +15,7 @@ export type ThreadEntry =
 	| { type: 'day'; key: string; label: string }
 	| { type: 'new'; count: number }
 	| { type: 'user'; message: RenderedMessage; latest: boolean }
+	| { type: 'edit'; message: RenderedMessage; edit: HandEdit }
 	| {
 			type: 'reply';
 			message: RenderedMessage;
@@ -160,6 +162,8 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 			entries.push({ type: 'user', message, latest });
 			return;
 		}
+		const edit = handEditOf(message);
+		if (edit) return void entries.push({ type: 'edit', message, edit });
 		const offered = suggestionsOf(message);
 		if (offered) {
 			const before = entries.findLast((entry) => entry.type === 'reply');

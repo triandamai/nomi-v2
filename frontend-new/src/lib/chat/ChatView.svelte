@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
-	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, WifiOff, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, PenLine, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, WifiOff, X } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -23,6 +23,7 @@
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
+	import { handEditLine } from '$lib/chat/handEdit';
 	import { type ThreadEntry, allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
 	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
@@ -110,6 +111,9 @@
 		about?: AboutPart[];
 		onaboutremove?: (id: string) => void;
 		onaboutsent?: () => void;
+		version?: number | null;
+		me?: string;
+		onrestore?: (before: number) => void;
 		/**
 		 * The chat moved on: a message came in or was sent, a turn started, ended or was moved up. The
 		 * workspace reads its line of asks again (Invite & build together TnwQT, step 9).
@@ -127,7 +131,7 @@
 		placeholder?: string;
 		buildable?: boolean;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -2211,6 +2215,16 @@
 						<span class="cv-v4-divider-label">{newLabel}</span>
 						<span class="cv-v4-divider-line" aria-hidden="true"></span>
 					</div>
+				{:else if entry.type === 'edit'}
+					<div class="cv-v4-by-hand">
+						<Icon icon={PenLine} size={14} />
+						<div>
+							<p>{handEditLine(entry.edit, me)}</p>
+							{#if onrestore && entry.edit.version === version}
+								<V4Button size="sm" variant="ghost" onclick={() => onrestore(entry.edit.before)}>{m.canvas_restore()}</V4Button>
+							{/if}
+						</div>
+					</div>
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
@@ -3651,6 +3665,36 @@
 		flex: 1;
 		height: 1px;
 		background: var(--nv-border);
+	}
+
+	.cv-v4-by-hand {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 8px;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-control);
+		line-height: 1.5;
+	}
+
+	.cv-v4-by-hand > :global(:first-child) {
+		margin-top: 3px;
+	}
+
+	.cv-v4-by-hand > div {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 16px;
+	}
+
+	.cv-v4-by-hand p {
+		min-width: 0;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.cv-v4-by-hand :global(button) {
+		margin-inline-start: -8px;
 	}
 
 	.cv-v4-divider-label {

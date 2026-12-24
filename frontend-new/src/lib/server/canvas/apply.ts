@@ -1,10 +1,11 @@
 import MagicString from 'magic-string';
+import type { Place } from '$lib/canvas/bridge';
 import type { Change, Edit, Refused, Why } from '$lib/canvas/edits';
 import { choiceOf, type StyleId } from '$lib/canvas/styles';
 import type { ThemeSet } from '$lib/canvas/theme';
 import { changeClasses } from './classes';
-import { type Attribute, isPiece, languageOf, type Part, type Piece, readerFor, shown, type Words } from './code';
-import { type Found, isInside, locate, partAt, type ReadFile, type Source, Sources, type Spot } from './locate';
+import { type Attribute, isPiece, languageOf, type Part, type Piece, readerFor, shown, type Span, type Words } from './code';
+import { type Found, isInside, locate, offsetOf, partAt, type ReadFile, type Source, Sources, type Spot } from './locate';
 import { changeTheme, findTheme } from './theme';
 
 export type ChangedFile = { content: string; before: string; what: string[] };
@@ -107,15 +108,22 @@ function leadOf(text: string, start: number): number {
 	return at;
 }
 
+function pastIn(source: Source, part: Part, past: Place | null): Span | undefined {
+	if (!past || !('line' in past)) return undefined;
+	const spots = [past, ...(past.usedAt ?? [])].filter((spot) => spot.path === source.path).map((spot) => offsetOf(source.text, spot));
+	return part.neighbours.find((one) => spots.some((spot) => spot >= one.start && spot < one.end));
+}
+
 function orderStep(source: Source, part: Part, change: Extract<Change, { kind: 'move' | 'copy' | 'remove' }>): Step | Why {
 	if (!part.loose || part.repeated) return 'not_supported';
 	const lead = leadOf(source.text, part.start);
 	if (change.kind === 'remove') return { source, late: true, do: ({ magic }) => void magic.remove(lead, part.end) };
 	if (change.kind === 'copy') return { source, late: true, do: ({ magic }) => void magic.appendLeft(part.end, source.text.slice(lead, part.start) + magic.slice(part.start, part.end)) };
 	const at = part.neighbours.findIndex((one) => one.start === part.start);
-	const target = part.neighbours[Math.min(part.neighbours.length - 1, Math.max(0, at + change.steps))];
+	const past = pastIn(source, part, change.past ?? null);
+	const target = past ?? part.neighbours[Math.min(part.neighbours.length - 1, Math.max(0, at + change.steps))];
 	if (!target || target.start === part.start) return 'not_supported';
-	const to = change.steps > 0 ? target.end : leadOf(source.text, target.start);
+	const to = target.start > part.start ? target.end : leadOf(source.text, target.start);
 	return { source, late: true, do: ({ magic }) => void magic.move(lead, part.end, to) };
 }
 

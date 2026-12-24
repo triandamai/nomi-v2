@@ -69,6 +69,11 @@ describe('the theme of an app', () => {
 		expect(next).toBe(SHADCN.replace('222.2 47.4% 11.2%', '175.3 77.4% 26.1%'));
 	});
 
+	it('shows a colour the way the app reads it, before it is saved', async () => {
+		const found = await theme('app/globals.css', SHADCN);
+		expect(themeCss(found, { colours: { primary: { light: '#0f766e', dark: null } } })).toContain('--primary:175.3 77.4% 26.1% !important;');
+	});
+
 	it('dark follows', () => {
 		const before = { name: 'primary', light: '#116bb5', dark: '#4c9deb' };
 		const dark = darkOf('#0f766e', before)!;

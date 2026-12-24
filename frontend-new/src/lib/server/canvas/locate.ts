@@ -48,7 +48,7 @@ const isPlainTag = (tag: string) => /^[a-z][a-z0-9-]*$/.test(tag) || /^h[1-6]$/.
 const fits = (part: Part, tag: string) => !isPlainTag(part.tag) || part.tag === tag.toLowerCase();
 const says = (part: Part, text: string | null) => text !== null && isPiece(part.words) && shown(part.words.text) === text;
 
-function offsetOf(text: string, { line, column }: Spot): number {
+export function offsetOf(text: string, { line, column }: Spot): number {
 	let start = 0;
 	for (let row = 1; row < line; row++) {
 		const next = text.indexOf('\n', start);

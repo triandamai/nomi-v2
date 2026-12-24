@@ -1,4 +1,4 @@
-import { fontImport, FONTS, fontStack, hexOf, type Role, type Theme, type ThemeSet, writtenLike } from '$lib/canvas/theme';
+import { fontImport, FONTS, fontStack, hexOf, isHslChannels, type Role, type Theme, type ThemeSet, writtenLike } from '$lib/canvas/theme';
 import type { ReadFile } from './locate';
 
 type Variable = { name: string; value: string; start: number; end: number; within: string[] };
@@ -83,6 +83,7 @@ function readTheme(path: string, css: string): Theme | null {
 		colours,
 		names,
 		classes: all.filter(isTheme).flatMap((one) => (one.name.startsWith('color-') ? [one.name.slice(6)] : [])),
+		channels: own.filter((one) => isHslChannels(one.value)).map((one) => one.name),
 		radius: named(valueOf(['radius'])),
 		fonts: { body: named(valueOf(BODY_FONTS)), heading: named(valueOf(HEADING_FONTS)) },
 	};

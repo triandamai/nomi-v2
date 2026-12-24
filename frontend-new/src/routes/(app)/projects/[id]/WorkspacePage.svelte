@@ -50,7 +50,7 @@
 		Wand2,
 		X,
 	} from '@lucide/svelte';
-	import { goto, invalidate, replaceState } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
@@ -80,10 +80,14 @@
 		type PresenceMember,
 		type PresenceTone,
 	} from '$lib/ui/blocks/PresenceStrip.svelte';
+	import CanvasPanel from '$lib/ui/blocks/CanvasPanel.svelte';
+	import CanvasSaveBar from '$lib/ui/blocks/CanvasSaveBar.svelte';
 	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
+	import ConfirmDialog from '$lib/ui/blocks/ConfirmDialog.svelte';
 	import type { CommentThread } from '$lib/canvas/comments';
 	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import CanvasStage from './components/CanvasStage.svelte';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
 	import PreviewSketch from './components/PreviewSketch.svelte';
@@ -1079,6 +1083,26 @@
 		backToChat();
 	}
 
+	function askAboutChosen() {
+		ws.canvas.discuss();
+		backToChat();
+	}
+
+	let leaving = $state<URL | null>(null);
+	let isLeaving = false;
+
+	beforeNavigate((navigation) => {
+		if (isLeaving || ws.canvas.edit.count === 0 || navigation.to?.url.pathname === page.url.pathname) return;
+		navigation.cancel();
+		if (!navigation.willUnload) leaving = navigation.to?.url ?? null;
+	});
+
+	function leave() {
+		if (!leaving) return;
+		isLeaving = true;
+		void goto(leaving);
+	}
+
 	function backToChat() {
 		mobileToolsOpen = false;
 		if (phone.current) void toMobileChat(true);
@@ -1249,6 +1273,29 @@
 		/>
 	{/if}
 {/snippet}
+
+{#snippet editPanel()}
+	<CanvasPanel editing={ws.canvas.edit} phone={phone.current} onask={askAboutChosen} onclose={() => ws.canvas.use('browse')} />
+{/snippet}
+
+{#snippet canvasBar()}
+	{#if ws.canvas.edit.count > 0}
+		<CanvasSaveBar editing={ws.canvas.edit} />
+	{:else}
+		<CanvasToolbar mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} />
+	{/if}
+{/snippet}
+
+<ConfirmDialog
+	open={leaving !== null}
+	title={m.canvas_leave_title()}
+	body={ws.canvas.edit.count === 1 ? m.canvas_leave_one() : m.canvas_leave_many({ count: ws.canvas.edit.count })}
+	confirm={m.canvas_leave()}
+	cancel={m.canvas_stay()}
+	danger
+	onconfirm={leave}
+	onclose={() => (leaving = null)}
+/>
 
 {#snippet together()}
 	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > 1}
@@ -1798,6 +1845,9 @@
 					about={ws.canvas.about}
 					onaboutremove={ws.canvas.unpick}
 					onaboutsent={ws.canvas.sent}
+					version={ws.project.version ?? null}
+					me={ws.data.people?.me}
+					onrestore={ws.viewer ? undefined : ws.restoreBefore}
 					pendingAttachments={ws.pendingAttachments}
 					onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 					onactivity={() => void ws.loadQueue()}
@@ -1826,7 +1876,7 @@
 						error={ws.runtime?.error ?? null}
 						bind:device={ws.device}
 						mobileLayout={true}
-						showAddressBar={Boolean(ws.frame)}
+						showAddressBar={Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
 						showDeviceSwitch={Boolean(ws.frame)}
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
@@ -1842,7 +1892,7 @@
 						}}
 						onUseDevice={ws.useDevice}
 						bind:frame={ws.previewFrame}
-						onFrameLoading={ws.canvas.loading}
+						onFrameLoading={ws.frameLoading}
 						onFrameLoaded={ws.canvas.loaded}
 						onPreviewMessage={ws.reportPreviewMessage}
 						overlay={onTheApp}
@@ -1865,8 +1915,9 @@
 							/>
 						</div>
 					{/if}
-					<div class="ws-m-ask-wrap">
-						{#if mobileToolsOpen && ws.frame}
+					{#if ws.canvas.mode === 'edit'}<div class="ws-m-edit">{@render editPanel()}</div>{/if}
+					<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
+						{#if (mobileToolsOpen || ws.canvas.edit.count > 0) && ws.frame}
 							{#if ws.canvas.mode === 'select'}
 								<div class="ws-m-picked" role="status">
 									<span>{pickedLine}</span>
@@ -1875,7 +1926,11 @@
 									{/if}
 								</div>
 							{/if}
-							<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
+							{#if ws.canvas.edit.count > 0}
+								<CanvasSaveBar editing={ws.canvas.edit} phone />
+							{:else if ws.canvas.mode !== 'edit'}
+								<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
+							{/if}
 						{:else}
 							<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
 								<Mascot agent="koda" size={20} live={false} />
@@ -3726,6 +3781,9 @@
 								about={ws.canvas.about}
 								onaboutremove={ws.canvas.unpick}
 								onaboutsent={ws.canvas.sent}
+								version={ws.project.version ?? null}
+								me={ws.data.people?.me}
+								onrestore={ws.viewer ? undefined : ws.restoreBefore}
 								pendingAttachments={ws.pendingAttachments}
 								onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 								onactivity={() => void ws.loadQueue()}
@@ -4318,47 +4376,44 @@
 											/>
 										</div>
 									{:else}
-										<PreviewStage
-											title={ws.project.name}
-											frameUrl={ws.frame}
-											shownUrl={ws.sandboxOn
-												? ws.onDevice
-													? m.device_preview_shown()
-													: m.workspace_preview_sandbox()
-												: ws.shownUrl}
-											openUrl={ws.sandboxOn ? null : ws.liveUrl}
-											liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-											sandboxOn={ws.sandboxOn}
-											sandboxPhase={ws.sandboxPhase}
-											sandboxLog={ws.runtime?.log ?? ''}
-											error={ws.runtime?.error ?? null}
-											bind:device={ws.device}
-											mobileLayout={false}
-											showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
-											showDeviceSwitch={false}
-											reloadKey={ws.reloads}
-											deviceLink={ws.deviceLink}
-											cursors={stageCursors}
-											followSync={previewFollowSync}
-											emptyDetail={ws.project.status === 'building'
-												? m.workspace_nothing_building()
-												: m.workspace_nothing_body()}
-											onReload={() => void reloadPreview()}
-											onRetry={() => void ws.runtime?.retry()}
-											onAskToFix={ws.askToFix}
-											onUseDevice={ws.useDevice}
-											onPointerTrack={handlePreviewPointerTrack}
-											bind:frame={ws.previewFrame}
-											onFrameLoading={ws.canvas.loading}
-											onFrameLoaded={ws.canvas.loaded}
-											onPreviewMessage={ws.reportPreviewMessage}
-											overlay={onTheApp}
-										/>
-										{#if ws.frame}
-											<div class="ws-canvas-tools">
-												<CanvasToolbar mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} />
-											</div>
-										{/if}
+										<CanvasStage panel={ws.canvas.mode === 'edit' ? editPanel : undefined} bar={ws.frame ? canvasBar : undefined}>
+											<PreviewStage
+												title={ws.project.name}
+												frameUrl={ws.frame}
+												shownUrl={ws.sandboxOn
+													? ws.onDevice
+														? m.device_preview_shown()
+														: m.workspace_preview_sandbox()
+													: ws.shownUrl}
+												openUrl={ws.sandboxOn ? null : ws.liveUrl}
+												liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
+												sandboxOn={ws.sandboxOn}
+												sandboxPhase={ws.sandboxPhase}
+												sandboxLog={ws.runtime?.log ?? ''}
+												error={ws.runtime?.error ?? null}
+												bind:device={ws.device}
+												mobileLayout={false}
+												showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
+												showDeviceSwitch={false}
+												reloadKey={ws.reloads}
+												deviceLink={ws.deviceLink}
+												cursors={stageCursors}
+												followSync={previewFollowSync}
+												emptyDetail={ws.project.status === 'building'
+													? m.workspace_nothing_building()
+													: m.workspace_nothing_body()}
+												onReload={() => void reloadPreview()}
+												onRetry={() => void ws.runtime?.retry()}
+												onAskToFix={ws.askToFix}
+												onUseDevice={ws.useDevice}
+												onPointerTrack={handlePreviewPointerTrack}
+												bind:frame={ws.previewFrame}
+												onFrameLoading={ws.frameLoading}
+												onFrameLoaded={ws.canvas.loaded}
+												onPreviewMessage={ws.reportPreviewMessage}
+												overlay={onTheApp}
+											/>
+										</CanvasStage>
 									{/if}
 								</div>
 
@@ -5677,15 +5732,6 @@
 		overflow: hidden;
 	}
 
-	.ws-canvas-tools {
-		position: absolute;
-		right: 12px;
-		bottom: 12px;
-		left: 12px;
-		z-index: 30;
-		pointer-events: none;
-	}
-
 	.ws-m-picked {
 		display: flex;
 		min-height: 44px;
@@ -5728,6 +5774,19 @@
 		padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-bg);
+	}
+
+	.ws-m-ask-wrap[data-empty] {
+		padding: 0 0 env(safe-area-inset-bottom, 0px);
+		border-top: 0;
+	}
+
+	.ws-m-edit {
+		display: flex;
+		min-height: 0;
+		max-height: 46%;
+		flex-shrink: 0;
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.ws-m-ask-btn {

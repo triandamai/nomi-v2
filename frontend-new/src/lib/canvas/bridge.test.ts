@@ -41,7 +41,7 @@ describe('what the app says', () => {
 	it('reads typed text, layers and the first hello', () => {
 		expect(readTyped({ type: 'nomi:text-typed', key: '4', from: 'Bayar', to: 'Bayar sekarang' })).toEqual({ key: '4', from: 'Bayar', to: 'Bayar sekarang' });
 		expect(readTyped({ type: 'nomi:text-typed', key: '4', from: 'Bayar', to: '' })).toBeNull();
-		expect(readLayers({ type: 'nomi:layers', layers: [{ key: '1', kind: 'heading', name: 'Menu', depth: 90, count: 0 }, 'x'], colours: ['rgb(0, 0, 0)', 4] })).toEqual({ layers: [{ key: '1', kind: 'heading', name: 'Menu', depth: 12, count: 1 }], colours: ['rgb(0, 0, 0)'] });
+		expect(readLayers({ type: 'nomi:layers', layers: [{ key: '1', kind: 'heading', name: 'Menu', depth: 90, count: 0 }, 'x'], colours: ['rgb(0, 0, 0)', 4] })).toEqual({ layers: [{ key: '1', kind: 'heading', name: 'Menu', depth: 12, count: 1, hidden: false }], colours: ['rgb(0, 0, 0)'] });
 		expect(isReady({ type: 'nomi:canvas-ready' })).toBe(true);
 	});
 });

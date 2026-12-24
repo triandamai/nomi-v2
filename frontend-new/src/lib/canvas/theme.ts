@@ -10,6 +10,7 @@ export type Theme = {
 	colours: Colour[];
 	names: Partial<Record<Role | 'on-primary' | 'on-card', string>>;
 	classes: string[];
+	channels: string[];
 	radius: { name: string; value: string } | null;
 	fonts: { body: { name: string; value: string } | null; heading: { name: string; value: string } | null };
 };
@@ -133,11 +134,14 @@ export function readThemeSet(value: unknown): ThemeSet | null {
 
 const block = (wrap: string[], lines: string[]): string => (lines.length === 0 ? '' : `${wrap.join('{')}{${lines.join('')}}${'}'.repeat(wrap.length - 1)}`);
 
-export function themeCss(theme: Theme, set: ThemeSet, rawOf: (name: string) => string = () => ''): string {
+const CHANNELS = '0 0% 0%';
+
+export function themeCss(theme: Theme, set: ThemeSet): string {
+	const written = (name: string, hex: string) => (theme.channels.includes(name) ? writtenLike(CHANNELS, hex) : hex);
 	const say = (name: string, value: string) => `--${name}:${value} !important;`;
 	const colours = Object.entries(set.colours ?? {});
-	const light = colours.map(([name, pair]) => say(name, writtenLike(rawOf(name), pair.light)));
-	const dark = colours.flatMap(([name, pair]) => (pair.dark ? [say(name, writtenLike(rawOf(name), pair.dark))] : []));
+	const light = colours.map(([name, pair]) => say(name, written(name, pair.light)));
+	const dark = colours.flatMap(([name, pair]) => (pair.dark ? [say(name, written(name, pair.dark))] : []));
 	if (theme.radius && set.radius) light.push(say(theme.radius.name, set.radius));
 	const fonts = [
 		[theme.fonts.body, set.body],

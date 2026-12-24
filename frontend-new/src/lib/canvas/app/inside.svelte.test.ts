@@ -179,6 +179,78 @@ describe('showing a change before it is saved', () => {
 		expect(element.hasAttribute('contenteditable')).toBe(false);
 	});
 
+	it('shows a change only on the one it is for', async () => {
+		const app = await openApp(Page);
+		await app.use('edit');
+		const name = await app.pick('article h3');
+		app.send({ type: 'nomi:canvas-render', items: [{ key: name.key, text: 'Latte aren', only: true }] });
+		await expect.poll(() => [...app.inner.querySelectorAll('h3')].map((one) => one.textContent)).toEqual(['Latte aren', 'Americano']);
+	});
+
+	it('finds the part again after the app was loaded anew', async () => {
+		const first = await openApp(Page);
+		await first.use('edit');
+		const { key, at, tag, nth } = await first.pick('article:nth-child(1) h3');
+		const again = await openApp(Page);
+		await again.use('edit');
+		again.send({ type: 'nomi:canvas-render', items: [{ key, at, tag, nth, only: true, text: 'Latte aren' }] });
+		await expect.poll(() => again.inner.querySelector('h3')!.textContent).toBe('Latte aren');
+		expect((await again.pick('h1')).key).not.toBe(key);
+	});
+
+	it('puts space between things that are not in a row', async () => {
+		const app = await openApp('<section><p style="margin:0">Satu</p><p style="margin:0">Dua</p></section>');
+		await app.use('edit');
+		const part = await app.pick('p');
+		app.send({ type: 'nomi:canvas-pick', key: part.key, outer: true });
+		await expect.poll(() => app.heard.filter((one) => one.type === 'nomi:element-selected').length).toBe(2);
+		const outer = app.heard.filter((one) => one.type === 'nomi:element-selected')[1];
+		app.send({ type: 'nomi:canvas-render', items: [{ key: outer.key, css: { '--nomi-between': '24px' } }] });
+		await expect.poll(() => getComputedStyle(app.inner.querySelectorAll('p')[1]).marginTop).toBe('24px');
+		expect(getComputedStyle(app.inner.querySelector('p')!).marginTop).toBe('0px');
+	});
+
+	it('after saving it stays on screen, and only what was not saved is still taken back', async () => {
+		const app = await openApp('<main><h1>Kopi Teduh</h1><p>Buka</p></main>');
+		await app.use('edit');
+		const title = await app.pick('h1');
+		const open = await app.pick('p');
+		app.send({ type: 'nomi:canvas-render', items: [{ id: 'a', key: title.key, text: 'Kopi Senja' }, { id: 'b', key: open.key, text: 'Tutup' }] });
+		await expect.poll(() => app.inner.querySelector('p')!.textContent).toBe('Tutup');
+		app.send({ type: 'nomi:canvas-settle', ids: ['a'] });
+		app.send({ type: 'nomi:canvas-render', items: [] });
+		await expect.poll(() => app.inner.querySelector('p')!.textContent).toBe('Buka');
+		expect(app.inner.querySelector('h1')!.textContent).toBe('Kopi Senja');
+	});
+
+	it('says which part it moved past, whatever is not on screen in between', async () => {
+		const app = await openApp(Page);
+		await app.use('edit');
+		const title = await app.pick('h1');
+		expect(title.order).toEqual({ index: 0, count: 4 });
+		app.send({ type: 'nomi:canvas-render', items: [{ key: title.key, move: 1 }] });
+		await expect.poll(() => app.inner.querySelector('main')!.firstElementChild!.tagName).toBe('BUTTON');
+		app.send({ type: 'nomi:canvas-where', ask: 'x', keys: [title.key] });
+		const { past } = (await app.next('nomi:where')) as unknown as { past: Record<string, { path: string; line: number }> };
+		expect(past[title.key as string]).toMatchObject({ path: `${here}/Page.svelte`, line: 13 });
+	});
+
+	it('can be dragged to another place', async () => {
+		const app = await openApp('<ul><li>Latte</li><li>Americano</li><li>Teh</li></ul>');
+		await app.use('edit');
+		await app.pick('li:nth-child(1)');
+		const point = (name: string, selector: string, down = 0) => {
+			const element = app.inner.querySelector(selector)!;
+			const box = element.getBoundingClientRect();
+			element.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: 'mouse', button: 0, clientX: box.left + 5, clientY: box.top + box.height / 2 + down }));
+		};
+		point('pointerdown', 'li:nth-child(1)');
+		point('pointermove', 'li:nth-child(2)');
+		point('pointermove', 'li:nth-child(3)', 4);
+		point('pointerup', 'li:nth-child(3)', 4);
+		expect(await app.next('nomi:dragged')).toMatchObject({ steps: 2 });
+	});
+
 	it('shows theme colours at once', async () => {
 		const app = await openApp('<p style="color:var(--primary)">Harga</p>');
 		app.send({ type: 'nomi:canvas-theme', css: ':root{--primary:rgb(0, 128, 0)}' });
@@ -205,16 +277,21 @@ describe('the list of layers', () => {
 			[4, 'text', 'Stok hari ini', 1],
 		]);
 	});
+
+	it('still lists what is hidden, so it can come back', async () => {
+		const app = await openApp('<h1>Kopi</h1><p style="display:none">Promo</p>');
+		app.send({ type: 'nomi:canvas-layers' });
+		const { layers } = (await app.next('nomi:layers')) as unknown as { layers: { name: string; hidden: boolean }[] };
+		expect(layers.map(({ name, hidden }) => [name, hidden])).toEqual([['Kopi', false], ['Promo', true]]);
+	});
 });
 
 describe('on a phone', () => {
-	it('moves the page so the element stays above the sheet', async () => {
+	it('the sheet never covers the element, when the app gets less room', async () => {
 		const app = await openApp('<div style="height:560px"></div><button>Bayar</button>');
 		await app.use('edit');
-		const button = await app.pick('button');
-		app.send({ type: 'nomi:canvas-sight', key: button.key, bottom: 300 });
-		await expect.poll(() => app.inner.querySelector('button')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(300);
-		app.send({ type: 'nomi:canvas-sight', bottom: 0 });
-		await expect.poll(() => app.inner.body.style.paddingBottom).toBe('');
+		await app.pick('button');
+		(app.inner.defaultView!.frameElement as HTMLElement).style.height = '260px';
+		await expect.poll(() => app.inner.querySelector('button')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(260);
 	});
 });

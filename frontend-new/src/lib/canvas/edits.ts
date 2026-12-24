@@ -10,7 +10,7 @@ export type Change =
 	| { kind: 'image'; from: string | null; to: string; alt: string | null }
 	| { kind: 'link'; from: string | null; to: string }
 	| { kind: 'theme'; set: ThemeSet }
-	| { kind: 'move'; steps: number }
+	| { kind: 'move'; steps: number; past?: Place | null }
 	| { kind: 'copy' }
 	| { kind: 'remove' };
 
@@ -65,7 +65,7 @@ function readChange(value: unknown): Change | null {
 			return set && { kind: 'theme', set };
 		}
 		case 'move':
-			return Number.isInteger(raw.steps) && raw.steps !== 0 && Math.abs(raw.steps as number) <= STEPS_MAX ? { kind: 'move', steps: raw.steps as number } : null;
+			return Number.isInteger(raw.steps) && raw.steps !== 0 && Math.abs(raw.steps as number) <= STEPS_MAX ? { kind: 'move', steps: raw.steps as number, past: readPlace(raw.past) } : null;
 		case 'copy':
 		case 'remove':
 			return { kind: raw.kind };

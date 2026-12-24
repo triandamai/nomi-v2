@@ -81,3 +81,55 @@ describe('choosing parts for Koda', () => {
 		vi.useRealTimers();
 	});
 });
+
+describe('changing parts by hand', () => {
+	const look = { text: 'fixed', one: false, style: true, bySize: true, differs: [], hiddenOn: null, link: false, picture: false, up: 0, down: 0, order: true, fromData: false } as const;
+	const sent: Record<string, unknown>[] = [];
+	const items = () => sent.filter((message) => message.type === 'nomi:canvas-render').at(-1)?.items as unknown[];
+	const open = async () => {
+		sent.length = 0;
+		const canvas: Canvas = new Canvas(
+			(message) => {
+				sent.push(message);
+				if (message.type === 'nomi:canvas-where') queueMicrotask(() => canvas.hear({ type: 'nomi:where', ask: message.ask, spots: {}, past: {} }));
+			},
+			() => ['edit', 'select', 'draw', 'comment'],
+			{ look: async () => ({ ...look, differs: [] }), theme: async () => null, save: async (_page, edits) => ({ version: 2, before: 1, saved: edits.map((edit) => edit.id), refused: [] }), addPicture: async () => ({ failed: 500 }), pictures: async () => [] },
+		);
+		canvas.hear({ type: 'nomi:canvas-ready' });
+		canvas.use('edit');
+		canvas.hear(said('1'));
+		await vi.waitFor(() => expect(canvas.edit.look).not.toBeNull());
+		canvas.edit.setText('Beli');
+		return canvas;
+	};
+
+	it('a click opens the part instead of handing it to Koda', async () => {
+		const canvas = await open();
+		expect(canvas.edit.chosen?.key).toBe('1');
+		expect(canvas.about).toHaveLength(0);
+		canvas.discuss();
+		expect(canvas.mode).toBe('browse');
+		expect(canvas.about.map((part) => part.id)).toEqual(['1']);
+	});
+
+	it('changes stay on screen and can still be saved after the tool is put away', async () => {
+		const canvas = await open();
+		canvas.use('browse');
+		expect(canvas.edit.count).toBe(1);
+		expect(items()).toHaveLength(1);
+		canvas.hear({ type: 'nomi:canvas-ready' });
+		expect(items()).toHaveLength(1);
+		await canvas.edit.save();
+		expect(canvas.edit.count).toBe(0);
+	});
+
+	it('Escape in the app lets go of the part first, then puts the tool away', async () => {
+		const canvas = await open();
+		canvas.hear({ type: 'nomi:canvas-key', key: 'Escape' });
+		expect(canvas.edit.chosen).toBeNull();
+		expect(canvas.mode).toBe('edit');
+		canvas.hear({ type: 'nomi:canvas-key', key: 'Escape' });
+		expect(canvas.mode).toBe('browse');
+	});
+});

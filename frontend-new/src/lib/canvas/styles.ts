@@ -92,6 +92,7 @@ export function choiceOf(id: StyleId, value: string): Choice | null {
 export const choicesOf = (id: Exclude<StyleId, 'color' | 'background'>): string[] => CHOICES[id].map((choice) => choice.id);
 
 export const sizeInPx = (id: string): number => SIZES.find(([one]) => one === id)?.[1] ?? 16;
+export const cornerInPx = (id: string): number => RADII.find(([one]) => one === id)?.[1] ?? 0;
 export const spaceInPx = (id: string): number => Number(id) * 4;
 
 const nearest = (all: [string, number][], value: number): string => all.reduce((best, one) => (Math.abs(one[1] - value) < Math.abs(best[1] - value) ? one : best))[0];

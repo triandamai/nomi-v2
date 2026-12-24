@@ -174,6 +174,13 @@ describe('order', () => {
 		expect(back.files.get(MENU)!.content).toContain('</p>\n\t<a href="/kontak">Kontak</a>\n\t<Button');
 	});
 
+	it('moves past the part a person sees next to it, not past one that is not on screen', async () => {
+		const page = '<main>\n\t<h1>Menu</h1>\n\t{#if data.promo}\n\t\t<p>Promo</p>\n\t{/if}\n\t<MenuCard />\n\t<p>Akhir</p>\n</main>\n';
+		const past = { ...spot(CARD, CARD_CODE, '<article'), usedAt: [spot(MENU, page, '<MenuCard')] };
+		const { files } = await run([edit(spot(MENU, page, '<h1'), 'h1', { kind: 'move', steps: 1, past })], { ...FILES, [MENU]: page });
+		expect(files.get(MENU)!.content).toContain('{/if}\n\t<MenuCard />\n\t<h1>Menu</h1>\n\t<p>Akhir</p>');
+	});
+
 	it('copies a part together with a change to it, and removes one', async () => {
 		const { files, saved } = await run([
 			edit(at('<a '), 'a', text('Kontak', 'Hubungi'), 'a'),

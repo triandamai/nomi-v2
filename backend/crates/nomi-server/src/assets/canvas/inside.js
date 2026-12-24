@@ -22,6 +22,9 @@
 	const keys = new WeakMap();
 	const found = new Map();
 	const places = new WeakMap();
+	const stamp = Math.random().toString(36).slice(2, 7);
+	const copies = new WeakSet();
+	const passed = new Map();
 	let lastKey = 0;
 	let mode = 'browse';
 	let words = {};
@@ -30,7 +33,9 @@
 	let peers = [];
 	let typing = null;
 	let undo = [];
+	let settling = [];
 	let pending = [];
+	let drag = null;
 	let mutedUntil = 0;
 	let lastState = 0;
 	let pointer = {};
@@ -40,6 +45,8 @@
 	const isElement = (node) => Boolean(node) && node.nodeType === Node.ELEMENT_NODE;
 	const tagOf = (element) => element.tagName.toLowerCase();
 	const tidy = (text) => (text || '').replace(/\s+/g, ' ').trim();
+	const address = (value) => (value && base && value.startsWith(base) ? value.slice(base.length) || '/' : value);
+	const inApp = (value) => (value && base && value[0] === '/' && value[1] !== '/' ? base + value : value);
 	const isOurs = (element) => Boolean(layer) && (element === layer.host || layer.host.contains(element));
 	const isWhole = (element) => element === document.documentElement || element === document.body;
 	const cleanPath = (file) => file.replace(PROJECT_FOLDER, '').replace(/^\.?\//, '');
@@ -203,7 +210,7 @@
 	};
 
 	function keyOf(element) {
-		if (!keys.has(element)) keys.set(element, String(++lastKey));
+		if (!keys.has(element)) keys.set(element, stamp + '-' + ++lastKey);
 		const key = keys.get(element);
 		found.set(key, { element, place: placeOf(element), nth: sameAs(element).indexOf(element), tag: element.tagName, path: pathOf(element) });
 		return key;
@@ -213,6 +220,19 @@
 		const steps = [];
 		for (let node = element; node && node.parentElement; node = node.parentElement) steps.unshift(Array.prototype.indexOf.call(node.parentElement.children, node));
 		return steps;
+	}
+
+	function adopt({ key, at, tag, nth }) {
+		if (found.has(String(key)) || !at || !tag) return;
+		const place = at.nodes ? at : Object.assign({}, at);
+		const element = at.nodes
+			? peerElement({ at })
+			: at.find
+				? Array.from(document.getElementsByTagName(tag)).filter((other) => ownText(other) === at.find.text && (other.getAttribute('class') || '') === at.find.classes)[nth || 0]
+				: Array.from(document.getElementsByTagName(tag)).filter((other) => sameSpot(placeOf(other), place))[nth || 0];
+		if (!element || tagOf(element) !== tag) return;
+		keys.set(element, String(key));
+		found.set(String(key), { element, place: placeOf(element), nth: nth || 0, tag: element.tagName, path: pathOf(element) });
 	}
 
 	function elementOf(key) {
@@ -246,7 +266,27 @@
 
 	function looksOf(element) {
 		const styles = getComputedStyle(element);
-		return Object.fromEntries(LOOKS.map((name) => [name, styles.getPropertyValue(name)]));
+		const second = element.children[1];
+		return Object.assign(Object.fromEntries(LOOKS.map((name) => [name, styles.getPropertyValue(name)])), { between: second ? getComputedStyle(second).marginTop : '0px' });
+	}
+
+	const skipped = (element) => isOurs(element) || copies.has(element) || /^(script|style|link|template|noscript)$/.test(tagOf(element));
+
+	function groupsAround(element) {
+		const groups = [];
+		for (const child of element.parentElement ? element.parentElement.children : []) {
+			if (skipped(child)) continue;
+			const last = groups[groups.length - 1];
+			if (last && sameSpot(placeOf(last[0]), placeOf(child))) last.push(child);
+			else groups.push([child]);
+		}
+		return groups;
+	}
+
+	function orderOf(element) {
+		const groups = groupsAround(element);
+		const index = groups.findIndex((group) => group.includes(element));
+		return index < 0 || groups[index].length > 1 ? null : { index, count: groups.length };
 	}
 
 	const boxOf = (element) => {
@@ -292,11 +332,12 @@
 			name: nameOf(element),
 			text: ownText(element),
 			classes: element.getAttribute('class') || '',
-			href: element.getAttribute('href'),
-			src: element.getAttribute('src'),
+			href: address(element.getAttribute('href')),
+			src: address(element.getAttribute('src')),
 			alt: element.getAttribute('alt'),
 			looks: looksOf(element),
 			outer: Boolean(outerOf(element)),
+			order: orderOf(element),
 			selector: selectorOf(element),
 			designId: designIdOf(element),
 			textSnippet: tidy(element.textContent).slice(0, 120),
@@ -319,7 +360,9 @@
 			LINE +
 			'}.peer{border:2px solid var(--tone)}b{position:absolute;left:-2px;bottom:100%;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border-radius:4px 4px 4px 0;background:' +
 			LINE +
-			';color:#fff;font:500 12px/16px system-ui,sans-serif}.peer b{background:var(--tone)}[data-top] b{bottom:auto;top:0}</style>';
+			';color:#fff;font:500 12px/16px system-ui,sans-serif}.peer b{background:var(--tone)}.drop{border-radius:2px;background:' +
+			LINE +
+			'}[data-top] b{bottom:auto;top:0}</style>';
 		document.documentElement.append(host);
 		layer = { host, root, boxes: new Map() };
 		return layer;
@@ -336,6 +379,7 @@
 				if (element) boxes.push({ id: 'picked-' + key, look: 'picked', element, label: typing && typing.element === element ? '' : labelOf(element) });
 			}
 		}
+		if (drag && drag.line) boxes.push({ id: 'drop', look: 'drop', rect: drag.line, label: '' });
 		for (const peer of peers) {
 			const element = peerElement(peer);
 			if (element) boxes.push({ id: 'peer-' + peer.id, look: 'peer', element, label: peer.name, tone: peer.tone });
@@ -364,7 +408,7 @@
 				root.append(box);
 				drawn.set(shown.id, box);
 			}
-			const rect = shown.element.getBoundingClientRect();
+			const rect = shown.rect || shown.element.getBoundingClientRect();
 			box.className = shown.look;
 			box.toggleAttribute('data-top', rect.top < 22);
 			box.style.cssText = `top:${rect.top - 2}px;left:${rect.left - 2}px;width:${rect.width + 4}px;height:${rect.height + 4}px;` + (shown.tone ? `--tone:${shown.tone}` : '');
@@ -383,13 +427,14 @@
 
 	function pickable(target) {
 		if (!isElement(target) || isOurs(target) || isWhole(target)) return null;
+		for (let up = target; up; up = up.parentElement) if (copies.has(up)) return up.previousElementSibling;
 		const exact = target.closest('svg') || target;
 		const control = exact.closest('button, a, summary, [role="button"]');
 		const small = control && control !== exact && !control.querySelector('img, h1, h2, h3, p') && tidy(control.textContent).length <= 60;
 		return small && !picked.some((key) => elementOf(key) === control || (elementOf(key) && control.contains(elementOf(key)))) ? control : exact;
 	}
 
-	async function choose(element) {
+	async function choose(element, byKey) {
 		if (!element) {
 			picked = [];
 			draw();
@@ -400,7 +445,7 @@
 		if (mode === 'edit') picked = [key];
 		else if (!picked.includes(key)) picked = picked.concat(key);
 		draw();
-		post(Object.assign({ type: 'nomi:element-selected', mode }, await describe(element)));
+		post(Object.assign({ type: 'nomi:element-selected', mode, byKey: Boolean(byKey) }, await describe(element)));
 	}
 
 	function startTyping(element) {
@@ -435,19 +480,26 @@
 
 	const keepTyping = () => stopTyping(true);
 
+	const remember = (back, kind) => undo.push({ back, kind, id: showing });
+	let showing = null;
+
 	function setText(element, text) {
 		const [node] = textNodes(element);
 		if (!node) return;
 		const before = node.data;
 		node.data = before.replace(before.trim(), () => text);
-		undo.push(() => (node.data = before));
+		remember(() => (node.data = before), 'text');
 	}
 
 	function setCss(element, css) {
 		for (const name of Object.keys(css)) {
+			if (name === '--nomi-between') {
+				for (const child of Array.from(element.children).filter((one) => !skipped(one)).slice(1)) setCss(child, { 'margin-top': css[name] });
+				continue;
+			}
 			const before = [element.style.getPropertyValue(name), element.style.getPropertyPriority(name)];
 			element.style.setProperty(name, css[name], 'important');
-			undo.push(() => (before[0] ? element.style.setProperty(name, before[0], before[1]) : element.style.removeProperty(name)));
+			remember(() => (before[0] ? element.style.setProperty(name, before[0], before[1]) : element.style.removeProperty(name)), 'css');
 		}
 	}
 
@@ -456,51 +508,111 @@
 			if (!(name in values)) continue;
 			const before = element.getAttribute(name);
 			if (values[name] === null) element.removeAttribute(name);
-			else element.setAttribute(name, values[name]);
-			undo.push(() => (before === null ? element.removeAttribute(name) : element.setAttribute(name, before)));
+			else element.setAttribute(name, name === 'src' || name === 'href' ? inApp(values[name]) : values[name]);
+			remember(() => (before === null ? element.removeAttribute(name) : element.setAttribute(name, before)), 'text');
 		}
 	}
 
-	function moveBy(element, steps) {
+	let placed = false;
+
+	function keepPlaces() {
+		if (placed) return;
+		placed = true;
+		for (const element of Array.from(document.body.querySelectorAll('*')).slice(0, 4000)) placeOf(element);
+	}
+
+	function moveBy(element, steps, key) {
+		const groups = groupsAround(element);
+		const index = groups.findIndex((group) => group.includes(element));
+		const target = groups[Math.min(groups.length - 1, Math.max(0, index + steps))];
+		if (!target || target.includes(element)) return;
 		const parent = element.parentElement;
 		const next = element.nextSibling;
-		const siblings = Array.from(parent.children).filter((other) => !isOurs(other));
-		const target = siblings[siblings.indexOf(element) + steps];
-		if (!target) return;
-		parent.insertBefore(element, steps < 0 ? target : target.nextSibling);
-		undo.push(() => parent.insertBefore(element, next));
+		passed.set(String(key), target[0]);
+		parent.insertBefore(element, steps < 0 ? target[0] : target[target.length - 1].nextSibling);
+		remember(() => parent.insertBefore(element, next), 'order');
 	}
 
 	function showCopy(element) {
 		const copy = element.cloneNode(true);
+		copies.add(copy);
 		element.after(copy);
-		undo.push(() => copy.remove());
+		remember(() => copy.remove(), 'order');
 	}
 
 	const fits = (screens) => !screens || screens === 'all' || window.matchMedia(PHONE).matches === (screens === 'phone');
 
-	function render() {
-		while (undo.length) {
+	function takeBack(entries) {
+		for (const { back } of entries.reverse()) {
 			try {
-				undo.pop()();
+				back();
 			} catch {
 				continue;
 			}
 		}
+	}
+
+	function render() {
+		takeBack(undo);
+		undo = [];
+		passed.clear();
 		for (const item of pending) {
+			adopt(item);
 			const element = elementOf(item.key);
 			if (!element) continue;
-			for (const one of sameAs(element)) {
+			showing = item.id;
+			if (item.copy || item.move) keepPlaces();
+			for (const one of item.only ? [element] : sameAs(element)) {
 				if (typeof item.text === 'string') setText(one, item.text);
 				if (item.css && fits(item.screens)) setCss(one, item.css);
 				if (item.values) setAttributes(one, item.values);
 				if (item.hidden) setCss(one, { display: 'none' });
 			}
 			if (item.copy) showCopy(element);
-			if (item.move) moveBy(element, item.move);
+			if (item.move) moveBy(element, item.move, item.key);
 		}
-		settled.takeRecords();
+		showing = null;
+		refreshed.takeRecords();
 		draw();
+	}
+
+	function arrived(kinds) {
+		if (!settling.some((entry) => kinds.includes(entry.kind))) return;
+		takeBack(undo);
+		undo = [];
+		takeBack(settling.filter((entry) => kinds.includes(entry.kind)));
+		settling = settling.filter((entry) => !kinds.includes(entry.kind));
+		render();
+	}
+
+	let updates = null;
+
+	function followUpdates() {
+		const client = performance.getEntriesByType('resource').find((entry) => /\/@vite\/client(\?|$)/.test(entry.name));
+		if (!client) return Promise.resolve(false);
+		updates =
+			updates ||
+			import(client.name)
+				.then((vite) => {
+					const hot = vite.createHotContext('/@nomi-canvas');
+					hot.on('vite:beforeUpdate', () => arrived(['order']));
+					hot.on('vite:afterUpdate', () => setTimeout(() => arrived(['order', 'css']), 150));
+					return true;
+				})
+				.catch(() => false);
+		return updates;
+	}
+
+	const SETTLED_AFTER = 6000;
+
+	function settle(ids) {
+		const saved = (entry) => ids.includes(entry.id);
+		settling.push(...undo.filter((entry) => saved(entry) && entry.kind !== 'text'));
+		undo = undo.filter((entry) => !saved(entry));
+		pending = pending.filter((item) => !ids.includes(item.id));
+		void followUpdates().then((follows) => {
+			if (!follows) setTimeout(() => arrived(['css']), SETTLED_AFTER);
+		});
 	}
 
 	function showTheme(css) {
@@ -521,9 +633,11 @@
 		const seen = [];
 		for (const element of parent.children) {
 			if (room.left <= 0) break;
-			if (isOurs(element) || /^(script|style|link|template|noscript)$/.test(tagOf(element))) continue;
+			if (skipped(element)) continue;
+			const hidden = getComputedStyle(element).display === 'none';
 			const box = element.getBoundingClientRect();
-			if (!box.width && !box.height && !element.children.length) continue;
+			if (!hidden && !box.width && !box.height && !element.children.length) continue;
+			if (hidden && (!placeOf(element) || !tidy(element.textContent))) continue;
 			const place = placeOf(element);
 			const twin = seen.find((row) => sameSpot(row.place, place));
 			if (twin) {
@@ -531,13 +645,13 @@
 				continue;
 			}
 			const kind = kindOf(element);
-			const inner = tagOf(element) === 'svg' ? [] : Array.from(element.children);
-			if (kind === 'part' && inner.length === 1 && ownText(element) === null) {
+			const inner = hidden || tagOf(element) === 'svg' ? [] : Array.from(element.children);
+			if (!hidden && kind === 'part' && inner.length === 1 && ownText(element) === null) {
 				rows.push(...layersOf(element, depth, room));
 				continue;
 			}
 			room.left -= 1;
-			const row = { key: keyOf(element), kind, name: kind === 'part' || kind === 'list' || kind === 'nav' || kind === 'header' || kind === 'footer' || kind === 'form' || kind === 'table' ? tidy(element.getAttribute('aria-label')) : nameOf(element), depth, count: 1 };
+			const row = { key: keyOf(element), kind, name: kind === 'part' || kind === 'list' || kind === 'nav' || kind === 'header' || kind === 'footer' || kind === 'form' || kind === 'table' ? tidy(element.getAttribute('aria-label')) : nameOf(element), depth, count: 1, hidden };
 			seen.push({ place, row });
 			rows.push(row);
 			if (inner.length) rows.push(...layersOf(element, depth + 1, room));
@@ -558,13 +672,10 @@
 		return Array.from(counts).sort((one, two) => two[1] - one[1]).slice(0, 8).map(([colour]) => colour);
 	}
 
-	function keepInSight(message) {
-		document.documentElement.style.scrollPaddingBottom = message.bottom ? message.bottom + 'px' : '';
-		document.body.style.paddingBottom = message.bottom ? message.bottom + 'px' : '';
-		const element = message.bottom ? elementOf(message.key) : null;
+	function keepInSight(element) {
 		if (!element) return;
 		const box = element.getBoundingClientRect();
-		const room = window.innerHeight - message.bottom;
+		const room = window.innerHeight;
 		if (box.top >= 16 && box.bottom <= room - 16) return;
 		window.scrollBy({ top: box.top - Math.max(16, (room - box.height) / 2), behavior: 'instant' });
 	}
@@ -582,6 +693,54 @@
 	}
 
 	const picks = () => mode === 'select' || mode === 'edit';
+	const DRAG_FROM = 6;
+
+	function dropAt(event) {
+		const { element, groups, index } = drag;
+		const boxes = groups.map((group) => {
+			const [first, last] = [group[0].getBoundingClientRect(), group[group.length - 1].getBoundingClientRect()];
+			return { left: Math.min(first.left, last.left), top: Math.min(first.top, last.top), right: Math.max(first.right, last.right), bottom: Math.max(first.bottom, last.bottom) };
+		});
+		const sideways = boxes.length > 1 && boxes.every((box, at) => at === 0 || box.left >= boxes[at - 1].right - 1);
+		const after = boxes.filter((box) => (sideways ? event.clientX > (box.left + box.right) / 2 : event.clientY > (box.top + box.bottom) / 2)).length;
+		const steps = after > index ? after - index - 1 : after - index;
+		const beside = boxes[Math.min(boxes.length - 1, after)];
+		const end = after >= boxes.length;
+		drag.steps = steps;
+		drag.line = !steps ? null : sideways ? { top: beside.top, left: (end ? beside.right : beside.left) - 1, width: 0, height: beside.bottom - beside.top } : { top: (end ? beside.bottom : beside.top) - 1, left: beside.left, width: beside.right - beside.left, height: 0 };
+		element.style.opacity = '0.5';
+	}
+
+	function startDrag(event) {
+		if (mode !== 'edit' || typing || event.button !== 0 || event.pointerType === 'touch' || picked.length !== 1) return;
+		const element = elementOf(picked[0]);
+		if (!element || !element.contains(event.target)) return;
+		const groups = groupsAround(element);
+		const index = groups.findIndex((group) => group.includes(element));
+		if (groups.length < 2 || groups[index].length > 1) return;
+		drag = { element, groups, index, x: event.clientX, y: event.clientY, steps: 0, line: null, moving: false, opacity: element.style.opacity };
+	}
+
+	function keepDragging(event) {
+		if (!drag) return false;
+		if (!drag.moving && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_FROM) return false;
+		drag.moving = true;
+		dropAt(event);
+		draw();
+		return true;
+	}
+
+	let justDropped = 0;
+
+	function endDrag(keep) {
+		if (!drag) return;
+		const { element, steps, moving, opacity } = drag;
+		drag = null;
+		element.style.opacity = opacity;
+		if (moving) justDropped = Date.now();
+		if (keep && moving && steps) post({ type: 'nomi:dragged', key: keyOf(element), steps });
+		draw();
+	}
 
 	function swallow(event) {
 		if (mode === 'browse' || mode === 'draw' || isOurs(event.target)) return;
@@ -590,6 +749,9 @@
 		event.stopImmediatePropagation();
 	}
 
+	window.addEventListener('pointerdown', startDrag, true);
+	window.addEventListener('pointerup', () => endDrag(true), true);
+	window.addEventListener('pointercancel', () => endDrag(false), true);
 	for (const name of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart', 'touchend', 'submit', 'auxclick']) window.addEventListener(name, swallow, { capture: true, passive: false });
 
 	window.addEventListener(
@@ -597,6 +759,7 @@
 		(event) => {
 			if (mode === 'browse' || mode === 'draw' || (typing && typing.element.contains(event.target))) return;
 			swallow(event);
+			if (Date.now() - justDropped < 300) return;
 			if (typing) stopTyping(true);
 			const target = pickable(event.target);
 			if (picks()) return void choose(target);
@@ -637,11 +800,12 @@
 			if (mode === 'browse') return;
 			if (picks() && (event.key === 'Enter' || event.key === ' ') && document.activeElement && !isWhole(document.activeElement)) {
 				swallow(event);
-				return void choose(pickable(document.activeElement));
+				return void choose(pickable(document.activeElement), true);
 			}
 			if (event.key === 'Tab') return;
+			if (event.key === 'Escape' && drag) return endDrag(false);
 			post({ type: 'nomi:canvas-key', key: event.key, shift: event.shiftKey, command: event.metaKey || event.ctrlKey });
-			if (event.key === 'Escape' || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z')) event.preventDefault();
+			if (event.key === 'Escape' || ((event.metaKey || event.ctrlKey) && /^[zs]$/i.test(event.key))) event.preventDefault();
 		},
 		true,
 	);
@@ -655,7 +819,7 @@
 				pointer = { rx: Math.min(1, Math.max(0, event.clientX / window.innerWidth)), ry: Math.min(1, Math.max(0, event.clientY / window.innerHeight)) };
 				tellState();
 			}
-			if (!picks() || event.pointerType === 'touch') return;
+			if (!picks() || event.pointerType === 'touch' || keepDragging(event)) return;
 			const target = pickable(event.target);
 			if (target === hovered) return;
 			hovered = target;
@@ -666,6 +830,10 @@
 	document.addEventListener('pointerleave', () => {
 		hovered = null;
 		draw();
+	});
+
+	window.addEventListener('resize', () => {
+		if (mode === 'edit' && picked.length === 1) keepInSight(elementOf(picked[0]));
 	});
 
 	let lastScroll = 0;
@@ -716,6 +884,7 @@
 			draw();
 		},
 		'nomi:canvas-keep': (message) => {
+			for (const part of message.parts || []) adopt(part);
 			picked = (message.keys || []).map(String);
 			draw();
 		},
@@ -723,12 +892,12 @@
 			pending = Array.isArray(message.items) ? message.items : [];
 			render();
 		},
+		'nomi:canvas-settle': (message) => settle((message.ids || []).map(String)),
 		'nomi:canvas-theme': (message) => showTheme(message.css || ''),
 		'nomi:canvas-type': (message) => {
 			const element = elementOf(message.key);
 			if (element) startTyping(element);
 		},
-		'nomi:canvas-sight': keepInSight,
 		'nomi:canvas-peers': (message) => {
 			peers = Array.isArray(message.peers) ? message.peers : [];
 			draw();
@@ -736,11 +905,13 @@
 		'nomi:canvas-layers': () => post({ type: 'nomi:layers', layers: layersOf(document.body, 0, { left: LAYERS_MAX }), colours: coloursInUse() }),
 		'nomi:canvas-where': async (message) => {
 			const spots = {};
+			const past = {};
 			for (const key of message.keys || []) {
 				const element = elementOf(key);
 				if (element) spots[key] = forSending(await settledPlace(element));
+				if (passed.has(String(key))) past[key] = forSending(await settledPlace(passed.get(String(key))));
 			}
-			post({ type: 'nomi:where', ask: message.ask, spots });
+			post({ type: 'nomi:where', ask: message.ask, spots, past });
 		},
 	};
 
@@ -750,13 +921,13 @@
 		if (answer) answer(event.data);
 	});
 
-	const settled = new MutationObserver((changes) => {
+	const refreshed = new MutationObserver((changes) => {
 		if (!pending.length || !changes.some((change) => Array.from(change.removedNodes).some((node) => isElement(node) && Array.from(found.values()).some((known) => node === known.element || node.contains(known.element))))) return;
 		render();
 	});
 
 	const greet = () => {
-		settled.observe(document.documentElement, { childList: true, subtree: true });
+		refreshed.observe(document.documentElement, { childList: true, subtree: true });
 		post({ type: 'nomi:canvas-ready' });
 		tellState(true);
 	};
