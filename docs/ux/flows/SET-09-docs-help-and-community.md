@@ -6,7 +6,7 @@
 - **Backend:** `docs.rs`, `help.rs`, `support.rs`
 - **Preview:** `/docs`
 - **Flow:** `docs/ux/flows/SET-09-docs-help-and-community.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-help.e2e.ts`
 
 ## User story

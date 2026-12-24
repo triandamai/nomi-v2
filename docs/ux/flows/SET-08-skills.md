@@ -6,7 +6,7 @@
 - **Backend:** `crew_skills.rs`, `nomi-tools-skills`
 - **Preview:** `/settings/skills`
 - **Flow:** `docs/ux/flows/SET-08-skills.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-help.e2e.ts`
 
 ## User story

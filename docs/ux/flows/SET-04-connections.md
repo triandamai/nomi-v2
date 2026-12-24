@@ -6,7 +6,7 @@
 - **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`, `apps.rs`, `nomi-tools-apps`
 - **Preview:** `/settings/connections`
 - **Flow:** `docs/ux/flows/SET-04-connections.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-connections.e2e.ts`
 
 ## User story

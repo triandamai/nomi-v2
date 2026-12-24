@@ -6,7 +6,7 @@
 - **Backend:** `llm_models.rs`, `model_options.rs`, `provider_connections.rs`
 - **Preview:** `/settings/models`
 - **Flow:** `docs/ux/flows/SET-02-models-and-keys.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-models.e2e.ts`, `e2e/backend/settings-crew.e2e.ts`
 
 ## User story

@@ -6,7 +6,7 @@
 - **Backend:** `me_plan.rs`, `plans.rs`, `plan_checkout.rs`, `billing.rs`, `usage.rs`
 - **Preview:** `/settings/plan`
 - **Flow:** `docs/ux/flows/SET-05-plan-and-billing.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-plan.e2e.ts`
 
 ## User story

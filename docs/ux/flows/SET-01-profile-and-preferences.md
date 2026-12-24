@@ -6,7 +6,7 @@
 - **Backend:** `profile.rs`, `settings.rs`, `account.rs`, `devices.rs`
 - **Preview:** `/settings/profile`
 - **Flow:** `docs/ux/flows/SET-01-profile-and-preferences.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-general.e2e.ts`, `e2e/backend/settings-profile.e2e.ts`
 
 ## User story

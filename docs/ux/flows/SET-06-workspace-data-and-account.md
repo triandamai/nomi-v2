@@ -6,7 +6,7 @@
 - **Backend:** `orgs.rs`, `account.rs`, `legal.rs`, `project_export.rs`
 - **Preview:** `/settings/workspaces`
 - **Flow:** `docs/ux/flows/SET-06-workspace-data-and-account.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-workspace.e2e.ts`
 
 ## User story

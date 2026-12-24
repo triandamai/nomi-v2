@@ -6,7 +6,7 @@
 - **Backend:** `memory.rs`, `personality.rs`, `profile_insights.rs`
 - **Preview:** `/settings/memory`
 - **Flow:** `docs/ux/flows/SET-03-memory-and-personality.flow.json`
-- **PR:** none yet
+- **PR:** #681 (backend #680)
 - **E2E:** `e2e/backend/settings-memory.e2e.ts`, `e2e/backend/settings-crew.e2e.ts`
 
 ## User story
