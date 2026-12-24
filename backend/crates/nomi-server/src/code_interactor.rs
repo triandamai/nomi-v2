@@ -18,6 +18,7 @@ use uuid::Uuid;
 use nomi_agent_coding::files::verify_project_access;
 use nomi_agent_coding::runtime::{
     build_state, parse_command, queue_and_wait_run, runner_online, SANDBOX_START_WAIT,
+    WORKSPACE_CHECKPOINT_COMMAND,
 };
 pub use nomi_agent_coding::{ProjectWorkspaceStore, WebContainerInteractor};
 use nomi_agent_core::code_interactor::{
@@ -219,6 +220,73 @@ impl RemoteSandboxInteractor {
             tokio::time::sleep(self.poll).await;
         }
     }
+
+    async fn checkpoint_operation(
+        &self,
+        ctx: CodeContext,
+        action: &str,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        if self.kind != CodeEnvironmentKind::FlySandbox {
+            return Err(
+                "workspace checkpoints are only supported by Fly Sprites workspaces".to_string(),
+            );
+        }
+        {
+            let mut conn = self
+                .workspace
+                .pool()
+                .acquire()
+                .await
+                .map_err(|e| e.to_string())?;
+            verify_project_access(&mut conn, ctx).await?;
+        }
+
+        let wake = self
+            .wake_for_work(ctx.project_id, Duration::from_secs(300), false)
+            .await;
+        if wake.state != DevModeState::Running {
+            return Err(wake
+                .message
+                .unwrap_or_else(|| "the Fly workspace is not running".to_string()));
+        }
+
+        let mut words = vec![
+            WORKSPACE_CHECKPOINT_COMMAND.to_string(),
+            action.to_string(),
+            checkpoint_id.to_string(),
+        ];
+        if let Some(comment) = comment {
+            words.push(comment.to_string());
+        }
+        let mut conn = self
+            .workspace
+            .pool()
+            .acquire()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = queue_and_wait_run(
+            &mut conn,
+            ctx.project_id,
+            &words,
+            Duration::from_secs(300),
+            true,
+        )
+        .await?;
+        match status {
+            CommandStatus::Completed { exit_code: Some(0), output, .. } => Ok(output.trim().to_string()),
+            CommandStatus::Completed { output, .. } if !output.trim().is_empty() => Err(output),
+            CommandStatus::Completed { .. } => Err("the Fly provider did not confirm the workspace operation".to_string()),
+            CommandStatus::TimedOut { timeout_secs } => Err(format!(
+                "the workspace operation was not confirmed within {timeout_secs}s; retry with the same checkpoint ID"
+            )),
+            CommandStatus::NotOpen => Err("the Fly workspace is not available".to_string()),
+            CommandStatus::Starting => Err("the Fly workspace is still starting".to_string()),
+            CommandStatus::StoppedMidRun { .. } => Err("the Fly workspace stopped before the operation was confirmed".to_string()),
+            CommandStatus::FailedToStart { reason } => Err(reason),
+        }
+    }
 }
 
 #[async_trait]
@@ -286,6 +354,32 @@ impl AgentCodeInteractor for RemoteSandboxInteractor {
 
         let mut conn = self.workspace.pool().acquire().await.map_err(|e| e.to_string())?;
         queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, true).await
+    }
+
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        let output = self
+            .checkpoint_operation(ctx, "create", checkpoint_id, comment)
+            .await?;
+        Ok(output
+            .strip_prefix("checkpoint created: ")
+            .unwrap_or(&output)
+            .trim()
+            .to_string())
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        self.checkpoint_operation(ctx, "restore", checkpoint_id, None)
+            .await?;
+        Ok(())
     }
 
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
@@ -570,6 +664,23 @@ impl AgentCodeInteractor for FlyCodeInteractor {
     async fn run_command(&self, ctx: CodeContext, req: CommandRequest) -> Result<CommandStatus, String> {
         self.inner.run_command(ctx, req).await
     }
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        self.inner
+            .create_checkpoint(ctx, checkpoint_id, comment)
+            .await
+    }
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        self.inner.restore_checkpoint(ctx, checkpoint_id).await
+    }
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
         self.inner.ensure_dev_mode(ctx, timeout).await
     }
@@ -743,6 +854,29 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
     async fn run_command(&self, ctx: CodeContext, req: CommandRequest) -> Result<CommandStatus, String> {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).run_command(ctx, req).await
+    }
+
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        let kind = self.active_kind(ctx.project_id).await;
+        self.target_for(kind)
+            .create_checkpoint(ctx, checkpoint_id, comment)
+            .await
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        let kind = self.active_kind(ctx.project_id).await;
+        self.target_for(kind)
+            .restore_checkpoint(ctx, checkpoint_id)
+            .await
     }
 
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {

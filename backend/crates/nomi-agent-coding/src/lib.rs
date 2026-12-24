@@ -36,8 +36,10 @@ pub use files::{
     validate_path, write_file, write_file_tool_definition, write_files, write_files_tool_definition,
 };
 pub use interactor::{
-    ensure_dev_mode_tool_definition, get_preview_url_tool_definition, ProjectWorkspaceStore,
-    WebContainerInteractor, ENSURE_DEV_MODE_TOOL_NAME, GET_PREVIEW_URL_TOOL_NAME,
+    create_workspace_checkpoint_tool_definition, ensure_dev_mode_tool_definition, get_preview_url_tool_definition,
+    restore_workspace_checkpoint_tool_definition, ProjectWorkspaceStore, WebContainerInteractor,
+    CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME, ENSURE_DEV_MODE_TOOL_NAME, GET_PREVIEW_URL_TOOL_NAME,
+    RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME,
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
@@ -56,6 +58,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "run_command",
     ENSURE_DEV_MODE_TOOL_NAME,
     GET_PREVIEW_URL_TOOL_NAME,
+    CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME,
+    RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME,
 ];
 
 pub fn tool_definition(name: &str) -> Option<ToolDefinition> {
@@ -72,6 +76,8 @@ pub fn tool_definition(name: &str) -> Option<ToolDefinition> {
         "run_command" => runtime::run_command_tool_definition(),
         ENSURE_DEV_MODE_TOOL_NAME => ensure_dev_mode_tool_definition(),
         GET_PREVIEW_URL_TOOL_NAME => get_preview_url_tool_definition(),
+        CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME => create_workspace_checkpoint_tool_definition(),
+        RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME => restore_workspace_checkpoint_tool_definition(),
         _ => return None,
     })
 }
@@ -91,6 +97,9 @@ pub async fn execute(conn: &mut PoolConnection<Postgres>, storage: &ProjectStore
         "run_command" => runtime::run_command(conn, user_id, input).await.map(ToolOutcome::text),
         ENSURE_DEV_MODE_TOOL_NAME => interactor::ensure_dev_mode_with_conn(&mut **conn, &NoSandboxOps, user_id, input).await.map(ToolOutcome::text),
         GET_PREVIEW_URL_TOOL_NAME => interactor::get_preview_url_with_conn(&mut **conn, &NoSandboxOps, user_id, input).await.map(ToolOutcome::text),
+        CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME | RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME => {
+            Err("workspace checkpoints are only available through the Fly Sprites workspace".to_string())
+        }
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -110,6 +119,8 @@ fn keywords_for(name: &str) -> &'static [&'static str] {
         "run_command" => &["terminal", "shell", "npm", "build", "preview"],
         ENSURE_DEV_MODE_TOOL_NAME => &["dev", "server", "sandbox", "wake", "start", "runtime"],
         GET_PREVIEW_URL_TOOL_NAME => &["preview", "url", "link", "live", "sandbox", "status"],
+        CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME => &["workspace", "checkpoint", "snapshot", "save"],
+        RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME => &["workspace", "checkpoint", "restore", "snapshot"],
         _ => &[],
     }
 }
@@ -445,6 +456,12 @@ mod tests {
         expected.push(PUBLISH_TOOL_NAME);
         assert_eq!(names, expected);
         assert!(TOOL_NAMES.iter().all(|n| tool_definition(n).is_some()));
+        assert!(TOOL_NAMES.contains(&CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME));
+        assert!(TOOL_NAMES.contains(&RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME));
+        assert_eq!(
+            tool_definition(CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME).unwrap().input_schema["required"],
+            serde_json::json!(["project_id", "checkpoint_id"])
+        );
         assert!(agent.tool_needs_approval(PUBLISH_TOOL_NAME));
     }
 

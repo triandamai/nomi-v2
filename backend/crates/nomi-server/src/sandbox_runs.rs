@@ -9,13 +9,16 @@
 
 use std::time::{Duration, Instant};
 
-use nomi_agent_coding::runtime::{finish_run, parse_command, ClaimedRun, OUTPUT_KEPT};
+use nomi_agent_coding::runtime::{
+    finish_run, parse_command, ClaimedRun, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
+};
 use nomi_sandbox::{ExecOutput, SandboxId};
 use uuid::Uuid;
 
 use crate::sandbox_devserver::{needs_forced_install, preview_env};
 use crate::sandbox_steps::ServerSteps;
 use crate::sandbox_sync::{shell_quote, PROJECT_DIR};
+use crate::sandbox_store as store;
 
 /// How long a run may stay `running` before its worker is presumed dead.
 pub const RUN_LEASE: Duration = Duration::from_secs(15 * 60);
@@ -131,7 +134,7 @@ impl ServerSteps {
                 }
             };
             let env = self.run_env(project_id).await;
-            let (exit_code, output) = self.run_one(sandbox, &run, &env).await;
+            let (exit_code, output) = self.run_one(project_id, sandbox, &run, &env).await;
             match self.pool.acquire().await {
                 Ok(mut conn) => {
                     if let Err(e) = finish_run(&mut conn, project_id, run.id, exit_code, &output).await {
@@ -173,7 +176,18 @@ impl ServerSteps {
     }
 
     /// Run one command to its end. The exit code is `None` when it never got one.
-    async fn run_one(&self, sandbox: &SandboxId, run: &ClaimedRun, env: &[(&'static str, String)]) -> (Option<i32>, String) {
+    async fn run_one(
+        &self,
+        project_id: Uuid,
+        sandbox: &SandboxId,
+        run: &ClaimedRun,
+        env: &[(&'static str, String)],
+    ) -> (Option<i32>, String) {
+        if run.command == WORKSPACE_CHECKPOINT_COMMAND {
+            return self
+                .run_workspace_checkpoint(project_id, sandbox, run)
+                .await;
+        }
         let mut words = match validate(run) {
             Ok(words) => words,
             Err(why) => return (None, why),
@@ -193,6 +207,68 @@ impl ServerSteps {
             Ok((None, output)) => (None, format!("{output}{STOPPED_NOTE}")),
             Ok(done) => done,
             Err(e) => (None, format!("the sandbox couldn't run it: {e}")),
+        }
+    }
+
+    async fn run_workspace_checkpoint(
+        &self,
+        project_id: Uuid,
+        sandbox: &SandboxId,
+        run: &ClaimedRun,
+    ) -> (Option<i32>, String) {
+        let Some(action) = run.args.first().map(String::as_str) else {
+            return (None, "workspace checkpoint action is missing".to_string());
+        };
+        let Some(checkpoint_id) = run.args.get(1).map(String::as_str) else {
+            return (None, "workspace checkpoint ID is missing".to_string());
+        };
+
+        match action {
+            "create" if run.args.len() <= 3 => {
+                let comment = run.args.get(2).map(String::as_str);
+                match self
+                    .provider
+                    .create_checkpoint(sandbox, checkpoint_id, comment)
+                    .await
+                {
+                    Ok(checkpoint) => {
+                        tracing::info!(%project_id, checkpoint_id = %checkpoint.id, action = "checkpoint.created", "workspace checkpoint confirmed");
+                        (Some(0), format!("checkpoint created: {}", checkpoint.id))
+                    }
+                    Err(error) => (
+                        None,
+                        format!("workspace checkpoint creation failed: {error}"),
+                    ),
+                }
+            }
+            "restore" if run.args.len() == 2 => {
+                if let Err(error) = self
+                    .provider
+                    .restore_checkpoint(sandbox, checkpoint_id)
+                    .await
+                {
+                    return (
+                        None,
+                        format!("workspace checkpoint restore failed: {error}"),
+                    );
+                }
+                let resynced = match self.pool.acquire().await {
+                    Ok(mut conn) => store::request_resync(&mut conn, project_id, &sandbox.0).await,
+                    Err(error) => Err(error),
+                };
+                match resynced {
+                    Ok(true) => {
+                        tracing::info!(%project_id, %checkpoint_id, action = "checkpoint.restored", "workspace checkpoint restore confirmed");
+                        (Some(0), format!("checkpoint restored: {checkpoint_id}; canonical project files will be synchronized before the next command"))
+                    }
+                    Ok(false) => (None, "checkpoint was restored, but the workspace changed before canonical files could be queued for synchronization".to_string()),
+                    Err(error) => (None, format!("checkpoint was restored, but canonical file synchronization could not be queued: {error}")),
+                }
+            }
+            _ => (
+                None,
+                "workspace checkpoint action or arguments are invalid".to_string(),
+            ),
         }
     }
 
@@ -253,6 +329,9 @@ fn is_unforced_npm_install(words: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nomi_sandbox::{CreateSpec, FakeProvider, SandboxProvider, Size, Ttl};
+    use sqlx::postgres::PgPoolOptions;
+    use std::sync::Arc;
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_string()).collect()
@@ -265,5 +344,44 @@ mod tests {
         assert!(!is_unforced_npm_install(&words(&["npm", "install", "--force"])));
         assert!(!is_unforced_npm_install(&words(&["npm", "install", "-f"])));
         assert!(!is_unforced_npm_install(&words(&["npm", "run", "build"])));
+    }
+
+    #[tokio::test]
+    async fn internal_checkpoint_run_calls_the_provider_without_running_a_shell_command() {
+        let provider = Arc::new(FakeProvider::new());
+        let sandbox = provider
+            .create(CreateSpec {
+                size: Size::Small,
+                ttl: Ttl::ProviderDefault,
+                from_snapshot: None,
+                idempotency_key: "workspace-checkpoint-test".to_string(),
+                labels: Default::default(),
+            })
+            .await
+            .unwrap()
+            .id;
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let steps = ServerSteps::new(
+            pool,
+            nomi_storage::ProjectStore::at(std::env::temp_dir()),
+            provider.clone(),
+        );
+        let run = ClaimedRun {
+            id: Uuid::new_v4(),
+            command: WORKSPACE_CHECKPOINT_COMMAND.to_string(),
+            args: vec!["create".to_string(), "stable-checkpoint".to_string()],
+        };
+
+        let (exit_code, output) = steps.run_one(Uuid::new_v4(), &sandbox, &run, &[]).await;
+
+        assert_eq!(exit_code, Some(0));
+        assert_eq!(output, "checkpoint created: stable-checkpoint");
+        let calls = provider.calls();
+        assert!(calls
+            .iter()
+            .any(|call| call.contains("create_checkpoint") && call.contains("stable-checkpoint")));
+        assert!(!calls.iter().any(|call| call.starts_with("exec ")));
     }
 }

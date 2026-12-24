@@ -34,7 +34,7 @@ only after its exit criteria and tests are met.
 
 ### Remaining phase task ledger
 
-- **Milestone 2 — Workspace lifecycle (in progress):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [ ] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [ ] connect checkpoint/restore to existing commands and tools without a second control path; [ ] verify per-command authorization and idempotency; [ ] test organization isolation.
+- **Milestone 2 — Workspace lifecycle (implementation complete; database verification pending):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [ ] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
 - **Milestone 3 — Preview:** [ ] extend Cloudflare host routing for authorized workspace previews; [ ] support WebSockets and inactive-workspace wake; [ ] test authorization and bounded provider failures.
 - **Milestone 4 — Production build:** [ ] freeze an immutable project source snapshot; [ ] validate and build existing pinned SSR templates; [ ] create/push OCI images and record digests; [ ] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
@@ -50,11 +50,29 @@ allowlist before Fly can create or resume workspaces. The existing `SandboxManag
 domain rules to the provider before creation and reapplies them before resume; missing policy keeps
 provider credentials available only for stop-only cleanup. Boat and Nirvana retain their existing
 create/resume path. Fly rate-limit responses preserve `Retry-After`.
-An Admin policy change is applied on the next create/resume; already-running Sprites are not
-proactively reconfigured in this slice.
+When the worker loads a new Fly policy, it sweeps running Sprites under the existing workspace
+lease and applies the policy in bounded batches. Leased rows are retried on later worker ticks.
+If policy replacement fails, the worker stops the Sprite and withdraws its preview; if stopping
+also fails, it withdraws the stored preview reference, marks the workspace unavailable, and relies
+on the existing reconciler to retry the stop. The sweep is idempotent for the manager lifetime and
+runs again after worker restart. No migration or new service was added.
 
-Checkpoint operations remain provider-level only; wiring them through the existing command and
-event lifecycle is still tracked in Milestone 2.
+Checkpoint create/restore are now exposed through the existing `AgentCodeInteractor` tools and
+stored as internal operations in `project_runs`. The existing sandbox worker dispatches these
+operations through `SandboxProvider`; the browser runner explicitly cannot claim them. Run status
+is only marked successful after provider confirmation, and retrying uses the same checkpoint ID.
+After restore, the existing sandbox row is marked out of sync so the worker replays canonical
+`ProjectStore` files and dependency state before it claims a later command. Restore therefore does
+not rewind the canonical project version; versioned project files remain the source of truth. No
+new operation table, migration, provider path, or dependency was added.
+
+The cross-organization checkpoint authorization, end-to-end queue/resync, and running-policy sweep
+tests are written and the server integration suite compiles, but they need a configured
+`DATABASE_URL` to run. Live Fly and Sumopod connectivity checks remain owner-run. The
+`nomi-sandbox` suite (96 tests), the 16 worker library tests, targeted checkpoint-tool tests,
+worker provider-dispatch test, server/worker `cargo check`, and integration-test compilation pass.
+The latest full server library run had 302 passing tests; its two database-backed tests could not
+start because `DATABASE_URL` is unset.
 
 Sumopod's official documentation index lists API references for its AI and Managed Payment
 products, but not database management. The database guides document dashboard-driven provisioning

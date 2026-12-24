@@ -189,6 +189,11 @@ impl SandboxWorker {
     /// reconciled. The claim is committed before any work starts: it leases the rows, and the
     /// reconciler writes through the pool, which would wait on the claim's locks.
     pub async fn tick(&self) -> usize {
+        if !self.stop_only.load(std::sync::atomic::Ordering::SeqCst)
+            && self.manager.apply_network_policy_to_running().await
+        {
+            tracing::debug!("sandbox worker: running Sprites remain in the network-policy sweep");
+        }
         let rows = match self.claim().await {
             Ok(rows) => rows,
             Err(e) => {
