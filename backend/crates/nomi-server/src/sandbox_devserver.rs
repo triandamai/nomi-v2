@@ -154,11 +154,16 @@ impl ServerSteps {
         } else {
             None
         };
+        let clickable = crate::sandbox_canvas::place(self.provider.as_ref(), sandbox).await;
         if stack != STATIC_STACK {
             self.install_if_needed(project_id, sandbox).await?;
         }
         self.stop_previous(project_id, sandbox).await?;
-        let handle = self.provider.exec_detached(sandbox, &start_command(&preview_env(access.as_ref()), &stack)).await?;
+        let mut env = preview_env(access.as_ref());
+        if clickable {
+            env.push(("NODE_OPTIONS", crate::sandbox_canvas::NODE_OPTIONS.to_string()));
+        }
+        let handle = self.provider.exec_detached(sandbox, &start_command(&env, &stack)).await?;
         {
             let mut conn = self.pool.acquire().await?;
             store::record_dev_server(&mut conn, project_id, &sandbox.0, Some(&handle.process_id)).await?;

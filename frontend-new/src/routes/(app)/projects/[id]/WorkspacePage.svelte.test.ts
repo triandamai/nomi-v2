@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ChatHandlers } from '$lib/chat/events';
 import { initViewport } from '$lib/viewport';
+import inside from '$lib/canvas/app/inside.js?raw';
 import '$lib/ui/tokens.css';
 
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
@@ -1530,5 +1531,101 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
 		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
 		expect(document.activeElement?.tagName).not.toBe('TEXTAREA');
+	});
+
+	const APP = '<main style="font: 16px sans-serif; padding: 24px"><h1>Kopi Teduh</h1><p>Buka sampai malam</p><button>Bayar</button></main>';
+
+	async function openApp(width: number, height: number, phone: boolean, { clickable = true, role }: { clickable?: boolean; role?: 'viewer' } = {}) {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		const url = URL.createObjectURL(new Blob([`<!doctype html><body>${APP}${clickable ? `<script>${inside}</script>` : ''}</body>`], { type: 'text/html' }));
+		onTestFinished(() => URL.revokeObjectURL(url));
+		const target = mountTarget();
+		const data = { ...kasir('ready'), phone, preview: url } as WorkspaceData;
+		if (role) data.deploy = { ...data.deploy!, role };
+		await render(WorkspacePage, { target, props: { data } });
+		if (phone) {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+			await page.getByRole('button', { name: 'Preview tools' }).click();
+		} else if (width < 841) {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+		}
+		const frame = await vi.waitFor(() => {
+			const found = target.querySelector('iframe')!;
+			expect(found.contentDocument?.querySelector('button')).toBeTruthy();
+			return found;
+		});
+		return { target, inApp: (selector: string) => frame.contentDocument!.querySelector<HTMLElement>(selector)! };
+	}
+
+	const appSizes = [
+		['desktop', 1280, 800, false],
+		['phone', 390, 844, true],
+		['small phone', 320, 568, true],
+	] as const;
+
+	it.each(appSizes)('the toolbar is on the page: on a %s', async (_, width, height, phone) => {
+		const { target } = await openApp(width, height, phone);
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		await expect.element(toolbar).toBeVisible();
+		for (const name of ['Select', 'Draw', 'Comment']) await expect.element(toolbar.getByRole('button', { name })).toBeVisible();
+		expect(target.scrollWidth).toBeLessThanOrEqual(width);
+	});
+
+	it('an element can be taken off again, and what stays goes along with the message', async () => {
+		const { inApp } = await openApp(1280, 800, false);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Select' }).click();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('default'));
+		inApp('button').click();
+		inApp('h1').click();
+		await expect.element(page.getByText('Button “Bayar”')).toBeVisible();
+		await page.getByRole('button', { name: 'Remove Heading “Kopi Teduh”' }).click();
+		await expect.element(page.getByText('Heading “Kopi Teduh”')).not.toBeInTheDocument();
+		await page.getByRole('textbox', { name: 'Message' }).fill('Bikin lebih besar');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sentTexts()).toEqual([expect.stringMatching(/^About Button “Bayar” on \S+:\n\nBikin lebih besar$/)]));
+		await expect.element(page.getByText('Button “Bayar”', { exact: true })).not.toBeInTheDocument();
+	});
+
+	it('it works on a phone: tap a part, then ask Koda', async () => {
+		const { inApp } = await openApp(390, 844, true);
+		await page.getByRole('button', { name: 'Select' }).click();
+		await expect.element(page.getByText('Click the parts you want to ask about')).toBeVisible();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('default'));
+		inApp('button').click();
+		await expect.element(page.getByText('1 part selected')).toBeVisible();
+		await page.getByRole('button', { name: 'Ask Koda', exact: true }).click();
+		await expect.element(page.getByText('Button “Bayar”')).toBeVisible();
+		const remove = page.getByRole('button', { name: 'Remove Button “Bayar”' }).element().getBoundingClientRect();
+		expect(Math.min(remove.width, remove.height)).toBeGreaterThanOrEqual(44);
+	});
+
+	it('a message from another window is ignored', async () => {
+		await openApp(1280, 800, false);
+		const message = { type: 'nomi:element-selected', key: '9', tag: 'button', kind: 'button', name: 'Palsu', path: '/' };
+		window.dispatchEvent(new MessageEvent('message', { data: message, source: window }));
+		window.dispatchEvent(new MessageEvent('message', { data: message }));
+		await tick();
+		await expect.element(page.getByText('Button “Palsu”')).not.toBeInTheDocument();
+	});
+
+	it('leaves a comment where the person clicks', async () => {
+		const { inApp } = await openApp(1280, 800, false);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Comment' }).click();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('crosshair'));
+		inApp('button').click();
+		await page.getByRole('textbox', { name: 'Your comment' }).fill('Warnanya kurang jelas');
+		await page.getByRole('button', { name: 'Send', exact: true }).last().click();
+		await vi.waitFor(() => {
+			const saved = (fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][]).find(([url, init]) => String(url).endsWith('/comments') && init?.method === 'POST');
+			expect(JSON.parse(String(saved?.[1]?.body))).toMatchObject({ body: 'Warnanya kurang jelas', selector: 'main > button' });
+		});
+	});
+
+	it('gives someone who may only look nothing but comments', async () => {
+		await openApp(1280, 800, false, { role: 'viewer' });
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		await expect.element(toolbar.getByRole('button', { name: 'Comment' })).toBeVisible();
+		expect(toolbar.getByRole('button').elements()).toHaveLength(1);
 	});
 });

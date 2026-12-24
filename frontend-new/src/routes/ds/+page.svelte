@@ -50,7 +50,9 @@
 	import { Asking } from '$lib/chat/asking.svelte';
 	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
 	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
+	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
 	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
+	import type { CanvasMode } from '$lib/canvas/modes';
 	import MediaBlock from '$lib/ui/blocks/MediaBlock.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
@@ -113,6 +115,7 @@
 	let demoPopoverOpen = $state(false);
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
+	let demoCanvasMode = $state<CanvasMode>('select');
 	let demoReminderDone = $state(false);
 	let demoMemoryUndone = $state(false);
 	let demoClarifySheet = $state(false);
@@ -1183,6 +1186,20 @@
 									note="Prices checked on Sayurbox at 11:20 · Nomi never charges your card."
 									checkoutHref="https://sayurbox.com"
 								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Canvas Toolbar"
+							responsive
+							align="stretch"
+							code={`<CanvasToolbar mode={canvas.mode} pointing={canvas.pointing} comments={2} onmode={canvas.use} />\n<CanvasToolbar phone mode="select" onmode={canvas.use} onclose={backToChat} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<CanvasToolbar mode={demoCanvasMode} comments={2} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar phone mode={demoCanvasMode} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar mode={demoCanvasMode} pointing="none" enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
 							</div>
 						</SpecimenCard>
 

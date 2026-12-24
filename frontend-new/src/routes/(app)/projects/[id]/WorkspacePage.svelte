@@ -34,6 +34,7 @@
 		Palette,
 		PanelLeftClose,
 		PanelLeftOpen,
+		PenLine,
 		Plus,
 		Presentation,
 		Rocket,
@@ -79,9 +80,13 @@
 		type PresenceMember,
 		type PresenceTone,
 	} from '$lib/ui/blocks/PresenceStrip.svelte';
+	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
+	import type { CommentThread } from '$lib/canvas/comments';
 	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import SplitPane from './components/SplitPane.svelte';
+	import PreviewComments from './components/PreviewComments.svelte';
+	import PreviewSketch from './components/PreviewSketch.svelte';
 	import PreviewStage, {
 		type PreviewFollowSync,
 		type PreviewStageCursor,
@@ -1053,6 +1058,42 @@
 		ws.reloads += 1;
 	}
 
+	let mobileToolsOpen = $state(false);
+
+	$effect(() => {
+		const commenting = ws.canvas.mode === 'comment';
+		untrack(commenting ? ws.openComments : ws.closeComments);
+	});
+
+	$effect(() => {
+		if (ws.view !== 'preview' || ws.sheet || !ws.frame) untrack(() => ws.canvas.use('browse'));
+	});
+
+	const pickedLine = $derived.by(() => {
+		const count = ws.canvas.about.length;
+		return count === 0 ? m.canvas_select_hint() : count === 1 ? m.canvas_picked_one() : m.canvas_picked_many({ count });
+	});
+
+	function askAboutPicked() {
+		ws.canvas.use('browse');
+		backToChat();
+	}
+
+	function backToChat() {
+		mobileToolsOpen = false;
+		if (phone.current) void toMobileChat(true);
+	}
+
+	function sendDrawing(file: File) {
+		ws.sendDrawingToKoda(file);
+		backToChat();
+	}
+
+	function askAboutComment(thread: CommentThread) {
+		ws.sendCommentToKoda(thread);
+		backToChat();
+	}
+
 	function handlePreviewPointerTrack(coords: { rx: number; ry: number }) {
 		if (ws.view === 'preview' && ws.device === 'phone') return;
 		ws.live?.point(ws.view, coords.rx, coords.ry);
@@ -1182,11 +1223,32 @@
 	}
 </script>
 
-<svelte:window
-	onmessage={(event) => ws.reportPreviewMessage(event.data)}
-	onkeydown={handleWindowKeyDown}
-/>
+<svelte:window onkeydown={handleWindowKeyDown} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
+
+{#snippet onTheApp()}
+	{#if ws.canvas.mode === 'draw'}
+		<PreviewSketch projectId={ws.project.id} page={ws.currentPreviewPath} viewport={ws.device === 'phone' ? 'mobile' : 'desktop'} onsend={sendDrawing} />
+	{:else if ws.canvas.mode === 'comment'}
+		<PreviewComments
+			comments={ws.comments}
+			page={ws.currentPreviewPath}
+			placing
+			catchClicks={ws.canvas.pointing !== 'ready'}
+			loading={ws.commentsLoading}
+			error={ws.commentsError}
+			pin={ws.pin}
+			selected={ws.selectedCommentId}
+			onselect={(id) => (ws.selectedCommentId = id)}
+			onpin={ws.placePin}
+			oncreate={ws.createComment}
+			onstatus={ws.updateCommentStatus}
+			ondelete={ws.deleteComment}
+			onask={askAboutComment}
+			onretry={() => void ws.loadComments()}
+		/>
+	{/if}
+{/snippet}
 
 {#snippet together()}
 	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > 1}
@@ -1733,6 +1795,11 @@
 					placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
+					about={ws.canvas.about}
+					onaboutremove={ws.canvas.unpick}
+					onaboutsent={ws.canvas.sent}
+					pendingAttachments={ws.pendingAttachments}
+					onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 					onactivity={() => void ws.loadQueue()}
 					onresumed={ws.handleChatResumed}
 					onevent={ws.handleChatEvent}
@@ -1774,7 +1841,11 @@
 							void toMobileChat(true);
 						}}
 						onUseDevice={ws.useDevice}
-						onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
+						bind:frame={ws.previewFrame}
+						onFrameLoading={ws.canvas.loading}
+						onFrameLoaded={ws.canvas.loaded}
+						onPreviewMessage={ws.reportPreviewMessage}
+						overlay={onTheApp}
 					/>
 					{#if consoleOpen}
 						<div class="ws-m-console-dock">
@@ -1795,10 +1866,27 @@
 						</div>
 					{/if}
 					<div class="ws-m-ask-wrap">
-						<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
-							<Mascot agent="koda" size={20} live={false} />
-							<span>{m.pb_ask_bar()}</span>
-						</button>
+						{#if mobileToolsOpen && ws.frame}
+							{#if ws.canvas.mode === 'select'}
+								<div class="ws-m-picked" role="status">
+									<span>{pickedLine}</span>
+									{#if ws.canvas.about.length > 0}
+										<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
+									{/if}
+								</div>
+							{/if}
+							<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
+						{:else}
+							<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
+								<Mascot agent="koda" size={20} live={false} />
+								<span>{m.pb_ask_bar()}</span>
+							</button>
+							{#if ws.frame}
+								<button type="button" class="ws-m-tools-btn" aria-label={m.canvas_tools()} onclick={() => (mobileToolsOpen = true)}>
+									<Icon icon={PenLine} size={18} />
+								</button>
+							{/if}
+						{/if}
 					</div>
 				</div>
 			{/if}
@@ -3635,6 +3723,11 @@
 								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : 'Ask Koda to add a feature, fix a bug, or adjust layout…'}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
+								about={ws.canvas.about}
+								onaboutremove={ws.canvas.unpick}
+								onaboutsent={ws.canvas.sent}
+								pendingAttachments={ws.pendingAttachments}
+								onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 								onactivity={() => void ws.loadQueue()}
 								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
@@ -4255,8 +4348,17 @@
 											onAskToFix={ws.askToFix}
 											onUseDevice={ws.useDevice}
 											onPointerTrack={handlePreviewPointerTrack}
-											onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
+											bind:frame={ws.previewFrame}
+											onFrameLoading={ws.canvas.loading}
+											onFrameLoaded={ws.canvas.loaded}
+											onPreviewMessage={ws.reportPreviewMessage}
+											overlay={onTheApp}
 										/>
+										{#if ws.frame}
+											<div class="ws-canvas-tools">
+												<CanvasToolbar mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} />
+											</div>
+										{/if}
 									{/if}
 								</div>
 
@@ -5575,8 +5677,54 @@
 		overflow: hidden;
 	}
 
-	.ws-m-ask-wrap {
+	.ws-canvas-tools {
+		position: absolute;
+		right: 12px;
+		bottom: 12px;
+		left: 12px;
+		z-index: 30;
+		pointer-events: none;
+	}
+
+	.ws-m-picked {
+		display: flex;
+		min-height: 44px;
+		flex: 1 0 100%;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-control);
+	}
+
+	.ws-m-picked :global(.nv-btn) {
+		min-height: 44px;
+	}
+
+	.ws-m-tools-btn {
+		display: grid;
+		width: 46px;
+		height: 46px;
 		flex-shrink: 0;
+		place-items: center;
+		padding: 0;
+		border: 1px solid var(--nv-border-strong);
+		border-radius: var(--nv-r-xl);
+		background: var(--nv-elevated);
+		color: var(--nv-text-2);
+		touch-action: manipulation;
+	}
+
+	.ws-m-tools-btn:active {
+		transform: scale(0.97);
+	}
+
+	.ws-m-ask-wrap {
+		display: flex;
+		flex-shrink: 0;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 		padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-bg);
@@ -5584,7 +5732,8 @@
 
 	.ws-m-ask-btn {
 		display: flex;
-		width: 100%;
+		min-width: 0;
+		flex: 1;
 		min-height: 46px;
 		align-items: center;
 		gap: 12px;

@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+	import { untrack, type Snippet } from 'svelte';
 	import { ExternalLink, Laptop, Monitor, RotateCw, Smartphone, Sparkles, Tablet } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -72,6 +73,9 @@
 		onFrameChange?: (frame: PreviewStageFrame) => void;
 		onPointerTrack?: (coords: { rx: number; ry: number }) => void;
 		onPreviewMessage?: (data: unknown) => void;
+		onFrameLoading?: () => void;
+		onFrameLoaded?: () => void;
+		overlay?: Snippet;
 		class?: string;
 	};
 
@@ -111,6 +115,9 @@
 		onFrameChange,
 		onPointerTrack,
 		onPreviewMessage,
+		onFrameLoading,
+		onFrameLoaded,
+		overlay,
 		class: className = '',
 	}: Props = $props();
 
@@ -288,6 +295,7 @@
 		void reloadKey;
 		void activeFrame;
 		frameLoaded = false;
+		untrack(() => onFrameLoading?.());
 	});
 
 	$effect(() => {
@@ -306,9 +314,13 @@
 	});
 
 	function handleWindowMessage(event: MessageEvent) {
-		const raw = event.data as { type?: unknown } | null;
-		if (!raw || typeof raw !== 'object' || raw.type !== 'nomi:preview-state') return;
-		onPreviewMessage?.(raw);
+		if (!frame || event.source !== frame.contentWindow) return;
+		onPreviewMessage?.(event.data);
+	}
+
+	function handleLoad() {
+		frameLoaded = true;
+		onFrameLoaded?.();
 	}
 
 	function selectFrame(next: PreviewStageFrame, focus = false) {
@@ -372,6 +384,25 @@
 </script>
 
 <svelte:window onmessage={handleWindowMessage} />
+
+{#snippet app(look: string, style?: string)}
+	{#key reloadKey}
+		<iframe bind:this={frame} src={frameUrl} {title} class={look} {style} onload={handleLoad}></iframe>
+	{/key}
+	{@render overlay?.()}
+{/snippet}
+
+{#snippet notch()}
+	<div class="pvs-device-notch" data-device-notch="" aria-hidden="true">
+		<span class="pvs-device-pill"></span>
+	</div>
+{/snippet}
+
+{#snippet waiting()}
+	{#if !frameLoaded}
+		<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
+	{/if}
+{/snippet}
 
 <div class={`pvs-root ${className}`.trim()} data-mobile-layout={mobileLayout ? 'true' : undefined}>
 	{#if showAddressBar}
@@ -461,24 +492,9 @@
 			{#if mobileLayout && device === 'desktop'}
 				<div class="pvs-mobile-desktop-wrap">
 					<div class="pvs-desktop-card" data-device-frame="desktop">
-						<div
-							bind:clientWidth={scaledWidth}
-							bind:clientHeight={scaledHeight}
-							class="pvs-desktop-card-inner"
-						>
-							{#key reloadKey}
-								<iframe
-									bind:this={frame}
-									src={frameUrl}
-									{title}
-									class="pvs-scaled-frame"
-									style={`width: 1440px; height: ${scaledHeight / desktopScale}px; transform: scale(${desktopScale})`}
-									onload={() => (frameLoaded = true)}
-								></iframe>
-							{/key}
-							{#if !frameLoaded}
-								<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
-							{/if}
+						<div bind:clientWidth={scaledWidth} bind:clientHeight={scaledHeight} class="pvs-desktop-card-inner">
+							{@render app('pvs-scaled-frame', `width: 1440px; height: ${scaledHeight / desktopScale}px; transform: scale(${desktopScale})`)}
+							{@render waiting()}
 						</div>
 					</div>
 					<p class="pvs-desktop-note">{m.pb_desktop_note()}</p>
@@ -486,76 +502,32 @@
 			{:else if mobileLayout}
 				<div class="pvs-mobile-phone-wrap">
 					<div class="pvs-mobile-frame" data-device-frame="phone">
-						{#key reloadKey}
-							<iframe
-								bind:this={frame}
-								src={frameUrl}
-								{title}
-								class="pvs-full-frame"
-								onload={() => (frameLoaded = true)}
-							></iframe>
-						{/key}
-						{#if !frameLoaded}
-							<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
-						{/if}
+						{@render app('pvs-full-frame')}
+						{@render waiting()}
 					</div>
 				</div>
 			{:else if activeFrame === 'tablet'}
 				<div class="pvs-tablet-stage">
 					<div class="pvs-tablet-shell" data-tablet-frame="" data-device-frame="tablet">
-						<div class="pvs-device-notch" data-device-notch="" aria-hidden="true">
-							<span class="pvs-device-pill"></span>
-						</div>
-						<div
-							bind:clientWidth={tabletWrapWidth}
-							bind:clientHeight={tabletWrapHeight}
-							class="pvs-tablet-viewport"
-						>
-							{#key reloadKey}
-								<iframe
-									bind:this={frame}
-									src={frameUrl}
-									{title}
-									class={tabletScale < 1 ? 'pvs-scaled-frame' : 'pvs-full-frame'}
-									style={tabletScale < 1
-										? `width: 768px; height: ${Math.max(1, tabletWrapHeight) / tabletScale}px; transform: scale(${tabletScale})`
-										: undefined}
-									onload={() => (frameLoaded = true)}
-								></iframe>
-							{/key}
+						{@render notch()}
+						<div bind:clientWidth={tabletWrapWidth} bind:clientHeight={tabletWrapHeight} class="pvs-viewport">
+							{@render app(
+								tabletScale < 1 ? 'pvs-scaled-frame' : 'pvs-full-frame',
+								tabletScale < 1 ? `width: 768px; height: ${Math.max(1, tabletWrapHeight) / tabletScale}px; transform: scale(${tabletScale})` : undefined,
+							)}
 						</div>
 					</div>
 				</div>
 			{:else if activeFrame === 'phone'}
 				<div class="pvs-phone-stage">
 					<div class="pvs-phone-shell" data-phone-frame="" data-device-frame="phone">
-						<div class="pvs-device-notch" data-device-notch="" aria-hidden="true">
-							<span class="pvs-device-pill"></span>
-						</div>
-						{#key reloadKey}
-							<iframe
-								bind:this={frame}
-								src={frameUrl}
-								{title}
-								class="pvs-phone-iframe"
-								onload={() => (frameLoaded = true)}
-							></iframe>
-						{/key}
+						{@render notch()}
+						<div class="pvs-viewport">{@render app('pvs-full-frame')}</div>
 					</div>
 				</div>
 			{:else}
 				<div class="pvs-desk-stage">
-					<div class="pvs-desk-frame" data-device-frame="desktop">
-						{#key reloadKey}
-							<iframe
-								bind:this={frame}
-								src={frameUrl}
-								{title}
-								class="pvs-full-frame"
-								onload={() => (frameLoaded = true)}
-							></iframe>
-						{/key}
-					</div>
+					<div class="pvs-desk-frame" data-device-frame="desktop">{@render app('pvs-full-frame')}</div>
 				</div>
 			{/if}
 		{:else if effectiveState === 'loading'}
@@ -864,6 +836,7 @@
 	}
 
 	.pvs-desk-frame {
+		position: relative;
 		display: flex;
 		width: 100%;
 		max-width: 100%;
@@ -906,7 +879,7 @@
 		box-shadow: var(--nv-shadow-float);
 	}
 
-	.pvs-tablet-viewport {
+	.pvs-viewport {
 		position: relative;
 		width: 100%;
 		min-width: 0;
@@ -960,7 +933,6 @@
 		background: var(--nv-border-strong);
 	}
 
-	.pvs-phone-iframe,
 	.pvs-full-frame {
 		display: block;
 		width: 100%;

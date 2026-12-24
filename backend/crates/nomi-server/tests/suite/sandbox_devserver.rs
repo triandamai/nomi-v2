@@ -82,6 +82,55 @@ async fn starts_dev_server_after_install_and_exposes_port(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn clicking_in_the_running_app_works_without_touching_the_project(pool: PgPool) {
+    let f = fixture(pool, ROOMY_READY).await;
+    let kept = "SELECT path FROM project_files WHERE project_id = $1 ORDER BY path";
+    let before: Vec<String> = sqlx::query_scalar(kept).bind(f.project).fetch_all(&f.pool).await.unwrap();
+    f.steps.ensure_dev_server(f.project, &f.sandbox).await.unwrap();
+    let start = f.calls("exec_detached").pop().unwrap();
+    assert!(start.contains("NODE_OPTIONS='--require=/home/user/.nomi/canvas/preload.cjs'"), "{start}");
+    let files = f.provider.files(&f.sandbox);
+    assert!(files["/home/user/.nomi/canvas/preload.cjs"].starts_with(b"'use strict'"));
+    assert!(String::from_utf8_lossy(&files["/home/user/.nomi/canvas/inside.js"]).contains("nomi:canvas-ready"));
+    assert!(files.keys().filter(|path| path.contains("canvas")).all(|path| !path.starts_with("/home/user/project/")), "nothing goes into the project's folder");
+    let after: Vec<String> = sqlx::query_scalar(kept).bind(f.project).fetch_all(&f.pool).await.unwrap();
+    assert_eq!(before, after, "nothing is saved in the project");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_export_has_no_trace_of_it(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let ana = app.person("ana-export@dev.test").await;
+    let project = app.project(&ana, "dev").await.0;
+    let saved = app.send("PUT", &format!("/api/projects/{project}/files/index.html"), &ana, json!({"content": "<h1>Kopi Teduh</h1>"})).await;
+    assert!(saved.0.is_success());
+    let download = axum::http::Request::builder()
+        .uri(format!("/api/projects/{project}/export/zip"))
+        .header("authorization", format!("Bearer {}", ana.token))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let (status, _, bytes) = app.raw(download).await;
+    assert!(status.is_success());
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert!(!archive.is_empty());
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let mut text = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut text).unwrap();
+        assert!(!file.name().contains(".nomi") && !String::from_utf8_lossy(&text).contains("nomi:canvas"), "{}", file.name());
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_that_never_loads_it_still_shows(pool: PgPool) {
+    let f = fixture(pool, ROOMY_READY).await;
+    f.provider.fail_next(nomi_sandbox::SandboxError::Other("the disk said no".into()));
+    f.steps.ensure_dev_server(f.project, &f.sandbox).await.unwrap();
+    let start = f.calls("exec_detached").pop().unwrap();
+    assert!(start.contains("npm run dev") && !start.contains("NODE_OPTIONS"), "{start}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn skips_install_when_lockfile_unchanged(pool: PgPool) {
     let f = fixture(pool, ROOMY_READY).await;
     f.steps.ensure_dev_server(f.project, &f.sandbox).await.unwrap();

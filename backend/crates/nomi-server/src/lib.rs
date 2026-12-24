@@ -34,6 +34,7 @@ pub mod relay_ops;
 pub mod shared_dev_relay;
 pub mod push;
 pub mod quota;
+mod sandbox_canvas;
 pub mod sandbox_devserver;
 pub mod sandbox_manager;
 pub mod sandbox_ops;

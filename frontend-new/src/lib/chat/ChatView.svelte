@@ -75,6 +75,7 @@
 	import MobileFileSheets from './MobileFileSheets.svelte';
 	import { PhoneFlows } from './phoneFlows.svelte';
 	import { elapsedBucket, track } from '$lib/analytics/track';
+	import type { AboutPart } from '$lib/canvas/canvas.svelte';
 	import type { ChatPageData } from '$lib/server/chatPage';
 	import type { DeletePreview } from '$lib/server/chat';
 	import { blockedReason, composeMessage, extensionOf, formatBytes, hiddenLine, kindLabel, progressParts, readyCount, seesImages, splitAttachments, visionSplit, type SentFile } from '$lib/chat/attachments';
@@ -106,6 +107,9 @@
 		/** Lines picked in the code view, quoted above the composer and sent ahead of the message. */
 		quote?: { file: string; range: string; snippet: string; text: string } | null;
 		onunquote?: () => void;
+		about?: AboutPart[];
+		onaboutremove?: (id: string) => void;
+		onaboutsent?: () => void;
 		/**
 		 * The chat moved on: a message came in or was sent, a turn started, ended or was moved up. The
 		 * workspace reads its line of asks again (Invite & build together TnwQT, step 9).
@@ -123,7 +127,7 @@
 		placeholder?: string;
 		buildable?: boolean;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -1603,8 +1607,10 @@
 	/** The message as it goes: the text (after any quoted lines), then each ready file's tag. */
 	function submit(text: string, note?: string) {
 		const quoted = quote;
+		const lead = [...(quoted ? [quoted.text] : []), ...about.map((part) => part.text)].join('\n');
 		if (quoted) onunquote?.();
-		const body = composeMessage(quoted ? `${quoted.text}\n\n${text}` : text, uploads.uploaded.map((file) => file.reference));
+		if (about.length > 0) onaboutsent?.();
+		const body = composeMessage(lead ? `${lead}\n\n${text}` : text, uploads.uploaded.map((file) => file.reference));
 		if (!body) return;
 		uploads.clear();
 		removedLine = null;
@@ -1901,11 +1907,25 @@
 	{/if}
 {/snippet}
 
+{#snippet aboutParts()}
+	{#if about.length > 0}
+		<ul class="cv-about">
+			{#each about as part (part.id)}
+				<li>
+					<span>{part.label}</span>
+					<button type="button" aria-label={m.canvas_unpick({ name: part.label })} onclick={() => onaboutremove?.(part.id)}><Icon icon={X} size={13} /></button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/snippet}
+
 {#snippet v4CodeQuote()}
+	{@const quoteRef = quote && (quote.range ? m.code_quote_ref({ file: quote.file, range: quote.range }) : quote.file)}
 	{#if quote}
-		<div class="cv-v4-quote" role="region" aria-label={m.code_quote_ref({ file: quote.file, range: quote.range })}>
+		<div class="cv-v4-quote" role="region" aria-label={quoteRef}>
 			<span class="cv-v4-quote-ic" aria-hidden="true"><Icon icon={FileCode} size={14} /></span>
-			<span class="cv-v4-quote-ref">{m.code_quote_ref({ file: quote.file, range: quote.range })}</span>
+			<span class="cv-v4-quote-ref">{quoteRef}</span>
 			{#if quote.snippet}
 				<span class="cv-v4-quote-snip">{quote.snippet}</span>
 			{/if}
@@ -2736,7 +2756,7 @@
 			{#if troubleText}{@render v4Note(troubleText, trouble === 'offline' ? WifiOff : Hourglass)}{/if}
 		</div>
 		{#if phone}
-			{#if quote}<div class="px-4 pb-2">{@render v4CodeQuote()}</div>{/if}
+			{#if quote || about.length > 0}<div class="flex flex-col gap-2 px-4 pb-2">{@render v4CodeQuote()}{@render aboutParts()}</div>{/if}
 			{#if !questions}
 				<MobileChatFlows {flows} {entries} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
 			{/if}
@@ -2772,6 +2792,7 @@
 		{:else}
 		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
 			{@render v4CodeQuote()}
+			{@render aboutParts()}
 			<AuraChatComposer
 				layout={pane || questions ? 'stacked' : 'pill'}
 				bind:value={() => (answering ? answering.typed : draft), writeBox}
@@ -3372,6 +3393,68 @@
 	.cv-v4-m-banners[data-below-proj='true'],
 	.cv-v4-m-banners[data-pane='true'] {
 		padding-top: 8px;
+	}
+
+	.cv-about {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.cv-about li {
+		display: flex;
+		min-width: 0;
+		max-width: 100%;
+		align-items: center;
+		padding-left: 10px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-md);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: var(--nv-text-control);
+		line-height: 1.4;
+	}
+
+	.cv-about span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cv-about button {
+		display: grid;
+		width: 32px;
+		height: 32px;
+		flex-shrink: 0;
+		place-items: center;
+		padding: 0;
+		border: 0;
+		border-radius: var(--nv-r-sm);
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.cv-about button:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -2px;
+	}
+
+	@media (hover: hover) {
+		.cv-about button:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	@media (max-width: 768px), (pointer: coarse) {
+		.cv-about button {
+			width: 44px;
+			height: 44px;
+		}
 	}
 
 	.cv-v4-quote {

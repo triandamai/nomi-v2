@@ -1406,6 +1406,7 @@ mod tests {
             timeout: Duration::from_secs(60),
         };
         let artifact = runner.build(&req).await.unwrap();
+        assert!(!fake.calls().iter().any(|c| c.contains("NODE_OPTIONS") || c.contains("canvas")), "a published app has no trace of the clicking script");
         assert_eq!(artifact.runner_used.as_deref(), Some("boat"));
         assert_eq!(artifact.main_module, "_worker.js");
         assert_eq!(artifact.assets.len(), 1);
