@@ -50,7 +50,7 @@
 
 {#if phone.current && settingsTitle}
 	<div class="-mx-4 -mt-6 flex flex-col">
-		<PhoneBackBar label={m.nav_you()} href="/settings" />
+		<PhoneBackBar label={m.nav_settings()} href="/settings" />
 		<LargeTitle title={settingsTitle} />
 		<PhoneLoadError title={page.error?.message || m.error_title()} body={m.phone_error_body({ status: page.status })} retry={m.error_retry()} busy={retrying} onretry={retry} />
 	</div>
