@@ -128,6 +128,7 @@
 	let demoReminderDone = $state(false);
 	let demoMemoryUndone = $state(false);
 	let demoClarifySheet = $state(false);
+	let demoKept = $state<(string[] | null)[]>([null]);
 	let demoPlanSheet = $state(false);
 	let demoComposerText = $state('');
 	let demoWorking = $state(true);
@@ -1072,6 +1073,23 @@
 										onclose={() => pushToast('Questions put aside', undefined, 'info')}
 									/>
 								</Card>
+								<ClarifyCard
+									kind="questions"
+									blocking={false}
+									name="Koda"
+									questions={[
+										{
+											title: 'How do customers pay?',
+											other: true,
+											options: [{ title: 'Cash and QRIS', recommended: true }, { title: 'Cash only' }],
+										},
+									]}
+									answers={demoKept}
+									onSubmit={(answers) => {
+										demoKept = answers;
+										return true;
+									}}
+								/>
 								<ClarifyCard
 									kind="questions"
 									presentation="sheet"

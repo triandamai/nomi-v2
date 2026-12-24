@@ -39,7 +39,7 @@
 		onsend: (text: string) => void;
 		phone?: boolean;
 		flows?: PhoneFlows;
-		onreload?: () => void;
+		onreload?: () => unknown;
 		chatId?: string;
 		onanswer?: () => void;
 		sentAt?: string;
@@ -89,6 +89,13 @@
 		onsend(text);
 	}
 
+	async function keepAnswers(block: Extract<ReplyBlock, { kind: 'clarify' }>, answers: string[][]): Promise<boolean> {
+		const body = { answers: block.ids.map((id, index) => ({ question_id: id, values: answers[index] })) };
+		const kept = await callJson(`${api}/messages/${messageId}/answers`, { method: 'POST', body });
+		if (kept.ok) await onreload?.();
+		return kept.ok;
+	}
+
 	async function decide(block: Extract<ReplyBlock, { kind: 'approval' }>, decision: 'approve' | 'deny') {
 		if (deciding) return;
 		deciding = block.key;
@@ -127,7 +134,18 @@
 <div class="rb-stack">
 	{#each blocks as block (block.key)}
 		<div class="rb-item">
-			{#if block.kind === 'clarify'}
+			{#if block.kind === 'clarify' && !block.blocking}
+				<ClarifyCard
+					kind="questions"
+					blocking={false}
+					name={agentName}
+					title={block.title}
+					questions={block.questions}
+					answers={block.answers}
+					settled={!working || !latest}
+					onSubmit={(answers) => keepAnswers(block, answers)}
+				/>
+			{:else if block.kind === 'clarify'}
 				{@const here = phone ? flows?.answered[block.key] : undefined}
 				{#if answered[block.key] || here || !latest}
 					<button type="button" class="rb-answered">

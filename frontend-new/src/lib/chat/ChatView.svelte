@@ -2470,7 +2470,7 @@
 										onsend={(text) => send(text)}
 										{phone}
 										{flows}
-										onreload={() => void fetchMessage(card.id)}
+										onreload={() => fetchMessage(card.id)}
 										chatId={chatId}
 										onanswer={() => field?.focus()}
 										onOpenSourceFile={openSourceFile}
@@ -2490,7 +2490,7 @@
 								onsend={(text) => send(text)}
 								{phone}
 								{flows}
-								onreload={() => void fetchMessage(message.id)}
+								onreload={() => fetchMessage(message.id)}
 								chatId={chatId}
 								onanswer={() => field?.focus()}
 								sentAt={message.created_at}

@@ -175,6 +175,24 @@ describe('a to-do list reply', () => {
 	});
 });
 
+describe('a card that carries its own text for older apps', () => {
+	const quiet = (block: Record<string, unknown>, content: string) => {
+		const entries = threadEntries([msg({ sender: 'user', content: 'Buat kasir' }), msg({ agent_display_name: 'Koda', content, content_blocks: [block] as never })], options);
+		const reply = entries.find((entry) => entry.type === 'reply');
+		return reply?.type === 'reply' && reply.quiet;
+	};
+	const question = { question: 'Bayar pakai apa?', options: [{ label: 'Tunai + QRIS' }, { label: 'Tunai saja' }] };
+
+	it('draws only the card, for a question that doesn’t stop the work and for a plan in parts', () => {
+		expect(quiet({ kind: 'questions', blocking: false, questions: [question] }, 'Bayar pakai apa? Tunai saja')).toBe(true);
+		expect(quiet({ kind: 'plan', title: 'Kasir', parts: { purpose: 'Mencatat pesanan' } }, '# Kasir')).toBe(true);
+	});
+
+	it('keeps what was said around a question that stops the work, and around an old plan', () => {
+		expect(quiet({ kind: 'questions', questions: [question] }, 'Sebelum mulai, satu hal')).toBe(false);
+		expect(quiet({ kind: 'plan', title: 'Kasir', parts: null }, 'Ini rencananya')).toBe(false);
+	});
+});
 
 describe('withLiveWork', () => {
 	const wrote = (path: string) => msg({ content: `Wrote ${path}`, content_blocks: [{ kind: 'file_write', path, content: 'a\nb', previous_content: null }], agent_display_name: 'Koda' });

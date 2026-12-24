@@ -59,6 +59,7 @@ const isAction = (block: Block) => ACTION_KINDS.has(block.kind) || (block.kind =
 const hasAction = (message: RenderedMessage) => blocksOf(message).some(isAction);
 // Images Sora made post one message each, a plain line ("An image (4:5)") under the picture.
 const isImageOnly = (message: RenderedMessage) => blocksOf(message).length > 0 && blocksOf(message).every((block) => block.kind === 'image');
+const hasOwnText = (block: Block) => (block.kind === 'questions' && block.blocking === false) || (block.kind === 'plan' && Boolean(block.parts));
 const hasTodo = (message: RenderedMessage) => blocksOf(message).some((block) => block.kind === 'todo_list' && Array.isArray(block.items) && block.items.length > 0);
 const names = (value: unknown, field: string): string[] =>
 	Array.isArray(value) ? value.map((item) => (item as Record<string, unknown>)?.[field]).filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
@@ -136,7 +137,7 @@ function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 	}
 	release();
 	// A to-do list's text is only its fallback ("📋 To-do list: [~] …"): the card shows it.
-	for (const entry of out) if (entry.type === 'reply') entry.quiet = hasTodo(entry.message) || isImageOnly(entry.message) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
+	for (const entry of out) if (entry.type === 'reply') entry.quiet = hasTodo(entry.message) || isImageOnly(entry.message) || blocksOf(entry.message).some(hasOwnText) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
 	return out;
 }
 
