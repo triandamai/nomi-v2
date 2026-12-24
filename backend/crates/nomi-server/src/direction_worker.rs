@@ -53,7 +53,7 @@ impl ServerDirectionWorker {
         )
         .await;
         let failed = |e: LlmError| format!("direction worker LLM call failed: {e}");
-        let stream = provider.complete_stream(request).await.map_err(failed)?;
+        let stream = nomi_llm::asked_by(nomi_agent_core::crew::DESIGN_AGENT_TYPE, provider.complete_stream(request)).await.map_err(failed)?;
         let mut text = String::new();
         let mut last_look: Option<Instant> = None;
         let watched = stream.inspect(|event| {

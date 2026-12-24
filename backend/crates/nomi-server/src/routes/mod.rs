@@ -1,5 +1,6 @@
 pub mod agent_permissions;
 pub mod agents;
+pub mod apps;
 pub mod crew_settings;
 pub mod crew_skills;
 pub mod admin_legal;
@@ -36,6 +37,8 @@ pub mod deploy;
 pub mod github;
 pub mod publish_requests;
 pub mod design_studio;
+pub mod docs;
+pub mod help;
 pub mod devices;
 pub mod domain;
 pub mod dynamic_agents;

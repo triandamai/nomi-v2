@@ -876,6 +876,10 @@ pub struct Article {
     pub body: String,
     pub tags: Vec<String>,
     pub published: bool,
+    pub in_docs: bool,
+    pub slug: String,
+    pub section: String,
+    pub language: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -890,13 +894,13 @@ pub async fn list_articles(State(state): State<AppState>, AuthClaims(claims): Au
     admin(&claims, "view")?;
     let articles = match query.q.as_deref().and_then(or_query) {
         Some(q) => sqlx::query_as(
-            "SELECT a.id, a.title, a.body, a.tags, a.published, a.created_at, a.updated_at FROM kb_articles a, to_tsquery('simple', $1) q \
+            "SELECT a.id, a.title, a.body, a.tags, a.published, a.in_docs, a.slug, a.section, a.language, a.created_at, a.updated_at FROM kb_articles a, to_tsquery('simple', $1) q \
              WHERE a.search @@ q ORDER BY ts_rank(a.search, q) DESC LIMIT 200",
         )
         .bind(q)
         .fetch_all(&state.pool)
         .await,
-        None => sqlx::query_as("SELECT id, title, body, tags, published, created_at, updated_at FROM kb_articles ORDER BY updated_at DESC LIMIT 200")
+        None => sqlx::query_as("SELECT id, title, body, tags, published, in_docs, slug, section, language, created_at, updated_at FROM kb_articles ORDER BY updated_at DESC LIMIT 200")
             .fetch_all(&state.pool)
             .await,
     }
@@ -913,6 +917,61 @@ pub struct ArticleInput {
     pub tags: Vec<String>,
     #[serde(default = "default_true")]
     pub published: bool,
+    #[serde(default)]
+    pub in_docs: bool,
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub section: String,
+    #[serde(default)]
+    pub language: DocsLanguage,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocsLanguage {
+    #[default]
+    En,
+    Id,
+}
+
+impl DocsLanguage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Id => "id",
+        }
+    }
+}
+
+const MAX_SLUG_CHARS: usize = 80;
+const MAX_SECTION_CHARS: usize = 60;
+
+fn slug_of(input: &ArticleInput) -> String {
+    let source = if input.slug.trim().is_empty() { &input.title } else { &input.slug };
+    let dashed: String = source.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let mut slug = String::new();
+    for part in dashed.split('-').filter(|part| !part.is_empty()) {
+        if slug.len() + part.len() + 1 > MAX_SLUG_CHARS {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(part);
+    }
+    if slug.is_empty() {
+        Uuid::new_v4().to_string()
+    } else {
+        slug
+    }
+}
+
+fn save_error(e: sqlx::Error) -> ApiError {
+    if e.as_database_error().is_some_and(|d| d.constraint() == Some("kb_articles_address")) {
+        return (StatusCode::CONFLICT, "another article in this language already has that address".to_string());
+    }
+    internal("failed to save the article")(e)
 }
 
 fn default_true() -> bool {
@@ -924,6 +983,9 @@ fn check_article(input: &ArticleInput) -> Result<(), ApiError> {
     if len == 0 || len > 200 {
         return Err((StatusCode::BAD_REQUEST, "titles are 1–200 characters".to_string()));
     }
+    if input.section.trim().chars().count() > MAX_SECTION_CHARS {
+        return Err((StatusCode::BAD_REQUEST, "sections are up to 60 characters".to_string()));
+    }
     Ok(())
 }
 
@@ -932,17 +994,21 @@ pub async fn create_article(State(state): State<AppState>, AuthClaims(claims): A
     admin(&claims, "write")?;
     check_article(&input)?;
     let article = sqlx::query_as(
-        "INSERT INTO kb_articles (title, body, tags, published, created_by) VALUES ($1, $2, $3, $4, $5) \
-         RETURNING id, title, body, tags, published, created_at, updated_at",
+        "INSERT INTO kb_articles (title, body, tags, published, created_by, in_docs, slug, section, language) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         RETURNING id, title, body, tags, published, in_docs, slug, section, language, created_at, updated_at",
     )
     .bind(input.title.trim())
     .bind(&input.body)
     .bind(&input.tags)
     .bind(input.published)
     .bind(claims.sub)
+    .bind(input.in_docs)
+    .bind(slug_of(&input))
+    .bind(input.section.trim())
+    .bind(input.language.as_str())
     .fetch_one(&state.pool)
     .await
-    .map_err(internal("failed to save the article"))?;
+    .map_err(save_error)?;
     Ok((StatusCode::CREATED, Json(article)))
 }
 
@@ -956,17 +1022,21 @@ pub async fn update_article(
     admin(&claims, "write")?;
     check_article(&input)?;
     let article = sqlx::query_as(
-        "UPDATE kb_articles SET title = $2, body = $3, tags = $4, published = $5, updated_at = now() WHERE id = $1 \
-         RETURNING id, title, body, tags, published, created_at, updated_at",
+        "UPDATE kb_articles SET title = $2, body = $3, tags = $4, published = $5, in_docs = $6, slug = $7, section = $8, language = $9, updated_at = now() WHERE id = $1 \
+         RETURNING id, title, body, tags, published, in_docs, slug, section, language, created_at, updated_at",
     )
     .bind(id)
     .bind(input.title.trim())
     .bind(&input.body)
     .bind(&input.tags)
     .bind(input.published)
+    .bind(input.in_docs)
+    .bind(slug_of(&input))
+    .bind(input.section.trim())
+    .bind(input.language.as_str())
     .fetch_optional(&state.pool)
     .await
-    .map_err(internal("failed to save the article"))?
+    .map_err(save_error)?
     .ok_or((StatusCode::NOT_FOUND, "article not found".to_string()))?;
     Ok(Json(article))
 }
@@ -1029,14 +1099,18 @@ pub async fn publish_draft(
     check_article(&input)?;
     let mut tx = state.pool.begin().await.map_err(internal("failed to publish the draft"))?;
     let article: Article = sqlx::query_as(
-        "INSERT INTO kb_articles (title, body, tags, published, created_by) VALUES ($1, $2, $3, $4, $5) \
-         RETURNING id, title, body, tags, published, created_at, updated_at",
+        "INSERT INTO kb_articles (title, body, tags, published, created_by, in_docs, slug, section, language) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         RETURNING id, title, body, tags, published, in_docs, slug, section, language, created_at, updated_at",
     )
     .bind(input.title.trim())
     .bind(&input.body)
     .bind(&input.tags)
     .bind(input.published)
     .bind(claims.sub)
+    .bind(input.in_docs)
+    .bind(slug_of(&input))
+    .bind(input.section.trim())
+    .bind(input.language.as_str())
     .fetch_one(&mut *tx)
     .await
     .map_err(internal("failed to publish the draft"))?;

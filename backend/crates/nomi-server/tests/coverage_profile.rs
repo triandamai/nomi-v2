@@ -64,6 +64,23 @@ async fn usernames_are_checked_and_a_public_profile_shows_what_was_chosen(pool: 
     assert!(public["stats"].is_null(), "{public}");
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_emptied_showcase_stays_empty_and_a_chosen_one_keeps_its_order(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let ana = app.person("ana@acme.test").await;
+    let mut projects = Vec::new();
+    for name in ["Bakery", "Laundry", "Kos"] {
+        projects.push(app.project(&ana, name).await.0);
+    }
+    let shown = |profile: &serde_json::Value| profile["showcase_projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    app.send("PUT", "/api/profile", &ana, json!({"showcase_project_ids": [projects[2], projects[0]]})).await;
+    assert_eq!(shown(&app.get("/api/profile", &ana).await.1), ["Kos", "Bakery"]);
+
+    app.send("PUT", "/api/profile", &ana, json!({"showcase_project_ids": []})).await;
+    assert!(shown(&app.get("/api/profile", &ana).await.1).is_empty());
+}
+
 fn urlencoding(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c.to_string() } else { format!("%{:02X}", c as u32) }).collect()
 }

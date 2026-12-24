@@ -304,3 +304,21 @@ async fn an_image_counts_its_tokens_and_cost_against_the_allowance(pool: PgPool)
     assert!(nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
     assert_eq!(nomi_usage::allowance_used_up(&pool, ada).await.unwrap(), nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap(), "both ways of asking agree");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_month_shows_which_crew_member_used_the_tokens(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let model = priced_model(&pool, ana).await;
+    let inner = Arc::new(FakeLlmProvider::sequence(vec![reply(100, 10), reply(400, 40), reply(200, 20), reply(5, 5)]));
+    let provider = MeteredProvider::new(inner, pool.clone(), ana, tag(Some(model), false));
+    nomi_llm::asked_by("chitchat", call(&provider)).await;
+    nomi_llm::asked_by("coding", call(&provider)).await;
+    nomi_llm::asked_by("coding", call(&provider)).await;
+    call(&provider).await;
+
+    let usage = nomi_usage::month(&pool, ana, None).await.unwrap();
+    let crew: Vec<(Option<&str>, i64, i64)> = usage.by_crew.iter().map(|c| (c.agent_type.as_deref(), c.tokens, c.calls)).collect();
+    assert_eq!(crew, [(Some("coding"), 660, 2), (Some("chitchat"), 110, 1), (None, 10, 1)]);
+    let spent: f64 = usage.by_crew.iter().map(|c| c.spend_usd).sum();
+    assert!((spent - usage.spend_usd).abs() < 1e-9);
+}

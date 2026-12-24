@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use nomi_agent_core::design_memory::{record_shared_fix, LessonKind};
+use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
 use nomi_agent_core::ToolContext;
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -278,7 +279,7 @@ impl Tool for GenerateImage {
                         .await
                         .map_err(|e| format!("couldn't keep the image: {e}"))?;
                     let actor = (user_id != billing_user_id).then_some(user_id);
-                    if let Err(e) = nomi_usage::record_image_for_actor(&mut **conn, billing_user_id, actor, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
+                    if let Err(e) = nomi_usage::record_image_for_actor(&mut **conn, billing_user_id, actor, Some(session_id), Some(DESIGN_AGENT_TYPE), "google", &settings.model, cost.output_tokens, cost.usd).await {
                         tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
                     }
                     let path = design_images::path_in_version(&file);

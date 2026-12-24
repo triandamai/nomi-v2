@@ -9,6 +9,7 @@ nomi-tool = { path = "../nomi-tool" }
 nomi-tools-personality = { path = "../nomi-tools-personality" }
 nomi-tools-records = { path = "../nomi-tools-records" }
 nomi-tools-web = { path = "../nomi-tools-web" }
+nomi-tools-apps = { path = "../nomi-tools-apps" }
 nomi-tools-voice = { path = "../nomi-tools-voice" }
 nomi-tools-attachments = { path = "../nomi-tools-attachments" }
 nomi-tools-skills = { path = "../nomi-tools-skills" }

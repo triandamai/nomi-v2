@@ -103,6 +103,62 @@ pub async fn set_enabled(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryReach {
+    #[default]
+    All,
+    Own,
+    None,
+}
+
+impl MemoryReach {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Own => "own",
+            Self::None => "none",
+        }
+    }
+
+    fn parse(text: &str) -> Self {
+        match text {
+            "own" => Self::Own,
+            "none" => Self::None,
+            _ => Self::All,
+        }
+    }
+
+    pub fn only_learned_by(self, agent_type: &str) -> Option<&str> {
+        (self == Self::Own).then_some(agent_type)
+    }
+}
+
+pub async fn memory_reach(conn: &mut PgConnection, user_id: Uuid, agent_type: &str) -> MemoryReach {
+    let saved: Result<Option<String>, _> =
+        sqlx::query_scalar("SELECT memory FROM user_agent_settings WHERE user_id = $1 AND agent_type = $2").bind(user_id).bind(agent_type).fetch_optional(conn).await;
+    match saved {
+        Ok(reach) => reach.as_deref().map(MemoryReach::parse).unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!(error = %e, "can't read what the member may remember; it remembers nothing this turn");
+            MemoryReach::None
+        }
+    }
+}
+
+pub async fn set_memory_reach(conn: &mut PgConnection, user_id: Uuid, agent_type: &str, reach: MemoryReach) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO user_agent_settings (user_id, agent_type, memory) VALUES ($1, $2, $3) \
+         ON CONFLICT (user_id, agent_type) DO UPDATE SET memory = EXCLUDED.memory, updated_at = now()",
+    )
+    .bind(user_id)
+    .bind(agent_type)
+    .bind(reach.as_str())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// What `user_id` decided for `agent_type`, by tool. Tools not in the map keep the member's default.
 pub async fn member_levels(
     conn: &mut PgConnection,
@@ -539,6 +595,75 @@ pub async fn create_member(
     let soul_version = if soul.is_empty() { 0 } else { save_soul(&mut tx, user_id, &agent_type, &soul).await? };
     tx.commit().await?;
     Ok(CreatedMember { agent_type, name, role, tools, soul_version, base_agent_type })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Usable {
+    App,
+    Skill,
+}
+
+pub async fn set_usable(conn: &mut PgConnection, user_id: Uuid, agent_type: &str, kind: Usable, key: &str, on: bool) -> Result<(), sqlx::Error> {
+    let sql = match on {
+        true => "DELETE FROM user_agent_off WHERE user_id = $1 AND agent_type = $2 AND kind = $3 AND key = $4",
+        false => "INSERT INTO user_agent_off (user_id, agent_type, kind, key) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+    };
+    let kind = match kind {
+        Usable::App => "app",
+        Usable::Skill => "skill",
+    };
+    sqlx::query(sql).bind(user_id).bind(agent_type).bind(kind).bind(key).execute(conn).await?;
+    Ok(())
+}
+
+pub async fn switched_off(conn: &mut PgConnection, user_id: Uuid, agent_type: &str) -> Result<HashSet<String>, sqlx::Error> {
+    let keys: Vec<String> =
+        sqlx::query_scalar("SELECT key FROM user_agent_off WHERE user_id = $1 AND agent_type = $2").bind(user_id).bind(agent_type).fetch_all(conn).await?;
+    Ok(keys.into_iter().collect())
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MemberEdit {
+    pub name: Option<String>,
+    pub role: Option<String>,
+    pub shape: Option<String>,
+    pub tone: Option<String>,
+}
+
+pub async fn edit_member(conn: &mut PgConnection, user_id: Uuid, id: Uuid, edit: MemberEdit, crew_names: &[String]) -> Result<(), CreateMemberError> {
+    let mut tx = conn.begin().await?;
+    let (name, role): (String, String) =
+        sqlx::query_as("SELECT name, intent_description FROM dynamic_agents WHERE id = $1 AND owner_user_id = $2 FOR UPDATE").bind(id).bind(user_id).fetch_one(&mut *tx).await?;
+    let name = edit.name.map_or(name, |name| name.trim().to_string());
+    let role = edit.role.map_or(role, |role| role.trim().to_string());
+    check_member_text(&name, &role, "").map_err(CreateMemberError::Invalid)?;
+    let name_taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM dynamic_agents WHERE lower(name) = lower($1) AND id <> $3 AND is_active AND (owner_user_id IS NULL OR owner_user_id = $2))",
+    )
+    .bind(&name)
+    .bind(user_id)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if name_taken || crew_names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+        return Err(taken(&name));
+    }
+    sqlx::query(
+        "UPDATE dynamic_agents SET name = $2, intent_description = $3, system_prompt = $4, intent_label = $5, \
+         shape = COALESCE($6, shape), tone = COALESCE($7, tone), updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(&role)
+    .bind(personal_member_prompt(&name, &role))
+    .bind(intent_label_for(&name, id))
+    .bind(edit.shape)
+    .bind(edit.tone)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Replaces the tools of `user_id`'s own member `id`. False when they have no such member.

@@ -35,6 +35,18 @@ pub async fn standing(pool: &PgPool, user_id: Uuid) -> Result<Standing, sqlx::Er
     })
 }
 
+pub async fn last_day_to_restore(pool: &PgPool, user_id: Uuid) -> Result<chrono::NaiveDate, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT ((u.deleted_at + make_interval(days => $2)) AT TIME ZONE COALESCE(tz.name, 'UTC'))::date \
+         FROM users u LEFT JOIN user_preferences p ON p.user_id = u.id LEFT JOIN pg_timezone_names tz ON tz.name = p.timezone \
+         WHERE u.id = $1 AND u.deleted_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(GRACE_DAYS)
+    .fetch_one(pool)
+    .await
+}
+
 /// The closed account `email` signs in to, while it can still be restored.
 pub async fn restorable_by_email(pool: &PgPool, email: &str) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
