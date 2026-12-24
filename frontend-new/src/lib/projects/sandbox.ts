@@ -10,6 +10,7 @@ export type SandboxPhase = 'loading' | 'building' | 'waking' | 'starting' | 'run
 /** The address if it's a real https URL, else null (never a `javascript:` or `data:` frame). */
 export function safePreviewUrl(url: string | null): string | null {
 	if (!url) return null;
+	if (url.startsWith('/') && !url.startsWith('//')) return url;
 	try {
 		return new URL(url).protocol === 'https:' ? url : null;
 	} catch {

@@ -1,9 +1,8 @@
 # App Builder integration architecture audit
 
-**Status:** Milestone 0 is complete; Milestones 1 and 2 are in progress. The Fly Sprites adapter
-slice, Admin-managed egress allowlist, and Sumopod's operator-managed development connection
-contract are implemented. Live provider connectivity, database-backed Admin verification, and
-application resource registration remain outstanding.
+**Status:** Milestones 0–2 are complete in implementation; Milestone 3 has an initial authenticated
+HTTP preview slice. Live provider connectivity, database-backed verification, WebSocket preview
+relay, and application resource registration remain outstanding.
 
 ## Delivery tracker
 
@@ -15,8 +14,8 @@ only after its exit criteria and tests are met.
 | --- | --- |
 | 0 — Architecture audit | Complete |
 | 1 — Provider foundations | In progress |
-| 2 — Workspace lifecycle | In progress |
-| 3 — Preview | Not started |
+| 2 — Workspace lifecycle | Complete (database verification pending) |
+| 3 — Preview | In progress (HTTP slice; WebSocket pending) |
 | 4 — Production build | Not started |
 | 5 — Production deploy | Not started |
 | 6 — Operations | Not started |
@@ -35,7 +34,7 @@ only after its exit criteria and tests are met.
 ### Remaining phase task ledger
 
 - **Milestone 2 — Workspace lifecycle (implementation complete; database verification pending):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [ ] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
-- **Milestone 3 — Preview:** [ ] extend Cloudflare host routing for authorized workspace previews; [ ] support WebSockets and inactive-workspace wake; [ ] test authorization and bounded provider failures.
+- **Milestone 3 — Preview:** [x] keep Fly Sprite services private; [x] add project-scoped authenticated HTTP preview proxy; [x] validate Sprite preview destinations and prevent provider credential leakage; [ ] support WebSockets; [ ] add database-backed authorization and bounded provider-failure tests; [ ] implement inactive-workspace wake through the existing reconciler.
 - **Milestone 4 — Production build:** [ ] freeze an immutable project source snapshot; [ ] validate and build existing pinned SSR templates; [ ] create/push OCI images and record digests; [ ] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
 - **Milestone 6 — Operations:** [ ] add quotas and usage accounting; [ ] clean up stale workspaces/resources idempotently; [ ] add monitoring and recovery procedures; [ ] document and rehearse the operator runbook.
@@ -399,12 +398,12 @@ deletion.
 
 Extend Cloudflare routing to distinguish existing Worker destinations from Cloud Run origin
 destinations while preserving existing Workers dispatch. For production, route verified domains to
-the application's Cloud Run service through Cloudflare. For preview, use a workspace hostname
-whose request is authorized against current project membership before proxying to the resolved
-Sprite service URL. Do not publish raw Sprite management URLs or credentials. Support HTTP and
-WebSocket forwarding, inactive-workspace wake with bounded wait/error behavior, and explicit
-not-found/unavailable responses. Domain ownership and verification remain in `project_domains`;
-do not add a competing domain database or load balancer.
+the application's Cloud Run service through Cloudflare. For preview, the initial slice uses the
+existing project path and an encrypted project grant: each request is authorized against current
+project membership before the backend proxies to the private Sprite service URL. Do not publish raw
+Sprite management URLs or credentials. WebSocket forwarding and inactive-workspace wake remain
+follow-up work; explicit not-found/unavailable responses are already used. Domain ownership and
+verification remain in `project_domains`; do not add a competing domain database or load balancer.
 
 ## Admin configurability
 

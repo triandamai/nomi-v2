@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { latestLine, safePreviewUrl, sandboxView, usesSandbox } from './sandbox';
 
-const SECRET = 'https://boat.example/p/s3cr3t-token';
+const SECRET = '/projects/p1/sandbox/preview/~grant/';
 const status = (over: Partial<Parameters<typeof sandboxView>[0]> = {}) => ({ runtime: 'sandbox', available: true, state: 'running', phase: 'running' as const, preview_url: SECRET, error: null, ...over });
 
 describe('a project’s sandbox', () => {
@@ -36,7 +36,7 @@ describe('a project’s sandbox', () => {
 		expect(sandboxView(status({ phase: 'idle', preview_url: null }))).toEqual({ phase: 'waking', previewUrl: null, error: null });
 		expect(sandboxView(status({ phase: 'waking', preview_url: null }))).toEqual({ phase: 'waking', previewUrl: null, error: null });
 		expect(sandboxView(status({ phase: 'running', preview_url: null }))).toEqual({ phase: 'starting', previewUrl: null, error: null });
-		expect(sandboxView(status())).toEqual({ phase: 'running', previewUrl: SECRET, error: null });
+	expect(sandboxView(status())).toEqual({ phase: 'running', previewUrl: SECRET, error: null });
 		expect(sandboxView(status({ phase: 'stopped', preview_url: null }))).toEqual({ phase: 'stopped', previewUrl: null, error: null });
 		expect(sandboxView(status({ phase: 'error', preview_url: null, error: 'out of memory' }))).toEqual({ phase: 'failed', previewUrl: null, error: 'out of memory' });
 	});

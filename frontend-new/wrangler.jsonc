@@ -19,6 +19,7 @@
 			"/unsubscribe/*/one-click",
 			"/chat/*/ws",
 			"/projects/*/ws",
+			"/projects/*/sandbox/preview/*",
 			"/activity/ws",
 			"/admin/agents/ws"
 		]

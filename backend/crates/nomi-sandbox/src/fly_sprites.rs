@@ -94,6 +94,64 @@ impl FlySpritesProvider {
         }
     }
 
+    /// Authorization for a private Sprite service URL, which accepts the raw Sprites token as a
+    /// bearer token rather than the Fly API's `FlyV1` scheme.
+    pub fn preview_auth_header(&self) -> Result<reqwest::header::HeaderValue, SandboxError> {
+        let token = self.config.api_token.strip_prefix("FlyV1 ").unwrap_or(&self.config.api_token);
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| SandboxError::Refused("Sprites preview authorization is invalid".to_string()))
+    }
+
+    /// Verify the Sprite's saved private preview URL before any server-side use.
+    pub fn validate_preview_url(preview_url: &str) -> Result<(), SandboxError> {
+        let base = reqwest::Url::parse(preview_url)
+            .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
+        let host = base.host_str().unwrap_or_default();
+        if base.scheme() != "https"
+            || !host.ends_with(".sprites.app")
+            || base.port().is_some()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(SandboxError::Refused(
+                "Sprites preview address is outside the provider domain".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Build a request to the Sprite's private preview service. The saved URL is provider output,
+    /// but validating its host here prevents a damaged database row from turning this proxy into
+    /// an arbitrary authenticated fetch.
+    pub fn preview_request(
+        &self,
+        preview_url: &str,
+        method: Method,
+        path_and_query: &str,
+        headers: reqwest::header::HeaderMap,
+        body: reqwest::Body,
+    ) -> Result<RequestBuilder, SandboxError> {
+        Self::validate_preview_url(preview_url)?;
+        let base = reqwest::Url::parse(preview_url)
+            .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
+        let host = base.host_str().unwrap_or_default();
+        if !path_and_query.starts_with('/') || path_and_query.starts_with("//") {
+            return Err(SandboxError::Refused("Sprites preview path is invalid".to_string()));
+        }
+        let target = base
+            .join(path_and_query)
+            .map_err(|_| SandboxError::Refused("Sprites preview path is invalid".to_string()))?;
+        if target.host_str() != Some(host) || target.scheme() != "https" {
+            return Err(SandboxError::Refused("Sprites preview target is invalid".to_string()));
+        }
+        Ok(self
+            .client
+            .request(method, target)
+            .headers(headers)
+            .header(AUTHORIZATION, self.preview_auth_header()?)
+            .body(body))
+    }
+
     fn req(&self, method: Method, path: &str) -> RequestBuilder {
         self.client
             .request(method, format!("{}{path}", self.config.base_url))
@@ -180,7 +238,7 @@ impl FlySpritesProvider {
             "name": name,
             "labels": encode_labels(&spec.labels),
             "start": start,
-            "url_settings": { "auth": "public" },
+            "url_settings": { "auth": "sprite", "private_access": "org_users" },
             "config": config,
         })
     }
@@ -1050,7 +1108,9 @@ impl SandboxProvider for FlySpritesProvider {
         let updated = self
             .send_json(
                 self.req(Method::PUT, &sprite_path(id, "")?)
-                    .json(&json!({ "url_settings": { "auth": "public" } })),
+                    .json(&json!({
+                        "url_settings": { "auth": "sprite", "private_access": "org_users" }
+                    })),
             )
             .await?;
         let url = match updated["url"].as_str() {

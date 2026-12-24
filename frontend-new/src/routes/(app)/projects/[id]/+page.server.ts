@@ -43,7 +43,8 @@ export const load: PageServerLoad = async (event) => {
 		tools.loadOwnDomains(event, id),
 		loadStudio(event, loaded.project.session_id),
 	]);
-	// A static site shows its own files, sandboxed, through a grant made for this page (previewGrant.ts).
+	// Static files and server-side workspace previews use the same project-scoped grant. The
+	// workspace proxy keeps Fly's private Sprite credential on the server, never in the browser.
 	const token = event.locals.accessToken;
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
