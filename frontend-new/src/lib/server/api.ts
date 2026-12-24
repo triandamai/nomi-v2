@@ -69,8 +69,7 @@ export async function authenticate(event: ApiEvent): Promise<void> {
 }
 
 function withAuth(init: RequestInit | undefined, accessToken: string | undefined, origin?: string): RequestInit {
-	const method = (init?.method ?? 'GET').toUpperCase();
-	const signal = method === 'GET' || method === 'HEAD' ? readTimeoutSignal(init, SSR_READ_TIMEOUT_MS) : init?.signal;
+	const signal = isRead(init) ? readTimeoutSignal(init, SSR_READ_TIMEOUT_MS) : init?.signal;
 	return {
 		...init,
 		...(signal ? { signal } : {}),
@@ -83,9 +82,22 @@ function withAuth(init: RequestInit | undefined, accessToken: string | undefined
 	};
 }
 
+async function withWholeJson(response: Response): Promise<Response> {
+	if (!response.body || !response.headers.get('content-type')?.includes('json')) return response;
+	const { status, statusText, headers } = response;
+	return new Response(await response.arrayBuffer(), { status, statusText, headers });
+}
+
+const isRead = (init: RequestInit | undefined) => ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
+
 const sessionsInRequest = new WeakMap<App.Locals, Promise<Response>>();
 
 async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
+	const response = await fetchRenewing(event, path, init, options);
+	return isRead(init) ? withWholeJson(response) : response;
+}
+
+async function fetchRenewing(event: ApiEvent, path: string, init: RequestInit | undefined, options: { signedOut?: 'redirect' | 'return' }): Promise<Response> {
 	const sentWith = event.locals.accessToken;
 	const origin = (event as { url?: URL }).url?.origin;
 	const response = await event.fetch(apiUrl(path), withAuth(init, sentWith, origin));

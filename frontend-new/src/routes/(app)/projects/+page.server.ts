@@ -11,9 +11,7 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
  */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:projects');
-	// The shell picks a workspace for projects when none is chosen yet: list after it has.
-	await event.parent();
-	const { list, status, members, chats, publishing } = await loadProjects(event);
+	const { list, status, members, chats, publishing } = await loadProjects(event, event.parent);
 	if (!list) return { v4: true as const, title: m.nav_projects(), list: null, failure: { status: status ?? 503, at: new Date().toISOString() }, members, chats, publishing };
 	const count = list.projects.length;
 	return { v4: true as const, title: m.nav_projects(), meta: count === 1 ? m.projects_meta_one() : m.projects_meta({ count }), list, failure: null, members, chats, publishing };

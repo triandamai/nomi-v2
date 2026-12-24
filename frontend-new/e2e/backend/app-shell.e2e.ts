@@ -63,18 +63,17 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 	await expect(page.getByRole('combobox', { name: 'Workspaces' }).locator('option:checked')).toHaveText('Kopi Kita');
 });
 
-test('the side panel is there on Home, Chats and Projects, and out of the way on Schedule and Inbox', async ({ page, context }) => {
+test('the side panel is there on Home and Chats, and slides out of the way on Projects, Schedule and Inbox', async ({ page, context }) => {
 	await signInAs(context, await createAccount());
 	await open(page);
 	const visit = async (name: string) => {
 		await rail(page).getByRole('link', { name, exact: true }).click();
-		await expect(rail(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+		await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
 	};
+	await rail(page).evaluate((menu) => menu.setAttribute('data-first', ''));
 	const starts: number[] = [];
 	await expect(sidebar(page)).toBeVisible();
-	await visit('Projects');
-	await expect(sidebar(page)).toBeVisible();
-	for (const name of ['Schedule', 'Inbox']) {
+	for (const name of ['Projects', 'Schedule', 'Inbox']) {
 		await visit(name);
 		await expect(sidebar(page)).toHaveCount(0);
 		const title = await page.getByRole('heading', { level: 1, name, exact: true }).boundingBox();
@@ -83,8 +82,24 @@ test('the side panel is there on Home, Chats and Projects, and out of the way on
 	expect(new Set(starts).size).toBe(1);
 	await rail(page).getByRole('link', { name: 'Inbox', exact: true }).click();
 	await expect(sidebar(page)).toBeVisible();
-	await visit('Chats');
+	await visit('Projects');
+	await expect(sidebar(page)).toHaveCount(0);
+	await rail(page).getByRole('link', { name: 'Chats', exact: true }).click();
 	await expect(sidebar(page)).toBeVisible();
+	await expect(rail(page)).toHaveAttribute('data-first', '');
+});
+
+test('a page that fails says so inside the app, with the menu still there', async ({ page, context }) => {
+	await signInAs(context, await createAccount());
+	await open(page, '/inbox');
+	const failed = { type: 'data', nodes: [{ type: 'skip' }, { type: 'skip' }, { type: 'error', error: { message: 'Internal Error' }, status: 500 }] };
+	await page.route('**/projects/__data.json**', (route) => route.fulfill({ json: failed }));
+	await rail(page).getByRole('link', { name: 'Projects', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Something broke on our side' })).toBeVisible();
+	await expect(rail(page).getByRole('link', { name: 'Projects', exact: true })).toHaveAttribute('aria-current', 'page');
+	await page.unroute('**/projects/__data.json**');
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Projects', exact: true })).toBeVisible();
 });
 
 test('the theme picked in the sidebar applies at once and stays after a reload', async ({ page, context }) => {

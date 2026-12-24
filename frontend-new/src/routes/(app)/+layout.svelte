@@ -28,7 +28,10 @@
 	import { PhoneScreen, setPhoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
 	import { phoneView } from '$lib/phone.svelte';
 	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
+	import { sectionOf } from '$lib/navigation/section';
 	import PageLoading from './PageLoading.svelte';
+	import WorkspaceShell from './WorkspaceShell.svelte';
+	import { ShellHost, setShellHost } from './shellHost.svelte';
 	import SettingsPopup from './SettingsPopup.svelte';
 	import Sidebar from '$lib/ds/chrome/Sidebar.svelte';
 	import NavItem from '$lib/ds/navigation/NavItem.svelte';
@@ -108,24 +111,19 @@
 	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/skills', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
 	// A settings page that couldn't load draws its own way back too (+error.svelte); a 404 keeps the shell's.
 	const ownSettingsTop = $derived(PHONE_SETTINGS.has(page.route.id ?? '') && !(page.error && page.status === 404));
-	const inSettingsPopup = $derived(isSettings && !phone.current);
+	const inSettingsPopup = $derived(!!page.route.id?.startsWith('/(app)/settings') && !phone.current);
 	const path = $derived(page.url.pathname);
 
 	// Another page on its way: its server load runs before anything changes, so after a moment its
 	// place shows a shimmering placeholder saying which page is coming, instead of the old page
 	// sitting still. A quick one just swaps.
 	const going = $derived(opensAnotherPage(page.url.pathname, navigating.to?.url.pathname) ? (navigating.to?.url.pathname ?? null) : null);
-	const loadingVariant = $derived<'default' | 'home' | 'chat'>(
-		going === '/'
-			? 'home'
-			: going && (going === '/chats' || going.startsWith('/chat/'))
-				? 'chat'
-				: isV4
-					? isHome
-						? 'home'
-						: 'chat'
-					: 'default',
+	const SHELL_PAGES = new Set<string | null | undefined>([HOME, CHAT, NEW_CHAT, INBOX, PROJECTS, '/(app)/chats', '/(app)/schedule']);
+	const inShell = $derived(
+		(isV4 && (SHELL_PAGES.has(page.route.id) || (isYou && phone.current))) || (Boolean(page.error) && !(phone.current && ownSettingsTop)),
 	);
+	const arrivesInShell = $derived(Boolean(going) && SHELL_PAGES.has(navigating.to?.route.id));
+	const shellHost = setShellHost(new ShellHost());
 	let slow = $state(false);
 	$effect(() => {
 		if (!going) {
@@ -152,6 +150,8 @@
 
 	// Moving to another page cross-fades into it where the browser can (reduced motion: at once).
 	onNavigate((navigation) => {
+		const [from, to] = [navigation.from?.url.pathname, navigation.to?.url.pathname];
+		if (inShell && SHELL_PAGES.has(navigation.to?.route.id) && from && to && sectionOf(from) !== sectionOf(to)) return;
 		if (!document.startViewTransition || !opensAnotherPage(navigation.from?.url.pathname ?? '', navigation.to?.url.pathname)) return;
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		return new Promise((resolve) => {
@@ -434,7 +434,7 @@
 		if (shortcut === 'search') {
 			// The field is in Home's top bar (and the app's list pages'); from anywhere else, Home.
 			if (searchField) searchField.focus();
-			else if (!isV4 || isWorkspace) void goto('/', { state: { search: true } });
+			else if (!inShell && (!isV4 || isWorkspace)) void goto('/', { state: { search: true } });
 		} else if (shortcut === 'new-chat') void goto('/chat/new');
 		else if (shortcut === 'settings') void goto('/settings');
 		else if (shortcut === 'workspace-settings' && workspaceSettings) void goto(workspaceSettings);
@@ -687,10 +687,24 @@
 {/snippet}
 
 {#snippet content()}
-	{#if going && slow}<PageLoading label={loadingLabel} variant={loadingVariant} {theme} />{:else}{@render children()}{/if}
+	{#if going && slow}<PageLoading label={loadingLabel} to={inShell || arrivesInShell ? sectionOf(going) : null} />{:else}{@render children()}{/if}
 {/snippet}
 
-{#if !inSettingsPopup && (isWorkspace || isV4 || (going && slow && loadingVariant !== 'default'))}
+{#if !inSettingsPopup && (inShell || (slow && arrivesInShell))}
+	<WorkspaceShell
+		{theme}
+		personName={data.person.name}
+		recents={data.recents}
+		unread={data.unread}
+		usage={data.usage}
+		crew={data.crew.rows}
+		streaming={shellHost.streaming}
+		onNewChat={shellHost.onNewChat}
+		bind:drawerOpen={shellHost.drawerOpen}
+		bind:searchOpen={shellHost.searchOpen}
+		stage={content}
+	/>
+{:else if !inSettingsPopup && (isWorkspace || isV4)}
 	{@render content()}
 {:else if !inSettingsPopup}
 	<AppShell {sidebar} {topbar} panel={isHome || inThread ? crew : undefined}>

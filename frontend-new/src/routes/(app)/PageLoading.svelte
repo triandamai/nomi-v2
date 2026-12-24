@@ -1,103 +1,72 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import ShellMain from '$lib/ui/shells/ShellMain.svelte';
+	import type { Section } from '$lib/navigation/section';
 
 	type Props = {
 		label: string;
-		variant?: 'default' | 'home' | 'chat';
-		theme?: 'dark' | 'light' | 'system';
+		to?: Section | null;
 	};
 
-	let { label, variant = 'default', theme = 'system' }: Props = $props();
+	let { label, to = null }: Props = $props();
 	const ROWS = 5;
 </script>
 
-{#if variant === 'chat'}
-	<div class="pl-v4" data-nv-root data-theme={theme} role="status" aria-busy="true" aria-live="polite" data-page-loading>
-		<aside class="pl-spine" aria-hidden="true">
-			<Skeleton shape="circle" width="32px" height="32px" />
-			<div class="pl-spine-icons">
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-			</div>
-		</aside>
+{#if to}
+	<ShellMain arriving>
+		<div class="pl-stage" data-kind={to === 'home' || to === 'chats' ? to : 'page'} role="status" aria-busy="true" aria-live="polite" data-page-loading>
+			{#if to === 'home'}
+				<div class="pl-home-center" aria-hidden="true">
+					<Skeleton shape="circle" width="44px" height="44px" />
+					<Skeleton shape="line" width="260px" height="24px" />
+					<Skeleton shape="line" width="190px" height="14px" />
+					<div class="pl-home-box">
+						<Skeleton shape="card" width="100%" height="96px" />
+					</div>
+					<div class="pl-home-chips">
+						<Skeleton shape="card" width="132px" height="32px" />
+						<Skeleton shape="card" width="148px" height="32px" />
+						<Skeleton shape="card" width="124px" height="32px" />
+					</div>
+				</div>
+			{:else if to === 'chats'}
+				<div class="pl-top-center" aria-hidden="true">
+					<Skeleton shape="circle" width="32px" height="32px" />
+					<Skeleton shape="line" width="64px" height="12px" />
+				</div>
 
-		<aside class="pl-rail" aria-hidden="true">
-			<div class="pl-rail-top">
-				<Skeleton shape="card" width="100%" height="34px" />
-				<Skeleton shape="circle" width="34px" height="34px" />
-			</div>
-			<div class="pl-rail-list">
-				{#each { length: ROWS } as _, idx (idx)}
-					<div class="pl-rail-row">
-						<Skeleton shape="circle" width="32px" height="32px" />
-						<div class="pl-rail-copy">
-							<Skeleton shape="line" width="52%" height="12px" />
-							<Skeleton shape="line" width="84%" height="10px" />
+				<div class="pl-messages" aria-hidden="true">
+					<div class="pl-bubble-right">
+						<Skeleton shape="card" width="220px" height="40px" />
+					</div>
+					<div class="pl-reply-left">
+						<div class="pl-reply-head">
+							<Skeleton shape="circle" width="20px" height="20px" />
+							<Skeleton shape="line" width="88px" height="12px" />
 						</div>
+						<Skeleton shape="line" width="76%" height="14px" />
+						<Skeleton shape="line" width="54%" height="14px" />
 					</div>
-				{/each}
-			</div>
-		</aside>
-
-		<main class="pl-stage">
-			<div class="pl-top-center" aria-hidden="true">
-				<Skeleton shape="circle" width="32px" height="32px" />
-				<Skeleton shape="line" width="64px" height="12px" />
-			</div>
-
-			<div class="pl-messages" aria-hidden="true">
-				<div class="pl-bubble-right">
-					<Skeleton shape="card" width="220px" height="40px" />
 				</div>
-				<div class="pl-reply-left">
-					<div class="pl-reply-head">
-						<Skeleton shape="circle" width="20px" height="20px" />
-						<Skeleton shape="line" width="88px" height="12px" />
+
+				<div class="pl-composer-dock" aria-hidden="true">
+					<Skeleton shape="card" width="100%" height="52px" />
+				</div>
+
+			{:else}
+				<div class="pl-page" aria-hidden="true">
+					<Skeleton shape="line" width="140px" height="24px" />
+					<div class="pl-page-rows">
+						{#each { length: ROWS } as _, row (row)}
+							<Skeleton shape="card" width="100%" height="64px" />
+						{/each}
 					</div>
-					<Skeleton shape="line" width="76%" height="14px" />
-					<Skeleton shape="line" width="54%" height="14px" />
 				</div>
-			</div>
-
-			<div class="pl-composer-dock" aria-hidden="true">
-				<Skeleton shape="card" width="100%" height="52px" />
-			</div>
-
+			{/if}
 			<span class="sr-only">{label}</span>
-		</main>
-	</div>
-{:else if variant === 'home'}
-	<div class="pl-v4" data-nv-root data-theme={theme} role="status" aria-busy="true" aria-live="polite" data-page-loading>
-		<aside class="pl-spine" aria-hidden="true">
-			<Skeleton shape="circle" width="32px" height="32px" />
-			<div class="pl-spine-icons">
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-				<Skeleton shape="card" width="28px" height="28px" />
-			</div>
-		</aside>
-
-		<main class="pl-home-stage">
-			<div class="pl-home-center" aria-hidden="true">
-				<Skeleton shape="circle" width="44px" height="44px" />
-				<Skeleton shape="line" width="260px" height="24px" />
-				<Skeleton shape="line" width="190px" height="14px" />
-				<div class="pl-home-box">
-					<Skeleton shape="card" width="100%" height="96px" />
-				</div>
-				<div class="pl-home-chips">
-					<Skeleton shape="card" width="132px" height="32px" />
-					<Skeleton shape="card" width="148px" height="32px" />
-					<Skeleton shape="card" width="124px" height="32px" />
-				</div>
-			</div>
-			<span class="sr-only">{label}</span>
-		</main>
-	</div>
+		</div>
+	</ShellMain>
 {:else}
 	<div role="status" aria-busy="true" aria-live="polite" class="flex w-full min-w-0 flex-col gap-4 px-4 py-6 lg:px-14 lg:py-8" data-page-loading>
 		<div class="flex flex-col gap-2" aria-hidden="true">
@@ -120,79 +89,39 @@
 {/if}
 
 <style>
-	.pl-v4 {
-		display: flex;
-		width: 100%;
-		height: 100dvh;
-		min-height: 0;
-		background: var(--nv-bg);
-		color: var(--nv-text);
-		overflow: hidden;
-	}
-
-	.pl-spine {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 20px;
-		width: 54px;
-		flex-shrink: 0;
-		padding: 14px 0;
-		border-right: 1px solid var(--nv-border);
-		background: var(--nv-rail);
-	}
-
-	.pl-spine-icons {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.pl-rail {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-		width: 264px;
-		flex-shrink: 0;
-		padding: 12px 10px;
-		border-right: 1px solid var(--nv-border);
-		background: var(--nv-rail);
-	}
-
-	.pl-rail-top {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.pl-rail-list {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 4px;
-	}
-
-	.pl-rail-row {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.pl-rail-copy {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
 	.pl-stage {
-		flex: 1;
-		min-width: 0;
 		display: flex;
+		min-height: 0;
+		min-width: 0;
+		flex: 1;
 		flex-direction: column;
 		padding: 14px 20px 20px;
+	}
+
+	.pl-stage[data-kind='home'] {
+		align-items: center;
+		justify-content: center;
+		padding: 24px;
+	}
+
+	.pl-stage[data-kind='page'] {
+		padding: 0;
+	}
+
+	.pl-page {
+		display: flex;
+		width: 100%;
+		max-width: 1144px;
+		margin-inline: auto;
+		flex-direction: column;
+		gap: 30px;
+		padding: 46px 32px 0;
+	}
+
+	.pl-page-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
 	}
 
 	.pl-top-center {
@@ -240,15 +169,6 @@
 		margin: 0 auto;
 	}
 
-	.pl-home-stage {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 24px;
-	}
-
 	.pl-home-center {
 		width: 100%;
 		max-width: 640px;
@@ -270,10 +190,10 @@
 		gap: 8px;
 	}
 
-	@media (max-width: 767px) {
-		.pl-spine,
-		.pl-rail {
-			display: none;
+	@media (max-width: 768px) {
+		.pl-page {
+			gap: 20px;
+			padding: 18px 16px 0;
 		}
 	}
 </style>

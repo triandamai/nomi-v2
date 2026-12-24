@@ -21,4 +21,4 @@ export function loadingPage(pathname: string): LoadingPage | null {
 export const opensAnotherPage = (from: string, to: string | null | undefined): boolean => Boolean(to) && to !== from;
 
 /** How long a navigation runs before its page's placeholder shows: a quick one just swaps. */
-export const LOADING_DELAY_MS = 150;
+export const LOADING_DELAY_MS = 400;

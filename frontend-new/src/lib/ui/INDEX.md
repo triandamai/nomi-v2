@@ -79,7 +79,8 @@ Icons move when their button or link is hovered, tapped or reached by keyboard (
 
 ## Shells (`src/lib/ui/shells/`)
 
-- AppShell: unified 3-tier frame (Desktop macOS inset panel + Spine + Rail, Tablet slide-over Rail drawer, Mobile full-bleed stage + bottom slot). Use SettingsShell for settings sub-navigation. `src/lib/ui/shells/AppShell.svelte`
+- AppShell: unified 3-tier frame (Desktop macOS inset panel + Spine + Rail, Tablet slide-over Rail drawer, Mobile full-bleed stage + bottom slot). The rail slides open and closed; `stage` takes a page that brings its own `ShellMain`, so one shell can stay while pages change inside it. Use SettingsShell for settings sub-navigation. `src/lib/ui/shells/AppShell.svelte`
+- ShellMain: the page inside a shell's stage: optional top bar over the `main` landmark, fading in when `arriving`. Use inside AppShell's `stage`. `src/lib/ui/shells/ShellMain.svelte`
 - MobileTabBar: 5-tab safe-area bottom navigation bar (`Home`, `Crew`, `Apps`, `Inbox`, `Settings`) with `aria-current="page"` and unread badges. Hide inside detail Chat/Build views. `src/lib/ui/shells/MobileTabBar.svelte`
 - TopBar: sticky 52px transparent or frosted header with optional mobile Back button and leading/trailing slots. Use PreviewBar inside Build Workspace. `src/lib/ui/shells/TopBar.svelte`
 - CommandPalette: `⌘K` global search modal (centered Desktop/Tablet, bottom sheet Mobile). Use Input for inline list filtering. `src/lib/ui/shells/CommandPalette.svelte`

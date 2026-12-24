@@ -494,12 +494,11 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await toolsTrigger.click();
 		const tabletTools = page.getByRole('navigation', { name: 'Project tools' });
 		await expect.element(tabletTools).toBeVisible();
-		expect(Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
+		await expect.poll(() => Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
 		const scrim = container.querySelector('.as-scrim') as HTMLElement | null;
 		expect(scrim).not.toBeNull();
 		scrim!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-		await tick();
-		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
+		await expect.poll(() => container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
 
 		await toolsTrigger.click();
 		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
