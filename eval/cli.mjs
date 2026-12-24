@@ -127,7 +127,8 @@ async function run() {
 	const startedAt = new Date().toISOString();
 
 	const email = `eval-${Date.now()}@nomi.local`;
-	await client.registerAdmin({ email, password: 'EvalPassword123!', orgName: 'Nomi Release Eval' });
+	const account = { email, password: 'EvalPassword123!' };
+	await client.registerAdmin({ ...account, orgName: 'Nomi Release Eval' });
 	await client.configureDefaultModel({
 		label: `Eval (${opts.mode}: ${opts.model})`,
 		provider: opts.provider,
@@ -137,7 +138,7 @@ async function run() {
 	});
 
 	if (opts.suite === 'journey') {
-		if (!(await runJourneySuite(client, opts))) process.exitCode = 1;
+		if (!(await runJourneySuite(client, opts, account))) process.exitCode = 1;
 		return;
 	}
 

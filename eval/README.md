@@ -71,7 +71,7 @@ Environment overrides for `agy-llm.mjs`:
 - `AGY_FAST_MODEL` / `AGY_MAIN_MODEL` / `AGY_FAST_EFFORT` / `AGY_MAIN_EFFORT`
 
 ## The journey run
-`journey:live` needs `frontend-new` installed (it uses its Playwright). Without a sandbox configured in Admin only plain HTML projects can be opened, so for the other stacks point `--api-url` at a backend that has one. Nothing is published, so the first link stays empty.
+`journey:live` needs `frontend-new` installed (it uses its Playwright). Without a sandbox configured in Admin only plain HTML projects can be opened, so for the other stacks point `--api-url` at a backend that has one. The times come from Admin, so the run makes its own account an admin in the stack's database; for another backend set `EVAL_PSQL` to a command that opens that database. Nothing is published, so the first link stays empty.
 
 ## Triggering from Desk / GitHub Actions
 Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:

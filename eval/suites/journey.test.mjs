@@ -71,4 +71,19 @@ describe('the journey from prompt to first version', () => {
 		assert.deepEqual(done.pages, [{ path: '/', opens: true }]);
 		assert.match(formatJourneys({ journeys: [done] }), /kasir/);
 	});
+
+	it('stops asking when the crew never gets to building', async () => {
+		let said = 0;
+		const client = {
+			createProject: async () => ({ sessionId: 's', projectId: 'p' }),
+			sendMessage: async () => (said += 1),
+			approvePending: async () => 0,
+			isWorking: async () => false,
+			getProject: async () => ({ status: 'planning', files: [] }),
+			getJourney: async () => ({ stops: said, cost_per_first_version_usd: null, moments: [] }),
+		};
+		const done = await runJourney(client, JOURNEY_PROMPTS[0], { openPages: async () => [], pollMs: 1, idlePolls: 1, limitMs: 2000 });
+		assert.equal(said, 11);
+		assert.match(done.error, /10 answers/);
+	});
 });

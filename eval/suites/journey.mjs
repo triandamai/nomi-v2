@@ -1,12 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const JOURNEY_PROMPTS = JSON.parse(readFileSync(new URL('./journey-prompts.json', import.meta.url), 'utf8'));
 export const MOMENTS = ['first_word', 'opened', 'preview_running', 'first_page', 'first_version', 'first_link'];
 
 const SLOWER = 1.2;
 const LIMIT_MS = 30 * 60_000;
+const MOST_ANSWERS = 10;
 const ANSWER = 'Pilih yang menurut kamu paling cocok, langsung lanjut bikin ya.';
+
+const STACK_DATABASE = `docker compose -f ${fileURLToPath(new URL('../docker-compose.yml', import.meta.url))} exec -T postgres psql -U nomi -d nomi_eval`;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -36,14 +41,18 @@ export async function runJourney(client, { id, prompt }, { openPages, pollMs = 2
 	await client.sendMessage(sessionId, prompt);
 	let project = await client.getProject(projectId);
 	let quiet = 0;
-	while (project.status !== 'ready' && Date.now() < deadline) {
+	let answers = 0;
+	let stuck = false;
+	while (project.status !== 'ready' && !stuck && Date.now() < deadline) {
 		await sleep(pollMs);
 		const approved = await client.approvePending(sessionId);
 		const working = await client.isWorking(sessionId);
 		project = await client.getProject(projectId);
 		quiet = approved > 0 || working ? 0 : quiet + 1;
 		if (project.status !== 'ready' && quiet >= idlePolls) {
-			await client.sendMessage(sessionId, ANSWER);
+			stuck = answers === MOST_ANSWERS;
+			if (!stuck) await client.sendMessage(sessionId, ANSWER);
+			answers += 1;
 			quiet = 0;
 		}
 	}
@@ -58,7 +67,7 @@ export async function runJourney(client, { id, prompt }, { openPages, pollMs = 2
 		stops: measured.stops,
 		costUsd: measured.cost_per_first_version_usd,
 		pages,
-		error: ready ? null : `no first version within ${Math.round(limitMs / 60_000)} minutes`,
+		error: ready ? null : stuck ? `no first version after ${MOST_ANSWERS} answers` : `no first version within ${Math.round(limitMs / 60_000)} minutes`,
 	};
 }
 
@@ -99,6 +108,13 @@ export function formatJourneys(report) {
 	return [`| Prompt | ${MOMENTS.join(' (s) | ')} (s) | Stops | Cost | Pages that open |`, `|${' --- |'.repeat(MOMENTS.length + 4)}`, ...rows, ''].join('\n');
 }
 
+async function becomeAdmin(client, account) {
+	const [command, ...args] = (process.env.EVAL_PSQL || STACK_DATABASE).split(' ');
+	const sql = `UPDATE users SET is_platform_admin = true WHERE id = (SELECT user_id FROM web_credentials WHERE email = '${account.email}')`;
+	execFileSync(command, [...args, '-c', sql], { stdio: ['ignore', 'ignore', 'inherit'] });
+	await client.signIn(account);
+}
+
 export async function pageOpener(client, picturesDir) {
 	const { chromium } = await import(new URL('../../frontend-new/node_modules/playwright/index.mjs', import.meta.url).href);
 	const browser = await chromium.launch();
@@ -125,8 +141,9 @@ export async function pageOpener(client, picturesDir) {
 	return { openPages, close: () => browser.close() };
 }
 
-export async function runJourneySuite(client, opts) {
+export async function runJourneySuite(client, opts, account) {
 	const startedAt = new Date().toISOString();
+	await becomeAdmin(client, account);
 	const out = join(opts.outDir, `journey-${startedAt.replace(/[:.]/g, '-')}`);
 	const opener = await pageOpener(client, out);
 	const journeys = [];

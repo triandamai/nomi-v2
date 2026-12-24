@@ -9,9 +9,10 @@ export class NomiEvalClient {
 	constructor(baseUrl) {
 		this.baseUrl = baseUrl.replace(/\/+$/, '');
 		this.token = null;
+		this.account = null;
 	}
 
-	async request(path, { method = 'GET', body, auth = true } = {}) {
+	async request(path, { method = 'GET', body, auth = true, again = true } = {}) {
 		const headers = { accept: 'application/json' };
 		if (body !== undefined) headers['content-type'] = 'application/json';
 		if (auth && this.token) headers.authorization = `Bearer ${this.token}`;
@@ -20,6 +21,10 @@ export class NomiEvalClient {
 			headers,
 			body: body !== undefined ? JSON.stringify(body) : undefined,
 		});
+		if (response.status === 401 && auth && again && this.account) {
+			await this.signIn(this.account);
+			return this.request(path, { method, body, auth, again: false });
+		}
 		const text = await response.text();
 		let json = null;
 		try {
@@ -74,6 +79,12 @@ export class NomiEvalClient {
 		return json;
 	}
 
+	async signIn({ email, password }) {
+		const { json } = await this.request('/api/auth/login', { method: 'POST', auth: false, body: { email, password } });
+		this.token = json.access_token;
+		this.account = { email, password };
+	}
+
 	async configureDefaultModel({ label, provider, modelId, apiKey, baseUrl }) {
 		await this.request('/api/llm/selection', {
 			method: 'PUT',
@@ -94,8 +105,13 @@ export class NomiEvalClient {
 		return json.session_id || json.id;
 	}
 
+	async ownOrg() {
+		const { json } = await this.request('/api/orgs');
+		return (Array.isArray(json) ? json : json.orgs)[0].id;
+	}
+
 	async createProject() {
-		const { json } = await this.request('/api/projects', { method: 'POST', body: {} });
+		const { json } = await this.request('/api/projects', { method: 'POST', body: { org_id: await this.ownOrg() } });
 		return { sessionId: json.session_id, projectId: json.project_id };
 	}
 
