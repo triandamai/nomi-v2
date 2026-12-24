@@ -1,4 +1,4 @@
-import { isReady, readKey, readPicked, type Picked } from './bridge';
+import { isReady, readKey, readPicked, type Picked, type Spot } from './bridge';
 import { Editing, type EditingApi } from './editing.svelte';
 import { CANVAS_MODES, toolFor, type CanvasMode, type CanvasTool, type Pointing } from './modes';
 import { aboutPart, kindWords, partName } from './words';
@@ -6,6 +6,14 @@ import { aboutPart, kindWords, partName } from './words';
 const ANSWER_TIMEOUT_MS = 4000;
 
 export type AboutPart = { id: string; label: string; text: string };
+
+export type SharedPart = { tag: string; nth: number; selector: string; at?: Spot | { page: string; nodes: number[] } };
+export type PeerOnPart = { id: string; name: string; tone: string } & SharedPart;
+
+function shared({ tag, nth, selector, at }: Picked): SharedPart {
+	const place = !at ? null : 'nodes' in at ? at : 'line' in at ? { path: at.path, line: at.line, column: at.column } : null;
+	return { tag, nth, selector, ...(place && { at: place }) };
+}
 
 const NOTHING_TO_EDIT: EditingApi = {
 	look: async () => null,
@@ -22,6 +30,12 @@ export class Canvas {
 	picks = $state.raw<Picked[]>([]);
 	readonly about = $derived<AboutPart[]>(this.picks.map((picked) => ({ id: picked.key, label: partName(picked), text: aboutPart(picked) })));
 
+	readonly mine = $derived.by<SharedPart | null>(() => {
+		const part = this.mode === 'edit' ? this.edit.chosen : this.mode === 'select' ? this.picks.at(-1) : null;
+		return part ? shared(part) : null;
+	});
+
+	#peers: PeerOnPart[] = [];
 	#send: (message: Record<string, unknown>) => void;
 	#tools: () => readonly CanvasTool[];
 	#giveUp: ReturnType<typeof setTimeout> | undefined;
@@ -53,6 +67,12 @@ export class Canvas {
 		if (mode === 'edit') this.edit.start();
 	};
 
+	showPeers = (peers: PeerOnPart[]) => {
+		if (peers.length === 0 && this.#peers.length === 0) return;
+		this.#peers = peers;
+		this.#sayPeers();
+	};
+
 	discuss = () => {
 		const { chosen } = this.edit;
 		if (chosen && !this.picks.some((one) => one.key === chosen.key)) this.picks = [...this.picks, chosen];
@@ -75,6 +95,7 @@ export class Canvas {
 			this.pointing = 'ready';
 			this.#sayMode();
 			this.edit.ready();
+			if (this.#peers.length > 0) this.#sayPeers();
 			return true;
 		}
 		if (this.mode === 'edit' && this.edit.hear(raw)) return true;
@@ -92,6 +113,10 @@ export class Canvas {
 		}
 		return this.mode !== 'edit' && this.edit.hear(raw);
 	};
+
+	#sayPeers() {
+		this.#send({ type: 'nomi:canvas-peers', peers: this.#peers });
+	}
 
 	#sayMode() {
 		this.#send({ type: 'nomi:toolbar-mode', mode: this.mode, words: kindWords() });

@@ -7,6 +7,7 @@
 	const PROJECT_FOLDER = /^.*\/home\/(?:[^/]+\/)?project\//;
 	const PREVIEW_BASE = /^\/projects\/[^/]+\/(?:sandbox\/)?preview\/~[^/]+/;
 	const LINE = 'rgb(16 185 129)';
+	const NOT_THE_APP = /\/node_modules[/_]|\/@|jsx-(dev-)?runtime/;
 	const PHONE = '(max-width: 767.98px)';
 	const TEXT_MAX = 500;
 	const MODES = ['browse', 'select', 'edit', 'draw', 'comment'];
@@ -74,7 +75,7 @@
 	function callerOf(stack) {
 		for (const line of String((stack && stack.stack) || '').split('\n').slice(1)) {
 			const at = /(https?:\/\/[^\s)]+?):(\d+):(\d+)\)?$/.exec(line.trim());
-			if (at && !/\/node_modules\/|\/@/.test(at[1])) return { url: at[1], line: Number(at[2]), column: Number(at[3]) };
+			if (at && !NOT_THE_APP.test(at[1])) return { url: at[1], line: Number(at[2]), column: Number(at[3]) };
 		}
 		return null;
 	}
@@ -134,9 +135,24 @@
 
 	const sameCaller = (one, two) => Boolean(one && two && one.caller && two.caller && one.caller.url === two.caller.url && one.caller.line === two.caller.line && one.caller.column === two.caller.column);
 
+	const vueKeyOf = (element) => (element.__vnode && element.__vnode.key !== undefined ? element.__vnode.key : null);
+
+	function inVueList(element) {
+		const steps = [];
+		for (let item = element; item && item.__vueParentComponent; item = item.parentElement) {
+			if (vueKeyOf(item) !== null && item.parentElement) {
+				const others = Array.from(item.parentElement.children).filter((other) => other.tagName === item.tagName && vueKeyOf(other) !== null);
+				if (others.length > 1) return others.map((other) => steps.reduce((node, step) => (node ? node.children[step] : null), other)).filter((node) => node && node.tagName === element.tagName);
+			}
+			steps.unshift(Array.prototype.indexOf.call(item.parentElement ? item.parentElement.children : [], item));
+		}
+		return [element];
+	}
+
 	function sameAs(element) {
 		const place = placeOf(element);
-		if (!place || place.nodes || place.find) return [element];
+		if (place && place.find) return inVueList(element);
+		if (!place || place.nodes) return [element];
 		const all = Array.from(document.getElementsByTagName(element.tagName)).filter((other) => sameSpot(placeOf(other), place) || sameCaller(placeOf(other), place));
 		const outermost = all.filter((other) => !all.some((another) => another !== other && another.contains(other)));
 		return outermost.includes(element) ? outermost : [element];
@@ -421,8 +437,13 @@
 
 	function peerElement(peer) {
 		if (peer.at && peer.at.nodes) return peer.at.page === page().split(/[?#]/)[0] ? peer.at.nodes.reduce((node, step) => (node ? node.children[step] : null), document.body) : null;
-		if (!peer.at) return null;
-		return Array.from(document.getElementsByTagName(peer.tag || '*')).filter((element) => sameSpot(placeOf(element), peer.at))[peer.nth || 0] || null;
+		const written = peer.at ? Array.from(document.getElementsByTagName(peer.tag || '*')).filter((element) => sameSpot(placeOf(element), peer.at))[peer.nth || 0] : null;
+		if (written) return written;
+		try {
+			return document.querySelector(String(peer.selector || ''));
+		} catch {
+			return null;
+		}
 	}
 
 	function pickable(target) {

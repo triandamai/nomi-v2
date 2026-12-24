@@ -129,6 +129,26 @@ describe('CanvasPanel', () => {
 		expect(onclose).toHaveBeenCalledOnce();
 	});
 
+	it('the keyboard never covers the text field', async () => {
+		await page.viewport(390, 844);
+		const editing = demoEditing();
+		await open(editing, { phone: true }, 390);
+		const sheet = document.querySelector<HTMLElement>('[data-nv-root]')!;
+		sheet.style.display = 'flex';
+		sheet.style.height = '340px';
+		editing.hear(demoPart());
+		const field = page.getByRole('textbox', { name: 'Text' });
+		await userEvent.click(field);
+		sheet.style.height = '190px';
+		await page.viewport(390, 508);
+		const isWhole = () => {
+			const { top, bottom } = field.element().getBoundingClientRect();
+			const box = document.querySelector('.cp-body')!.getBoundingClientRect();
+			return top >= box.top - 1 && bottom <= box.bottom + 1;
+		};
+		await expect.poll(isWhole).toBe(true);
+	});
+
 	it('fits a small phone with full touch targets and nothing cut off', async () => {
 		await page.viewport(320, 640);
 		const editing = demoEditing();

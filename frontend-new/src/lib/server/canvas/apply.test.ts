@@ -243,6 +243,22 @@ h1 { color: red; }
 		expect(answer.refused).toEqual([{ id: 'b', why: 'from_data' }]);
 	});
 
+	it('Vue: a list in the page, and words that are worked out', async () => {
+		const code = VUE.replace('<h2>{{ title }}</h2>', '<Button>Bayar</Button>\n\t\t<p>Sudah bayar: {{ count }}</p>\n\t\t<li v-for="item in menu" :key="item"><b>{{ item }}</b></li>').replace('</script>', "const menu = ['Kopi susu', 'Americano'];\n</script>");
+		const files = { 'package.json': PACKAGE, 'src/App.vue': code };
+		const find = (tag: string, said: string) => ({ path: 'src/App.vue', find: { tag, classes: '', text: said } });
+		const answer = await run([edit(find('b', 'Americano'), 'b', text('Americano', 'Kopi hitam'), 'a'), edit(find('p', 'Sudah bayar: 0'), 'p', text('Sudah bayar: 0', 'Lunas'), 'b')], files);
+		expect(changedLines(code, answer.files.get('src/App.vue')!.content)).toEqual(["const menu = ['Kopi susu', 'Kopi hitam'];"]);
+		expect(answer.refused).toEqual([{ id: 'b', why: 'from_data' }]);
+	});
+
+	it('Vue: never takes another part for the one inside a ready-made piece', async () => {
+		const code = VUE.replace('<h2>{{ title }}</h2>', '<Card />\n\t\t<p>Buka tiap hari</p>');
+		const answer = await run([edit({ path: 'src/App.vue', find: { tag: 'p', classes: 'text-sm', text: 'Mulai Rp 18.000' } }, 'p', { kind: 'style', set: { size: '2xl' }, screens: 'all', shape: { control: false, row: false } }, 'a')], { 'package.json': PACKAGE, 'src/App.vue': code });
+		expect(answer.files.size).toBe(0);
+		expect(answer.refused).toHaveLength(1);
+	});
+
 	it('plain HTML, by its place on the page', async () => {
 		const page = '<!doctype html>\n<html><head><title>Kopi</title></head>\n<body>\n<nav><a href="/">Beranda</a></nav>\n<main><h1>Kopi Teduh</h1><p>Buka < 24 jam</p></main>\n</body></html>';
 		const answer = await run([edit({ page: '/menu', nodes: [1, 0] }, 'h1', text('Kopi Teduh', 'Kopi & Teh'))], { 'menu.html': page });

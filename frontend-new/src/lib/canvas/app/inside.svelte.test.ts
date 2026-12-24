@@ -103,6 +103,40 @@ describe('clicking in the running app', () => {
 		expect(await app.pick('p')).toMatchObject({ at: { page: '/menu.html', nodes: [1, 1] }, text: 'Latte' });
 	});
 
+	it('shows who else is on which part', async () => {
+		const app = await openApp(Page);
+		await app.use('edit');
+		const part = await app.pick('h1');
+		await app.use('browse');
+		expect(app.labels()).toEqual([]);
+		const { at, tag, nth, selector } = part;
+		app.send({ type: 'nomi:canvas-peers', peers: [{ id: 'u-sari', name: 'Sari', tone: '#0f766e', at, tag, nth, selector }] });
+		await expect.poll(app.labels).toEqual(['Sari']);
+		app.send({ type: 'nomi:canvas-peers', peers: [{ id: 'u-sari', name: 'Sari', tone: '#0f766e', at: null, tag, nth: 0, selector }] });
+		await expect.poll(app.labels).toEqual(['Sari']);
+		app.send({ type: 'nomi:canvas-peers', peers: [{ id: 'u-sari', name: 'Sari', tone: '#0f766e', at: null, tag, nth: 0, selector: 'h1:nope(' }] });
+		await expect.poll(app.labels).toEqual([]);
+	});
+
+	it('tells React parts apart by the page that wrote them, not by the tools around it', async () => {
+		const app = await openApp('<main><h2>Kopi susu</h2><h2>Americano</h2></main>');
+		app.inner.querySelectorAll('h2').forEach((element, index) => {
+			const stack = `Error: react-stack-top-frame\n    at exports.jsxDEV (http://localhost/.vite/deps/react_jsx-dev-runtime.js?v=1:333:28)\n    at App (http://localhost/src/App.tsx:${12 + index}:7)`;
+			Object.assign(element, { __reactFiber$a1: { type: 'h2', _debugStack: { stack }, return: null } });
+		});
+		await app.use('edit');
+		expect((await app.pick('h2')).repeats).toBe(1);
+	});
+
+	it('knows a Vue list shows one part many times', async () => {
+		const app = await openApp('<main><p>Buka</p><p>Tutup</p><ul><li><b>Kopi susu</b></li><li><b>Americano</b></li></ul></main>');
+		const owner = { type: { __file: 'src/App.vue' }, parent: null };
+		for (const element of app.inner.querySelectorAll('main *')) Object.assign(element, { __vueParentComponent: owner, __vnode: { key: element.tagName === 'LI' ? element.textContent : null } });
+		await app.use('edit');
+		expect((await app.pick('li:last-child b')).repeats).toBe(2);
+		expect((await app.pick('p')).repeats).toBe(1);
+	});
+
 	it('listens to nobody but the page around it', async () => {
 		const app = await openApp(Page);
 		app.frame.contentWindow!.dispatchEvent(new MessageEvent('message', { data: { type: 'nomi:toolbar-mode', mode: 'edit' }, source: app.frame.contentWindow }));

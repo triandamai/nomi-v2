@@ -35,6 +35,11 @@
 		if (value === 'list') editing.askLayers();
 	}
 
+	function showField() {
+		const field = document.activeElement;
+		if (field instanceof HTMLElement && panel?.contains(field) && isWriting(field)) field.scrollIntoView({ block: 'nearest' });
+	}
+
 	function handleKey(event: KeyboardEvent) {
 		if (!enabled || event.defaultPrevented || event.isComposing) return;
 		const command = event.metaKey || event.ctrlKey;
@@ -43,7 +48,7 @@
 	}
 </script>
 
-<svelte:window onkeydowncapture={handleKey} />
+<svelte:window onkeydowncapture={handleKey} onresize={showField} />
 
 <section bind:this={panel} class="cp" aria-label={m.canvas_panel()}>
 	<header class="cp-head">

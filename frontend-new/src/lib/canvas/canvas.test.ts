@@ -133,3 +133,27 @@ describe('changing parts by hand', () => {
 		expect(canvas.mode).toBe('browse');
 	});
 });
+
+describe('building together', () => {
+	it('tells which part this person has chosen, and shows the others again after every page load', async () => {
+		const sent = vi.fn();
+		const canvas = new Canvas(sent);
+		canvas.hear({ type: 'nomi:canvas-ready' });
+		expect(canvas.mine).toBeNull();
+		canvas.use('select');
+		canvas.hear(said('1', { nth: 1, selector: 'main > button', at: { path: 'src/routes/menu/+page.svelte', line: 12, column: 4, usedAt: [{ path: 'src/routes/+page.svelte', line: 3, column: 0 }] } }));
+		expect(canvas.mine).toEqual({ tag: 'button', nth: 1, selector: 'main > button', at: { path: 'src/routes/menu/+page.svelte', line: 12, column: 4 } });
+		canvas.use('browse');
+		expect(canvas.mine).toBeNull();
+
+		const peers = () => sent.mock.calls.map(([message]) => message).filter((message) => message.type === 'nomi:canvas-peers');
+		canvas.showPeers([]);
+		expect(peers()).toHaveLength(0);
+		const sari = { id: 'u-sari', name: 'Sari', tone: '#0f766e', tag: 'h1', nth: 0, selector: 'h1' };
+		canvas.showPeers([sari]);
+		canvas.hear({ type: 'nomi:canvas-ready' });
+		expect(peers().map((message) => message.peers)).toEqual([[sari], [sari]]);
+		canvas.showPeers([]);
+		expect(peers().at(-1)?.peers).toEqual([]);
+	});
+});

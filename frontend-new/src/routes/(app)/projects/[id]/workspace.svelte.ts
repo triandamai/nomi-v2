@@ -61,7 +61,7 @@ import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 import { editingApi } from '$lib/canvas/api';
-import { Canvas } from '$lib/canvas/canvas.svelte';
+import { Canvas, type PeerOnPart } from '$lib/canvas/canvas.svelte';
 import type { CanvasTool } from '$lib/canvas/modes';
 import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
 import { pagePath } from '$lib/canvas/words';
@@ -93,6 +93,7 @@ export type ToolSheet =
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
+const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
 /** What a new person's invite gave back (People, G10): the link to copy and when it runs out. */
@@ -124,6 +125,15 @@ export class Workspace {
 		});
 		$effect(() => {
 			this.syncSeoFromProject();
+		});
+		$effect(() => {
+			const peers = this.peersOnParts;
+			untrack(() => this.canvas.showPeers(peers));
+		});
+		$effect(() => {
+			void this.canvas.mine;
+			void this.peers.length;
+			untrack(() => this.view === 'preview' && this.publishFocus(true));
 		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
@@ -1287,6 +1297,7 @@ export class Workspace {
 						preview_path: this.previewFocus.path,
 						rx: this.previewFocus.rx,
 						ry: this.previewFocus.ry,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
@@ -1298,12 +1309,20 @@ export class Workspace {
 						scroll_x: this.previewFocus.scrollX,
 						scroll_y: this.previewFocus.scrollY,
 						preview_path: this.previewFocus.path,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
 			}
 		}
 	};
+	readonly peersOnParts = $derived.by<PeerOnPart[]>(() =>
+		this.peers.flatMap(({ user_id, name, peer }) => {
+			const focus = this.live?.focuses[user_id];
+			if (focus?.view !== 'preview' || !focus.part || pagePath(focus.preview_path ?? '/') !== this.currentPreviewPath) return [];
+			return [{ id: user_id, name, tone: PEER_TONES[peer], ...$state.snapshot(focus.part) }];
+		}),
+	);
 	reportDesignFocus = (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => {
 		this.designFocus = focus;
 		if (this.view === 'design') this.publishFocus(false);

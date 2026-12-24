@@ -1818,7 +1818,7 @@
 				</div>
 			</header>
 
-			{#if ws.peers.length > 0}
+			{#if ws.peers.length > 0 && ws.canvas.mode !== 'edit'}
 				<div class="ws-m-presence-strip">
 					<button
 						type="button"

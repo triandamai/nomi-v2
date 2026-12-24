@@ -97,6 +97,7 @@ export async function locate(sources: Sources, at: Place, tag: string, text: str
 	const seen = new Set(find.classes.split(/\s+/));
 	const alike = source.code.parts.filter((part) => fits(part, find.tag) && (part.attributes.get('class')?.pieces ?? []).every((piece) => piece.text.split(/\s+/).every((name) => !name || seen.has(name))));
 	const dressed = find.classes ? alike.filter((part) => part.attributes.has('class')) : alike;
-	const part = only(dressed) ?? only(dressed.filter((one) => says(one, shown(find.text)))) ?? only(alike);
+	const possible = dressed.filter((one) => one.tag === find.tag && !isPiece(one.words));
+	const part = only(dressed) ?? only(dressed.filter((one) => says(one, shown(find.text)))) ?? only(possible) ?? only(alike);
 	return part ? { source, part, usedAt: [] } : alike.length > 1 ? 'not_supported' : 'changed';
 }

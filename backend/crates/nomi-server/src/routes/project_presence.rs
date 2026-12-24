@@ -242,6 +242,38 @@ pub struct FocusState {
     pub rx: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ry: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<ChosenPart>,
+}
+
+const PART_SELECTOR_MAX: usize = 400;
+const PART_DEPTH_MAX: usize = 200;
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct ChosenPart {
+    pub tag: String,
+    pub nth: u32,
+    pub selector: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<PartPlace>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum PartPlace {
+    Code { path: String, line: u32, column: u32 },
+    Page { page: String, nodes: Vec<u32> },
+}
+
+impl ChosenPart {
+    fn is_short(&self) -> bool {
+        let is_place_short = match &self.at {
+            None => true,
+            Some(PartPlace::Code { path, .. }) => path.len() <= PART_SELECTOR_MAX,
+            Some(PartPlace::Page { page, nodes }) => page.len() <= PART_SELECTOR_MAX && nodes.len() <= PART_DEPTH_MAX,
+        };
+        self.tag.len() <= 40 && self.selector.len() <= PART_SELECTOR_MAX && is_place_short
+    }
 }
 
 fn finite(v: Option<f64>) -> Option<f64> {
@@ -271,6 +303,7 @@ fn clean_focus(state: FocusState) -> Option<FocusState> {
         preview_path: state.preview_path.map(|p| p.chars().take(300).collect::<String>()).filter(|p| !p.is_empty()),
         rx: unit_fraction(state.rx),
         ry: unit_fraction(state.ry),
+        part: state.part.filter(ChosenPart::is_short),
     })
 }
 
@@ -334,6 +367,7 @@ mod tests {
             preview_path: Some("/pricing".into()),
             rx: Some(1.5),
             ry: Some(-0.2),
+            part: None,
         })
         .unwrap();
         assert_eq!(cleaned.pan_x, None);
@@ -361,7 +395,19 @@ mod tests {
             preview_path: None,
             rx: None,
             ry: None,
+            part: None,
         })
         .is_none());
+    }
+
+    #[test]
+    fn says_which_part_of_the_app_someone_has_chosen_and_keeps_it_short() {
+        let sent = |part: serde_json::Value| serde_json::from_value::<FocusState>(json!({ "view": "preview", "preview_path": "/", "part": part })).ok().and_then(clean_focus).and_then(|focus| focus.part);
+        let written = json!({ "tag": "h1", "nth": 2, "selector": "main > h1", "at": { "path": "src/routes/+page.svelte", "line": 12, "column": 2 } });
+        assert_eq!(serde_json::to_value(sent(written.clone()).unwrap()).unwrap(), written);
+        let plain = json!({ "tag": "p", "nth": 0, "selector": "p", "at": { "page": "/", "nodes": [0, 1] } });
+        assert_eq!(serde_json::to_value(sent(plain.clone()).unwrap()).unwrap(), plain);
+        assert!(sent(json!({ "tag": "p", "nth": 0, "selector": "x".repeat(401) })).is_none());
+        assert!(sent(json!({ "tag": "p", "nth": 0, "selector": "p", "at": { "page": "/", "nodes": vec![0; 201] } })).is_none());
     }
 }
