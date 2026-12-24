@@ -25,7 +25,8 @@
 	import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import { chatList, isWorking, type ChatListRow as Row } from '$lib/chat/chatList';
+	import { isWorking } from '$lib/adapters/shell';
+	import { chatList, type ChatListRow as Row } from '$lib/chat/chatList';
 	import { clock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
 	import { chatHeader } from '$lib/chat/header.svelte';

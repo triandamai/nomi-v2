@@ -5,6 +5,8 @@ import type { CrewMember, OrgList, OrgRole, OrgSummary, Profile, SessionSummary,
 import { ago } from './time';
 import { pinnedFirst } from '$lib/chat/sessionOrder';
 
+export const isWorking = (session: SessionSummary) => (session.working_agent !== undefined ? Boolean(session.working_agent) : Boolean(session.agent_active));
+
 // The app shell's data, turned from the API's shapes into the design system's props: the sidebar's
 // recents and counts, the usage card, the crew panel and the workspace switcher. Pure: the layout
 // load runs them on the server, so the page and its hydration agree.
@@ -97,7 +99,7 @@ export function recents(sessions: SessionSummary[], now: Date, current?: string,
 			when: ago(session.last_message?.created_at ?? session.updated_at, now, timeZone),
 			...(href === current && { active: true }),
 			...(session.pinned && { pinned: true }),
-			...((session.agent_active || Boolean(session.working_agent)) && { working: true }),
+			...(isWorking(session) && { working: true }),
 			...(session.agents?.length ? { agents: session.agents } : {}),
 		};
 	});
@@ -124,7 +126,7 @@ export function sidebarThreads(sessions: SessionSummary[], members: CrewMember[]
 		.slice(0, limit)
 		.map((session) => {
 			const href = chatHref(session);
-			const working = Boolean(session.working_agent || session.agent_active);
+			const working = isWorking(session);
 			const worker = session.working_agent ? MASCOT[session.working_agent] : undefined;
 			const lastAuthor = session.last_message?.agent_type ? MASCOT[session.last_message.agent_type] : undefined;
 			const listedAgents = (session.agents ?? []).map((type) => MASCOT[type]).filter((id): id is CrewId => Boolean(id));

@@ -93,6 +93,10 @@ describe('recents', () => {
 		expect(chatsCount(sessions)).toBe(4);
 	});
 
+	it('a chat whose agent has answered and waits is not working', () => {
+		expect(recents([session({ id: 'g2', agent_active: true, working_agent: null })], now)[0]).not.toHaveProperty('working');
+	});
+
 	it('forwards pinned, working, and agents metadata when present', () => {
 		const rich = [
 			session({
