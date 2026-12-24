@@ -142,37 +142,24 @@ pub(super) fn read_plan_tool_definition() -> ToolDefinition {
 
 /// The `ask_user` input as a questions block, and the same questions as plain text (the message's
 /// fallback, for channels without cards and for the conversation the agents read back).
-pub(super) fn parse_questions(input: &serde_json::Value) -> Result<(crate::content_block::ContentBlock, String), String> {
-    let block = crate::content_block::ContentBlock::Questions {
-        intro: input.get("intro").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
-        blocking: true,
-        questions: serde_json::from_value(input.get("questions").cloned().unwrap_or_default())
-            .map_err(|e| format!("questions must be a list of {{question, options}}: {e}"))?,
-    };
-    let crate::content_block::ContentBlock::Questions { intro, questions, .. } = &block else { unreachable!() };
+pub(crate) fn parse_questions(input: &serde_json::Value) -> Result<(crate::content_block::ContentBlock, String), String> {
+    let intro = input.get("intro").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let mut questions: Vec<crate::content_block::Question> = serde_json::from_value(input.get("questions").cloned().unwrap_or_default())
+        .map_err(|e| format!("questions must be a list of {{question, options}}: {e}"))?;
     match questions.len() {
         0 => return Err("ask a question".to_string()),
         n if n > MAX_QUESTIONS_PER_CARD => return Err(format!("ask at most {MAX_QUESTIONS_PER_CARD} questions in one card: the ones that matter most")),
         _ => {}
     }
-    let mut text = intro.clone().map(|i| format!("{i}\n\n")).unwrap_or_default();
-    let numbered = questions.len() > 1;
-    for (index, q) in questions.iter().enumerate() {
-        if q.question.trim().is_empty() {
-            return Err("the question needs its text".to_string());
-        }
-        if numbered {
-            text.push_str(&format!("{}. ", index + 1));
-        }
-        text.push_str(&format!("{}\n", q.question.trim()));
-        for option in &q.options {
-            match &option.detail {
-                Some(detail) => text.push_str(&format!("   - {}: {}\n", option.label, detail)),
-                None => text.push_str(&format!("   - {}\n", option.label)),
-            }
-        }
+    if questions.iter().any(|q| q.question.trim().is_empty()) {
+        return Err("the question needs its text".to_string());
     }
-    Ok((block, text.trim_end().to_string()))
+    for (index, question) in questions.iter_mut().enumerate() {
+        question.id = Some(format!("q{}", index + 1));
+        question.answer = None;
+    }
+    let text = crate::questions::as_text(intro.as_deref(), &questions, true);
+    Ok((crate::content_block::ContentBlock::Questions { intro, blocking: true, questions }, text))
 }
 
 pub(super) fn write_plan_tool_definition() -> ToolDefinition {

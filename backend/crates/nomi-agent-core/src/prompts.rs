@@ -717,6 +717,12 @@ pub const FLOW_MEDIA_SORA_OWNS: &str = "Not this one: a presentation or video is
      (target_agent 'design').";
 
 /// Why a hand-over was refused (`build_flow::Facts::handover`), as the agent that tried reads it.
+pub const FLOW_FIRST_NOTHING_YET: &str = "the starter files are in place and nothing has been built on them yet.";
+pub const FLOW_FIRST_APP_EXISTS: &str = "the app exists and the person may already use it.";
+pub const FLOW_FIRST_GUEST: &str = "In this project Koda builds straight from what the person writes: no plan is needed \
+     first and nothing waits for a design. You were asked in for one thing. Do or answer that one thing, and leave \
+     everything else about the app to him: the person's next message goes to Koda again.";
+
 pub const FLOW_PLAN_FIRST: &str = "Not yet: there is no plan. Find out what is wanted, then call create_project and \
      write_plan (and save_design_brief when it has a look to design), say what the plan covers and stop until the \
      person answers.";
@@ -859,6 +865,8 @@ pub const KODA_BRIEF_PLAN_UNREADABLE: &str = "couldn't be loaded here: call read
 pub const KODA_BRIEF_NO_PLAN: &str = "No plan from Rena in this chat: work from the task and the conversation, and ask with ask_user \
      if something you can't sensibly assume is missing.";
 
+pub const KODA_BRIEF_BUILD_FIRST: &str = "No plan, and none is needed: work from what the person wrote. What they left open is yours to choose.";
+
 /// Before Sora's handoff of the approved design.
 pub const KODA_BRIEF_DESIGN_INTRO: &str = "Sora handed this over after the person approved it. Build what it describes, in this project's \
      stack: the same pages, layout, colours, type, content order and behaviour. The preview's files below are static \
@@ -919,6 +927,25 @@ Do not run the plan, and do not change, send or build anything yet.";
 pub const ASK_USER_RECOMMEND_GUIDE: &str = " Mark the one option you would pick yourself with recommended: true, at most one per question \
      and only where you have a real reason; if the person skips, that answer is used. Add a short helper \
      line under a question where it needs context (who it is for, what you already know).";
+
+pub const ASK_ALONG: &str = "Ask the person something while you go on building, as a card in the chat with answers they can tap. The build \
+     does not stop: you carry on with your own pick, and hear it only if they choose something else. Use it at most once in a \
+     build, near the start, with at most three questions, and only where a different answer would change what you build \
+     (who may see the data, how people pay). Each question has 2-4 short options, with recommended: true on exactly the one \
+     you go on with. Write a label as the answer itself, and add a helper line when it isn't obvious why you ask. Never ask what they already told you, and never what you can \
+     simply decide (colours, names, the order of pages).";
+
+pub const ASKED_ALONG: &str = "Asked. Go on with your recommended answers. You will be told if they choose something else.";
+
+pub const ASK_ALONG_AGAIN: &str = "You already asked in this build. Choose the sensible answer yourself and go on.";
+
+pub const ASK_ALONG_NEEDS_A_PICK: &str = "Every question needs one option marked recommended: true, the one you go on with. Add it and ask again.";
+
+pub const ANSWERS_NOTE: &str = "The person answered the questions you asked while building. Go by this from now on, and change what you already \
+     built where it differs:";
+
+pub const STEER_NOTE: &str = "This came in while you were working. Fit it into what you are doing, change what you already built where it asks for \
+     that, then carry on with the rest:";
 
 /// The ask_user schema's `recommended` property.
 pub const ASK_USER_RECOMMENDED_DESCRIPTION: &str = "true on the one option you suggest; at most one per question";

@@ -177,6 +177,9 @@ pub async fn record_check_for_koda(
 ) -> Result<bool, String> {
     let fix = runtime::record_check(conn, project_id, files_version, ok, output).await.map_err(|e| e.to_string())?;
     let Some(fix) = fix else { return Ok(false) };
+    if nomi_agent_core::delegation::queue_a_fix(conn, crate::project_events::publisher(), fix.session_id, &fix.task, user_id).await.map_err(|e| e.to_string())? {
+        return Ok(true);
+    }
     nomi_agent_core::delegation::create_delegation(conn, None, fix.session_id, REQUESTED_BY, CODING_AGENT_TYPE, &fix.task, user_id).await?;
     Ok(true)
 }

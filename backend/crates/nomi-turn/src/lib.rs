@@ -2,6 +2,7 @@ pub mod routine_runs;
 pub mod activity;
 pub mod approval;
 pub mod bootstrap;
+pub mod build_first;
 pub mod ingest;
 pub mod lease;
 pub mod projects;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use lease::ChatLease;
 use queue::Lane;
+use nomi_agent_core::build::BuildOrder;
 use nomi_agent_core::{AgentRegistry, Db};
 use nomi_embedding::EmbeddingProvider;
 use nomi_llm::ContentBlock as LlmContentBlock;
@@ -230,6 +232,7 @@ pub async fn process_turn(
         Lane::Chat => turn_time_limit().await,
         Lane::Build => delegation_time_limit().await,
     };
+    let free: Option<bool> = sqlx::query_scalar("SELECT free FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(pool).await?;
     let mut db = Db::for_turn(pool, turn_job_id);
     let turn = Box::pin(run_locked_turn(
         &mut db,
@@ -244,6 +247,12 @@ pub async fn process_turn(
         user_id,
         text,
     ));
+    let turn = Box::pin(async move {
+        match free {
+            Some(true) => nomi_usage::not_charged(turn).await,
+            _ => turn.await,
+        }
+    });
     let result = lease.while_held(Box::pin(async { tokio::time::timeout(limit, turn).await.unwrap_or(Err(TurnError::TimedOut(limit))) })).await;
 
     match result {
@@ -360,6 +369,13 @@ async fn run_locked_turn(
             }
         }
     }
+    if let Some(project) = build_first::project(conn, session_id, turn_job_id).await? {
+        let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+        if let Some(done) = build_first::run(db, mqtt, &ctx, session_id, &project, text).await? {
+            return Ok(done);
+        }
+    }
+    let conn = db.conn().await?;
     // A completed background task always spawns Nomi (the default assistant) to review its
     // output and reply or coordinate the next step, even if another specialist was active.
     if let Some(wakeup) = nomi_agent_core::background::parse_wakeup_marker(text) {
@@ -430,6 +446,13 @@ async fn run_locked_turn(
     let design = registry.find(nomi_agent_core::crew::DESIGN_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
     let build_request = projects::wants_to_build(text);
     let fast_track_candidate = build_request && design.is_some() && projects::is_specific_design_prompt(text);
+    if build_request && !in_project && nomi_settings::config::new_project_build_order().await == BuildOrder::BuildFirst.as_str() {
+        let koda = registry.find(projects::CODING_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
+        if let (Some(koda), true) = (koda, projects::is_web_session(conn, session_id).await?) {
+            let name = koda.display_name();
+            return projects::move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, name.as_ref(), projects::Lead::Koda).await;
+        }
+    }
     if let (Some(planning), true) = (&planning, build_request) {
         if !in_project && projects::is_web_session(conn, session_id).await? {
             let display_name = if fast_track_candidate {
@@ -445,7 +468,7 @@ async fn run_locked_turn(
                 user_id,
                 text,
                 display_name.as_ref(),
-                fast_track_candidate,
+                if fast_track_candidate { projects::Lead::Sora } else { projects::Lead::Rena },
             )
             .await;
         }
@@ -595,6 +618,19 @@ async fn run_subagent_turn(
     sender_channel_identity_id: Uuid,
     user_id: Uuid,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+    run_with_note(db, mqtt, &ctx, session_id, agent, agent_session_id, None).await
+}
+
+pub(crate) async fn run_with_note(
+    db: &mut Db,
+    mqtt: Option<(&MqttPublisher, Uuid)>,
+    ctx: &HandOffContext<'_>,
+    session_id: Uuid,
+    agent: Arc<dyn nomi_agent_core::SubAgent>,
+    agent_session_id: Uuid,
+    note: Option<String>,
+) -> Result<(String, Option<Uuid>), TurnError> {
     let conn = db.conn().await?;
     tracing::info!(
         %session_id,
@@ -604,16 +640,26 @@ async fn run_subagent_turn(
         "running subagent turn"
     );
     let mut messages = fetch_recent_messages(conn, session_id).await?;
-    nomi_agent_core::attachments::expand_messages(conn, user_id, &mut messages).await;
-
-    let max_tokens = agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS);
+    nomi_agent_core::attachments::expand_messages(conn, ctx.user_id, &mut messages).await;
+    if let Some(note) = note {
+        append_note(&mut messages, note);
+    }
     let outcome = nomi_agent_core::run_agent_turn(
-        db, mqtt, s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id, messages, max_tokens,
+        db,
+        mqtt,
+        ctx.s3,
+        ctx.provider,
+        ctx.embedding_provider,
+        ctx.registry,
+        agent.as_ref(),
+        session_id,
+        agent_session_id,
+        ctx.user_id,
+        messages,
+        agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
     )
     .await?;
-
-    let handoff = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
-    follow_hand_offs(db, mqtt, &handoff, session_id, agent, agent_session_id, outcome).await
+    follow_hand_offs(db, mqtt, ctx, session_id, agent, agent_session_id, outcome).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -631,36 +677,18 @@ async fn run_background_wakeup_turn(
     user_id: Uuid,
     wakeup: &nomi_agent_core::background::BackgroundWakeup,
 ) -> Result<(String, Option<Uuid>), TurnError> {
-    let conn = db.conn().await?;
-    let mut messages = fetch_recent_messages(conn, session_id).await?;
-    nomi_agent_core::attachments::expand_messages(conn, user_id, &mut messages).await;
-    append_background_wakeup_note(&mut messages, wakeup);
-
-    let outcome = nomi_agent_core::run_agent_turn(
-        db,
-        mqtt,
-        s3,
-        provider,
-        embedding_provider,
-        registry,
-        agent.as_ref(),
-        session_id,
-        session_id,
-        user_id,
-        messages,
-        agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
-    )
-    .await?;
-
-    let handoff = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
-    follow_hand_offs(db, mqtt, &handoff, session_id, agent, session_id, outcome).await
+    let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+    run_with_note(db, mqtt, &ctx, session_id, agent, session_id, Some(wakeup.prompt_note())).await
 }
 
 pub fn append_background_wakeup_note(
     messages: &mut Vec<LlmMessage>,
     wakeup: &nomi_agent_core::background::BackgroundWakeup,
 ) {
-    let note = wakeup.prompt_note();
+    append_note(messages, wakeup.prompt_note());
+}
+
+fn append_note(messages: &mut Vec<LlmMessage>, note: String) {
     match messages.last_mut() {
         Some(last) if last.role == LlmRole::User => last.content.push(ContentBlock::Text { text: note }),
         _ => messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: note }] }),
@@ -668,7 +696,7 @@ pub fn append_background_wakeup_note(
 }
 
 /// What running a handed-off specialist needs, beyond the chat it runs in.
-struct HandOffContext<'a> {
+pub(crate) struct HandOffContext<'a> {
     provider: &'a dyn LlmProvider,
     embedding_provider: &'a dyn EmbeddingProvider,
     registry: &'a AgentRegistry,
@@ -719,7 +747,7 @@ async fn follow_hand_offs(
         agent_session_id = if target.is_default() {
             session_id
         } else {
-            routing::spawn_agent_session(conn, mqtt, session_id, ctx.sender_channel_identity_id, target.agent_type().as_ref(), target.display_name().as_ref()).await?
+            build_first::session_for(conn, mqtt, session_id, ctx.sender_channel_identity_id, target.as_ref()).await?
         };
 
         let mut messages = fetch_recent_messages(conn, session_id).await?;
@@ -749,11 +777,7 @@ async fn follow_hand_offs(
 
 /// Tells the specialist what it was handed, on the user's latest message.
 fn add_hand_off_note(messages: &mut Vec<LlmMessage>, from: &str, task: &str) {
-    let note = format!("({from} handed this to you: {task})");
-    match messages.last_mut() {
-        Some(last) if last.role == LlmRole::User => last.content.push(ContentBlock::Text { text: note }),
-        _ => messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: note }] }),
-    }
+    append_note(messages, format!("({from} handed this to you: {task})"));
 }
 
 fn capitalize(agent_type: &str) -> String {
@@ -831,6 +855,7 @@ async fn finish_agent_turn(
             if posted.is_none() {
                 nomi_agent_core::suggestions::post_suggestions(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), suggestions).await;
             }
+            build_first::guest_is_done(conn, mqtt, session_id, agent_session_id, agent).await?;
             Ok((reply_text, Some(reply_message_id)))
         }
         nomi_agent_core::LoopOutcome::Completed { status, summary } => {
@@ -1185,6 +1210,7 @@ pub async fn fetch_recent_messages(
              SELECT id, sender_channel_identity_id, content, created_at, left_out, \
                     COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary FROM messages \
              WHERE session_id = $1 AND summarized_by IS NULL AND {} \
+               AND NOT EXISTS (SELECT 1 FROM turn_jobs j WHERE j.message_id = messages.id AND j.status = 'pending' AND j.delivery = 'after') \
              ORDER BY created_at DESC, id DESC LIMIT $2 \
          ) recent ORDER BY created_at ASC, id ASC",
         nomi_agent_core::working_memory::SAID_IN_CHAT

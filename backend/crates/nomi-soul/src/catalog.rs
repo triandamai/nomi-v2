@@ -23,6 +23,7 @@ pub mod ids {
     pub const SESSION_TITLE: &str = "core/session-title";
     pub const BUILD_FLOW_GUIDE: &str = "core/build-flow-guide";
     pub const MEDIA_FLOW_GUIDE: &str = "core/media-flow-guide";
+    pub const BUILD_FIRST: &str = "core/build-first";
     pub const ISSUE_CHAT: &str = "core/issue-chat";
     pub const MEMBER_SOUL_WRAPPER: &str = "core/member-soul-wrapper";
     pub const PERSONAL_MEMBER_TEMPLATE: &str = "core/personal-member-template";
@@ -50,6 +51,7 @@ pub mod ids {
     pub const DESIGN_CHANGE_RULES: &str = "agents/design-change-rules";
     pub const DESIGN_HANDOFF_RULES: &str = "agents/design-handoff-rules";
     pub const CODING: &str = "agents/coding";
+    pub const CODING_DESIGN_RULES: &str = "agents/coding-design-rules";
     pub const INSPECTOR: &str = "agents/inspector";
     pub const MONEY: &str = "agents/money";
     pub const FILES: &str = "agents/files";
@@ -238,6 +240,16 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/core/media-flow-guide.md"),
+    },
+    SoulSpec {
+        id: ids::BUILD_FIRST,
+        group: SoulGroup::Core,
+        slug: "build-first",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/build-first.md"),
     },
     SoulSpec {
         id: ids::ISSUE_CHAT,
@@ -470,6 +482,16 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: true,
         required_vars: &[],
         seed_md: include_str!("../seed/agents/coding.md"),
+    },
+    SoulSpec {
+        id: ids::CODING_DESIGN_RULES,
+        group: SoulGroup::Agents,
+        slug: "coding-design-rules",
+        agent_type: Some("coding"),
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &["rules"],
+        seed_md: include_str!("../seed/agents/coding-design-rules.md"),
     },
     SoulSpec {
         id: ids::INSPECTOR,

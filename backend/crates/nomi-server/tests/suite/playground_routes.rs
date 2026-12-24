@@ -128,6 +128,8 @@ async fn a_visitor_builds_one_project_on_deepseek_without_signing_up(pool: PgPoo
     assert!(status.is_success(), "{status} {created}");
     let project = created["project_id"].as_str().unwrap();
     let (_, detail) = app.call("GET", &format!("/api/projects/{project}"), Some(&budi.token), None).await;
+    let paths: Vec<&str> = detail["files"].as_array().unwrap().iter().filter_map(|f| f["path"].as_str()).collect();
+    assert!(paths.contains(&"index.html"), "it opens on a page, not on nothing: {paths:?}");
     assert_eq!(detail["stack"], "static", "a demo builds a site that previews and publishes as plain files");
     let (status, _) = app.call("POST", "/api/projects", Some(&budi.token), Some(json!({}))).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "one project per visitor");

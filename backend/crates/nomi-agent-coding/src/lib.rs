@@ -7,10 +7,12 @@ pub mod files;
 pub mod guides;
 pub mod hand_edits;
 pub mod interactor;
+pub mod ready;
 pub mod relay;
 pub mod report;
 pub mod runtime;
 pub mod scaffolds;
+pub mod seat;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -22,6 +24,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
+use nomi_agent_core::project_name::{rename_project_tool_definition, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
@@ -30,6 +33,9 @@ use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
 use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
+
+use ready::{build_ready_tool_definition, BUILD_READY_TOOL_NAME};
+use seat::Writer;
 
 pub use files::{
     add_attachment, add_attachment_tool_definition, delete_file, delete_file_tool_definition, edit_file, edit_file_tool_definition, guess_content_type, list_files,
@@ -44,6 +50,7 @@ pub use interactor::{
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
+const OWN_PROJECT_TOOL_NAMES: [&str; 2] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME];
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
 pub const TOOL_NAMES: &[&str] = &[
@@ -144,8 +151,9 @@ impl Tool for CodingTool {
         keywords_for(&self.definition.name)
     }
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
-        let (_session_id, _agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
-        execute(conn, &self.storage, user_id, &self.definition.name, input).await
+        let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
+        seat::may_use(&mut **conn, &writer, &self.definition.name, &input).await?;
+        execute(conn, &self.storage, ctx.user_id, &self.definition.name, input).await
     }
 }
 
@@ -244,8 +252,16 @@ impl SubAgent for CodingAgent {
             db.rest();
             return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
         }
-        if RELAY_TOOL_NAMES.contains(&name) || name == "read_guide" {
+        if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
             return None;
+        }
+        let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
+        let refused = match db.conn().await {
+            Ok(conn) => seat::may_use(&mut **conn, &writer, name, input).await,
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(refused) = refused {
+            return Some(Err(refused));
         }
         let Some(interactor) = &self.code_interactor else {
             return match name {
@@ -267,12 +283,22 @@ impl SubAgent for CodingAgent {
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
-        _session_id: Uuid,
-        _agent_session_id: Uuid,
+        session_id: Uuid,
+        agent_session_id: Uuid,
         user_id: Uuid,
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        match name {
+            BUILD_READY_TOOL_NAME => return ready::build_ready(&mut **conn, self.sandbox_ops.as_ref(), session_id, user_id, &input).await,
+            RENAME_PROJECT_TOOL_NAME => {
+                let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?;
+                return renamed.map(ToolOutcome::text).ok_or_else(|| "this chat has no project to rename".to_string());
+            }
+            _ => {}
+        }
+        let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
+        seat::may_use(&mut **conn, &writer, name, &input).await?;
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
@@ -296,7 +322,11 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Vec<ToolDefinition> {
-        relay::chat_tools(conn, session_id, user_id, messages).await
+        let mut tools = relay::chat_tools(conn, session_id, user_id, messages).await;
+        if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
+            tools.extend([rename_project_tool_definition(), build_ready_tool_definition()]);
+        }
+        tools
     }
 
     /// The project, its files, Rena's plan and the stack's guides, so a build starts from them
@@ -311,14 +341,11 @@ impl SubAgent for CodingAgent {
     ) -> Option<String> {
         if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
             let packages = self.relay_ops.packages().await;
-            if let Err(e) = scaffolds::reseed_if_stack_changed_with_relay(
-                &mut **conn,
-                &self.storage,
-                project_id,
-                Some((packages.sdk.as_str(), packages.sdk_version.as_str())),
-            )
-            .await
-            {
+            let relay_sdk = Some((packages.sdk.as_str(), packages.sdk_version.as_str()));
+            if let Err(e) = scaffolds::ensure_seeded_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
+                tracing::warn!(error = %e, %project_id, "failed to give a project its starter files");
+            }
+            if let Err(e) = scaffolds::reseed_if_stack_changed_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
                 tracing::warn!(error = %e, %project_id, "failed to reseed scaffold after stack or backend change");
             }
         }
@@ -334,7 +361,9 @@ impl SubAgent for CodingAgent {
         )
         .await?;
         // Where the build stands, so he knows what he was handed and when he is done.
-        let flow = if brief::asked_by_name(messages, &self.display_name()) {
+        let flow = if let Some(first) = nomi_agent_core::build_flow::build_first_context(&mut **conn, session_id).await {
+            Some(first)
+        } else if brief::asked_by_name(messages, &self.display_name()) {
             nomi_agent_core::build_flow::context_when_koda_is_asked(&mut **conn, session_id).await
         } else {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await
@@ -372,7 +401,7 @@ impl SubAgent for CodingAgent {
     /// commands in the person's own browser preview: building shouldn't stop for an approval at
     /// every file.
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        !TOOL_NAMES.contains(&tool_name) && !RELAY_TOOL_NAMES.contains(&tool_name)
+        !TOOL_NAMES.contains(&tool_name) && !RELAY_TOOL_NAMES.contains(&tool_name) && !OWN_PROJECT_TOOL_NAMES.contains(&tool_name)
     }
 
     fn supports_plans(&self) -> bool {

@@ -91,6 +91,7 @@ impl ServerSteps {
 #[async_trait]
 impl ProjectSteps for ServerSteps {
     async fn sync(&self, project_id: Uuid, sandbox: &SandboxId) -> Result<i64, String> {
+        self.give_starter_files(project_id).await;
         self.sync_project(project_id, sandbox).await.map_err(|e| redact_urls(&e.to_string()))
     }
 
@@ -147,6 +148,24 @@ pub(crate) fn step_error(err: DevServerError) -> StepError {
 pub const PREVIEW_WAITS_FOR_BUILD: &str = "the preview starts when the first build is done";
 
 impl ServerSteps {
+    async fn give_starter_files(&self, project_id: Uuid) {
+        let seeded = async {
+            let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
+            let waiting: bool = sqlx::query_scalar("SELECT build_order = 'build_first' AND template IS NULL FROM projects WHERE id = $1")
+                .bind(project_id)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(|e| e.to_string())?;
+            if waiting {
+                nomi_agent_coding::scaffolds::ensure_seeded(&mut conn, &self.storage, project_id).await?;
+            }
+            Ok::<(), String>(())
+        };
+        if let Err(e) = seeded.await {
+            tracing::warn!(error = %e, %project_id, "couldn't give a project its starter files before its preview");
+        }
+    }
+
     async fn ready_to_preview(&self, project_id: Uuid) -> Result<bool, String> {
         let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
         nomi_agent_coding::runtime::build_state(&mut conn, project_id).await.map(|s| s.ready_to_preview()).map_err(|e| e.to_string())

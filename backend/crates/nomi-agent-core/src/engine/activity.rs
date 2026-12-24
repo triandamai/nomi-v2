@@ -9,7 +9,7 @@ pub(super) fn card_text(block: &crate::content_block::ContentBlock) -> String {
         crate::content_block::ContentBlock::View(view) => view.plain_text(),
         crate::content_block::ContentBlock::Image { aspect, .. } => format!("An image ({aspect})"),
         crate::content_block::ContentBlock::ProjectLink { .. } => "It's a project now, so you can find it in Projects.".to_string(),
-        _ => String::new(),
+        _ => crate::questions::card_text(block).unwrap_or_default(),
     }
 }
 

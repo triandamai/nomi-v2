@@ -7,6 +7,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "0d46c4e6eee1f04f3ba0aaea9dcfc7487df8d9fc45ccd0332a9629679c781b32",
         "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
     ]),
+    ("agents/coding-design-rules", &[
+        "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
+    ]),
     ("agents/design", &[
         "4949c0cf1f7546813357c786ecf344a0342588573d823a100366df75859e8006",
         "5b0f95a346fd546168dc9d4d15518351a663aeb608fc87a9407e785d8ca1cd37",
@@ -82,6 +85,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/background-execution", &[
         "2130e3f6eaf9d284a628763007c4f31ad78145bfa163bec7891ad460285cde20",
+    ]),
+    ("core/build-first", &[
+        "d748563da57a7a534b5d2b4412dffcc9a8cfada04dfcdd7dba931f547997961e",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",

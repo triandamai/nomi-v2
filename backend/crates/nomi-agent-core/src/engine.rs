@@ -274,6 +274,7 @@ async fn run_agent_turn_in_reply(
     let own_model = provider.for_agent(agent_type.as_ref()).await;
     let provider = own_model.as_deref().unwrap_or(provider);
     let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
+    let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
     let unfinished = match worklog.as_deref_mut() {
         Some(worklog) => worklog.unfinished(conn).await?,
@@ -333,6 +334,10 @@ async fn run_agent_turn_in_reply(
     let apps = apps.into_iter().map(|one| one.app_name).collect();
     let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills, apps };
     tools.extend(engine_tools_for(agent, registry, &inputs));
+    let building = crate::build_flow::is_the_builder(conn, session_id, agent_type.as_ref(), turn_job_id).await;
+    if building {
+        tools = tools.into_iter().map(|tool| if tool.name == ASK_USER_TOOL_NAME { crate::questions::ask_along_tool_definition(tool) } else { tool }).collect();
+    }
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
     // In a project's chat, its tools default to that project: no one asks the person for an id.
@@ -547,6 +552,14 @@ async fn run_agent_turn_in_reply(
         if crate::stop::is_stop_requested(conn, user_id, session_id, &agent_type, started_at).await {
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
+        }
+        if building {
+            let run = crate::steer::Run { session_id, job_id: turn_job_id, first_step: turn_idx == 0 };
+            if crate::steer::into_this_step(conn, &run, &mut messages, worklog.as_deref_mut()).await? {
+                if let Some((publisher, _)) = mqtt {
+                    let _ = publisher.publish(session_id, &StreamEnvelope::QueueChanged).await;
+                }
+            }
         }
 
         update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None, None, provider.model_label()).await;
@@ -810,7 +823,7 @@ async fn run_agent_turn_in_reply(
 
         // Questions for the person end the turn: the card goes up and the agent waits for their
         // answer, which reaches it as their next message.
-        if agent.asks_questions() {
+        if agent.asks_questions() && !building {
             let asked = pending_tool_use_blocks.iter().find_map(|b| match b {
                 ContentBlock::ToolUse { name, input, .. } if name.as_str() == ASK_USER_TOOL_NAME => Some(input),
                 _ => None,

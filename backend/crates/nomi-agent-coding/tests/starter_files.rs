@@ -1,0 +1,104 @@
+use nomi_agent_coding::{project_file_key, scaffolds::ensure_seeded, CodingAgent};
+use nomi_agent_core::SubAgent;
+use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
+use nomi_test_support::test_project_storage;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+struct Seeded {
+    user_id: Uuid,
+    session_id: Uuid,
+    project_id: Uuid,
+}
+
+async fn project(pool: &PgPool, stack: &str, kind: &str) -> Seeded {
+    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Warung Ibu Sri') RETURNING id").fetch_one(pool).await.unwrap();
+    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, user_id, channel, chat_id) VALUES ($1, $2, 'web', $3) RETURNING id")
+        .bind(org_id)
+        .bind(user_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, stack, kind) VALUES ($1, $2, 'Kasir', $3, $4) RETURNING id")
+        .bind(user_id)
+        .bind(session_id)
+        .bind(stack)
+        .bind(kind)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    Seeded { user_id, session_id, project_id }
+}
+
+async fn paths(pool: &PgPool, project_id: Uuid) -> Vec<String> {
+    sqlx::query_scalar("SELECT path FROM project_files WHERE project_id = $1 ORDER BY path").bind(project_id).fetch_all(pool).await.unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn seeding_twice_changes_nothing(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let storage = test_project_storage();
+    let mut conn = pool.acquire().await.unwrap();
+
+    assert_eq!(ensure_seeded(&mut conn, &storage, seeded.project_id).await, Ok(true));
+    let first = paths(&pool, seeded.project_id).await;
+    assert!(first.contains(&"package.json".to_string()) && first.contains(&"src/routes/+page.svelte".to_string()), "{first:?}");
+    let before: (i64, i64, Option<String>) = sqlx::query_as("SELECT version, files_version, template FROM projects WHERE id = $1").bind(seeded.project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((before.0, before.2.as_deref()), (0, Some("sveltekit")), "starter files are not a version of the app");
+    assert!(before.1 > 0, "a preview that already looked picks them up");
+
+    assert_eq!(ensure_seeded(&mut conn, &storage, seeded.project_id).await, Ok(false));
+    let after: (i64, i64, Option<String>) = sqlx::query_as("SELECT version, files_version, template FROM projects WHERE id = $1").bind(seeded.project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(after, before);
+    assert_eq!(paths(&pool, seeded.project_id).await, first);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn files_koda_wrote_are_never_overwritten(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let storage = test_project_storage();
+    let mut conn = pool.acquire().await.unwrap();
+    let agent = CodingAgent::new(storage.clone());
+    let page = serde_json::json!({"project_id": seeded.project_id, "path": "src/routes/+page.svelte", "content": "<h1>Kasir Ibu Sri</h1>"});
+    agent.execute_tool(&mut conn, seeded.session_id, Uuid::new_v4(), seeded.user_id, "write_file", page).await.unwrap();
+
+    assert_eq!(ensure_seeded(&mut conn, &storage, seeded.project_id).await, Ok(false));
+    assert_eq!(paths(&pool, seeded.project_id).await, ["src/routes/+page.svelte"]);
+    let kept = storage.get_bytes(&project_file_key(seeded.project_id, "src/routes/+page.svelte")).await.unwrap().unwrap();
+    assert_eq!(kept, b"<h1>Kasir Ibu Sri</h1>");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_starter_fits_what_the_project_is_built_with(pool: PgPool) {
+    let storage = test_project_storage();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let relay = project(&pool, "sveltekit", "web").await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(relay.project_id).execute(&pool).await.unwrap();
+    assert_eq!(ensure_seeded(&mut conn, &storage, relay.project_id).await, Ok(true));
+    assert!(paths(&pool, relay.project_id).await.contains(&"src/lib/nomi.ts".to_string()));
+
+    let demo = project(&pool, "static", "web").await;
+    assert_eq!(ensure_seeded(&mut conn, &storage, demo.project_id).await, Ok(true));
+    let files = paths(&pool, demo.project_id).await;
+    assert!(files.contains(&"index.html".to_string()), "{files:?}");
+    assert!(!files.contains(&"package.json".to_string()), "a demo is plain files, nothing to install");
+
+    let deck = project(&pool, "sveltekit", "presentation").await;
+    assert_eq!(ensure_seeded(&mut conn, &storage, deck.project_id).await, Ok(false), "Sora's decks have no starter");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_project_started_in_a_chat_has_starter_files_before_kodas_first_step(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let agent = CodingAgent::new(test_project_storage());
+    let mut conn = pool.acquire().await.unwrap();
+    let said = vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: "bikinin aplikasi kasir".into() }] }];
+
+    let brief = agent.domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &said).await.unwrap();
+
+    assert!(paths(&pool, seeded.project_id).await.contains(&"package.json".to_string()));
+    assert!(brief.contains("already pre-scaffolded"), "he is told they are there");
+}

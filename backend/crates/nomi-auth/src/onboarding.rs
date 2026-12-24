@@ -59,9 +59,9 @@ pub async fn open(conn: &mut PgConnection, user_id: Uuid, attribution: &Attribut
     .bind(a.utm_term)
     .bind(a.utm_content)
     .bind(a.referrer_host)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    crate::crew::start_with_the_builders(conn, user_id).await
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]

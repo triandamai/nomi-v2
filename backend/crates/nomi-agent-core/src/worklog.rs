@@ -24,6 +24,10 @@ impl Worklog {
         Self { turn_job_id, session_id, agent_session_id, agent_type: agent_type.to_string(), written: 0 }
     }
 
+    pub fn written(&self) -> usize {
+        self.written
+    }
+
     pub async fn unfinished(&mut self, conn: &mut PgConnection) -> Result<Option<Unfinished>, sqlx::Error> {
         let steps: Vec<(Json<Vec<LlmMessage>>, DateTime<Utc>)> = sqlx::query_as(
             "SELECT messages, created_at FROM agent_steps WHERE turn_job_id = $1 AND agent_session_id = $2 \

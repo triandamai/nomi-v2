@@ -104,6 +104,21 @@ async fn initial_sync_uploads_one_archive_with_every_file(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_project_from_a_chat_has_its_starter_files_in_the_sandbox_at_once(pool: PgPool) {
+    use nomi_server::sandbox_manager::ProjectSteps;
+    let f = fixture(pool).await;
+    sqlx::query("DELETE FROM project_files WHERE project_id = $1").bind(f.project).execute(&f.pool).await.unwrap();
+    sqlx::query("UPDATE projects SET template = NULL, version = 0 WHERE id = $1").bind(f.project).execute(&f.pool).await.unwrap();
+    f.steps.sync(f.project, &f.sandbox).await.unwrap();
+    let files = |f: &Fixture| f.provider.files(&f.sandbox).len();
+    assert_eq!(files(&f), 0, "an old project waits for its first build as before");
+
+    sqlx::query("UPDATE projects SET build_order = 'build_first' WHERE id = $1").bind(f.project).execute(&f.pool).await.unwrap();
+    f.steps.sync(f.project, &f.sandbox).await.unwrap();
+    assert!(f.archive_paths().contains(&"package.json".to_string()));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn incremental_sync_writes_only_changed_and_deletes_removed(pool: PgPool) {
     let f = fixture(pool).await;
     f.save("a.txt", b"a").await;

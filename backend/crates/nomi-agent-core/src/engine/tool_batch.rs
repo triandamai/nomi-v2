@@ -435,6 +435,11 @@ pub(super) async fn resolve_tool_batch_in_reply(
                     },
                     Err(err) => (err, true, None),
                 }
+            } else if name.as_str() == ASK_USER_TOOL_NAME && agent.asks_questions() {
+                match crate::questions::along(input, conversation_so_far, tool_use_blocks, &tool_results) {
+                    Ok((card, told)) => (told, false, Some(card)),
+                    Err(err) => (err, true, None),
+                }
             } else if name.as_str() == READ_PLAN_TOOL_NAME && agent.reads_plans() {
                 (read_latest_plan(conn, s3, session_id).await, false, None)
             } else if name.as_str() == WRITE_PLAN_TOOL_NAME && agent.supports_plans() {

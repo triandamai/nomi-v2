@@ -54,20 +54,7 @@ pub fn create_project_tool_definition() -> ToolDefinition {
     }
 }
 
-pub fn rename_project_tool_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: "rename_project".to_string(),
-        description: "Rename the current project or change its title and description. Call this when the user wants to rename or change the title of their company, app, or project.".to_string(),
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "The new project or company name"},
-                "description": {"type": "string", "description": "Optional updated one-sentence description of what it does"}
-            },
-            "required": ["name"]
-        }),
-    }
-}
+pub use nomi_agent_core::project_name::rename_project_tool_definition;
 
 pub struct PlanningAgent {
     project_ops: SharedProjectOps,
@@ -295,7 +282,8 @@ pub async fn create_project(
                 return Err(hit.message());
             }
             sqlx::query_scalar(
-                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime, build_order) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime, build_order) \
+                 VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN (SELECT channel FROM sessions WHERE id = $2) = 'web' THEN $7 ELSE 'relay' END) RETURNING id",
             )
             .bind(user_id)
             .bind(session_id)
@@ -373,39 +361,9 @@ pub async fn rename_project(
     input: Value,
     relay: &dyn RelayOps,
 ) -> Result<String, String> {
-    let name = input.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).ok_or("name is required")?;
-    let description = input.get("description").and_then(|v| v.as_str()).map(str::trim);
-
-    let existing_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM projects WHERE id = chat_project($1) AND can_open_project(id, $2)",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .fetch_optional(&mut **conn)
-    .await
-    .map_err(db_error)?;
-
-    match existing_id {
-        Some(project_id) => {
-            sqlx::query(
-                "UPDATE projects SET name = $1, \
-                 description = CASE WHEN $2::text IS NULL THEN description ELSE NULLIF($2, '') END, \
-                 updated_at = now() WHERE id = $3",
-            )
-            .bind(name)
-            .bind(description)
-            .bind(project_id)
-            .execute(&mut **conn)
-            .await
-            .map_err(db_error)?;
-
-            let _ = nomi_agent_core::chat_title::rename(&mut **conn, session_id, name).await;
-
-            Ok(format!("Project renamed to '{name}' (id {project_id})."))
-        }
-        None => {
-            create_project(conn, session_id, user_id, input, relay).await
-        }
+    match nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await? {
+        Some(renamed) => Ok(renamed),
+        None => create_project(conn, session_id, user_id, input, relay).await,
     }
 }
 

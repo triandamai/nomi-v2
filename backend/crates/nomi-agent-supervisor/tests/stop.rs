@@ -36,6 +36,21 @@ async fn seed(pool: &PgPool) -> Seed {
     Seed { user_id, identity_id, chat_a: chats[0], chat_b: chats[1] }
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn stopping_koda_leaves_what_the_person_still_wants_in_the_line(pool: PgPool) {
+    let seed = seed(&pool).await;
+    sqlx::query("INSERT INTO projects (user_id, session_id, name, build_order) VALUES ($1, $2, 'Kasir', 'build_first')").bind(seed.user_id).bind(seed.chat_a).execute(&pool).await.unwrap();
+    let running = seed_turn_job(&pool, &seed, seed.chat_a, "processing").await;
+    let asked = seed_turn_job(&pool, &seed, seed.chat_a, "pending").await;
+    let own_fix = seed_turn_job(&pool, &seed, seed.chat_a, "pending").await;
+    sqlx::query("UPDATE turn_jobs SET origin = 'self_fix' WHERE id = $1").bind(own_fix).execute(&pool).await.unwrap();
+    let outcome = handle_stop_message(&pool, &registry(), seed.chat_a, seed.identity_id, seed.user_id, "Stop!").await.unwrap().unwrap();
+    assert_eq!(outcome.report.dropped_messages, 1);
+    assert_eq!(status_of(&pool, "turn_jobs", asked).await, "pending");
+    assert_eq!(status_of(&pool, "turn_jobs", own_fix).await, "cancelled");
+    assert_eq!(status_of(&pool, "turn_jobs", running).await, "processing", "the engine ends it at its next step");
+}
+
 /// A Money agent in `session_id`, paused on an approval card. Returns (agent_session_id, card id).
 async fn seed_paused_money_agent(pool: &PgPool, seed: &Seed, session_id: Uuid) -> (Uuid, Uuid) {
     let card_id: Uuid = sqlx::query_scalar(

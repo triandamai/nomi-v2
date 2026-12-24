@@ -5,6 +5,33 @@ pub struct CraftRule {
     said_by: &'static [&'static str],
 }
 
+const FOR_CODE: &[&str] = &[
+    "generic_palette",
+    "missing_tokens",
+    "surface_neutrality",
+    "accent_overuse",
+    "contrast",
+    "theme_mismatch",
+    "type_hierarchy",
+    "eyebrow_labels",
+    "decorative_numbers",
+    "nested_borders",
+    "border_soup",
+    "sibling_corners",
+    "segmented_control_corners",
+    "sparkle_icon",
+    "initials_avatar",
+    "placeholder_copy",
+    "clipped",
+    "sideways_scroll",
+    "broken_images",
+];
+
+pub fn for_code() -> String {
+    let lessons = FOR_CODE.iter().filter_map(|slug| RULES.iter().find(|rule| rule.slug == *slug));
+    lessons.map(|rule| format!("- {}", rule.lesson)).collect::<Vec<_>>().join("\n")
+}
+
 impl CraftRule {
     pub fn for_check(message: &str) -> Option<&'static CraftRule> {
         RULES.iter().find(|rule| rule.said_by.iter().any(|said| message.contains(said)))
@@ -182,6 +209,13 @@ pub static RULES: &[CraftRule] = &[
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+
+    #[test]
+    fn koda_reads_the_same_rules_sora_is_held_to() {
+        let rules = super::for_code();
+        assert_eq!(rules.lines().count(), super::FOR_CODE.len(), "every rule he is given exists");
+        assert!(!rules.contains("fit_content") && !rules.contains("canvas"), "nothing that only makes sense on her canvas");
+    }
 
     use super::*;
     use crate::design_memory::MAX_SUMMARY_CHARS;

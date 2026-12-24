@@ -28,6 +28,7 @@ nomi-agent-chitchat = { path = "../nomi-agent-chitchat" }
 nomi-agent-files = { path = "../nomi-agent-files" }
 nomi-agent-personality = { path = "../nomi-agent-personality" }
 nomi-agent-planning = { path = "../nomi-agent-planning" }
+nomi-agent-coding = { path = "../nomi-agent-coding" }
 nomi-test-support = { path = "../nomi-test-support" }
 tokio = { version = "1", features = ["full"] }
 # Tests drive turns into a failing model; skip the real waits between retries.

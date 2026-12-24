@@ -1,3 +1,4 @@
+mod crew;
 pub mod access;
 pub mod beta;
 pub mod authorize;

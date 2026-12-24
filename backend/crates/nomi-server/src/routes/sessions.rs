@@ -1227,15 +1227,19 @@ pub struct IngestMessageResponse {
     pub taken: Taken,
 }
 
-async fn taken(pool: &sqlx::PgPool, session_id: Uuid, turn_job_id: Uuid, when: Delivery) -> Result<Taken, sqlx::Error> {
+async fn taken(pool: &sqlx::PgPool, session_id: Uuid, turn_job_id: Uuid, when: Delivery, text: &str) -> Result<Taken, sqlx::Error> {
     let (busy, steerable): (bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing')), \
-                COALESCE((SELECT kind = 'web' AND build_order = 'build_first' FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1), false)",
+                COALESCE((SELECT kind = 'web' AND build_order = 'build_first' FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1), false) \
+                    AND (SELECT mode FROM turn_jobs WHERE id = $2) = 'build' \
+                    AND (SELECT mode FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing') \
+                         ORDER BY (status = 'processing') DESC, priority DESC, created_at LIMIT 1) IS NOT DISTINCT FROM 'build'",
     )
     .bind(session_id)
     .bind(turn_job_id)
     .fetch_one(pool)
     .await?;
+    let steerable = steerable && nomi_agent_core::steer::is_for_the_builder(text);
     Ok(match (busy, steerable, when) {
         (false, _, _) => Taken::Now,
         (true, true, Delivery::Next) => Taken::Next,
@@ -1332,7 +1336,7 @@ pub async fn send_message(
         })?;
 
     announce_sent(&state.pool, claims.sub, session_id, title, [ingested.user_message_id]).await;
-    let taken = taken(&state.pool, session_id, ingested.turn_job_id, req.when).await.map_err(|e| {
+    let taken = taken(&state.pool, session_id, ingested.turn_job_id, req.when, &req.text).await.map_err(|e| {
         tracing::error!(error = %e, "failed to see when the message is taken");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to ingest message")
     })?;

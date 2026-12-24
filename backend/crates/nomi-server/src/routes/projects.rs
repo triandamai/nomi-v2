@@ -252,7 +252,12 @@ pub async fn create_project_session(
             .ok()
             .flatten()
             .unwrap_or(false);
-        if !is_playground {
+        if is_playground {
+            let mut conn = state.pool.acquire().await.map_err(internal("failed to create project"))?;
+            if let Err(e) = nomi_agent_coding::scaffolds::ensure_seeded(&mut conn, &state.project_storage, created.project_id).await {
+                tracing::warn!(error = %e, project_id = %created.project_id, "failed to give a playground project its starter files");
+            }
+        } else {
             if let Ok(mut conn) = state.pool.acquire().await {
                 if let Err(e) = nomi_agent_coding::scaffolds::seed_project_with_options(
                     &mut conn,

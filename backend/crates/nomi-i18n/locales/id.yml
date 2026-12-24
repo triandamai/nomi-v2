@@ -20,8 +20,11 @@ engine:
   failed_project: "⚠️ Gagal membuat proyek — %{reason}"
   failed_tool: "⚠️ `%{tool}` gagal — %{reason}"
 turn:
+  started_planning: "Proyeknya sudah aku buat. Rena sedang menyusun rencananya."
+  started_designing: "Proyeknya sudah aku buat. Sora sedang menyiapkan pilihan desainnya."
+  started_building: "Proyeknya sudah aku buat. Koda sedang mengerjakannya."
   handed_off: "Sudah aku teruskan ke %{agent}. Balasannya akan muncul di sini begitu selesai, ya."
-  working_with: "Sedang aku kerjakan bersama agen %{agent}. Kabarnya akan aku sampaikan di sini."
+  working_with: "Sedang aku kerjakan bersama %{agent}. Kabarnya akan aku sampaikan di sini."
   agent_failed: "Maaf, aku belum berhasil mendapat jawaban dari agen %{agent}. %{reason}"
   scheduled_failed: "Maaf, tugas terjadwalmu belum berhasil aku selesaikan. %{reason}"
   workspace_resumed: "Google Workspace sudah terhubung. Terima kasih! Aku lanjutkan permintaanmu, ya."
@@ -81,6 +84,7 @@ home:
   untitled_chat: "sebuah obrolan"
 crew:
   switched_off: "%{name} sedang dimatikan di pengaturan kru, jadi Nomi yang menjawab."
+  not_in_project: "%{name} tidak ikut di proyek ini. %{helper} yang bantu."
   paused: "Dijeda · dimatikan di pengaturan kru"
   finished: "Selesai · %{task}"
   waiting_approval: "Menunggumu · perlu persetujuan"
@@ -299,6 +303,9 @@ build:
   check_stale: "%{command} dijalankan pada file lama"
   check_not_run: "%{command} belum dijalankan"
   unverified_hint: "Pengecekan berjalan saat proyek dibuka di browser kamu, dan yang gagal akan dikembalikan ke Koda."
+  ready: "Siap dicoba: %{pages}."
+  ready_except: "%{pages} sudah bisa dibuka. Yang belum berjalan: %{problems}."
+  fix_counts: "Ada error di aplikasinya, aku perbaiki dulu. Jatah 10 perbaikan gratis hari ini sudah habis, jadi yang ini memakai kuotamu."
 together:
   joined_build: "%{name} bergabung: bisa membangun dan menerbitkan."
   joined_prompt: "%{name} bergabung: bisa meminta perubahan ke Koda."

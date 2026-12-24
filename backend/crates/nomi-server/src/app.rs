@@ -1686,6 +1686,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::project_presence::cursor),
         )
         .route(
+            "/api/sessions/:id/messages/:message_id/answers",
+            post(crate::routes::answers::answer),
+        )
+        .route(
             "/api/sessions/:id/queue",
             get(crate::routes::turn_queue::list),
         )

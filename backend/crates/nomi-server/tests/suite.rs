@@ -65,6 +65,8 @@ mod dynamic_agents_routes;
 mod email_unsubscribe_routes;
 #[path = "suite/extensions.rs"]
 mod extensions;
+#[path = "suite/free_fixes.rs"]
+mod free_fixes;
 #[path = "suite/hand_edits.rs"]
 mod hand_edits;
 #[path = "suite/identity.rs"]
@@ -121,6 +123,8 @@ mod project_together_routes;
 mod project_versions_routes;
 #[path = "suite/projects_routes.rs"]
 mod projects_routes;
+#[path = "suite/question_answer_routes.rs"]
+mod question_answer_routes;
 #[path = "suite/relay_backend.rs"]
 mod relay_backend;
 #[path = "suite/relay_connection.rs"]

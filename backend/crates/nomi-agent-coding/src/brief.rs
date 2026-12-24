@@ -11,7 +11,7 @@ use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 use crate::guides;
 use nomi_agent_core::prompts::{
     KODA_BRIEF_DESIGN_COMPONENTS_REACT, KODA_BRIEF_DESIGN_COMPONENTS_SVELTE, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
-    KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
+    KODA_BRIEF_BUILD_FIRST, KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
     KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS,
 };
 use nomi_agent_core::code_interactor::AgentCodeInteractor;
@@ -400,7 +400,10 @@ pub async fn task_brief_with_interactor(
                 plan.title, plan.version
             )),
         },
-        None => brief.push_str(&format!("## Plan\n{KODA_BRIEF_NO_PLAN}\n\n")),
+        None => {
+            let build_first = nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await == Some(project_id);
+            brief.push_str(&format!("## Plan\n{}\n\n", if build_first { KODA_BRIEF_BUILD_FIRST } else { KODA_BRIEF_NO_PLAN }));
+        }
     }
 
     let stack_guide = guides::guide_for_stack(&stack).unwrap_or("sveltekit");

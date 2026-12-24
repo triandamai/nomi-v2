@@ -205,4 +205,23 @@ impl App {
             .unwrap();
         (project, session)
     }
+
+    pub async fn build_first(&self, owner: &Person, name: &str) -> (Uuid, Uuid) {
+        let (project, session) = self.project(owner, name).await;
+        sqlx::query("UPDATE projects SET build_order = 'build_first' WHERE id = $1").bind(project).execute(&self.pool).await.unwrap();
+        sqlx::query("UPDATE sessions SET user_id = $2, chat_type = 'dm' WHERE id = $1").bind(session).bind(owner.id).execute(&self.pool).await.unwrap();
+        nomi_turn::bootstrap::ensure_web_channel_identity(&self.pool, owner.id).await.unwrap();
+        (project, session)
+    }
+
+    pub async fn joins(&self, who: &Person, project: Uuid, role: &str) {
+        sqlx::query("INSERT INTO memberships (user_id, org_id, role) SELECT $1, org_id, 'member' FROM projects WHERE id = $2 ON CONFLICT DO NOTHING").bind(who.id).bind(project).execute(&self.pool).await.unwrap();
+        sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role")
+            .bind(project)
+            .bind(who.id)
+            .bind(role)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
 }
