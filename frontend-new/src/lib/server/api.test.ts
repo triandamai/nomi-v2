@@ -90,6 +90,37 @@ describe('apiFetch', () => {
 	});
 });
 
+function cutOff(contentType: string) {
+	return new Response(
+		new ReadableStream({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('{"projects":['));
+				setTimeout(() => controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 5);
+			},
+		}),
+		{ headers: { 'content-type': contentType } },
+	);
+}
+
+describe('apiFetch when the answer stops halfway', () => {
+	const event = (answer: Response) => ({ fetch: (async () => answer) as unknown as typeof fetch, cookies: cookieJar({ access_token: 'a1' }).cookies, locals: { accessToken: 'a1' } });
+
+	it('fails the read itself, so a page can say it could not load', async () => {
+		await expect(apiFetch(event(cutOff('application/json')), '/api/projects')).rejects.toMatchObject({ name: 'TimeoutError' });
+	});
+
+	it('hands a file over as it arrives, without waiting for the end', async () => {
+		const response = await apiFetch(event(cutOff('application/zip')), '/api/projects/p1/export');
+		expect(response.status).toBe(200);
+		await expect(response.arrayBuffer()).rejects.toMatchObject({ name: 'TimeoutError' });
+	});
+
+	it('keeps the status and headers of a whole answer', async () => {
+		const response = await apiFetch(event(Response.json({ projects: [] }, { status: 206, headers: { 'x-total': '3' } })), '/api/projects');
+		expect([response.status, response.headers.get('x-total'), await response.json()]).toEqual([206, '3', { projects: [] }]);
+	});
+});
+
 describe('apiFetch for things a signed-out visitor may load too', () => {
 	it('hands the 401 back instead of sending them to sign in', async () => {
 		const api = backend({ validToken: 'never', refreshTo: null });

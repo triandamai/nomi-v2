@@ -11,11 +11,10 @@
 
 	let { data, title, acts, aside, overlays, children }: Props = $props();
 
-	let railOpen = $state(false);
 	let drawerOpen = $state(false);
 </script>
 
-<ChatWorkspaceShell theme={data.theme} personName={data.person.name} recents={data.recents} unread={data.unread} usage={data.usage} crew={data.crew.rows} bind:railOpen bind:drawerOpen>
+<ChatWorkspaceShell theme={data.theme} personName={data.person.name} recents={data.recents} unread={data.unread} usage={data.usage} crew={data.crew.rows} bind:drawerOpen>
 	<div class="apps-shell">
 		<div class="apps-pane" data-nv-scroll>
 			<header class="apps-head">

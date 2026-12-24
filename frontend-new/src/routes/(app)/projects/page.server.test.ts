@@ -14,12 +14,18 @@ const at = (answer: Parameters<typeof fakeBackend>[0], form?: Record<string, str
 };
 
 describe('Projects', () => {
-	it('lists the workspace’s projects and says how many, once the shell has chosen a workspace', async () => {
-		const order: string[] = [];
-		const { event } = at((call) => (order.push(call.url), call.url.endsWith('/api/projects') ? json({ org_id: null, projects: [{ id: 'a' }, { id: 'b' }] }) : json({})));
-		const parent = vi.fn(async () => void order.push('parent'));
+	it('lists the workspace’s projects and says how many, without loading the shell again', async () => {
+		const { event } = at((call) => (call.url.endsWith('/api/projects') ? json({ org_id: 'w1', projects: [{ id: 'a' }, { id: 'b' }] }) : json({})));
+		const parent = vi.fn(async () => ({}));
 		expect(await load({ ...event, parent } as never)).toMatchObject({ v4: true, title: 'Projects', meta: '2 projects', members: [] });
-		expect(order[0]).toBe('parent');
+		expect(parent).not.toHaveBeenCalled();
+	});
+
+	it('lists again once the shell has chosen a workspace for someone who had none', async () => {
+		let chosen = false;
+		const { event } = at((call) => (call.url.endsWith('/api/projects') ? json(chosen ? { org_id: 'w1', projects: [{ id: 'a' }] } : { org_id: null, projects: [] }) : json({})));
+		const parent = vi.fn(async () => void (chosen = true));
+		expect(await load({ ...event, parent } as never)).toMatchObject({ meta: '1 project', list: { org_id: 'w1' } });
 	});
 
 	it('says the list couldn’t be read, with the status, and leaves the count out', async () => {

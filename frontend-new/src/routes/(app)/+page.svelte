@@ -89,7 +89,6 @@
 	usage={data.usage}
 	crew={data.crew.rows}
 	streaming={store.streaming}
-	crewScope="active"
 	bind:searchOpen={store.searchOpen}
 	bind:drawerOpen
 	onNewChat={() => store.focusComposer()}

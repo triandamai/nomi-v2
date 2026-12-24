@@ -46,6 +46,26 @@ describe('projects on the server', () => {
 		expect(backend.calls).toHaveLength(1);
 	});
 
+	it('leaves out what was cut off halfway, instead of failing the page', async () => {
+		const cutOff = () => new Response(new ReadableStream({ start: (body) => body.error(new DOMException('The operation timed out', 'TimeoutError')) }));
+		const list = { org_id: 'w1', projects: [{ id: 'p1', session_id: 's1', files_count: 3 }] };
+		const without = (part: string) =>
+			projects.loadProjects(eventWith((call) => (call.url.endsWith(part) ? cutOff() : json(call.url.endsWith('/api/projects') ? list : { members: [], sessions: [], available: true }))).event);
+		expect(await without('/api/projects')).toEqual({ list: null, status: 503, members: [], chats: [], publishing: null });
+		expect(await without('/api/orgs/w1')).toMatchObject({ list, members: [] });
+		expect(await without('/p1/deploy')).toMatchObject({ list, publishing: null });
+		expect(await without('/api/sessions')).toMatchObject({ list, chats: [] });
+	});
+
+	it('waits for the shell only when no workspace is chosen yet', async () => {
+		const shell = vi.fn(async () => ({}));
+		expect(await projects.onceWorkspaceChosen(shell, async () => ({ org_id: 'w1' }))).toEqual({ org_id: 'w1' });
+		expect(shell).not.toHaveBeenCalled();
+		const answers = [{ org_id: null }, { org_id: 'w1' }];
+		expect(await projects.onceWorkspaceChosen(shell, async () => answers.shift() ?? null)).toEqual({ org_id: 'w1' });
+		expect(shell).toHaveBeenCalledOnce();
+	});
+
 	it('tells Koda in the project’s own chat', async () => {
 		const { backend, event } = eventWith(() => json({ user_message: {} }));
 		expect(await projects.tellKoda(event, 's1', 'stop')).toEqual({ ok: true });

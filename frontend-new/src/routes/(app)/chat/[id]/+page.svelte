@@ -200,7 +200,6 @@
 	usage={data.usage}
 	crew={data.crew.rows}
 	streaming={working}
-	showBottomBar={false}
 >
 	{#snippet topbar()}
 		{#if data.chat.chatType !== 'support_parent'}
