@@ -164,4 +164,36 @@ describe('a reply while it is written', () => {
 		while (walker.nextNode()) if (walker.currentNode.textContent?.includes('Halaman kasir sudah bisa dicoba.')) saved = walker.currentNode.parentElement;
 		expect(Math.abs(saved!.getBoundingClientRect().top - before)).toBeLessThanOrEqual(1);
 	});
+
+	const scroller = () => host.querySelector<HTMLElement>('.overflow-y-auto')!;
+	const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `Baris ${from + i} dari laporan harian warung kopi.`).join('\n') + '\n';
+	const written = (line: number) => vi.waitFor(() => expect(count(`Baris ${line} dari laporan harian warung kopi.`)).toBe(1), { timeout: 5000 });
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+	it('follows the words while the person is at the end', async () => {
+		const socket = await openChat();
+		socket.say(text(lines(0, 60)));
+		await written(59);
+		await settle();
+		socket.say(text(lines(60, 90)));
+		await written(89);
+		await settle();
+		const box = scroller();
+		expect(box.scrollHeight - box.scrollTop - box.clientHeight).toBeLessThan(4);
+	});
+
+	it('leaves the person where they are once they scroll up, even a little', async () => {
+		const socket = await openChat();
+		socket.say(text(lines(0, 60)));
+		await written(59);
+		await settle();
+		const box = scroller();
+		box.scrollTop -= 40;
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		const at = box.scrollTop;
+		socket.say(text(lines(60, 90)));
+		await written(89);
+		await settle();
+		expect(Math.abs(box.scrollTop - at)).toBeLessThan(2);
+	});
 });

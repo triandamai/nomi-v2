@@ -24,6 +24,7 @@
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
+	import { steadyText } from '$lib/chat/steadyText.svelte';
 	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
@@ -318,6 +319,7 @@
 	const sideStreams = $derived(otherStreams(turn));
 	const liveAgent = $derived(mainStream?.agent ?? turn.agent);
 	const writtenText = $derived(mainStream?.reply.text ?? '');
+	const steady = steadyText(() => writtenText, () => !mainStream || mainStream.reply.ended || Boolean(turn.end));
 	const mainThinking = $derived(mainStream?.thinking ?? '');
 	const showsLive = $derived(working || Boolean(turn.end) || writtenText !== '' || turn.settling.length > 0);
 	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
@@ -1209,10 +1211,16 @@
 
 	// Scrolling: new things follow while the person is at the latest; scrolled up, they're counted
 	// on the pill and the NEW divider marks where they start. The person's own message brings them back.
+	let lastTop = 0;
 	function onscroll() {
 		if (!scroller) return;
-		if (scroller.scrollTop < 240) void loadOlder();
-		atLatest = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+		const { scrollTop, scrollHeight, clientHeight } = scroller;
+		if (scrollTop < 240) void loadOlder();
+		const left = scrollHeight - scrollTop - clientHeight;
+		const wentUp = scrollTop < lastTop && left > 4;
+		lastTop = scrollTop;
+		if (wentUp) atLatest = false;
+		else if (left < 80) atLatest = true;
 		if (atLatest) unseen = 0;
 	}
 
@@ -1228,7 +1236,7 @@
 		const count = messages.length;
 		const added = seenCount < 0 ? 0 : count - seenCount;
 		seenCount = count;
-		void writtenText;
+		void steady.shown;
 		void turn.settling.length;
 		void pending.length;
 		if (prepending) return;
@@ -2525,9 +2533,9 @@
 					{/each}
 					{#if writtenText}
 						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: liveAgent }, { fromSupport: data.fromSupport })}
-							<HighlightedReply text={writtenText} {phone} fallbackAsCode={!hasCodeBlocks(writtenText)} />
+							<HighlightedReply text={steady.shown} {phone} fallbackAsCode={!hasCodeBlocks(steady.shown)} />
 						{:else}
-							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{writtenText}</p>
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{steady.shown}</p>
 							{#if turn.end && turn.end.status === 'interrupted'}
 								<RunStateCard
 									kind="pending"
