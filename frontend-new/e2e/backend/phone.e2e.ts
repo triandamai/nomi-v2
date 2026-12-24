@@ -21,8 +21,10 @@ async function startChat(account: Parameters<typeof api>[0], text: string): Prom
 
 test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sheet, New chat', async ({ page, context }) => {
 	const account = await createAccount();
+	const replied = (chat: string) => expect.poll(async () => (await api(account, `/api/sessions/${chat}/messages`)).text()).toContain('This is a fake response');
 	const kopi = await startChat(account, 'Menu kopi susu');
-	await startChat(account, 'Jadwal arisan');
+	await replied(kopi);
+	await replied(await startChat(account, 'Jadwal arisan'));
 	await signInAs(context, account);
 
 	await page.goto('/chats', { waitUntil: 'networkidle' });

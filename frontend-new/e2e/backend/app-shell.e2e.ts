@@ -63,7 +63,7 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 	await expect(page.getByRole('combobox', { name: 'Workspaces' }).locator('option:checked')).toHaveText('Kopi Kita');
 });
 
-test('the chat panel is there on Home and Chats, and out of the way on Schedule, Projects and Inbox', async ({ page, context }) => {
+test('the side panel is there on Home, Chats and Projects, and out of the way on Schedule and Inbox', async ({ page, context }) => {
 	await signInAs(context, await createAccount());
 	await open(page);
 	const visit = async (name: string) => {
@@ -72,7 +72,9 @@ test('the chat panel is there on Home and Chats, and out of the way on Schedule,
 	};
 	const starts: number[] = [];
 	await expect(sidebar(page)).toBeVisible();
-	for (const name of ['Schedule', 'Projects', 'Inbox']) {
+	await visit('Projects');
+	await expect(sidebar(page)).toBeVisible();
+	for (const name of ['Schedule', 'Inbox']) {
 		await visit(name);
 		await expect(sidebar(page)).toHaveCount(0);
 		const title = await page.getByRole('heading', { level: 1, name, exact: true }).boundingBox();
