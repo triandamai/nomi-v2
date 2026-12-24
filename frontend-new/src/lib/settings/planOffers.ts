@@ -4,7 +4,7 @@ import { m } from '$lib/paraglide/messages';
 
 const MB_PER_GB = 1024;
 
-export type PlanLine = { kind: 'tokens' | 'projects' | 'storage' | 'people' | 'crew' | 'domain' | 'extra'; text: string };
+export type PlanLine = { kind: 'tokens' | 'projects' | 'storage' | 'people' | 'crew' | 'domain' | 'extra'; text: string; key?: string };
 
 const storage = (mb: number) => (mb >= MB_PER_GB ? `${Math.floor((mb / MB_PER_GB) * 10) / 10} GB` : `${mb} MB`);
 
@@ -17,7 +17,7 @@ export function planIncludes(plan: PlanOffer): PlanLine[] {
 		people == null ? { kind: 'people', text: m.plan_has_people_any() } : people > 1 ? { kind: 'people', text: m.plan_has_people({ count: people }) } : null,
 		crew == null ? { kind: 'crew', text: m.plan_has_crew_any() } : crew > 0 ? { kind: 'crew', text: m.plan_has_crew({ count: crew }) } : null,
 		plan.custom_domain ? { kind: 'domain', text: m.plan_has_domain() } : null,
-		...plan.features.map((text) => ({ kind: 'extra' as const, text })),
+		...plan.features.map((text, index) => ({ kind: 'extra' as const, text, key: `${index}:${text}` })),
 	];
 	return lines.filter((line) => line !== null);
 }
