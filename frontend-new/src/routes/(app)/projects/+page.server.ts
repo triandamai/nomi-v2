@@ -41,7 +41,7 @@ export const actions: Actions = {
 			...(cardRaw === 'summary' || cardRaw === 'summary_large_image' ? { twitter_card: cardRaw as 'summary' | 'summary_large_image' } : {}),
 		};
 		const includeAdmin = String(form.get('include_admin') ?? '') === 'true';
-		const started = await startProject(event, org, description, kind, seo, includeAdmin);
+		const started = await startProject(event, org, description, kind, seo, includeAdmin, form.get('mode') === 'plan' ? 'plan' : undefined);
 		if (!started.ok) return fail(started.status, { needsWorkspace: started.needsWorkspace ?? false, message: started.needsWorkspace ? m.projects_needs_workspace() : started.message || m.projects_start_failed() });
 		const banner = form.get('seo_banner');
 		if (banner instanceof File && banner.size > 0) {

@@ -2,6 +2,7 @@ import { deserialize } from '$app/forms';
 import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ModelOptions, ProjectKind, ProjectSummary, ShowcaseApp, ThinkingLevel as ApiThinkingLevel } from '$lib/adapters/api';
+import type { BuildMode } from '$lib/adapters/build';
 import type { SidebarThread, WorkspaceRow } from '$lib/adapters/shell';
 import type { CrewId } from '$lib/ds/agents/crew';
 import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
@@ -10,6 +11,7 @@ import { formatGroupName, mentionedAgents, rememberGroupChat } from '$lib/chat/d
 import { startChat } from '$lib/chat/start';
 import { ComposerUploads, type Chip } from '$lib/chat/uploads.svelte';
 import { m } from '$lib/paraglide/messages';
+import { opening } from '$lib/projects/opening.svelte';
 import { getLocale } from '$lib/paraglide/runtime';
 import { searchGroups, type SearchGroup, type SearchHit } from '$lib/search';
 import { applyTheme } from '$lib/theme';
@@ -403,14 +405,22 @@ export class MemberStore {
 		return false;
 	}
 
-	async startNewApp(kind: ProjectKind, prompt: string): Promise<boolean> {
+	async startNewApp(kind: ProjectKind, prompt: string, mode: BuildMode = 'build'): Promise<boolean> {
 		if (this.streaming) return false;
 		const body = new FormData();
+		if (mode === 'plan') body.set('mode', mode);
 		body.set('description', this.#withFiles(prompt));
 		body.set('kind', kind);
 		if (this.activeWorkspaceId) body.set('org', this.activeWorkspaceId);
 		this.streaming = true;
 		this.submitError = null;
+		if (kind === 'web') opening.text = prompt;
+		const opened = await this.#openStarted(body);
+		opening.text = null;
+		return opened;
+	}
+
+	async #openStarted(body: FormData): Promise<boolean> {
 		const response = await fetch('/projects?/start', {
 			method: 'POST',
 			body,

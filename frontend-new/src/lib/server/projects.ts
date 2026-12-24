@@ -1,5 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import type { DeployOverview, ExportSummary, OrgList, OrgMember, OrgRole, ProjectDetail, ProjectList, ProjectMembers, SessionSummary, ShowcaseApp } from '$lib/adapters/api';
+import type { BuildMode } from '$lib/adapters/build';
 import { isWorking } from '$lib/adapters/shell';
 import { apiFetch, type ApiEvent } from './api';
 
@@ -84,6 +85,7 @@ export async function startProject(
 	kind: 'web' | 'presentation' | 'video' = 'web',
 	seo?: import('$lib/adapters/api').ProjectSeoInput | null,
 	includeAdmin = false,
+	mode?: BuildMode,
 ): Promise<Started> {
 	const hasSeo = seo && Object.values(seo).some((v) => typeof v === 'string' && v.trim().length > 0);
 	const body = {
@@ -99,7 +101,7 @@ export async function startProject(
 	}
 	const { session_id: sessionId, project_id: projectId } = (await made.json()) as { session_id: string; project_id: string };
 	const text = description.trim();
-	const sent = text ? (await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: JSON.stringify({ text }) })).ok : true;
+	const sent = text ? (await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: JSON.stringify({ text, mode }) })).ok : true;
 	return { ok: true, sessionId, projectId, sent };
 }
 

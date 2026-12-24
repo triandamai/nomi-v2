@@ -30,6 +30,8 @@
 	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
 	import { sectionOf } from '$lib/navigation/section';
 	import PageLoading from './PageLoading.svelte';
+	import ProjectOpening from './ProjectOpening.svelte';
+	import { opening } from '$lib/projects/opening.svelte';
 	import WorkspaceShell from './WorkspaceShell.svelte';
 	import { ShellHost, setShellHost } from './shellHost.svelte';
 	import SettingsPopup from './SettingsPopup.svelte';
@@ -771,4 +773,5 @@
 </Modal>
 {/if}
 
+{#if opening.text !== null}<ProjectOpening text={opening.text} {theme} />{/if}
 {#if !phone.current}<ToastRegion />{:else if !isWorkspace}<MobileToasts {theme} />{/if}
