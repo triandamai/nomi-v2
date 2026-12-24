@@ -24,7 +24,7 @@
 	.sg-head {
 		display: flex;
 		min-height: 32px;
-		padding-bottom: 6px;
+		padding-bottom: 4px;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
@@ -32,24 +32,20 @@
 
 	h2 {
 		margin: 0;
-		font-size: var(--nv-text-md);
+		font-size: 16px;
 		font-weight: var(--nv-weight-medium);
-		color: var(--nv-text-3);
+		color: var(--nv-text);
 	}
 
 	.sg-rows {
 		display: flex;
 		flex-direction: column;
-		border-top: 1px solid var(--nv-border);
 	}
 
 	.sg-rows :global(.sr-row) {
-		min-height: 56px;
-		padding: 10px 0;
-	}
-
-	.sg-rows :global(.sr-row:last-child) {
-		border-bottom: 1px solid var(--nv-border);
+		min-height: 52px;
+		padding: 8px 0;
+		border-bottom: 0;
 	}
 
 	p {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { BookOpen, Building2, Gauge, HelpCircle, LogOut, Settings, SunMoon, Users } from '@lucide/svelte';
+	import { BookOpen, Gauge, HelpCircle, LogOut, Settings, SunMoon, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import type { Theme } from '$lib/theme';
@@ -28,7 +28,6 @@
 
 	const rows = $derived<Row[]>([
 		{ label: m.nav_settings(), icon: Settings, href: '/settings' },
-		{ label: m.settings_workspace_settings(), icon: Building2, href: '/settings/workspaces' },
 		...(plan ? [{ label: plan.name, meta: m.plan_used({ percent: String(plan.used) }), icon: Gauge, href: '/settings/plan' }] : []),
 	]);
 	const support = $derived<Row[]>([

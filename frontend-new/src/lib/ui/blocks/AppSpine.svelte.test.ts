@@ -37,10 +37,10 @@ describe('AppSpine', () => {
 		expect(left).toHaveBeenCalledTimes(1);
 	});
 
-	it('puts Schedule right under chat and marks it as the page you are on', async () => {
+	it('puts Build right under chat, then Schedule, and marks the page you are on', async () => {
 		render(AppSpine, { active: 'schedule' });
 		const pages = page.getByRole('link').elements().map((link) => link.getAttribute('href'));
-		expect(pages.slice(1, 6)).toEqual(['/', '/chats', '/schedule', '/projects', '/inbox']);
+		expect(pages.slice(1, 6)).toEqual(['/', '/chats', '/projects', '/schedule', '/inbox']);
 		await expect.element(page.getByRole('link', { name: 'Schedule' })).toHaveAttribute('aria-current', 'page');
 	});
 });

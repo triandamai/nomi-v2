@@ -336,7 +336,6 @@
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		padding: 12px 10px;
-		border-inline-end: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
 

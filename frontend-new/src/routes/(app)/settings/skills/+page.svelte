@@ -110,7 +110,7 @@
 			{#if mine}<Switch label={m.skill_use({ name: title(mine) })} checked={on(mine)} onchange={(next) => void flip(mine, next)} />{:else if ready}<Button size="sm" variant="primary" loading={busy === ready.slug} disabled={ready.added} onclick={() => void add(ready)}>{ready.added ? m.skill_added_already() : m.skill_add()}</Button>{/if}
 		{/snippet}
 		<p class="sk-about">{mine ? skillSummary(mine, data.library, language) : ready?.summary[language]}</p>
-		{#if data.opened}<div class="sk-text"><Prose html={data.opened.html} size="article" /></div>{/if}
+		{#if data.opened}<Prose html={data.opened.html} size="article" />{/if}
 		{#if mine}
 			<div class="sk-foot">
 				{#if mine.source_url}<a href={mine.source_url} target="_blank" rel="noreferrer">{m.skill_from_github()}</a>{/if}
@@ -185,8 +185,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border: 1px solid var(--nv-border-strong);
 		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 	}
 
@@ -194,15 +194,9 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		border-bottom: 1px solid var(--nv-border);
-	}
-
-	.sk-row:last-child {
-		border-bottom: 0;
 	}
 
 	.sk-row > :global(:first-child) {
-		border-bottom: 0;
 		min-width: 0;
 		flex: 1;
 	}
@@ -212,12 +206,6 @@
 		font-size: var(--nv-text-md);
 		line-height: 1.5;
 		color: var(--nv-text-2);
-	}
-
-	.sk-text {
-		padding: 16px 20px;
-		border: 1px solid var(--nv-border);
-		border-radius: var(--nv-r-md);
 	}
 
 	.sk-foot {

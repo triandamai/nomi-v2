@@ -126,24 +126,24 @@
 
 	.nt-line {
 		display: grid;
-		min-height: 56px;
+		min-height: 52px;
 		grid-template-columns: minmax(0, 1fr) repeat(3, 64px);
 		align-items: center;
 		padding: 8px 0;
-		border-bottom: 1px solid var(--nv-border);
 	}
 
 	.nt-head {
 		min-height: 32px;
-		padding: 0 0 8px;
+		padding: 0 0 4px;
 		font-size: 12.5px;
 		color: var(--nv-text-3);
 	}
 
 	h2 {
 		margin: 0;
-		font-size: var(--nv-text-md);
+		font-size: 16px;
 		font-weight: var(--nv-weight-medium);
+		color: var(--nv-text);
 	}
 
 	.nt-cell {

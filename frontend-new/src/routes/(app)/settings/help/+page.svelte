@@ -152,7 +152,7 @@
 
 	.hp-team .hp-said {
 		padding: 12px 16px;
-		border: 1px solid var(--nv-border);
 		border-radius: var(--nv-r-md);
+		background: var(--nv-surface-2);
 	}
 </style>

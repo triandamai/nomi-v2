@@ -37,16 +37,18 @@
 		{/each}
 	</SettingsGroup>
 
-	<SettingsGroup title={m.legal_settings_all()} note={data.documents ? undefined : m.legal_unavailable()}>
-		{#each data.documents ?? [] as doc (doc.slug)}
-			<SettingRow title={doc.title} hint={doc.about}>
-				{#snippet control()}
-					<Button size="sm" variant="ghost" href={doc.pdf} ariaLabel={m.legal_download_pdf_of({ title: doc.title })}>{m.legal_settings_pdf()}</Button>
-					<Button size="sm" href={doc.href} target="_blank" ariaLabel="{m.legal_settings_read()}: {doc.title}">{m.legal_settings_read()}</Button>
-				{/snippet}
-			</SettingRow>
-		{/each}
-	</SettingsGroup>
+	{#if data.documents?.length !== 0}
+		<SettingsGroup title={m.legal_settings_all()} note={data.documents ? undefined : m.legal_unavailable()}>
+			{#each data.documents ?? [] as doc (doc.slug)}
+				<SettingRow title={doc.title} hint={doc.about}>
+					{#snippet control()}
+						<Button size="sm" variant="ghost" href={doc.pdf} ariaLabel={m.legal_download_pdf_of({ title: doc.title })}>{m.legal_settings_pdf()}</Button>
+						<Button size="sm" href={doc.href} target="_blank" ariaLabel="{m.legal_settings_read()}: {doc.title}">{m.legal_settings_read()}</Button>
+					{/snippet}
+				</SettingRow>
+			{/each}
+		</SettingsGroup>
+	{/if}
 
 	<SettingsGroup title={m.legal_settings_data()}>
 		<SettingRow title={m.legal_settings_mine()} href="/settings/general" />

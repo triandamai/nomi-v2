@@ -23,7 +23,7 @@ describe('ProfileMenu', () => {
 		expect(menu().query()).toBeNull();
 		await avatar().click();
 		await expect.element(menu().getByText('budi@nomi.test')).toBeVisible();
-		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings', '/settings/workspaces', '/settings/plan', '/docs', '/settings/help']);
+		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings', '/settings/plan', '/docs', '/settings/help']);
 		expect(menu().getByRole('button').elements().map((row) => row.textContent!.trim())).toEqual(['Log out']);
 	});
 
@@ -73,7 +73,7 @@ describe('ProfileMenu', () => {
 		await avatar().click();
 		await expect.element(menu().getByRole('link', { name: 'Settings', exact: true })).toHaveFocus();
 		await userEvent.keyboard('{ArrowDown}');
-		await expect.element(menu().getByRole('link', { name: 'Workspace settings' })).toHaveFocus();
+		await expect.element(menu().getByRole('link', { name: 'Free plan 34% used' })).toHaveFocus();
 		await userEvent.keyboard('{Escape}');
 		expect(menu().query()).toBeNull();
 		await expect.element(avatar()).toHaveFocus();

@@ -201,8 +201,7 @@
 	}
 
 	.pd-total {
-		padding-top: 12px;
-		border-top: 1px solid var(--nv-border);
+		padding-top: 4px;
 		font-size: var(--nv-text-md);
 		font-weight: var(--nv-weight-medium);
 		color: var(--nv-text);

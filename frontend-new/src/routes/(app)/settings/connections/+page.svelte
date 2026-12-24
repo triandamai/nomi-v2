@@ -181,8 +181,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border: 1px solid var(--nv-border-strong);
 		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
 	}
 

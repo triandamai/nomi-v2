@@ -2,7 +2,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { invalidate, refreshInBackground } from '$lib/settings/popup.svelte';
 	import { settingsAction } from '$lib/settings/action';
-	import { appIcon, notBuiltIn, type BrowsedApp, type MyApp } from '$lib/settings/apps';
+	import { appIcon, appLine, notBuiltIn, type BrowsedApp, type MyApp } from '$lib/settings/apps';
 	import type { AppPage } from '$lib/server/connections';
 	import { m } from '$lib/paraglide/messages';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -109,7 +109,7 @@
 	</SettingsGroup>
 {/if}
 
-<div class="as-find">
+<div class="as-find" data-section>
 	{#if first.set_up}
 		<div class="as-tools" role="search">
 			<Input type="search" placeholder={m.apps_search()} bind:value={query} oninput={soon} />
@@ -120,7 +120,7 @@
 		<SettingsGroup title={query.trim() || category ? undefined : m.apps_find()}>
 			{#if !category}{@render builtIn(query)}{/if}
 			{#each apps as app (app.slug)}
-				<SettingRow title={app.name} hint={app.description}>
+				<SettingRow title={app.name} hint={appLine(app)}>
 					{#snippet media()}{@render logo(app.slug)}{/snippet}
 					{#snippet control()}
 						{#if app.connectable}<Button size="sm" loading={busy === app.slug} ariaLabel={m.apps_connect_named({ name: app.name })} onclick={() => void connect(app.slug, app.name)}>{m.general_connect()}</Button>{:else}<span class="as-quiet">{m.apps_soon()}</span>{/if}
@@ -165,7 +165,6 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border: 1px solid var(--nv-border-strong);
 		border-radius: var(--nv-r-sm);
 		background: #fff;
 	}

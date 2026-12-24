@@ -130,9 +130,9 @@
 
 	h2 {
 		margin: 0;
-		font-size: var(--nv-text-md);
+		font-size: 16px;
 		font-weight: var(--nv-weight-medium);
-		color: var(--nv-text-3);
+		color: var(--nv-text);
 	}
 
 	.pr-themes {

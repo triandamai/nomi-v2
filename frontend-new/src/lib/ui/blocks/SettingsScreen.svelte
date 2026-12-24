@@ -94,6 +94,11 @@
 		gap: 28px;
 	}
 
+	.ssc-in > :global(:is(section:has(h2), [data-section]):not(:first-child, .nv-tabs-bar + *)) {
+		padding-top: 24px;
+		border-top: 1px solid var(--nv-border);
+	}
+
 	.ssc-phone {
 		position: fixed;
 		inset: 0;
@@ -112,7 +117,6 @@
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
 		padding: env(safe-area-inset-top, 0) 6px 0;
-		border-bottom: 1px solid var(--nv-border);
 	}
 
 	.ssc-bar h1 {

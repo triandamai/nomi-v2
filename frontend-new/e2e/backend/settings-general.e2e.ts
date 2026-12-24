@@ -140,3 +140,20 @@ test('deleting the account: shared workspaces first, then the password closes it
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
 	expect((await login(account.email, account.password)).status).toBe(200);
 });
+
+test('the lines between sections stay after a refresh and after switching pages', async ({ page, context }) => {
+	await signInAs(context, await createAccount());
+	const lines = () =>
+		popup(page)
+			.locator('section')
+			.filter({ has: page.getByRole('heading', { level: 2 }) })
+			.evaluateAll((sections) => sections.map((section) => getComputedStyle(section).borderTopWidth));
+	await openSettings(page, 'notifications');
+	await expect.poll(lines).toEqual(['1px', '1px', '1px', '1px']);
+	await page.reload({ waitUntil: 'networkidle' });
+	await expect.poll(lines).toEqual(['1px', '1px', '1px', '1px']);
+	await menu(page).getByRole('link', { name: 'Crew' }).click();
+	await expect.poll(lines).toEqual(['0px', '1px']);
+	await menu(page).getByRole('link', { name: 'Notifications' }).click();
+	await expect.poll(lines).toEqual(['1px', '1px', '1px', '1px']);
+});

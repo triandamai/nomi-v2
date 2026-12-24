@@ -305,7 +305,6 @@
 		gap: 12px;
 		padding: 14px;
 		border-radius: 18px;
-		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		text-decoration: none;
 		color: var(--nv-text);
@@ -371,7 +370,6 @@
 		gap: 8px;
 		padding: 14px;
 		border-radius: 18px;
-		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		text-decoration: none;
 		color: var(--nv-text);
@@ -442,7 +440,6 @@
 		flex-direction: column;
 		overflow: hidden;
 		border-radius: 18px;
-		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 	}
 
@@ -456,10 +453,6 @@
 		color: var(--nv-text);
 		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease;
-	}
-
-	.ms-row + .ms-row {
-		border-top: 1px solid var(--nv-border);
 	}
 
 	.ms-row:active {
@@ -505,7 +498,7 @@
 		min-height: 50px;
 		padding: 0 16px;
 		border-radius: 16px;
-		border: 1px solid color-mix(in oklab, var(--nv-danger) 30%, var(--nv-border));
+		border: 0;
 		background: var(--nv-surface);
 		color: var(--nv-danger);
 		font-size: 15px;
