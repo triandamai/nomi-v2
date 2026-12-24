@@ -1,6 +1,7 @@
 use std::env::var;
 
 use nomi_settings as settings;
+use nomi_worker::shutdown;
 
 #[tokio::main]
 async fn main() {
@@ -57,7 +58,7 @@ async fn main() {
 
     // Every loop, as the server runs them inline. When one ends (a crash, a lost LISTEN), the
     // process exits so its supervisor starts a fresh one.
-    let ended = nomi_worker::spawn::first_to_end(nomi_worker::spawn::loops(nomi_worker::spawn::WorkerContext {
+    let running = nomi_worker::spawn::first_to_end(nomi_worker::spawn::loops(nomi_worker::spawn::WorkerContext {
         pool,
         mqtt_host: mqtt_broker_host,
         mqtt_port: mqtt_broker_port,
@@ -67,8 +68,11 @@ async fn main() {
         http_client,
         database_url,
         project_storage,
-    }))
-    .await;
+    }));
+    let ended = tokio::select! {
+        ended = running => ended,
+        _ = shutdown::asked_to_stop() => return shutdown::wind_down(std::future::ready(())).await,
+    };
     tracing::error!(worker_loop = ended, "worker: a loop stopped; exiting so the worker restarts");
     std::process::exit(1);
 }

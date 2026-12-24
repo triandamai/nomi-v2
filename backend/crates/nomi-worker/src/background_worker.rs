@@ -29,6 +29,9 @@ pub struct ClaimedBackgroundTask {
 }
 
 pub async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedBackgroundTask>, sqlx::Error> {
+    if nomi_agent_core::handover::requested() {
+        return Ok(None);
+    }
     let row: Option<(Uuid, Uuid, Uuid, String, String, String, Option<Uuid>, i32)> = sqlx::query_as(
         "WITH claimed AS ( \
              SELECT id FROM background_tasks \

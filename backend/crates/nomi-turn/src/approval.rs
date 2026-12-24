@@ -3,6 +3,8 @@ use uuid::Uuid;
 
 use nomi_agent_core::TurnError;
 
+use crate::queue::Lane;
+
 /// How long a deny can be taken back, on the server's clock. The turn doesn't carry on from a
 /// deny until it has passed.
 pub const UNDO_WINDOW_SECONDS: i64 = 10;
@@ -81,19 +83,23 @@ pub async fn enqueue_with(
     Ok(id)
 }
 
-pub async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedApprovalResume>, TurnError> {
+pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedApprovalResume>, TurnError> {
+    if nomi_agent_core::handover::requested() {
+        return Ok(None);
+    }
     let row: Option<(Uuid, Uuid, String, bool, Option<serde_json::Value>, Option<String>, Option<String>)> = sqlx::query_as(
         "WITH claimed AS ( \
-             SELECT id FROM approval_resumes \
-             WHERE status = 'pending' AND run_after <= now() \
-             ORDER BY created_at \
-             FOR UPDATE SKIP LOCKED \
+             SELECT a.id FROM approval_resumes a JOIN messages m ON m.id = a.message_id \
+             WHERE a.status = 'pending' AND a.run_after <= now() AND (chat_project(m.session_id) IS NOT NULL) = $1 \
+             ORDER BY a.created_at \
+             FOR UPDATE OF a SKIP LOCKED \
              LIMIT 1 \
          ) \
          UPDATE approval_resumes SET status = 'processing', claimed_at = now() \
          WHERE id IN (SELECT id FROM claimed) \
          RETURNING id, message_id, decision, remember, edited_input, remember_scope, remember_value",
     )
+    .bind(lane == Lane::Build)
     .fetch_optional(pool)
     .await?;
 
@@ -188,7 +194,7 @@ mod tests {
         let resume_id = enqueue(&mut tx, message_id, "approve", false).await.unwrap();
         tx.commit().await.unwrap();
 
-        let claimed = claim_next(&pool).await.unwrap().expect("expected a claimable resume");
+        let claimed = claim_next(&pool, Lane::Chat).await.unwrap().expect("expected a claimable resume");
         assert_eq!(claimed.id, resume_id);
         assert_eq!(claimed.message_id, message_id);
         assert_eq!(claimed.decision, "approve");
@@ -211,9 +217,9 @@ mod tests {
         tx.commit().await.unwrap();
 
         // First claim takes the only pending row (an approve: a deny waits out its undo window).
-        assert!(claim_next(&pool).await.unwrap().is_some());
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_some());
         // Second claim finds nothing left pending.
-        assert!(claim_next(&pool).await.unwrap().is_none());
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrations = "../../migrations")]
@@ -222,7 +228,7 @@ mod tests {
         let mut tx = pool.begin().await.unwrap();
         let resume_id = enqueue(&mut tx, message_id, "approve", false).await.unwrap();
         tx.commit().await.unwrap();
-        claim_next(&pool).await.unwrap();
+        claim_next(&pool, Lane::Chat).await.unwrap();
 
         mark_completed(&pool, resume_id).await.unwrap();
 
@@ -242,7 +248,7 @@ mod tests {
         let mut tx = pool.begin().await.unwrap();
         let resume_id = enqueue(&mut tx, message_id, "approve", false).await.unwrap();
         tx.commit().await.unwrap();
-        claim_next(&pool).await.unwrap();
+        claim_next(&pool, Lane::Chat).await.unwrap();
 
         mark_failed(&pool, resume_id, "boom").await.unwrap();
 
@@ -262,16 +268,16 @@ mod tests {
         let mut tx = pool.begin().await.unwrap();
         enqueue(&mut tx, message_id, "deny", false).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(claim_next(&pool).await.unwrap().is_none(), "a fresh deny isn't released yet");
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_none(), "a fresh deny isn't released yet");
 
         sqlx::query("UPDATE approval_resumes SET run_after = now() - interval '1 second'").execute(&pool).await.unwrap();
-        assert!(claim_next(&pool).await.unwrap().is_some());
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_some());
 
         let other = seed_message(&pool).await;
         let mut tx = pool.begin().await.unwrap();
         enqueue(&mut tx, other, "approve", false).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(claim_next(&pool).await.unwrap().is_some(), "an approve runs at once");
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_some(), "an approve runs at once");
     }
 
     #[sqlx::test(migrations = "../../migrations")]
@@ -282,7 +288,7 @@ mod tests {
         tx.commit().await.unwrap();
         assert!(cancel_waiting_deny(&pool, message_id).await.unwrap());
         assert!(!cancel_waiting_deny(&pool, message_id).await.unwrap(), "the second time changes nothing");
-        assert!(claim_next(&pool).await.unwrap().is_none());
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_none());
 
         let extras = Extras {
             edited_input: Some(serde_json::json!({"to": "new@x.co"})),
@@ -292,7 +298,7 @@ mod tests {
         let mut tx = pool.begin().await.unwrap();
         enqueue_with(&mut tx, message_id, "approve", false, &extras).await.unwrap();
         tx.commit().await.unwrap();
-        let claimed = claim_next(&pool).await.unwrap().expect("the approve is claimable");
+        let claimed = claim_next(&pool, Lane::Chat).await.unwrap().expect("the approve is claimable");
         assert_eq!(claimed.extras, extras);
     }
 

@@ -191,6 +191,7 @@ pub const LEFT_OUT: &[LeftOut] = &[
     left_out("design_artifact_publish_failures", HOUSEKEEPING),
     left_out("memory_jobs", IN_THE_CHATS),
     left_out("turn_jobs", IN_THE_CHATS),
+    left_out("agent_steps", IN_THE_CHATS),
     left_out("design_preview_drafts", "an unfinished copy of a design; the finished ones are exported"),
     left_out("playground_visitors", "a hashed address, which leads to no one"),
     left_out("mock_transactions", "made-up demo spending"),

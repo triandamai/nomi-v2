@@ -15,6 +15,7 @@ use crate::personal_crew::Level;
 use crate::registry::AgentRegistry;
 use crate::subagent::SubAgent;
 use crate::tool_catalog::ToolCatalog;
+use crate::worklog::Worklog;
 use nomi_tool::{Approval, ToolContext};
 
 mod activity;
@@ -216,7 +217,8 @@ pub async fn run_agent_turn(
     messages: Vec<LlmMessage>,
     max_tokens: u32,
 ) -> Result<LoopOutcome, TurnError> {
-    crate::reply::within_reply(run_agent_turn_in_reply(
+    let mut worklog = db.turn_job_id().map(|turn| Worklog::new(turn, session_id, agent_session_id, agent.agent_type().as_ref()));
+    let outcome = crate::reply::within_reply(run_agent_turn_in_reply(
         db,
         mqtt,
         s3,
@@ -229,8 +231,19 @@ pub async fn run_agent_turn(
         user_id,
         messages,
         max_tokens,
+        worklog.as_mut(),
     ))
-    .await
+    .await;
+    if let Some(worklog) = worklog.as_ref().filter(|_| !matches!(outcome, Err(TurnError::HandedOver))) {
+        let finished = match db.conn().await {
+            Ok(conn) => worklog.finish(conn).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = finished {
+            tracing::warn!(%session_id, error = %e, "couldn't close a run's step log");
+        }
+    }
+    outcome
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -247,13 +260,26 @@ async fn run_agent_turn_in_reply(
     user_id: Uuid,
     mut messages: Vec<LlmMessage>,
     max_tokens: u32,
+    mut worklog: Option<&mut Worklog>,
 ) -> Result<LoopOutcome, TurnError> {
     let agent_type = agent.agent_type();
     let own_model = provider.for_agent(agent_type.as_ref()).await;
     let provider = own_model.as_deref().unwrap_or(provider);
     let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
-    end_on_the_person(&mut messages);
     let conn = db.conn().await?;
+    let unfinished = match worklog.as_deref_mut() {
+        Some(worklog) => worklog.unfinished(conn).await?,
+        None => None,
+    };
+    let started_at = match unfinished {
+        Some(run) => {
+            tracing::info!(%session_id, %agent_session_id, agent = %agent_type, "carrying on a run its server didn't finish");
+            messages = run.messages;
+            run.started_at
+        }
+        None => crate::stop::database_clock(conn).await?,
+    };
+    end_on_the_person(&mut messages);
     let mut tools = agent.tools();
     let mut own_tools = always_on_own_tools(agent);
     let chat_tools = agent.chat_tools(conn, session_id, user_id, &messages).await;
@@ -466,8 +492,6 @@ async fn run_agent_turn_in_reply(
         None
     };
 
-    let started_at = crate::stop::database_clock(conn).await?;
-
     // The chat's thinking level (picked in the composer); delegated turns share their chat's.
     let thinking_level: String = sqlx::query_scalar("SELECT thinking_level FROM sessions WHERE id = $1")
         .bind(session_id)
@@ -566,6 +590,13 @@ async fn run_agent_turn_in_reply(
         // LLM_MAX_ATTEMPTS), and the person sees the retry and its countdown instead of a silent
         // wait. A response that already started streaming isn't retried: they've seen part of it.
         let mut attempt: u32 = 1;
+        if let Some(worklog) = worklog.as_deref_mut() {
+            worklog.write(conn, &messages).await?;
+            if crate::handover::requested() {
+                tracing::info!(%session_id, %agent_session_id, agent = %agent_type, step = turn_idx + 1, "this server is stopping: handing the run over");
+                return Err(TurnError::HandedOver);
+            }
+        }
         db.rest();
         let llm_started = std::time::Instant::now();
         let response = loop {
@@ -806,6 +837,9 @@ async fn run_agent_turn_in_reply(
             }
         }
 
+        if let Some(worklog) = worklog.as_deref_mut() {
+            worklog.write(conn, &messages).await?;
+        }
         let tools_started = std::time::Instant::now();
         let batch_outcome = resolve_tool_batch_in_reply(db, mqtt, s3, Some(provider), Some(embedding_provider), registry, agent, session_id, agent_session_id, user_id, &pending_tool_use_blocks, &messages, &[]).await?;
         timings.tools_ms += tools_started.elapsed().as_millis() as u64;

@@ -239,6 +239,9 @@ pub async fn process_claimed_job(
 }
 
 async fn claim_any(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error> {
+    if nomi_agent_core::handover::requested() {
+        return Ok(None);
+    }
     match claim_test_run(pool).await? {
         Some(job) => Ok(Some(job)),
         None => claim_next(pool).await,
@@ -279,6 +282,7 @@ pub async fn run(
         nomi_server::routes::site_visits::probe_due(&pool, &http_client).await;
 
         loop {
+            let _working = nomi_agent_core::handover::working();
             let claimed = match claim_any(&pool).await {
                 Ok(Some(job)) => job,
                 Ok(None) => break,

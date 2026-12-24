@@ -13,10 +13,11 @@ pub use nomi_agent_core::TurnError;
 use std::sync::Arc;
 
 use sqlx::pool::PoolConnection;
-use sqlx::{Acquire, PgPool, Postgres};
+use sqlx::{Acquire, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use lease::ChatLease;
+use queue::Lane;
 use nomi_agent_core::{AgentRegistry, Db};
 use nomi_embedding::EmbeddingProvider;
 use nomi_llm::ContentBlock as LlmContentBlock;
@@ -91,12 +92,23 @@ pub async fn handle_inbound_message(
     }
 }
 
+const DEFAULT_CONCURRENCY: u64 = 20;
+
 /// Longest one turn may run (Admin → Configuration, or `TURN_TIME_LIMIT_SECS`; default 10
 /// minutes). Long enough for a many-step task on a slow model; short enough that a stuck one
 /// doesn't hold the queue.
 pub async fn turn_time_limit() -> std::time::Duration {
     let agent_loop = nomi_settings::config::current(&nomi_settings::config::AGENT_LOOP).await;
     time_limit(agent_loop.get("turn_time_limit_secs").as_deref(), 600)
+}
+
+pub async fn concurrency(lane: Lane) -> usize {
+    let agent_loop = nomi_settings::config::current(&nomi_settings::config::AGENT_LOOP).await;
+    let setting = match lane {
+        Lane::Chat => "turn_concurrency",
+        Lane::Build => "build_concurrency",
+    };
+    agent_loop.number(setting).unwrap_or(DEFAULT_CONCURRENCY) as usize
 }
 
 /// Longest one background (delegated) run may take (Admin → Configuration, or
@@ -208,11 +220,18 @@ pub async fn process_turn(
 ) -> Result<TurnOutcome, TurnError> {
     tracing::info!(%session_id, %turn_job_id, %user_id, "processing turn job");
     let lease = ChatLease::acquire(pool, session_id).await?;
+    if let Some((message_id, reply)) = answered_already(pool, turn_job_id).await? {
+        lease.release().await;
+        return Ok(TurnOutcome { session_id, reply, message_id: Some(message_id) });
+    }
 
     // A stalled model or tool must never hold the chat (or the worker, which runs turns one at a
     // time) forever: past the limit the turn is dropped and fails like any other error below.
-    let limit = turn_time_limit().await;
-    let mut db = Db::new(pool);
+    let limit = match queue::lane_of(pool, turn_job_id).await? {
+        Lane::Chat => turn_time_limit().await,
+        Lane::Build => delegation_time_limit().await,
+    };
+    let mut db = Db::for_turn(pool, turn_job_id);
     let result = match tokio::time::timeout(
         limit,
         run_locked_turn(
@@ -241,6 +260,11 @@ pub async fn process_turn(
             db.rest();
             lease.release().await;
             Ok(TurnOutcome { session_id, reply, message_id })
+        }
+        Err(TurnError::HandedOver) => {
+            db.rest();
+            lease.release().await;
+            Err(TurnError::HandedOver)
         }
         Err(err) => {
             tracing::error!(%session_id, %turn_job_id, error = %err, "turn job execution failed");
@@ -335,7 +359,15 @@ async fn run_locked_turn(
     user_id: Uuid,
     text: &str,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
+    if let Some(turn_job_id) = turn_job_id {
+        if let Some(run) = nomi_agent_core::worklog::open_run(conn, turn_job_id).await? {
+            if let Some(agent) = resolve_agent(conn, registry, catalog, &run.agent_type).await {
+                return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, run.agent_session_id, sender_channel_identity_id, user_id).await;
+            }
+        }
+    }
     // A completed background task always spawns Nomi (the default assistant) to review its
     // output and reply or coordinate the next step, even if another specialist was active.
     if let Some(wakeup) = nomi_agent_core::background::parse_wakeup_marker(text) {
@@ -751,6 +783,7 @@ async fn finish_agent_turn(
     outcome: nomi_agent_core::LoopOutcome,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     // A recording or view that was the whole reply is already in the chat.
+    let turn = mqtt.map(|(_, turn_job_id)| turn_job_id);
     let posted = match &outcome {
         nomi_agent_core::LoopOutcome::Posted { message_id, .. } => Some(*message_id),
         _ => None,
@@ -800,6 +833,7 @@ async fn finish_agent_turn(
                 .bind(agent_session_id)
                 .execute(&mut *tx)
                 .await?;
+            mark_answered(&mut tx, turn, reply_message_id).await?;
             tx.commit().await?;
             if posted.is_none() {
                 nomi_agent_core::suggestions::post_suggestions(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), suggestions).await;
@@ -813,16 +847,18 @@ async fn finish_agent_turn(
             let message_id: Option<Uuid> = if summary.trim().is_empty() {
                 None
             } else {
-                Some(
-                    sqlx::query_scalar(
-                        "INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id",
-                    )
-                    .bind(session_id)
-                    .bind(&summary)
-                    .bind(agent.display_name().as_ref())
-                    .fetch_one(&mut **conn)
-                    .await?,
+                let mut tx = conn.begin().await?;
+                let message_id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id",
                 )
+                .bind(session_id)
+                .bind(&summary)
+                .bind(agent.display_name().as_ref())
+                .fetch_one(&mut *tx)
+                .await?;
+                mark_answered(&mut tx, turn, message_id).await?;
+                tx.commit().await?;
+                Some(message_id)
             };
 
             if message_id.is_some() {
@@ -832,13 +868,17 @@ async fn finish_agent_turn(
 
             Ok((summary, message_id))
         }
-        nomi_agent_core::LoopOutcome::AwaitingApproval { .. } => Ok(("Waiting for approval.".to_string(), None)),
+        nomi_agent_core::LoopOutcome::AwaitingApproval { message_id } => {
+            mark_answered(conn, turn, message_id).await?;
+            Ok(("Waiting for approval.".to_string(), None))
+        }
         // The questions are already in the chat; the agent keeps the conversation for the answer.
         nomi_agent_core::LoopOutcome::AwaitingAnswer { message_id, text } => {
             sqlx::query("UPDATE agent_sessions SET last_activity_at = now() WHERE id = $1")
                 .bind(agent_session_id)
                 .execute(&mut **conn)
                 .await?;
+            mark_answered(conn, turn, message_id).await?;
             Ok((text, Some(message_id)))
         }
         // follow_hand_offs runs the specialist before anything is finished.
@@ -1248,6 +1288,26 @@ async fn session_owner_locale(conn: &mut PoolConnection<Postgres>, session_id: U
         Some(user_id) => nomi_agent_core::user_locale(conn, user_id).await,
         None => nomi_agent_core::Locale::En,
     }
+}
+
+async fn answered_already(pool: &PgPool, turn_job_id: Uuid) -> Result<Option<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT m.id, m.content FROM turn_jobs j JOIN messages m ON m.id = j.reply_message_id WHERE j.id = $1")
+        .bind(turn_job_id)
+        .fetch_optional(pool)
+        .await
+}
+
+async fn mark_answered(conn: &mut PgConnection, turn: Option<Uuid>, message_id: Uuid) -> Result<(), sqlx::Error> {
+    let Some(turn_job_id) = turn else { return Ok(()) };
+    sqlx::query("UPDATE turn_jobs SET reply_message_id = $2 WHERE id = $1").bind(turn_job_id).bind(message_id).execute(conn).await.map(|_| ())
+}
+
+pub async fn give_up_turn(pool: &PgPool, mqtt: &MqttPublisher, turn_job_id: Uuid, session_id: Uuid) {
+    let mut db = Db::new(pool);
+    record_failed_turn(&mut db, Some(mqtt), session_id, &TurnError::Interrupted).await;
+    let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
+    let explanation = post_failure_notice(&mut db, mqtt, session_id, &TurnError::Interrupted, retry).await;
+    let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id, error: explanation }).await;
 }
 
 async fn record_failed_turn(db: &mut Db, mqtt: Option<&MqttPublisher>, session_id: Uuid, err: &TurnError) {

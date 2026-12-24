@@ -1,6 +1,7 @@
 //! The background loops: turns, delegations, schedules, reminders, memory, issues, billing,
 //! sandboxes, attachments, background tasks and erasing closed accounts.
 
+pub mod shutdown;
 pub mod worker;
 pub mod delegation_worker;
 pub mod scheduler_worker;

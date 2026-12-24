@@ -128,6 +128,7 @@ pub const AGENT_LOOP: SectionDef = SectionDef {
     name: "agent_loop",
     fields: &[
         field("turn_concurrency", "TURN_CONCURRENCY", Kind::Number),
+        field("build_concurrency", "BUILD_CONCURRENCY", Kind::Number),
         field("turn_time_limit_secs", "TURN_TIME_LIMIT_SECS", Kind::Number),
         field("delegation_time_limit_secs", "DELEGATION_TIME_LIMIT_SECS", Kind::Number),
         // How many of a project's issues the crew works at once (issue board → Ready to dev).

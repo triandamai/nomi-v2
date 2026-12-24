@@ -32,6 +32,7 @@ pub mod design_memory;
 pub mod design_review;
 pub mod dynamic_agent;
 pub mod engine;
+pub mod handover;
 pub mod gen_ui_sources;
 pub mod input_check;
 pub mod error;
@@ -68,6 +69,7 @@ pub use nomi_tool::views;
 pub use nomi_tools_voice as voice;
 pub use nomi_tools_web as web;
 pub mod working_memory;
+pub mod worklog;
 
 pub use background::{
     CANCEL_BACKGROUND_TASK_TOOL_NAME, LIST_BACKGROUND_TASKS_TOOL_NAME, RUN_BACKGROUND_TASK_TOOL_NAME,
