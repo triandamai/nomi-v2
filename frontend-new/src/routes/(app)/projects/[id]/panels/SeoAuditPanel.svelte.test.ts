@@ -96,19 +96,37 @@ describe('SeoAuditPanel', () => {
 		expect(onAskKoda).toHaveBeenCalledWith(expect.objectContaining({ id: 'sitemap' }));
 	});
 
-	it('switches between Audit history and Autopilot tabs and saves autopilot settings', async () => {
-		const onSaveAutopilot = vi.fn();
-		render(SeoAuditPanel, {
-			overview: sampleOverview,
-			onSaveAutopilot,
-		});
+	it('opens the audit history', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
 
 		await page.getByRole('tab', { name: /audit history/i }).click();
 		await expect.element(page.getByText('Initial audit')).toBeVisible();
+	});
+
+	it('has no switch that promises something nobody runs', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
 
 		await page.getByRole('tab', { name: /autopilot/i }).click();
-		await expect.element(page.getByText(/fix issues automatically/i)).toBeVisible();
-		await page.getByRole('radio', { name: /critical and high issues/i }).click();
-		expect(onSaveAutopilot).toHaveBeenCalledWith({ auto_fix_mode: 'critical_high' });
+		await expect.element(page.getByText('Coming soon')).toBeVisible();
+		expect(page.getByRole('switch').elements()).toHaveLength(0);
+		expect(page.getByRole('radio').elements()).toHaveLength(0);
+		expect(page.getByText(/wasn’t running yet/).elements()).toHaveLength(0);
+	});
+
+	it('tells a project that had autopilot on that it wasn’t running yet', async () => {
+		render(SeoAuditPanel, {
+			overview: { ...sampleOverview, autopilot: { ...sampleOverview.autopilot, auto_fix_mode: 'critical_high' } },
+		});
+
+		await page.getByRole('tab', { name: /autopilot/i }).click();
+		await expect.element(page.getByText(/wasn’t running yet/)).toBeVisible();
+	});
+
+	it('does not offer the paid checks', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
+
+		await page.getByRole('tab', { name: /autopilot/i }).click();
+		expect(page.getByText(/standard audit|comprehensive audit/i).elements()).toHaveLength(0);
+		expect(page.getByRole('link', { name: /upgrade/i }).elements()).toHaveLength(0);
 	});
 });

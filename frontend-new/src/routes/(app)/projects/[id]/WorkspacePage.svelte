@@ -2206,11 +2206,9 @@
 				loading={ws.seoAuditLoading}
 				failed={ws.seoAuditFailed}
 				running={ws.seoAuditRunning}
-				savingAutopilot={ws.seoAutopilotSaving}
 				canEdit={ws.canEditSeo}
 				onRetry={() => void ws.loadSeoAudit()}
-				onRunAudit={(auditType) => void ws.runSeoAudit(auditType)}
-				onSaveAutopilot={(patch) => void ws.saveSeoAutopilot(patch)}
+				onRunAudit={() => void ws.runSeoAudit()}
 				onAskKoda={(check) => {
 					closeMobileSheet('seo');
 					ws.askKodaToFixSeoCheck(check);
@@ -3743,11 +3741,9 @@
 												loading={ws.seoAuditLoading}
 												failed={ws.seoAuditFailed}
 												running={ws.seoAuditRunning}
-												savingAutopilot={ws.seoAutopilotSaving}
 												canEdit={ws.canEditSeo}
 												onRetry={() => void ws.loadSeoAudit()}
-												onRunAudit={(auditType) => void ws.runSeoAudit(auditType)}
-												onSaveAutopilot={(patch) => void ws.saveSeoAutopilot(patch)}
+												onRunAudit={() => void ws.runSeoAudit()}
 												onAskKoda={(check) => {
 													chatOpen = true;
 													ws.askKodaToFixSeoCheck(check);
