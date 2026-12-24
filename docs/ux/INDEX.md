@@ -4,7 +4,7 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 
 - **Master End-to-End Flow & Crew Agent Map (`KAN-69`):** [`END-TO-END-FLOW.md`](END-TO-END-FLOW.md) — full logged-out → onboarding → home/chat → build → deploy → export journey, Mermaid diagrams, and crew agent responsibilities at every step.
 
-51 stories · 9 designed · 9 proposed · 8 building · 25 shipped
+54 stories · 10 designed · 11 proposed · 8 building · 25 shipped
 
 ## How this works
 
