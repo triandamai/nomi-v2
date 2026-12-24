@@ -5,7 +5,7 @@
 		label?: string;
 		value?: string;
 		placeholder?: string;
-		type?: 'text' | 'search' | 'email' | 'password';
+		type?: 'text' | 'search' | 'email' | 'password' | 'date' | 'time';
 		inputmode?: 'text' | 'search' | 'email' | 'numeric' | 'url';
 		autocomplete?: HTMLInputElement['autocomplete'];
 		size?: 'sm' | 'md';

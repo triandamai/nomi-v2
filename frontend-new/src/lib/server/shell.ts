@@ -32,7 +32,7 @@ import { setThemeCookie } from './theme';
 
 /** Everything the app shell shows around a page, in the design system's terms. */
 export type Shell = {
-	person: { name: string; firstName: string; avatar: string | null; /** The handle they chose, for You on a phone ("@mario"). */ username: string | null };
+	person: { name: string; firstName: string; email: string | null; avatar: string | null; /** The handle they chose, for You on a phone ("@mario"). */ username: string | null };
 	theme: Theme;
 	/** The person's saved time zone; null when they never saved one (the browser's decides). */
 	timeZone: string | null;
@@ -87,7 +87,7 @@ export async function loadShell(event: ApiEvent & { userAgent: string }, now: Da
 		get('/api/preferences').then(json<Preferences>),
 		get('/api/agents').then(json<{ agents: CrewMember[] }>),
 		get('/api/usage/brief').then(json<UsageBrief>),
-		get('/api/notifications/unread').then(json<{ unread: number }>),
+		get('/api/notifications/unread').then(json<{ unread: number; needs_you?: number }>),
 		get('/api/sessions').then(json<{ sessions: SessionSummary[] }>),
 		get('/api/orgs').then(json<OrgList>),
 		registerDevice(event, event.userAgent),
@@ -105,11 +105,11 @@ export async function loadShell(event: ApiEvent & { userAgent: string }, now: Da
 	const members = agents?.agents ?? [];
 
 	return {
-		person: { name, firstName: firstName(name), avatar: profile?.avatar_url ?? null, username: profile?.username ?? null },
+		person: { name, firstName: firstName(name), email: profile?.email ?? null, avatar: profile?.avatar_url ?? null, username: profile?.username ?? null },
 		theme,
 		timeZone,
 		usage: usage ? { card: usageCard(usage), meter: usageMeter(usage, getLocale()), account: accountLine(usage), canUpgrade: usage.can_upgrade, tokens: { used: formatTokens(usage.tokens_used), total: formatTokens(usage.plan.monthly_tokens) } } : null,
-		unread: unread?.unread ?? 0,
+		unread: unread?.needs_you ?? unread?.unread ?? 0,
 		recents: recents(sessions?.sessions ?? [], now, undefined, 50, timeZone ?? undefined),
 		threads: sidebarThreads(sessions?.sessions ?? [], members, now, undefined, timeZone ?? undefined),
 		chats: chatsCount(sessions?.sessions ?? []),

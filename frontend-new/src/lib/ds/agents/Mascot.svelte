@@ -10,7 +10,11 @@
 		SHAPE_VIEW,
 		TONE_BODY,
 		TONE_STOPS,
+		STILL_EYES,
+		STILL_LAYERS,
+		STILL_TURN,
 		liveDefinition,
+		livePath,
 		shapePath,
 		type AgentShapeName,
 		type AgentTone,
@@ -25,8 +29,8 @@
 	//
 	// `live` (on by default at 96, 32 and 20) brings the same outline to life with open-bot-avatar: it
 	// gains volume, blinks, follows the pointer with its eyes and turns toward it, and plays `mood`
-	// (idle, thinking while it works, happy). Hovering it cheers it up. The flat SVG is drawn first
-	// (server render, no JS, before the engine mounts), so nothing jumps. At 16 it stays flat:
+	// (idle, thinking while it works, happy). Hovering it cheers it up.
+	// At 16 it stays flat:
 	// the eyes would be too small to read and a list can hold dozens. Reduced motion is followed.
 	let {
 		agent,
@@ -57,6 +61,7 @@
 
 	let host = $state<HTMLSpanElement>();
 	let avatar = $state<MountedAvatar>();
+	let drawn = $state(false);
 	let hovered = $state(false);
 	const shownMood = $derived<AvatarMotion>(hovered && mood === 'idle' ? 'happy' : mood);
 
@@ -68,6 +73,7 @@
 		const color = TONE_BODY[look.tone];
 		let mounted: MountedAvatar | undefined;
 		let gone = false;
+		let frame = 0;
 		import('open-bot-avatar/dom').then(({ mountAvatar }) => {
 			if (gone) return;
 			mounted = mountAvatar(el, {
@@ -80,11 +86,14 @@
 				label: '',
 			});
 			avatar = mounted;
+			frame = requestAnimationFrame(() => (drawn = true));
 		});
 		return () => {
 			gone = true;
+			cancelAnimationFrame(frame);
 			mounted?.destroy();
 			avatar = undefined;
+			drawn = false;
 		};
 	});
 
@@ -93,7 +102,7 @@
 	});
 </script>
 
-{#snippet flat(extra?: string)}
+{#snippet flat()}
 	<svg
 		width={size}
 		height={size}
@@ -102,7 +111,7 @@
 		aria-label={label}
 		aria-hidden={label ? undefined : 'true'}
 		data-shape={look.shape}
-		class="shrink-0 {extra ?? ''}"
+		class="shrink-0"
 	>
 		<defs>
 			<linearGradient id="{uid}-paint" x1="0" y1="0" x2="1" y2="1">
@@ -118,6 +127,28 @@
 	</svg>
 {/snippet}
 
+{#snippet still()}
+	<svg
+		width={size}
+		height={size}
+		viewBox="0 0 100 100"
+		role={label ? 'img' : undefined}
+		aria-label={label}
+		aria-hidden={label ? undefined : 'true'}
+		data-shape={look.shape}
+		class="shrink-0 overflow-visible {drawn ? 'opacity-0' : ''}"
+	>
+		<g transform={STILL_TURN}>
+			{#each STILL_LAYERS as layer (layer)}
+				<path data-part="body" d={livePath(look.shape)} transform={layer} fill={TONE_BODY[look.tone]} />
+			{/each}
+			{#each STILL_EYES as eye (eye.x)}
+				<rect data-part="eye" {...eye} fill={FACE_COLOR} />
+			{/each}
+		</g>
+	</svg>
+{/snippet}
+
 {#if live}
 	<span
 		class="relative inline-block shrink-0"
@@ -125,12 +156,12 @@
 		style:height="{size}px"
 		aria-hidden={label ? undefined : 'true'}
 		data-shape={look.shape}
-		data-live={avatar ? 'mounted' : 'pending'}
+		data-live={drawn ? 'mounted' : 'pending'}
 		data-mood={shownMood}
 		onpointerenter={() => (hovered = true)}
 		onpointerleave={() => (hovered = false)}
 	>
-		{@render flat(avatar ? 'opacity-0' : '')}
+		{@render still()}
 		<span bind:this={host} class="absolute inset-0" aria-hidden="true"></span>
 	</span>
 {:else}

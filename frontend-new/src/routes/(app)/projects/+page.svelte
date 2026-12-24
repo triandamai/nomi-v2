@@ -24,7 +24,6 @@
 		Image,
 		LayoutDashboard,
 		NotebookText,
-		PanelLeftOpen,
 		Pencil,
 		Plus,
 		RectangleHorizontal,
@@ -62,7 +61,7 @@
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
-	import ChatWorkspaceShell from '../ChatWorkspaceShell.svelte';
+	import PageFrame from '../PageFrame.svelte';
 
 	type ProjectFilter = 'all' | 'live' | 'building' | 'attention';
 	type ProjectSort = 'updated' | 'name' | 'status' | 'created';
@@ -113,8 +112,6 @@
 	let filter = $state<ProjectFilter>('all');
 	let query = $state('');
 	let sort = $state<ProjectSort>('updated');
-	let railOpen = $state(typeof window !== 'undefined' ? window.innerWidth >= 1024 : !page.data.phone);
-	let drawerOpen = $state(false);
 	let newAppOpen = $state(false);
 	let sortOpen = $state(false);
 	let openMenuId = $state<string | null>(null);
@@ -743,318 +740,287 @@
 <svelte:head><title>{m.nav_projects()} · {m.app_name()}</title></svelte:head>
 <svelte:window {onkeydown} />
 
-<ChatWorkspaceShell
-	theme={data.theme}
-	personName={data.person.name}
-	recents={data.recents}
-	unread={data.unread}
-	usage={data.usage}
-	crew={data.crew.rows}
-	bind:railOpen
-	bind:drawerOpen
->
-	<div class="apps-shell">
-		<div class="apps-pane" data-nv-scroll>
-				<header class="apps-head">
-					<div class="apps-head-copy">
-						<button
-							type="button"
-							class="apps-mobile-drawer"
-							aria-label="Open navigation menu"
-							onclick={() => (drawerOpen = true)}
-						>
-							<Icon icon={PanelLeftOpen} size={18} />
-							{#if data.unread > 0}
-								<span class="apps-unread-dot" aria-label="{data.unread} unread"></span>
-							{/if}
-						</button>
-						<h1>{m.nav_projects()}</h1>
+{#snippet headActs()}
+	{#if workspaces.length > 1}
+		<button
+			type="button"
+			class="ws-btn"
+			onclick={() => (workspaceDialogOpen = true)}
+		>
+			<span class="ws-dot" aria-hidden="true"></span>
+			<span class="ws-label">{workspaceName || m.workspace_switcher()}</span>
+			<Icon icon={ChevronDown} size={13} />
+		</button>
+	{/if}
+	{#if orgId && data.list && (cards.length > 0 || phone.current)}
+		<button type="button" class="new-btn" onclick={() => (newAppOpen = true)}>
+			<Icon icon={Plus} size={14} />
+			<span>{cards.length === 0 && phone.current ? m.projects_phone_new() : 'Create new app'}</span>
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet overlays()}
+	{@render sharedDialogs()}
+	{@render phoneSheets()}
+{/snippet}
+
+<PageFrame {data} title={m.nav_projects()} acts={headActs} {overlays}>
+	{#if !orgId}
+		{@render noWorkspaceState()}
+	{:else if retrying}
+		<div class="apps-grid" aria-busy="true" aria-label="Loading">
+			{#each { length: 4 }, idx (idx)}
+				<div class="pj-skel-card">
+					<div class="pj-skel-head">
+						<Skeleton shape="circle" width="20px" height="20px" />
+						<div class="pj-skel-lines">
+							<Skeleton shape="line" width="50%" height="14px" />
+							<Skeleton shape="line" width="72%" height="11px" />
+						</div>
 					</div>
-					{#if workspaces.length > 1 || (orgId && data.list && (cards.length > 0 || phone.current))}
-						<div class="apps-head-acts">
-							{#if workspaces.length > 1}
+					<Skeleton shape="line" width="100%" height="36px" />
+					<Skeleton shape="line" width="64%" height="12px" />
+					<div class="pj-skel-foot">
+						<Skeleton shape="line" width="78px" height="32px" />
+						<Skeleton shape="line" width="124px" height="32px" />
+					</div>
+				</div>
+			{/each}
+		</div>
+	{:else if !data.list}
+		<StateBanner
+			kind="error"
+			title={m.projects_load_error_title()}
+			detail={m.projects_load_error_body()}
+			actionLabel={m.action_retry()}
+			onAction={retry}
+		/>
+	{:else if cards.length === 0}
+		<form
+			aria-label={m.projects_composer_label()}
+			data-nv-composer
+			data-active={starting ? 'true' : undefined}
+			onsubmit={(event) => {
+				event.preventDefault();
+				void build(description);
+			}}
+		>
+			<div class="pc-inner" data-nv-composer-inner>
+				<div class="pc-top">
+					<span class="pc-mascot" aria-hidden="true">
+						<Mascot agent={newKind === 'web' ? 'koda' : 'sora'} size={20} live />
+					</span>
+					<textarea
+						bind:this={composerField}
+						bind:value={description}
+						use:growTextarea
+						rows="1"
+						aria-label={m.projects_composer_label()}
+						placeholder={composerPlaceholder}
+						onkeydown={composerKeydown}
+						class="pc-input outline-none"
+					></textarea>
+					<div class="pc-kind">
+						<Segmented
+							ariaLabel={m.project_kind_label()}
+							size="sm"
+							options={kindOptions}
+							value={newKind}
+							onchange={(next) => (newKind = next === 'presentation' || next === 'video' ? next : 'web')}
+						/>
+					</div>
+				</div>
+
+				<div class="pc-foot">
+					<ul class="pc-chips" aria-label={m.projects_provisions()}>
+						{#each madeChips as chip (chip.label)}
+							<li class="pc-chip">
+								<Icon icon={chip.icon} size={12} />
+								<span>{chip.label}</span>
+							</li>
+						{/each}
+						{#if newKind === 'web'}
+							<li class="pc-chip">
+								<Icon icon={GitBranch} size={12} />
+								<span>{m.projects_provision_repo()}</span>
+							</li>
+							{#if baseDomain}
+								<li class="pc-chip">
+									<Icon icon={Globe} size={12} />
+									<span>*.{baseDomain}</span>
+								</li>
+							{/if}
+							<li class="pc-chip">
+								<Icon icon={Database} size={12} />
+								<span>{m.projects_provision_database({ note: m.projects_provision_optional() })}</span>
+							</li>
+							<li>
 								<button
 									type="button"
-									class="ws-btn"
-									onclick={() => (workspaceDialogOpen = true)}
+									class="pc-chip pc-chip-btn"
+									data-active={seoOpen || hasSetup}
+									aria-expanded={seoOpen}
+									onclick={() => (seoOpen = !seoOpen)}
 								>
-									<span class="ws-dot" aria-hidden="true"></span>
-									<span class="ws-label">{workspaceName || m.workspace_switcher()}</span>
-									<Icon icon={ChevronDown} size={13} />
+									<Icon icon={Search} size={12} />
+									<span>{setupChipLabel}</span>
+									<Icon icon={seoOpen ? ChevronUp : ChevronDown} size={12} />
 								</button>
-							{/if}
-							{#if orgId && data.list && (cards.length > 0 || phone.current)}
-								<button type="button" class="new-btn" onclick={() => (newAppOpen = true)}>
-									<Icon icon={Plus} size={14} />
-									<span>{cards.length === 0 && phone.current ? m.projects_phone_new() : 'Create new app'}</span>
-								</button>
-							{/if}
-						</div>
-					{/if}
-				</header>
-
-				<div class="apps-body">
-					{#if !orgId}
-						{@render noWorkspaceState()}
-					{:else if retrying}
-						<div class="apps-grid" aria-busy="true" aria-label="Loading">
-							{#each { length: 4 }, idx (idx)}
-								<div class="pj-skel-card">
-									<div class="pj-skel-head">
-										<Skeleton shape="circle" width="20px" height="20px" />
-										<div class="pj-skel-lines">
-											<Skeleton shape="line" width="50%" height="14px" />
-											<Skeleton shape="line" width="72%" height="11px" />
-										</div>
-									</div>
-									<Skeleton shape="line" width="100%" height="36px" />
-									<Skeleton shape="line" width="64%" height="12px" />
-									<div class="pj-skel-foot">
-										<Skeleton shape="line" width="78px" height="32px" />
-										<Skeleton shape="line" width="124px" height="32px" />
-									</div>
-								</div>
-							{/each}
-						</div>
-					{:else if !data.list}
-						<StateBanner
-							kind="error"
-							title={m.projects_load_error_title()}
-							detail={m.projects_load_error_body()}
-							actionLabel={m.action_retry()}
-							onAction={retry}
-						/>
-					{:else if cards.length === 0}
-						<form
-							aria-label={m.projects_composer_label()}
-							data-nv-composer
-							data-active={starting ? 'true' : undefined}
-							onsubmit={(event) => {
-								event.preventDefault();
-								void build(description);
-							}}
-						>
-							<div class="pc-inner" data-nv-composer-inner>
-								<div class="pc-top">
-									<span class="pc-mascot" aria-hidden="true">
-										<Mascot agent={newKind === 'web' ? 'koda' : 'sora'} size={20} live />
-									</span>
-									<textarea
-										bind:this={composerField}
-										bind:value={description}
-										use:growTextarea
-										rows="1"
-										aria-label={m.projects_composer_label()}
-										placeholder={composerPlaceholder}
-										onkeydown={composerKeydown}
-										class="pc-input outline-none"
-									></textarea>
-									<div class="pc-kind">
-										<Segmented
-											ariaLabel={m.project_kind_label()}
-											size="sm"
-											options={kindOptions}
-											value={newKind}
-											onchange={(next) => (newKind = next === 'presentation' || next === 'video' ? next : 'web')}
-										/>
-									</div>
-								</div>
-
-								<div class="pc-foot">
-									<ul class="pc-chips" aria-label={m.projects_provisions()}>
-										{#each madeChips as chip (chip.label)}
-											<li class="pc-chip">
-												<Icon icon={chip.icon} size={12} />
-												<span>{chip.label}</span>
-											</li>
-										{/each}
-										{#if newKind === 'web'}
-											<li class="pc-chip">
-												<Icon icon={GitBranch} size={12} />
-												<span>{m.projects_provision_repo()}</span>
-											</li>
-											{#if baseDomain}
-												<li class="pc-chip">
-													<Icon icon={Globe} size={12} />
-													<span>*.{baseDomain}</span>
-												</li>
-											{/if}
-											<li class="pc-chip">
-												<Icon icon={Database} size={12} />
-												<span>{m.projects_provision_database({ note: m.projects_provision_optional() })}</span>
-											</li>
-											<li>
-												<button
-													type="button"
-													class="pc-chip pc-chip-btn"
-													data-active={seoOpen || hasSetup}
-													aria-expanded={seoOpen}
-													onclick={() => (seoOpen = !seoOpen)}
-												>
-													<Icon icon={Search} size={12} />
-													<span>{setupChipLabel}</span>
-													<Icon icon={seoOpen ? ChevronUp : ChevronDown} size={12} />
-												</button>
-											</li>
-										{/if}
-									</ul>
-
-									<Button type="submit" variant="primary" size="md" loading={starting}>
-										<span>{createLabel}</span>
-									</Button>
-								</div>
-
-								{#if newKind === 'web' && seoOpen}
-									{@render setupOptions()}
-								{/if}
-							</div>
-						</form>
-
-						<section class="first-sec">
-							<div class="first-head">
-								<Mascot agent="koda" size={32} live />
-								<div>
-									<h2 class="first-title">{m.projects_first_title()}</h2>
-								</div>
-							</div>
-							<div class="starter-grid">
-								{#each starters as starter (starter.label)}
-									<button type="button" class="starter-card" onclick={() => pickStarter(starter.label)}>
-										<span class="starter-ic" aria-hidden="true">
-											<Icon icon={starter.icon} size={16} />
-										</span>
-										<span class="starter-copy">
-											<span class="starter-name">{starter.label}</span>
-											<span class="starter-meta">{starter.meta}</span>
-										</span>
-									</button>
-								{/each}
-							</div>
-						</section>
-					{:else}
-						<div class="apps-toolbar">
-							<div
-								class="filter-pills"
-								role="radiogroup"
-								aria-label={m.projects_filter()}
-								tabindex="-1"
-								onkeydown={(event) => filterKeydown(event, filterTabs)}
-							>
-								{#each filterTabs as tab, index (tab.value)}
-									<button
-										bind:this={filterButtons[index]}
-										type="button"
-										role="radio"
-										aria-checked={filter === tab.value}
-										tabindex={filter === tab.value ? 0 : -1}
-										class="f-pill"
-										data-active={filter === tab.value}
-										onclick={() => (filter = tab.value)}
-									>
-										<span>{tab.label}</span>
-										<span class="f-count">{tab.count}</span>
-									</button>
-								{/each}
-							</div>
-
-							<div class="toolbar-end">
-								<label class="search-box" data-nv-search-field>
-									<Icon icon={Search} size={14} />
-									<input
-										bind:value={query}
-										type="search"
-										enterkeyhint="search"
-										placeholder={m.projects_search()}
-										aria-label={m.projects_search()}
-										onkeydown={searchKeydown}
-										class="outline-none"
-									/>
-									{#if query}
-										<button
-											type="button"
-											class="pj-clear"
-											aria-label={m.projects_search_clear()}
-											onclick={() => (query = '')}
-										>
-											<Icon icon={X} size={13} />
-										</button>
-									{/if}
-								</label>
-
-								{#if phone.current}
-									<button
-										type="button"
-										class="sort-btn"
-										aria-label={m.projects_phone_sort()}
-										aria-haspopup="dialog"
-										onclick={() => (phoneSheet = { kind: 'sort' })}
-									>
-										<Icon icon={ArrowUpDown} size={14} />
-										<span class="sort-label">{sortLabel(sort)}</span>
-										<Icon icon={ChevronDown} size={12} />
-									</button>
-								{:else}
-									<Popover bind:open={sortOpen} align="end" ariaLabel={m.projects_sort_by()}>
-										{#snippet trigger()}
-											<button
-												type="button"
-												class="sort-btn"
-												aria-label={m.projects_sort_button({ label: sortLabel(sort) })}
-												aria-haspopup="menu"
-												aria-expanded={sortOpen}
-												onclick={() => (sortOpen = !sortOpen)}
-											>
-												<Icon icon={ArrowUpDown} size={14} />
-												<span class="sort-label">{sortLabel(sort)}</span>
-												<Icon icon={ChevronDown} size={12} />
-											</button>
-										{/snippet}
-										{#snippet content()}
-											<div role="menu" aria-label={m.projects_sort_by()} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
-												<p class="pj-menu-title" role="presentation">{m.projects_sort_by()}</p>
-												{#each SORT_OPTIONS as opt (opt)}
-													<button
-														type="button"
-														role="menuitemradio"
-														aria-checked={opt === sort}
-														class="pj-menu-item"
-														data-chosen={opt === sort}
-														onclick={() => {
-															sort = opt;
-															sortOpen = false;
-														}}
-													>
-														<span class="pj-menu-ic"><Icon icon={SORT_ICON[opt]} size={14} /></span>
-														<span class="pj-menu-label">{sortLabel(opt)}</span>
-														{#if opt === sort}
-															<span class="pj-menu-check"><Icon icon={Check} size={14} /></span>
-														{/if}
-													</button>
-												{/each}
-											</div>
-										{/snippet}
-									</Popover>
-								{/if}
-							</div>
-						</div>
-
-						{#if shown.length > 0}
-							<ul class="apps-grid">
-								{#each shown as card (card.id)}
-									{@render projectCardItem(card, phone.current)}
-								{/each}
-							</ul>
-						{:else}
-							{@render emptyResultsState()}
+							</li>
 						{/if}
-					{/if}
+					</ul>
+
+					<Button type="submit" variant="primary" size="md" loading={starting}>
+						<span>{createLabel}</span>
+					</Button>
 				</div>
+
+				{#if newKind === 'web' && seoOpen}
+					{@render setupOptions()}
+				{/if}
+			</div>
+		</form>
+
+		<section class="first-sec">
+			<div class="first-head">
+				<Mascot agent="koda" size={32} live />
+				<div>
+					<h2 class="first-title">{m.projects_first_title()}</h2>
+				</div>
+			</div>
+			<div class="starter-grid">
+				{#each starters as starter (starter.label)}
+					<button type="button" class="starter-card" onclick={() => pickStarter(starter.label)}>
+						<span class="starter-ic" aria-hidden="true">
+							<Icon icon={starter.icon} size={16} />
+						</span>
+						<span class="starter-copy">
+							<span class="starter-name">{starter.label}</span>
+							<span class="starter-meta">{starter.meta}</span>
+						</span>
+					</button>
+				{/each}
+			</div>
+		</section>
+	{:else}
+		<div class="apps-toolbar">
+			<div
+				class="filter-pills"
+				role="radiogroup"
+				aria-label={m.projects_filter()}
+				tabindex="-1"
+				onkeydown={(event) => filterKeydown(event, filterTabs)}
+			>
+				{#each filterTabs as tab, index (tab.value)}
+					<button
+						bind:this={filterButtons[index]}
+						type="button"
+						role="radio"
+						aria-checked={filter === tab.value}
+						tabindex={filter === tab.value ? 0 : -1}
+						class="f-pill"
+						data-active={filter === tab.value}
+						onclick={() => (filter = tab.value)}
+					>
+						<span>{tab.label}</span>
+						<span class="f-count">{tab.count}</span>
+					</button>
+				{/each}
+			</div>
+
+			<div class="toolbar-end">
+				<label class="search-box" data-nv-search-field>
+					<Icon icon={Search} size={14} />
+					<input
+						bind:value={query}
+						type="search"
+						enterkeyhint="search"
+						placeholder={m.projects_search()}
+						aria-label={m.projects_search()}
+						onkeydown={searchKeydown}
+						class="outline-none"
+					/>
+					{#if query}
+						<button
+							type="button"
+							class="pj-clear"
+							aria-label={m.projects_search_clear()}
+							onclick={() => (query = '')}
+						>
+							<Icon icon={X} size={13} />
+						</button>
+					{/if}
+				</label>
+
+				{#if phone.current}
+					<button
+						type="button"
+						class="sort-btn"
+						aria-label={m.projects_phone_sort()}
+						aria-haspopup="dialog"
+						onclick={() => (phoneSheet = { kind: 'sort' })}
+					>
+						<Icon icon={ArrowUpDown} size={14} />
+						<span class="sort-label">{sortLabel(sort)}</span>
+						<Icon icon={ChevronDown} size={12} />
+					</button>
+				{:else}
+					<Popover bind:open={sortOpen} align="end" ariaLabel={m.projects_sort_by()}>
+						{#snippet trigger()}
+							<button
+								type="button"
+								class="sort-btn"
+								aria-label={m.projects_sort_button({ label: sortLabel(sort) })}
+								aria-haspopup="menu"
+								aria-expanded={sortOpen}
+								onclick={() => (sortOpen = !sortOpen)}
+							>
+								<Icon icon={ArrowUpDown} size={14} />
+								<span class="sort-label">{sortLabel(sort)}</span>
+								<Icon icon={ChevronDown} size={12} />
+							</button>
+						{/snippet}
+						{#snippet content()}
+							<div role="menu" aria-label={m.projects_sort_by()} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
+								<p class="pj-menu-title" role="presentation">{m.projects_sort_by()}</p>
+								{#each SORT_OPTIONS as opt (opt)}
+									<button
+										type="button"
+										role="menuitemradio"
+										aria-checked={opt === sort}
+										class="pj-menu-item"
+										data-chosen={opt === sort}
+										onclick={() => {
+											sort = opt;
+											sortOpen = false;
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={SORT_ICON[opt]} size={14} /></span>
+										<span class="pj-menu-label">{sortLabel(opt)}</span>
+										{#if opt === sort}
+											<span class="pj-menu-check"><Icon icon={Check} size={14} /></span>
+										{/if}
+									</button>
+								{/each}
+							</div>
+						{/snippet}
+					</Popover>
+				{/if}
 			</div>
 		</div>
 
-	{@render sharedDialogs()}
-	{@render phoneSheets()}
-</ChatWorkspaceShell>
+		{#if shown.length > 0}
+			<ul class="apps-grid">
+				{#each shown as card (card.id)}
+					{@render projectCardItem(card, phone.current)}
+				{/each}
+			</ul>
+		{:else}
+			{@render emptyResultsState()}
+		{/if}
+	{/if}
+</PageFrame>
 
 {#snippet setupOptions()}
 	<div class="pc-options">
@@ -1905,93 +1871,6 @@
 {/snippet}
 
 <style>
-	.apps-shell {
-		position: relative;
-		display: flex;
-		min-height: 0;
-		min-width: 0;
-		flex: 1;
-		height: 100%;
-		overflow: hidden;
-		background: var(--nv-bg);
-	}
-
-	.apps-pane {
-		container-type: inline-size;
-		display: flex;
-		min-height: 0;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		overflow-y: auto;
-		scroll-padding-block-start: 84px;
-	}
-
-	.apps-head {
-		position: sticky;
-		top: 0;
-		z-index: 20;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 20px 32px 16px;
-		border-bottom: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-bg) 88%, transparent);
-		backdrop-filter: blur(12px);
-		-webkit-backdrop-filter: blur(12px);
-	}
-
-	.apps-head-copy {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		flex: 1 1 220px;
-		min-width: 0;
-	}
-
-	.apps-mobile-drawer {
-		display: none;
-		position: relative;
-		width: 36px;
-		height: 36px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		border-radius: 999px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		cursor: pointer;
-	}
-
-	.apps-unread-dot {
-		position: absolute;
-		top: 6px;
-		right: 6px;
-		width: 8px;
-		height: 8px;
-		border-radius: 999px;
-		background: var(--nv-accent);
-	}
-
-	.apps-head h1 {
-		margin: 0;
-		font-size: var(--nv-text-lg);
-		font-weight: var(--nv-weight-medium, 500);
-		letter-spacing: -0.015em;
-		color: var(--nv-text);
-	}
-
-	.apps-head-acts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-		flex-shrink: 0;
-	}
-
 	.new-btn {
 		display: inline-flex;
 		align-items: center;
@@ -2068,13 +1947,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.apps-body {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-		padding: 20px 32px 28px;
 	}
 
 	.pc-inner {
@@ -3068,23 +2940,6 @@
 	}
 
 	@media (max-width: 768px) {
-		.apps-head {
-			padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
-		}
-
-		.apps-mobile-drawer {
-			display: inline-flex;
-		}
-
-		.apps-head h1 {
-			font-size: var(--nv-text-lg);
-		}
-
-		.apps-body {
-			padding: 16px 16px max(24px, env(safe-area-inset-bottom, 0px));
-			gap: 16px;
-		}
-
 		.filter-pills {
 			max-width: 100%;
 			flex-wrap: nowrap;

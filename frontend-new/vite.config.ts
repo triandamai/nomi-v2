@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import adapterCloudflare from '@sveltejs/adapter-cloudflare';
@@ -9,6 +10,7 @@ import { defineConfig } from 'vitest/config';
 import { clientChunking } from './vite-plugins/client-chunking.ts';
 import { devWsProxy } from './vite-plugins/dev-ws-proxy.ts';
 import { docsOnlyRoutes } from './vite-plugins/docs-only-routes.ts';
+import { movingIcons } from './vite-plugins/moving-icons.ts';
 import { nomiFlows } from './vite-plugins/nomi-flows.ts';
 import { dsApi } from './src/lib/docs/api/plugin.ts';
 import { appVersion } from './app-version.js';
@@ -27,6 +29,8 @@ export default defineConfig({
 	define: { __APP_VERSION__: JSON.stringify(version), __DS_STATIC__: JSON.stringify(galleryStatic), __RELEASE_NOTES__: JSON.stringify(releaseNotes()) },
 	// Rolldown's plugin-timing report prints as a warning on every build; it's a profiling aid, not
 	// a problem with the build.
+	resolve: { alias: [{ find: /^@lucide\/svelte$/, replacement: fileURLToPath(new URL('./src/lib/icons/index.ts', import.meta.url)) }] },
+	optimizeDeps: { exclude: ['@jis3r/icons'] },
 	// The static copy is served from any path: an image imported in code is found next to the code
 	// that asked for it, not at the site's root.
 	experimental: galleryStatic ? { renderBuiltUrl: (_file: string, { hostType }: { hostType: string }) => (hostType === 'js' ? { relative: true } : undefined) } : undefined,
@@ -77,6 +81,7 @@ export default defineConfig({
 		dsApi(),
 		nomiFlows(),
 		sveltekit({
+			preprocess: movingIcons(),
 			compilerOptions: {
 				// Runes everywhere except in libraries. Can be removed in Svelte 6.
 				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true),

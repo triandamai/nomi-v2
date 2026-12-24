@@ -41,7 +41,7 @@ describe('PreviewBuilding', () => {
 		await expect.element(page.getByRole('heading', { name: 'Building your app' })).toBeVisible();
 		await expect.element(page.getByText('The preview opens here after the first deploy')).toBeVisible();
 		expect(getComputedStyle(page.getByText('Pre-order form').element()).color).toBe(tokenColor('nm-text-3'));
-		expect(container.querySelector('svg.lucide-circle-dashed')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-clock')).not.toBeNull();
 		expect(container.firstElementChild!.getBoundingClientRect().height).toBe(300);
 	});
 });

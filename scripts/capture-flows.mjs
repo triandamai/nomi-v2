@@ -274,6 +274,7 @@ function startMockApi() {
 			return json({ plan: { id: 'starter', name: 'Starter', monthly_tokens: 1_000_000, custom_quota: false }, month: '2026-12', tokens_used: 180_000, can_upgrade: true });
 		}
 		if (path === '/api/notifications/unread') return json({ unread: 2, latest: null });
+		if (path.startsWith('/api/routines')) return json({ error: 'unavailable' }, 503);
 		if (path === '/api/orgs') {
 			return json({
 				orgs: [
@@ -988,7 +989,7 @@ const CAPTURE_SPECS = [
 		auth: true,
 		path: '/',
 		act: async (page) => {
-			const wsBtn = page.getByRole('button', { name: /Personal/i });
+			const wsBtn = page.getByRole('button', { name: /Kopi Kita Studio|Personal/i });
 			if (await wsBtn.count()) await wsBtn.first().click();
 			await page.waitForTimeout(220);
 		},
@@ -1357,6 +1358,13 @@ const CAPTURE_SPECS = [
 				await page.waitForTimeout(450);
 			}
 		},
+	},
+	{
+		key: 'INBOX-03/schedule-error',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/schedule',
 	},
 ];
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { playIcons } from '$lib/ui/iconMotion';
 	import type { Component } from 'svelte';
 	import { Activity, ArrowRightLeft, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, FileCode2, FolderKanban, HardDrive, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Trophy, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
@@ -108,6 +109,8 @@
 		if (await send('/preferences', { language: next })) location.reload();
 		else toasts.show({ kind: 'error', title: m.language_failed() });
 	}
+
+	$effect(() => playIcons(document));
 </script>
 
 <svelte:head><title>{title} · {m.admin_title()} · {m.app_name()}</title></svelte:head>

@@ -235,7 +235,7 @@ describe('Links and sources', () => {
 		expect(items[0].id).toBe('answer-1-1');
 		expect(items[1].textContent).toContain('2');
 		expect(container.querySelector('svg.lucide-file-text')).not.toBeNull();
-		expect(container.querySelector('svg.lucide-globe')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-compass')).not.toBeNull();
 		await expect.element(page.getByRole('link', { name: 'Kos Mawar Tebet — kamar AC' })).toHaveAttribute('href', 'https://kosku.id/mawar');
 		expect(mono(page.getByText('kosku.id').element())).toContain('Geist Mono');
 	});
@@ -269,7 +269,7 @@ describe('Mentions', () => {
 	it('shows a file mention in mono with its icon', async () => {
 		const { container } = await render(MentionFile, { name: 'rent-2026.xlsx', icon: FileSpreadsheet });
 		expect(mono(page.getByText('rent-2026.xlsx').element())).toContain('Geist Mono');
-		expect(container.querySelector('svg.lucide-file-spreadsheet')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-file-chart-column')).not.toBeNull();
 	});
 
 	const options = [

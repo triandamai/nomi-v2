@@ -185,6 +185,17 @@ const ICONS = [
 	'database', 'rocket', 'circle-alert', 'check', 'x', 'settings', 'users', 'arrow-up-right',
 ];
 
+const DRAWN: Record<string, string> = {
+	folder: 'folder-kanban',
+	wallet: 'hand-coins',
+	'git-fork': 'route',
+	inbox: 'mail-check',
+	mic: 'audio-lines',
+	'git-branch': 'route',
+	globe: 'compass',
+	database: 'boxes',
+};
+
 describe('Space, radius and icons section', () => {
 	it('is one section of three bordered blocks', async () => {
 		await page.viewport(1512, 900);
@@ -232,13 +243,13 @@ describe('Space, radius and icons section', () => {
 			expect(tile.classList).toContain('bg-surface');
 			expect(tile.classList).toContain('text-text-2');
 			const svg = tile.querySelector('svg')!;
-			expect(svg.classList, tile.dataset.iconTile).toContain(`lucide-${tile.dataset.iconTile}`);
+			expect(svg.classList, tile.dataset.iconTile).toContain(`lucide-${DRAWN[tile.dataset.iconTile!] ?? tile.dataset.iconTile}`);
 			expect(box(svg).width).toBe(16);
 		}
 		for (const size of [16, 14, 12]) {
 			const caption = page.getByText(`${size}px`, { exact: true }).element();
 			const icon = caption.previousElementSibling!.querySelector('svg') ?? caption.previousElementSibling!;
-			expect(icon.classList).toContain('lucide-folder');
+			expect(icon.classList).toContain('lucide-folder-kanban');
 			expect(box(icon).width).toBe(size);
 			expect(caption.parentElement!.classList).toContain('text-text');
 		}

@@ -31,7 +31,7 @@ test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sh
 	await page.getByRole('button', { name: 'Open navigation menu' }).click();
 	const drawer = page.getByRole('dialog', { name: 'Main' });
 	await expect(drawer.getByRole('link', { name: 'Crew' })).toHaveAttribute('aria-current', 'page');
-	await expect(drawer.getByRole('navigation', { name: 'Primary sections' }).getByRole('link')).toHaveText(['Home', 'Crew', 'Apps', 'Inbox']);
+	await expect(drawer.getByRole('navigation', { name: 'Primary sections' }).getByRole('link')).toHaveText(['Home', 'Crew', 'Schedule', 'Apps', 'Inbox']);
 	await page.keyboard.press('Escape');
 	await expect(drawer).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /Menu kopi susu/ })).toBeVisible();

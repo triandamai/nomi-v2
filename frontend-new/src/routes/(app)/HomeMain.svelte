@@ -355,7 +355,7 @@
 			>
 				<Icon icon={PanelLeftOpen} size={18} />
 				{#if unread > 0}
-					<span class="hm-unread-dot" aria-label="{unread} unread"></span>
+					<span class="hm-unread-dot" aria-label={m.inbox_waiting({ count: unread })}></span>
 				{/if}
 			</button>
 		{/if}

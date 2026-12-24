@@ -54,6 +54,7 @@
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import ProfileButton from './ProfileButton.svelte';
 	import NewAgentDialog from './NewAgentDialog.svelte';
 	import CustomAgentDialog, { type ManagedAgent } from './CustomAgentDialog.svelte';
 	import MobileDrawer, { type DrawerCrewEntry, type DrawerGroupEntry, type DrawerWorkspace } from './MobileDrawer.svelte';
@@ -221,13 +222,15 @@
 			? 'home'
 			: path.startsWith('/chat')
 				? 'chats'
-				: path.startsWith('/projects')
-					? 'projects'
-					: path.startsWith('/inbox')
-						? 'inbox'
-						: path.startsWith('/settings')
-							? 'settings'
-							: 'none',
+				: path.startsWith('/schedule')
+					? 'schedule'
+					: path.startsWith('/projects')
+						? 'projects'
+						: path.startsWith('/inbox')
+							? 'inbox'
+							: path.startsWith('/settings')
+								? 'settings'
+								: 'none',
 	);
 	const activeCrewQuery = $derived(page.url.searchParams.get('crew'));
 	const activeAgentQuery = $derived(page.url.searchParams.get('agent'));
@@ -1063,7 +1066,10 @@
 	});
 
 	function toggleTheme() {
-		const next: Theme = resolvedTheme === 'dark' ? 'light' : 'dark';
+		pickTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+	}
+
+	function pickTheme(next: Theme) {
 		if (rootEl) {
 			rootEl.setAttribute('data-theme-switching', '');
 			void rootEl.offsetHeight;
@@ -1193,30 +1199,34 @@
 		<AppShell
 			{railOpen}
 			{topbar}
-			onBackdropClick={isAppsHub ? () => (railOpen = false) : undefined}
+			onBackdropClick={() => (railOpen = false)}
 		>
 		{#snippet spine()}
 			<AppSpine
 				active={activeSpine}
+				current={page.url.pathname + page.url.search}
+				onCurrent={() => (railOpen = !railOpen)}
 				{streaming}
 				{unread}
-				{railOpen}
-				theme={resolvedTheme}
-				{personName}
-				{initials}
 				labels={{
 					appName: m.app_name(),
 					home: m.nav_home(),
 					chats: m.nav_chats(),
+					schedule: m.nav_schedule(),
 					projects: m.nav_projects(),
 					inbox: m.nav_inbox(),
-					settings: m.nav_settings(),
-					search: 'Search (Cmd+K)',
 				}}
-				onSearch={openSearch}
-				onToggleRail={() => (railOpen = !railOpen)}
-				onToggleTheme={toggleTheme}
-			/>
+			>
+				{#snippet profile()}
+					<ProfileButton
+						name={personName || m.nav_account()}
+						{initials}
+						active={activeSpine === 'settings'}
+						dark={resolvedTheme === 'dark'}
+						onTheme={pickTheme}
+					/>
+				{/snippet}
+			</AppSpine>
 		{/snippet}
 
 		{#snippet rail()}
