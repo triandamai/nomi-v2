@@ -23,7 +23,7 @@
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
-	import { allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
+	import { type ThreadEntry, allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
 	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
 	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
@@ -35,6 +35,10 @@
 	import ChatMoveDialog from '$lib/chat/ChatMoveDialog.svelte';
 	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import V4Button from '$lib/ui/primitives/Button.svelte';
+	import { Asking } from './asking.svelte';
+	import { buildNowText, offersBuild } from './buildNow';
+	import { openQuestions } from './openQuestions';
+	import QuestionPanel from '$lib/ui/blocks/QuestionPanel.svelte';
 	import V4Prose from '$lib/ui/primitives/Prose.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import FileChip from '$lib/ui/blocks/FileChip.svelte';
@@ -58,7 +62,7 @@
 	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
+	import { answersText, imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
@@ -117,8 +121,9 @@
 		after?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
+		buildable?: boolean;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -342,6 +347,12 @@
 			};
 		}),
 	);
+	const questions = $derived(pending.length > 0 || working ? null : openQuestions(entries, language));
+	const askingKey = $derived(questions?.key);
+	const asking = $derived.by(() => (askingKey ? untrack(() => new Asking(questions?.questions ?? [])) : null));
+	const answering = $derived(asking && !asking.parked ? asking : null);
+	const answersSoFar = $derived(asking && questions ? answersText(questions.asked.map((question) => ({ question })), asking.answers) : '');
+	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
 	const modelLabel = $derived(models.flatMap((group) => group.models).find((option) => option.chosen)?.label ?? data.model?.label ?? data.models.current?.label);
 	const canUseCredits = $derived(data.models.groups.some((group) => group.source === 'nomi' && group.models.some((option) => option.enabled)));
@@ -1221,13 +1232,19 @@
 	// Scrolling: new things follow while the person is at the latest; scrolled up, they're counted
 	// on the pill and the NEW divider marks where they start. The person's own message brings them back.
 	let lastTop = 0;
+	let lastRoom = 0;
+	let lastLength = 0;
 	function onscroll() {
 		if (!scroller) return;
 		const { scrollTop, scrollHeight, clientHeight } = scroller;
 		if (scrollTop < 240) void loadOlder();
 		const left = scrollHeight - scrollTop - clientHeight;
+		const reflowed = scrollHeight < lastLength || clientHeight !== lastRoom;
 		const wentUp = scrollTop < lastTop && left > 4;
 		lastTop = scrollTop;
+		lastRoom = clientHeight;
+		lastLength = scrollHeight;
+		if (wentUp && reflowed && atLatest) return jumpToLatest();
 		if (wentUp) atLatest = false;
 		else if (left < 80) atLatest = true;
 		if (atLatest) unseen = 0;
@@ -1256,6 +1273,13 @@
 				unseen += added;
 			}
 		});
+	});
+
+	$effect(() => {
+		if (!scroller) return;
+		const resized = new ResizeObserver(() => atLatest && scroller?.scrollTo({ top: scroller.scrollHeight }));
+		resized.observe(scroller);
+		return () => resized.disconnect();
 	});
 
 	async function loadOlder() {
@@ -1588,6 +1612,39 @@
 		void send(body, { note });
 	}
 
+	function onlyAsks(entry: Extract<ThreadEntry, { type: 'reply' }>): boolean {
+		return [entry.message, ...entry.cards].some((message) => message.id === questions?.from.id) && (entry.quiet || !entry.message.content.trim());
+	}
+
+	const answerHint = $derived(answering ? (answering.current.options.length > 0 ? m.clarify_instead() : m.clarify_your_answer_hint()) : undefined);
+
+	$effect(() => {
+		if (draft.trim() && asking) untrack(() => (asking.parked = true));
+	});
+
+	function writeBox(text: string) {
+		if (answering) answering.typed = text;
+		else draft = text;
+	}
+
+	function pickAnswer(title: string) {
+		if (!answering) return;
+		if (answering.pick(title)) submit(answersSoFar);
+		else if (!phone && answering.current.options.length === 0) field?.focus();
+	}
+
+	function answer(text: string) {
+		if (!answering) return;
+		const called = mentionedAgents(text, data.crew.rows.map((row) => ({ agent: lookForName(row.name).agent, name: row.name })));
+		if (called.length > 0) submit(text);
+		else if (answering.next()) submit(answersSoFar);
+	}
+
+	function setQuestionsAside() {
+		if (asking) asking.parked = true;
+		if (!phone) field?.focus();
+	}
+
 	/** Sends without the pictures the model can't see; they're deleted, never sent. */
 	function sendTextOnly() {
 		visionOpen = false;
@@ -1809,6 +1866,39 @@
 		{#if glyph}<span class="cv-v4-note-ic" aria-hidden="true"><Icon icon={glyph} size={13} /></span>{/if}
 		<span>{text}</span>
 	</p>
+{/snippet}
+
+{#snippet askPanel()}
+	{#if asking && questions}
+		{@const by = lookForName(questions.from.name)}
+		{#if answering}
+			<QuestionPanel
+				question={answering.current}
+				step={answering.step}
+				total={answering.questions.length}
+				picked={answering.picked}
+				who={by}
+				onpick={pickAnswer}
+				onback={() => asking.back()}
+				onclose={setQuestionsAside}
+			/>
+		{:else}
+			{@const left = asking.questions.length - asking.step}
+			<div class="cv-parked">
+				<Mascot agent={by.agent} shape={by.shape} tone={by.tone} size={20} live />
+				<span>{left === 1 ? m.phone_clarify_waiting_one() : m.phone_clarify_waiting({ count: String(left) })}</span>
+				<V4Button size="sm" onclick={() => (asking.parked = false)}>{m.phone_clarify_answer()}</V4Button>
+			</div>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet boxAction()}
+	{#if canBuildNow}
+		<V4Button size="sm" variant={asking ? 'ghost' : 'primary'} onclick={() => submit(buildNowText(answersSoFar))}>{m.chat_build_now()}</V4Button>
+	{:else}
+		<V4Button size="sm" variant="ghost" onclick={() => submit(m.clarify_skip_message())}>{m.clarify_skip_all()}</V4Button>
+	{/if}
 {/snippet}
 
 {#snippet v4CodeQuote()}
@@ -2377,6 +2467,7 @@
 							{#if continued && message.created_at > continued.after}
 								{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
 							{/if}
+							{#if !onlyAsks(entry)}
 							{#if phone}
 								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
 								<MobileChatActionBar
@@ -2398,6 +2489,7 @@
 									onregenerateWith={entry.latest && !working ? (key) => void regenerateWith(message.id, key) : undefined}
 									onshare={() => share(message.id)}
 								/>
+							{/if}
 							{/if}
 							{#if entry.followUps.length > 0 && !working}
 								<div class="cv-v4-followups">
@@ -2645,14 +2737,19 @@
 		</div>
 		{#if phone}
 			{#if quote}<div class="px-4 pb-2">{@render v4CodeQuote()}</div>{/if}
-			<MobileChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
+			{#if !questions}
+				<MobileChatFlows {flows} {entries} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
+			{/if}
 			<AuraChatComposer
 				phone
-				layout={pane ? 'stacked' : 'pill'}
-				bind:value={draft}
+				layout={pane || questions ? 'stacked' : 'pill'}
+				bind:value={() => (answering ? answering.typed : draft), writeBox}
+				top={questions ? askPanel : undefined}
+				action={canBuildNow || questions ? boxAction : undefined}
+				answering={answering ? { ready: answering.ready, label: answering.last ? m.clarify_send() : m.clarify_next() } : undefined}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
+				placeholder={answerHint ?? placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
 				busy={working}
 				pickerAbove
 				noticeText={flows.notice ?? undefined}
@@ -2666,7 +2763,7 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => submit(text)}
+				onsend={(text) => (answering ? answer(text) : submit(text))}
 				onstop={stop}
 				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
 				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
@@ -2676,11 +2773,14 @@
 		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
 			{@render v4CodeQuote()}
 			<AuraChatComposer
-				layout={pane ? 'stacked' : 'pill'}
-				bind:value={draft}
+				layout={pane || questions ? 'stacked' : 'pill'}
+				bind:value={() => (answering ? answering.typed : draft), writeBox}
+				top={questions ? askPanel : undefined}
+				action={canBuildNow || questions ? boxAction : undefined}
+				answering={answering ? { ready: answering.ready, label: answering.last ? m.clarify_send() : m.clarify_next() } : undefined}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : undefined)}
+				placeholder={answerHint ?? placeholder ?? (pane ? m.workspace_chat_placeholder() : undefined)}
 				busy={working}
 				pickerAbove
 				enterSends={page.data.chat?.enterSends ?? true}
@@ -2694,7 +2794,7 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => submit(text)}
+				onsend={(text) => (answering ? answer(text) : submit(text))}
 				onstop={stop}
 				onmodel={(key) => void useModel(key)}
 				onthinking={(level) => void useThinking(level)}
@@ -3193,6 +3293,24 @@
 		touch-action: manipulation;
 		-webkit-tap-highlight-color: transparent;
 		transition: transform var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+
+	:global([data-short-viewport]) .cv-v4-m-pane-scroller {
+		padding-block: 8px;
+	}
+
+	.cv-parked {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-body);
+	}
+
+	.cv-parked span:not(:first-child) {
+		min-width: 0;
+		flex: 1;
 	}
 
 	.cv-v4-m-jump-btn:active {

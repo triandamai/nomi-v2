@@ -54,7 +54,13 @@ describe('initViewport browser', () => {
 		expect(document.documentElement.style.getPropertyValue('--viewport-height')).toBe('844px');
 		expect(document.documentElement.style.getPropertyValue('--viewport-top')).toBe('0px');
 
+		expect(document.documentElement.hasAttribute('data-short-viewport')).toBe(false);
+		mockVV.height = 400;
+		listeners.get('resize')?.();
+		expect(document.documentElement.hasAttribute('data-short-viewport')).toBe(true);
+
 		cleanup();
+		expect(document.documentElement.hasAttribute('data-short-viewport')).toBe(false);
 		expect(mockVV.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
 		expect(mockVV.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
 	});

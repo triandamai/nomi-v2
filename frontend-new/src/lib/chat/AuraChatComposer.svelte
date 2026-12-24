@@ -64,6 +64,9 @@
 		attached?: boolean;
 		blocked?: string | true;
 		describedBy?: string;
+		top?: Snippet;
+		action?: Snippet;
+		answering?: { ready: boolean; label: string };
 	};
 
 	let {
@@ -97,10 +100,13 @@
 		attached = false,
 		blocked,
 		describedBy,
+		top,
+		action,
+		answering,
 	}: Props = $props();
 
 	const id = $props.id();
-	const canSend = $derived((value.trim().length > 0 || attached) && !blocked);
+	const canSend = $derived((answering ? answering.ready : value.trim().length > 0 || attached) && !blocked);
 	const hintId = $derived(typeof blocked === 'string' ? `${id}-blocked` : describedBy);
 
 	const HIDDEN_SUMMON = new Set<CrewId>(['personality', 'supervisor']);
@@ -268,6 +274,12 @@
 		if (!canSend) return;
 		voice.stop();
 		const raw = value.trim();
+		if (answering) {
+			mention = null;
+			closeMenus();
+			onsend(raw);
+			return;
+		}
 		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
 		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;
 		onsend(text);
@@ -371,11 +383,11 @@
 		bind:this={field}
 		bind:value
 		placeholder={effectivePlaceholder}
-		aria-label={m.composer_field()}
+		aria-label={answering ? m.clarify_your_answer() : m.composer_field()}
 		aria-autocomplete="list"
 		aria-controls={picking ? `${id}-mentions` : undefined}
 		aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
-		rows={layout === 'stacked' ? 2 : 1}
+		rows={layout === 'stacked' && !answering ? 2 : 1}
 		enterkeyhint="send"
 		{onkeydown}
 		oninput={findMention}
@@ -502,7 +514,7 @@
 			type="button"
 			class="ac-send-btn"
 			data-ready={canSend ? 'true' : undefined}
-			aria-label={m.composer_send()}
+			aria-label={answering ? answering.label : m.composer_send()}
 			aria-describedby={hintId}
 			aria-disabled={!canSend ? 'true' : undefined}
 			disabled={!canSend}
@@ -541,15 +553,17 @@
 		data-multiline={multiline ? 'true' : undefined}
 	>
 		{#if layout === 'stacked'}
-			<div class="ac-stacked" data-nv-composer-inner>
+			<div class="ac-stacked" data-nv-composer-inner data-answering={answering ? 'true' : undefined}>
+				{@render top?.()}
 				{@render promptField()}
-				<div class="ac-stacked-bar">
+				<div class="ac-stacked-bar" data-action={action ? 'true' : undefined}>
 					<div class="ac-stacked-left">
 						{@render attachBtn()}
 						{@render modelPickerSlot()}
 					</div>
 					<span class="ac-spacer"></span>
 					<div class="ac-stacked-right">
+						{#if action}<div class="ac-action">{@render action()}</div>{/if}
 						{@render micBtn()}
 						{@render sendOrStopBtn()}
 					</div>
@@ -679,6 +693,27 @@
 		white-space: normal;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+	}
+
+	.ac-stacked[data-answering='true'] .ac-input {
+		min-height: 24px;
+	}
+
+	.ac-action {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	@media (pointer: coarse) {
+		.ac-action :global(.nv-btn) {
+			position: relative;
+		}
+
+		.ac-action :global(.nv-btn)::after {
+			position: absolute;
+			content: '';
+			inset: -6px 0;
+		}
 	}
 
 	.ac-stacked .ac-input::placeholder {
@@ -1180,6 +1215,20 @@
 		.ac-pill .ac-picker-wrap :global(.mp-trigger) {
 			padding-inline: 8px;
 			gap: 2px;
+		}
+	}
+
+	@container (max-width: 400px) {
+		.ac-stacked-bar[data-action='true'] :global(:is(.mp-trigger-name, .mp-trigger-think, .ac-model-pill-name)) {
+			position: absolute;
+			overflow: hidden;
+			width: 1px;
+			height: 1px;
+			clip-path: inset(50%);
+		}
+
+		.ac-stacked-bar[data-action='true'] .ac-model-pill {
+			padding-inline: 8px;
 		}
 	}
 

@@ -2,7 +2,7 @@
 	import { ArrowUpRight, Calendar, Check, CornerDownRight, Eye, FileText, HardDrive, Info, Mail, Plug, ShieldCheck, Table, Unplug } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
-	import { answersText, formText, type ReplyBlock } from '$lib/adapters/blocks';
+	import { formText, type ReplyBlock } from '$lib/adapters/blocks';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -133,24 +133,12 @@
 					<button type="button" class="rb-answered">
 						<span class="rb-answered-icon" aria-hidden="true"><Icon icon={Check} size={13} /></span>
 						<span class="rb-answered-title">
-							{block.questions.length === 1 ? 'Answered 1 question' : `Answered ${block.questions.length} questions`}
+							{block.questions.length === 1 ? m.clarify_asked_one() : m.clarify_asked({ count: String(block.questions.length) })}
 						</span>
 						<span class="rb-answered-meta">{answered[block.key] ?? block.asked.join(' · ')}</span>
 					</button>
-				{:else if !phone}
-					<ClarifyCard
-						kind="questions"
-						agent={block.agent}
-						title={block.title}
-						questions={block.questions.map((q, idx) => ({
-							topic: q.topic ?? (block.questions.length > 1 ? `Question ${idx + 1}` : undefined),
-							title: q.title,
-							multiple: q.multiple,
-							other: q.other,
-							options: q.options.map((opt) => ({ title: opt.title, detail: opt.detail, recommended: opt.recommended })),
-						}))}
-						onSubmit={(picked) => send(block.key, answersText(block.asked.map((question) => ({ question })), picked))}
-					/>
+				{:else}
+					<p class="rb-waiting">{m.clarify_waiting()}</p>
 				{/if}
 			{:else if block.kind === 'approval'}
 				{@const status = decided[block.key] ?? block.status}
@@ -496,6 +484,12 @@
 				transform: translateY(6px);
 			}
 		}
+	}
+
+	.rb-waiting {
+		margin: 0;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-meta);
 	}
 
 	.rb-answered {

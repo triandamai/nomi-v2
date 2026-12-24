@@ -1,3 +1,5 @@
+const SHORT = 480;
+
 /**
  * Keeps CSS custom properties (--viewport-height and --viewport-top) synchronized
  * with the browser's visual viewport.
@@ -37,6 +39,8 @@ export function initViewport(): () => void {
 			document.documentElement.style.setProperty('--viewport-height', `${window.innerHeight}px`);
 			document.documentElement.style.setProperty('--viewport-top', '0px');
 		}
+
+		document.documentElement.toggleAttribute('data-short-viewport', (vv?.height ?? window.innerHeight) < SHORT);
 
 		if (isAppLayout()) {
 			resetWindowScroll();
@@ -92,6 +96,7 @@ export function initViewport(): () => void {
 	window.addEventListener('focusout', onFocus);
 
 	return () => {
+		document.documentElement.removeAttribute('data-short-viewport');
 		if (vv) {
 			vv.removeEventListener('resize', update);
 			vv.removeEventListener('scroll', update);

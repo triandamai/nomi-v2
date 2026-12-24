@@ -15,6 +15,11 @@ describe('reply blocks', () => {
 		});
 	});
 
+	it('passes on what the crew recommends and why they ask', () => {
+		const [block] = replyBlocks(reply([{ kind: 'questions', questions: [{ question: 'Who uses it?', helper: 'Decides whether it needs accounts.', options: [{ label: 'Only me', recommended: true }, { label: 'A team', recommended: false }], multiple: false }] }]), { language: 'en' });
+		expect(block).toMatchObject({ questions: [{ helper: 'Decides whether it needs accounts.', options: [{ title: 'Only me', recommended: true }, { title: 'A team' }] }] });
+	});
+
 	it('shows a project made from the chat, a web app unless it says otherwise', () => {
 		const made = replyBlocks(reply([{ kind: 'project_link', project_id: 'p1', session_id: 's1', name: 'Booking page' }, { kind: 'project_link', project_id: 'p2', session_id: 's2', name: 'Pitch deck', project_type: 'presentation' }]), { language: 'en' });
 		expect(made).toEqual([

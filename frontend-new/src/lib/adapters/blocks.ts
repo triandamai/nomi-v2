@@ -430,7 +430,7 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 		const key = `${message.id}-${index}`;
 		switch (block.kind) {
 			case 'questions': {
-				const questions = list<{ question: string; options: { label: string; detail?: string | null }[]; multiple?: boolean }>(block.questions);
+				const questions = list<{ question: string; helper?: string | null; options: { label: string; detail?: string | null; recommended?: boolean }[]; multiple?: boolean }>(block.questions);
 				items.push({
 					kind: 'clarify',
 					key,
@@ -440,10 +440,11 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 					questions: questions.map((question, number) => ({
 						topic: m.clarify_topic({ number: String(number + 1) }),
 						title: question.question,
+						...(question.helper && { helper: question.helper }),
 						multiple: question.multiple === true,
 						// "Something else…" on every one-of-many question: the answer goes back as text (D4).
 						other: question.multiple !== true,
-						options: question.options.map((option) => ({ title: option.label, ...(option.detail && { detail: option.detail }) })),
+						options: question.options.map((option) => ({ title: option.label, ...(option.detail && { detail: option.detail }), ...(option.recommended && { recommended: true }) })),
 					})),
 				});
 				break;
