@@ -1986,6 +1986,8 @@
 	"config_agent_loop_turn_concurrency_hint": "Per worker. 20 when empty.",
 	"config_agent_loop_build_concurrency": "Builds at once",
 	"config_agent_loop_build_concurrency_hint": "Per worker, project chats and background builds each. 20 when empty.",
+	"config_agent_loop_build_order": "How a new project is built",
+	"config_agent_loop_build_order_hint": "relay: plan and design first, then Koda builds. build_first: Koda builds straight from the request. Projects that exist keep theirs.",
 	"config_agent_loop_turn_time_limit_secs": "Turn time limit (seconds)",
 	"config_agent_loop_turn_time_limit_secs_hint": "A turn still running after this is stopped. 600 when empty.",
 	"config_agent_loop_delegation_time_limit_secs": "Background task time limit (seconds)",

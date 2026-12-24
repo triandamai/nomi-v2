@@ -295,7 +295,7 @@ pub async fn create_project(
                 return Err(hit.message());
             }
             sqlx::query_scalar(
-                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime, build_order) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
             )
             .bind(user_id)
             .bind(session_id)
@@ -303,6 +303,7 @@ pub async fn create_project(
             .bind(description)
             .bind(stack)
             .bind(runtime)
+            .bind(nomi_settings::config::new_project_build_order().await)
             .fetch_one(&mut **conn)
             .await
             .map_err(db_error)?

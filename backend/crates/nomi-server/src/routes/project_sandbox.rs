@@ -91,18 +91,25 @@ pub struct SandboxResponse {
     /// Whether there is a build to preview (`BuildState::ready_to_preview`). Until then the page
     /// starts neither the sandbox nor the browser's runtime.
     pub preview_ready: bool,
+    pub starter: bool,
 }
 
 async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
     let config = sandbox_config().await;
-    let (found, preview_ready) = {
+    let (found, preview_ready, starter) = {
         let mut conn = state.pool.acquire().await.map_err(internal)?;
         let found = availability(&mut conn, project_id, Some(user_id), config.as_ref()).await.map_err(internal)?;
         let ready = match &found {
             Some(_) => nomi_agent_coding::runtime::build_state(&mut conn, project_id).await.map_err(internal)?.ready_to_preview(),
             None => false,
         };
-        (found, ready)
+        let starter = sqlx::query_scalar("SELECT template IS NOT NULL AND version = 0 FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(internal)?
+            .unwrap_or(false);
+        (found, ready, starter)
     };
     let Availability { runtime, status, available, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
     let sandbox_state = status.as_ref().map_or(SandboxState::None, |s| s.state);
@@ -127,6 +134,7 @@ async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<S
         preview_url,
         error,
         preview_ready,
+        starter,
     })
 }
 

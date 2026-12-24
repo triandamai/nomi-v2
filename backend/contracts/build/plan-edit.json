@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "Kasir Warung Kopi",
+  "parts": {
+    "assumed": [
+      "Bayar pakai tunai dan QRIS"
+    ],
+    "data": "Pesanan dan menu. Hanya kamu yang bisa melihat",
+    "existing": null,
+    "look": {
+      "colors": [
+        "#6B4226",
+        "#F6EFE7"
+      ],
+      "font": "Plus Jakarta Sans",
+      "summary": "Hangat, cokelat"
+    },
+    "not_included": [
+      "Stok bahan"
+    ],
+    "pages": [
+      {
+        "detail": null,
+        "id": "p1",
+        "name": "Menu",
+        "status": "todo",
+        "why": null
+      },
+      {
+        "detail": "Jumlah bahan yang tersisa",
+        "id": "p2",
+        "name": "Stok",
+        "status": "left_out",
+        "why": "Butuh data bahan dulu"
+      }
+    ],
+    "purpose": "Mencatat pesanan dan uang masuk tiap hari",
+    "technical": "SvelteKit, satu tabel pesanan"
+  }
+}

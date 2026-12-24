@@ -1,0 +1,7 @@
+{
+  "agent_display_name": "Koda",
+  "agent_session_id": "00000000-0000-4000-8000-000000000007",
+  "detail": null,
+  "kind": "AgentPhaseChanged",
+  "phase": "slow"
+}

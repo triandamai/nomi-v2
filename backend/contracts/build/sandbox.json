@@ -1,0 +1,10 @@
+{
+  "available": true,
+  "error": null,
+  "phase": "running",
+  "preview_ready": true,
+  "preview_url": "https://preview.example",
+  "runtime": "sandbox",
+  "starter": true,
+  "state": "running"
+}

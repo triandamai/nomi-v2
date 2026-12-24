@@ -124,6 +124,8 @@ pub const SMTP: SectionDef = SectionDef {
     ],
 };
 
+pub const BUILD_ORDERS: &[&str] = &["relay", "build_first"];
+
 pub const AGENT_LOOP: SectionDef = SectionDef {
     name: "agent_loop",
     fields: &[
@@ -133,6 +135,7 @@ pub const AGENT_LOOP: SectionDef = SectionDef {
         field("delegation_time_limit_secs", "DELEGATION_TIME_LIMIT_SECS", Kind::Number),
         // How many of a project's issues the crew works at once (issue board → Ready to dev).
         saved_only("issues_per_project", Kind::Number),
+        field("build_order", "NEW_PROJECT_BUILD_ORDER", Kind::Choice(BUILD_ORDERS)),
     ],
 };
 
@@ -854,6 +857,11 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
         fields if fields.is_empty() => SandboxSetup::Ready,
         fields => SandboxSetup::Missing { fields },
     }
+}
+
+pub async fn new_project_build_order() -> &'static str {
+    let chosen = current(&AGENT_LOOP).await.get("build_order");
+    BUILD_ORDERS.iter().find(|order| chosen.as_deref() == Some(**order)).copied().unwrap_or(BUILD_ORDERS[0])
 }
 
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {

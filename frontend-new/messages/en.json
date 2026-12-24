@@ -6890,5 +6890,7 @@
 	"studio_use_look_question": "Use this look for your app?",
 	"studio_use_look_explain": "Koda changes the colours and fonts first, then the layout. Your pages and data stay as they are, and the version you have now is kept.",
 	"studio_look_sent": "Koda is putting this look on your app",
-	"studio_koda_busy": "Koda is still working on something. Try again when that's done."
+	"studio_koda_busy": "Koda is still working on something. Try again when that's done.",
+	"admin_cfg_agent_loop_build_concurrency": "Builds at once",
+	"admin_cfg_agent_loop_build_order": "How a new project is built"
 }

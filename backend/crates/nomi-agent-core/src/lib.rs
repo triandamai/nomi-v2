@@ -11,6 +11,7 @@ pub mod build_intent;
 pub mod chat_project;
 pub mod chat_title;
 pub mod code_interactor;
+pub use nomi_tool::build;
 pub use nomi_tool::content_block;
 pub mod context;
 pub mod crew;

@@ -74,7 +74,7 @@ const PHASE_WRITING_REPLY: &str = "writing_reply";
 const PHASE_WAITING: &str = "waiting";
 /// The provider couldn't be reached: the detail is `{"attempt", "max", "retry_at"}`.
 const PHASE_RETRYING: &str = "retrying";
-const PHASE_SLOW: &str = "slow";
+pub const PHASE_SLOW: &str = "slow";
 const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// A command runs in the project: the detail is `{"command", "started_at"}`.
 const PHASE_RUNNING_COMMAND: &str = "running_command";

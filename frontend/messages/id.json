@@ -1986,6 +1986,8 @@
 	"config_agent_loop_turn_concurrency_hint": "Per worker. 20 bila kosong.",
 	"config_agent_loop_build_concurrency": "Pembuatan proyek bersamaan",
 	"config_agent_loop_build_concurrency_hint": "Per worker, untuk chat proyek dan pengerjaan di belakang layar masing-masing. 20 bila kosong.",
+	"config_agent_loop_build_order": "Cara proyek baru dibangun",
+	"config_agent_loop_build_order_hint": "relay: rencana dan desain dulu, baru Koda membangun. build_first: Koda langsung membangun dari permintaannya. Proyek yang sudah ada tidak berubah.",
 	"config_agent_loop_turn_time_limit_secs": "Batas waktu giliran (detik)",
 	"config_agent_loop_turn_time_limit_secs_hint": "Giliran yang masih berjalan setelah ini dihentikan. 600 bila kosong.",
 	"config_agent_loop_delegation_time_limit_secs": "Batas waktu tugas latar (detik)",

@@ -119,11 +119,13 @@ pub async fn move_to_new_project_with_mode(
     .fetch_one(&mut *tx)
     .await?;
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
-    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime) VALUES ($1, $2, $3, $4) RETURNING id")
+    let build_order = nomi_settings::config::new_project_build_order().await;
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime, build_order) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(user_id)
         .bind(project_session_id)
         .bind(&name)
         .bind(runtime)
+        .bind(build_order)
         .fetch_one(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content) VALUES ($1, $2, $3)")

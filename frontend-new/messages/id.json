@@ -6890,5 +6890,7 @@
 	"studio_use_look_question": "Pakai tampilan ini di aplikasimu?",
 	"studio_use_look_explain": "Koda mengganti warna dan font dulu, lalu tata letaknya. Halaman dan datamu tetap sama, dan versi yang sekarang tetap tersimpan.",
 	"studio_look_sent": "Koda sedang memasang tampilan ini di aplikasimu",
-	"studio_koda_busy": "Koda masih mengerjakan yang lain. Coba lagi setelah selesai."
+	"studio_koda_busy": "Koda masih mengerjakan yang lain. Coba lagi setelah selesai.",
+	"admin_cfg_agent_loop_build_concurrency": "Proses bangun bersamaan",
+	"admin_cfg_agent_loop_build_order": "Cara proyek baru dibangun"
 }

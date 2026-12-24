@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use nomi_agent_core::build::Delivery;
 use nomi_auth::extractor::AuthClaims;
 
 use crate::app::AppState;
@@ -16,11 +17,13 @@ use crate::app::AppState;
 #[derive(Serialize)]
 pub struct QueuedAsk {
     pub id: Uuid,
+    pub message_id: Option<Uuid>,
     pub text: String,
     pub who: String,
     pub mine: bool,
     /// running, next or queued.
     pub state: &'static str,
+    pub when: Delivery,
     pub created_at: DateTime<Utc>,
     /// When the worker picked the ask up; only a running ask has one.
     pub started_at: Option<DateTime<Utc>>,
@@ -29,22 +32,54 @@ pub struct QueuedAsk {
 #[derive(Serialize)]
 pub struct Queue {
     pub asks: Vec<QueuedAsk>,
+    pub ahead: Option<i64>,
 }
 
-type Row = (Uuid, String, String, Uuid, String, DateTime<Utc>, Option<DateTime<Utc>>);
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    message_id: Option<Uuid>,
+    text: String,
+    who: String,
+    user_id: Uuid,
+    status: String,
+    delivery: Delivery,
+    created_at: DateTime<Utc>,
+    claimed_at: Option<DateTime<Utc>>,
+}
+
+pub async fn ahead_of(pool: &sqlx::PgPool, session_id: Uuid) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH mine AS (SELECT lane, priority, created_at FROM turn_jobs WHERE session_id = $1 AND status = 'pending' ORDER BY priority DESC, created_at LIMIT 1) \
+         SELECT (SELECT count(DISTINCT j.session_id) FROM turn_jobs j \
+                 WHERE j.status = 'pending' AND j.lane = mine.lane AND j.session_id <> $1 AND (j.priority, mine.created_at) > (mine.priority, j.created_at) \
+                   AND NOT EXISTS (SELECT 1 FROM turn_jobs r WHERE r.session_id = j.session_id AND r.status = 'processing')) \
+         FROM mine WHERE NOT EXISTS (SELECT 1 FROM turn_jobs r WHERE r.session_id = $1 AND r.status = 'processing')",
+    )
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await
+}
+
+async fn answer(state: &AppState, me: Uuid, session_id: Uuid) -> Result<Json<Queue>, (StatusCode, &'static str)> {
+    let failed = |_: sqlx::Error| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the queue");
+    let asks = queue_of(&state.pool, me, session_id).await.map_err(failed)?;
+    let ahead = ahead_of(&state.pool, session_id).await.map_err(failed)?;
+    Ok(Json(Queue { asks, ahead }))
+}
 
 /// The asks still waiting or running in the chat, in the order they'll be answered.
 pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result<Vec<QueuedAsk>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT j.id, j.text, \
-                COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)), \
-                ci.user_id, j.status, j.created_at, j.claimed_at \
+        "SELECT j.id, j.message_id, j.text, \
+                COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS who, \
+                ci.user_id, j.status, j.delivery, j.created_at, j.claimed_at \
          FROM turn_jobs j \
          JOIN channel_identities ci ON ci.id = j.sender_channel_identity_id \
          LEFT JOIN user_profiles up ON up.user_id = ci.user_id \
          LEFT JOIN web_credentials w ON w.user_id = ci.user_id \
          LEFT JOIN google_identities g ON g.user_id = ci.user_id \
-         WHERE j.session_id = $1 AND j.status IN ('pending', 'processing') \
+         WHERE j.session_id = $1 AND j.status IN ('pending', 'processing') AND j.origin = 'person' \
          ORDER BY (j.status = 'processing') DESC, j.priority DESC, j.created_at",
     )
     .bind(session_id)
@@ -53,8 +88,8 @@ pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result
     let mut next_given = false;
     Ok(rows
         .into_iter()
-        .map(|(id, text, who, user_id, status, created_at, claimed_at)| {
-            let state = if status == "processing" {
+        .map(|row| {
+            let state = if row.status == "processing" {
                 "running"
             } else if !next_given {
                 next_given = true;
@@ -62,8 +97,17 @@ pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result
             } else {
                 "queued"
             };
-            let started_at = if state == "running" { claimed_at } else { None };
-            QueuedAsk { id, text, who, mine: user_id == me, state, created_at, started_at }
+            QueuedAsk {
+                id: row.id,
+                message_id: row.message_id,
+                text: row.text,
+                who: row.who,
+                mine: row.user_id == me,
+                state,
+                when: row.delivery,
+                created_at: row.created_at,
+                started_at: if state == "running" { row.claimed_at } else { None },
+            }
         })
         .collect())
 }
@@ -71,8 +115,7 @@ pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result
 /// `GET /api/sessions/:id/queue`
 pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(session_id): Path<Uuid>) -> Result<Json<Queue>, (StatusCode, &'static str)> {
     super::sessions::authorize_session_access(&state.pool, claims.sub, session_id).await?;
-    let asks = queue_of(&state.pool, claims.sub, session_id).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the queue"))?;
-    Ok(Json(Queue { asks }))
+    answer(&state, claims.sub, session_id).await
 }
 
 /// `POST /api/sessions/:id/queue/:job_id/first`: answer this waiting ask next. Anyone who can
@@ -85,7 +128,7 @@ pub async fn move_first(
     super::sessions::authorize_session_access(&state.pool, claims.sub, session_id).await?;
     super::sessions::refuse_project_viewer(&state.pool, claims.sub, session_id).await?;
     let moved = sqlx::query(
-        "UPDATE turn_jobs SET priority = (SELECT COALESCE(MAX(priority), 0) + 1 FROM turn_jobs WHERE session_id = $1 AND status = 'pending') \
+        "UPDATE turn_jobs SET delivery = 'next', priority = (SELECT COALESCE(MAX(priority), 0) + 1 FROM turn_jobs WHERE session_id = $1 AND status = 'pending') \
          WHERE id = $2 AND session_id = $1 AND status = 'pending'",
     )
     .bind(session_id)
@@ -99,8 +142,7 @@ pub async fn move_first(
     if let Some(publisher) = crate::project_events::publisher() {
         let _ = publisher.try_publish_to(&format!("chat/{session_id}/stream"), &nomi_realtime::StreamEnvelope::QueueChanged);
     }
-    let asks = queue_of(&state.pool, claims.sub, session_id).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the queue"))?;
-    Ok(Json(Queue { asks }))
+    answer(&state, claims.sub, session_id).await
 }
 
 /// `DELETE /api/sessions/:id/queue/:job_id`: remove a waiting ask from the line. Anyone who can
@@ -127,6 +169,5 @@ pub async fn remove(
     if let Some(publisher) = crate::project_events::publisher() {
         let _ = publisher.try_publish_to(&format!("chat/{session_id}/stream"), &nomi_realtime::StreamEnvelope::QueueChanged);
     }
-    let asks = queue_of(&state.pool, claims.sub, session_id).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the queue"))?;
-    Ok(Json(Queue { asks }))
+    answer(&state, claims.sub, session_id).await
 }

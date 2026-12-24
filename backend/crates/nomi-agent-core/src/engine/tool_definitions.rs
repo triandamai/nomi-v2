@@ -145,10 +145,11 @@ pub(super) fn read_plan_tool_definition() -> ToolDefinition {
 pub(super) fn parse_questions(input: &serde_json::Value) -> Result<(crate::content_block::ContentBlock, String), String> {
     let block = crate::content_block::ContentBlock::Questions {
         intro: input.get("intro").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+        blocking: true,
         questions: serde_json::from_value(input.get("questions").cloned().unwrap_or_default())
             .map_err(|e| format!("questions must be a list of {{question, options}}: {e}"))?,
     };
-    let crate::content_block::ContentBlock::Questions { intro, questions } = &block else { unreachable!() };
+    let crate::content_block::ContentBlock::Questions { intro, questions, .. } = &block else { unreachable!() };
     match questions.len() {
         0 => return Err("ask a question".to_string()),
         n if n > MAX_QUESTIONS_PER_CARD => return Err(format!("ask at most {MAX_QUESTIONS_PER_CARD} questions in one card: the ones that matter most")),

@@ -39,6 +39,10 @@ pub fn sandbox_changed_envelope(phase: &str) -> serde_json::Value {
     json!({ "kind": "SandboxChanged", "phase": phase })
 }
 
+pub fn preview_ready_envelope(version: i64, ok: bool) -> serde_json::Value {
+    json!({ "kind": "PreviewReady", "version": version, "ok": ok })
+}
+
 type SandboxObserver = Box<dyn Fn(Uuid, &str) + Send + Sync>;
 
 static SANDBOX_OBSERVER: OnceLock<SandboxObserver> = OnceLock::new();
