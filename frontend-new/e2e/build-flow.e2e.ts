@@ -266,11 +266,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-settings.png');
 
-		const closeBtn = page.getByRole('button', { name: 'Close' }).first();
-		if (await closeBtn.isVisible().catch(() => false)) {
-			await closeBtn.click();
-		}
-
+		await openTool(page, 'Preview');
 		const shareBtn = page.getByRole('button', { name: 'Share', exact: true }).first();
 		await shareBtn.click();
 		const shareDialog = page.getByRole('dialog');
