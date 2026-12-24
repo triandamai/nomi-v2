@@ -139,28 +139,20 @@ pub(crate) async fn embed_query_cached_with_timeout(
     Some(embedding)
 }
 
-pub async fn try_retrieve_memories(
-    conn: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+pub async fn embed_query(embedding_provider: &dyn nomi_embedding::EmbeddingProvider, text: &str) -> Option<Vec<f32>> {
+    embed_query_cached_with_timeout(embedding_provider, text, QUERY_EMBED_TIMEOUT).await
+}
+
+pub async fn recall(
+    conn: &mut PoolConnection<Postgres>,
     embedding_provider: &dyn nomi_embedding::EmbeddingProvider,
-    user_id: uuid::Uuid,
-    text: &str,
+    user_id: Uuid,
+    query: &[f32],
     learned_by: Option<&str>,
 ) -> Vec<RetrievedMemory> {
     const MEMORY_RETRIEVAL_LIMIT: i64 = 5;
-    let Some(embedding) = embed_query_cached_with_timeout(embedding_provider, text, QUERY_EMBED_TIMEOUT).await else {
-        return Vec::new();
-    };
-    retrieve_relevant_memories(
-        conn,
-        user_id,
-        &embedding,
-        embedding_provider.provider_name(),
-        embedding_provider.model_id(),
-        MEMORY_RETRIEVAL_LIMIT,
-        learned_by,
-    )
-    .await
-    .unwrap_or_default()
+    let (provider, model) = (embedding_provider.provider_name(), embedding_provider.model_id());
+    retrieve_relevant_memories(conn, user_id, query, provider, model, MEMORY_RETRIEVAL_LIMIT, learned_by).await.unwrap_or_default()
 }
 
 /// Recalled memories, best first, as many as fit in `budget` tokens (the person's memory budget).

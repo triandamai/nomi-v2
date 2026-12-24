@@ -223,7 +223,6 @@ impl AskedCommand {
     }
 }
 
-/// `run_command` for an agent without a sandbox of its own to wake: the project's open page runs it.
 pub async fn run_command(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: Value) -> Result<String, String> {
     let asked = AskedCommand::read(conn, user_id, &input).await?;
     if !runner_online(conn, asked.project_id).await.map_err(|e| e.to_string())? {
@@ -238,8 +237,6 @@ pub async fn run_command(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inp
     }
 }
 
-/// Queues a validated command in `project_runs` and waits until the active runtime (either the
-/// browser WebContainer or a remote sandbox worker) finishes it or goes offline.
 pub async fn queue_and_wait_run(pool: &PgPool, project_id: Uuid, words: &[String], timeout: Duration, in_sandbox: bool) -> Result<CommandStatus, String> {
     let mut run = {
         let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;

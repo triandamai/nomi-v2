@@ -144,11 +144,6 @@ fn extract_project_id(task: &str) -> Option<Uuid> {
     task.strip_prefix("Project ")?.split_once(':').map(|(id, _)| id.trim()).and_then(|id| id.parse().ok())
 }
 
-/// Runs the delegation-processing worker loop forever: claims pending `agent_delegations` (via
-/// LISTEN/NOTIFY with a polling fallback, mirroring worker.rs's turn_jobs loop), spawns each
-/// concurrently up to `build_concurrency` so one long Koda build never blocks other
-/// delegations, and posts the agent's own answer.
-/// Deliberately does NOT take the conversational session's advisory lock (see the design spec) — this must never block a user's live conversation.
 pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3Config>, settings_key: [u8; 32], http_client: reqwest::Client, database_url: String, project_storage: nomi_storage::ProjectStore) {
     let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
         Ok(listener) => listener,

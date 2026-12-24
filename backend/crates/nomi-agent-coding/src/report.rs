@@ -178,6 +178,7 @@ pub async fn finish_build(conn: &mut PgConnection, delegation_id: Uuid, session_
             .bind(project_id)
             .execute(&mut *conn)
             .await?;
+        nomi_agent_core::journey::mark(conn, project_id, nomi_agent_core::journey::Moment::FirstVersion).await;
     }
     Ok(report)
 }

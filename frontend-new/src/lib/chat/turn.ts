@@ -69,7 +69,6 @@ export type LiveTurn = {
 	startedAt: number | null;
 	/** Who's answering (a crew member Nomi handed it to). */
 	agent: string | null;
-	/** Each agent's own thinking and reply this turn, in the order they started. */
 	streams: AgentStream[];
 	settling: Settling[];
 	/** The agent sessions working this turn: who, on what model (said with its thinking phase), and since when. */

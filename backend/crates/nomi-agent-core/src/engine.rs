@@ -74,6 +74,8 @@ const PHASE_WRITING_REPLY: &str = "writing_reply";
 const PHASE_WAITING: &str = "waiting";
 /// The provider couldn't be reached: the detail is `{"attempt", "max", "retry_at"}`.
 const PHASE_RETRYING: &str = "retrying";
+const PHASE_SLOW: &str = "slow";
+const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// A command runs in the project: the detail is `{"command", "started_at"}`.
 const PHASE_RUNNING_COMMAND: &str = "running_command";
 /// How many times a model call is tried before the turn gives up.
@@ -246,6 +248,12 @@ pub async fn run_agent_turn(
     outcome
 }
 
+fn last_words_of_the_person(messages: &[LlmMessage]) -> String {
+    let said = messages.iter().rev().find(|m| m.role == LlmRole::User);
+    let text = said.and_then(|m| m.content.iter().find_map(|b| if let ContentBlock::Text { text } = b { Some(text.clone()) } else { None }));
+    text.unwrap_or_default()
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_agent_turn_in_reply(
     db: &mut Db,
@@ -338,26 +346,25 @@ async fn run_agent_turn_in_reply(
     // What the person lets Nomi do with memory (Settings → Memory).
     let memory_settings = crate::memory_settings::load(&mut **conn, user_id).await;
     let memory_reach = crate::personal_crew::memory_reach(&mut **conn, user_id, agent.agent_type().as_ref()).await;
-    let memories = if agent.uses_memory() && memory_reach != crate::personal_crew::MemoryReach::None {
-        let last_user_text = messages
-            .iter()
-            .rev()
-            .find(|m| m.role == LlmRole::User)
-            .and_then(|m| m.content.iter().find_map(|b| match b {
-                ContentBlock::Text { text } => Some(text.clone()),
-                _ => None,
-            }))
-            .unwrap_or_default();
-        if should_retrieve_memories(&last_user_text) {
+    let recalls = agent.uses_memory() && memory_reach != crate::personal_crew::MemoryReach::None;
+    let asked = recalls.then(|| last_words_of_the_person(&messages)).filter(|text| should_retrieve_memories(text));
+    let query = match &asked {
+        Some(text) => {
+            db.rest();
             let embed_started = std::time::Instant::now();
-            let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text, memory_reach.only_learned_by(agent.agent_type().as_ref())).await;
+            let query = memory::embed_query(embedding_provider, text).await;
             timings.embed_ms = embed_started.elapsed().as_millis() as u64;
-            memory::within_budget(found, memory_settings.memory_budget)
-        } else {
-            Vec::new()
+            query
         }
-    } else {
-        Vec::new()
+        None => None,
+    };
+    let conn = db.conn().await?;
+    let memories = match query {
+        Some(query) => {
+            let found = memory::recall(conn, embedding_provider, user_id, &query, memory_reach.only_learned_by(agent.agent_type().as_ref())).await;
+            memory::within_budget(found, memory_settings.memory_budget)
+        }
+        None => Vec::new(),
     };
 
     // The agent's own prompt, then anything only this kind of request needs (domain_context).
@@ -377,15 +384,7 @@ async fn run_agent_turn_in_reply(
 
     // Sora's verified self-improving Design RAG memory (<= 300 tokens, tenant-isolated + global craft).
     let design_memory_block = if agent.uses_design_memory() {
-        let last_user_text = messages
-            .iter()
-            .rev()
-            .find(|m| m.role == LlmRole::User)
-            .and_then(|m| m.content.iter().find_map(|b| match b {
-                ContentBlock::Text { text } => Some(text.clone()),
-                _ => None,
-            }))
-            .unwrap_or_default();
+        let last_user_text = last_words_of_the_person(&messages);
         let brief_hint = crate::design_brief::latest(&mut **conn, session_id)
             .await
             .ok()
@@ -457,23 +456,12 @@ async fn run_agent_turn_in_reply(
     // And the notes the crew pinned for each other here.
     let notes_board_block = crate::crew_talk::notes_board(&mut **conn, session_id).await;
     let chat_project_block = chat_project.as_ref().map(|(project_id, name)| crate::chat_project::prompt_line(*project_id, name));
-    let latest_turn_query = messages
-        .iter()
-        .rev()
-        .find(|m| m.role == LlmRole::User)
-        .and_then(|m| {
-            m.content.iter().find_map(|b| match b {
-                ContentBlock::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-        })
-        .unwrap_or("");
     let project_crew_context_block = crate::project_crew_context::prompt_for_turn(
         &mut **conn,
         user_id,
         chat_project.as_ref().map(|(id, _)| *id),
         agent.agent_type().as_ref(),
-        latest_turn_query,
+        &last_words_of_the_person(&messages),
     )
     .await;
     // In an issue's own chat: which issue, who has it, and what else runs beside it.
@@ -599,35 +587,51 @@ async fn run_agent_turn_in_reply(
         }
         db.rest();
         let llm_started = std::time::Instant::now();
-        let response = loop {
-            let streamed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let result = match nomi_llm::asked_by(&agent_type, provider.complete_stream(request.clone())).await {
-                Err(e) => Err(e),
-                Ok(stream) => match mqtt {
-                    Some((publisher, turn_job_id)) => {
-                        use futures_util::StreamExt;
-                        // LlmEventStream requires 'static (boxed as `dyn Stream + Send`, no
-                        // lifetime), so this clones the publisher handle (cheap) rather than
-                        // capturing the `&MqttPublisher` borrow.
-                        let publisher = publisher.clone();
-                        let streamed = streamed.clone();
-                        let published = stream.then(move |event_result| {
+        let mut asked_if_slow = false;
+        let (response, first_word_at) = loop {
+            let streamed = std::sync::Arc::new(std::sync::OnceLock::new());
+            let first_word = streamed.clone();
+            let ask = async {
+                match nomi_llm::asked_by(&agent_type, provider.complete_stream(request.clone())).await {
+                    Err(e) => Err(e),
+                    Ok(stream) => match mqtt {
+                        Some((publisher, turn_job_id)) => {
+                            use futures_util::StreamExt;
                             let publisher = publisher.clone();
                             let streamed = streamed.clone();
-                            async move {
-                                if let Ok(event) = &event_result {
-                                    streamed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                    let envelope = StreamEnvelope::Delta { turn_job_id, agent_session_id: Some(agent_session_id), event: event.clone() };
-                                    // Best-effort: an MQTT publish failure never fails the turn.
-                                    let _ = publisher.publish(session_id, &envelope).await;
+                            let published = stream.then(move |event_result| {
+                                let publisher = publisher.clone();
+                                let streamed = streamed.clone();
+                                async move {
+                                    if let Ok(event) = &event_result {
+                                        streamed.get_or_init(chrono::Utc::now);
+                                        let envelope = StreamEnvelope::Delta { turn_job_id, agent_session_id: Some(agent_session_id), event: event.clone() };
+                                        let _ = publisher.publish(session_id, &envelope).await;
+                                    }
+                                    event_result
                                 }
-                                event_result
-                            }
-                        });
-                        nomi_llm::collect_stream(Box::pin(published)).await
+                            });
+                            nomi_llm::collect_stream(Box::pin(published)).await
+                        }
+                        None => nomi_llm::collect_stream(stream).await,
+                    },
+                }
+            };
+            tokio::pin!(ask);
+            let quick = match asked_if_slow {
+                true => None,
+                false => tokio::time::timeout(SLOW_AFTER, &mut ask).await.ok(),
+            };
+            let result = match quick {
+                Some(result) => result,
+                None => {
+                    if let (Some((publisher, _)), false, false) = (mqtt, asked_if_slow, first_word.get().is_some()) {
+                        let who = Some((agent_type.to_string(), Some(agent.display_name().into_owned())));
+                        let _ = publisher.publish(session_id, &phase_envelope(agent_session_id, PHASE_SLOW, None, None, provider.model_label(), who)).await;
                     }
-                    None => nomi_llm::collect_stream(stream).await,
-                },
+                    asked_if_slow = true;
+                    ask.await
+                }
             };
             match result {
                 Ok(response) => {
@@ -640,9 +644,9 @@ async fn run_agent_turn_in_reply(
                         output_tokens = response.output_tokens,
                         "agent received LLM completion"
                     );
-                    break response;
+                    break (response, first_word.get().copied());
                 }
-                Err(e) if e.is_retryable() && attempt < LLM_MAX_ATTEMPTS && !streamed.load(std::sync::atomic::Ordering::Relaxed) => {
+                Err(e) if e.is_retryable() && attempt < LLM_MAX_ATTEMPTS && first_word.get().is_none() => {
                     let delay = retry_delay(attempt);
                     tracing::warn!(%session_id, attempt, error = %e, "model call failed; retrying in {delay:?}");
                     let retry_at = chrono::Utc::now() + chrono::Duration::from_std(delay).unwrap_or_default();
@@ -672,6 +676,9 @@ async fn run_agent_turn_in_reply(
         timings.steps += 1;
         timings.llm_ms += llm_started.elapsed().as_millis() as u64;
         let conn = db.conn().await?;
+        if let (0, Some((project_id, _)), Some(at)) = (turn_idx, &chat_project, first_word_at) {
+            crate::journey::mark_at(conn, *project_id, crate::journey::Moment::FirstWord, at).await;
+        }
 
         // The LLM call is the slow step, so this is where a stop most often lands: drop the
         // response instead of replying or running its tools.

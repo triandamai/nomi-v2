@@ -6689,5 +6689,20 @@
 	"seo_audit_autopilot_soon": "Later, Nomi will check your site after every change and fix what it finds. For now, run the audit yourself.",
 	"seo_audit_autopilot_was_on": "You turned this on before, but it wasn’t running yet. Your choice is saved for when it’s ready.",
 	"panel_load_failed": "This page didn’t load",
-	"panel_load_failed_detail": "Check your connection, then try again."
+	"panel_load_failed_detail": "Check your connection, then try again.",
+	"admin_journey_title": "From prompt to link",
+	"admin_journey_note": "The middle time across new projects, counted from the first message.",
+	"admin_journey_empty": "No new projects in this period yet.",
+	"admin_journey_col_moment": "Moment",
+	"admin_journey_col_time": "Time",
+	"admin_journey_col_reached": "Projects",
+	"admin_journey_reached": "{count} of {total}",
+	"admin_journey_first_word": "First word of the answer",
+	"admin_journey_opened": "Project opened",
+	"admin_journey_preview": "Preview running",
+	"admin_journey_first_page": "First page written",
+	"admin_journey_first_version": "First version ready",
+	"admin_journey_first_link": "First link",
+	"admin_journey_stops": "Stops before the first version",
+	"admin_journey_cost": "AI cost per first version"
 }

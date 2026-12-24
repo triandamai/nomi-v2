@@ -225,8 +225,6 @@ pub async fn process_turn(
         return Ok(TurnOutcome { session_id, reply, message_id: Some(message_id) });
     }
 
-    // A stalled model or tool must never hold the chat (or the worker, which runs turns one at a
-    // time) forever: past the limit the turn is dropped and fails like any other error below.
     let limit = match queue::lane_of(pool, turn_job_id).await? {
         Lane::Chat => turn_time_limit().await,
         Lane::Build => delegation_time_limit().await,
@@ -556,19 +554,20 @@ async fn run_locked_turn(
             let agent = match build_target {
                 Some(nomi_agent_core::crew::DESIGN_AGENT_TYPE) => design.clone().expect("design enabled when chosen as build target"),
                 Some(_) => planning.clone().expect("planning enabled when chosen as build target"),
-                None => {
-                    let agent = if mqtt.is_some() && routing::is_casual_chitchat(text) {
-                        tracing::info!("fast-pathed casual chitchat message directly to default agent");
-                        registry.default_agent()
-                    } else {
-                        routing::classify_intent_for(db, provider, registry, catalog, Some(user_id), text).await
-                    };
-                    // In a project chat, anything that isn't clearly for another agent is about the project.
-                    match &planning {
-                        Some(planning) if in_project && agent.agent_type() == registry.default_agent().agent_type() => planning.clone(),
-                        _ => agent,
-                    }
+                None if in_project => {
+                    let stage = nomi_agent_core::build_flow::facts(conn, session_id).await?.stage(design.is_some());
+                    let wanted = routing::project_default(stage);
+                    registry
+                        .find(wanted)
+                        .filter(|_| !off.contains(wanted))
+                        .or_else(|| planning.clone())
+                        .unwrap_or_else(|| registry.default_agent())
                 }
+                None if mqtt.is_some() && routing::is_casual_chitchat(text) => {
+                    tracing::info!("fast-pathed casual chitchat message directly to default agent");
+                    registry.default_agent()
+                }
+                None => routing::classify_intent_for(db, provider, registry, catalog, Some(user_id), text).await,
             };
 
             if agent.agent_type() == registry.default_agent().agent_type() {

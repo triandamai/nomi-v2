@@ -94,9 +94,8 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
 
 async fn start_waiting(turns: &std::sync::Arc<Turns>, lane: Lane, slots: &Slots, finished: &std::sync::Arc<tokio::sync::Notify>) {
     loop {
-        // Read each time, so a change in Admin → Configuration applies to the next claim.
         let Some(slot) = slots.try_take(nomi_turn::concurrency(lane).await) else {
-            break; // every slot busy: a finishing turn wakes the loop again
+            break;
         };
         let claimed = match queue::claim_next(&turns.pool, lane).await {
             Ok(Some(job)) => job,
@@ -147,7 +146,7 @@ async fn start_waiting(turns: &std::sync::Arc<Turns>, lane: Lane, slots: &Slots,
 
     loop {
         let Some(slot) = slots.try_take(nomi_turn::concurrency(lane).await) else {
-            break; // every slot busy: a finishing turn or resume wakes the loop again
+            break;
         };
         let claimed = match nomi_turn::approval::claim_next(&turns.pool, lane).await {
             Ok(Some(job)) => job,

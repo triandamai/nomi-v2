@@ -525,6 +525,12 @@ pub fn search_files_tool_definition() -> ToolDefinition {
     }
 }
 
+async fn note_first_page(conn: &mut PgConnection, project_id: Uuid, paths: &[&str]) {
+    if paths.iter().any(|path| nomi_agent_core::journey::is_page(path)) {
+        nomi_agent_core::journey::mark(conn, project_id, nomi_agent_core::journey::Moment::FirstPage).await;
+    }
+}
+
 pub async fn write_file_typed(
     conn: &mut PgConnection,
     storage: &ProjectStore,
@@ -541,6 +547,7 @@ pub async fn write_file_typed(
         }
     };
     bump_files_version(conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    note_first_page(conn, ctx.project_id, &[path]).await;
     Ok(FileWriteResult {
         path: path.to_string(),
         content: content.to_string(),
@@ -761,6 +768,7 @@ pub async fn write_files_typed(
     }
     keep_blobs(conn, storage, project_id).await;
     bump_files_version(conn, project_id).await.map_err(|e| e.to_string())?;
+    note_first_page(conn, project_id, &written.iter().map(|file| file.path.as_str()).collect::<Vec<_>>()).await;
     Ok(written)
 }
 
@@ -815,6 +823,7 @@ pub async fn edit_file_typed(
     };
     save_file(conn, storage, ctx.project_id, &req.path, &updated).await?;
     bump_files_version(conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    note_first_page(conn, ctx.project_id, &[&req.path]).await;
     Ok(FileWriteResult {
         path: req.path,
         content: updated,

@@ -1,3 +1,4 @@
+pub mod admin_journeys;
 pub mod agent_permissions;
 pub mod agents;
 pub mod apps;

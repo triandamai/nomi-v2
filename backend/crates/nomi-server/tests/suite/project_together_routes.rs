@@ -154,7 +154,7 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
         .await
         .unwrap();
         let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, created_at, claimed_at) VALUES ($1, $2, $3, $4, now() - make_interval(mins => $5), CASE WHEN $4 = 'processing' THEN now() - interval '21 seconds' END) RETURNING id",
+            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, lane, created_at, claimed_at) VALUES ($1, $2, $3, $4, 'build', now() - make_interval(mins => $5), CASE WHEN $4 = 'processing' THEN now() - interval '21 seconds' END) RETURNING id",
         )
         .bind(session)
         .bind(identity)

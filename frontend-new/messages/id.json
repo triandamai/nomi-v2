@@ -6689,5 +6689,20 @@
 	"seo_audit_autopilot_soon": "Nanti Nomi mengecek situsmu setiap ada perubahan dan memperbaiki yang perlu. Untuk sekarang, jalankan audit sendiri dulu.",
 	"seo_audit_autopilot_was_on": "Kamu pernah menyalakan ini, tapi memang belum berjalan. Pilihanmu tersimpan sampai fiturnya siap.",
 	"panel_load_failed": "Halaman ini belum termuat",
-	"panel_load_failed_detail": "Cek koneksimu, lalu coba lagi."
+	"panel_load_failed_detail": "Cek koneksimu, lalu coba lagi.",
+	"admin_journey_title": "Dari permintaan sampai jadi link",
+	"admin_journey_note": "Waktu tengah dari semua proyek baru, dihitung dari pesan pertama.",
+	"admin_journey_empty": "Belum ada proyek baru di periode ini.",
+	"admin_journey_col_moment": "Momen",
+	"admin_journey_col_time": "Waktu",
+	"admin_journey_col_reached": "Proyek",
+	"admin_journey_reached": "{count} dari {total}",
+	"admin_journey_first_word": "Kata pertama jawaban",
+	"admin_journey_opened": "Proyek dibuka",
+	"admin_journey_preview": "Pratinjau jalan",
+	"admin_journey_first_page": "Halaman pertama ditulis",
+	"admin_journey_first_version": "Versi pertama siap",
+	"admin_journey_first_link": "Link pertama",
+	"admin_journey_stops": "Berhenti sebelum versi pertama",
+	"admin_journey_cost": "Biaya AI per versi pertama"
 }

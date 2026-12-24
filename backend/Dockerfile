@@ -27,6 +27,5 @@ COPY --from=builder /usr/local/bin/nomi-orchestrator /usr/local/bin/worker /usr/
 # MQTT_BROKER_HOST, MQTT_BROKER_PORT, RUN_WORKER_INLINE) is supplied by the
 # deployment environment, never baked into the image — see
 # crates/nomi-app/src/bin/nomi-orchestrator.rs for the full list this binary reads.
-# A web server runs the default command with RUN_WORKER_INLINE=false; an agent server runs `worker`.
 EXPOSE 8080
 CMD ["nomi-orchestrator"]

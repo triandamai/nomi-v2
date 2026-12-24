@@ -132,6 +132,7 @@ pub async fn enqueue(
     .bind(org_id_hint)
     .fetch_one(&mut **tx)
     .await?;
+    nomi_agent_core::journey::prompted(&mut **tx, session_id, id).await?;
 
     sqlx::query("SELECT pg_notify('turn_jobs_channel', $1)")
         .bind(id.to_string())
@@ -141,8 +142,6 @@ pub async fn enqueue(
     Ok(id)
 }
 
-/// The lane's next pending job (moved up first, then the oldest), marked 'processing'. A chat with a turn still running is skipped, so
-/// workers can run different chats at once while each chat's messages are answered in order.
 pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedJob>, TurnError> {
     if handover::requested() {
         return Ok(None);

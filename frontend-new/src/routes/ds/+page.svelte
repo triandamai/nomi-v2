@@ -701,7 +701,7 @@
 							title="Live shimmer vs finished"
 							responsive
 							align="stretch"
-							code={`<ThinkingTimeline working defaultOpen steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
+							code={`<ThinkingTimeline working labels={{ working: 'Building the menu page' }} meta="1m 12s" steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
@@ -713,6 +713,8 @@
 								<ThinkingTimeline
 									working={demoWorking}
 									elapsed="4s"
+									labels={{ working: 'Building the menu page' }}
+									meta={demoWorking ? '1m 12s' : undefined}
 									defaultOpen
 									steps={[
 										{ tool: 'Edited', target: 'QrisPromoBanner.svelte', kind: 'edit', added: 42, removed: 6, duration: '1.2s' },

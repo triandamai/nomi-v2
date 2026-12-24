@@ -20,6 +20,7 @@ pub mod delegation;
 pub mod craft_rules;
 pub mod design_approval;
 pub mod deck_runtime;
+pub mod journey;
 pub mod video_runtime;
 pub mod design_artifact;
 pub mod design_images;

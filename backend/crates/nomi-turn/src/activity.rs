@@ -102,6 +102,11 @@ pub async fn announce(pool: &PgPool, mqtt: &MqttPublisher, session_id: Uuid, use
         if let Some(settled) = settled_envelope(&envelope) {
             let _ = mqtt.publish(session_id, &settled).await;
         }
+        if let UserEnvelope::ChatActivity { project_id: Some(project_id), .. } = &envelope {
+            if let Ok(mut conn) = pool.acquire().await {
+                nomi_agent_core::journey::stopped(&mut conn, *project_id).await;
+            }
+        }
         let _ = mqtt.publish_to_user(user_id, &envelope).await;
     }
 }

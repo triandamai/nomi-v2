@@ -5,6 +5,8 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use nomi_agent_core::build_flow::Stage;
+use nomi_agent_core::crew::{CODING_AGENT_TYPE, PLANNING_AGENT_TYPE};
 use nomi_agent_core::{AgentRegistry, Db, DynamicAgent, SubAgent, TurnError};
 use nomi_agent_core::ToolCatalog;
 use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole};
@@ -72,6 +74,13 @@ pub(crate) fn is_casual_chitchat(text: &str) -> bool {
             | "thanks" | "thank you" | "thx" | "ty" | "makasih" | "terima kasih" | "makasih ya" | "terima kasih ya"
             | "bye" | "goodbye" | "dadah" | "see you"
     )
+}
+
+pub fn project_default(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Built => CODING_AGENT_TYPE,
+        _ => PLANNING_AGENT_TYPE,
+    }
 }
 
 /// `classify_intent` for `user_id`'s own crew: their own members join the admins' ones, and the
