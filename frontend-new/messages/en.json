@@ -6687,5 +6687,7 @@
 	"chat_slow": "Taking longer than usual, still on it",
 	"chat_connection_lost": "Connection lost. Your work keeps going",
 	"seo_audit_autopilot_soon": "Later, Nomi will check your site after every change and fix what it finds. For now, run the audit yourself.",
-	"seo_audit_autopilot_was_on": "You turned this on before, but it wasn’t running yet. Your choice is saved for when it’s ready."
+	"seo_audit_autopilot_was_on": "You turned this on before, but it wasn’t running yet. Your choice is saved for when it’s ready.",
+	"panel_load_failed": "This page didn’t load",
+	"panel_load_failed_detail": "Check your connection, then try again."
 }

@@ -95,24 +95,9 @@
 		type TurnPublishRequest,
 		type TurnQueueAsk,
 	} from './components/TurnQueueTray.svelte';
-	import DatabaseStudio from './DatabaseStudio.svelte';
-	import DeploymentsPanel, { type RunningPublishInfo } from './panels/DeploymentsPanel.svelte';
-	import MonitorUsagePanel from './panels/MonitorUsagePanel.svelte';
-	import IssuesPanel from './panels/IssuesPanel.svelte';
-	import DomainSeoPanel from './panels/DomainSeoPanel.svelte';
-	import BrandingPanel from './panels/BrandingPanel.svelte';
-	import SeoAuditPanel from './panels/SeoAuditPanel.svelte';
-	import FilesMediaPanel from './panels/FilesMediaPanel.svelte';
-	import EmailPanel from './panels/EmailPanel.svelte';
-	import ShowcasePanel from './panels/ShowcasePanel.svelte';
-	import AnalyticsPanel from './panels/AnalyticsPanel.svelte';
-	import RoadmapPanel from './panels/RoadmapPanel.svelte';
-	import PersonalizePanel from './panels/PersonalizePanel.svelte';
-	import MemoryPanel from './panels/MemoryPanel.svelte';
-	import SkillsPanel from './panels/SkillsPanel.svelte';
-	import AppMoreSettingsPanel from './panels/AppMoreSettingsPanel.svelte';
-	import SecretsPanel from './panels/SecretsPanel.svelte';
-	import TeamSettingsPanel from './panels/TeamSettingsPanel.svelte';
+	import type { RunningPublishInfo } from './panels/DeploymentsPanel.svelte';
+	import LazyPanel from './panels/LazyPanel.svelte';
+	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
@@ -2059,33 +2044,37 @@
 				: m.deploy_count({ name: ws.project.name, count: ws.rows.length })}
 			onclose={() => closeMobileSheet('deployments')}
 		>
-			<DeploymentsPanel
-				available={Boolean(ws.deploy?.available)}
-				liveUrl={ws.liveUrl}
-				shownUrl={ws.shownUrl}
-				rows={ws.rows}
-				nextNumber={ws.nextNumber}
-				role={ws.role}
-				running={runningPublish}
-				cancelling={ws.cancellingPublish}
-				{failure}
-				rollingBackId={ws.rollingBack ?? null}
-				onPublish={() => {
-					shutMobileSheet();
-					ws.confirming = true;
-				}}
-				onStopPublish={(id) => void ws.cancelPublish(id)}
-				onRollback={(id) => {
-					const row = ws.rows.find((one) => one.id === id);
-					if (row) rollingTo = { id: row.id, number: row.version };
-				}}
-				onFixFailure={fixPublishFailure}
-				onViewLog={() => {
-					shutMobileSheet();
-					mobileScreen = 'log';
-				}}
-				onRetry={() => void ws.refresh()}
-			/>
+			<LazyPanel name="deployments">
+				{#snippet children(DeploymentsPanel)}
+					<DeploymentsPanel
+						available={Boolean(ws.deploy?.available)}
+						liveUrl={ws.liveUrl}
+						shownUrl={ws.shownUrl}
+						rows={ws.rows}
+						nextNumber={ws.nextNumber}
+						role={ws.role}
+						running={runningPublish}
+						cancelling={ws.cancellingPublish}
+						{failure}
+						rollingBackId={ws.rollingBack ?? null}
+						onPublish={() => {
+							shutMobileSheet();
+							ws.confirming = true;
+						}}
+						onStopPublish={(id) => void ws.cancelPublish(id)}
+						onRollback={(id) => {
+							const row = ws.rows.find((one) => one.id === id);
+							if (row) rollingTo = { id: row.id, number: row.version };
+						}}
+						onFixFailure={fixPublishFailure}
+						onViewLog={() => {
+							shutMobileSheet();
+							mobileScreen = 'log';
+						}}
+						onRetry={() => void ws.refresh()}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2122,42 +2111,46 @@
 			subtitle={ownDomain ? ownDomain.hostname : m.pb_domain_sub()}
 			onclose={() => closeMobileSheet('domain')}
 		>
-			<DomainSeoPanel
-				mode="domain"
-				address={ws.address}
-				ownDomains={ws.ownDomains}
-				liveUrl={ws.liveUrl}
-				timeZone={ws.time.timeZone}
-				renaming={ws.renaming}
-				bind:subdomainName={ws.name}
-				subdomainCheck={ws.check}
-				savingSubdomain={ws.saving}
-				bind:newDomain={ws.newDomain}
-				domainBusy={ws.domainBusy}
-				domainError={ws.domainError}
-				removingDomain={ws.removingDomain}
-				onStartRenaming={ws.startRenaming}
-				onCancelRenaming={() => (ws.renaming = false)}
-				onSubdomainInput={ws.checkSoon}
-				onPickSuggestion={(picked) => {
-					ws.name = picked;
-					ws.checkSoon(picked);
-				}}
-				onSaveSubdomain={() => void ws.saveName()}
-				onAddDomain={async (hostname) => {
-					if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
-				}}
-				onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
-				onMakePrimary={(hostname) =>
-					void ws.domainAction('domainPrimary', hostname, m.domain_primary_done({ hostname }))}
-				onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
-				onConfirmRemoveDomain={async (hostname) => {
-					if (await ws.domainAction('domainRemove', hostname, m.domain_removed({ hostname }))) {
-						ws.removingDomain = null;
-					}
-				}}
-				onCancelRemoveDomain={() => (ws.removingDomain = null)}
-			/>
+			<LazyPanel name="domain">
+				{#snippet children(DomainSeoPanel)}
+					<DomainSeoPanel
+						mode="domain"
+						address={ws.address}
+						ownDomains={ws.ownDomains}
+						liveUrl={ws.liveUrl}
+						timeZone={ws.time.timeZone}
+						renaming={ws.renaming}
+						bind:subdomainName={ws.name}
+						subdomainCheck={ws.check}
+						savingSubdomain={ws.saving}
+						bind:newDomain={ws.newDomain}
+						domainBusy={ws.domainBusy}
+						domainError={ws.domainError}
+						removingDomain={ws.removingDomain}
+						onStartRenaming={ws.startRenaming}
+						onCancelRenaming={() => (ws.renaming = false)}
+						onSubdomainInput={ws.checkSoon}
+						onPickSuggestion={(picked) => {
+							ws.name = picked;
+							ws.checkSoon(picked);
+						}}
+						onSaveSubdomain={() => void ws.saveName()}
+						onAddDomain={async (hostname) => {
+							if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
+						}}
+						onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
+						onMakePrimary={(hostname) =>
+							void ws.domainAction('domainPrimary', hostname, m.domain_primary_done({ hostname }))}
+						onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
+						onConfirmRemoveDomain={async (hostname) => {
+							if (await ws.domainAction('domainRemove', hostname, m.domain_removed({ hostname }))) {
+								ws.removingDomain = null;
+							}
+						}}
+						onCancelRemoveDomain={() => (ws.removingDomain = null)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2165,35 +2158,39 @@
 			title={m.workspace_branding()}
 			onclose={() => closeMobileSheet('branding')}
 		>
-			<BrandingPanel
-				bind:tabTitle={ws.seoTitle}
-				bind:faviconUrl={ws.brandingFaviconUrl}
-				bind:linkTitle={ws.seoOgTitle}
-				bind:linkDescription={ws.seoOgDescription}
-				bind:linkImageUrl={ws.seoOgImageUrl}
-				bind:themeMode={ws.brandingTheme}
-				bind:accentColor={ws.brandingAccent}
-				bind:showBadge={ws.brandingShowBadge}
-				canHideBadge={ws.brandingCanHideBadge}
-				planName={ws.brandingPlanName}
-				fallbackTitle={ws.project.name}
-				fallbackDescription={ws.project.description ?? ''}
-				previewHost={ws.liveUrl
-					? ws.liveUrl.replace(/^https?:\/\//, '')
-					: (ws.address?.hostname ?? 'your-app.nomi.app')}
-				canEdit={ws.canEditSeo}
-				loading={ws.brandingLoading}
-				failed={ws.brandingFailed}
-				saving={ws.brandingSaving}
-				iconUploading={ws.brandingIconUploading}
-				bannerUploading={ws.seoUploading}
-				onRetry={() => void ws.loadBranding()}
-				onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
-				onRemoveIcon={() => void ws.removeBrandingIcon()}
-				onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
-				onRemoveBanner={() => void ws.removeSeoBanner()}
-				onSave={(payload) => void ws.saveBranding(payload)}
-			/>
+			<LazyPanel name="branding">
+				{#snippet children(BrandingPanel)}
+					<BrandingPanel
+						bind:tabTitle={ws.seoTitle}
+						bind:faviconUrl={ws.brandingFaviconUrl}
+						bind:linkTitle={ws.seoOgTitle}
+						bind:linkDescription={ws.seoOgDescription}
+						bind:linkImageUrl={ws.seoOgImageUrl}
+						bind:themeMode={ws.brandingTheme}
+						bind:accentColor={ws.brandingAccent}
+						bind:showBadge={ws.brandingShowBadge}
+						canHideBadge={ws.brandingCanHideBadge}
+						planName={ws.brandingPlanName}
+						fallbackTitle={ws.project.name}
+						fallbackDescription={ws.project.description ?? ''}
+						previewHost={ws.liveUrl
+							? ws.liveUrl.replace(/^https?:\/\//, '')
+							: (ws.address?.hostname ?? 'your-app.nomi.app')}
+						canEdit={ws.canEditSeo}
+						loading={ws.brandingLoading}
+						failed={ws.brandingFailed}
+						saving={ws.brandingSaving}
+						iconUploading={ws.brandingIconUploading}
+						bannerUploading={ws.seoUploading}
+						onRetry={() => void ws.loadBranding()}
+						onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
+						onRemoveIcon={() => void ws.removeBrandingIcon()}
+						onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
+						onRemoveBanner={() => void ws.removeSeoBanner()}
+						onSave={(payload) => void ws.saveBranding(payload)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2201,19 +2198,23 @@
 			title={m.seo_audit_title()}
 			onclose={() => closeMobileSheet('seo')}
 		>
-			<SeoAuditPanel
-				overview={ws.seoAudit}
-				loading={ws.seoAuditLoading}
-				failed={ws.seoAuditFailed}
-				running={ws.seoAuditRunning}
-				canEdit={ws.canEditSeo}
-				onRetry={() => void ws.loadSeoAudit()}
-				onRunAudit={() => void ws.runSeoAudit()}
-				onAskKoda={(check) => {
-					closeMobileSheet('seo');
-					ws.askKodaToFixSeoCheck(check);
-				}}
-			/>
+			<LazyPanel name="seo">
+				{#snippet children(SeoAuditPanel)}
+					<SeoAuditPanel
+						overview={ws.seoAudit}
+						loading={ws.seoAuditLoading}
+						failed={ws.seoAuditFailed}
+						running={ws.seoAuditRunning}
+						canEdit={ws.canEditSeo}
+						onRetry={() => void ws.loadSeoAudit()}
+						onRunAudit={() => void ws.runSeoAudit()}
+						onAskKoda={(check) => {
+							closeMobileSheet('seo');
+							ws.askKodaToFixSeoCheck(check);
+						}}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2221,18 +2222,22 @@
 			title={m.media_title()}
 			onclose={() => closeMobileSheet('media')}
 		>
-			<FilesMediaPanel
-				media={ws.mediaList}
-				loading={ws.mediaLoading}
-				failed={ws.mediaFailed}
-				uploading={ws.mediaUploading}
-				canEdit={ws.canEditSeo}
-				onRetry={() => void ws.loadMedia(ws.mediaFolder)}
-				onOpenFolder={(folder) => void ws.loadMedia(folder)}
-				onUpload={(files) => void ws.uploadMediaFiles(files)}
-				onCreateFolder={(name) => ws.createMediaFolder(name)}
-				onDelete={(ids) => void ws.deleteMediaItems(ids)}
-			/>
+			<LazyPanel name="media">
+				{#snippet children(FilesMediaPanel)}
+					<FilesMediaPanel
+						media={ws.mediaList}
+						loading={ws.mediaLoading}
+						failed={ws.mediaFailed}
+						uploading={ws.mediaUploading}
+						canEdit={ws.canEditSeo}
+						onRetry={() => void ws.loadMedia(ws.mediaFolder)}
+						onOpenFolder={(folder) => void ws.loadMedia(folder)}
+						onUpload={(files) => void ws.uploadMediaFiles(files)}
+						onCreateFolder={(name) => ws.createMediaFolder(name)}
+						onDelete={(ids) => void ws.deleteMediaItems(ids)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2240,23 +2245,27 @@
 			title={m.email_title()}
 			onclose={() => closeMobileSheet('email')}
 		>
-			<EmailPanel
-				projectId={ws.project.id}
-				overview={ws.emailOverview}
-				loading={ws.emailLoading}
-				failed={ws.emailFailed}
-				busy={ws.emailBusy}
-				canEdit={ws.canEditSeo}
-				onRetry={() => void ws.loadEmail()}
-				onRefresh={() => void ws.loadEmail()}
-				onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
-				onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
-				onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
-				onSendEmail={(input) => ws.sendProjectEmail(input)}
-				onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
-				onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
-				onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
-			/>
+			<LazyPanel name="email">
+				{#snippet children(EmailPanel)}
+					<EmailPanel
+						projectId={ws.project.id}
+						overview={ws.emailOverview}
+						loading={ws.emailLoading}
+						failed={ws.emailFailed}
+						busy={ws.emailBusy}
+						canEdit={ws.canEditSeo}
+						onRetry={() => void ws.loadEmail()}
+						onRefresh={() => void ws.loadEmail()}
+						onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
+						onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
+						onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
+						onSendEmail={(input) => ws.sendProjectEmail(input)}
+						onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
+						onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
+						onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2264,18 +2273,22 @@
 			title={m.showcase_title()}
 			onclose={() => closeMobileSheet('showcase')}
 		>
-			<ShowcasePanel
-				showcase={ws.showcaseDetail ?? data.showcase}
-				fallbackName={ws.project.name}
-				loading={ws.showcaseLoading}
-				failed={ws.showcaseFailed}
-				saving={ws.showcaseSaving}
-				uploading={ws.showcaseUploading}
-				onRetry={() => void ws.loadShowcaseDetail()}
-				onSave={(input) => ws.saveShowcaseDetail(input)}
-				onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
-				onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
-			/>
+			<LazyPanel name="showcase">
+				{#snippet children(ShowcasePanel)}
+					<ShowcasePanel
+						showcase={ws.showcaseDetail ?? data.showcase}
+						fallbackName={ws.project.name}
+						loading={ws.showcaseLoading}
+						failed={ws.showcaseFailed}
+						saving={ws.showcaseSaving}
+						uploading={ws.showcaseUploading}
+						onRetry={() => void ws.loadShowcaseDetail()}
+						onSave={(input) => ws.saveShowcaseDetail(input)}
+						onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
+						onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2283,14 +2296,18 @@
 			title={m.analytics_title()}
 			onclose={() => closeMobileSheet('analytics')}
 		>
-			<AnalyticsPanel
-				analytics={ws.analyticsData}
-				range={ws.analyticsRange}
-				loading={ws.analyticsLoading}
-				failed={ws.analyticsFailed}
-				onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
-				onRangeChange={(next) => void ws.loadAnalytics(next)}
-			/>
+			<LazyPanel name="analytics">
+				{#snippet children(AnalyticsPanel)}
+					<AnalyticsPanel
+						analytics={ws.analyticsData}
+						range={ws.analyticsRange}
+						loading={ws.analyticsLoading}
+						failed={ws.analyticsFailed}
+						onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
+						onRangeChange={(next) => void ws.loadAnalytics(next)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2298,24 +2315,28 @@
 			title={m.roadmap_title()}
 			onclose={() => closeMobileSheet('roadmap')}
 		>
-			<RoadmapPanel
-				data={ws.roadmapData}
-				loading={ws.roadmapLoading}
-				failed={ws.roadmapFailed}
-				busy={ws.roadmapBusy}
-				canEdit={ws.canEditSeo}
-				onretry={() => void ws.loadRoadmap()}
-				oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
-				onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
-				ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
-				oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
-				onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
-				ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
-				onaskkoda={(init, ms) => {
-					closeMobileSheet('roadmap');
-					ws.askKodaToBuildMilestone(init, ms);
-				}}
-			/>
+			<LazyPanel name="roadmap">
+				{#snippet children(RoadmapPanel)}
+					<RoadmapPanel
+						data={ws.roadmapData}
+						loading={ws.roadmapLoading}
+						failed={ws.roadmapFailed}
+						busy={ws.roadmapBusy}
+						canEdit={ws.canEditSeo}
+						onretry={() => void ws.loadRoadmap()}
+						oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
+						onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
+						ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
+						oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
+						onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
+						ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
+						onaskkoda={(init, ms) => {
+							closeMobileSheet('roadmap');
+							ws.askKodaToBuildMilestone(init, ms);
+						}}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2323,15 +2344,19 @@
 			title={m.personalize_title()}
 			onclose={() => closeMobileSheet('personalize')}
 		>
-			<PersonalizePanel
-				data={ws.personalizeData}
-				loading={ws.personalizeLoading}
-				failed={ws.personalizeFailed}
-				savingScope={ws.personalizeSaving}
-				canEdit={ws.canEditSeo}
-				onretry={() => void ws.loadPersonalize()}
-				onsave={(scope, content) => ws.savePersonalize(scope, content)}
-			/>
+			<LazyPanel name="personalize">
+				{#snippet children(PersonalizePanel)}
+					<PersonalizePanel
+						data={ws.personalizeData}
+						loading={ws.personalizeLoading}
+						failed={ws.personalizeFailed}
+						savingScope={ws.personalizeSaving}
+						canEdit={ws.canEditSeo}
+						onretry={() => void ws.loadPersonalize()}
+						onsave={(scope, content) => ws.savePersonalize(scope, content)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2339,17 +2364,21 @@
 			title={m.skills_title()}
 			onclose={() => closeMobileSheet('skills')}
 		>
-			<SkillsPanel
-				data={ws.skillsData}
-				loading={ws.skillsLoading}
-				failed={ws.skillsFailed}
-				busy={ws.skillsBusy}
-				canEdit={ws.canEditSeo}
-				onretry={() => void ws.loadSkills()}
-				oncreate={(input) => ws.createSkill(input)}
-				onupdate={(id, patch) => ws.updateSkill(id, patch)}
-				ondelete={(id) => ws.deleteSkill(id)}
-			/>
+			<LazyPanel name="skills">
+				{#snippet children(SkillsPanel)}
+					<SkillsPanel
+						data={ws.skillsData}
+						loading={ws.skillsLoading}
+						failed={ws.skillsFailed}
+						busy={ws.skillsBusy}
+						canEdit={ws.canEditSeo}
+						onretry={() => void ws.loadSkills()}
+						oncreate={(input) => ws.createSkill(input)}
+						onupdate={(id, patch) => ws.updateSkill(id, patch)}
+						ondelete={(id) => ws.deleteSkill(id)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2357,21 +2386,25 @@
 			title={m.memory_title()}
 			onclose={() => closeMobileSheet('memory')}
 		>
-			<MemoryPanel
-				data={ws.memoryDocsData}
-				loading={ws.memoryDocsLoading}
-				failed={ws.memoryDocsFailed}
-				saving={ws.memorySaving}
-				history={ws.memoryHistory}
-				historyLoading={ws.memoryHistoryLoading}
-				canEdit={ws.canEditSeo}
-				onretry={() => void ws.loadMemoryDocs()}
-				oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
-				onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
-				ondelete={(docId) => ws.deleteMemoryDoc(docId)}
-				onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
-				onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
-			/>
+			<LazyPanel name="memory">
+				{#snippet children(MemoryPanel)}
+					<MemoryPanel
+						data={ws.memoryDocsData}
+						loading={ws.memoryDocsLoading}
+						failed={ws.memoryDocsFailed}
+						saving={ws.memorySaving}
+						history={ws.memoryHistory}
+						historyLoading={ws.memoryHistoryLoading}
+						canEdit={ws.canEditSeo}
+						onretry={() => void ws.loadMemoryDocs()}
+						oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
+						onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
+						ondelete={(docId) => ws.deleteMemoryDoc(docId)}
+						onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
+						onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2379,14 +2412,18 @@
 			title={m.workspace_usage()}
 			onclose={() => closeMobileSheet('usage')}
 		>
-			<MonitorUsagePanel
-				mode="usage"
-				usage={ws.usage}
-				usageLoading={ws.usageLoading}
-				usageFailed={ws.usageFailed}
-				onUsageMonthChange={(month) => void ws.loadUsage(month)}
-				onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
-			/>
+			<LazyPanel name="usage">
+				{#snippet children(MonitorUsagePanel)}
+					<MonitorUsagePanel
+						mode="usage"
+						usage={ws.usage}
+						usageLoading={ws.usageLoading}
+						usageFailed={ws.usageFailed}
+						onUsageMonthChange={(month) => void ws.loadUsage(month)}
+						onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2394,16 +2431,20 @@
 			title={m.workspace_issues()}
 			onclose={() => closeMobileSheet('issues')}
 		>
-			<IssuesPanel
-				columns={ws.board}
-				loading={!ws.board && !ws.boardFailed}
-				failed={ws.boardFailed}
-				timeZone={ws.time.timeZone}
-				now={ws.now}
-				onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
-				onRetryIssue={(num) => void ws.retryIssue(num)}
-				onRetryLoad={() => void ws.loadBoard()}
-			/>
+			<LazyPanel name="issues">
+				{#snippet children(IssuesPanel)}
+					<IssuesPanel
+						columns={ws.board}
+						loading={!ws.board && !ws.boardFailed}
+						failed={ws.boardFailed}
+						timeZone={ws.time.timeZone}
+						now={ws.now}
+						onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
+						onRetryIssue={(num) => void ws.retryIssue(num)}
+						onRetryLoad={() => void ws.loadBoard()}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -2414,39 +2455,43 @@
 				: undefined}
 			onclose={() => closeMobileSheet('database')}
 		>
-			<DatabaseStudio
-				compact={true}
-				projectId={ws.project.id}
-				source={ws.dbSource}
-				published={Boolean(ws.liveUrl)}
-				canRead={ws.canRead}
-				section={ws.dbSection}
-				database={ws.database}
-				dbLoading={ws.dbLoading}
-				relay={ws.relay}
-				relayLoading={ws.relayLoading}
-				relayRetrying={ws.relayRetrying}
-				dbAutoconfiguring={ws.dbAutoconfiguring}
-				editingRows={false}
-				browsed={ws.browsed}
-				dbKey={null}
-				querySql={ws.querySql}
-				queryRunning={ws.queryRunning}
-				queryResult={ws.queryResult}
-				queryError={ws.queryError}
-				onSourceChange={ws.setDatabaseSource}
-				onSectionChange={(next) => (ws.dbSection = next)}
-				onTableSelect={ws.selectDatabaseTable}
-				onToggleEdit={() => {}}
-				onSaveCell={ws.saveCell}
-				onRefresh={() => void ws.refreshDatabase()}
-				onRetryRelay={() => void ws.retryRelay()}
-				onAutoconfigDevDb={() => void ws.autoconfigDevDatabase()}
-				onQuerySqlChange={(sql) => (ws.querySql = sql)}
-				onRunQuery={(sql) => void ws.runQuery(sql)}
-				onOpenTableInQuery={ws.openTableInQuery}
-				onOpenSecrets={() => openMobileSheet('environment')}
-			/>
+			<LazyPanel name="database">
+				{#snippet children(DatabaseStudio)}
+					<DatabaseStudio
+						compact={true}
+						projectId={ws.project.id}
+						source={ws.dbSource}
+						published={Boolean(ws.liveUrl)}
+						canRead={ws.canRead}
+						section={ws.dbSection}
+						database={ws.database}
+						dbLoading={ws.dbLoading}
+						relay={ws.relay}
+						relayLoading={ws.relayLoading}
+						relayRetrying={ws.relayRetrying}
+						dbAutoconfiguring={ws.dbAutoconfiguring}
+						editingRows={false}
+						browsed={ws.browsed}
+						dbKey={null}
+						querySql={ws.querySql}
+						queryRunning={ws.queryRunning}
+						queryResult={ws.queryResult}
+						queryError={ws.queryError}
+						onSourceChange={ws.setDatabaseSource}
+						onSectionChange={(next) => (ws.dbSection = next)}
+						onTableSelect={ws.selectDatabaseTable}
+						onToggleEdit={() => {}}
+						onSaveCell={ws.saveCell}
+						onRefresh={() => void ws.refreshDatabase()}
+						onRetryRelay={() => void ws.retryRelay()}
+						onAutoconfigDevDb={() => void ws.autoconfigDevDatabase()}
+						onQuerySqlChange={(sql) => (ws.querySql = sql)}
+						onRunQuery={(sql) => void ws.runQuery(sql)}
+						onOpenTableInQuery={ws.openTableInQuery}
+						onOpenSecrets={() => openMobileSheet('environment')}
+					/>
+				{/snippet}
+			</LazyPanel>
 			{#if ws.canRead && ws.dbSection === 'tables' && ws.database && !('error' in ws.database) && ws.database.tables.length}
 				<p class="ws-m-note">{m.pb_db_note()}</p>
 			{/if}
@@ -2458,27 +2503,31 @@
 			onclose={() => closeMobileSheet('settings')}
 		>
 			<div class="ws-m-sheet-list">
-				<AppMoreSettingsPanel
-					data={ws.generalSettings}
-					loading={ws.generalSettingsLoading}
-					failed={ws.generalSettingsFailed}
-					saving={ws.generalSettingsSaving}
-					canEdit={ws.canEditSeo}
-					canAdmin={ws.projectAdmin}
-					published={Boolean(ws.liveUrl)}
-					onretry={() => void ws.loadGeneralSettings()}
-					onsave={(patch) => ws.saveGeneralSettings(patch)}
-					onopenpermissions={() => openMobileSheet('people')}
-					onopenexport={() => {
-						shutMobileSheet();
-						void ws.openExport();
-					}}
-					onopentransfer={() => openMobileSheet('transfer')}
-					onopensecrets={() => openMobileSheet('environment')}
-					onopendomain={() => openMobileSheet('domain')}
-					onopentakedown={() => openMobileSheet('takedown')}
-					onopendelete={() => openMobileSheet('delete')}
-				/>
+				<LazyPanel name="settings">
+					{#snippet children(AppMoreSettingsPanel)}
+						<AppMoreSettingsPanel
+							data={ws.generalSettings}
+							loading={ws.generalSettingsLoading}
+							failed={ws.generalSettingsFailed}
+							saving={ws.generalSettingsSaving}
+							canEdit={ws.canEditSeo}
+							canAdmin={ws.projectAdmin}
+							published={Boolean(ws.liveUrl)}
+							onretry={() => void ws.loadGeneralSettings()}
+							onsave={(patch) => ws.saveGeneralSettings(patch)}
+							onopenpermissions={() => openMobileSheet('people')}
+							onopenexport={() => {
+								shutMobileSheet();
+								void ws.openExport();
+							}}
+							onopentransfer={() => openMobileSheet('transfer')}
+							onopensecrets={() => openMobileSheet('environment')}
+							onopendomain={() => openMobileSheet('domain')}
+							onopentakedown={() => openMobileSheet('takedown')}
+							onopendelete={() => openMobileSheet('delete')}
+						/>
+					{/snippet}
+				</LazyPanel>
 				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('people')}>
 					<Icon icon={Users} size={16} />
 					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.people_title()}</span></span>
@@ -3278,6 +3327,8 @@
 									data-active={isToolActive(tool.id) ? 'true' : undefined}
 									aria-pressed={isToolActive(tool.id)}
 									onclick={() => selectRailTool(tool.id)}
+									onpointerenter={() => loadPanelAhead(tool.id)}
+									onfocus={() => loadPanelAhead(tool.id)}
 								>
 									<Icon icon={tool.icon} size={15} />
 									<span>{tool.label}</span>
@@ -3299,6 +3350,8 @@
 									data-active={isToolActive(tool.id) ? 'true' : undefined}
 									aria-pressed={isToolActive(tool.id)}
 									onclick={() => selectRailTool(tool.id)}
+									onpointerenter={() => loadPanelAhead(tool.id)}
+									onfocus={() => loadPanelAhead(tool.id)}
 								>
 									<Icon icon={tool.icon} size={15} />
 									<span>{tool.label}</span>
@@ -3321,6 +3374,8 @@
 									data-active={isToolActive(tool.id) ? 'true' : undefined}
 									aria-pressed={isToolActive(tool.id)}
 									onclick={() => selectRailTool(tool.id)}
+									onpointerenter={() => loadPanelAhead(tool.id)}
+									onfocus={() => loadPanelAhead(tool.id)}
 								>
 									<Icon icon={tool.icon} size={15} />
 									<span>{tool.label}</span>
@@ -3630,369 +3685,441 @@
 
 									<div class="ws-inline-body" data-nv-scroll>
 										{#if ws.sheet === 'deployments' && ws.deploy}
-											<DeploymentsPanel
-												available={ws.deploy.available}
-												liveUrl={ws.liveUrl}
-												shownUrl={ws.shownUrl}
-												rows={ws.rows}
-												nextNumber={ws.nextNumber}
-												role={ws.role}
-												running={runningPublish}
-												cancelling={ws.cancellingPublish}
-												{failure}
-												rollingBackId={ws.rollingBack ?? null}
-												onPublish={() => (ws.confirming = true)}
-												onStopPublish={(id) => void ws.cancelPublish(id)}
-												onRollback={(id) => void ws.rollBack(id)}
-												onFixFailure={fixPublishFailure}
-												onRetry={() => void ws.refresh()}
-											/>
+											<LazyPanel name="deployments">
+												{#snippet children(DeploymentsPanel)}
+													<DeploymentsPanel
+														available={Boolean(ws.deploy?.available)}
+														liveUrl={ws.liveUrl}
+														shownUrl={ws.shownUrl}
+														rows={ws.rows}
+														nextNumber={ws.nextNumber}
+														role={ws.role}
+														running={runningPublish}
+														cancelling={ws.cancellingPublish}
+														{failure}
+														rollingBackId={ws.rollingBack ?? null}
+														onPublish={() => (ws.confirming = true)}
+														onStopPublish={(id) => void ws.cancelPublish(id)}
+														onRollback={(id) => void ws.rollBack(id)}
+														onFixFailure={fixPublishFailure}
+														onRetry={() => void ws.refresh()}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'issues'}
-											<IssuesPanel
-												columns={ws.board}
-												loading={!ws.board && !ws.boardFailed}
-												failed={ws.boardFailed}
-												timeZone={ws.time.timeZone}
-												now={ws.now}
-												onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
-												onRetryIssue={(num) => void ws.retryIssue(num)}
-												onRetryLoad={() => void ws.loadBoard()}
-											/>
+											<LazyPanel name="issues">
+												{#snippet children(IssuesPanel)}
+													<IssuesPanel
+														columns={ws.board}
+														loading={!ws.board && !ws.boardFailed}
+														failed={ws.boardFailed}
+														timeZone={ws.time.timeZone}
+														now={ws.now}
+														onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
+														onRetryIssue={(num) => void ws.retryIssue(num)}
+														onRetryLoad={() => void ws.loadBoard()}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'domain' && ws.address}
-											<DomainSeoPanel
-												mode="domain"
-												address={ws.address}
-												ownDomains={ws.ownDomains}
-												liveUrl={ws.liveUrl}
-												timeZone={ws.time.timeZone}
-												renaming={ws.renaming}
-												bind:subdomainName={ws.name}
-												subdomainCheck={ws.check}
-												savingSubdomain={ws.saving}
-												bind:newDomain={ws.newDomain}
-												domainBusy={ws.domainBusy}
-												domainError={ws.domainError}
-												removingDomain={ws.removingDomain}
-												onStartRenaming={ws.startRenaming}
-												onCancelRenaming={() => (ws.renaming = false)}
-												onSubdomainInput={ws.checkSoon}
-												onPickSuggestion={(picked) => {
-													ws.name = picked;
-													ws.checkSoon(picked);
-												}}
-												onSaveSubdomain={() => void ws.saveName()}
-												onAddDomain={async (hostname) => {
-													if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
-												}}
-												onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
-												onMakePrimary={(hostname) =>
-													void ws.domainAction(
-														'domainPrimary',
-														hostname,
-														m.domain_primary_done({ hostname }),
-													)}
-												onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
-												onConfirmRemoveDomain={async (hostname) => {
-													if (
-														await ws.domainAction(
-															'domainRemove',
-															hostname,
-															m.domain_removed({ hostname }),
-														)
-													) {
-														ws.removingDomain = null;
-													}
-												}}
-												onCancelRemoveDomain={() => (ws.removingDomain = null)}
-											/>
+											<LazyPanel name="domain">
+												{#snippet children(DomainSeoPanel)}
+													<DomainSeoPanel
+														mode="domain"
+														address={ws.address}
+														ownDomains={ws.ownDomains}
+														liveUrl={ws.liveUrl}
+														timeZone={ws.time.timeZone}
+														renaming={ws.renaming}
+														bind:subdomainName={ws.name}
+														subdomainCheck={ws.check}
+														savingSubdomain={ws.saving}
+														bind:newDomain={ws.newDomain}
+														domainBusy={ws.domainBusy}
+														domainError={ws.domainError}
+														removingDomain={ws.removingDomain}
+														onStartRenaming={ws.startRenaming}
+														onCancelRenaming={() => (ws.renaming = false)}
+														onSubdomainInput={ws.checkSoon}
+														onPickSuggestion={(picked) => {
+															ws.name = picked;
+															ws.checkSoon(picked);
+														}}
+														onSaveSubdomain={() => void ws.saveName()}
+														onAddDomain={async (hostname) => {
+															if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
+														}}
+														onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
+														onMakePrimary={(hostname) =>
+															void ws.domainAction(
+																'domainPrimary',
+																hostname,
+																m.domain_primary_done({ hostname }),
+															)}
+														onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
+														onConfirmRemoveDomain={async (hostname) => {
+															if (
+																await ws.domainAction(
+																	'domainRemove',
+																	hostname,
+																	m.domain_removed({ hostname }),
+																)
+															) {
+																ws.removingDomain = null;
+															}
+														}}
+														onCancelRemoveDomain={() => (ws.removingDomain = null)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'branding'}
-											<BrandingPanel
-												bind:tabTitle={ws.seoTitle}
-												bind:faviconUrl={ws.brandingFaviconUrl}
-												bind:linkTitle={ws.seoOgTitle}
-												bind:linkDescription={ws.seoOgDescription}
-												bind:linkImageUrl={ws.seoOgImageUrl}
-												bind:themeMode={ws.brandingTheme}
-												bind:accentColor={ws.brandingAccent}
-												bind:showBadge={ws.brandingShowBadge}
-												canHideBadge={ws.brandingCanHideBadge}
-												planName={ws.brandingPlanName}
-												fallbackTitle={ws.project.name}
-												fallbackDescription={ws.project.description ?? ''}
-												previewHost={ws.liveUrl
-													? ws.liveUrl.replace(/^https?:\/\//, '')
-													: (ws.address?.hostname ?? 'your-app.nomi.app')}
-												canEdit={ws.canEditSeo}
-												loading={ws.brandingLoading}
-												failed={ws.brandingFailed}
-												saving={ws.brandingSaving}
-												iconUploading={ws.brandingIconUploading}
-												bannerUploading={ws.seoUploading}
-												onRetry={() => void ws.loadBranding()}
-												onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
-												onRemoveIcon={() => void ws.removeBrandingIcon()}
-												onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
-												onRemoveBanner={() => void ws.removeSeoBanner()}
-												onSave={(payload) => void ws.saveBranding(payload)}
-											/>
+											<LazyPanel name="branding">
+												{#snippet children(BrandingPanel)}
+													<BrandingPanel
+														bind:tabTitle={ws.seoTitle}
+														bind:faviconUrl={ws.brandingFaviconUrl}
+														bind:linkTitle={ws.seoOgTitle}
+														bind:linkDescription={ws.seoOgDescription}
+														bind:linkImageUrl={ws.seoOgImageUrl}
+														bind:themeMode={ws.brandingTheme}
+														bind:accentColor={ws.brandingAccent}
+														bind:showBadge={ws.brandingShowBadge}
+														canHideBadge={ws.brandingCanHideBadge}
+														planName={ws.brandingPlanName}
+														fallbackTitle={ws.project.name}
+														fallbackDescription={ws.project.description ?? ''}
+														previewHost={ws.liveUrl
+															? ws.liveUrl.replace(/^https?:\/\//, '')
+															: (ws.address?.hostname ?? 'your-app.nomi.app')}
+														canEdit={ws.canEditSeo}
+														loading={ws.brandingLoading}
+														failed={ws.brandingFailed}
+														saving={ws.brandingSaving}
+														iconUploading={ws.brandingIconUploading}
+														bannerUploading={ws.seoUploading}
+														onRetry={() => void ws.loadBranding()}
+														onUploadIcon={(file) => void ws.uploadBrandingIcon(file)}
+														onRemoveIcon={() => void ws.removeBrandingIcon()}
+														onUploadBanner={(file) => void ws.uploadSeoBanner(file)}
+														onRemoveBanner={() => void ws.removeSeoBanner()}
+														onSave={(payload) => void ws.saveBranding(payload)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'seo'}
-											<SeoAuditPanel
-												overview={ws.seoAudit}
-												loading={ws.seoAuditLoading}
-												failed={ws.seoAuditFailed}
-												running={ws.seoAuditRunning}
-												canEdit={ws.canEditSeo}
-												onRetry={() => void ws.loadSeoAudit()}
-												onRunAudit={() => void ws.runSeoAudit()}
-												onAskKoda={(check) => {
-													chatOpen = true;
-													ws.askKodaToFixSeoCheck(check);
-												}}
-											/>
+											<LazyPanel name="seo">
+												{#snippet children(SeoAuditPanel)}
+													<SeoAuditPanel
+														overview={ws.seoAudit}
+														loading={ws.seoAuditLoading}
+														failed={ws.seoAuditFailed}
+														running={ws.seoAuditRunning}
+														canEdit={ws.canEditSeo}
+														onRetry={() => void ws.loadSeoAudit()}
+														onRunAudit={() => void ws.runSeoAudit()}
+														onAskKoda={(check) => {
+															chatOpen = true;
+															ws.askKodaToFixSeoCheck(check);
+														}}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'media'}
-											<FilesMediaPanel
-												media={ws.mediaList}
-												loading={ws.mediaLoading}
-												failed={ws.mediaFailed}
-												uploading={ws.mediaUploading}
-												canEdit={ws.canEditSeo}
-												onRetry={() => void ws.loadMedia(ws.mediaFolder)}
-												onOpenFolder={(folder) => void ws.loadMedia(folder)}
-												onUpload={(files) => void ws.uploadMediaFiles(files)}
-												onCreateFolder={(name) => ws.createMediaFolder(name)}
-												onDelete={(ids) => void ws.deleteMediaItems(ids)}
-											/>
+											<LazyPanel name="media">
+												{#snippet children(FilesMediaPanel)}
+													<FilesMediaPanel
+														media={ws.mediaList}
+														loading={ws.mediaLoading}
+														failed={ws.mediaFailed}
+														uploading={ws.mediaUploading}
+														canEdit={ws.canEditSeo}
+														onRetry={() => void ws.loadMedia(ws.mediaFolder)}
+														onOpenFolder={(folder) => void ws.loadMedia(folder)}
+														onUpload={(files) => void ws.uploadMediaFiles(files)}
+														onCreateFolder={(name) => ws.createMediaFolder(name)}
+														onDelete={(ids) => void ws.deleteMediaItems(ids)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'email'}
-											<EmailPanel
-												projectId={ws.project.id}
-												overview={ws.emailOverview}
-												loading={ws.emailLoading}
-												failed={ws.emailFailed}
-												busy={ws.emailBusy}
-												canEdit={ws.canEditSeo}
-												onRetry={() => void ws.loadEmail()}
-												onRefresh={() => void ws.loadEmail()}
-												onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
-												onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
-												onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
-												onSendEmail={(input) => ws.sendProjectEmail(input)}
-												onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
-												onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
-												onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
-											/>
+											<LazyPanel name="email">
+												{#snippet children(EmailPanel)}
+													<EmailPanel
+														projectId={ws.project.id}
+														overview={ws.emailOverview}
+														loading={ws.emailLoading}
+														failed={ws.emailFailed}
+														busy={ws.emailBusy}
+														canEdit={ws.canEditSeo}
+														onRetry={() => void ws.loadEmail()}
+														onRefresh={() => void ws.loadEmail()}
+														onAddIdentity={(kind, value) => ws.addEmailIdentity(kind, value)}
+														onVerifyIdentity={(id) => void ws.verifyEmailIdentity(id)}
+														onRemoveIdentity={(id) => void ws.removeEmailIdentity(id)}
+														onSendEmail={(input) => ws.sendProjectEmail(input)}
+														onAddSuppression={(email, reason) => ws.addEmailSuppression(email, reason)}
+														onRemoveSuppression={(id) => void ws.removeEmailSuppression(id)}
+														onImportSuppressions={(csv) => ws.importEmailSuppressions(csv)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'showcase'}
-											<ShowcasePanel
-												showcase={ws.showcaseDetail ?? data.showcase}
-												fallbackName={ws.project.name}
-												loading={ws.showcaseLoading}
-												failed={ws.showcaseFailed}
-												saving={ws.showcaseSaving}
-												uploading={ws.showcaseUploading}
-												onRetry={() => void ws.loadShowcaseDetail()}
-												onSave={(input) => ws.saveShowcaseDetail(input)}
-												onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
-												onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
-											/>
+											<LazyPanel name="showcase">
+												{#snippet children(ShowcasePanel)}
+													<ShowcasePanel
+														showcase={ws.showcaseDetail ?? data.showcase}
+														fallbackName={ws.project.name}
+														loading={ws.showcaseLoading}
+														failed={ws.showcaseFailed}
+														saving={ws.showcaseSaving}
+														uploading={ws.showcaseUploading}
+														onRetry={() => void ws.loadShowcaseDetail()}
+														onSave={(input) => ws.saveShowcaseDetail(input)}
+														onUploadScreenshot={(file) => void ws.uploadShowcaseScreenshot(file)}
+														onRemoveScreenshot={(shotId) => void ws.removeShowcaseScreenshot(shotId)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'analytics'}
-											<AnalyticsPanel
-												analytics={ws.analyticsData}
-												range={ws.analyticsRange}
-												loading={ws.analyticsLoading}
-												failed={ws.analyticsFailed}
-												onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
-												onRangeChange={(next) => void ws.loadAnalytics(next)}
-											/>
+											<LazyPanel name="analytics">
+												{#snippet children(AnalyticsPanel)}
+													<AnalyticsPanel
+														analytics={ws.analyticsData}
+														range={ws.analyticsRange}
+														loading={ws.analyticsLoading}
+														failed={ws.analyticsFailed}
+														onRetry={() => void ws.loadAnalytics(ws.analyticsRange)}
+														onRangeChange={(next) => void ws.loadAnalytics(next)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'roadmap'}
-											<RoadmapPanel
-												data={ws.roadmapData}
-												loading={ws.roadmapLoading}
-												failed={ws.roadmapFailed}
-												busy={ws.roadmapBusy}
-												canEdit={ws.canEditSeo}
-												onretry={() => void ws.loadRoadmap()}
-												oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
-												onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
-												ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
-												oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
-												onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
-												ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
-												onaskkoda={(init, ms) => {
-													chatOpen = true;
-													ws.askKodaToBuildMilestone(init, ms);
-												}}
-											/>
+											<LazyPanel name="roadmap">
+												{#snippet children(RoadmapPanel)}
+													<RoadmapPanel
+														data={ws.roadmapData}
+														loading={ws.roadmapLoading}
+														failed={ws.roadmapFailed}
+														busy={ws.roadmapBusy}
+														canEdit={ws.canEditSeo}
+														onretry={() => void ws.loadRoadmap()}
+														oncreateinitiative={(input) => ws.createRoadmapInitiative(input)}
+														onupdateinitiative={(id, patch) => ws.updateRoadmapInitiative(id, patch)}
+														ondeleteinitiative={(id) => ws.deleteRoadmapInitiative(id)}
+														oncreatemilestone={(initId, title) => ws.createRoadmapMilestone(initId, title)}
+														onupdatemilestone={(msId, patch) => ws.updateRoadmapMilestone(msId, patch)}
+														ondeletemilestone={(msId) => ws.deleteRoadmapMilestone(msId)}
+														onaskkoda={(init, ms) => {
+															chatOpen = true;
+															ws.askKodaToBuildMilestone(init, ms);
+														}}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'personalize'}
-											<PersonalizePanel
-												data={ws.personalizeData}
-												loading={ws.personalizeLoading}
-												failed={ws.personalizeFailed}
-												savingScope={ws.personalizeSaving}
-												canEdit={ws.canEditSeo}
-												onretry={() => void ws.loadPersonalize()}
-												onsave={(scope, content) => ws.savePersonalize(scope, content)}
-											/>
+											<LazyPanel name="personalize">
+												{#snippet children(PersonalizePanel)}
+													<PersonalizePanel
+														data={ws.personalizeData}
+														loading={ws.personalizeLoading}
+														failed={ws.personalizeFailed}
+														savingScope={ws.personalizeSaving}
+														canEdit={ws.canEditSeo}
+														onretry={() => void ws.loadPersonalize()}
+														onsave={(scope, content) => ws.savePersonalize(scope, content)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'skills'}
-											<SkillsPanel
-												data={ws.skillsData}
-												loading={ws.skillsLoading}
-												failed={ws.skillsFailed}
-												busy={ws.skillsBusy}
-												canEdit={ws.canEditSeo}
-												onretry={() => void ws.loadSkills()}
-												oncreate={(input) => ws.createSkill(input)}
-												onupdate={(id, patch) => ws.updateSkill(id, patch)}
-												ondelete={(id) => ws.deleteSkill(id)}
-											/>
+											<LazyPanel name="skills">
+												{#snippet children(SkillsPanel)}
+													<SkillsPanel
+														data={ws.skillsData}
+														loading={ws.skillsLoading}
+														failed={ws.skillsFailed}
+														busy={ws.skillsBusy}
+														canEdit={ws.canEditSeo}
+														onretry={() => void ws.loadSkills()}
+														oncreate={(input) => ws.createSkill(input)}
+														onupdate={(id, patch) => ws.updateSkill(id, patch)}
+														ondelete={(id) => ws.deleteSkill(id)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'memory'}
-											<MemoryPanel
-												data={ws.memoryDocsData}
-												loading={ws.memoryDocsLoading}
-												failed={ws.memoryDocsFailed}
-												saving={ws.memorySaving}
-												history={ws.memoryHistory}
-												historyLoading={ws.memoryHistoryLoading}
-												canEdit={ws.canEditSeo}
-												onretry={() => void ws.loadMemoryDocs()}
-												oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
-												onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
-												ondelete={(docId) => ws.deleteMemoryDoc(docId)}
-												onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
-												onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
-											/>
+											<LazyPanel name="memory">
+												{#snippet children(MemoryPanel)}
+													<MemoryPanel
+														data={ws.memoryDocsData}
+														loading={ws.memoryDocsLoading}
+														failed={ws.memoryDocsFailed}
+														saving={ws.memorySaving}
+														history={ws.memoryHistory}
+														historyLoading={ws.memoryHistoryLoading}
+														canEdit={ws.canEditSeo}
+														onretry={() => void ws.loadMemoryDocs()}
+														oncreate={(scope, filename) => ws.createMemoryDoc(scope, filename)}
+														onsave={(docId, content) => ws.saveMemoryDoc(docId, content)}
+														ondelete={(docId) => ws.deleteMemoryDoc(docId)}
+														onloadhistory={(docId) => ws.loadMemoryHistory(docId)}
+														onrestore={(docId, revId) => ws.restoreMemoryDoc(docId, revId)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'usage'}
-											<MonitorUsagePanel
-												mode="usage"
-												usage={ws.usage}
-												usageLoading={ws.usageLoading}
-												usageFailed={ws.usageFailed}
-												onUsageMonthChange={(month) => void ws.loadUsage(month)}
-												onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
-											/>
+											<LazyPanel name="usage">
+												{#snippet children(MonitorUsagePanel)}
+													<MonitorUsagePanel
+														mode="usage"
+														usage={ws.usage}
+														usageLoading={ws.usageLoading}
+														usageFailed={ws.usageFailed}
+														onUsageMonthChange={(month) => void ws.loadUsage(month)}
+														onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'database'}
-											<DatabaseStudio
-												projectId={ws.project.id}
-												source={ws.dbSource}
-												published={Boolean(ws.liveUrl)}
-												canRead={ws.canRead}
-												section={ws.dbSection}
-												database={ws.database}
-												dbLoading={ws.dbLoading}
-												relay={ws.relay}
-												relayLoading={ws.relayLoading}
-												relayRetrying={ws.relayRetrying}
-												dbAutoconfiguring={ws.dbAutoconfiguring}
-												editingRows={ws.editingRows}
-												browsed={ws.browsed}
-												dbKey={ws.dbKey}
-												querySql={ws.querySql}
-												queryRunning={ws.queryRunning}
-												queryResult={ws.queryResult}
-												queryError={ws.queryError}
-												onSourceChange={ws.setDatabaseSource}
-												onSectionChange={(next) => (ws.dbSection = next)}
-												onTableSelect={ws.selectDatabaseTable}
-												onToggleEdit={() => (ws.editingRows = !ws.editingRows)}
-												onSaveCell={ws.saveCell}
-												onRefresh={() => void ws.refreshDatabase()}
-												onRetryRelay={() => void ws.retryRelay()}
-												onAutoconfigDevDb={() => void ws.autoconfigDevDatabase()}
-												onQuerySqlChange={(sql) => (ws.querySql = sql)}
-												onRunQuery={(sql) => void ws.runQuery(sql)}
-												onOpenTableInQuery={ws.openTableInQuery}
-												onOpenSecrets={() => (ws.sheet = 'environment')}
-											/>
+											<LazyPanel name="database">
+												{#snippet children(DatabaseStudio)}
+													<DatabaseStudio
+														projectId={ws.project.id}
+														source={ws.dbSource}
+														published={Boolean(ws.liveUrl)}
+														canRead={ws.canRead}
+														section={ws.dbSection}
+														database={ws.database}
+														dbLoading={ws.dbLoading}
+														relay={ws.relay}
+														relayLoading={ws.relayLoading}
+														relayRetrying={ws.relayRetrying}
+														dbAutoconfiguring={ws.dbAutoconfiguring}
+														editingRows={ws.editingRows}
+														browsed={ws.browsed}
+														dbKey={ws.dbKey}
+														querySql={ws.querySql}
+														queryRunning={ws.queryRunning}
+														queryResult={ws.queryResult}
+														queryError={ws.queryError}
+														onSourceChange={ws.setDatabaseSource}
+														onSectionChange={(next) => (ws.dbSection = next)}
+														onTableSelect={ws.selectDatabaseTable}
+														onToggleEdit={() => (ws.editingRows = !ws.editingRows)}
+														onSaveCell={ws.saveCell}
+														onRefresh={() => void ws.refreshDatabase()}
+														onRetryRelay={() => void ws.retryRelay()}
+														onAutoconfigDevDb={() => void ws.autoconfigDevDatabase()}
+														onQuerySqlChange={(sql) => (ws.querySql = sql)}
+														onRunQuery={(sql) => void ws.runQuery(sql)}
+														onOpenTableInQuery={ws.openTableInQuery}
+														onOpenSecrets={() => (ws.sheet = 'environment')}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'settings'}
-											<AppMoreSettingsPanel
-												data={ws.generalSettings}
-												loading={ws.generalSettingsLoading}
-												failed={ws.generalSettingsFailed}
-												saving={ws.generalSettingsSaving}
-												canEdit={ws.canEditSeo}
-												canAdmin={ws.projectAdmin}
-												published={Boolean(ws.liveUrl)}
-												onretry={() => void ws.loadGeneralSettings()}
-												onsave={(patch) => ws.saveGeneralSettings(patch)}
-												onopenpermissions={() => (ws.sheet = 'people')}
-												onopenexport={() => void ws.openExport()}
-												onopentransfer={() => {
-													ws.sheet = 'people';
-													ws.openDialog('transfer');
-												}}
-												onopensecrets={() => (ws.sheet = 'environment')}
-												onopendomain={() => (ws.sheet = 'domain')}
-												onopentakedown={() => {
-													ws.sheet = 'people';
-													ws.openDialog('takedown');
-												}}
-												onopendelete={() => {
-													ws.sheet = 'people';
-													ws.openDialog('delete');
-												}}
-											/>
+											<LazyPanel name="settings">
+												{#snippet children(AppMoreSettingsPanel)}
+													<AppMoreSettingsPanel
+														data={ws.generalSettings}
+														loading={ws.generalSettingsLoading}
+														failed={ws.generalSettingsFailed}
+														saving={ws.generalSettingsSaving}
+														canEdit={ws.canEditSeo}
+														canAdmin={ws.projectAdmin}
+														published={Boolean(ws.liveUrl)}
+														onretry={() => void ws.loadGeneralSettings()}
+														onsave={(patch) => ws.saveGeneralSettings(patch)}
+														onopenpermissions={() => (ws.sheet = 'people')}
+														onopenexport={() => void ws.openExport()}
+														onopentransfer={() => {
+															ws.sheet = 'people';
+															ws.openDialog('transfer');
+														}}
+														onopensecrets={() => (ws.sheet = 'environment')}
+														onopendomain={() => (ws.sheet = 'domain')}
+														onopentakedown={() => {
+															ws.sheet = 'people';
+															ws.openDialog('takedown');
+														}}
+														onopendelete={() => {
+															ws.sheet = 'people';
+															ws.openDialog('delete');
+														}}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'people'}
-											<TeamSettingsPanel
-												mode="people"
-												projectId={ws.project.id}
-												projectName={ws.project.name}
-												orgName={ws.project.org_name}
-												liveUrl={ws.liveUrl}
-												shownUrl={ws.shownUrl}
-												fileCount={ws.project.files.length}
-												deployCount={ws.rows.length}
-												people={ws.people}
-												secretsCount={ws.secrets ? ws.secrets.secrets.length : null}
-												showcased={ws.showcased}
-												canEditShowcase={Boolean(data.showcase?.can_edit)}
-												projectAdmin={ws.projectAdmin}
-												bind:inviteEmail={ws.inviteEmail}
-												bind:inviteRole={ws.inviteRole}
-												peopleError={ws.peopleError ?? null}
-												busyPeople={ws.busyPeople}
-												invited={ws.invited}
-												activeDialog={ws.dialog}
-												targets={ws.targets}
-												bind:targetQuery={ws.targetQuery}
-												bind:selectedTarget={ws.target}
-												bind:confirmName={ws.confirmName}
-												bind:renameName={ws.renameName}
-												acting={ws.acting}
-												actError={ws.actError ?? null}
-												onOpenPeople={() => (ws.sheet = 'people')}
-												onOpenSecrets={() => (ws.sheet = 'environment')}
-												onToggleShowcase={data.showcase ? (next) => void ws.setShown(next) : undefined}
-												onInviteSubmit={(email, role) =>
-													void ws.peopleAct('invite', { email, role }, m.people_invited({ email }))}
-												onChangeRole={(userId, role, name) =>
-													void ws.peopleAct('role', { user: userId, role }, m.people_role_changed({ name }))}
-												onRemovePerson={(userId, name) =>
-													void ws.peopleAct('remove', { user: userId }, m.people_removed({ name }))}
-												onAccessChange={(access) =>
-													void ws.peopleAct(
-														'access',
-														{ access },
-														access === 'members' ? m.people_access_limited() : m.people_access_opened(),
-													)}
-												onOpenDialog={(which) => ws.openDialog(which)}
-												onCloseDialog={() => (ws.dialog = null)}
-												onTargetQueryChange={(q) => {
-													clearTimeout(ws.findTimer);
-													ws.findTimer = setTimeout(() => void ws.findTargets(q.trim()), 300);
-												}}
-												onSubmitRename={(name) => void ws.act('rename', { name })}
-												onSubmitTransfer={(to, name) => void ws.act('transfer', { to, name })}
-												onSubmitTakedown={() => void ws.act('takedown', {})}
-												onSubmitDelete={(name) => void ws.act('delete', { name })}
-											/>
+											<LazyPanel name="people">
+												{#snippet children(TeamSettingsPanel)}
+													<TeamSettingsPanel
+														mode="people"
+														projectId={ws.project.id}
+														projectName={ws.project.name}
+														orgName={ws.project.org_name}
+														liveUrl={ws.liveUrl}
+														shownUrl={ws.shownUrl}
+														fileCount={ws.project.files.length}
+														deployCount={ws.rows.length}
+														people={ws.people}
+														secretsCount={ws.secrets ? ws.secrets.secrets.length : null}
+														showcased={ws.showcased}
+														canEditShowcase={Boolean(data.showcase?.can_edit)}
+														projectAdmin={ws.projectAdmin}
+														bind:inviteEmail={ws.inviteEmail}
+														bind:inviteRole={ws.inviteRole}
+														peopleError={ws.peopleError ?? null}
+														busyPeople={ws.busyPeople}
+														invited={ws.invited}
+														activeDialog={ws.dialog}
+														targets={ws.targets}
+														bind:targetQuery={ws.targetQuery}
+														bind:selectedTarget={ws.target}
+														bind:confirmName={ws.confirmName}
+														bind:renameName={ws.renameName}
+														acting={ws.acting}
+														actError={ws.actError ?? null}
+														onOpenPeople={() => (ws.sheet = 'people')}
+														onOpenSecrets={() => (ws.sheet = 'environment')}
+														onToggleShowcase={data.showcase ? (next) => void ws.setShown(next) : undefined}
+														onInviteSubmit={(email, role) =>
+															void ws.peopleAct('invite', { email, role }, m.people_invited({ email }))}
+														onChangeRole={(userId, role, name) =>
+															void ws.peopleAct('role', { user: userId, role }, m.people_role_changed({ name }))}
+														onRemovePerson={(userId, name) =>
+															void ws.peopleAct('remove', { user: userId }, m.people_removed({ name }))}
+														onAccessChange={(access) =>
+															void ws.peopleAct(
+																'access',
+																{ access },
+																access === 'members' ? m.people_access_limited() : m.people_access_opened(),
+															)}
+														onOpenDialog={(which) => ws.openDialog(which)}
+														onCloseDialog={() => (ws.dialog = null)}
+														onTargetQueryChange={(q) => {
+															clearTimeout(ws.findTimer);
+															ws.findTimer = setTimeout(() => void ws.findTargets(q.trim()), 300);
+														}}
+														onSubmitRename={(name) => void ws.act('rename', { name })}
+														onSubmitTransfer={(to, name) => void ws.act('transfer', { to, name })}
+														onSubmitTakedown={() => void ws.act('takedown', {})}
+														onSubmitDelete={(name) => void ws.act('delete', { name })}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'environment'}
-											<SecretsPanel
-												secrets={ws.secrets}
-												bind:envName={ws.envName}
-												bind:envValue={ws.envValue}
-												envError={ws.envError ?? null}
-												saving={ws.savingEnv}
-												onSave={ws.saveSecret}
-												onRemove={(name) => void ws.removeSecret(name)}
-											/>
+											<LazyPanel name="environment">
+												{#snippet children(SecretsPanel)}
+													<SecretsPanel
+														secrets={ws.secrets}
+														bind:envName={ws.envName}
+														bind:envValue={ws.envValue}
+														envError={ws.envError ?? null}
+														saving={ws.savingEnv}
+														onSave={ws.saveSecret}
+														onRemove={(name) => void ws.removeSecret(name)}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{/if}
 									</div>
 								</section>

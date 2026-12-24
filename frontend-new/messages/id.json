@@ -6687,5 +6687,7 @@
 	"chat_slow": "Lebih lama dari biasanya, masih dikerjakan",
 	"chat_connection_lost": "Koneksi terputus. Pekerjaanmu tetap jalan",
 	"seo_audit_autopilot_soon": "Nanti Nomi mengecek situsmu setiap ada perubahan dan memperbaiki yang perlu. Untuk sekarang, jalankan audit sendiri dulu.",
-	"seo_audit_autopilot_was_on": "Kamu pernah menyalakan ini, tapi memang belum berjalan. Pilihanmu tersimpan sampai fiturnya siap."
+	"seo_audit_autopilot_was_on": "Kamu pernah menyalakan ini, tapi memang belum berjalan. Pilihanmu tersimpan sampai fiturnya siap.",
+	"panel_load_failed": "Halaman ini belum termuat",
+	"panel_load_failed_detail": "Cek koneksimu, lalu coba lagi."
 }
