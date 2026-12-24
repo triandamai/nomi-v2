@@ -66,7 +66,8 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(header("authorization", "Bearer fm2_secret_token"))
         .and(header("sprites-api-version", API_VERSION))
         .and(wiremock::matchers::body_partial_json(json!({
-            "config": { "ephemeral_disk": false }
+            "config": { "ephemeral_disk": false },
+            "url_settings": { "auth": "sprite", "private_access": "org_users" }
         })))
         .respond_with(
             ResponseTemplate::new(201)
@@ -134,6 +135,51 @@ async fn create_accepts_flyv1_prefixed_token_and_surfaces_in_band_ndjson_errors(
         .expect_err("in-band error frame must fail");
     assert!(matches!(err, SandboxError::OutOfCapacity { .. }), "got {err:?}");
     assert!(!err.to_string().contains("fm2_leak"));
+}
+
+#[tokio::test]
+async fn private_preview_uses_bearer_sprites_token_for_both_supported_token_forms() {
+    let server = MockServer::start().await;
+    let plain = provider(&server, "fm2_preview_token");
+    let fly_v1 = provider(&server, "FlyV1 fm2_preview_token");
+
+    assert_eq!(plain.preview_auth_header().unwrap(), "Bearer fm2_preview_token");
+    assert_eq!(fly_v1.preview_auth_header().unwrap(), "Bearer fm2_preview_token");
+}
+
+#[tokio::test]
+async fn preview_proxy_builds_only_same_sprite_https_requests_with_private_auth() {
+    let server = MockServer::start().await;
+    let p = provider(&server, "FlyV1 fm2_preview_token");
+    let request = p
+        .preview_request(
+            "https://demo-org.sprites.app",
+            reqwest::Method::GET,
+            "/assets/app.js?v=4",
+            reqwest::header::HeaderMap::new(),
+            reqwest::Body::from(""),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(request.url().as_str(), "https://demo-org.sprites.app/assets/app.js?v=4");
+    assert_eq!(request.headers()["authorization"], "Bearer fm2_preview_token");
+
+    for (base, path) in [
+        ("https://attacker.example", "/"),
+        ("http://demo-org.sprites.app", "/"),
+        ("https://demo-org.sprites.app", "//attacker.example/path"),
+    ] {
+        assert!(p
+            .preview_request(
+                base,
+                reqwest::Method::GET,
+                path,
+                reqwest::header::HeaderMap::new(),
+                reqwest::Body::from(""),
+            )
+            .is_err());
+    }
 }
 
 #[tokio::test]
@@ -315,6 +361,9 @@ async fn write_file_upload_archive_and_expose_port_work() {
         .await;
     Mock::given(method("PUT"))
         .and(path("/v1/sprites/s1"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "url_settings": { "auth": "sprite", "private_access": "org_users" }
+        })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "name": "s1",
             "status": "running",

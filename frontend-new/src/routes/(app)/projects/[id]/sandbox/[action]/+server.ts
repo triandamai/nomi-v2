@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { sealPreview } from '$lib/server/previewGrant';
 import { loadSandbox, sandboxBeat, sandboxLogs, startSandbox, stopSandbox } from '$lib/server/workspace';
 import type { RequestHandler } from './$types';
 
@@ -9,7 +10,11 @@ export const GET: RequestHandler = async (event) => {
 	const { id, action } = event.params;
 	if (action === 'status') {
 		const status = await loadSandbox(event, id);
-		return status ? json(status) : new Response(null, { status: 503 });
+		if (!status) return new Response(null, { status: 503 });
+		const preview_url = status.preview_url && event.locals.accessToken
+			? `/projects/${encodeURIComponent(id)}/sandbox/preview/~${sealPreview(id, event.locals.accessToken)}/`
+			: null;
+		return json({ ...status, preview_url });
 	}
 	if (action === 'logs') {
 		const offset = Number.parseInt(event.url.searchParams.get('offset') ?? '0', 10);
