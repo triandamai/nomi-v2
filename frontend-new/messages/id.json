@@ -1646,7 +1646,6 @@
 	"phase_writing": "Menulis jawaban",
 	"phase_working": "Bekerja",
 	"phase_retrying_in": "Mencoba lagi dalam {time}",
-	"retry_note": "Penyedia belum menjawab, jadi aku mencoba lagi sendiri: percobaan {attempt} dari {max}. Mengetik pesan baru akan membatalkannya.",
 	"meta_stopped": "dihentikan",
 	"meta_continued": "dilanjutkan",
 	"meta_retried": "dicoba lagi",
@@ -6703,5 +6702,7 @@
 	"work_edited": "Diubah",
 	"work_deleted": "Dihapus",
 	"work_thought": "Pemikiran",
-	"work_thought_step": "Langkah {step}"
+	"work_thought_step": "Langkah {step}",
+	"chat_slow": "Lebih lama dari biasanya, masih dikerjakan",
+	"chat_connection_lost": "Koneksi terputus. Pekerjaanmu tetap jalan"
 }

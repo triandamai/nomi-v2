@@ -53,6 +53,7 @@ export type AgentStream = {
 	reply: LiveReply;
 	waitingFor: string[];
 	finalMessage: string | null;
+	missedSome: boolean;
 };
 
 export type Settling = { key: string; agent: string | null; text: string; waitingFor: string[] };
@@ -76,6 +77,7 @@ export type LiveTurn = {
 	phase: Phase | null;
 	/** Tool/phase steps observed live during the current turn for ThinkingTimeline. */
 	activities: LiveActivityStep[];
+	quietSince: number | null;
 	/** The person stopped the crew: what streams after that is ignored. */
 	stopRequested: boolean;
 	/** The reply ended short of a message, with what was written kept. */
@@ -94,6 +96,7 @@ export const idleTurn = (): LiveTurn => ({
 	sessions: {},
 	phase: null,
 	activities: [],
+	quietSince: null,
 	stopRequested: false,
 	end: null,
 	tokens: null,
@@ -117,7 +120,7 @@ export function otherStreams(turn: LiveTurn): AgentStream[] {
 
 /** The person sent a message: a new turn is on its way. */
 export function turnSent(turn: LiveTurn, now: number): LiveTurn {
-	const fresh = { ...idleTurn(), pending: true, startedAt: now };
+	const fresh = { ...idleTurn(), pending: true, startedAt: now, quietSince: now };
 	if (turn.end || turn.stopRequested || turn.openTurns.length === 0) return fresh;
 	return { ...fresh, agent: turn.agent, openTurns: turn.openTurns, streams: turn.streams, settling: turn.settling, sessions: turn.sessions, activities: turn.activities };
 }
@@ -152,6 +155,7 @@ function newStream(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>,
 		reply: emptyStream(),
 		waitingFor: [],
 		finalMessage: null,
+		missedSome: false,
 	};
 }
 
@@ -172,6 +176,7 @@ function withDelta(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>,
 		reply,
 		waitingFor: nextCall ? [] : before.waitingFor,
 		finalMessage: nextCall ? null : before.finalMessage,
+		missedSome: nextCall ? false : before.missedSome,
 		paused: reply.ended,
 		...(thought !== null && {
 			thinking: before.thinking + (before.paused && before.thinking ? '\n\n' : '') + thought,
@@ -186,6 +191,7 @@ function withDelta(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>,
 	return { streams: found ? streams.map((each) => (each === found ? next : each)) : [...streams, next], settling };
 }
 
+const emptied: Pick<AgentStream, 'reply' | 'waitingFor' | 'missedSome'> = { reply: { ...emptyStream(), ended: true }, waitingFor: [], missedSome: false };
 const plain = (content: string) => content.replace(/^💭\s*/, '').trim();
 
 export function messageLanded(turn: LiveTurn, message: SavedMessage): LiveTurn {
@@ -202,9 +208,10 @@ export function messageLanded(turn: LiveTurn, message: SavedMessage): LiveTurn {
 			.map((item) => ({ ...item, waitingFor: loaded(item.waitingFor) }))
 			.filter((item) => item.waitingFor.length > 0),
 		streams: turn.streams.map((stream) => {
+			if (stream.missedSome && hasText(stream) && plain(message.content).startsWith(stream.reply.text.trim())) return { ...stream, ...emptied };
 			if (!stream.waitingFor.includes(message.id)) return stream;
 			const whole = stream.reply.ended || plain(message.content) === stream.reply.text.trim();
-			if (stream.finalMessage === message.id || (whole && isCopyOf(stream.agent, stream.reply.text, stream.waitingFor))) return { ...stream, reply: { ...emptyStream(), ended: true }, waitingFor: [] };
+			if (stream.finalMessage === message.id || (whole && isCopyOf(stream.agent, stream.reply.text, stream.waitingFor))) return { ...stream, ...emptied };
 			return { ...stream, waitingFor: loaded(stream.waitingFor) };
 		}),
 	};
@@ -234,6 +241,8 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				startedAt: turn.startedAt ?? now,
 				...withDelta(turn, event, now),
 				end: null,
+				quietSince: null,
+				phase: turn.phase?.phase === 'slow' ? { ...turn.phase, phase: 'thinking' } : turn.phase,
 				tokens,
 			};
 		}
@@ -302,6 +311,7 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				agent: event.agent_display_name ?? turn.agent,
 				phase: isWaiting ? null : { phase: event.phase, detail: event.detail ?? null, subject: event.subject ?? null },
 				activities,
+				quietSince: event.phase === 'thinking' ? now : null,
 				startedAt: isWaiting ? turn.startedAt : (turn.startedAt ?? now),
 			};
 		}
@@ -310,6 +320,32 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 		default:
 			return turn;
 	}
+}
+
+export function turnResumed(turn: LiveTurn): LiveTurn {
+	if (turn.end) return turn;
+	return {
+		...turn,
+		pending: false,
+		openTurns: [],
+		phase: null,
+		quietSince: null,
+		streams: turn.streams.map((stream) => (hasText(stream) ? { ...stream, missedSome: true, reply: { ...stream.reply, ended: true } } : stream)),
+	};
+}
+
+export function turnCaughtUp(turn: LiveTurn): LiveTurn {
+	return { ...turn, settling: [], streams: turn.streams.map((stream) => (stream.missedSome && !isOpen(turn, stream) ? { ...stream, ...emptied } : stream)) };
+}
+
+const SLOW_AFTER_MS = 8000;
+
+export function turnTrouble(turn: LiveTurn, connected: boolean, now: number): 'none' | 'slow' | 'retrying' | 'offline' {
+	if (!isWorking(turn)) return 'none';
+	if (!connected) return 'offline';
+	if (turn.phase?.phase === 'retrying') return 'retrying';
+	if (turn.phase?.phase === 'slow') return 'slow';
+	return turn.quietSince !== null && now - turn.quietSince > SLOW_AFTER_MS ? 'slow' : 'none';
 }
 
 /** Restores or updates active agent session activity on a turn. */

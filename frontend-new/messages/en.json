@@ -1646,7 +1646,6 @@
 	"phase_writing": "Writing the answer",
 	"phase_working": "Working",
 	"phase_retrying_in": "Retrying in {time}",
-	"retry_note": "The provider didn’t answer, so I’m trying again on my own: attempt {attempt} of {max}. Typing a new message cancels it.",
 	"meta_stopped": "stopped",
 	"meta_continued": "continued",
 	"meta_retried": "retried",
@@ -6703,5 +6702,7 @@
 	"work_edited": "Edited",
 	"work_deleted": "Deleted",
 	"work_thought": "Thought",
-	"work_thought_step": "Step {step}"
+	"work_thought_step": "Step {step}",
+	"chat_slow": "Taking longer than usual, still on it",
+	"chat_connection_lost": "Connection lost. Your work keeps going"
 }

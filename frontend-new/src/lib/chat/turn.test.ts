@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyChatEvent, idleTurn, isWorking, mainStream, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type LiveTurn } from './turn';
+import { applyChatEvent, idleTurn, isWorking, mainStream, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type LiveTurn } from './turn';
 import type { ChatEvent } from './events';
 
 const T = 'turn-1';
@@ -322,6 +322,63 @@ describe('the steps of each agent', () => {
 			{ by: 'koda', tool: 'write_file', target: 'src/routes/menu/+page.svelte', kind: 'edit' },
 			{ by: 'sora', tool: 'web_search', target: 'palet warung kopi', kind: 'search' },
 		]);
+	});
+});
+
+describe('when something is slow or cut off', () => {
+	const phase = (name: string, detail: string | null = null): ChatEvent => ({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', phase: name, detail });
+	const words = (text: string): ChatEvent => ({ kind: 'Delta', turn_job_id: T, agent_session_id: 'koda', event: { TextDelta: { index: 0, text } } });
+
+	it('is nothing while the crew answers in time', () => {
+		const state = play([[phase('thinking'), 100]]);
+		expect(turnTrouble(state, true, 7000)).toBe('none');
+		expect(turnTrouble(idleTurn(), false, 90_000)).toBe('none');
+	});
+
+	it('is slow after eight quiet seconds, until the first word', () => {
+		const quiet = play([[phase('thinking'), 1000]]);
+		expect(turnTrouble(quiet, true, 9500)).toBe('slow');
+		expect(turnTrouble(applyChatEvent(quiet, words('Menu'), 9600), true, 30_000)).toBe('none');
+	});
+
+	it('is slow as soon as the backend says so, until the first word', () => {
+		const said = play([[phase('thinking'), 1000], [phase('slow'), 6000]]);
+		expect(turnTrouble(said, true, 6001)).toBe('slow');
+		expect(turnTrouble(applyChatEvent(said, words('Menu'), 7000), true, 7001)).toBe('none');
+	});
+
+	it('a tool that takes long isn’t a slow model', () => {
+		const state = play([[phase('thinking'), 1000], [phase('running_command', 'npm run build'), 2000]]);
+		expect(turnTrouble(state, true, 60_000)).toBe('none');
+	});
+
+	it('is retrying while the provider is tried again', () => {
+		expect(turnTrouble(play([[phase('retrying', '{}'), 1000]]), true, 1001)).toBe('retrying');
+	});
+
+	it('a lost connection comes first', () => {
+		expect(turnTrouble(play([[phase('retrying', '{}'), 1000]]), false, 1001)).toBe('offline');
+	});
+
+	it('goes on where it is once the connection is back', () => {
+		const before = play([[phase('thinking'), 1000], [words('Halaman menu'), 2000]]);
+		const back = turnWithAgentActivity(turnResumed(before), { agent_session_id: 'koda', agent_name: 'Koda', phase: 'thinking', detail: null }, 60_000);
+		expect(isWorking(back)).toBe(true);
+		expect(back.startedAt).toBe(0);
+		expect(back.openTurns).toEqual(['koda']);
+		expect(written(turnCaughtUp(back))).toBe('Halaman menu');
+	});
+
+	it('shows only the saved reply when it was finished meanwhile', () => {
+		const resumed = turnResumed(play([[words('Halaman menu'), 2000]]));
+		expect(isWorking(resumed)).toBe(false);
+		expect(written(resumed)).toBe('Halaman menu');
+		expect(written(messageLanded(resumed, saved('m9', 'Halaman menu dan keranjang sudah jadi.')))).toBe('');
+	});
+
+	it('lets go of half a sentence nobody saved', () => {
+		const resumed = turnResumed(play([[words('Halaman me'), 2000]]));
+		expect(written(turnCaughtUp(messageLanded(resumed, saved('m9', 'Yang lama.'))))).toBe('');
 	});
 });
 

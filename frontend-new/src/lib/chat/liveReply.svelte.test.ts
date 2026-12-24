@@ -10,6 +10,7 @@ const TURN = 'turn-1';
 let sockets: FakeSocket[] = [];
 let host: HTMLElement;
 let answers: Record<string, () => Promise<Response>> = {};
+let status: unknown = null;
 
 class FakeSocket extends EventTarget {
 	static OPEN = 1;
@@ -73,12 +74,14 @@ beforeEach(async () => {
 	await page.viewport(1280, 800);
 	sockets = [];
 	answers = {};
+	status = null;
 	host = document.createElement('div');
 	host.style.cssText = 'width:480px;height:760px;display:flex;flex-direction:column';
 	document.body.append(host);
 	vi.stubGlobal('WebSocket', FakeSocket);
 	vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
 		const id = String(input).match(/messages\/([^/?]+)/)?.[1];
+		if (String(input).includes('/agent-status')) return json(status);
 		return id && answers[id] ? answers[id]() : json({});
 	});
 });
@@ -203,5 +206,25 @@ describe('a reply while it is written', () => {
 		socket.say(delta({ ToolInputDelta: { index: 1, partial_json: '{"path":"src/routes/keranjang/+page.svelte","content":"<h1>\\nKeranjang\\n' } }));
 		await expect.element(page.getByRole('button', { name: /Writing Keranjang · 3 lines/ })).toBeVisible();
 		expect(host.textContent).not.toContain('+page.svelte');
+	});
+
+	it('says one calm line when the connection drops, then goes on where Koda is', async () => {
+		const socket = await openChat();
+		socket.say(text('Menu dulu, '));
+		await vi.waitFor(() => expect(count('Menu dulu,')).toBe(1));
+		socket.dispatchEvent(new CloseEvent('close', { code: 1006 }));
+		status = { agent_session_id: 'koda', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null };
+		await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(1), { timeout: 4000 });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(count('Menu dulu,')).toBe(1);
+		await expect.element(page.getByRole('button', { name: /stop/i }).first()).toBeVisible();
+	});
+
+	it('says so when the model takes long, until the first word', async () => {
+		const socket = await openChat();
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', phase: 'slow', detail: null });
+		await expect.element(page.getByText('Taking longer than usual, still on it')).toBeVisible();
+		socket.say(text('Menu'));
+		await vi.waitFor(() => expect(count('Taking longer')).toBe(0));
 	});
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
-	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, WifiOff, X } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -26,7 +26,7 @@
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
 	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
-	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
+	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
 	import { wordCount, workingFor } from '$lib/chat/thinking';
@@ -300,6 +300,7 @@
 	/** The stop exchange sent from here: the stopped reply says it, so its messages wait for a reload. */
 	const hidden = new Set<string>();
 	let online = $state(true);
+	let droppedAt = $state<number | null>(null);
 	let backOnline = $state(false);
 	let modelKey = $state<string | null>(untrack(() => data.model?.key ?? data.models.current?.key ?? null));
 	let thinking = $state<ThinkingLevel | null>(untrack(() => data.thinking));
@@ -605,15 +606,16 @@
 			handlers: {
 				opened(resumed) {
 					// Nothing missed is replayed: what happened meanwhile comes with a reload.
-					if (resumed && !turn.end) turn = idleTurn();
-					whenOnline(() => {
-						void readCrewAtWork();
-						void invalidate('chat:page');
+					droppedAt = null;
+					whenOnline(async () => {
+						await Promise.all([readCrewAtWork(resumed), invalidate('chat:page')]);
+						if (resumed && id === chatId) turn = turnCaughtUp(turn);
 					});
 					onactivity?.();
 					if (resumed) onresumed?.();
 				},
 				event: onEvent,
+				dropped: () => (droppedAt = Date.now()),
 				lost(code) {
 					if (code === 4401) header.signedOutDraft = '';
 					else whenOnline(() => void invalidate('chat:page'));
@@ -792,8 +794,11 @@
 	}
 
 	/** Who of the crew is at work in the chat already (the feed only says who starts from now). */
-	async function readCrewAtWork() {
-		const result = await callJson<AgentStatus | null>(`${api}/agent-status`);
+	async function readCrewAtWork(resumed = false) {
+		const from = api;
+		const result = await callJson<AgentStatus | null>(`${from}/agent-status`);
+		if (from !== api) return;
+		if (resumed) turn = turnResumed(turn);
 		if (!result.ok) return;
 		if (result.data) {
 			const agentName = crewNameOf(result.data.agent_type);
@@ -1347,6 +1352,14 @@
 		done: (time) => m.work_took({ time }),
 		steps: (count) => (count === 1 ? m.work_steps_one() : m.work_steps({ count: String(count) })),
 		finished: m.work_finished(),
+	});
+	const SHORT_DROP_MS = 3000;
+	const trouble = $derived(turnTrouble(turn, online && (droppedAt === null || tickNow - droppedAt < SHORT_DROP_MS), tickNow));
+	const troubleText = $derived.by(() => {
+		if (trouble === 'offline') return m.chat_connection_lost();
+		if (trouble === 'slow') return m.chat_slow();
+		if (trouble !== 'retrying') return null;
+		return retrying?.seconds ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now();
 	});
 	const retrying = $derived(turn.phase?.phase === 'retrying' ? retryInfo(turn.phase.detail, tickNow) : null);
 
@@ -2512,17 +2525,6 @@
 				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !writtenText)}
 				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
-					{#if retrying && phone}
-						<RunStateCard
-							kind="failed"
-							title={m.failure_rate_limited()}
-							body={retrying.seconds > 0 ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now()}
-							secondaryLabel={m.phone_action_another_model()}
-							onSecondary={() => (sheet = { kind: 'model' })}
-						/>
-					{:else if retrying}
-						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
-					{/if}
 					{@const liveActivities = stepsOf(mainStream)}
 					{#if mainThinking || liveActivities.length > 0}
 						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
@@ -2630,6 +2632,9 @@
 					{/if}
 				</button>
 			{/if}
+		</div>
+		<div class="cv-trouble" data-phone={phone ? 'true' : undefined} role="status">
+			{#if troubleText}{@render v4Note(troubleText, trouble === 'offline' ? WifiOff : Hourglass)}{/if}
 		</div>
 		{#if phone}
 			{#if quote}<div class="px-4 pb-2">{@render v4CodeQuote()}</div>{/if}
@@ -3654,6 +3659,15 @@
 		white-space: nowrap;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.cv-trouble {
+		display: flex;
+		justify-content: center;
+	}
+
+	.cv-trouble > :global(.cv-v4-note) {
+		padding-bottom: 8px;
 	}
 
 	.cv-v4-note {

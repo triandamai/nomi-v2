@@ -18,6 +18,7 @@ export interface LinkEvents {
 	message(data: unknown): void;
 	/** The server ended it for good (signed out, not allowed, not found): no retry. */
 	lost(code: number): void;
+	dropped?(): void;
 }
 
 export interface LiveLink {
@@ -49,8 +50,11 @@ export function createLiveLink(events: LinkEvents, openSocket: () => LinkSocket)
 	let silenceTimeout: ReturnType<typeof setTimeout> | undefined;
 	let closed = false;
 	let hasConnectedBefore = false;
+	let connected = false;
 
 	function retryLater() {
+		if (connected) events.dropped?.();
+		connected = false;
 		clearTimeout(silenceTimeout);
 		retryTimeout = setTimeout(connect, retryDelay + Math.random() * MAX_JITTER_MS);
 		retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
@@ -64,6 +68,7 @@ export function createLiveLink(events: LinkEvents, openSocket: () => LinkSocket)
 			retryDelay = INITIAL_RETRY_DELAY_MS;
 			events.opened(hasConnectedBefore);
 			hasConnectedBefore = true;
+			connected = true;
 		});
 		current.addEventListener('message', (event) => {
 			if (current !== socket) return;
