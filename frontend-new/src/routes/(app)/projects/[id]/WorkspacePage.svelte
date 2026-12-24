@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import '$lib/ui/scrim.css';
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
@@ -3154,7 +3155,6 @@
 						<ProfileButton
 							name={ws.myName || m.nav_account()}
 							initials={ws.initials}
-							dark={theme === 'dark'}
 							onTheme={(next) => void themeCtx?.changeTheme(next)}
 						/>
 					{/snippet}
@@ -5929,8 +5929,7 @@
 		z-index: 90;
 		display: flex;
 		align-items: flex-end;
-		background: oklch(0 0 0 / 0.48);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 		opacity: 1;
 	}
 

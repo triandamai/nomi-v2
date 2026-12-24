@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "SET-07",
   "route": "/(app)/settings/gen-ui",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-07-main",
-      "title": "SET-07 — Generative UI Component Catalog Source",
+      "title": "SET-07 — Generative UI",
       "frameIds": [
         "set-07-desktop",
         "set-07-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "set-07-desktop",
-      "name": "1 · Gen UI Catalog Selector (/settings/gen-ui)",
+      "name": "1 · Generative UI source",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,12 +25,7 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/gen-ui",
-      "agents": [
-        "nomi",
-        "sora",
-        "koda"
-      ],
-      "caption": "Select Nomi default or custom Markdown / URL / llms.txt catalog injected into all crew turns.",
+      "caption": "Nomi’s own components, or yours.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-07/genui-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-07/genui-desktop-light.webp"
@@ -38,7 +33,7 @@
     },
     {
       "id": "set-07-mobile",
-      "name": "Mobile · Gen UI Source (390px)",
+      "name": "Phone · Generative UI source",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -47,7 +42,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings/gen-ui",
-      "caption": "390px mobile Gen UI source selector.",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-07/genui-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-07/genui-mobile-light.webp"
@@ -61,8 +56,8 @@
       "toFrameId": "set-07-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

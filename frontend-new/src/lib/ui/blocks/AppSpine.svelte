@@ -83,17 +83,6 @@
 		<Icon icon={MessageSquare} size={16} />
 	</a>
 	<a
-		href="/schedule"
-		class="nv-spine-btn"
-		onclick={press}
-		data-active={active === 'schedule'}
-		aria-label={scheduleLabel}
-		title={scheduleLabel}
-		aria-current={active === 'schedule' ? 'page' : undefined}
-	>
-		<Icon icon={CalendarClock} size={16} />
-	</a>
-	<a
 		href="/projects"
 		class="nv-spine-btn"
 		onclick={press}
@@ -103,6 +92,17 @@
 		aria-current={active === 'projects' ? 'page' : undefined}
 	>
 		<Icon icon={Layers} size={16} />
+	</a>
+	<a
+		href="/schedule"
+		class="nv-spine-btn"
+		onclick={press}
+		data-active={active === 'schedule'}
+		aria-label={scheduleLabel}
+		title={scheduleLabel}
+		aria-current={active === 'schedule' ? 'page' : undefined}
+	>
+		<Icon icon={CalendarClock} size={16} />
 	</a>
 	<a
 		href="/inbox"

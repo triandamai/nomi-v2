@@ -80,7 +80,7 @@ test('Settings on a phone: opened from the drawer, shows profile, plan, grouped 
 	// A settings page is a screen inside You, with the way back.
 	await page.getByRole('region', { name: 'AI' }).getByRole('link', { name: /Crew/ }).click();
 	await expect(page).toHaveURL(/\/settings\/crew$/);
-	await page.getByRole('main').getByRole('link', { name: 'You', exact: true }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings$/);
 
 	await page.getByRole('button', { name: 'Log out' }).click();

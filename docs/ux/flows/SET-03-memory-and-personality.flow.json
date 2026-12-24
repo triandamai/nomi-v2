@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "SET-03",
   "route": "/(app)/settings/memory",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-03-main",
-      "title": "SET-03 — Crew Memory Inspector, JSON Export & Personality Tuning",
+      "title": "SET-03 — Memory",
       "frameIds": [
         "set-03-desktop",
         "set-03-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "set-03-desktop",
-      "name": "1 · Memory & Profile Context (/settings/memory)",
+      "name": "1 · Memory",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,11 +25,7 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/memory",
-      "agents": [
-        "personality",
-        "nomi"
-      ],
-      "caption": "Edit or forget remembered facts, toggle auto-memory, export JSON, and roll back personality.",
+      "caption": "What the crew remembers, corrected or forgotten in place.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-03/memory-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-03/memory-desktop-light.webp"
@@ -37,7 +33,7 @@
     },
     {
       "id": "set-03-mobile",
-      "name": "Mobile · Memory Inspector (390px)",
+      "name": "Phone · Memory",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -46,7 +42,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings/memory",
-      "caption": "390px mobile memory list and controls.",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-03/memory-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-03/memory-mobile-light.webp"
@@ -60,8 +56,8 @@
       "toFrameId": "set-03-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

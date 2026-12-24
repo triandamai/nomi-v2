@@ -1,7 +1,7 @@
 import { type Domains, LANDING_ROUTE } from '$lib/domains';
 import { absoluteUrl } from './seo';
 
-const APP_PAGES = ['/register', '/sign-in', '/play'];
+const APP_PAGES = ['/register', '/sign-in', '/play', '/docs'];
 const APP_WAITLIST_PAGES = ['/play'];
 const LEGAL_SLUGS = ['privasi', 'ketentuan', 'penggunaan', 'pembayaran', 'cookie', 'ai', 'sub-pemroses', 'laporan', 'penyelenggara'];
 const WAITLIST_LEGAL_SLUGS = ['ketentuan', 'privasi'];

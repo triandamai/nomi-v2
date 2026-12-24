@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { tick } from 'svelte';
 	import {
 		Activity,
@@ -2925,8 +2926,7 @@
 			z-index: 80;
 			display: flex;
 			align-items: flex-end;
-			background: oklch(0 0 0 / 0.5);
-			backdrop-filter: blur(5px);
+			background: var(--nv-scrim);
 		}
 
 		.m-sheet {

@@ -21,8 +21,10 @@ async function startChat(account: Parameters<typeof api>[0], text: string): Prom
 
 test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sheet, New chat', async ({ page, context }) => {
 	const account = await createAccount();
+	const replied = (chat: string) => expect.poll(async () => (await api(account, `/api/sessions/${chat}/messages`)).text()).toContain('This is a fake response');
 	const kopi = await startChat(account, 'Menu kopi susu');
-	await startChat(account, 'Jadwal arisan');
+	await replied(kopi);
+	await replied(await startChat(account, 'Jadwal arisan'));
 	await signInAs(context, account);
 
 	await page.goto('/chats', { waitUntil: 'networkidle' });
@@ -31,7 +33,7 @@ test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sh
 	await page.getByRole('button', { name: 'Open navigation menu' }).click();
 	const drawer = page.getByRole('dialog', { name: 'Main' });
 	await expect(drawer.getByRole('link', { name: 'Crew' })).toHaveAttribute('aria-current', 'page');
-	await expect(drawer.getByRole('navigation', { name: 'Primary sections' }).getByRole('link')).toHaveText(['Home', 'Crew', 'Schedule', 'Apps', 'Inbox']);
+	await expect(drawer.getByRole('navigation', { name: 'Primary sections' }).getByRole('link')).toHaveText(['Home', 'Crew', 'Apps', 'Schedule', 'Inbox']);
 	await page.keyboard.press('Escape');
 	await expect(drawer).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /Menu kopi susu/ })).toBeVisible();
@@ -66,22 +68,17 @@ test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sh
 	await expect(page).toHaveURL(/\/settings$/);
 });
 
-test('You holds the settings pages and Log out: a page opened from it goes back to it', async ({ page, context }) => {
+test('Settings holds the settings pages and Log out: a page opened from it goes back to it', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
 
 	await page.goto('/settings/profile', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
-	// No drawer: You is the way to the rest of Settings.
-	await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveCount(0);
-	// Profile is its own phone screen: its back bar names You.
-	await page.getByRole('main').getByRole('link', { name: 'You' }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await expect(page).toHaveURL(/\/settings$/);
-	await page.getByRole('region', { name: 'Account' }).getByRole('link', { name: /General/ }).click();
+	await page.getByRole('region', { name: 'Account' }).getByRole('link', { name: /^Account/ }).click();
 	await expect(page).toHaveURL(/\/settings\/general$/);
 
-	// General is its own phone screen: its back bar names You.
-	await page.getByRole('main').getByRole('link', { name: 'You' }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await page.getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/sign-in$/);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain('refresh_token');

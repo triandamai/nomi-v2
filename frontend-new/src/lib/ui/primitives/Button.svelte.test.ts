@@ -41,4 +41,9 @@ describe('Button', () => {
 		await render(Button, { target: host, props: { width: 'full', children: label('Lanjutkan') } });
 		expect(page.getByRole('button', { name: 'Lanjutkan' }).element().getBoundingClientRect().width).toBe(300);
 	});
+
+	it('hands a file link to the browser instead of the app', async () => {
+		await render(Button, { target: inRoot(), props: { href: '/settings/plan/usage.csv', download: true, children: label('Export') } });
+		await expect.element(page.getByRole('link', { name: 'Export' })).toHaveAttribute('download');
+	});
 });

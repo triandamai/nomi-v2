@@ -25,10 +25,10 @@ const run = (name: keyof typeof actions, form: Record<string, string>, answer?: 
 };
 
 describe('Settings › General', () => {
-	it('names itself, says changes save as they’re made, and loads what it shows', async () => {
+	it('names itself and loads what it shows', async () => {
 		const api = backend();
 		const data = await load(fakeEvent({ fetch: api.fetch, locals: { accessToken: 'token' } }) as never);
-		expect(data).toMatchObject({ title: 'General', autosave: true, email: 'sari@example.com', methods: { password: true } });
+		expect(data).toMatchObject({ title: 'Account', v4: true, email: 'sari@example.com', methods: { password: true } });
 	});
 
 	it('shows the error page when it can’t load', async () => {
@@ -49,8 +49,8 @@ describe('Settings › General', () => {
 
 	it('signs out every device but this one', async () => {
 		const { api, result } = run('signOutOthers', {});
-		expect(await result).toEqual({ signedOut: 2 });
-		expect(api.calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual(['http://api.test/api/devices/phone', 'http://api.test/api/devices/tablet']);
+		expect(await result).toEqual({ signedOut: true });
+		expect(api.calls.map((call) => [call.method, call.url])).toEqual([['POST', 'http://api.test/api/auth/sign-out-others']]);
 	});
 
 	it('saves which emails they get', async () => {
@@ -79,16 +79,17 @@ describe('Settings › General', () => {
 		const sent = { challenge_id: 'c9', purpose: 'change_email', email: 'n**@nomi.test', expires_in: 600, resend_in: 60, sends_left: 4 };
 
 		it('sends the code, or says why it can’t on the field', async () => {
-			const started = run('emailStart', { email: ' New@Nomi.test ' }, () => json(sent));
+			const started = run('emailStart', { email: ' New@Nomi.test ', password: 'old-horse-1' }, () => json(sent));
 			expect(await started.result).toEqual({ code: { challengeId: 'c9', email: 'n••@nomi.test', minutes: 10 } });
-			expect(started.api.calls[0]).toMatchObject({ url: 'http://api.test/api/account/email', method: 'POST', body: { email: 'New@Nomi.test' } });
+			expect(started.api.calls[0]).toMatchObject({ url: 'http://api.test/api/account/email', method: 'POST', body: { email: 'New@Nomi.test', password: 'old-horse-1' } });
 			for (const [answer, message] of [
 				[json({ error: 'email_taken' }, 409), 'There’s already an account with this email. Sign in instead.'],
 				[json({ error: 'same_email' }, 400), 'That’s the address you have now.'],
 				[json({ error: 'invalid_email' }, 400), 'That doesn’t look like an email address.'],
 			] as const) {
-				expect(await run('emailStart', { email: 'x@nomi.test' }, () => answer.clone()).result).toMatchObject({ data: { field: 'email', message } });
+				expect(await run('emailStart', { email: 'x@nomi.test', password: 'old-horse-1' }, () => answer.clone()).result).toMatchObject({ data: { field: 'email', message } });
 			}
+			expect(await run('emailStart', { email: 'x@nomi.test' }).result).toMatchObject({ status: 400, data: { field: 'password' } });
 			const empty = run('emailStart', { email: 'nope' });
 			expect(await empty.result).toMatchObject({ status: 400, data: { field: 'email' } });
 			expect(empty.api.calls).toEqual([]);
@@ -158,10 +159,10 @@ describe('Settings › General', () => {
 
 		it('changes it with the current one, or sets a first one without', async () => {
 			const changed = run('password', { current: 'old-horse-1', next: 'brand-new-horse', confirm: 'brand-new-horse' });
-			expect(await changed.result).toEqual({ password: 'changed' });
+			expect(await changed.result).toMatchObject({ password: 'changed' });
 			expect(changed.api.calls[0]).toMatchObject({ url: 'http://api.test/api/auth/password', method: 'PUT', body: { current_password: 'old-horse-1', new_password: 'brand-new-horse' } });
 			const set = run('password', { next: 'brand-new-horse', confirm: 'brand-new-horse' });
-			expect(await set.result).toEqual({ password: 'set' });
+			expect(await set.result).toMatchObject({ password: 'set' });
 			expect(set.api.calls[0]).toMatchObject({ body: { new_password: 'brand-new-horse' } });
 			expect(set.api.calls[0].body).not.toHaveProperty('current_password');
 		});

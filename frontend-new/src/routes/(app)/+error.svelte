@@ -31,6 +31,7 @@
 		'/(app)/settings/crew': m.settings_crew,
 		'/(app)/settings/models': m.settings_models,
 		'/(app)/settings/memory': m.settings_memory,
+		'/(app)/settings/skills': m.skill_title,
 		'/(app)/settings/gen-ui': m.settings_gen_ui,
 		'/(app)/settings/workspaces': m.settings_workspaces,
 		'/(app)/settings/workspaces/[id]': m.settings_workspaces,
@@ -49,7 +50,7 @@
 
 {#if phone.current && settingsTitle}
 	<div class="-mx-4 -mt-6 flex flex-col">
-		<PhoneBackBar label={m.nav_you()} href="/settings" />
+		<PhoneBackBar label={m.nav_settings()} href="/settings" />
 		<LargeTitle title={settingsTitle} />
 		<PhoneLoadError title={page.error?.message || m.error_title()} body={m.phone_error_body({ status: page.status })} retry={m.error_retry()} busy={retrying} onretry={retry} />
 	</div>

@@ -4,47 +4,54 @@
 - **Domain:** SET
 - **Routes:** `/(app)/settings/plan`
 - **Backend:** `me_plan.rs`, `plans.rs`, `plan_checkout.rs`, `billing.rs`, `usage.rs`
-- **Preview:** `/redesign?view=settings`
+- **Preview:** `/settings/plan`
 - **Flow:** `docs/ux/flows/SET-05-plan-and-billing.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** #681 (backend #680)
+- **E2E:** `e2e/backend/settings-plan.e2e.ts`
 
 ## User story
-As an Indonesian builder, I want clear credits, plans in Rp, coupons and a smooth local checkout, so that I never get a surprise bill.
+As an Indonesian builder, I want to see what I use and pay in Rupiah with no surprises, so that I never get an unexpected bill.
 
 ## Acceptance
-- Usage shows percent used, what used it, and the reset date.
-- Plans show prices in Rp (Rp 249.000/bulan) with what changes when upgrading.
-- Checkout supports local methods and shows a receipt.
+- Usage shows the share of the month’s allowance that is used, by crew member and by model, and when it resets.
+- Every plan admin has switched on shows as a card with its price, limits and models, for 1, 6 or 12 months.
+- The exact total in Rupiah, coupon included, is shown before paying.
+- Automatic renewal can be switched off at any time.
+- A payment that’s waiting can be continued or cancelled, and past ones are listed.
 
 ## Happy path
-1. Open Plan & Usage.
-2. See "Starter plan · Rp 249.000/mo" at 62%.
-3. Export usage as CSV or upgrade.
+1. Open Plan & usage and see what’s left this month.
+2. See which crew member used the most.
+3. Compare the plan cards, pick one and a length, add a coupon, and read the total.
+4. Pay, and come back to the new plan.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Free plan with zero token usage displays 0% meter, clear monthly allowance, reset date, and Rp plan comparison cards. |
-| **Loading** | Skeleton usage meter and plan cards while fetching current cycle usage and billing terms. |
-| **Error** | Plain-language `StateBanner` if local payment or checkout initialization fails, with preserved plan/coupon selection and Retry. |
-| **Populated** | Starter plan, 62% of credits used. |
-| **Mobile** | One column. |
+| **Empty** | Free plan, nothing used yet. |
+| **Loading** | Rows shaped like the section; the total is worked out as choices change. |
+| **Error** | A refused coupon or payment says why and keeps the choices. |
+| **Populated** | Pro at Rp 249.000 a month, partly used. |
+| **Mobile** | The same rows on their own screen. |
 
 ## Viewports
-- Desktop 1280×800: settings section.
-- Tablet 820×1180: same.
-- Mobile 390×844 and 320 reflow: one column.
+- Desktop 1280×800: a large popup over the page the person was on, sections on the left.
+- Tablet 820×1180: the same popup, narrower.
+- Mobile 390×844 and 320 reflow: each section is its own screen with a way back.
 
 ## Components
-- `src/lib/ui/blocks/SettingsShell.svelte`
-- `src/lib/ui/blocks/PlanCard.svelte`
-- `src/lib/ui/primitives/Button.svelte`
+- `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/SettingsScreen.svelte`
+- `src/lib/ui/blocks/SettingsGroup.svelte`
+- `src/lib/ui/blocks/SettingRow.svelte`
+- `src/lib/ui/primitives/Dialog.svelte`
+- `src/lib/ui/primitives/Switch.svelte`
+- `src/lib/ui/primitives/Input.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: `$lib/ds/settings` plan parts.
+- Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: checkout.
+- Route-local: `settings/plan/PlanOffers.svelte`, `settings/plan/PlanDialog.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light in the preview

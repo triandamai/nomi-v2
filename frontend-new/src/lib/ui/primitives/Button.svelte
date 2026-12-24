@@ -11,6 +11,7 @@
 		type?: 'button' | 'submit' | 'reset';
 		href?: string;
 		target?: '_self' | '_blank';
+		download?: boolean;
 		name?: string;
 		value?: string;
 		form?: string;
@@ -30,6 +31,7 @@
 		type = 'button',
 		href,
 		target,
+		download = false,
 		name,
 		value,
 		form,
@@ -52,6 +54,7 @@
 	<a
 		{href}
 		{target}
+		download={download ? '' : undefined}
 		rel={target === '_blank' ? 'noopener noreferrer' : undefined}
 		aria-label={ariaLabel}
 		class={`nv-btn ${className}`.trim()}

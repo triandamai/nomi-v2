@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { page } from '$app/state';
 	import {
 		ArrowLeft,
@@ -2364,8 +2365,7 @@
 			inset: 0;
 			z-index: 80;
 			display: flex;
-			background: oklch(0 0 0 / 0.56);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 		}
 
 		.ds-drawer {

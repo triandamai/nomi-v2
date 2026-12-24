@@ -34,7 +34,7 @@ describe('Settings › Notifications helpers', () => {
 	});
 
 	it('names the channels a type goes by, or says it’s off', () => {
-		expect(channelsLine(settings.groups[0].types[0])).toBe('Push · Web');
+		expect(channelsLine(settings.groups[0].types[0])).toBe('Push · Inbox');
 		expect(channelsLine(settings.groups[1].types[0])).toBe('Off');
 	});
 

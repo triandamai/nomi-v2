@@ -395,6 +395,7 @@ export type UsageMonth = {
 	by_day: { date: string; tokens: number; spend_usd: number }[];
 	/** source: "nomi" or "own_key". */
 	by_model: { admin_model_id: string | null; label: string; provider: string; model_id: string; source: string; tokens: number; calls: number; spend_usd: number }[];
+	by_crew?: { agent_type: string | null; tokens: number; calls: number; spend_usd: number }[];
 };
 
 /** One month of a project's tokens and spend (`GET /api/projects/:id/usage`): its own chat and the chats moved into it. */
@@ -440,6 +441,11 @@ export type PlanOffer = {
 	/** A month's price in rupiah when it can be bought; null: people join its waitlist. */
 	price_idr?: number | null;
 	promo_price_idr?: number | null;
+	max_projects?: number | null;
+	max_org_members?: number | null;
+	max_custom_crew?: number | null;
+	max_storage_mb?: number | null;
+	custom_domain?: boolean;
 };
 
 export type PlansForUser = {
@@ -456,6 +462,20 @@ export type PlansForUser = {
 
 /** A payment of the person's (`GET /api/billing/payments/:id`): pending, paid, expired, failed or cancelled. */
 export type PaymentResult = { id: string; status: string; plan_name: string; amount: number; currency: string; invoice_url: string | null; period_end: string | null };
+export type PlanPayment = PaymentResult & { term_months: number; created_at: string; paid_at: string | null; payment_method: string | null };
+export type PlanTerm = { id: string; months: number; discount_percent: number };
+export type PlanSubscription = { paid_until: string | null; auto_renew: boolean; lapsed: boolean };
+export type PlanQuote = {
+	term_months: number;
+	base_amount: number;
+	promo_discount: number;
+	term_discount: number;
+	coupon_discount: number;
+	referral_discount: number;
+	amount: number;
+	coupon_code: string | null;
+	referral_code: string | null;
+};
 
 /** One of the person's own provider keys (`GET /api/llm/connections`). */
 export type OwnConnection = { id: string; provider_id: string; label: string; auth_type: string; kind: string; base_url: string | null; api_key_masked: string | null; created_at: string };

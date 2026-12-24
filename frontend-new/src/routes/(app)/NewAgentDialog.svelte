@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { Check, X } from '@lucide/svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -445,7 +446,10 @@
 			aria-labelledby="nad-title"
 			tabindex="-1"
 			onclick={(event) => event.stopPropagation()}
-			onkeydown={(event) => event.stopPropagation()}
+			onkeydown={(event) => {
+				event.stopPropagation();
+				onkeydown(event);
+			}}
 		>
 			<div class="nad-grab-hit" aria-hidden="true">
 				<span class="nad-grab"></span>
@@ -614,8 +618,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 16px;
-		background: oklch(0 0 0 / 0.48);
-		backdrop-filter: blur(6px);
+		background: var(--nv-scrim);
 		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 	}
 
@@ -1143,8 +1146,7 @@
 		.nad-backdrop {
 			align-items: flex-end;
 			padding: 0;
-			background: oklch(0 0 0 / 0.44);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 		}
 
 		.nad-dialog {

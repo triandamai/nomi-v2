@@ -1,1154 +1,455 @@
 <script lang="ts">
-	import '$lib/ui/tokens.css';
-	import { ImagePlus, Palette, Pencil, Plus, Star, Trash2, Upload } from '@lucide/svelte';
+	import { ChevronRight, ImagePlus, Palette } from '@lucide/svelte';
+	import { untrack } from 'svelte';
+	import { m } from '$lib/paraglide/messages';
+	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
-	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Switch from '$lib/ui/primitives/Switch.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
+	import ConfirmDialog from '$lib/ui/blocks/ConfirmDialog.svelte';
+	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
+	import SettingsGroup from '$lib/ui/blocks/SettingsGroup.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import {
+		ALLOWED_LOGO_TYPES,
 		BRAND_KIT_LIMITS,
-		PALETTE_FIELDS,
+		MAIN_PALETTE_FIELDS,
+		MORE_PALETTE_FIELDS,
 		brandKitLogoHref,
 		buildBrandKitPayload,
+		fillFromSite,
 		formStateFromBrandKit,
 		humanBrandKitError,
-		normalizeHex,
 		paletteSwatches,
 		validateBrandKitForm,
-		validateHex,
 		validateLogoFile,
+		withScheme,
 		type BrandKit,
 		type BrandKitFormErrors,
-		type BrandKitFormState,
-		type BrandKitPaletteSet,
+		type PaletteField,
+		type SiteBrand,
 	} from './brandKits';
+	import BrandColor from './BrandColor.svelte';
+	import BrandPreview from './BrandPreview.svelte';
 
-	type Props = {
-		orgId: string;
-		canManage: boolean;
-		initialKits: BrandKit[];
-		initialError?: string;
-		theme?: 'light' | 'dark' | 'system';
-	};
+	type Props = { orgId: string; canManage: boolean; initialKits: BrandKit[]; initialError?: string };
+	let { orgId, canManage, initialKits, initialError = '' }: Props = $props();
 
-	let { orgId, canManage, initialKits, initialError = '', theme = 'system' }: Props = $props();
+	const base = $derived(`/settings/workspaces/${encodeURIComponent(orgId)}/brand-kits`);
+	const kitUrl = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
-	const baseUrl = $derived(`/settings/workspaces/${encodeURIComponent(orgId)}/brand-kits`);
+	let kits = $state(untrack(() => initialKits));
+	let unloaded = $state(untrack(() => initialError));
 
-	let kits = $state<BrandKit[]>([]);
-	let loading = $state(false);
-	let loadError = $state('');
-	let notice = $state('');
-	let initialized = false;
+	type Answer<T> = { ok: true; data: T } | { ok: false; message: string };
+	async function ask<T>(url: string, init?: RequestInit): Promise<Answer<T>> {
+		const response = await fetch(url, init).catch(() => null);
+		if (!response) return { ok: false, message: humanBrandKitError(503) };
+		const body = await response.json().catch(() => null);
+		return response.ok ? { ok: true, data: body as T } : { ok: false, message: (body as { message?: string } | null)?.message || humanBrandKitError(response.status) };
+	}
+	const sendJson = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-	$effect(() => {
-		if (!initialized) {
-			kits = initialKits;
-			loadError = initialError;
-			initialized = true;
-		}
-	});
+	function keep(next: BrandKit) {
+		const others = kits.filter((kit) => kit.id !== next.id).map((kit) => (next.is_default ? { ...kit, is_default: false } : kit));
+		kits = [...others, next].toSorted((a, b) => Number(b.is_default) - Number(a.is_default) || a.name.localeCompare(b.name));
+	}
 
-	let editorOpen = $state(false);
+	async function reload() {
+		const answer = await ask<{ brand_kits?: BrandKit[] }>(base);
+		unloaded = answer.ok ? '' : answer.message;
+		if (answer.ok) kits = answer.data.brand_kits ?? [];
+	}
+
+	let open = $state(false);
 	let editing = $state<BrandKit | null>(null);
-	let form = $state<BrandKitFormState>(formStateFromBrandKit(null));
+	let form = $state(formStateFromBrandKit(null));
 	let errors = $state<BrandKitFormErrors>({});
-	let extractOnCreate = $state(false);
-	let formError = $state('');
+	let more = $state(false);
+	let reading = $state(false);
+	let filled = $state(false);
+	let failed = $state<string>();
 	let saving = $state(false);
+	let logo = $state<{ file: File; preview: string } | null>(null);
+	let logoError = $state<string>();
+	let picker: HTMLInputElement | undefined = $state();
+	const logoSrc = $derived(logo?.preview ?? brandKitLogoHref(orgId, editing?.logo_url));
 
-	let pendingLogoFile = $state<File | null>(null);
-	let pendingLogoPreview = $state<string | null>(null);
-	let logoError = $state('');
-	let uploadingLogo = $state(false);
-
-	let defaultBusyId = $state<string | null>(null);
-	let deleting = $state<BrandKit | null>(null);
-	let deletingBusy = $state(false);
-
-	const activeLogoSrc = $derived(
-		pendingLogoPreview ?? (editing ? brandKitLogoHref(orgId, editing.logo_url) : null),
-	);
-
-	function clearPendingLogo() {
-		if (pendingLogoPreview) {
-			URL.revokeObjectURL(pendingLogoPreview);
-		}
-		pendingLogoPreview = null;
-		pendingLogoFile = null;
-		logoError = '';
+	function dropLogo() {
+		if (logo) URL.revokeObjectURL(logo.preview);
+		logo = null;
+		logoError = undefined;
 	}
 
-	function openCreate() {
-		editing = null;
-		form = formStateFromBrandKit(null);
-		if (kits.length === 0) form.isDefault = true;
-		errors = {};
-		formError = '';
-		extractOnCreate = false;
-		clearPendingLogo();
-		editorOpen = true;
-	}
-
-	function openEdit(kit: BrandKit) {
+	function edit(kit: BrandKit | null) {
 		editing = kit;
-		form = formStateFromBrandKit(kit);
+		form = { ...formStateFromBrandKit(kit), ...(kits.length === 0 && { isDefault: true }) };
 		errors = {};
-		formError = '';
-		extractOnCreate = false;
-		clearPendingLogo();
-		editorOpen = true;
+		failed = undefined;
+		more = false;
+		reading = false;
+		filled = false;
+		dropLogo();
+		open = true;
 	}
 
-	function closeEditor() {
-		if (saving || uploadingLogo) return;
-		editorOpen = false;
-		clearPendingLogo();
-	}
-
-	function setPaletteToken(key: keyof BrandKitPaletteSet, value: string) {
-		form.palette = { ...form.palette, [key]: value };
-		if (errors.palette) {
-			errors = { ...errors, palette: undefined };
-		}
-	}
-
-	function pickerHex(raw: string): string {
-		return validateHex(raw) ?? '#000000';
-	}
-
-	async function reloadKits() {
-		loading = true;
-		loadError = '';
-		try {
-			const res = await fetch(baseUrl);
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				loadError = body?.message || humanBrandKitError(res.status);
-				return;
-			}
-			const data = (await res.json().catch(() => ({ brand_kits: [] }))) as { brand_kits?: BrandKit[] };
-			kits = Array.isArray(data.brand_kits) ? data.brand_kits : [];
-		} catch {
-			loadError = humanBrandKitError(503);
-		} finally {
-			loading = false;
-		}
-	}
-
-	async function uploadLogoToKit(kitId: string, file: File): Promise<BrandKit | null> {
-		const validation = validateLogoFile(file);
-		if (validation) {
-			logoError = validation;
-			return null;
-		}
-		uploadingLogo = true;
-		logoError = '';
-		try {
-			const res = await fetch(`${baseUrl}/${encodeURIComponent(kitId)}/logo`, {
-				method: 'POST',
-				headers: { 'Content-Type': file.type },
-				body: await file.arrayBuffer(),
-			});
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				logoError = body?.message || humanBrandKitError(res.status);
-				return null;
-			}
-			const data = (await res.json()) as { kit?: BrandKit };
-			return data.kit ?? null;
-		} catch {
-			logoError = humanBrandKitError(503);
-			return null;
-		} finally {
-			uploadingLogo = false;
-		}
-	}
-
-	async function handleLogoPick(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		const file = input.files?.[0] ?? null;
-		input.value = '';
-		if (!file) return;
-		const validation = validateLogoFile(file);
-		if (validation) {
-			logoError = validation;
-			return;
-		}
-		clearPendingLogo();
-		if (editing) {
-			const updated = await uploadLogoToKit(editing.id, file);
-			if (updated) {
-				editing = updated;
-				upsertKit(updated);
-				notice = `Updated logo for ${updated.name}.`;
-			}
-			return;
-		}
-		pendingLogoFile = file;
-		pendingLogoPreview = URL.createObjectURL(file);
-	}
-
-	function upsertKit(next: BrandKit) {
-		const exists = kits.some((item) => item.id === next.id);
-		const updatedList = exists ? kits.map((item) => (item.id === next.id ? next : item)) : [...kits, next];
-		kits = next.is_default
-			? updatedList.map((item) => (item.id === next.id ? item : { ...item, is_default: false }))
-			: updatedList;
-		kits = [...kits].sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.name.localeCompare(b.name));
-	}
-
-	async function saveKit(event?: SubmitEvent) {
-		event?.preventDefault();
+	function close() {
 		if (saving) return;
-		const shouldExtract = !editing && extractOnCreate;
-		const nextErrors = validateBrandKitForm(form, shouldExtract);
-		errors = nextErrors;
-		if (Object.keys(nextErrors).length > 0) {
-			formError = 'Check the highlighted fields and try again.';
+		open = false;
+		dropLogo();
+	}
+
+	function pickLogo(file: File) {
+		dropLogo();
+		logoError = validateLogoFile(file) ?? undefined;
+		if (!logoError) logo = { file, preview: URL.createObjectURL(file) };
+	}
+
+	async function readSite() {
+		const kit = editing;
+		form.sourceUrl = withScheme(form.sourceUrl);
+		errors.sourceUrl = validateBrandKitForm(form).sourceUrl;
+		filled = false;
+		if (errors.sourceUrl) return;
+		reading = true;
+		const read = await ask<SiteBrand>(`${base}/read-site`, sendJson('POST', { url: form.sourceUrl }));
+		if (!open || editing !== kit) return;
+		reading = false;
+		if (!read.ok) return void (errors.sourceUrl = read.message);
+		form = fillFromSite(form, read.data);
+		filled = true;
+	}
+
+	async function save() {
+		form.sourceUrl = withScheme(form.sourceUrl);
+		errors = validateBrandKitForm(form);
+		failed = undefined;
+		if (Object.keys(errors).length) {
+			more ||= Boolean(errors.radiiInput || errors.dosAndDonts || errors.palette);
 			return;
 		}
 		saving = true;
-		formError = '';
-		const payload = buildBrandKitPayload(form, shouldExtract);
-		try {
-			const url = editing ? `${baseUrl}/${encodeURIComponent(editing.id)}` : baseUrl;
-			const res = await fetch(url, {
-				method: editing ? 'PUT' : 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(payload),
-			});
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				formError = body?.message || humanBrandKitError(res.status);
-				return;
+		const saved = await ask<BrandKit>(editing ? kitUrl(editing.id) : base, sendJson(editing ? 'PUT' : 'POST', buildBrandKitPayload(form)));
+		if (saved.ok) {
+			editing = saved.data;
+			keep(saved.data);
+			if (logo) {
+				const sent = await ask<{ kit?: BrandKit }>(`${kitUrl(saved.data.id)}/logo`, { method: 'POST', headers: { 'Content-Type': logo.file.type }, body: logo.file });
+				if (sent.ok && sent.data.kit) keep(sent.data.kit);
+				logoError = sent.ok ? undefined : sent.message;
 			}
-			let saved = (await res.json()) as BrandKit;
-			if (!editing && pendingLogoFile) {
-				const withLogo = await uploadLogoToKit(saved.id, pendingLogoFile);
-				if (withLogo) saved = withLogo;
-			}
-			upsertKit(saved);
-			notice = editing ? `Saved changes to ${saved.name}.` : `Created ${saved.name}.`;
-			editorOpen = false;
-			clearPendingLogo();
-		} catch {
-			formError = humanBrandKitError(503);
-		} finally {
-			saving = false;
+		} else {
+			failed = saved.message;
+		}
+		saving = false;
+		if (saved.ok && !logoError) {
+			toasts.show({ kind: 'success', title: m.brand_kit_saved({ name: saved.data.name }) });
+			close();
 		}
 	}
 
-	async function setDefault(kit: BrandKit) {
-		if (kit.is_default || defaultBusyId) return;
-		defaultBusyId = kit.id;
-		loadError = '';
-		try {
-			const res = await fetch(`${baseUrl}/${encodeURIComponent(kit.id)}`, {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ is_default: true }),
-			});
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				loadError = body?.message || humanBrandKitError(res.status);
-				return;
-			}
-			const updated = (await res.json()) as BrandKit;
-			upsertKit(updated);
-			notice = `${updated.name} is now the workspace default.`;
-		} catch {
-			loadError = humanBrandKitError(503);
-		} finally {
-			defaultBusyId = null;
-		}
+	let choosing = $state<string | null>(null);
+	async function use(kit: BrandKit) {
+		choosing = kit.id;
+		const answer = await ask<BrandKit>(kitUrl(kit.id), sendJson('PUT', { is_default: true }));
+		choosing = null;
+		if (answer.ok) keep(answer.data);
+		else toasts.show({ kind: 'error', title: answer.message });
 	}
 
-	async function confirmDelete() {
-		if (!deleting || deletingBusy) return;
-		const target = deleting;
-		deletingBusy = true;
-		loadError = '';
-		try {
-			const res = await fetch(`${baseUrl}/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
-			if (!res.ok) {
-				const body = (await res.json().catch(() => null)) as { message?: string } | null;
-				loadError = body?.message || humanBrandKitError(res.status);
-				return;
-			}
-			kits = kits.filter((item) => item.id !== target.id);
-			deleting = null;
-			notice = `Deleted ${target.name}.`;
-		} catch {
-			loadError = humanBrandKitError(503);
-		} finally {
-			deletingBusy = false;
-		}
+	let removing = $state<BrandKit | null>(null);
+	let removeError = $state<string>();
+	let gone = $state(false);
+	async function remove() {
+		if (!removing) return;
+		const { id } = removing;
+		gone = true;
+		const answer = await ask<unknown>(kitUrl(id), { method: 'DELETE' });
+		gone = false;
+		if (!answer.ok) return void (removeError = answer.message);
+		kits = kits.filter((kit) => kit.id !== id);
+		removing = null;
 	}
 
-	function fontSummary(kit: BrandKit): string {
-		const parts = [kit.typography?.heading, kit.typography?.body, kit.typography?.mono].filter(
-			(value): value is string => Boolean(value && value.trim()),
-		);
-		return parts.length > 0 ? [...new Set(parts)].join(' / ') : 'Default fonts';
-	}
+	const fontsOf = (kit: BrandKit) => [...new Set([kit.typography?.heading, kit.typography?.body, kit.typography?.mono].filter(Boolean))].join(', ') || m.brand_kit_default_fonts();
 </script>
 
-<div class="bk-root" data-nv-root data-theme={theme}>
-	<section class="bk-section" aria-labelledby="brand-kits-heading">
-		<header class="bk-header">
-			<div class="bk-heading-copy">
-				<h2 id="brand-kits-heading" class="bk-title">Brand kits</h2>
-				<p class="bk-subtitle">
-					Save reusable colors, fonts, logos, and tone rules for your crew and instant palette swaps in Design Studio.
-				</p>
-			</div>
-			{#if canManage && kits.length > 0 && !loading}
-				<div class="bk-header-action">
-					<Button variant="secondary" size="md" onclick={openCreate}>
-						<Icon icon={Plus} size={14} />
-						<span>Create brand kit</span>
-					</Button>
-				</div>
-			{/if}
-		</header>
-
-		{#if notice}
-			<div class="bk-notice" role="status" aria-live="polite">
-				<span>{notice}</span>
-				<button type="button" class="bk-notice-dismiss" aria-label="Dismiss message" onclick={() => (notice = '')}>
-					Dismiss
-				</button>
-			</div>
-		{/if}
-
-		{#if loadError && kits.length > 0}
-			<StateBanner kind="error" title="Could not update brand kits" detail={loadError} actionLabel="Try again" onAction={reloadKits} />
-		{/if}
-
-		{#if loading}
-			<div class="bk-loading" role="status" aria-label="Loading brand kits">
-				{#each [1, 2] as item (item)}
-					<Card padding="md">
-						<div class="bk-skel-card">
-							<Skeleton shape="circle" width="40px" height="40px" />
-							<div class="bk-skel-lines">
-								<Skeleton shape="line" width="40%" height="15px" />
-								<Skeleton shape="line" width="75%" height="12px" />
-								<Skeleton shape="line" width="55%" height="12px" />
-							</div>
-						</div>
-					</Card>
-				{/each}
-			</div>
-		{:else if loadError && kits.length === 0}
-			<StateBanner kind="error" title="Could not load brand kits" detail={loadError} actionLabel="Try again" onAction={reloadKits} />
-		{:else if kits.length === 0}
-			<StateBanner
-				kind="empty"
-				title="No brand kits yet"
-				detail={canManage ? 'Create a brand kit so your crew keeps colors, fonts, and tone consistent across designs and builds.' : 'Ask a workspace owner or admin to add a brand kit for this team.'}
-				actionLabel={canManage ? 'Create brand kit' : undefined}
-				onAction={canManage ? openCreate : undefined}
-			/>
-		{:else}
-			<ul class="bk-list">
-				{#each kits as kit (kit.id)}
-					{@const logoHref = brandKitLogoHref(orgId, kit.logo_url)}
-					{@const swatches = paletteSwatches(kit.palette)}
-					<li class="bk-item">
-						<Card padding="none">
-							<div class="bk-card-inner">
-								<div class="bk-card-body">
-									<div class="bk-card-top">
-										<div class="bk-logo-frame" aria-hidden="true">
-											{#if logoHref}
-												<img src={logoHref} alt="" class="bk-logo-img" />
-											{:else}
-												<Icon icon={Palette} size={18} />
-											{/if}
-										</div>
-										<div class="bk-card-badges">
-											{#if kit.is_default}
-												<Badge tone="accent" dot>Default</Badge>
-											{/if}
-											{#if kit.radii_px !== null && kit.radii_px !== undefined}
-												<Badge tone="neutral">{kit.radii_px}px radius</Badge>
-											{/if}
-										</div>
-									</div>
-
-									<div class="bk-card-copy">
-										<h3 class="bk-card-name">{kit.name}</h3>
-										<p class="bk-card-meta">{fontSummary(kit)}</p>
-									</div>
-
-									{#if swatches.length > 0}
-										<div class="bk-swatch-strip" aria-label="Color palette">
-											{#each swatches as hex, idx (`${kit.id}-${idx}`)}
-												<span class="bk-swatch-chip" title={hex}>
-													<span class="bk-swatch-dot" style:background-color={hex}></span>
-													<span class="bk-swatch-hex">{hex}</span>
-												</span>
-											{/each}
-										</div>
-									{/if}
-
-									{#if kit.source_url}
-										<a href={kit.source_url} target="_blank" rel="noopener noreferrer" class="bk-source-link">
-											{kit.source_url}
-										</a>
-									{/if}
-
-									{#if kit.tone_notes}
-										<p class="bk-card-note">{kit.tone_notes}</p>
-									{/if}
-								</div>
-
-								{#if canManage}
-									<div class="bk-card-footer" data-count={kit.is_default ? '2' : '3'}>
-										<Button variant="secondary" size="sm" onclick={() => openEdit(kit)}>
-											<Icon icon={Pencil} size={13} />
-											<span>Edit</span>
-										</Button>
-										<Button variant="danger" size="sm" onclick={() => (deleting = kit)}>
-											<Icon icon={Trash2} size={13} />
-											<span>Delete</span>
-										</Button>
-										{#if !kit.is_default}
-											<Button
-												variant="primary"
-												size="sm"
-												loading={defaultBusyId === kit.id}
-												disabled={defaultBusyId !== null && defaultBusyId !== kit.id}
-												onclick={() => void setDefault(kit)}
-											>
-												<Icon icon={Star} size={13} />
-												<span>Set default</span>
-											</Button>
-										{/if}
-									</div>
-								{/if}
-							</div>
-						</Card>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
-
-	<Dialog
-		open={editorOpen}
-		title={editing ? `Edit ${editing.name}` : 'Create brand kit'}
-		subtitle="Set your team’s colors, fonts, logo, and voice rules."
-		size="lg"
-		onclose={closeEditor}
-	>
-		<form id="bk-editor-form" class="bk-form" onsubmit={saveKit} novalidate>
-			{#if formError}
-				<StateBanner kind="error" title="Could not save brand kit" detail={formError} />
-			{/if}
-
-			<Input
-				label="Kit name"
-				value={form.name}
-				placeholder="Warung Kopi Kita"
-				maxlength={BRAND_KIT_LIMITS.maxNameChars}
-				required
-				error={errors.name}
-				oninput={(v) => {
-					form.name = v;
-					if (errors.name) errors = { ...errors, name: undefined };
-				}}
-			/>
-
-			<div class="bk-url-block">
-				<Input
-					label="Extract from website URL"
-					inputmode="url"
-					value={form.sourceUrl}
-					placeholder="https://kopikita.id"
-					maxlength={BRAND_KIT_LIMITS.maxSourceUrlChars}
-					helper="Optional reference link used to keep source context or pull colors and fonts on create."
-					error={errors.sourceUrl}
-					oninput={(v) => {
-						form.sourceUrl = v;
-						if (errors.sourceUrl) errors = { ...errors, sourceUrl: undefined };
-					}}
-				/>
-				{#if !editing}
-					<div class="bk-switch-row">
-						<div class="bk-switch-copy">
-							<span class="bk-field-title">Pull colors and fonts from link</span>
-							<span class="bk-field-hint">Uses the website link above instead of manual color values.</span>
-						</div>
-						<Switch bind:checked={extractOnCreate} label="Pull colors and fonts from link" />
-					</div>
-				{/if}
-			</div>
-
-			{#if !extractOnCreate}
-				<div class="bk-group">
-					<span class="bk-field-title">Color palette</span>
-					<div class="bk-palette-grid">
-						{#each PALETTE_FIELDS as token (token.key)}
-							<div class="bk-color-cell">
-								<div class="bk-color-label-row">
-									<input
-										type="color"
-										class="bk-color-picker"
-										aria-label={`${token.label} color picker`}
-										value={pickerHex(form.palette[token.key])}
-										oninput={(e) => setPaletteToken(token.key, normalizeHex(e.currentTarget.value))}
-									/>
-									<span class="bk-color-name">{token.label}</span>
-								</div>
-								<Input
-									value={form.palette[token.key]}
-									placeholder="#2563EB"
-									size="sm"
-									maxlength={7}
-									oninput={(v) => setPaletteToken(token.key, v)}
-								/>
-							</div>
-						{/each}
-					</div>
-					{#if errors.palette}
-						<span class="bk-inline-error">{errors.palette}</span>
+{#if unloaded}
+	<StateBanner kind="error" title={m.brand_kit_unloaded()} detail={unloaded} actionLabel={m.action_retry()} onAction={reload} />
+{:else}
+	<SettingsGroup title={m.brand_kits()} note={kits.length ? undefined : canManage ? m.brand_kit_none() : m.brand_kit_none_member()}>
+		{#snippet action()}{#if canManage}<Button size="sm" onclick={() => edit(null)}>{m.brand_kit_new()}</Button>{/if}{/snippet}
+		{#each kits as kit (kit.id)}
+			{@const src = brandKitLogoHref(orgId, kit.logo_url)}
+			<SettingRow title={kit.name} hint={fontsOf(kit)}>
+				{#snippet media()}<span class="bk-logo">{#if src}<img {src} alt="" />{:else}<Icon icon={Palette} size={18} />{/if}</span>{/snippet}
+				{#snippet control()}
+					<span class="bk-colors" aria-hidden="true">{#each paletteSwatches(kit.palette) as hex, index (index)}<i style:background={hex}></i>{/each}</span>
+					{#if kit.is_default}<span class="bk-quiet">{m.brand_kit_in_use()}</span>{:else if canManage}<Button size="sm" loading={choosing === kit.id} ariaLabel="{m.gen_ui_use()}: {kit.name}" onclick={() => use(kit)}>{m.gen_ui_use()}</Button>{/if}
+					{#if canManage}
+						<Button size="sm" variant="ghost" ariaLabel="{m.gen_ui_edit()}: {kit.name}" onclick={() => edit(kit)}>{m.gen_ui_edit()}</Button>
+						<Button size="sm" variant="ghost" ariaLabel="{m.gen_ui_remove()}: {kit.name}" onclick={() => ((removeError = undefined), (removing = kit))}>{m.gen_ui_remove()}</Button>
 					{/if}
-				</div>
-			{/if}
+				{/snippet}
+			</SettingRow>
+		{/each}
+	</SettingsGroup>
+{/if}
 
-			<div class="bk-group">
-				<span class="bk-field-title">Typography</span>
-				<div class="bk-font-grid">
-					<Input
-						label="Heading font"
-						value={form.headingFont}
-						placeholder="Plus Jakarta Sans"
-						maxlength={BRAND_KIT_LIMITS.maxFontChars}
-						oninput={(v) => (form.headingFont = v)}
-					/>
-					<Input
-						label="Body font"
-						value={form.bodyFont}
-						placeholder="Inter"
-						maxlength={BRAND_KIT_LIMITS.maxFontChars}
-						oninput={(v) => (form.bodyFont = v)}
-					/>
-					<Input
-						label="Mono font"
-						value={form.monoFont}
-						placeholder="JetBrains Mono"
-						maxlength={BRAND_KIT_LIMITS.maxFontChars}
-						oninput={(v) => (form.monoFont = v)}
-					/>
-				</div>
-				{#if errors.typography}
-					<span class="bk-inline-error">{errors.typography}</span>
-				{/if}
-			</div>
+{#snippet palette(fields: readonly PaletteField[])}
+	<div class="bk-palette">{#each fields as field (field.key)}<BrandColor label={field.label()} bind:value={form.palette[field.key]} />{/each}</div>
+{/snippet}
 
-			<div class="bk-meta-grid">
-				<Input
-					label="Corner radius (px)"
-					inputmode="numeric"
-					value={form.radiiInput}
-					placeholder="12"
-					helper="Whole number from 0 to 48."
-					error={errors.radiiInput}
-					oninput={(v) => {
-						form.radiiInput = v;
-						if (errors.radiiInput) errors = { ...errors, radiiInput: undefined };
-					}}
-				/>
-
-				<div class="bk-logo-field">
-					<span class="bk-field-title">Logo image</span>
-					<div class="bk-logo-control">
-						<div class="bk-logo-preview" aria-hidden="true">
-							{#if activeLogoSrc}
-								<img src={activeLogoSrc} alt="" class="bk-logo-img" />
-							{:else}
-								<Icon icon={ImagePlus} size={18} />
-							{/if}
-						</div>
-						<label class="bk-upload-btn" data-disabled={uploadingLogo ? 'true' : undefined}>
-							<Icon icon={Upload} size={14} />
-							<span>{uploadingLogo ? 'Uploading...' : activeLogoSrc ? 'Replace logo' : 'Upload logo'}</span>
-							<input
-								type="file"
-								class="bk-file-input"
-								accept="image/png,image/jpeg,image/webp,image/gif"
-								disabled={uploadingLogo || saving}
-								onchange={handleLogoPick}
-							/>
-						</label>
-					</div>
-					<span class="bk-field-hint">PNG, JPEG, WebP, or GIF, up to 2 MB.</span>
-					{#if logoError}
-						<span class="bk-inline-error">{logoError}</span>
-					{/if}
-				</div>
-			</div>
-
-			<Textarea
-				label="Tone notes"
-				value={form.toneNotes}
-				rows={3}
-				maxlength={BRAND_KIT_LIMITS.maxToneChars}
-				placeholder="Warm, direct, and easy to skim for local café owners."
-				error={errors.toneNotes}
-				oninput={(v) => (form.toneNotes = v)}
-			/>
-
-			<Textarea
-				label="Do’s and don’ts"
-				value={form.dosAndDonts}
-				rows={3}
-				maxlength={BRAND_KIT_LIMITS.maxDosAndDontsChars}
-				placeholder="Do keep buttons clear. Don’t use neon gradients or tiny labels."
-				error={errors.dosAndDonts}
-				oninput={(v) => (form.dosAndDonts = v)}
-			/>
-
-			<div class="bk-switch-row">
-				<div class="bk-switch-copy">
-					<span class="bk-field-title">Set as workspace default</span>
-					<span class="bk-field-hint">Used automatically when no project design overrides it.</span>
-				</div>
-				<Switch bind:checked={form.isDefault} label="Set as workspace default" />
-			</div>
-		</form>
-
-		{#snippet footer()}
-			<Button variant="secondary" disabled={saving || uploadingLogo} onclick={closeEditor}>
-				<span>Cancel</span>
-			</Button>
-			<Button type="submit" form="bk-editor-form" variant="primary" loading={saving} disabled={uploadingLogo}>
-				<span>{editing ? 'Save changes' : extractOnCreate ? 'Create & extract' : 'Create brand kit'}</span>
-			</Button>
-		{/snippet}
-	</Dialog>
-
-	<Dialog
-		open={deleting !== null}
-		title={deleting ? `Delete ${deleting.name}?` : 'Delete brand kit'}
-		subtitle="This removes the brand kit from this workspace."
-		size="sm"
-		onclose={() => {
-			if (!deletingBusy) deleting = null;
+<Dialog {open} title={editing?.name ?? m.brand_kit_new()} size="md" onclose={close}>
+	<form
+		id="brand-kit-form"
+		class="bk-form"
+		novalidate
+		onsubmit={(event) => {
+			event.preventDefault();
+			void save();
 		}}
 	>
-		<p class="bk-confirm-copy">
-			Existing designs keep the colors already applied to them, but this kit will no longer appear in the palette picker.
-		</p>
-		{#snippet footer()}
-			<Button variant="secondary" disabled={deletingBusy} onclick={() => (deleting = null)}>
-				<span>Cancel</span>
-			</Button>
-			<Button variant="danger" loading={deletingBusy} onclick={() => void confirmDelete()}>
-				<span>Delete brand kit</span>
-			</Button>
-		{/snippet}
-	</Dialog>
-</div>
+		{#if failed}<p class="bk-failed" role="alert">{failed}</p>{/if}
+		<div class="bk-who">
+			<button type="button" class="bk-pick" aria-label={logoSrc ? m.brand_kit_logo_change() : m.brand_kit_logo_add()} title={m.brand_kit_logo_hint()} onclick={() => picker?.click()}>
+				{#if logoSrc}<img src={logoSrc} alt="" />{:else}<Icon icon={ImagePlus} size={20} /><span>{m.brand_kit_logo()}</span>{/if}
+			</button>
+			<Input label={m.brand_kit_name()} placeholder="Kedai Senja" maxlength={BRAND_KIT_LIMITS.maxNameChars} bind:value={form.name} error={errors.name} />
+			<input
+				bind:this={picker}
+				type="file"
+				accept={ALLOWED_LOGO_TYPES.join(',')}
+				hidden
+				onchange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					event.currentTarget.value = '';
+					if (file) pickLogo(file);
+				}}
+			/>
+		</div>
+		{#if logoError}<p class="bk-failed" role="alert">{logoError}</p>{/if}
+		<div class="bk-site">
+			<Input label={m.brand_kit_site()} inputmode="url" placeholder="kedaisenja.id" maxlength={BRAND_KIT_LIMITS.maxSourceUrlChars} bind:value={form.sourceUrl} error={errors.sourceUrl} helper={filled ? m.brand_kit_site_filled() : undefined} />
+			<Button loading={reading} disabled={!form.sourceUrl.trim()} onclick={() => void readSite()}>{m.brand_kit_site_fill()}</Button>
+		</div>
+		<BrandPreview {form} logo={logoSrc} />
+		<fieldset>
+			<legend>{m.brand_kit_colors()}</legend>
+			{@render palette(MAIN_PALETTE_FIELDS)}
+			{#if errors.palette}<p class="bk-failed" role="alert">{errors.palette}</p>{/if}
+		</fieldset>
+		<div class="bk-pair">
+			<Input label={m.brand_kit_heading_font()} placeholder="Plus Jakarta Sans" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.headingFont} error={errors.typography} />
+			<Input label={m.brand_kit_body_font()} placeholder="Inter" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.bodyFont} />
+		</div>
+		<Textarea label={m.brand_kit_tone()} rows={2} maxlength={BRAND_KIT_LIMITS.maxToneChars} placeholder={m.brand_kit_tone_example()} bind:value={form.toneNotes} error={errors.toneNotes} />
+		<details bind:open={more}>
+			<summary><Icon icon={ChevronRight} size={16} />{m.brand_kit_more()}</summary>
+			<div class="bk-more">
+				{@render palette(MORE_PALETTE_FIELDS)}
+				<div class="bk-pair">
+					<Input label={m.brand_kit_mono_font()} placeholder="JetBrains Mono" maxlength={BRAND_KIT_LIMITS.maxFontChars} bind:value={form.monoFont} />
+					<Input label={m.brand_kit_radius()} placeholder="12" inputmode="numeric" bind:value={form.radiiInput} error={errors.radiiInput} />
+				</div>
+				<Textarea label={m.brand_kit_rules()} rows={2} maxlength={BRAND_KIT_LIMITS.maxDosAndDontsChars} placeholder={m.brand_kit_rules_example()} bind:value={form.dosAndDonts} error={errors.dosAndDonts} />
+			</div>
+		</details>
+		<div class="bk-line bk-between"><span>{m.brand_kit_use_by_default()}</span><Switch label={m.brand_kit_use_by_default()} bind:checked={form.isDefault} /></div>
+	</form>
+	{#snippet footer()}
+		<Button disabled={saving} onclick={close}>{m.action_cancel()}</Button>
+		<Button variant="primary" type="submit" form="brand-kit-form" loading={saving} disabled={!form.name.trim()}>{m.gen_ui_save()}</Button>
+	{/snippet}
+</Dialog>
+
+<ConfirmDialog
+	open={removing !== null}
+	title={m.brand_kit_remove_title({ name: removing?.name ?? '' })}
+	body={m.brand_kit_remove_body()}
+	confirm={m.gen_ui_remove()}
+	danger
+	busy={gone}
+	error={removeError}
+	onconfirm={remove}
+	onclose={() => (removing = null)}
+/>
 
 <style>
-	.bk-root {
-		container-type: inline-size;
-		width: 100%;
-		color: var(--nv-text);
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	.bk-section {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.bk-header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 12px;
-	}
-
-	.bk-heading-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1 1 220px;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.bk-title {
-		margin: 0;
-		font-size: var(--nv-text-title);
-		font-weight: 600;
-		line-height: 1.3;
-		letter-spacing: -0.01em;
-		color: var(--nv-text);
-		text-wrap: balance;
-	}
-
-	.bk-subtitle {
-		margin: 0;
-		font-size: var(--nv-text-meta);
-		line-height: 1.45;
-		color: var(--nv-text-2);
-	}
-
-	.bk-notice {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 10px 14px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid color-mix(in oklab, var(--nv-accent) 30%, transparent);
-		background: var(--nv-accent-soft);
-		color: var(--nv-text);
-		font-size: var(--nv-text-meta);
-	}
-
-	.bk-notice-dismiss {
-		border: 0;
-		background: transparent;
-		color: var(--nv-accent-text);
-		font: inherit;
-		font-weight: 600;
-		cursor: pointer;
-		touch-action: manipulation;
-		min-height: 32px;
-		padding-inline: 6px;
-		border-radius: var(--nv-r-sm);
-		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.bk-notice-dismiss:active {
-		transform: scale(0.97);
-	}
-
-	.bk-loading {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.bk-skel-card {
-		display: flex;
-		align-items: flex-start;
-		gap: 12px;
-	}
-
-	.bk-skel-lines {
-		display: flex;
-		flex: 1;
-		min-width: 0;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.bk-list {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.bk-item {
-		margin: 0;
-	}
-
-	.bk-card-inner {
-		container-type: inline-size;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-		border-radius: var(--nv-r-lg);
-	}
-
-	.bk-card-body {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		padding: 16px;
-	}
-
-	.bk-card-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-	}
-
-	.bk-logo-frame {
+	.bk-logo {
 		display: inline-flex;
+		width: 32px;
+		height: 32px;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		width: 40px;
-		height: 40px;
-		flex-shrink: 0;
 		overflow: hidden;
+		border: 1px solid var(--nv-border-strong);
 		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface-2);
-		color: var(--nv-text-3);
+		color: var(--nv-text-2);
 	}
 
-	.bk-logo-img {
+	.bk-logo img {
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		object-fit: contain;
 	}
 
-	.bk-card-badges {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: 6px;
-	}
-
-	.bk-card-copy {
-		display: flex;
-		min-width: 0;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.bk-card-name {
-		margin: 0;
-		font-size: var(--nv-text-title);
-		font-weight: 600;
-		line-height: 1.3;
-		letter-spacing: -0.01em;
-		color: var(--nv-text);
-		overflow-wrap: anywhere;
-	}
-
-	.bk-card-meta {
-		margin: 0;
-		font-size: var(--nv-text-meta);
-		line-height: 1.4;
-		color: var(--nv-text-2);
-		overflow-wrap: anywhere;
-	}
-
-	.bk-swatch-strip {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-
-	.bk-swatch-chip {
+	.bk-colors {
 		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		min-height: 26px;
-		padding: 2px 8px 2px 4px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-bg);
 	}
 
-	.bk-swatch-dot {
+	.bk-colors i {
 		width: 16px;
 		height: 16px;
-		border-radius: var(--nv-r-pill);
+		margin-inline-start: -4px;
 		border: 1px solid var(--nv-border-strong);
-		flex-shrink: 0;
+		border-radius: 50%;
 	}
 
-	.bk-swatch-hex {
-		font-family: var(--nv-font-mono);
-		font-size: var(--nv-text-meta);
-		font-variant-numeric: tabular-nums;
-		color: var(--nv-text-2);
-	}
-
-	.bk-source-link {
-		font-size: var(--nv-text-meta);
-		color: var(--nv-accent-text);
-		text-decoration: none;
-		overflow-wrap: anywhere;
-		width: fit-content;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.bk-source-link:hover {
-			text-decoration: underline;
-		}
-	}
-
-	.bk-card-note {
-		margin: 0;
-		font-size: var(--nv-text-body);
-		line-height: 1.45;
-		color: var(--nv-text-2);
-		overflow-wrap: anywhere;
-	}
-
-	.bk-card-footer {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 8px;
-		padding: 10px 16px;
-		border-top: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+	.bk-quiet {
+		font-size: 12.5px;
+		color: var(--nv-text-3);
 	}
 
 	.bk-form {
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-	}
-
-	.bk-url-block,
-	.bk-group {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.bk-field-title {
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-size: 13px;
 		color: var(--nv-text);
 	}
 
-	.bk-field-hint {
-		font-size: var(--nv-text-meta);
-		line-height: 1.4;
-		color: var(--nv-text-3);
-	}
-
-	.bk-inline-error {
-		font-size: var(--nv-text-meta);
-		color: var(--nv-danger);
-	}
-
-	.bk-palette-grid {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 10px;
-	}
-
-	.bk-color-cell {
-		display: flex;
-		min-width: 0;
-		flex-direction: column;
-		gap: 6px;
-		padding: 10px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-	}
-
-	.bk-color-label-row {
+	.bk-line {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		min-width: 0;
-	}
-
-	.bk-color-picker {
-		width: 28px;
-		height: 28px;
-		padding: 0;
-		border: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		cursor: pointer;
-		flex-shrink: 0;
-	}
-
-	.bk-color-name {
-		font-size: var(--nv-text-meta);
-		font-weight: 500;
-		color: var(--nv-text-2);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.bk-font-grid {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 10px;
-	}
-
-	.bk-meta-grid {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
 		gap: 12px;
+	}
+
+	.bk-between {
+		justify-content: space-between;
+	}
+
+	fieldset {
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	legend {
+		padding: 0 0 8px;
+		font-size: 12.5px;
+		color: var(--nv-text-2);
+	}
+
+	.bk-palette,
+	.bk-pair {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 12px;
+	}
+
+	.bk-pair {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.bk-who,
+	.bk-site {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
 		align-items: start;
+		gap: 12px;
 	}
 
-	.bk-logo-field {
+	.bk-site {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+
+	.bk-site > :global(.nv-btn) {
+		margin-top: 23px;
+	}
+
+	.bk-pick {
 		display: flex;
+		width: 60px;
+		height: 60px;
 		flex-direction: column;
-		gap: 6px;
-	}
-
-	.bk-logo-control {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.bk-logo-preview {
-		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 44px;
-		height: 44px;
+		gap: 2px;
 		overflow: hidden;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border);
+		padding: 0;
+		border: 1px solid var(--nv-border-strong);
+		border-radius: var(--nv-r-md);
 		background: var(--nv-surface-2);
-		color: var(--nv-text-3);
-		flex-shrink: 0;
+		font-size: 11px;
+		color: var(--nv-text-2);
+		cursor: pointer;
 	}
 
-	.bk-upload-btn {
+	.bk-pick:hover {
+		color: var(--nv-text);
+	}
+
+	.bk-pick:focus-visible,
+	summary:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: 2px;
+	}
+
+	.bk-pick img {
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+	}
+
+	summary {
 		display: inline-flex;
+		min-height: 32px;
 		align-items: center;
 		gap: 6px;
-		min-height: 40px;
-		padding-inline: 12px;
 		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: var(--nv-text-control);
-		font-weight: 600;
-		cursor: pointer;
-		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.bk-upload-btn:active {
-		transform: scale(0.97);
-	}
-
-	.bk-upload-btn[data-disabled='true'] {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.bk-upload-btn:hover:not([data-disabled='true']) {
-			background: var(--nv-surface-hover);
-		}
-	}
-
-	.bk-file-input {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		opacity: 0;
-		pointer-events: none;
-	}
-
-	.bk-switch-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-	}
-
-	.bk-switch-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.bk-confirm-copy {
-		margin: 0;
-		font-size: var(--nv-text-body);
-		line-height: 1.5;
+		list-style: none;
 		color: var(--nv-text-2);
+		cursor: pointer;
 	}
 
-	@container (max-width: 440px) {
-		.bk-header-action {
-			width: 100%;
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	summary > :global(:first-child) {
+		transition: transform var(--nv-dur-fast) ease;
+	}
+
+	details[open] > summary > :global(:first-child) {
+		transform: rotate(90deg);
+	}
+
+	@media (max-width: 640px) {
+		.bk-pick {
+			width: 66px;
+			height: 66px;
 		}
 
-		.bk-header-action :global(.nv-btn) {
-			width: 100%;
-			min-height: 44px;
-			font-size: var(--nv-text-control);
-			border-radius: var(--nv-r-md);
-		}
-
-		.bk-card-footer {
-			display: grid;
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-			gap: 8px;
-			padding: 12px;
-		}
-
-		.bk-card-footer[data-count='3'] :global(.nv-btn:last-child) {
-			grid-column: 1 / -1;
-		}
-
-		.bk-card-footer :global(.nv-btn) {
-			width: 100%;
-			min-height: 44px;
-			font-size: var(--nv-text-control);
-			border-radius: var(--nv-r-md);
-		}
-
-		.bk-palette-grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-
-		.bk-font-grid,
-		.bk-meta-grid {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.bk-upload-btn {
-			min-height: 44px;
-			width: 100%;
-			justify-content: center;
-			border-radius: var(--nv-r-md);
-		}
-
-		.bk-notice-dismiss {
+		.bk-site > :global(.nv-btn) {
 			min-height: 44px;
 		}
+	}
 
-		.bk-section :global(.sb-empty .nv-btn),
-		.bk-section :global(.sb-banner .nv-btn) {
-			width: 100%;
-			min-height: 44px;
-			font-size: var(--nv-text-control);
-			border-radius: var(--nv-r-md);
-		}
+	.bk-more {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding-top: 12px;
+	}
+
+	.bk-failed {
+		margin: 0;
+		color: var(--nv-danger);
 	}
 </style>

@@ -13,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
 	const counts = pickerCounts(providerCards(data.options.groups, data.usage, data.options.current?.key ?? null, data.connections));
 	const meta = [counts.providers === 1 ? m.models_meta_provider() : m.models_meta_providers({ count: counts.providers }), counts.models === 1 ? m.models_meta_model() : m.models_meta_models({ count: counts.models })].join(' · ');
 	// The top bar's Connect a provider opens the dialog (`?connect`).
-	return { title: m.settings_models(), meta, connect: '?connect', ...data };
+	return { title: m.settings_models(), v4: true, meta, connect: '?connect', ...data };
 };
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();

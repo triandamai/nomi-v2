@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "SET-04",
   "route": "/(app)/settings/connections",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-04-main",
-      "title": "SET-04 — Connected Tools: Google Workspace (Tara), GitHub (Koda), Hevy (Raga) & MCP",
+      "title": "SET-04 — Connections",
       "frameIds": [
         "set-04-desktop",
         "set-04-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "set-04-desktop",
-      "name": "1 · Integrations & Custom MCP (/settings/connections)",
+      "name": "1 · Connections",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,12 +25,7 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/connections",
-      "agents": [
-        "tara",
-        "koda",
-        "raga"
-      ],
-      "caption": "Shows linked accounts, granted scopes, and which crew features rely on each tool.",
+      "caption": "Apps and design tools, connected or not.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-04/connections-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-04/connections-desktop-light.webp"
@@ -38,7 +33,7 @@
     },
     {
       "id": "set-04-mobile",
-      "name": "Mobile · Connections (390px)",
+      "name": "Phone · Connections",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -47,7 +42,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings/connections",
-      "caption": "390px mobile integration cards with full-width Connect/Disconnect actions.",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-04/connections-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-04/connections-mobile-light.webp"
@@ -61,8 +56,8 @@
       "toFrameId": "set-04-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

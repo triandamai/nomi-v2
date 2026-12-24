@@ -255,7 +255,7 @@ export const JOURNEY_STAGES: JourneyStageSpec[] = [
 			'Full source .zip download, GitHub repository push, .sql dump (in BUILD-07 & SET-04), BYOK models, Personality & memory editor, Rp billing, async nomi-data.zip UU PDP archive, and 30-day grace deletion.',
 		authLabel: 'Signed in → Offboarding',
 		crew: ['personality', 'tara', 'raga'],
-		storyIds: ['SET-04', 'SET-01', 'SET-02', 'SET-03', 'SET-05', 'SET-07', 'SET-06'],
+		storyIds: ['SET-04', 'SET-01', 'SET-02', 'SET-03', 'SET-05', 'SET-07', 'SET-06', 'SET-08', 'SET-09'],
 		fallbackDomains: ['SET'],
 	},
 ];

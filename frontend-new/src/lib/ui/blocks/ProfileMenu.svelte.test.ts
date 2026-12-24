@@ -8,12 +8,8 @@ const props = () => ({
 	name: 'Budi Santoso',
 	initials: 'BS',
 	email: 'budi@nomi.test',
-	workspaces: [
-		{ id: 'a', name: 'Budi Studio', chosen: true },
-		{ id: 'b', name: 'Kedai Senja' },
-	],
-	dark: true,
-	onWorkspace: vi.fn(),
+	theme: 'dark' as const,
+	plan: { name: 'Free plan', used: 34 },
 	onTheme: vi.fn(),
 	onSignOut: vi.fn(),
 });
@@ -27,15 +23,14 @@ describe('ProfileMenu', () => {
 		expect(menu().query()).toBeNull();
 		await avatar().click();
 		await expect.element(menu().getByText('budi@nomi.test')).toBeVisible();
-		await expect.element(menu().getByRole('button', { name: 'Budi Studio' })).toHaveAttribute('aria-pressed', 'true');
-		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings']);
-		expect(menu().getByRole('button').elements().map((row) => row.textContent!.trim())).toEqual(['Budi Studio', 'Kedai Senja', 'Light mode', 'Log out']);
+		expect(menu().getByRole('link').elements().map((link) => link.getAttribute('href'))).toEqual(['/settings', '/settings/plan', '/docs', '/settings/help']);
+		expect(menu().getByRole('button').elements().map((row) => row.textContent!.trim())).toEqual(['Log out']);
 	});
 
 	it('runs what you pick and closes', async () => {
 		const given = props();
 		await render(ProfileMenu, { props: given });
-		for (const [name, ran] of [['Kedai Senja', given.onWorkspace], ['Log out', given.onSignOut]] as const) {
+		for (const [name, ran] of [['Log out', given.onSignOut]] as const) {
 			await avatar().click();
 			await menu().getByRole('button', { name }).click();
 			expect(ran, name).toHaveBeenCalledTimes(1);
@@ -43,31 +38,42 @@ describe('ProfileMenu', () => {
 		}
 	});
 
-	it('switches to the other mode, and names where it goes', async () => {
+	it('switches the theme in place, above Log out', async () => {
 		const given = props();
-		const { rerender } = await render(ProfileMenu, { props: given });
+		await render(ProfileMenu, { props: given });
 		await avatar().click();
-		await menu().getByRole('button', { name: 'Light mode' }).click();
-		expect(given.onTheme).toHaveBeenCalledWith('light');
-		await rerender({ dark: false });
-		await avatar().click();
-		await menu().getByRole('button', { name: 'Dark mode' }).click();
-		expect(given.onTheme).toHaveBeenLastCalledWith('dark');
+		const theme = menu().getByRole('radiogroup', { name: 'Theme' });
+		await expect.element(theme.getByRole('radio', { name: 'Dark' })).toBeChecked();
+		await theme.getByRole('radio', { name: 'Light' }).click();
+		expect(given.onTheme).toHaveBeenLastCalledWith('light');
+		await theme.getByRole('radio', { name: 'System' }).click();
+		expect(given.onTheme).toHaveBeenLastCalledWith('system');
+		await expect.element(theme).toBeVisible();
+		const logOut = menu().getByRole('button', { name: 'Log out' });
+		expect(theme.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(logOut.element().getBoundingClientRect().top);
 	});
 
-	it('leaves the workspace list out when there is only one', async () => {
-		await render(ProfileMenu, { props: { ...props(), workspaces: [{ id: 'a', name: 'Budi Studio', chosen: true }] } });
+	it('says how much of the plan is used, and leaves the row out when that isn’t known', async () => {
+		const { rerender } = await render(ProfileMenu, { props: props() });
 		await avatar().click();
-		await expect.element(menu().getByText('budi@nomi.test')).toBeVisible();
-		expect(menu().getByRole('button', { name: 'Budi Studio' }).query()).toBeNull();
+		await expect.element(menu().getByRole('link', { name: 'Free plan 34% used' })).toHaveAttribute('href', '/settings/plan');
+		await rerender({ plan: null });
+		expect(menu().getByRole('link', { name: /Free plan/ }).query()).toBeNull();
+	});
+
+	it('opens the community in its own tab once there is a link for it', async () => {
+		await render(ProfileMenu, { props: { ...props(), community: 'https://discord.gg/nomi' } });
+		await avatar().click();
+		await expect.element(menu().getByRole('link', { name: 'Community' })).toHaveAttribute('href', 'https://discord.gg/nomi');
+		await expect.element(menu().getByRole('link', { name: 'Community' })).toHaveAttribute('target', '_blank');
 	});
 
 	it('works by keyboard and gives focus back', async () => {
 		await render(ProfileMenu, { props: props() });
 		await avatar().click();
-		await expect.element(menu().getByRole('button', { name: 'Budi Studio' })).toHaveFocus();
+		await expect.element(menu().getByRole('link', { name: 'Settings', exact: true })).toHaveFocus();
 		await userEvent.keyboard('{ArrowDown}');
-		await expect.element(menu().getByRole('button', { name: 'Kedai Senja' })).toHaveFocus();
+		await expect.element(menu().getByRole('link', { name: 'Free plan 34% used' })).toHaveFocus();
 		await userEvent.keyboard('{Escape}');
 		expect(menu().query()).toBeNull();
 		await expect.element(avatar()).toHaveFocus();

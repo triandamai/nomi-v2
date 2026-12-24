@@ -106,17 +106,19 @@ describe('the providers to connect', () => {
 	});
 	const catalog = [provider('anthropic', 'Anthropic', { category: 'popular', recommended: true }), provider('ollama', 'Ollama'), provider('abacus', 'Abacus'), provider('302ai', '302.AI'), provider('custom', 'Custom endpoint', { category: 'custom' })];
 
-	it('are the connected ones, the popular ones, then A to Z, the custom endpoint apart', () => {
+	it('are the connected ones, the popular ones, then A to Z, the custom endpoint last', () => {
 		expect(catalogSections(catalog, ['ollama'], '').map((section) => [section.label, section.providers.map((one) => one.id)])).toEqual([
 			['Connected', ['ollama']],
 			['Popular', ['anthropic']],
 			['#', ['302ai']],
 			['A', ['abacus', 'anthropic']],
 			['O', ['ollama']],
+			['Your own', ['custom']],
 		]);
 	});
 
 	it('narrow to a search', () => {
 		expect(catalogSections(catalog, [], 'ab').map((section) => [section.label, section.providers.map((one) => one.id)])).toEqual([['A', ['abacus']]]);
+		expect(catalogSections(catalog, [], 'custom').map((section) => section.label)).toEqual(['Your own']);
 	});
 });

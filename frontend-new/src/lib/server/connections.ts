@@ -7,6 +7,7 @@ import {
 	type McpServersPayload,
 	type RecommendedMcpServer,
 } from '$lib/settings/mcpConnections';
+import type { AppCategory, BrowsedApp, MyApp } from '$lib/settings/apps';
 import { apiFetch, type ApiEvent } from './api';
 import type { Outcome } from './chat';
 
@@ -30,12 +31,12 @@ async function call(event: ApiEvent, path: string, init?: RequestInit): Promise<
 	}
 }
 
-async function read<T>(event: ApiEvent, path: string): Promise<T | null> {
+export async function read<T>(event: ApiEvent, path: string): Promise<T | null> {
 	const response = await call(event, path);
 	return response.ok ? ((await response.json()) as T) : null;
 }
 
-async function send<T>(event: ApiEvent, path: string, method: string, body?: unknown): Promise<Sent<T>> {
+export async function send<T>(event: ApiEvent, path: string, method: string, body?: unknown): Promise<Sent<T>> {
 	const response = await call(event, path, { method, ...(body !== undefined && { body: JSON.stringify(body) }) });
 	const text = await response.text();
 	let parsed: unknown = null;
@@ -94,5 +95,24 @@ export const addMcpServer = (event: ApiEvent, name: string, url: string) =>
 	send<McpServer>(event, '/api/connections/mcp', 'POST', { name, url });
 export const removeMcpServer = (event: ApiEvent, id: string) =>
 	send<void>(event, `/api/connections/mcp/${encodeURIComponent(id)}`, 'DELETE');
+
+export type AppPage = { set_up: boolean; apps: BrowsedApp[]; total: number; categories: AppCategory[] };
+
+export const EMPTY_APPS: AppPage = { set_up: false, apps: [], total: 0, categories: [] };
+
+export async function browseApps(event: ApiEvent, asked: { q?: string; category?: string; offset?: number }, limit: number): Promise<AppPage> {
+	const query = new URLSearchParams({ limit: String(limit), offset: String(asked.offset ?? 0) });
+	if (asked.q) query.set('q', asked.q);
+	if (asked.category) query.set('category', asked.category);
+	return (await read<AppPage>(event, `/api/connections/apps?${query}`)) ?? EMPTY_APPS;
+}
+
+export async function myApps(event: ApiEvent): Promise<MyApp[]> {
+	return (await read<{ apps: MyApp[] }>(event, '/api/connections/my-apps'))?.apps ?? [];
+}
+
+export const connectApp = (event: ApiEvent, slug: string) =>
+	send<{ url: string; connection: MyApp }>(event, `/api/connections/apps/${encodeURIComponent(slug)}/connect`, 'POST', {});
+export const disconnectApp = (event: ApiEvent, id: string) => send<void>(event, `/api/connections/my-apps/${encodeURIComponent(id)}`, 'DELETE');
 
 export type { Outcome };

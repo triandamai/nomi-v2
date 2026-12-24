@@ -9,6 +9,7 @@ const ALLOWED_EXACT = new Set([
 	'/waitlist',
 	'/manifesto',
 	'/legal',
+	'/docs',
 	'/terms',
 	'/privacy',
 	'/maintenance',
@@ -24,6 +25,7 @@ const ALLOWED_PREFIXES = [
 	'/auth/',
 	'/waitlist/',
 	'/legal/',
+	'/docs/',
 	'/preferences/',
 ];
 

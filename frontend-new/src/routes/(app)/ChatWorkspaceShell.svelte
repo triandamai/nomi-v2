@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import type { Snippet } from 'svelte';
 	import {
 		Bot,
@@ -1167,7 +1168,7 @@
 	bind:this={rootEl}
 	class="cws-root"
 	data-nv-root
-	data-theme={resolvedTheme}
+	data-theme={browser ? resolvedTheme : currentTheme}
 >
 	<MobileDrawer
 		bind:open={drawerOpen}
@@ -1222,7 +1223,6 @@
 						name={personName || m.nav_account()}
 						{initials}
 						active={activeSpine === 'settings'}
-						dark={resolvedTheme === 'dark'}
 						onTheme={pickTheme}
 					/>
 				{/snippet}
@@ -2290,7 +2290,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: 80px 16px 24px;
-		background: oklch(0 0 0 / 0.45);
+		background: var(--nv-scrim);
 	}
 
 	.cws-cmd-panel {
