@@ -6876,5 +6876,19 @@
 	"canvas_home_page": "halaman utama",
 	"canvas_restore": "Kembali ke sebelum ini",
 	"canvas_restored": "Aplikasimu sudah kembali seperti sebelumnya.",
-	"canvas_restore_failed": "Aplikasimu belum bisa kembali. Coba lagi."
+	"canvas_restore_failed": "Aplikasimu belum bisa kembali. Coba lagi.",
+	"studio_tool_edit": "Edit",
+	"studio_edit_panel": "Edit desain",
+	"studio_edit_hint": "Klik tulisan atau bagian mana pun di desain untuk mengubahnya.",
+	"studio_edit_hint_touch": "Ketuk tulisan atau bagian mana pun di desain untuk mengubahnya.",
+	"studio_edit_not_here": "Bagian ini belum bisa diubah di sini. Sora bisa bantu.",
+	"studio_edit_ask_sora": "Minta Sora",
+	"studio_edit_colour": "Warna",
+	"studio_edit_saved": "Tersimpan sebagai versi {version}",
+	"canvas_save_changed": "Ini baru saja berubah. Buka versi terbaru, lalu coba lagi.",
+	"studio_use_look": "Pakai tampilan ini",
+	"studio_use_look_question": "Pakai tampilan ini di aplikasimu?",
+	"studio_use_look_explain": "Koda mengganti warna dan font dulu, lalu tata letaknya. Halaman dan datamu tetap sama, dan versi yang sekarang tetap tersimpan.",
+	"studio_look_sent": "Koda sedang memasang tampilan ini di aplikasimu",
+	"studio_koda_busy": "Koda masih mengerjakan yang lain. Coba lagi setelah selesai."
 }

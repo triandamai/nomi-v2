@@ -41,7 +41,7 @@
 	.cst-bar {
 		position: absolute;
 		right: 12px;
-		bottom: 12px;
+		bottom: var(--cst-bar-bottom, 12px);
 		left: 12px;
 		z-index: 30;
 		display: flex;

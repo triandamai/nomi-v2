@@ -48,6 +48,15 @@ describe('changing the app by hand', () => {
 		editing.start();
 	});
 
+	it('takes back quick typing in one go', async () => {
+		await choose();
+		editing.setText('Bayar s');
+		editing.setText('Bayar sekarang');
+		editing.undo();
+		expect(editing.count).toBe(0);
+		expect(editing.text).toBe('Bayar');
+	});
+
 	it('the app changes before anything is saved', async () => {
 		await choose();
 		editing.setText('Bayar sekarang');

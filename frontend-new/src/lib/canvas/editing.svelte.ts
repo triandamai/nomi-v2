@@ -373,7 +373,7 @@ export class Editing {
 
 	#push(step: Step) {
 		const last = this.#steps.at(-1);
-		const sliding = last && slotOf(last) === slotOf(step) && step.time - last.time < SAME_MOVE_MS && (step.draft.kind === 'style' ? step.draft.id === 'color' || step.draft.id === 'background' : step.draft.kind === 'theme');
+		const sliding = last && slotOf(last) === slotOf(step) && step.time - last.time < SAME_MOVE_MS && (step.draft.kind === 'style' ? step.draft.id === 'color' || step.draft.id === 'background' : step.draft.kind === 'theme' || step.draft.kind === 'text');
 		const next = sliding ? (joined(last, step) ?? step) : step;
 		this.#steps = [...(sliding ? this.#steps.slice(0, -1) : this.#steps), next];
 		this.refused = this.refused.filter((one) => one.id !== groupOf(step));

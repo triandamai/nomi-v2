@@ -12,7 +12,7 @@ const start = async (save?: EditingApi['save'], width = 700) => {
 	root.style.width = `${width}px`;
 	document.body.append(root);
 	const editing = demoEditing(save ? { api: { save } } : {});
-	await render(CanvasSaveBar, { target: root, props: { editing } });
+	await render(CanvasSaveBar, { target: root, props: { editing, onsave: () => void editing.save() } });
 	editing.hear(demoPart());
 	await expect.poll(() => editing.look).not.toBeNull();
 	editing.setText('Beli');

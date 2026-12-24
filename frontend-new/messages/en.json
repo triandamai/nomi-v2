@@ -6876,5 +6876,19 @@
 	"canvas_home_page": "the home page",
 	"canvas_restore": "Back to before this",
 	"canvas_restored": "Your app is back to how it was.",
-	"canvas_restore_failed": "Your app couldn’t go back yet. Try again."
+	"canvas_restore_failed": "Your app couldn’t go back yet. Try again.",
+	"studio_tool_edit": "Edit",
+	"studio_edit_panel": "Edit the design",
+	"studio_edit_hint": "Click any words or part of the design to change it.",
+	"studio_edit_hint_touch": "Tap any words or part of the design to change it.",
+	"studio_edit_not_here": "This part can't be changed here yet. Sora can help.",
+	"studio_edit_ask_sora": "Ask Sora",
+	"studio_edit_colour": "Colour",
+	"studio_edit_saved": "Saved as version {version}",
+	"canvas_save_changed": "This just changed. Open the newest version, then try again.",
+	"studio_use_look": "Use this look",
+	"studio_use_look_question": "Use this look for your app?",
+	"studio_use_look_explain": "Koda changes the colours and fonts first, then the layout. Your pages and data stay as they are, and the version you have now is kept.",
+	"studio_look_sent": "Koda is putting this look on your app",
+	"studio_koda_busy": "Koda is still working on something. Try again when that's done."
 }

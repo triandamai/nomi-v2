@@ -1216,15 +1216,15 @@
 							title="Canvas Panel & Save Bar"
 							responsive
 							align="stretch"
-							code={`<CanvasPanel editing={canvas.edit} onask={askAboutPart} onclose={() => canvas.use('browse')} />\n<CanvasSaveBar editing={canvas.edit} />\n<CanvasSaveBar editing={canvas.edit} phone />`}
+							code={`<CanvasPanel editing={canvas.edit} onask={askAboutPart} onclose={() => canvas.use('browse')} />\n<CanvasSaveBar editing={canvas.edit} onsave={() => canvas.edit.save()} />\n<CanvasSaveBar editing={canvas.edit} phone onsave={() => canvas.edit.save()} />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
 								<div class="demo-canvas-panel">
 									<CanvasPanel editing={demoEdits} enabled={false} onask={() => {}} onclose={() => {}} />
 								</div>
-								<CanvasSaveBar editing={demoEdits} />
-								<CanvasSaveBar editing={demoEdits} phone />
+								<CanvasSaveBar editing={demoEdits} onsave={() => void demoEdits.save()} />
+								<CanvasSaveBar editing={demoEdits} phone onsave={() => void demoEdits.save()} />
 							</div>
 						</SpecimenCard>
 

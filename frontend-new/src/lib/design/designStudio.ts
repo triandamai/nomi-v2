@@ -100,6 +100,7 @@ export type StudioResponse = {
 	previews: StudioPreview[];
 	feedback: StudioFeedback[];
 	approval: StudioApproval | null;
+	app_exists: boolean;
 };
 
 /** Who a message is from: the preview's page, or the Studio around it. */
@@ -113,11 +114,11 @@ export const DEVICE_WIDTHS: Record<Device, number | null> = { desktop: null, tab
 export const CANVAS_ARTBOARD_WIDTHS: Record<Device, number> = { desktop: 1120, tablet: 768, phone: 390 };
 /**
  * What a click on the canvas does, as in a design tool: move pans it, select picks an element,
- * comment drops a pin with feedback on what it lands on.
+ * comment drops a pin with feedback on what it lands on, edit opens what it lands on for changing.
  */
-export type CanvasTool = 'move' | 'select' | 'comment';
+export type CanvasTool = 'move' | 'select' | 'comment' | 'edit';
 /** The key that picks each tool (Figma's: V select, H hand, C comment). */
-export const CANVAS_TOOL_KEYS: Record<string, CanvasTool> = { v: 'select', h: 'move', c: 'comment' };
+export const CANVAS_TOOL_KEYS: Record<string, CanvasTool> = { v: 'select', h: 'move', c: 'comment', e: 'edit' };
 
 /** The tool a key press picks, or null when it picks none or the person is typing. */
 export function toolForKey(event: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; target?: EventTarget | null }): CanvasTool | null {

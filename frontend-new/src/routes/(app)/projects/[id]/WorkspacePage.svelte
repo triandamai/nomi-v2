@@ -87,7 +87,7 @@
 	import type { CommentThread } from '$lib/canvas/comments';
 	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
-	import CanvasStage from './components/CanvasStage.svelte';
+	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
 	import PreviewSketch from './components/PreviewSketch.svelte';
@@ -1247,7 +1247,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={handleWindowKeyDown} />
+<svelte:window onkeydown={handleWindowKeyDown} onbeforeunload={(event) => ws.canvas.edit.count > 0 && event.preventDefault()} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
 
 {#snippet onTheApp()}
@@ -1280,7 +1280,7 @@
 
 {#snippet canvasBar()}
 	{#if ws.canvas.edit.count > 0}
-		<CanvasSaveBar editing={ws.canvas.edit} />
+		<CanvasSaveBar editing={ws.canvas.edit} onsave={() => void ws.canvas.edit.save()} />
 	{:else}
 		<CanvasToolbar mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} />
 	{/if}
@@ -1638,6 +1638,7 @@
 							previews={data.design?.previews ?? []}
 							feedback={data.design?.feedback ?? []}
 							approval={data.design?.approval ?? null}
+							appExists={data.design?.app_exists ?? false}
 							soraActivity={ws.soraActivity}
 							followFocus={ws.followedDesignFocus}
 							onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}
@@ -1927,7 +1928,7 @@
 								</div>
 							{/if}
 							{#if ws.canvas.edit.count > 0}
-								<CanvasSaveBar editing={ws.canvas.edit} phone />
+								<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
 							{:else if ws.canvas.mode !== 'edit'}
 								<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
 							{/if}
@@ -4300,6 +4301,7 @@
 													previews={data.design?.previews ?? []}
 													feedback={data.design?.feedback ?? []}
 													approval={data.design?.approval ?? null}
+							appExists={data.design?.app_exists ?? false}
 													soraActivity={ws.soraActivity}
 													followFocus={ws.followedDesignFocus}
 													onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}

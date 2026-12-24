@@ -60,6 +60,7 @@
 			previews={data.previews}
 			feedback={data.feedback}
 			approval={data.approval}
+			appExists={data.app_exists}
 			wanted={data.wanted}
 			initialCompact={data.phone}
 			{backHref}

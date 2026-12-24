@@ -5,10 +5,13 @@
 	import type { Editing, RefusedEdit } from '$lib/canvas/editing.svelte';
 	import { m } from '$lib/paraglide/messages';
 
-	type Props = { editing: Editing; phone?: boolean };
-	let { editing, phone = false }: Props = $props();
+	type Savable = Pick<Editing, 'count' | 'saving' | 'problem' | 'refused' | 'undo' | 'discard' | 'drop'>;
+	type Props = { editing: Savable; phone?: boolean; onsave: () => void };
+	let { editing, phone = false, onsave }: Props = $props();
 
-	const problem = $derived(editing.problem === null ? null : editing.problem === 402 ? m.canvas_save_full() : editing.problem === 0 ? m.canvas_save_away() : m.canvas_save_failed());
+	const PROBLEM: Record<number, () => string> = { 0: m.canvas_save_away, 402: m.canvas_save_full, 409: m.canvas_save_changed };
+
+	const problem = $derived(editing.problem === null ? null : (PROBLEM[editing.problem] ?? m.canvas_save_failed)());
 
 	function why({ why, part, unsaved }: RefusedEdit): string {
 		const name = unsaved.target ? part : m.canvas_whole_app();
@@ -28,7 +31,7 @@
 		<span class="cs-count" aria-live="polite">{editing.count === 1 ? m.canvas_change_one() : m.canvas_change_many({ count: editing.count })}</span>
 		<button type="button" class="cs-undo" aria-label={m.canvas_undo()} title={`${m.canvas_undo()} (⌘Z)`} disabled={editing.saving} onclick={editing.undo}><Icon icon={Undo2} size={15} /></button>
 		<Button size="sm" variant="ghost" disabled={editing.saving} onclick={editing.discard}>{m.canvas_discard()}</Button>
-		<Button size="sm" variant="primary" loading={editing.saving} onclick={() => void editing.save()}>{m.canvas_save()}</Button>
+		<Button size="sm" variant="primary" loading={editing.saving} onclick={onsave}>{m.canvas_save()}</Button>
 	</div>
 </div>
 
