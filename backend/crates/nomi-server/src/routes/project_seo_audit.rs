@@ -18,6 +18,7 @@ use crate::routes::deploy::{internal, project_role, require_builder, ApiError};
 use crate::routes::project_seo::{load_seo, user_plan_info, ProjectSeo};
 
 const ALLOWED_AUDIT_TYPES: [&str; 3] = ["quick", "standard", "comprehensive"];
+const RUNNABLE_AUDIT_TYPE: &str = "quick";
 const ALLOWED_AUTO_FIX_MODES: [&str; 3] = ["off", "critical_high", "all"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1006,6 +1007,10 @@ async fn build_overview(
     })
 }
 
+fn not_available() -> ApiError {
+    (StatusCode::CONFLICT, "not_available".to_string())
+}
+
 /// `GET /api/projects/:id/seo/audit`
 pub async fn get_overview(
     State(state): State<AppState>,
@@ -1026,8 +1031,6 @@ pub async fn run_audit(
     req: Option<Json<RunAuditRequest>>,
 ) -> Result<Json<ProjectSeoAuditOverview>, ApiError> {
     require_builder(&state.pool, project_id, claims.sub).await?;
-    let is_admin = claims.has_permission("admin", "plans", "view");
-    let (can_use_paid_audits, _, _) = user_plan_info(&state.pool, claims.sub, is_admin).await;
 
     let audit_type = req
         .and_then(|Json(r)| r.audit_type)
@@ -1040,11 +1043,8 @@ pub async fn run_audit(
             "audit_type must be quick, standard, or comprehensive".to_string(),
         ));
     }
-    if audit_type != "quick" && !can_use_paid_audits {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Upgrade your plan to run Standard or Comprehensive audits.".to_string(),
-        ));
+    if audit_type != RUNNABLE_AUDIT_TYPE {
+        return Err(not_available());
     }
 
     let (project_name, files_version): (String, i64) = sqlx::query_as(
@@ -1133,7 +1133,7 @@ pub async fn run_audit(
     .map_err(internal("failed to save SEO audit"))?;
 
     crate::project_events::changed(project_id, "project.seo_audit_completed");
-    let overview = build_overview(&state.pool, project_id, claims.sub, is_admin).await?;
+    let overview = build_overview(&state.pool, project_id, claims.sub, claims.has_permission("admin", "plans", "view")).await?;
     Ok(Json(overview))
 }
 
@@ -1145,8 +1145,6 @@ pub async fn update_autopilot(
     Json(req): Json<UpdateAutopilotRequest>,
 ) -> Result<Json<SeoAutopilotSettings>, ApiError> {
     require_builder(&state.pool, project_id, claims.sub).await?;
-    let is_admin = claims.has_permission("admin", "plans", "view");
-    let (can_use_paid_audits, _, _) = user_plan_info(&state.pool, claims.sub, is_admin).await;
 
     let current = load_autopilot(&state.pool, project_id)
         .await
@@ -1159,13 +1157,6 @@ pub async fn update_autopilot(
         .unwrap_or(current.comprehensive_audit_enabled);
     let auto_publish = req.auto_publish_fixes.unwrap_or(current.auto_publish_fixes);
 
-    if (standard || comprehensive) && !can_use_paid_audits {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Upgrade your plan to enable Standard or Comprehensive autopilot audits.".to_string(),
-        ));
-    }
-
     let auto_fix_mode = match req.auto_fix_mode.as_deref().map(str::trim) {
         None => current.auto_fix_mode,
         Some(mode) if ALLOWED_AUTO_FIX_MODES.contains(&mode) => mode.to_string(),
@@ -1176,6 +1167,12 @@ pub async fn update_autopilot(
             ));
         }
     };
+
+    let turned_on = [req.quick_audit_enabled, req.standard_audit_enabled, req.comprehensive_audit_enabled, req.auto_publish_fixes].contains(&Some(true))
+        || req.auto_fix_mode.is_some() && auto_fix_mode != "off";
+    if turned_on {
+        return Err(not_available());
+    }
 
     sqlx::query(
         "INSERT INTO project_seo_autopilot ( \
