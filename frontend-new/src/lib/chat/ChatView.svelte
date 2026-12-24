@@ -521,6 +521,8 @@
 				flows.sessionEnded(event.agent_session_id);
 				break;
 			case 'AgentPhaseChanged':
+				if (event.phase === 'waiting') flows.sessionEnded(event.agent_session_id);
+				else flows.sessionStarted(event.agent_session_id, event.agent_display_name ?? turn.agent ?? 'Nomi');
 				if (event.phase === 'retrying') retryWait ??= retryInfo(event.detail, Date.now()).seconds;
 				imageSince = event.detail === 'generate_image' ? (imageSince ?? Date.now()) : null;
 				break;
@@ -801,7 +803,9 @@
 		if (!result.ok) return;
 		if (result.data) {
 			const agentName = crewNameOf(result.data.agent_type);
-			flows.sessionStarted(result.data.agent_session_id, agentName);
+			const atWork = result.data.current_phase !== 'waiting';
+			if (atWork) flows.sessionStarted(result.data.agent_session_id, agentName);
+			else flows.sessionEnded(result.data.agent_session_id);
 			if (!turn.stopRequested) {
 				turn = turnWithAgentActivity(
 					turn,
@@ -814,7 +818,7 @@
 					Date.now(),
 				);
 			}
-			header.crew = { replied: header.crew.replied, working: agentName };
+			header.crew = { replied: header.crew.replied, working: atWork ? agentName : null };
 			onactivity?.();
 		} else if (!turn.pending && turn.openTurns.length > 0 && !turn.streams.some((stream) => stream.reply.text.trim())) {
 			turn = idleTurn();

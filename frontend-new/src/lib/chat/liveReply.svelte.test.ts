@@ -233,6 +233,20 @@ describe('a reply while it is written', () => {
 		await expect.element(page.getByRole('button', { name: /stop/i }).first()).toBeVisible();
 	});
 
+	it('on a phone, says the crew works only while they do', async () => {
+		await page.viewport(390, 844);
+		const banner = () => host.querySelector('.cv-v4-m-work-label');
+		status = { agent_session_id: 'koda', agent_type: 'coding', current_phase: 'waiting', current_phase_detail: null };
+		const socket = await openChat();
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', agent_display_name: 'Koda', phase: 'waiting', detail: null });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(banner()).toBeNull();
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', agent_display_name: 'Koda', phase: 'thinking', detail: null });
+		await vi.waitFor(() => expect(banner()).not.toBeNull());
+		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', agent_display_name: 'Koda', phase: 'waiting', detail: null });
+		await vi.waitFor(() => expect(banner()).toBeNull());
+	});
+
 	it('says so when the model takes long, until the first word', async () => {
 		const socket = await openChat();
 		socket.say({ kind: 'AgentPhaseChanged', agent_session_id: 'koda', phase: 'slow', detail: null });
