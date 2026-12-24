@@ -1625,7 +1625,7 @@
 					<h1 class="ws-m-title">{m.workspace_design()}</h1>
 					<p class="ws-m-status">
 						<Mascot agent="sora" size={16} live={false} />
-						<span>{m.pb_read_only()}</span>
+						<span>Sora</span>
 					</p>
 				</div>
 			</header>

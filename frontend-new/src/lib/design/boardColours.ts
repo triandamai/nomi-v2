@@ -8,6 +8,7 @@ export type Swatch = { value: string; hex: string; label: string };
 export const WHITE = '#ffffff';
 const BLACK = '#000000';
 const MOST_SWATCHES = 10;
+const ORDER: Role[] = ['primary', 'background', 'foreground', 'card', 'secondary', 'border'];
 const ROLE_OF: [RegExp, Role][] = [
 	[/accent|primary|brand|cta/, 'primary'],
 	[/border|line|stroke|divider/, 'border'],
@@ -24,16 +25,18 @@ export function fillHex(fill: string | null, variables: Variable[]): string | nu
 }
 
 export function boardSwatches(names: string[], variables: Variable[]): Swatch[] {
-	const said = new Set<Role>();
+	const each = names
+		.map((name) => {
+			const plain = name.replace(/^(d\d+|color)-/, '');
+			return { name, plain, role: ROLE_OF.find(([words]) => words.test(plain))?.[1] };
+		})
+		.sort((a, b) => a.plain.localeCompare(b.plain));
+	const main = ORDER.flatMap((role) => each.find((one) => one.role === role) ?? []);
 	const own: Swatch[] = [];
-	for (const name of names) {
-		const hex = fillHex(`$${name}`, variables);
+	for (const one of [...main, ...each.filter((other) => !main.includes(other))]) {
+		const hex = fillHex(`$${one.name}`, variables);
 		if (!hex || own.some((other) => other.hex === hex)) continue;
-		const plain = name.replace(/^(d\d+|color)-/, '');
-		const role = ROLE_OF.find(([words]) => words.test(plain))?.[1];
-		const isFirst = role !== undefined && !said.has(role);
-		if (role) said.add(role);
-		own.push({ value: `$${name}`, hex, label: isFirst ? roleWord(role) : plain.replaceAll('-', ' ') });
+		own.push({ value: `$${one.name}`, hex, label: one.role && main.includes(one) ? roleWord(one.role) : one.plain.replaceAll('-', ' ') });
 	}
 	const shown = own.slice(0, MOST_SWATCHES);
 	const plain = [

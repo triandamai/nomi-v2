@@ -1148,6 +1148,8 @@
 	const unifiedEmbeddedDock = $derived(
 		embedded && showDirectionPicker && Boolean(selectedDirection) && !isCompact && !hasCanvasError,
 	);
+	const hasDock = $derived(embedded && showDirectionPicker && Boolean(selectedDirection) && !(isCompact && isEditing));
+	let dockHeight = $state(0);
 	const isToolbarOnStage = $derived(!hasCanvasError && !unifiedEmbeddedDock && !(isCompact && isEditing));
 	const showDirectionSkeleton = $derived(Boolean(!current && directionList.length === 0 && soraActivity?.active));
 
@@ -1850,7 +1852,7 @@
 {/snippet}
 
 {#snippet saveBar()}
-	{#if board}<CanvasSaveBar editing={board} phone={isCompact} onsave={() => void saveBoard()} />{/if}
+	{#if board}<CanvasSaveBar editing={board} onsave={() => void saveBoard()} />{/if}
 {/snippet}
 
 {#snippet drawingStatus()}
@@ -2610,8 +2612,8 @@
 						</CanvasStage>
 					</div>
 
-					{#if embedded && showDirectionPicker && selectedDirection && !(isCompact && isEditing)}
-						<div class="ds-embedded-bar" data-unified={unifiedEmbeddedDock ? 'true' : undefined} data-testid="direction-picker-bar">
+					{#if hasDock}
+						<div class="ds-embedded-bar" bind:clientHeight={dockHeight} data-unified={unifiedEmbeddedDock ? 'true' : undefined} data-testid="direction-picker-bar">
 							<div class="ds-embedded-row">
 								{#if unifiedEmbeddedDock}
 									{@render canvasToolbar(true)}
@@ -2704,7 +2706,7 @@
 											? m.studio_building_with_design()
 											: selectedUndrawn
 												? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })
-															: appExists
+												: appExists
 													? m.studio_use_look()
 													: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 									</span>
@@ -2774,7 +2776,7 @@
 		</Dialog>
 	{/if}
 
-	<Toast items={toastItems} />
+	<div style:--nv-toast-bottom={hasDock ? `${dockHeight + 18}px` : undefined}><Toast items={toastItems} /></div>
 </div>
 
 <style>
@@ -3984,6 +3986,42 @@
 
 		.ds-embedded-actions[data-count='3'] .ds-action-primary {
 			grid-column: 1 / -1;
+		}
+	}
+
+	@container (min-width: 711px) and (max-width: 840px) {
+		.ds-embedded-row .ds-fit-text {
+			display: none;
+		}
+	}
+
+	@container (max-width: 710px) {
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-row {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+		}
+
+		.ds-embedded-row .ds-toolbar[data-inline='true'] {
+			align-self: center;
+		}
+
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-actions[data-count] {
+			display: flex;
+		}
+
+		.ds-embedded-bar[data-unified='true'] .ds-palette-wrap,
+		.ds-embedded-bar[data-unified='true'] .ds-palette-wrap :global(.nv-pop-wrap),
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-actions .ds-action-btn {
+			display: flex;
+			width: auto;
+			flex: 1 1 auto;
+		}
+	}
+
+	@container (max-width: 480px) {
+		.ds-embedded-bar[data-unified='true'] .ds-action-secondary :global(svg) {
+			display: none;
 		}
 	}
 
