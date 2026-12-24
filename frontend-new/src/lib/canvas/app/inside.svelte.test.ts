@@ -12,8 +12,9 @@ afterEach(() => {
 	for (const close of closing.splice(0)) close();
 });
 
-async function openApp(show: string | Component, { path = '' }: { path?: string } = {}) {
+async function openApp(show: string | Component, { path = '', name = '', Socket }: { path?: string; name?: string; Socket?: unknown } = {}) {
 	const frame = document.createElement('iframe');
+	frame.name = name;
 	frame.style.cssText = 'position:fixed;inset:0;width:900px;height:600px;border:0;background:white;z-index:50';
 	const heard: Message[] = [];
 	const listen = (event: MessageEvent) => {
@@ -26,6 +27,7 @@ async function openApp(show: string | Component, { path = '' }: { path?: string 
 	await ready;
 	const inner = frame.contentDocument!;
 	const app = typeof show === 'string' ? null : mount(show, { target: inner.body });
+	if (Socket) (frame.contentWindow as unknown as { WebSocket: unknown }).WebSocket = Socket;
 	const script = inner.createElement('script');
 	script.textContent = path ? inside.replace('const page = () =>', `const page = () => ${JSON.stringify(path)} ||`) : inside;
 	inner.head.append(script);
@@ -54,6 +56,43 @@ async function openApp(show: string | Component, { path = '' }: { path?: string 
 	await next('nomi:canvas-ready');
 	return { frame, inner, heard, next, send, click, pick, use, labels };
 }
+
+class PlainSocket extends EventTarget {
+	constructor(
+		public url: string,
+		public protocol?: string,
+	) {
+		super();
+	}
+}
+
+async function heardBy(name: string, protocol: string) {
+	const app = await openApp('<h1>Kopi Teduh</h1>', { name, Socket: PlainSocket });
+	const Socket = (app.frame.contentWindow as unknown as { WebSocket: typeof PlainSocket }).WebSocket;
+	const socket = new Socket('ws://localhost', protocol);
+	const heard: string[] = [];
+	socket.addEventListener('message', (event) => heard.push((JSON.parse((event as MessageEvent).data) as { type: string }).type));
+	socket.addEventListener('close', () => heard.push('close'));
+	for (const type of ['connected', 'update', 'error', 'full-reload', 'prune', 'custom']) socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type }) }));
+	socket.dispatchEvent(new Event('close'));
+	return heard;
+}
+
+describe('the version on screen while Koda writes', () => {
+	const everything = ['connected', 'update', 'error', 'full-reload', 'prune', 'custom', 'close'];
+
+	it('stays as it is when the page around it asks for that', async () => {
+		expect(await heardBy('nomi-hold', 'vite-hmr')).toEqual(['connected', 'custom']);
+	});
+
+	it('leaves the app its own live connections', async () => {
+		expect(await heardBy('nomi-hold', 'chat')).toEqual(everything);
+	});
+
+	it('changes at once anywhere else', async () => {
+		expect(await heardBy('', 'vite-hmr')).toEqual(everything);
+	});
+});
 
 describe('clicking in the running app', () => {
 	it('points to the exact line of what was clicked', async () => {

@@ -1058,6 +1058,7 @@
 	}
 
 	async function reloadPreview() {
+		if (ws.stacked) return ws.frames.reload();
 		if (!ws.sandboxOn && !ws.liveUrl) await invalidate('app:workspace-project');
 		ws.reloads += 1;
 	}
@@ -1864,6 +1865,7 @@
 					<PreviewStage
 						title={ws.project.name}
 						frameUrl={ws.frame}
+						live={ws.liveStage}
 						shownUrl={ws.sandboxOn
 							? ws.onDevice
 								? m.device_preview_shown()
@@ -4382,6 +4384,7 @@
 											<PreviewStage
 												title={ws.project.name}
 												frameUrl={ws.frame}
+												live={ws.liveStage}
 												shownUrl={ws.sandboxOn
 													? ws.onDevice
 														? m.device_preview_shown()

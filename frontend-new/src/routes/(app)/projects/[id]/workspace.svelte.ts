@@ -51,6 +51,11 @@ export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'commen
 export type CodeToken = { text: string; kind?: CodeKind };
 export type CodeLine = CodeToken[];
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
+import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
+import { previewFrame } from '$lib/projects/previewFrame';
+import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
+import { projectModes } from '$lib/adapters/build';
+import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
@@ -93,6 +98,7 @@ export type ToolSheet =
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
+const PICTURE_AFTER_MS = 20_000;
 const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
@@ -145,6 +151,43 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			if (!this.stacked) return;
+			const { runtime, sandboxPhase: phase } = this;
+			const base = runtime?.previewUrl ?? null;
+			const answered = runtime instanceof SandboxRuntime ? runtime.answered : null;
+			untrack(() => {
+				if (base) this.frames.serve(base, answered?.version ?? null);
+				else if (phase === 'stopped' || phase === 'failed') this.frames.clear();
+				if (answered) this.frames.answered(answered);
+			});
+		});
+		$effect(() => {
+			const link = this.live;
+			if (!link || !this.stacked) return;
+			return link.onPreviewReady(this.frames.answered);
+		});
+		$effect(() => {
+			if (!this.stacked) return;
+			const id = this.projectId;
+			let shown: string | null = null;
+			void lastPicture(id).then((picture) => {
+				if (!picture || id !== this.projectId) return;
+				shown = URL.createObjectURL(picture);
+				this.picture = shown;
+			});
+			return () => {
+				this.frames.clear();
+				this.picture = null;
+				if (shown) URL.revokeObjectURL(shown);
+			};
+		});
+		$effect(() => {
+			if (!this.stacked || !this.frames.front || this.frames.back || this.starter) return;
+			const [id, path] = [this.projectId, untrack(() => this.previewFocus.path)];
+			const quiet = setTimeout(() => void keepPicture(id, pagePath(path)), PICTURE_AFTER_MS);
+			return () => clearTimeout(quiet);
 		});
 		onMount(() => {
 			const tick = setInterval(() => {
@@ -426,7 +469,24 @@ export class Workspace {
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
-	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	readonly modes = $derived(projectModes(this.project));
+	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.data.sandbox && !this.onDevice);
+	readonly frames = new PreviewFrames(() => this.previewFocus.path);
+	readonly starter = $derived(this.runtime instanceof SandboxRuntime && this.runtime.starter);
+	picture = $state<string | null>(null);
+	readonly #onScreen = $derived(previewFrame({ url: this.frames.front?.url ?? null, phase: this.sandboxPhase, starter: this.starter, nextLoading: this.frames.back !== null }));
+	readonly liveStage = $derived<PreviewLive | null>(
+		this.stacked
+			? {
+					frames: this.frames,
+					note: this.#onScreen.note,
+					picture: this.picture,
+					place: () => ({ scrollX: this.previewFocus.scrollX, scrollY: this.previewFocus.scrollY }),
+					onswap: () => this.frameSwapped(),
+				}
+			: null,
+	);
+	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
@@ -1363,6 +1423,10 @@ export class Workspace {
 	frameLoading = () => {
 		if (this.canvas.mode === 'edit') this.#returnTo ??= { ...this.previewFocus, tries: 3 };
 		this.canvas.loading();
+	};
+	frameSwapped = () => {
+		this.canvas.loading();
+		this.canvas.hear({ type: 'nomi:canvas-ready' });
 	};
 	#backToPlace(path: unknown): boolean {
 		const back = this.#returnTo;

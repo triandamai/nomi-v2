@@ -10,6 +10,8 @@
 	const NOT_THE_APP = /\/node_modules[/_]|\/@|jsx-(dev-)?runtime/;
 	const PHONE = '(max-width: 767.98px)';
 	const TEXT_MAX = 500;
+	const HELD_STILL = 'nomi-hold';
+	const CHANGES_THE_PAGE = ['update', 'full-reload', 'prune', 'error'];
 	const MODES = ['browse', 'select', 'edit', 'draw', 'comment'];
 	const KINDS = {
 		a: 'link', button: 'button', summary: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
@@ -51,6 +53,27 @@
 	const isOurs = (element) => Boolean(layer) && (element === layer.host || layer.host.contains(element));
 	const isWhole = (element) => element === document.documentElement || element === document.body;
 	const cleanPath = (file) => file.replace(PROJECT_FOLDER, '').replace(/^\.?\//, '');
+
+	function holdStill() {
+		const kindOf = (data) => {
+			try {
+				return JSON.parse(data).type;
+			} catch {
+				return null;
+			}
+		};
+		window.WebSocket = class extends window.WebSocket {
+			constructor(url, protocols) {
+				super(url, protocols);
+				if (![].concat(protocols || []).includes('vite-hmr')) return;
+				this.addEventListener('message', (event) => {
+					if (CHANGES_THE_PAGE.includes(kindOf(event.data))) event.stopImmediatePropagation();
+				});
+				this.addEventListener('close', (event) => event.stopImmediatePropagation());
+			}
+		};
+	}
+	if (window.name === HELD_STILL) holdStill();
 
 	function tellState(force) {
 		if (Date.now() < mutedUntil) return;

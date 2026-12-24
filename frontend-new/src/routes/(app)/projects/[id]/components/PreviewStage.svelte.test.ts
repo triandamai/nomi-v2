@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import '$lib/ui/tokens.css';
-import PreviewStage from './PreviewStage.svelte';
+import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
+import { m } from '$lib/paraglide/messages';
+import PreviewStage, { type PreviewLive } from './PreviewStage.svelte';
 
 const hosts: HTMLElement[] = [];
 
@@ -344,5 +346,59 @@ describe('PreviewStage polish & device frames', () => {
 		expect(devRect.bottom).toBeLessThanOrEqual(barRect.bottom);
 		expect(Math.round(frameRect.width)).toBe(430);
 		host.remove();
+	});
+});
+
+describe('the app stays on screen while Koda builds', () => {
+	const speaking = "<script>setTimeout(() => parent.postMessage({ type: 'nomi:canvas-ready' }, '*'), 400); addEventListener('message', (event) => parent.postMessage({ type: 'heard', message: event.data }, '*'));</" + 'script>';
+	const appAt = (body: string) => URL.createObjectURL(new Blob([`<h1>${body}</h1>${speaking}`], { type: 'text/html' }));
+	const shownFrames = (host: HTMLElement) => [...host.querySelectorAll<HTMLIFrameElement>('.pvs-stack iframe')];
+
+	async function stage(note: PreviewLive['note'] = null, more: Partial<PreviewLive> = {}, props: Record<string, unknown> = {}) {
+		await page.viewport(1280, 800);
+		const host = inRoot(920, 700, 'light');
+		const frames = new PreviewFrames(() => '/');
+		const live: PreviewLive = { frames, note, picture: null, place: () => ({ scrollX: 0, scrollY: 240 }), onswap: vi.fn(), ...more };
+		if (!('frameUrl' in props)) frames.serve(appAt('one'), 1);
+		await render(PreviewStage, { target: host, props: { title: 'Kopi Teduh', frameUrl: 'about:blank', sandboxOn: true, sandboxPhase: 'running', live, ...props } });
+		return { host, frames, live };
+	}
+
+	it('the next version loads behind and takes over in place, where you were', async () => {
+		const heard: unknown[] = [];
+		const listen = (event: MessageEvent) => (event.data as { type?: string })?.type === 'heard' && heard.push(event.data.message);
+		window.addEventListener('message', listen);
+		const { host, frames, live } = await stage();
+		await vi.waitFor(() => expect(shownFrames(host)).toHaveLength(1));
+		await new Promise((done) => setTimeout(done, 700));
+		frames.serve(appAt('two'), 2);
+		await vi.waitFor(() => expect(shownFrames(host)).toHaveLength(2));
+		const behind = shownFrames(host)[1];
+		expect([behind.inert, getComputedStyle(behind).opacity]).toEqual([true, '0']);
+		await vi.waitFor(() => expect(shownFrames(host)).toEqual([behind]));
+		expect(behind.inert).toBe(false);
+		expect(live.onswap).toHaveBeenCalledOnce();
+		await vi.waitFor(() => expect(heard).toContainEqual({ type: 'nomi:preview-sync', scrollX: 0, scrollY: 240 }));
+		window.removeEventListener('message', listen);
+	});
+
+	it('says it is a starter, and never shows a percentage', async () => {
+		const { host } = await stage('starter');
+		await expect.element(page.getByText(m.preview_starter(), { exact: true })).toBeVisible();
+		expect(host.textContent).not.toContain('%');
+	});
+
+	it('shows the last picture while the app sleeps, and one tap wakes it', async () => {
+		const wake = vi.fn();
+		await stage('asleep', { picture: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }, { frameUrl: null, sandboxPhase: 'stopped', onRetry: wake });
+		const button = page.getByRole('button', { name: m.preview_wake() });
+		await button.click();
+		expect(wake).toHaveBeenCalledOnce();
+	});
+
+	it('says in plain words that it is on its way when there is nothing to show yet', async () => {
+		const { host } = await stage(null, {}, { frameUrl: null, sandboxPhase: 'starting' });
+		await expect.element(page.getByRole('heading', { name: m.preview_starting() })).toBeVisible();
+		expect(host.textContent).not.toMatch(/sandbox|terminal/i);
 	});
 });

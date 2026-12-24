@@ -1,5 +1,6 @@
 import type { SandboxLogs, SandboxStatus } from '$lib/adapters/api';
-import { sandboxView, type SandboxPhase } from './sandbox';
+import type { PreviewReadyEvent } from '$lib/adapters/build';
+import { lastAnswer, sandboxView, type SandboxPhase } from './sandbox';
 import { appendOutput, capLog } from './terminal';
 
 // Runs a project in the backend's sandbox while its workspace is open: wakes it, keeps it awake
@@ -18,6 +19,8 @@ export class SandboxRuntime {
 	previewUrl = $state<string | null>(null);
 	log = $state('');
 	error = $state<string | null>(null);
+	starter = $state(false);
+	answered = $state.raw<PreviewReadyEvent | null>(null);
 
 	#base: string;
 	#started = false;
@@ -120,6 +123,8 @@ export class SandboxRuntime {
 		// The backend has moved on from where the sandbox rested: what it says from here on is shown as it is.
 		if (!AT_REST.includes(status.phase)) this.#asked = false;
 		this.phase = this.#asked ? 'waking' : view.phase;
+		this.answered = lastAnswer(status);
+		this.starter = status.starter === true;
 		this.previewUrl = view.previewUrl;
 		this.error = view.error;
 		if (status.phase === 'waking' || status.phase === 'running' || status.phase === 'error') await this.#readLog();
