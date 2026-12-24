@@ -114,19 +114,26 @@ pub fn task_route(project_runtime: Option<&str>, runner_online: bool) -> TaskRou
     }
 }
 
+async fn project_route(pool: &PgPool, project_id: Uuid) -> Result<TaskRoute, sqlx::Error> {
+    let mut conn = pool.acquire().await?;
+    let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(&mut *conn).await?;
+    let online = nomi_agent_coding::runtime::runner_online(&mut conn, project_id).await?;
+    Ok(task_route(Some(&runtime), online))
+}
+
 async fn run_task_command(pool: &PgPool, claimed: &ClaimedBackgroundTask) -> BackgroundCommandOutcome {
     let timeout = Duration::from_secs(claimed.timeout_seconds.max(1) as u64);
 
     if let Some(project_id) = claimed.project_id {
-        let on_the_host = match pool.acquire().await {
-            Ok(mut conn) => {
-                let runtime: Option<String> = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_optional(&mut *conn).await.ok().flatten();
-                let online = nomi_agent_coding::runtime::runner_online(&mut conn, project_id).await.unwrap_or(false);
-                task_route(runtime.as_deref(), online) == TaskRoute::HostShell
+        let route = match project_route(pool, project_id).await {
+            Ok(route) => route,
+            Err(e) => {
+                tracing::error!(task_id = %claimed.id, error = %e, "background worker: couldn't read where a project's command runs");
+                let why = "the project couldn't be read, so its command wasn't run".to_string();
+                return BackgroundCommandOutcome { status: "failed", exit_code: None, output: why.clone(), error: Some(why) };
             }
-            Err(_) => true,
         };
-        if !on_the_host {
+        if route == TaskRoute::Project {
             let input = json!({
                 "project_id": project_id.to_string(),
                 "command": claimed.command,
@@ -331,6 +338,25 @@ mod tests {
         assert_eq!(task_route(Some("browser"), true), TaskRoute::Project);
         assert_eq!(task_route(Some("browser"), false), TaskRoute::HostShell);
         assert_eq!(task_route(None, false), TaskRoute::HostShell);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn a_command_whose_project_cannot_be_read_never_runs_on_the_host(pool: PgPool) {
+        let ran_here = std::env::temp_dir().join(format!("nomi-{}", Uuid::new_v4()));
+        let task = ClaimedBackgroundTask {
+            id: Uuid::new_v4(),
+            session_id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            agent_type: "coding".to_string(),
+            label: "check".to_string(),
+            command: format!("touch {}", ran_here.display()),
+            project_id: Some(Uuid::new_v4()),
+            timeout_seconds: 5,
+        };
+        assert_eq!(run_task_command(&pool, &task).await.status, "failed", "the project is gone");
+        pool.close().await;
+        assert_eq!(run_task_command(&pool, &task).await.status, "failed", "the database can't be reached");
+        assert!(!ran_here.exists());
     }
 
     #[test]

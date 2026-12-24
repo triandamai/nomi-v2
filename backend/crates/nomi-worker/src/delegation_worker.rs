@@ -24,6 +24,7 @@ const DELEGATED_MAX_TOKENS: u32 = 8192;
 
 struct ClaimedDelegation {
     id: Uuid,
+    attempt: i32,
     session_id: Uuid,
     user_id: Uuid,
     target_agent_type: String,
@@ -68,7 +69,7 @@ async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedDelegation>, sqlx::Er
     if handover::requested() {
         return Ok(None);
     }
-    let row: Option<(Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(
+    let row: Option<(Uuid, i32, Uuid, Uuid, String, String)> = sqlx::query_as(
         "WITH claimed AS ( \
              SELECT id FROM agent_delegations d \
              WHERE d.status = 'pending' \
@@ -84,14 +85,15 @@ async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedDelegation>, sqlx::Er
          ) \
          UPDATE agent_delegations SET status = 'processing', claimed_at = now(), attempts = attempts + 1, lease_until = now() + make_interval(secs => $1) \
          WHERE id IN (SELECT id FROM claimed) \
-         RETURNING id, session_id, user_id, target_agent_type, task",
+         RETURNING id, attempts, session_id, user_id, target_agent_type, task",
     )
     .bind(queue::LEASE.as_secs_f64())
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|(id, session_id, user_id, target_agent_type, task)| ClaimedDelegation {
+    Ok(row.map(|(id, attempt, session_id, user_id, target_agent_type, task)| ClaimedDelegation {
         id,
+        attempt,
         session_id,
         user_id,
         target_agent_type,
@@ -194,12 +196,12 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
                 }
             };
             let ctx = ctx.clone();
-            let delegation_id = claimed.id;
+            let (delegation_id, attempt) = (claimed.id, claimed.attempt);
             let session_id = claimed.session_id;
             tokio::spawn(async move {
                 let _slot = slot;
-                let _lease = queue::keep_lease(&ctx.pool, Jobs::Delegations, delegation_id);
-                if let Err(panic_err) = AssertUnwindSafe(run_delegation(&ctx, claimed)).catch_unwind().await {
+                let lease = queue::keep_lease(&ctx.pool, Jobs::Delegations, delegation_id, attempt);
+                if let Err(panic_err) = AssertUnwindSafe(run_delegation(&ctx, claimed, &lease)).catch_unwind().await {
                     let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
                         (*s).to_string()
                     } else if let Some(s) = panic_err.downcast_ref::<String>() {
@@ -231,7 +233,7 @@ async fn give_up(ctx: &Delegations, job: queue::LostJob) {
     nomi_turn::activity::announce(&ctx.pool, &ctx.mqtt, job.session_id, user_id, nomi_turn::activity::Ended::Failed).await;
 }
 
-async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
+async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation, lease: &queue::KeptLease) {
     let pool = &ctx.pool;
     let mqtt = &ctx.mqtt;
     let s3 = &ctx.s3;
@@ -294,32 +296,31 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation) {
 
     // A stalled model or command mustn't hold a delegation slot forever.
     let limit = nomi_turn::delegation_time_limit().await;
-    let outcome = match tokio::time::timeout(
-        limit,
-        nomi_agent_core::run_agent_turn(
-            &mut nomi_agent_core::Db::for_turn(pool, claimed.id),
-            Some((mqtt, claimed.id)),
-            s3.as_ref(),
-            provider.as_ref(),
-            embedding_provider.as_ref(),
-            registry,
-            agent.as_ref(),
-            claimed.session_id,
-            claimed.session_id,
-            claimed.user_id,
-            messages,
-            agent.max_output_tokens().unwrap_or(DELEGATED_MAX_TOKENS),
-        ),
-    )
-    .await
-    {
-        Ok(outcome) => outcome,
-        Err(_) => Err(TurnError::TimedOut(limit)),
-    };
+    let mut db = nomi_agent_core::Db::for_turn(pool, claimed.id);
+    let work = Box::pin(nomi_agent_core::run_agent_turn(
+        &mut db,
+        Some((mqtt, claimed.id)),
+        s3.as_ref(),
+        provider.as_ref(),
+        embedding_provider.as_ref(),
+        registry,
+        agent.as_ref(),
+        claimed.session_id,
+        claimed.session_id,
+        claimed.user_id,
+        messages,
+        agent.max_output_tokens().unwrap_or(DELEGATED_MAX_TOKENS),
+    ));
+    let Some(outcome) = lease.while_held(Box::pin(tokio::time::timeout(limit, work))).await else { return };
+    db.rest();
+    let outcome = outcome.unwrap_or(Err(TurnError::TimedOut(limit)));
     if matches!(outcome, Err(TurnError::HandedOver)) {
-        if let Err(e) = queue::give_back(pool, Jobs::Delegations, claimed.id).await {
+        if let Err(e) = queue::give_back(pool, Jobs::Delegations, claimed.id, claimed.attempt).await {
             tracing::warn!(delegation_id = %claimed.id, error = %e, "delegation worker: couldn't hand the work over; its lease will");
         }
+        return;
+    }
+    if !lease.still_ours().await {
         return;
     }
     let mut conn = match pool.acquire().await {

@@ -213,3 +213,69 @@ async fn a_background_build_waiting_for_a_yes_is_never_taken_for_lost(pool: PgPo
     assert_eq!(status(waiting).await.unwrap(), "processing");
     assert_eq!(status(lost).await.unwrap(), "pending");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_turn_left_by_a_server_without_leases_stops_holding_up_its_chat(pool: PgPool) {
+    let stuck = asked(&pool).await;
+    let next = ingest_inbound_message(&pool, "telegram", "dm", "chat-1", "tg-1", "are you there?", None).await.unwrap();
+    let claimed_by_the_old_server = |minutes: i32| {
+        sqlx::query("UPDATE turn_jobs SET status = 'processing', attempts = 0, lease_until = NULL, claimed_at = now() - make_interval(mins => $2) WHERE id = $1")
+            .bind(stuck.turn_job_id)
+            .bind(minutes)
+            .execute(&pool)
+    };
+
+    claimed_by_the_old_server(5).await.unwrap();
+    assert!(queue::reclaim_lost(&pool, Jobs::Turns).await.unwrap().gave_up.is_empty(), "the old server may still be answering");
+
+    claimed_by_the_old_server(13).await.unwrap();
+    let lost = queue::reclaim_lost(&pool, Jobs::Turns).await.unwrap();
+    assert_eq!(lost.gave_up.iter().map(|job| job.id).collect::<Vec<_>>(), [stuck.turn_job_id]);
+    assert_eq!(queue::claim_next(&pool, Lane::Chat).await.unwrap().unwrap().id, next.turn_job_id);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_turn_whose_chat_went_to_another_server_stops(pool: PgPool) {
+    let job = asked(&pool).await.turn_job_id;
+    let saw = Saw { slow: true, ..Default::default() };
+    let first = tokio::spawn(run(pool.clone(), job, Arc::new(FakeLlmProvider::success(cut(1))), saw.clone()));
+    saw.cutting.notified().await;
+    sqlx::query("UPDATE chat_leases SET holder = gen_random_uuid()").execute(&pool).await.unwrap();
+
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(20), first).await.expect("it stops by itself").unwrap();
+    assert!(matches!(ended, Err(TurnError::HandedOver)));
+}
+
+struct AnsweredElsewhere {
+    answers: FakeLlmProvider,
+    pool: PgPool,
+}
+
+#[async_trait::async_trait]
+impl LlmProvider for AnsweredElsewhere {
+    async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
+        sqlx::query(
+            "WITH reply AS (INSERT INTO messages (session_id, content) SELECT session_id, 'Three planks, from the other server.' FROM turn_jobs WHERE reply_message_id IS NULL RETURNING id) \
+             UPDATE turn_jobs SET reply_message_id = reply.id FROM reply",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        self.answers.complete_stream(request).await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_turn_another_server_answered_meanwhile_adds_no_second_reply(pool: PgPool) {
+    let asked = asked(&pool).await;
+    let provider = AnsweredElsewhere { answers: FakeLlmProvider::success(says("Three planks.")), pool: pool.clone() };
+    let ended = run(pool.clone(), asked.turn_job_id, Arc::new(provider), Saw::default()).await;
+
+    assert!(matches!(ended, Err(TurnError::HandedOver)), "{ended:?}");
+    let replies: Vec<String> = sqlx::query_scalar("SELECT content FROM messages WHERE session_id = $1 AND sender_channel_identity_id IS NULL")
+        .bind(asked.session_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(replies, ["Three planks, from the other server."]);
+}

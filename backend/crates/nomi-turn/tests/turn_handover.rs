@@ -79,7 +79,7 @@ async fn on_a_stop_signal_the_build_is_handed_over_at_the_next_step(pool: PgPool
     let mut conn = pool.acquire().await.unwrap();
     assert!(nomi_agent_core::worklog::open_run(&mut conn, job.id).await.unwrap().is_some(), "the next server finds where it was");
 
-    queue::give_back(&pool, Jobs::Turns, job.id).await.unwrap();
+    queue::give_back(&pool, Jobs::Turns, job.id, job.attempt).await.unwrap();
     let (status, attempts): (String, i32) = sqlx::query_as("SELECT status, attempts FROM turn_jobs WHERE id = $1").bind(job.id).fetch_one(&pool).await.unwrap();
     assert_eq!((status.as_str(), attempts), ("pending", 0), "handing over uses up no attempt");
     for lane in [Lane::Chat, Lane::Build] {

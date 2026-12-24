@@ -73,7 +73,7 @@ async fn mark_completed_and_mark_failed_update_status(pool: PgPool) {
     tx.commit().await.unwrap();
     queue::claim_next(&pool, Lane::Chat).await.unwrap();
 
-    queue::mark_completed(&pool, job_id).await.unwrap();
+    queue::mark_completed(&pool, job_id, 1).await.unwrap();
     let (status, completed_at): (String, Option<chrono::DateTime<chrono::Utc>>) =
         sqlx::query_as("SELECT status, completed_at FROM turn_jobs WHERE id = $1")
             .bind(job_id)
@@ -88,7 +88,7 @@ async fn mark_completed_and_mark_failed_update_status(pool: PgPool) {
     tx.commit().await.unwrap();
     queue::claim_next(&pool, Lane::Chat).await.unwrap();
 
-    queue::mark_failed(&pool, job_id_2, "boom").await.unwrap();
+    queue::mark_failed(&pool, job_id_2, 1, "boom").await.unwrap();
     let (status, error): (String, Option<String>) =
         sqlx::query_as("SELECT status, error FROM turn_jobs WHERE id = $1")
             .bind(job_id_2)
@@ -112,14 +112,15 @@ async fn a_busy_chat_waits_its_turn_while_other_chats_go_ahead(pool: PgPool) {
     assert_eq!(claimed.id, other_chat.turn_job_id);
     assert!(queue::claim_next(&pool, Lane::Chat).await.unwrap().is_none());
 
-    queue::mark_completed(&pool, first.turn_job_id).await.unwrap();
+    queue::mark_completed(&pool, first.turn_job_id, 1).await.unwrap();
     let claimed = queue::claim_next(&pool, Lane::Chat).await.unwrap().unwrap();
     assert_eq!(claimed.id, follow_up.turn_job_id);
 }
 
 async fn build_asked(pool: &PgPool, chat: usize) -> Uuid {
     let first = ingest_inbound_message(pool, "web", "dm", &format!("project-{chat}"), &format!("person-{chat}"), "hi", None).await.unwrap();
-    queue::mark_completed(pool, first.turn_job_id).await.unwrap();
+    let claimed = queue::claim_next(pool, Lane::Chat).await.unwrap().unwrap();
+    queue::mark_completed(pool, claimed.id, claimed.attempt).await.unwrap();
     let session = first.session_id;
     sqlx::query("INSERT INTO projects (user_id, session_id, name) SELECT user_id, $2, 'Toko' FROM channel_identities WHERE id = $1")
         .bind(first.sender_channel_identity_id)

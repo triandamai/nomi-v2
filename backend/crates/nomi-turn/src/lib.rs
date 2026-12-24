@@ -73,7 +73,8 @@ pub async fn handle_inbound_message(
     }
     let mut db = Db::new(pool);
 
-    let result = run_locked_turn(&mut db, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text).await;
+    let turn = Box::pin(run_locked_turn(&mut db, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text));
+    let result = lease.while_held(turn).await;
 
     match result {
         Ok((reply, message_id)) => {
@@ -230,27 +231,20 @@ pub async fn process_turn(
         Lane::Build => delegation_time_limit().await,
     };
     let mut db = Db::for_turn(pool, turn_job_id);
-    let result = match tokio::time::timeout(
-        limit,
-        run_locked_turn(
-            &mut db,
-            Some((mqtt, turn_job_id)),
-            s3,
-            provider,
-            embedding_provider,
-            registry,
-            catalog,
-            session_id,
-            sender_channel_identity_id,
-            user_id,
-            text,
-        ),
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(_) => Err(TurnError::TimedOut(limit)),
-    };
+    let turn = Box::pin(run_locked_turn(
+        &mut db,
+        Some((mqtt, turn_job_id)),
+        s3,
+        provider,
+        embedding_provider,
+        registry,
+        catalog,
+        session_id,
+        sender_channel_identity_id,
+        user_id,
+        text,
+    ));
+    let result = lease.while_held(Box::pin(async { tokio::time::timeout(limit, turn).await.unwrap_or(Err(TurnError::TimedOut(limit))) })).await;
 
     match result {
         Ok((reply, message_id)) => {
@@ -936,11 +930,12 @@ pub async fn resume_paused_turn_with(
     .fetch_optional(pool)
     .await?
     .flatten();
-    let result = nomi_agent_core::reply::continuing_reply(
-        reply_id,
-        resume_locked(&mut db, mqtt, s3, provider, embedding_provider, registry, catalog, session_id, message_id, decision, remember, extras),
-    )
-    .await;
+    let result = lease
+        .while_held(Box::pin(nomi_agent_core::reply::continuing_reply(
+            reply_id,
+            resume_locked(&mut db, mqtt, s3, provider, embedding_provider, registry, catalog, session_id, message_id, decision, remember, extras),
+        )))
+        .await;
     let resumed = result.as_ref().map(|(reply, message)| (reply.as_str(), *message)).map_err(|_| ());
     let settled = match db.conn().await {
         Ok(conn) => routine_runs::settle_after_approval(conn, session_id, message_id, resumed).await,
@@ -957,6 +952,7 @@ pub async fn resume_paused_turn_with(
             Ok(TurnOutcome { session_id, reply, message_id: resumed_message_id })
         }
         Err(err) => {
+            close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
             record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             let retry = nomi_agent_core::content_block::RetryTarget::LastMessage;
             let explanation = post_failure_notice(&mut db, mqtt, session_id, &err, retry).await;
@@ -1069,9 +1065,11 @@ async fn resume_locked(
     // Clear the paused-state keys before resolving — resolving may pause again on a different
     // block in the same batch, in which case it writes fresh paused keys right back.
     let _ = sqlx::query(
-        "UPDATE agent_sessions SET state = state - 'paused_for_approval' - 'pending_approval_message_id' - 'pending_tool_use_id' - 'tool_use_blocks' - 'messages' - 'decided_tool_use_ids' - 'reply_id' WHERE id = $1",
+        "UPDATE agent_sessions SET state = state - 'paused_for_approval' - 'pending_approval_message_id' - 'pending_tool_use_id' - 'tool_use_blocks' - 'messages' - 'decided_tool_use_ids' - 'reply_id' \
+         || jsonb_build_object('resumed_approval_message_id', $2::text) WHERE id = $1",
     )
     .bind(agent_session_id)
+    .bind(message_id.to_string())
     .execute(&mut **conn)
     .await?;
 
@@ -1296,9 +1294,21 @@ async fn answered_already(pool: &PgPool, turn_job_id: Uuid) -> Result<Option<(Uu
         .await
 }
 
-async fn mark_answered(conn: &mut PgConnection, turn: Option<Uuid>, message_id: Uuid) -> Result<(), sqlx::Error> {
+async fn mark_answered(conn: &mut PgConnection, turn: Option<Uuid>, message_id: Uuid) -> Result<(), TurnError> {
     let Some(turn_job_id) = turn else { return Ok(()) };
-    sqlx::query("UPDATE turn_jobs SET reply_message_id = $2 WHERE id = $1").bind(turn_job_id).bind(message_id).execute(conn).await.map(|_| ())
+    let marked = sqlx::query("UPDATE turn_jobs SET reply_message_id = $2 WHERE id = $1 AND reply_message_id IS NULL")
+        .bind(turn_job_id)
+        .bind(message_id)
+        .execute(&mut *conn)
+        .await?;
+    if marked.rows_affected() == 1 {
+        return Ok(());
+    }
+    let answered_elsewhere: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM turn_jobs WHERE id = $1)").bind(turn_job_id).fetch_one(conn).await?;
+    if answered_elsewhere {
+        return Err(TurnError::HandedOver);
+    }
+    Ok(())
 }
 
 pub async fn give_up_turn(pool: &PgPool, mqtt: &MqttPublisher, turn_job_id: Uuid, session_id: Uuid) {
@@ -1307,6 +1317,52 @@ pub async fn give_up_turn(pool: &PgPool, mqtt: &MqttPublisher, turn_job_id: Uuid
     let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
     let explanation = post_failure_notice(&mut db, mqtt, session_id, &TurnError::Interrupted, retry).await;
     let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id, error: explanation }).await;
+}
+
+pub async fn give_up_approval(pool: &PgPool, mqtt: &MqttPublisher, session_id: Uuid, message_id: Uuid) {
+    let mut db = Db::new(pool);
+    let err = TurnError::Interrupted;
+    close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
+    if let Ok(conn) = db.conn().await {
+        if let Err(e) = routine_runs::settle_after_approval(conn, session_id, message_id, Err(())).await {
+            tracing::warn!(error = %e, %session_id, "couldn't record how a routine's approved run ended");
+        }
+    }
+    record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
+    let explanation = post_failure_notice(&mut db, mqtt, session_id, &err, nomi_agent_core::content_block::RetryTarget::LastMessage).await;
+    let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: explanation }).await;
+    db.rest();
+    let owner: Result<Option<Uuid>, sqlx::Error> = sqlx::query_scalar("SELECT user_id FROM sessions WHERE id = $1").bind(session_id).fetch_one(pool).await;
+    if let Ok(Some(user_id)) = owner {
+        activity::announce(pool, mqtt, session_id, user_id, activity::Ended::Failed).await;
+    }
+}
+
+async fn close_approved_run(db: &mut Db, mqtt: &MqttPublisher, session_id: Uuid, message_id: Uuid, err: &TurnError) {
+    let closed = async {
+        let conn = db.conn().await?;
+        let delegations: Vec<Option<String>> = sqlx::query_scalar(
+            "UPDATE agent_sessions SET status = 'completed', ended_at = now() \
+             WHERE session_id = $1 AND status = 'awaiting_approval' AND state->>'resumed_approval_message_id' = $2 \
+               AND NOT COALESCE((state->>'paused_for_approval')::boolean, false) RETURNING state->>'delegation_id'",
+        )
+        .bind(session_id)
+        .bind(message_id.to_string())
+        .fetch_all(&mut **conn)
+        .await?;
+        for delegation_id in delegations.into_iter().flatten().filter_map(|id| id.parse::<Uuid>().ok()) {
+            sqlx::query("UPDATE agent_delegations SET status = 'failed', completed_at = now(), error = $2 WHERE id = $1 AND status = 'processing'")
+                .bind(delegation_id)
+                .bind(nomi_llm::redact::redacted(err.to_string()))
+                .execute(&mut **conn)
+                .await?;
+            let _ = mqtt.publish(session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id }).await;
+        }
+        Ok::<(), sqlx::Error>(())
+    };
+    if let Err(e) = closed.await {
+        tracing::warn!(error = %e, %session_id, "couldn't close the work an approved action belonged to");
+    }
 }
 
 async fn record_failed_turn(db: &mut Db, mqtt: Option<&MqttPublisher>, session_id: Uuid, err: &TurnError) {

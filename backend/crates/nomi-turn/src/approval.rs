@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use nomi_agent_core::TurnError;
 
-use crate::queue::Lane;
+use crate::queue::{Lane, LEASE, MAX_ATTEMPTS, SERVERS_STOPPED, UNLEASED_GRACE};
 
 /// How long a deny can be taken back, on the server's clock. The turn doesn't carry on from a
 /// deny until it has passed.
@@ -26,6 +26,7 @@ pub struct Extras {
 
 pub struct ClaimedApprovalResume {
     pub id: Uuid,
+    pub attempt: i32,
     pub message_id: Uuid,
     pub decision: String,
     pub remember: bool,
@@ -87,7 +88,7 @@ pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedAppro
     if nomi_agent_core::handover::requested() {
         return Ok(None);
     }
-    let row: Option<(Uuid, Uuid, String, bool, Option<serde_json::Value>, Option<String>, Option<String>)> = sqlx::query_as(
+    let row: Option<(Uuid, i32, Uuid, String, bool, Option<serde_json::Value>, Option<String>, Option<String>)> = sqlx::query_as(
         "WITH claimed AS ( \
              SELECT a.id FROM approval_resumes a JOIN messages m ON m.id = a.message_id \
              WHERE a.status = 'pending' AND a.run_after <= now() AND (chat_project(m.session_id) IS NOT NULL) = $1 \
@@ -95,16 +96,18 @@ pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedAppro
              FOR UPDATE OF a SKIP LOCKED \
              LIMIT 1 \
          ) \
-         UPDATE approval_resumes SET status = 'processing', claimed_at = now() \
+         UPDATE approval_resumes SET status = 'processing', claimed_at = now(), attempts = attempts + 1, lease_until = now() + make_interval(secs => $2) \
          WHERE id IN (SELECT id FROM claimed) \
-         RETURNING id, message_id, decision, remember, edited_input, remember_scope, remember_value",
+         RETURNING id, attempts, message_id, decision, remember, edited_input, remember_scope, remember_value",
     )
     .bind(lane == Lane::Build)
+    .bind(LEASE.as_secs_f64())
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|(id, message_id, decision, remember, edited_input, remember_scope, remember_value)| ClaimedApprovalResume {
+    Ok(row.map(|(id, attempt, message_id, decision, remember, edited_input, remember_scope, remember_value)| ClaimedApprovalResume {
         id,
+        attempt,
         message_id,
         decision,
         remember,
@@ -127,17 +130,55 @@ pub async fn cancel_waiting_deny(pool: &PgPool, message_id: Uuid) -> Result<bool
     Ok(cancelled > 0)
 }
 
-pub async fn mark_completed(pool: &PgPool, id: Uuid) -> Result<(), TurnError> {
-    sqlx::query("UPDATE approval_resumes SET status = 'completed', completed_at = now() WHERE id = $1")
+#[derive(Debug, sqlx::FromRow)]
+pub struct LostApproval {
+    pub message_id: Uuid,
+    pub session_id: Uuid,
+}
+
+#[derive(Debug, Default)]
+pub struct Reclaimed {
+    pub again: u64,
+    pub gave_up: Vec<LostApproval>,
+}
+
+pub async fn reclaim_lost(pool: &PgPool) -> Result<Reclaimed, sqlx::Error> {
+    const LOST: &str = "r.status = 'processing' AND (r.lease_until < now() \
+         OR (r.lease_until IS NULL AND r.attempts = 0 AND r.claimed_at < now() - make_interval(secs => $1)))";
+    let unleased_for = (crate::delegation_time_limit().await + UNLEASED_GRACE).as_secs_f64();
+    let again = sqlx::query(&format!(
+        "UPDATE approval_resumes r SET status = 'pending', claimed_at = NULL, lease_until = NULL WHERE {LOST} AND r.attempts < $2 \
+           AND EXISTS (SELECT 1 FROM agent_sessions s WHERE s.state->>'pending_approval_message_id' = r.message_id::text AND (s.state->>'paused_for_approval')::boolean)"
+    ))
+    .bind(unleased_for)
+    .bind(MAX_ATTEMPTS)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    let gave_up = sqlx::query_as(&format!(
+        "UPDATE approval_resumes r SET status = 'failed', completed_at = now(), lease_until = NULL, error = $2 \
+         FROM messages m WHERE m.id = r.message_id AND {LOST} RETURNING r.message_id, m.session_id"
+    ))
+    .bind(unleased_for)
+    .bind(SERVERS_STOPPED)
+    .fetch_all(pool)
+    .await?;
+    Ok(Reclaimed { again, gave_up })
+}
+
+pub async fn mark_completed(pool: &PgPool, id: Uuid, attempt: i32) -> Result<(), TurnError> {
+    sqlx::query("UPDATE approval_resumes SET status = 'completed', completed_at = now() WHERE id = $1 AND attempts = $2 AND status = 'processing'")
         .bind(id)
+        .bind(attempt)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-pub async fn mark_failed(pool: &PgPool, id: Uuid, error: &str) -> Result<(), TurnError> {
-    sqlx::query("UPDATE approval_resumes SET status = 'failed', completed_at = now(), error = $2 WHERE id = $1")
+pub async fn mark_failed(pool: &PgPool, id: Uuid, attempt: i32, error: &str) -> Result<(), TurnError> {
+    sqlx::query("UPDATE approval_resumes SET status = 'failed', completed_at = now(), error = $3 WHERE id = $1 AND attempts = $2 AND status = 'processing'")
         .bind(id)
+        .bind(attempt)
         .bind(error)
         .execute(pool)
         .await?;
@@ -230,7 +271,7 @@ mod tests {
         tx.commit().await.unwrap();
         claim_next(&pool, Lane::Chat).await.unwrap();
 
-        mark_completed(&pool, resume_id).await.unwrap();
+        mark_completed(&pool, resume_id, 1).await.unwrap();
 
         let (status, completed_at): (String, Option<chrono::DateTime<chrono::Utc>>) =
             sqlx::query_as("SELECT status, completed_at FROM approval_resumes WHERE id = $1")
@@ -250,7 +291,7 @@ mod tests {
         tx.commit().await.unwrap();
         claim_next(&pool, Lane::Chat).await.unwrap();
 
-        mark_failed(&pool, resume_id, "boom").await.unwrap();
+        mark_failed(&pool, resume_id, 1, "boom").await.unwrap();
 
         let (status, error): (String, Option<String>) =
             sqlx::query_as("SELECT status, error FROM approval_resumes WHERE id = $1")
@@ -313,5 +354,37 @@ mod tests {
 
         let expired = now - chrono::Duration::seconds(UNDO_WINDOW_SECONDS + 5);
         assert!(!undo_open(expired, now));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn an_approval_whose_server_stopped_runs_again_only_if_its_action_had_not_started(pool: PgPool) {
+        let message_id = seed_message(&pool).await;
+        let mut tx = pool.begin().await.unwrap();
+        enqueue(&mut tx, message_id, "approve", false).await.unwrap();
+        tx.commit().await.unwrap();
+        sqlx::query(
+            "WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id), \
+                  speaker AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) SELECT id, 'telegram', 'budi' FROM person RETURNING id) \
+             INSERT INTO agent_sessions (session_id, sender_channel_identity_id, agent_type, status, state) \
+             SELECT m.session_id, speaker.id, 'workspace', 'awaiting_approval', jsonb_build_object('paused_for_approval', true, 'pending_approval_message_id', m.id::text) \
+             FROM messages m, speaker WHERE m.id = $1",
+        )
+        .bind(message_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let server_stops = || sqlx::query("UPDATE approval_resumes SET lease_until = now() - interval '1 second'").execute(&pool);
+
+        claim_next(&pool, Lane::Chat).await.unwrap().unwrap();
+        assert_eq!(reclaim_lost(&pool).await.unwrap().again, 0, "its server is still alive");
+        server_stops().await.unwrap();
+        assert_eq!(reclaim_lost(&pool).await.unwrap().again, 1);
+        assert_eq!(claim_next(&pool, Lane::Chat).await.unwrap().unwrap().attempt, 2);
+
+        sqlx::query("UPDATE agent_sessions SET state = '{}'").execute(&pool).await.unwrap();
+        server_stops().await.unwrap();
+        let lost = reclaim_lost(&pool).await.unwrap();
+        assert_eq!((lost.again, lost.gave_up.len()), (0, 1), "the mail may already be sent");
+        assert!(claim_next(&pool, Lane::Chat).await.unwrap().is_none());
     }
 }
