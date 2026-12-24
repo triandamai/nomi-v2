@@ -1971,6 +1971,7 @@ pub fn build_router(state: AppState) -> Router {
             patch(crate::routes::project_issues::update_column)
                 .delete(crate::routes::project_issues::delete_column),
         )
+        .route("/api/projects/:id/edits", post(crate::routes::hand_edits::save))
         .route(
             "/api/projects/:id/files/*path",
             get(projects_routes::get_project_file)

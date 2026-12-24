@@ -79,6 +79,7 @@ pub mod project_issues;
 pub mod project_activity;
 pub mod project_comments;
 pub mod project_edit;
+pub mod hand_edits;
 pub mod project_versions;
 pub mod search;
 pub mod project_members;

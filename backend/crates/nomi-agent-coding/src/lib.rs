@@ -5,6 +5,7 @@
 pub mod brief;
 pub mod files;
 pub mod guides;
+pub mod hand_edits;
 pub mod interactor;
 pub mod relay;
 pub mod report;

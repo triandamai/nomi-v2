@@ -344,3 +344,7 @@ waitlist:
 
 help:
   replied_title: "Tim Nomi membalas pesanmu"
+
+canvas:
+  changed_one: "%{name} mengubah 1 hal di %{page}"
+  changed_many: "%{name} mengubah %{count} hal di %{page}"

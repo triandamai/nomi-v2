@@ -16,6 +16,8 @@ use nomi_agent_core::{ContentBlock, FileWriteEntry, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
+use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
+
 /// Largest text file Koda or the editor may save (source files).
 pub const MAX_FILE_BYTES: usize = 512 * 1024;
 /// Largest binary file (an image, font, audio or video the person added) a project may hold.
@@ -201,7 +203,7 @@ async fn bump_files_version_in(conn: &mut PgConnection, project_id: Uuid, reply:
 
 /// Keeps what the project's files are now as `version`: its row, and the path and content of
 /// every file. A reply's later changes replace what its version holds.
-async fn record_version(
+pub(crate) async fn record_version(
     conn: &mut PgConnection,
     project_id: Uuid,
     version: i64,
@@ -539,14 +541,17 @@ pub async fn write_file_typed(
     content: &str,
 ) -> Result<FileWriteResult, String> {
     verify_project_access(conn, ctx).await?;
-    let previous_content = match save_file(conn, storage, ctx.project_id, path, content).await {
+    let mut held = hold_files(conn, ctx.project_id).await?;
+    refuse_unseen(&mut held, ctx.project_id, &[path]).await?;
+    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, content).await {
         Ok(prev) => prev,
         Err(e) => {
             tracing::error!(project_id = %ctx.project_id, %path, error = %e, "write_file failed");
             return Err(e);
         }
     };
-    bump_files_version(conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
+    held.commit().await.map_err(|e| e.to_string())?;
     note_first_page(conn, ctx.project_id, &[path]).await;
     Ok(FileWriteResult {
         path: path.to_string(),
@@ -585,8 +590,11 @@ pub async fn add_attachment_typed(
 ) -> Result<AttachmentAddResult, String> {
     verify_project_access(&mut **conn, ctx).await?;
     let (name, bytes) = nomi_agent_core::attachments::attachment_bytes(conn, ctx.user_id, req.attachment_id).await?;
-    let previous_content = save_bytes(&mut **conn, storage, ctx.project_id, &req.path, &bytes).await?;
-    bump_files_version(&mut **conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    let mut held = hold_files(&mut **conn, ctx.project_id).await?;
+    refuse_unseen(&mut held, ctx.project_id, &[&req.path]).await?;
+    let previous_content = save_bytes(&mut held, storage, ctx.project_id, &req.path, &bytes).await?;
+    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
+    held.commit().await.map_err(|e| e.to_string())?;
     Ok(AttachmentAddResult {
         name,
         path: req.path,
@@ -648,6 +656,9 @@ pub async fn write_files_typed(
         batch.push((file.path, file.content));
     }
 
+    let mut held = hold_files(conn, project_id).await?;
+    refuse_unseen(&mut held, project_id, &batch.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>()).await?;
+
     let unique_paths: Vec<String> = {
         let mut seen = HashSet::new();
         batch.iter().filter(|(p, _)| seen.insert(p.clone())).map(|(p, _)| p.clone()).collect()
@@ -657,7 +668,7 @@ pub async fn write_files_typed(
     )
     .bind(project_id)
     .bind(&unique_paths)
-    .fetch_all(&mut *conn)
+    .fetch_all(&mut *held)
     .await
     .map_err(|e| e.to_string())?;
     let existing: HashSet<String> = existing_rows.into_iter().collect();
@@ -665,7 +676,7 @@ pub async fn write_files_typed(
     if new_count > 0 {
         let current_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_files WHERE project_id = $1")
             .bind(project_id)
-            .fetch_one(&mut *conn)
+            .fetch_one(&mut *held)
             .await
             .map_err(|e| e.to_string())?;
         if current_count + new_count > MAX_FILES {
@@ -673,7 +684,7 @@ pub async fn write_files_typed(
         }
     }
     for (path, content) in &batch {
-        match nomi_usage::entitlements::check_file_write(&mut *conn, project_id, path, content.len() as i64).await {
+        match nomi_usage::entitlements::check_file_write(&mut *held, project_id, path, content.len() as i64).await {
             Ok(Ok(())) => {}
             Ok(Err(hit)) => return Err(hit.message()),
             Err(e) => return Err(e.to_string()),
@@ -748,26 +759,25 @@ pub async fn write_files_typed(
                 .bind(item.content_type)
                 .bind(item.content.len() as i32)
                 .bind(&item.sha)
-                .execute(&mut *conn)
+                .execute(&mut *held)
                 .await
                 {
-                    if !written.is_empty() {
-                        let _ = bump_files_version(conn, project_id).await;
-                    }
                     return Err(format!("wrote {} file(s), then {} failed: {e}", written.len(), item.path));
                 }
                 written.push(FileWriteResult { path: item.path, content: item.content, previous_content: item.previous_content });
             }
             Err((path, e)) => {
                 if !written.is_empty() {
-                    bump_files_version(conn, project_id).await.map_err(|e| e.to_string())?;
+                    bump_files_version(&mut held, project_id).await.map_err(|e| e.to_string())?;
+                    held.commit().await.map_err(|e| e.to_string())?;
                 }
                 return Err(format!("wrote {} file(s), then {path} failed: {e}", written.len()));
             }
         }
     }
-    keep_blobs(conn, storage, project_id).await;
-    bump_files_version(conn, project_id).await.map_err(|e| e.to_string())?;
+    keep_blobs(&mut held, storage, project_id).await;
+    bump_files_version(&mut held, project_id).await.map_err(|e| e.to_string())?;
+    held.commit().await.map_err(|e| e.to_string())?;
     note_first_page(conn, project_id, &written.iter().map(|file| file.path.as_str()).collect::<Vec<_>>()).await;
     Ok(written)
 }
@@ -810,6 +820,7 @@ pub async fn edit_file_typed(
     if req.old_string.is_empty() {
         return Err("old_string is empty; use write_file to write a whole file".to_string());
     }
+    let mut held = hold_files(conn, ctx.project_id).await?;
     let current = match read_body(storage, ctx.project_id, &req.path).await? {
         Some(FileBody::Text(text)) => text,
         Some(FileBody::Binary(bytes)) => return Err(binary_note(&req.path, bytes.len())),
@@ -821,8 +832,9 @@ pub async fn edit_file_typed(
         (1, _) | (_, true) => current.replace(&req.old_string, &req.new_string),
         (n, false) => return Err(format!("old_string is in {} {n} times. Add surrounding lines to make it unique, or set replace_all.", req.path)),
     };
-    save_file(conn, storage, ctx.project_id, &req.path, &updated).await?;
-    bump_files_version(conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    save_file(&mut held, storage, ctx.project_id, &req.path, &updated).await?;
+    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
+    held.commit().await.map_err(|e| e.to_string())?;
     note_first_page(conn, ctx.project_id, &[&req.path]).await;
     Ok(FileWriteResult {
         path: req.path,
@@ -869,7 +881,10 @@ pub async fn read_file_typed(
 ) -> Result<ReadFileResult, String> {
     verify_project_access(conn, ctx).await?;
     validate_path(path)?;
-    match read_body(storage, ctx.project_id, path).await? {
+    let edits = unseen(conn, ctx.project_id, path).await.map_err(|e| e.to_string())?;
+    let body = read_body(storage, ctx.project_id, path).await?;
+    mark_seen(conn, &edits).await.map_err(|e| e.to_string())?;
+    match body {
         Some(FileBody::Binary(bytes)) => Ok(ReadFileResult::Binary {
             size_bytes: bytes.len(),
             content_type: guess_content_type(path).to_string(),
@@ -912,9 +927,12 @@ pub async fn delete_file_typed(
     path: &str,
 ) -> Result<FileDeleteResult, String> {
     verify_project_access(conn, ctx).await?;
+    let mut held = hold_files(conn, ctx.project_id).await?;
+    refuse_unseen(&mut held, ctx.project_id, &[path]).await?;
     let previous_content = storage.get_bytes(&project_file_key(ctx.project_id, path)).await.ok().flatten().and_then(as_text);
-    let existed = remove_file(conn, storage, ctx.project_id, path).await?;
-    bump_files_version(conn, ctx.project_id).await.map_err(|e| e.to_string())?;
+    let existed = remove_file(&mut held, storage, ctx.project_id, path).await?;
+    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
+    held.commit().await.map_err(|e| e.to_string())?;
     Ok(FileDeleteResult {
         path: path.to_string(),
         previous_content,

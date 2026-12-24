@@ -65,6 +65,8 @@ mod dynamic_agents_routes;
 mod email_unsubscribe_routes;
 #[path = "suite/extensions.rs"]
 mod extensions;
+#[path = "suite/hand_edits.rs"]
+mod hand_edits;
 #[path = "suite/identity.rs"]
 mod identity;
 #[path = "suite/inbox_requests_routes.rs"]

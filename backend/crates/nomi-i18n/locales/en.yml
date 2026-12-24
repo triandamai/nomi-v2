@@ -344,3 +344,7 @@ waitlist:
 
 help:
   replied_title: "The Nomi team replied"
+
+canvas:
+  changed_one: "%{name} changed 1 thing on %{page}"
+  changed_many: "%{name} changed %{count} things on %{page}"
