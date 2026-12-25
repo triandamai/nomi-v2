@@ -5,6 +5,7 @@
 //! and digest contract that adapter will consume.
 
 use sha2::{Digest, Sha256};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,14 @@ pub struct OciImagePlan {
 pub enum OciImageError {
     #[error("OCI image registry is not configured")]
     RegistryMissing,
+    #[error("OCI registry request failed")]
+    Request,
+    #[error("OCI registry authentication failed")]
+    Authentication,
+    #[error("OCI registry did not return the uploaded manifest digest")]
+    DigestMissing,
+    #[error("OCI registry rejected the push (HTTP {0})")]
+    RegistryRejected(u16),
     #[error("OCI image repository is invalid")]
     RepositoryInvalid,
     #[error("OCI image entrypoint is empty")]
@@ -80,6 +89,42 @@ pub fn plan(
 }
 
 /// Digest the canonical image config payload before it is sent to a registry.
+pub async fn push_manifest(
+    client: &reqwest::Client,
+    registry: &str,
+    repository: &str,
+    reference: &str,
+    api_key: &str,
+    manifest: Vec<u8>,
+    media_type: &str,
+) -> Result<String, OciImageError> {
+    let base = registry.trim_end_matches('/');
+    let manifest_url = format!("{base}/v2/{repository}/manifests/{reference}");
+    let response = client
+        .put(&manifest_url)
+        .header(AUTHORIZATION, format!("Basic {}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, format!("ci:{api_key}").as_bytes())))
+        .header(CONTENT_TYPE, media_type)
+        .body(manifest)
+        .send()
+        .await
+        .map_err(|_| OciImageError::Request)?;
+    if response.status().is_success() {
+        return response
+            .headers()
+            .get("docker-content-digest")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+            .ok_or(OciImageError::DigestMissing);
+    }
+    let status = response.status();
+    let challenge = response.headers().get(WWW_AUTHENTICATE).cloned();
+    if status == reqwest::StatusCode::UNAUTHORIZED && challenge.is_some() {
+        return Err(OciImageError::Authentication);
+    }
+    let _ = response.bytes().await;
+    Err(OciImageError::RegistryRejected(status.as_u16()))
+}
+
 pub fn config_digest(plan: &OciImagePlan) -> String {
     let mut hasher = Sha256::new();
     hasher.update(plan.image_reference.as_bytes());
@@ -100,6 +145,22 @@ pub fn config_digest(plan: &OciImagePlan) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pushes_manifest_with_shipyard_api_key_and_returns_registry_digest() {
+        let server = wiremock::MockServer::start().await;
+        let digest = format!("sha256:{}", "c".repeat(64));
+        wiremock::Mock::given(wiremock::matchers::method("PUT"))
+            .and(wiremock::matchers::path("/v2/acme/demo/web/manifests/source-abc"))
+            .and(wiremock::matchers::header("authorization", "Basic Y2k6c2hpcF9zZWNyZXQ="))
+            .and(wiremock::matchers::header("content-type", "application/vnd.oci.image.manifest.v1+json"))
+            .respond_with(wiremock::ResponseTemplate::new(201).insert_header("docker-content-digest", digest.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let got = push_manifest(&reqwest::Client::new(), &server.uri(), "acme/demo/web", "source-abc", "ship_secret", b"{}".to_vec(), "application/vnd.oci.image.manifest.v1+json").await.unwrap();
+        assert_eq!(got, digest);
+    }
 
     #[test]
     fn plan_is_digest_addressed_and_labels_the_publish() {

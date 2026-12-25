@@ -2,9 +2,8 @@
 
 **Status:** Milestones 0–2 are complete in implementation; Milestone 3 has an initial authenticated
 HTTP preview slice; Milestone 4 has immutable source snapshots, reproducible lockfile-aware builds,
-and an OCI image-plan contract. The registry-backed OCI upload and final image-digest persistence are
-not implemented because no Artifact Registry integration or credentials contract exists in the current
-repository. Live provider connectivity, database-backed verification, WebSocket preview relay, and
+and an OCI image-plan contract. The registry-backed OCI upload now has the documented Shipyard Distribution API client and encrypted
+Admin configuration contract; publish wiring and final image-digest persistence remain. Live provider connectivity, database-backed verification, WebSocket preview relay, and
 application resource registration remain outstanding.
 
 ## Delivery tracker
@@ -19,7 +18,7 @@ only after its exit criteria and tests are met.
 | 1 — Provider foundations | In progress |
 | 2 — Workspace lifecycle | Complete (database verification pending) |
 | 3 — Preview | In progress (HTTP slice; WebSocket pending) |
-| 4 — Production build | In progress (snapshots, reproducible installs, OCI plan; registry push pending) |
+| 4 — Production build | In progress (snapshots, reproducible installs, OCI plan, registry client; publish wiring pending) |
 | 5 — Production deploy | Not started |
 | 6 — Operations | Not started |
 
@@ -38,7 +37,7 @@ only after its exit criteria and tests are met.
 
 - **Milestone 2 — Workspace lifecycle (implementation complete; database verification pending):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [ ] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
 - **Milestone 3 — Preview:** [x] keep Fly Sprite services private; [x] add project-scoped authenticated HTTP preview proxy; [x] validate Sprite preview destinations and prevent provider credential leakage; [ ] support WebSockets; [ ] add database-backed authorization and bounded provider-failure tests; [ ] implement inactive-workspace wake through the existing reconciler.
-- **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [ ] validate and build existing pinned SSR templates for Cloud Run; [ ] implement the approved Artifact Registry credential/config contract and OCI image upload; [ ] persist the returned image digest; [ ] verify credentials are absent from snapshots and images.
+- **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [ ] validate and build existing pinned SSR templates for Cloud Run; [x] implement the approved Shipyard registry host/key configuration and tested OCI manifest push; [ ] wire image build/push into publish; [ ] persist the returned image digest; [ ] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
 - **Milestone 6 — Operations:** [ ] add quotas and usage accounting; [ ] clean up stale workspaces/resources idempotently; [ ] add monitoring and recovery procedures; [ ] document and rehearse the operator runbook.
 
