@@ -5,7 +5,7 @@
 	import FilterTabs from '$ds/projects/FilterTabs.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
 	import { runPill } from '$lib/domain/pipeline';
-	import { CATEGORY_OPTIONS, buildTypeLabel, categoryLabel, emptyCopy } from '$lib/domain/release-view';
+	import { CATEGORY_OPTIONS, asCategory, buildTypeLabel, categoryLabel, emptyCopy } from '$lib/domain/release-view';
 	import { compareVersions, parseVersion } from '$lib/domain/semver';
 	import type { Release, ReleaseCategory } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
@@ -16,7 +16,7 @@
 	let { data } = $props();
 	let panelOpen = $state(false);
 	let shown = $state<string>('platform');
-	const category = $derived<ReleaseCategory>(shown === 'native' ? 'native' : shown === 'desk' ? 'desk' : 'platform');
+	const category = $derived<ReleaseCategory>(asCategory(shown));
 
 	const STATUS: Record<Release['status'], { tone: Tone; label: string }> = {
 		draft: { tone: 'info', label: 'Draft' },
@@ -70,7 +70,7 @@
 	</div>
 {/if}
 
-<div class="mb-5"><FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={shown} /></div>
+<div class="mb-5 flex overflow-x-auto [&>[role=radiogroup]]:max-w-none"><FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={shown} /></div>
 
 {#if groups.length}
 	<div class="flex flex-col gap-6">

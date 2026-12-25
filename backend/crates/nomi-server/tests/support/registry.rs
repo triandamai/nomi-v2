@@ -33,6 +33,7 @@ pub struct Fake {
     pub held: Arc<Mutex<Held>>,
 }
 
+#[allow(dead_code)]
 impl Fake {
     pub async fn start() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

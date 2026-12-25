@@ -294,7 +294,7 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
-pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly"];
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
 /// `fly` Machines). Relay + Postgres stay on Shipyard.
@@ -316,6 +316,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("fly_runtime_image", "FLY_APPS_RUNTIME_IMAGE", Kind::Text),
         field("fly_memory_mb", "FLY_APPS_MEMORY_MB", Kind::Number),
         field("fly_api_base", "FLY_APPS_API_BASE", Kind::Text),
+        field("gcp_service_account_key", "GCP_APPS_SERVICE_ACCOUNT_KEY", Kind::Secret),
+        field("gcp_region", "GCP_APPS_REGION", Kind::Text),
+        field("gcp_image_repository", "GCP_APPS_IMAGE_REPOSITORY", Kind::Text),
+        field("gcp_memory_mb", "GCP_APPS_MEMORY_MB", Kind::Number),
+        field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
+        field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
+        field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        saved_only("gcp_max_apps", Kind::Number),
+        saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
@@ -909,6 +918,7 @@ pub enum HostingProvider {
     Shipyard,
     Cloudflare,
     Fly,
+    CloudRun,
 }
 
 impl HostingProvider {
@@ -917,6 +927,7 @@ impl HostingProvider {
             "shipyard" => Some(Self::Shipyard),
             "cloudflare" => Some(Self::Cloudflare),
             "fly" => Some(Self::Fly),
+            "cloud_run" => Some(Self::CloudRun),
             _ => None,
         }
     }
@@ -926,6 +937,7 @@ impl HostingProvider {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => "cloudflare",
             Self::Fly => "fly",
+            Self::CloudRun => "cloud_run",
         }
     }
 }
@@ -1195,6 +1207,11 @@ mod tests {
         assert_eq!(hosting_provider(&fly_hosting), HostingProvider::Fly);
         assert_eq!(hosting_provider(&fly_hosting).name(), "fly");
         assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        let cloud_run = Section::from_pairs([("provider", "cloud_run")]);
+        assert_eq!(hosting_provider(&cloud_run), HostingProvider::CloudRun);
+        assert_eq!(HostingProvider::CloudRun.name(), "cloud_run");
+        let key = HOSTING.fields.iter().find(|f| f.name == "gcp_service_account_key").expect("Google's key is set in Admin");
+        assert_eq!(key.kind, Kind::Secret);
         assert_eq!(HostingProvider::from_name("unknown"), None);
 
         let default_runners = Section::default();

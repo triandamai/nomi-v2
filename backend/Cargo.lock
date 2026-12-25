@@ -3679,6 +3679,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomi-cloudrun"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "nomi-test-support",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
 name = "nomi-embedding"
 version = "0.1.0"
 dependencies = [
@@ -3895,6 +3911,7 @@ dependencies = [
  "nomi-attachments",
  "nomi-auth",
  "nomi-cloudflare",
+ "nomi-cloudrun",
  "nomi-embedding",
  "nomi-fly",
  "nomi-i18n",

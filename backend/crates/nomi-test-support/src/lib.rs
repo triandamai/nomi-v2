@@ -112,3 +112,17 @@ impl EmbeddingProvider for FakeEmbeddingProvider {
 pub fn dummy_embedding() -> Vec<f32> {
     vec![0.0; 1536]
 }
+
+/// A new RSA private key as PKCS#8 PEM, made by `openssl` so no key is kept in the repository.
+pub fn rsa_private_key_pem() -> String {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let made = std::process::Command::new("openssl")
+            .args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])
+            .output()
+            .expect("openssl makes the test key");
+        assert!(made.status.success(), "openssl: {}", String::from_utf8_lossy(&made.stderr));
+        String::from_utf8(made.stdout).expect("PEM is text")
+    })
+    .clone()
+}

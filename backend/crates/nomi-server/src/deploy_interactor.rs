@@ -18,6 +18,7 @@ pub enum DeployProviderKind {
     Shipyard,
     Cloudflare,
     Fly,
+    CloudRun,
 }
 
 impl DeployProviderKind {
@@ -26,8 +27,19 @@ impl DeployProviderKind {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => crate::cloudflare_deploy::PROVIDER_CLOUDFLARE,
             Self::Fly => crate::fly_deploy::PROVIDER_FLY,
+            Self::CloudRun => crate::cloud_run_deploy::PROVIDER_CLOUD_RUN,
         }
     }
+}
+
+/// Whether Nomi builds and deploys the app itself, rather than Shipyard.
+pub fn nomi_deploys(provider: &str) -> bool {
+    matches!(
+        provider,
+        crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+            | crate::fly_deploy::PROVIDER_FLY
+            | crate::cloud_run_deploy::PROVIDER_CLOUD_RUN
+    )
 }
 
 /// Pure routing decision choosing which hosting provider handles a project publish.
@@ -39,6 +51,9 @@ pub fn choose_deploy_provider(
 ) -> DeployProviderKind {
     if database == manifest::Database::Sqlite && !on_relay {
         return DeployProviderKind::Shipyard;
+    }
+    if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+        return DeployProviderKind::CloudRun;
     }
     if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
         return DeployProviderKind::Fly;
@@ -52,6 +67,7 @@ pub fn choose_deploy_provider(
     match configured {
         HostingProvider::Fly => DeployProviderKind::Fly,
         HostingProvider::Cloudflare => DeployProviderKind::Cloudflare,
+        HostingProvider::CloudRun => DeployProviderKind::CloudRun,
         HostingProvider::Shipyard => DeployProviderKind::Shipyard,
     }
 }
@@ -259,6 +275,74 @@ impl DeployInteractor for FlyDeployInteractor {
             user_id,
         )
         .await
+    }
+}
+
+pub struct CloudRunDeployInteractor;
+
+#[async_trait]
+impl DeployInteractor for CloudRunDeployInteractor {
+    fn provider_kind(&self) -> DeployProviderKind {
+        DeployProviderKind::CloudRun
+    }
+
+    async fn is_available(&self, ctx: &DeployContext) -> bool {
+        crate::configuration::hosting_provider_for(&ctx.pool, ctx.settings_key.as_ref()).await == HostingProvider::CloudRun
+            && crate::configuration::cloud_run_for(&ctx.pool, ctx.settings_key.as_ref()).await.is_some()
+    }
+
+    async fn live_status(&self, _ctx: &DeployContext, _target: &ProjectTarget, _environment: &str, publish_url: Option<&str>) -> Option<Value> {
+        publish_url.map(|url| {
+            json!({
+                "provider": crate::cloud_run_deploy::PROVIDER_CLOUD_RUN,
+                "status": "running",
+                "url": url,
+                "services": [{ "name": "web", "kind": "service", "status": "running", "url": url }]
+            })
+        })
+    }
+
+    async fn runtime_logs(
+        &self,
+        _ctx: &DeployContext,
+        target: &ProjectTarget,
+        environment: &str,
+        service: &str,
+        _tail: u32,
+        _since: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let app = target.cloud_run_service.as_deref().ok_or((axum::http::StatusCode::NOT_FOUND, "this project hasn't been published yet".to_string()))?;
+        Ok(json!({
+            "service": service,
+            "provider": crate::cloud_run_deploy::PROVIDER_CLOUD_RUN,
+            "app": crate::cloud_run_deploy::service_for_env(app, environment),
+            "lines": [],
+        }))
+    }
+
+    async fn usage(&self, ctx: &DeployContext, target: &ProjectTarget, environment: &str) -> Result<Value, ApiError> {
+        crate::cloud_run_deploy::cloud_run_usage(&ctx.pool, &ctx.http, ctx.settings_key.as_ref(), target, environment).await
+    }
+
+    async fn take_offline(&self, ctx: &DeployContext, target: &ProjectTarget, environment: &str) -> Result<(), ApiError> {
+        crate::cloud_run_deploy::take_offline_cloud_run(ctx, target, environment).await
+    }
+
+    async fn delete_resources(&self, ctx: &DeployContext, target: &ProjectTarget) {
+        crate::cloud_run_deploy::delete_cloud_run_resources(&ctx.pool, &ctx.http, ctx.settings_key.as_ref(), target).await;
+    }
+
+    async fn rollback(
+        &self,
+        ctx: &DeployContext,
+        target: &ProjectTarget,
+        publish_id: Uuid,
+        environment: &str,
+        _artifact_key: Option<&str>,
+        source_key: Option<&str>,
+        user_id: Uuid,
+    ) -> Result<PublishRow, ApiError> {
+        crate::cloud_run_deploy::rollback_cloud_run_publish(ctx, target, publish_id, environment, source_key, user_id).await
     }
 }
 
@@ -509,6 +593,7 @@ pub struct RoutingDeployInteractor {
     shipyard: ShipyardDeployInteractor,
     cloudflare: CloudflareDeployInteractor,
     fly: FlyDeployInteractor,
+    cloud_run: CloudRunDeployInteractor,
 }
 
 impl Default for RoutingDeployInteractor {
@@ -523,12 +608,14 @@ impl RoutingDeployInteractor {
             shipyard: ShipyardDeployInteractor,
             cloudflare: CloudflareDeployInteractor,
             fly: FlyDeployInteractor,
+            cloud_run: CloudRunDeployInteractor,
         }
     }
 
     pub fn for_kind(&self, kind: DeployProviderKind) -> &dyn DeployInteractor {
         match kind {
             DeployProviderKind::Fly => &self.fly,
+            DeployProviderKind::CloudRun => &self.cloud_run,
             DeployProviderKind::Cloudflare => &self.cloudflare,
             DeployProviderKind::Shipyard => &self.shipyard,
         }
@@ -537,6 +624,7 @@ impl RoutingDeployInteractor {
     pub fn for_target(&self, target: &ProjectTarget) -> &dyn DeployInteractor {
         let kind = match target.deploy_provider.as_str() {
             crate::fly_deploy::PROVIDER_FLY => DeployProviderKind::Fly,
+            crate::cloud_run_deploy::PROVIDER_CLOUD_RUN => DeployProviderKind::CloudRun,
             crate::cloudflare_deploy::PROVIDER_CLOUDFLARE => DeployProviderKind::Cloudflare,
             _ => DeployProviderKind::Shipyard,
         };
@@ -546,6 +634,7 @@ impl RoutingDeployInteractor {
     pub fn for_publish_provider(&self, provider: &str) -> &dyn DeployInteractor {
         match provider {
             crate::fly_deploy::PROVIDER_FLY => &self.fly,
+            crate::cloud_run_deploy::PROVIDER_CLOUD_RUN => &self.cloud_run,
             crate::cloudflare_deploy::PROVIDER_CLOUDFLARE => &self.cloudflare,
             _ => &self.shipyard,
         }
@@ -555,6 +644,7 @@ impl RoutingDeployInteractor {
         self.shipyard.is_available(ctx).await
             || self.cloudflare.is_available(ctx).await
             || self.fly.is_available(ctx).await
+            || self.cloud_run.is_available(ctx).await
     }
 }
 
@@ -576,6 +666,7 @@ mod tests {
             cf_script_name: None,
             fly_app_name: None,
             fly_machine_id: None,
+            cloud_run_service: None,
             user_id: Uuid::new_v4(),
         }
     }

@@ -893,6 +893,10 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
         Vec::new()
     };
     match config::hosting_provider(&hosting) {
+        // An app on Cloud Run is under the same domain, or at Google's address without one.
+        config::HostingProvider::CloudRun => {
+            origins.push(domains.get("apps_base_domain").filter(|b| !b.is_empty()).map_or(".run.app".to_string(), |base| format!(".{base}")));
+        }
         config::HostingProvider::Cloudflare => {
             if let Some(base) = domains.get("apps_base_domain").filter(|b| !b.is_empty()) {
                 let dot_base = format!(".{base}");

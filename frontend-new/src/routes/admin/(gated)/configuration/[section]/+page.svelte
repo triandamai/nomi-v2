@@ -5,6 +5,8 @@
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import AppDatabasesPanel from '../AppDatabasesPanel.svelte';
+	import AppOperationsPanel from '../AppOperationsPanel.svelte';
 	import AuthAccessConfigSection from '../AuthAccessConfigSection.svelte';
 	import BuildRunnerConfigSection from '../BuildRunnerConfigSection.svelte';
 	import GenericConfigSection from '../GenericConfigSection.svelte';
@@ -162,6 +164,9 @@
 						feedback={saveFeedback(data.section.name)}
 						testFeedback={testFeedback(data.section.name)}
 					/>
+					{#if data.appOperations}
+						<AppOperationsPanel operations={data.appOperations} canManage={data.canManage} {form} />
+					{/if}
 				{:else}
 					<GenericConfigSection
 						section={data.section}
@@ -169,6 +174,14 @@
 						feedback={saveFeedback(data.section.name)}
 						testFeedback={testFeedback(data.section.name)}
 					/>
+					{#if data.appDatabases}
+						<AppDatabasesPanel
+							databases={data.appDatabases}
+							projects={data.databaseProjects ?? null}
+							canManage={data.canManage}
+							{form}
+						/>
+					{/if}
 				{/if}
 			{/key}
 		</div>

@@ -19,6 +19,8 @@ pub mod admin_storage;
 pub mod admin_storage_migration;
 pub mod admin_payment;
 pub mod admin_dashboard;
+pub mod admin_app_operations;
+pub mod admin_databases;
 pub mod admin_shipyard;
 pub mod admin_usage;
 pub mod admin_users;

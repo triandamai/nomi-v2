@@ -4,10 +4,15 @@ export type TagFollowUp = { kind: ReleaseFollowUp; number: number };
 export type ParsedTag = { version: Version; staging: number | null; followUp?: TagFollowUp };
 export type BranchKind = 'staging' | 'release';
 export type Environment = 'staging' | 'production';
+export type SingleApp = 'desk' | 'refs' | 'gallery';
 
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/;
-const DESK_TAG_PATTERN = /^desk-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/;
+const APP_TAG_PATTERN: Record<SingleApp, RegExp> = {
+	desk: /^desk-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/,
+	refs: /^refs-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/,
+	gallery: /^gallery-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/,
+};
 const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?(?:-debug)?$/;
 const NATIVE_STARTING_VERSION: Version = { major: 1, minor: 0, patch: 0 };
 const NATIVE_MAX_MINOR = 99;
@@ -49,9 +54,11 @@ export function parseTag(name: string): ParsedTag | null {
 	return parseVersionedTag(TAG_PATTERN, name);
 }
 
-export function parseDeskTag(name: string): ParsedTag | null {
-	return parseVersionedTag(DESK_TAG_PATTERN, name);
+export function parseAppTag(app: SingleApp, name: string): ParsedTag | null {
+	return parseVersionedTag(APP_TAG_PATTERN[app], name);
 }
+
+export const parseDeskTag = (name: string): ParsedTag | null => parseAppTag('desk', name);
 
 export function parseNativeTag(name: string): ParsedTag | null {
 	const match = NATIVE_TAG_PATTERN.exec(name);
@@ -106,12 +113,14 @@ export function hasProdTag(v: Version, tags: string[]): boolean {
 	});
 }
 
-export function hasDeskProdTag(v: Version, tags: string[]): boolean {
+export function hasAppProdTag(app: SingleApp, v: Version, tags: string[]): boolean {
 	return tags.some((tag) => {
-		const parsed = parseDeskTag(tag);
+		const parsed = parseAppTag(app, tag);
 		return parsed !== null && parsed.staging === null && compareVersions(parsed.version, v) === 0;
 	});
 }
+
+export const hasDeskProdTag = (v: Version, tags: string[]): boolean => hasAppProdTag('desk', v, tags);
 
 export function tagFor(kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } {
 	const sameVersion = tags.flatMap((tag) => parseTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
@@ -128,9 +137,9 @@ export function tagFor(kind: BranchKind, v: Version, tags: string[], followUp?: 
 	return { tag: `${base}.${followUp}${highest + 1}`, available: true };
 }
 
-export function deskTagFor(kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } {
-	const sameVersion = tags.flatMap((tag) => parseDeskTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
-	const base = `desk-v${formatVersion(v)}`;
+export function appTagFor(app: SingleApp, kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } {
+	const sameVersion = tags.flatMap((tag) => parseAppTag(app, tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
+	const base = `${app}-v${formatVersion(v)}`;
 	if (kind === 'staging') {
 		const highestStaging = Math.max(0, ...sameVersion.filter((tag) => tag.staging !== null).map((tag) => tag.staging!));
 		return { tag: `${base}-staging${highestStaging + 1}`, available: true };
@@ -141,6 +150,8 @@ export function deskTagFor(kind: BranchKind, v: Version, tags: string[], followU
 	const highest = Math.max(0, ...prod.filter((tag) => tag.followUp?.kind === suffixKind).map((tag) => tag.followUp!.number));
 	return { tag: `${base}.${suffixKind}${highest + 1}`, available: true };
 }
+
+export const deskTagFor = (kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } => appTagFor('desk', kind, v, tags, followUp);
 
 export function nativeTagFor(
 	env: Environment,
@@ -196,9 +207,11 @@ export function previousTag(tag: string, tags: string[]): string | null {
 	return previousIn(parseTag, tag, tags);
 }
 
-export function previousDeskTag(tag: string, tags: string[]): string | null {
-	return previousIn(parseDeskTag, tag, tags);
+export function previousAppTag(app: SingleApp, tag: string, tags: string[]): string | null {
+	return previousIn((name) => parseAppTag(app, name), tag, tags);
 }
+
+export const previousDeskTag = (tag: string, tags: string[]): string | null => previousAppTag('desk', tag, tags);
 
 export function previousNativeTag(tag: string, tags: string[]): string | null {
 	return previousIn(parseNativeTag, tag, tags);

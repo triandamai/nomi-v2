@@ -1,9 +1,25 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import type { Configuration, SharedDevRelayStatus, ShipyardBuilderStatus, TestResult } from '$lib/admin/api';
+import type { AdminProject, AppDatabase, AppOperations, Configuration, DatabaseProject, SharedDevRelayStatus, ShipyardBuilderStatus, TestResult } from '$lib/admin/api';
 import { SECTION_NAME, TESTABLE, sectionLabel, sectionNameFromSlug, sectionSlug } from '$lib/admin/configuration';
-import { getJson, mustLoad, refuse, send } from '$lib/server/admin';
+import { field, getJson, mustLoad, refuse, send } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
+
+const PROJECT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ENVIRONMENT = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
+
+async function loadAppDatabases(event: Parameters<PageServerLoad>[0]) {
+	const [databases, projects] = await Promise.all([
+		getJson<{ databases: AppDatabase[] }>(event, '/api/admin/databases'),
+		getJson<{ projects: AdminProject[] }>(event, '/api/admin/projects'),
+	]);
+	return {
+		appDatabases: databases.ok ? { ok: true as const, data: databases.data.databases } : databases,
+		databaseProjects: projects.ok
+			? projects.data.projects.map(({ id, name, owner_email }): DatabaseProject => ({ id, name, owner: owner_email }))
+			: null,
+	};
+}
 
 export const load: PageServerLoad = async (event) => {
 	const sectionName = sectionNameFromSlug(event.params.section);
@@ -14,10 +30,12 @@ export const load: PageServerLoad = async (event) => {
 		redirect(307, `/admin/configuration/${canonical}${event.url.search}`);
 	}
 
-	const [configuration, sharedDevRelay, shipyardBuilder] = await Promise.all([
+	const [configuration, sharedDevRelay, shipyardBuilder, databases, appOperations] = await Promise.all([
 		getJson<Configuration>(event, '/api/admin/configuration'),
 		sectionName === 'relay' ? getJson<SharedDevRelayStatus>(event, '/api/admin/configuration/relay/dev') : Promise.resolve(null),
 		sectionName === 'build_runner' ? getJson<ShipyardBuilderStatus>(event, '/api/admin/configuration/build_runner/shipyard') : Promise.resolve(null),
+		sectionName === 'sumopod' ? loadAppDatabases(event) : Promise.resolve(undefined),
+		sectionName === 'hosting' ? getJson<AppOperations>(event, '/api/admin/app-operations') : Promise.resolve(undefined),
 	]);
 
 	const loaded = mustLoad(configuration);
@@ -46,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 		canManage: loaded.data.can_manage,
 		sharedDevRelay: sharedDevRelay?.ok ? sharedDevRelay.data : null,
 		shipyardBuilder: shipyardBuilder?.ok ? shipyardBuilder.data : null,
+		...databases,
+		...(appOperations && { appOperations }),
 	};
 };
 
@@ -64,6 +84,17 @@ function sectionValues(form: FormData, routeSection: string | null): { section: 
 
 const failed = (action: string, section: string, problem: { status: number; message: string }) =>
 	fail(problem.status >= 400 ? problem.status : 500, { action, section, ok: false as const, problem });
+
+async function databasePlace(event: RequestEvent) {
+	const section = sectionNameFromSlug(event.params.section ?? '') ?? '';
+	if (section !== 'sumopod') return { ok: false as const, section, message: m.admin_config_section_invalid() };
+	const form = await event.request.formData();
+	const project = field(form, 'project_id');
+	const environment = field(form, 'environment');
+	if (!PROJECT_ID.test(project)) return { ok: false as const, section, message: m.admin_app_databases_pick_project() };
+	if (!ENVIRONMENT.test(environment)) return { ok: false as const, section, message: m.admin_app_databases_bad_environment() };
+	return { ok: true as const, form, path: `/api/admin/projects/${project}/databases/${environment}` };
+}
 
 export const actions: Actions = {
 	save: async (event) => {
@@ -107,5 +138,36 @@ export const actions: Actions = {
 		const provisioned = await send<ShipyardBuilderStatus>(event, '/api/admin/configuration/build_runner/shipyard/provision', 'POST');
 		if (!provisioned.ok) return failed('provisionShipyardBuilder', 'build_runner', provisioned.problem);
 		return { action: 'provisionShipyardBuilder', ok: true as const, data: { section: 'build_runner', status: provisioned.data } };
+	},
+
+	registerDatabase: async (event) => {
+		const at = await databasePlace(event);
+		if (!at.ok) return refuse('registerDatabase', at.message, { section: at.section });
+		const resource = field(at.form, 'resource');
+		const pooler_url = field(at.form, 'pooler_url');
+		const direct_url = field(at.form, 'direct_url');
+		if (!resource || !pooler_url || !direct_url) {
+			return refuse('registerDatabase', m.admin_app_databases_incomplete(), { section: 'sumopod' });
+		}
+		const saved = await send<AppDatabase>(event, at.path, 'PUT', { resource, pooler_url, direct_url });
+		if (!saved.ok) return failed('registerDatabase', 'sumopod', saved.problem);
+		return { action: 'registerDatabase', ok: true as const, data: { section: 'sumopod', project: saved.data.project_name } };
+	},
+
+	databasesDeleted: async (event) => {
+		const section = sectionNameFromSlug(event.params.section) ?? '';
+		const project = field(await event.request.formData(), 'project_id');
+		if (section !== 'hosting' || !PROJECT_ID.test(project)) return refuse('databasesDeleted', m.admin_config_section_invalid(), { section });
+		const recorded = await send(event, `/api/admin/app-operations/databases/${project}`, 'DELETE');
+		if (!recorded.ok) return failed('databasesDeleted', 'hosting', recorded.problem);
+		return { action: 'databasesDeleted', ok: true as const, data: { section: 'hosting' } };
+	},
+
+	forgetDatabase: async (event) => {
+		const at = await databasePlace(event);
+		if (!at.ok) return refuse('forgetDatabase', at.message, { section: at.section });
+		const gone = await send(event, at.path, 'DELETE');
+		if (!gone.ok) return failed('forgetDatabase', 'sumopod', gone.problem);
+		return { action: 'forgetDatabase', ok: true as const, data: { section: 'sumopod' } };
 	},
 };

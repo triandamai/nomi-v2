@@ -315,4 +315,103 @@ describe('configuration section page', () => {
 			},
 		});
 	});
+
+	describe('app databases', () => {
+		const sumopod = { can_manage: true, sections: [{ name: 'sumopod', fields: [] }] };
+		const project = '6d3c5a52-9f0c-4b52-8f0e-0f7f6f1c2a11';
+		const database = {
+			project_id: project,
+			project_name: 'Warung',
+			environment: 'production',
+			resource: 'warung-prod',
+			created_at: '2026-12-01T00:00:00Z',
+			checked_at: '2026-12-02T00:00:00Z',
+		};
+		const reply = (call: BackendCall) =>
+			call.url.endsWith('/api/admin/databases')
+				? json({ databases: [database] })
+				: call.url.endsWith('/api/admin/projects')
+					? json({ projects: [{ id: project, name: 'Warung', owner_email: 'a@b.test' }] })
+					: json(sumopod);
+
+		it('loads the registered databases and the projects to pick from, only on the Sumopod section', async () => {
+			const { event } = eventFor('sumopod', { reply });
+			expect(await load(event)).toMatchObject({
+				sectionName: 'sumopod',
+				appDatabases: { ok: true, data: [database] },
+				databaseProjects: [{ id: project, name: 'Warung', owner: 'a@b.test' }],
+			});
+		});
+
+		it('still loads for someone who can not see the projects area', async () => {
+			const { event } = eventFor('sumopod', {
+				reply: (call) => (call.url.endsWith('/api/admin/projects') ? json({ error: 'no' }, 403) : reply(call)),
+			});
+			expect(await load(event)).toMatchObject({ appDatabases: { ok: true }, databaseProjects: null });
+		});
+
+		it('registers a database for one app and never sends the addresses back to the page', async () => {
+			const pooler = 'postgres://app:hidden@db.test:6543/warung';
+			const direct = 'postgres://app:hidden@db.test:5432/warung';
+			const { api, event } = eventFor('sumopod', {
+				form: { project_id: project, environment: 'production', resource: ' warung-prod ', pooler_url: pooler, direct_url: direct },
+				reply: () => json(database),
+			});
+			const done = await actions.registerDatabase(event);
+			expect(done).toEqual({ action: 'registerDatabase', ok: true, data: { section: 'sumopod', project: 'Warung' } });
+			expect(api.calls[0]).toMatchObject({
+				method: 'PUT',
+				url: `http://api.test/api/admin/projects/${project}/databases/production`,
+				body: { resource: 'warung-prod', pooler_url: pooler, direct_url: direct },
+			});
+			expect(JSON.stringify(done)).not.toContain('hidden');
+		});
+
+		it('asks for what is missing before calling the backend', async () => {
+			const { api, event } = eventFor('sumopod', { form: { project_id: project, environment: 'production', resource: '', pooler_url: '', direct_url: '' } });
+			expect(await actions.registerDatabase(event)).toMatchObject({ status: 400, data: { action: 'registerDatabase', section: 'sumopod' } });
+			const badProject = eventFor('sumopod', { form: { project_id: '../users', environment: 'production', resource: 'a', pooler_url: 'b', direct_url: 'c' } });
+			expect(await actions.registerDatabase(badProject.event)).toMatchObject({ status: 400 });
+			expect([...api.calls, ...badProject.api.calls]).toEqual([]);
+		});
+
+		it('forgets a database, and only on the Sumopod section', async () => {
+			const { api, event } = eventFor('sumopod', { form: { project_id: project, environment: 'production' }, reply: () => new Response(null, { status: 204 }) });
+			expect(await actions.forgetDatabase(event)).toMatchObject({ action: 'forgetDatabase', ok: true, data: { section: 'sumopod' } });
+			expect(api.calls[0]).toMatchObject({ method: 'DELETE', url: `http://api.test/api/admin/projects/${project}/databases/production` });
+
+			const wrong = eventFor('relay', { form: { project_id: project, environment: 'production' } });
+			expect(await actions.forgetDatabase(wrong.event)).toMatchObject({ status: 400 });
+			expect(wrong.api.calls).toEqual([]);
+		});
+	});
+
+	describe('app operations', () => {
+		const hosting = { can_manage: true, sections: [{ name: 'hosting', fields: [] }] };
+		const operations = {
+			limits: { max_apps: 90, publishes_per_day: 50 },
+			cloud_run_apps: 3,
+			publishes: { running: 1, succeeded_today: 4, failed_today: 1, minutes_this_month: 77 },
+			workspace_minutes_this_month: 1200,
+			cleanups: [],
+			databases_to_delete: [],
+		};
+		const project = '6d3c5a52-9f0c-4b52-8f0e-0f7f6f1c2a11';
+
+		it('loads how publishing is doing, only on the hosting section', async () => {
+			const { event } = eventFor('hosting', { reply: (call) => (call.url.endsWith('/app-operations') ? json(operations) : json(hosting)) });
+			expect(await load(event)).toMatchObject({ sectionName: 'hosting', appOperations: { ok: true, data: operations } });
+		});
+
+		it('records that a deleted project’s databases are gone, only on the hosting section', async () => {
+			const { api, event } = eventFor('hosting', { form: { project_id: project }, reply: () => new Response(null, { status: 204 }) });
+			expect(await actions.databasesDeleted(event)).toMatchObject({ action: 'databasesDeleted', ok: true, data: { section: 'hosting' } });
+			expect(api.calls[0]).toMatchObject({ method: 'DELETE', url: `http://api.test/api/admin/app-operations/databases/${project}` });
+
+			for (const wrong of [eventFor('relay', { form: { project_id: project } }), eventFor('hosting', { form: { project_id: '../x' } })]) {
+				expect(await actions.databasesDeleted(wrong.event)).toMatchObject({ status: 400 });
+				expect(wrong.api.calls).toEqual([]);
+			}
+		});
+	});
 });
