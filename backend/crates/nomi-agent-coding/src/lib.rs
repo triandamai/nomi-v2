@@ -26,7 +26,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
-use nomi_agent_core::project_name::{rename_project_tool_definition, RENAME_PROJECT_TOOL_NAME};
+use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
@@ -304,8 +304,12 @@ impl SubAgent for CodingAgent {
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
         if name == RENAME_PROJECT_TOOL_NAME {
-            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?;
-            return renamed.map(ToolOutcome::text).ok_or_else(|| "this chat has no project to rename".to_string());
+            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?.ok_or("this chat has no project to rename")?;
+            let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
+                Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
+                _ => None,
+            };
+            return Ok(ToolOutcome::text([Some(renamed), database].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
@@ -313,7 +317,11 @@ impl SubAgent for CodingAgent {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
         let outcome = if name == "read_guide" {
-            guides::read_guide(&input).map(ToolOutcome::text)?
+            let guide = guides::read_guide(&input)?;
+            ToolOutcome::text(match input["topic"].as_str().map(str::trim) {
+                Some("database") => relay::database_guide(conn, self.relay_ops.as_ref(), session_id, guide).await,
+                _ => guide,
+            })
         } else if name == ENSURE_DEV_MODE_TOOL_NAME {
             interactor::ensure_dev_mode_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else if name == GET_PREVIEW_URL_TOOL_NAME {
@@ -332,9 +340,9 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Vec<ToolDefinition> {
-        let mut tools = relay::chat_tools(conn, session_id, user_id, messages).await;
+        let mut tools = relay::chat_tools(conn, self.relay_ops.as_ref(), session_id, user_id, messages).await;
         if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
-            tools.extend([rename_project_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
+            tools.extend([name_new_app_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
         }
         tools
     }

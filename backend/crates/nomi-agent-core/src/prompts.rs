@@ -546,6 +546,16 @@ pub const ANSWER_THE_PERSON_NOTE: &str = "(The person's latest message above is 
 
 /// What Koda reads after writing under `nomi/` while the project's new backend is still being
 /// set up: it's kept, and applied by Nomi the moment the backend is ready.
+pub const APP_DATABASE_READY: &str = "This app now has its own database on Nomi Relay. Its client is in src/lib/nomi.ts, its table types in \
+     src/lib/nomi.types.ts and its settings in nomi/backend.json. Read the relay guide (read_guide) before the first migration, \
+     put the tables in nomi/migrations/, and never add Drizzle or another database.";
+pub const APP_DATABASE_THERE: &str = "This app already has its database on Nomi Relay: follow the relay guide.";
+pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it already has: follow the database guide.";
+pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
+     and don't ask the person about it.";
+pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
+     needs_database true and follow the relay guide. Use the guide below only when that tells you to.";
+
 pub const BACKEND_APPLIES_WHEN_READY: &str = "Saved. This project's backend is still being set up (normal for a new \
      project; it takes a few minutes), and Nomi applies everything in nomi/ (migrations, backend.json, functions) to \
      it by itself the moment it's ready. Nothing to do and nothing to ask the person: keep building, and never \

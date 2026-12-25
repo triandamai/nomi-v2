@@ -6,6 +6,8 @@ use nomi_llm::ToolDefinition;
 
 pub const RENAME_PROJECT_TOOL_NAME: &str = "rename_project";
 
+pub const NEEDS_DATABASE: &str = "needs_database";
+
 pub fn rename_project_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: RENAME_PROJECT_TOOL_NAME.to_string(),
@@ -19,6 +21,16 @@ pub fn rename_project_tool_definition() -> ToolDefinition {
             "required": ["name"]
         }),
     }
+}
+
+pub fn name_new_app_tool_definition() -> ToolDefinition {
+    let mut tool = rename_project_tool_definition();
+    tool.description = "Name the app you are building, and say whether it needs a database. Call it before you write the first file, and again with needs_database when an app without one starts to save things.".to_string();
+    tool.input_schema["properties"][NEEDS_DATABASE] = json!({
+        "type": "boolean",
+        "description": "true when the app has to remember what people enter or change (orders, bookings, a menu the owner edits, accounts); false when it only shows things"
+    });
+    tool
 }
 
 pub fn wanted_name(input: &Value) -> Result<&str, String> {

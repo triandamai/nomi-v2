@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::files::{save_bytes, validate_path};
+use crate::files::{project_file_key, save_bytes, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
 pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
+const SVELTEKIT_STARTER_SLUG: &str = "sveltekit-frontend";
 pub const STATIC_STACK: &str = "static";
 pub const SCAFFOLD_STACKS: [&str; 6] = [
     "sveltekit",
@@ -25,6 +26,7 @@ pub const SCAFFOLD_STACKS: [&str; 6] = [
 ];
 pub const MAX_SCAFFOLD_FILES: usize = 128;
 pub const MAX_SCAFFOLD_FILE_BYTES: usize = 256 * 1024;
+const PACKAGE_JSON: &str = "package.json";
 const DEFAULT_RELAY_SDK: &str = "nomi-relay";
 const DEFAULT_RELAY_SDK_VERSION: &str = "^0.1.0";
 
@@ -77,7 +79,7 @@ fn embedded_scaffold(slug: &str) -> Option<ScaffoldTemplate> {
 
 pub fn default_scaffold(stack: &str) -> Option<ScaffoldTemplate> {
     match stack {
-        "sveltekit" => Some(sveltekit_default()),
+        "sveltekit" => embedded_scaffold(SVELTEKIT_STARTER_SLUG).map(|starter| ScaffoldTemplate { stack: "sveltekit".to_string(), ..starter }),
         SVELTEKIT_RELAY_STACK => embedded_scaffold(SVELTEKIT_RELAY_STACK),
         "react" => Some(react_default()),
         "vue" => Some(vue_default()),
@@ -93,236 +95,6 @@ pub fn default_scaffolds() -> Vec<ScaffoldTemplate> {
         .iter()
         .filter_map(|stack| default_scaffold(stack))
         .collect()
-}
-
-fn sveltekit_default() -> ScaffoldTemplate {
-    ScaffoldTemplate {
-        stack: "sveltekit".to_string(),
-        name: "SvelteKit 3 + Svelte 5".to_string(),
-        description: "Nomi's default full-stack starter with Tailwind CSS v4, Cloudflare/Node dual adapter, SEO/OpenGraph meta tags, and built-in analytics.".to_string(),
-        is_custom: false,
-        updated_at: None,
-        files: vec![
-            file(
-                "package.json",
-                r##"{
-	"name": "app",
-	"private": true,
-	"version": "0.0.1",
-	"type": "module",
-	"scripts": {
-		"dev": "vite dev",
-		"build": "vite build",
-		"preview": "vite preview",
-		"prepare": "echo ''",
-		"check": "echo ok",
-		"db:generate": "drizzle-kit generate"
-	},
-	"dependencies": {
-		"clsx": "^2.1.1",
-		"lucide-svelte": "^0.511.0",
-		"tailwind-merge": "^3.3.0"
-	},
-	"devDependencies": {
-		"@sveltejs/adapter-cloudflare": "^8.0.4",
-		"@sveltejs/adapter-node": "^6.0.0",
-		"@sveltejs/kit": "^3.0.1",
-		"@sveltejs/vite-plugin-svelte": "^7.3.0",
-		"@tailwindcss/vite": "^4.3.0",
-		"@types/node": "^22",
-		"svelte": "^5.57.0",
-		"svelte-check": "^4.7.0",
-		"tailwindcss": "^4.3.0",
-		"typescript": "^6.0.3",
-		"vite": "^8.3.0",
-		"wrangler": "^4.118.0",
-		"@rolldown/binding-wasm32-wasi": "~1.2.14"
-	},
-	"overrides": {
-		"@napi-rs/wasm-runtime": "1.2.5"
-	},
-	"imports": {
-		"#lib": "./src/lib/index.js",
-		"#lib/*": "./src/lib/*"
-	}
-}
-"##,
-            ),
-            file(
-                "vite.config.ts",
-                r#"import tailwindcss from '@tailwindcss/vite';
-import cloudflareAdapter from '@sveltejs/adapter-cloudflare';
-import nodeAdapter from '@sveltejs/adapter-node';
-import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
-
-const isCloudflare = process.env.DEPLOY_TARGET === 'cloudflare';
-
-export default defineConfig({
-	server: { allowedHosts: ['.on.boat.dev'] },
-	plugins: [
-		tailwindcss(),
-		sveltekit({
-			compilerOptions: {
-				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
-			},
-			adapter: isCloudflare ? cloudflareAdapter() : nodeAdapter()
-		})
-	]
-});
-"#,
-            ),
-            file(
-                "tsconfig.json",
-                r#"{
-	"extends": "$app/tsconfig",
-	"compilerOptions": { "strict": true, "types": ["$app/types", "node"] },
-	"include": ["src", "vite.config.ts", "drizzle.config.ts"]
-}
-"#,
-            ),
-            file(
-                "src/app.html",
-                r#"<!doctype html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<!-- nomi:seo:start -->
-		<title>App</title>
-		<meta name="description" content="Built with Nomi." />
-		<meta property="og:type" content="website" />
-		<meta property="og:title" content="App" />
-		<meta property="og:description" content="Built with Nomi." />
-		<meta name="twitter:card" content="summary_large_image" />
-		<meta name="twitter:title" content="App" />
-		<meta name="twitter:description" content="Built with Nomi." />
-		<!-- nomi:seo:end -->
-		%sveltekit.head%
-	</head>
-	<body data-sveltekit-preload-data="hover">
-		<div style="display: contents">%sveltekit.body%</div>
-	</body>
-</html>
-"#,
-            ),
-            file(
-                "src/app.d.ts",
-                r#"declare global {
-	namespace App {
-		// interface Locals {}
-	}
-	interface Window {
-		__nomiAnalytics?: { track: (name: string, path?: string) => void };
-	}
-}
-export {};
-"#,
-            ),
-            file(
-                "src/env.ts",
-                r#"import { defineEnvVars } from '@sveltejs/kit/env';
-
-export const variables = defineEnvVars({
-	DATABASE_URL: { description: 'Database connection string.', schema: (v) => v },
-	NOMI_PREVIEW: { description: 'Set by the Nomi preview.', schema: (v) => v },
-	ADMIN_PIN: { description: 'Optional PIN protecting /admin routes when enabled.', schema: (v) => v }
-});
-"#,
-            ),
-            file(
-                "src/lib/index.ts",
-                "export { trackEvent } from './analytics.ts';\nexport { cn } from './utils.ts';\n",
-            ),
-            file(
-                "src/lib/utils.ts",
-                r#"import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-
-export function cn(...inputs: ClassValue[]): string {
-	return twMerge(clsx(inputs));
-}
-"#,
-            ),
-            file(
-                "src/lib/analytics.ts",
-                r#"export function trackEvent(name: string, path?: string): void {
-	if (typeof window !== 'undefined') {
-		window.__nomiAnalytics?.track(name, path);
-	}
-}
-"#,
-            ),
-            file("src/routes/layout.css", "@import 'tailwindcss';\n"),
-            file(
-                "src/routes/+layout.svelte",
-                r#"<script lang="ts">
-	import './layout.css';
-	import type { LayoutProps } from './$types';
-
-	let { children }: LayoutProps = $props();
-</script>
-
-{@render children()}
-"#,
-            ),
-            file(
-                "src/routes/+page.svelte",
-                r#"<main class="flex min-h-screen items-center justify-center p-8">
-	<p class="text-sm text-neutral-500">Ready to build.</p>
-</main>
-"#,
-            ),
-            file(
-                "src/routes/+error.svelte",
-                r#"<script lang="ts">
-	import { page } from '$app/state';
-</script>
-
-<main class="flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center">
-	<h1 class="text-xl font-semibold text-neutral-900">
-		{page.status === 404 ? 'Page not found' : 'Something went wrong'}
-	</h1>
-	<p class="max-w-md text-sm text-neutral-600">
-		{page.status === 404
-			? 'The page you are looking for does not exist or may have moved.'
-			: 'Please refresh the page or head back home.'}
-	</p>
-	<a
-		href="/"
-		class="mt-2 inline-flex items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800"
-	>
-		Back to home
-	</a>
-</main>
-"#,
-            ),
-            file(
-                "src/routes/robots.txt/+server.ts",
-                r#"import type { RequestHandler } from './$types';
-
-export const GET: RequestHandler = ({ url }) => {
-	const body = `User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${url.origin}/sitemap.xml\n`;
-	return new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
-};
-"#,
-            ),
-            file(
-                "src/routes/sitemap.xml/+server.ts",
-                r#"import type { RequestHandler } from './$types';
-
-export const GET: RequestHandler = ({ url }) => {
-	const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${url.origin}/</loc></url>\n</urlset>\n`;
-	return new Response(xml, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
-};
-"#,
-            ),
-            file(
-                ".gitignore",
-                "node_modules\n/.svelte-kit\n/build\n.env\n.data\n*.db\n",
-            ),
-        ],
-    }
 }
 
 fn react_default() -> ScaffoldTemplate {
@@ -923,13 +695,13 @@ fn admin_dashboard_default() -> ScaffoldTemplate {
 import { ADMIN_PIN, NOMI_PREVIEW } from '$app/env/private';
 import type { LayoutServerLoad } from './$types';
 
-export const ADMIN_COOKIE = 'nomi_admin_session';
+export const _ADMIN_COOKIE = 'nomi_admin_session';
 
 export const load: LayoutServerLoad = ({ cookies, url }) => {
 	const isLogin = url.pathname === '/admin/login';
 	const pin = ADMIN_PIN?.trim() ?? '';
 	const protectedMode = Boolean(pin) && !NOMI_PREVIEW;
-	const authed = !protectedMode || cookies.get(ADMIN_COOKIE) === pin;
+	const authed = !protectedMode || cookies.get(_ADMIN_COOKIE) === pin;
 	if (!authed && !isLogin) {
 		redirect(303, '/admin/login');
 	}
@@ -944,7 +716,7 @@ export const load: LayoutServerLoad = ({ cookies, url }) => {
                 "src/routes/admin/+layout.svelte",
                 r#"<script lang="ts">
 	import { page } from '$app/state';
-	import { ArrowLeft, LayoutDashboard, Menu, X } from 'lucide-svelte';
+	import { ArrowLeft, LayoutDashboard, Menu, X } from '@lucide/svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -1027,7 +799,7 @@ export const load: LayoutServerLoad = ({ cookies, url }) => {
                 "src/routes/admin/login/+page.server.ts",
                 r#"import { fail, redirect } from '@sveltejs/kit';
 import { ADMIN_PIN } from '$app/env/private';
-import { ADMIN_COOKIE } from '../+layout.server.ts';
+import { _ADMIN_COOKIE } from '../+layout.server.ts';
 import type { Actions } from './$types';
 
 export const actions: Actions = {
@@ -1038,7 +810,7 @@ export const actions: Actions = {
 		if (!expected || pin !== expected) {
 			return fail(401, { error: 'Incorrect PIN. Try again.' });
 		}
-		cookies.set(ADMIN_COOKIE, expected, {
+		cookies.set(_ADMIN_COOKIE, expected, {
 			path: '/admin',
 			httpOnly: true,
 			sameSite: 'lax',
@@ -1191,7 +963,7 @@ pub async fn seed_project(
     storage: &ProjectStore,
     project_id: Uuid,
     stack: &str,
-) -> Result<usize, String> {
+) -> Result<bool, String> {
     seed_project_with_options(conn, storage, project_id, stack, false).await
 }
 
@@ -1203,25 +975,14 @@ pub async fn seed_project_with_options(
     project_id: Uuid,
     stack: &str,
     include_admin: bool,
-) -> Result<usize, String> {
-    let Some(tpl) = load_scaffold(conn, stack).await.map_err(|e| e.to_string())? else {
-        return Ok(0);
-    };
-    let mut written = 0;
-    for file in &tpl.files {
-        save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
-        written += 1;
-    }
-    if include_admin && stack == "sveltekit" {
-        if let Some(admin_tpl) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE)
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            for file in &admin_tpl.files {
-                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
-                written += 1;
-            }
-        }
+) -> Result<bool, String> {
+    let name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1")
+        .bind(project_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !save_starter(conn, storage, project_id, &name, stack, include_admin, None).await? {
+        return Ok(false);
     }
     sqlx::query(
         "UPDATE projects SET stack = $2, template = $2, include_admin = $3, updated_at = now() WHERE id = $1",
@@ -1232,7 +993,7 @@ pub async fn seed_project_with_options(
     .execute(&mut *conn)
     .await
     .map_err(|e| e.to_string())?;
-    Ok(written)
+    Ok(true)
 }
 
 pub async fn ensure_seeded(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) -> Result<bool, String> {
@@ -1343,6 +1104,62 @@ pub fn render_file_content(
     out
 }
 
+pub(crate) async fn add_relay_files(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    relay_sdk: (&str, &str),
+) -> Result<Vec<String>, String> {
+    let name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1")
+        .bind(project_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let with_relay = load_scaffold(conn, SVELTEKIT_RELAY_STACK).await.map_err(|e| e.to_string())?.ok_or("there is no starter with a database")?;
+    let without = load_scaffold(conn, "sveltekit").await.map_err(|e| e.to_string())?.map(|starter| starter.files).unwrap_or_default();
+    let mut left = Vec::new();
+    for file in &with_relay.files {
+        let twin = without.iter().find(|f| f.path == file.path);
+        if twin.is_some_and(|f| f.content == file.content) {
+            continue;
+        }
+        let ours = render_file_content(&file.path, &file.content, &name, Some(relay_sdk));
+        let theirs = storage.get_object(&project_file_key(project_id, &file.path)).await.map_err(|e| e.to_string())?;
+        let content = match theirs {
+            None => ours,
+            Some(theirs) if file.path == PACKAGE_JSON => match with_dependency(&theirs, relay_sdk) {
+                Some(added) => added,
+                None => {
+                    left.push(file.path.clone());
+                    continue;
+                }
+            },
+            Some(theirs) if twin.is_some_and(|f| f.content == theirs) => ours,
+            Some(_) => {
+                left.push(file.path.clone());
+                continue;
+            }
+        };
+        save_bytes(conn, storage, project_id, &file.path, content.as_bytes()).await?;
+    }
+    Ok(left)
+}
+
+fn with_dependency(package_json: &str, (name, version): (&str, &str)) -> Option<String> {
+    const OPENS_DEPENDENCIES: &str = "\"dependencies\": {";
+    let mut parsed: serde_json::Value = serde_json::from_str(package_json).ok()?;
+    let dependencies = parsed.as_object_mut()?.entry("dependencies").or_insert_with(|| serde_json::json!({})).as_object_mut()?;
+    if dependencies.contains_key(name) {
+        return Some(package_json.to_string());
+    }
+    dependencies.insert(name.to_string(), version.into());
+    let in_place = package_json.replacen(OPENS_DEPENDENCIES, &format!("{OPENS_DEPENDENCIES}\n\t\t\"{name}\": \"{version}\","), 1);
+    match serde_json::from_str::<serde_json::Value>(&in_place) {
+        Ok(reads) if reads == parsed => Some(in_place),
+        _ => serde_json::to_string_pretty(&parsed).ok(),
+    }
+}
+
 pub fn desired_template(stack: &str, backend: &str) -> String {
     if stack == "sveltekit" && backend == "relay" {
         SVELTEKIT_RELAY_STACK.to_string()
@@ -1415,6 +1232,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_admin_pages_export_only_what_sveltekit_allows() {
+        const ALLOWED: [&str; 8] = ["load", "actions", "prerender", "ssr", "csr", "trailingSlash", "config", "entries"];
+        let routes: Vec<_> = admin_dashboard_default().files.into_iter().filter(|f| f.path.contains("/+") && f.path.ends_with(".ts")).collect();
+        assert!(!routes.is_empty());
+        for route in routes {
+            for line in route.content.lines().filter_map(|l| l.strip_prefix("export const ")) {
+                let name = line.split([':', ' ', '=']).next().unwrap_or_default();
+                assert!(ALLOWED.contains(&name) || name.starts_with('_'), "{} exports {name}, which stops the app from being built", route.path);
+            }
+        }
+    }
+
+    #[test]
+    fn a_package_joins_a_package_json_that_koda_may_have_changed() {
+        let sdk = ("nomi-relay", "^0.1.6");
+        let reads = |json: &str| serde_json::from_str::<serde_json::Value>(json).unwrap()["dependencies"]["nomi-relay"].clone();
+        let usual = "{\n\t\"name\": \"kasir\",\n\t\"dependencies\": {\n\t\t\"zod\": \"^4.0.0\"\n\t}\n}";
+        let added = with_dependency(usual, sdk).unwrap();
+        assert_eq!(added, "{\n\t\"name\": \"kasir\",\n\t\"dependencies\": {\n\t\t\"nomi-relay\": \"^0.1.6\",\n\t\t\"zod\": \"^4.0.0\"\n\t}\n}");
+        assert_eq!(with_dependency(&added, sdk), Some(added), "it is added once");
+        for odd in [r#"{"name":"kasir"}"#, r#"{"dependencies": {}}"#, r#"{"dependencies":{"zod":"^4.0.0"}}"#] {
+            assert_eq!(reads(&with_dependency(odd, sdk).unwrap()), "^0.1.6", "{odd}");
+        }
+        for broken in ["{ half written", "[]", r#"{"dependencies": []}"#] {
+            assert_eq!(with_dependency(broken, sdk), None, "{broken}");
+        }
+    }
+
+    #[test]
     fn sveltekit_relay_scaffold_embeds_from_disk_with_relay_client_and_ui_kit() {
         let tpl = default_scaffold(SVELTEKIT_RELAY_STACK).expect("sveltekit-relay scaffold must exist");
         validate_scaffold_files(&tpl.files).expect("sveltekit-relay scaffold must be valid");
@@ -1464,15 +1310,38 @@ mod tests {
     }
 
     #[test]
-    fn sveltekit_base_includes_ui_utils_error_page_and_seo_routes() {
-        let tpl = default_scaffold("sveltekit").unwrap();
-        let pkg = tpl.files.iter().find(|f| f.path == "package.json").unwrap();
-        assert!(pkg.content.contains("lucide-svelte"));
-        assert!(pkg.content.contains("tailwind-merge"));
-        assert!(tpl.files.iter().any(|f| f.path == "src/lib/utils.ts"));
-        assert!(tpl.files.iter().any(|f| f.path == "src/routes/+error.svelte"));
-        assert!(tpl.files.iter().any(|f| f.path == "src/routes/robots.txt/+server.ts"));
-        assert!(tpl.files.iter().any(|f| f.path == "src/routes/sitemap.xml/+server.ts"));
+    fn the_sveltekit_starters_differ_only_in_their_database() {
+        let plain = default_scaffold("sveltekit").unwrap();
+        let relay = default_scaffold(SVELTEKIT_RELAY_STACK).unwrap();
+        for path in [
+            "src/lib/utils.ts",
+            "src/lib/analytics.ts",
+            "src/lib/components/ui/button/index.ts",
+            "src/routes/+error.svelte",
+            "src/routes/robots.txt/+server.ts",
+            "src/routes/sitemap.xml/+server.ts",
+        ] {
+            assert!(plain.files.iter().any(|f| f.path == path), "{path} is missing");
+        }
+        for file in &plain.files {
+            let twin = relay.files.iter().find(|f| f.path == file.path).unwrap_or_else(|| panic!("{} is missing with a database", file.path));
+            assert!(["package.json", "src/env.ts"].contains(&file.path.as_str()) || twin.content == file.content, "{} differs", file.path);
+        }
+        let own: Vec<&str> = relay.files.iter().map(|f| f.path.as_str()).filter(|path| !plain.files.iter().any(|f| f.path == *path)).collect();
+        assert_eq!(own, ["nomi/backend.json", "src/lib/nomi.ts", "src/lib/nomi.types.ts"]);
+    }
+
+    #[test]
+    fn the_admin_module_uses_only_what_the_starters_install() {
+        let admin = default_scaffold(ADMIN_DASHBOARD_MODULE).unwrap();
+        for stack in ["sveltekit", SVELTEKIT_RELAY_STACK] {
+            let starter = default_scaffold(stack).unwrap();
+            let package = &starter.files.iter().find(|f| f.path == "package.json").unwrap().content;
+            for icons in ["lucide-svelte", "@lucide/svelte"] {
+                let used = admin.files.iter().any(|f| f.content.contains(&format!("'{icons}'")));
+                assert!(!used || package.contains(&format!("\"{icons}\"")), "{icons} isn't installed by {stack}");
+            }
+        }
     }
 
     #[test]
