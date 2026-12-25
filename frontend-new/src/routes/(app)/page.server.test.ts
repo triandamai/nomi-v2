@@ -32,6 +32,13 @@ describe('Home page server load and remix action', () => {
 		});
 	});
 
+	it('hands over what was typed on the website, at most 2,000 characters', async () => {
+		const event = (url: string) => ({ ...fakeEvent({ url }), parent: async () => ({}) }) as never;
+		expect(await load(event('http://localhost/?q=Kasir%20warung%20kopi%20%26%20QRIS'))).toMatchObject({ prompt: 'Kasir warung kopi & QRIS' });
+		expect(((await load(event(`http://localhost/?q=${'a'.repeat(3000)}`))) as { prompt: string }).prompt).toHaveLength(2000);
+		expect(await load(event('http://localhost/'))).toMatchObject({ prompt: '' });
+	});
+
 	it('marks showcase as failed without breaking projects or models when showcase returns 502', async () => {
 		const backend = fakeBackend((call) => {
 			if (call.url.endsWith('/api/projects')) return json({ org_id: 'org-1', projects: [] });

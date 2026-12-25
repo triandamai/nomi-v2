@@ -1936,7 +1936,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	let looked = 0;
 	let atWork = false;
 
-	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean } = {}) {
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown } = {}) {
 		await page.viewport(1280, 800);
 		chatFeeds.length = 0;
 		sent = [];
@@ -1961,7 +1961,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		});
 		const data = makeData();
 		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages, askLater } as unknown as WorkspaceData } });
 		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
 		return target;
 	}
@@ -1998,6 +1998,25 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		changed();
 		await vi.waitFor(() => expect(looked).toBeGreaterThan(before + 3));
 		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+	});
+
+	it('asks who the person is only when Koda rests, and keeps their place when he starts again', async () => {
+		const role = page.getByRole('heading', { name: 'What do you do?' });
+		await open({ askLater: { role: null, businessType: null, heardFrom: null }, queue: { asks: [mine] } });
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(0));
+		await expect.element(role).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(role).toBeVisible();
+		await page.getByRole('button', { name: 'Freelancer' }).click();
+		const business = page.getByRole('heading', { name: 'What kind of business is it?' });
+		await expect.element(business).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(business).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(business).toBeVisible();
 	});
 
 	it('used up never hides the app, and says the work is kept', async () => {

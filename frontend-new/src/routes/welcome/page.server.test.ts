@@ -17,24 +17,24 @@ describe('the landing page', () => {
 		expect(await thrown(() => load(fakeEvent({ url: 'http://localhost/welcome', locals: { accessToken: 't' } }) as never))).toMatchObject({ status: 307, location: '/' });
 	});
 
-	it('sends what was typed to sign in, then to a new chat with it in the field', async () => {
+	it('sends what was typed to sign in, then to Home with it in the box', async () => {
 		const event = fakeEvent({ url: 'http://localhost/welcome?/start', form: { text: '  Bikinin halaman booking & bayar QRIS  ' } });
 		expect(await thrown(() => actions.start(event as never))).toMatchObject({
 			status: 303,
-			location: `/sign-in?redirect_to=${encodeURIComponent(`/chat/new?q=${encodeURIComponent('Bikinin halaman booking & bayar QRIS')}`)}`,
+			location: `/sign-in?${new URLSearchParams({ redirect_to: `/?q=${encodeURIComponent('Bikinin halaman booking & bayar QRIS')}` })}`,
 		});
 	});
 
-	it('goes straight to the chat for someone already signed in, and to a blank one with nothing typed', async () => {
+	it('goes straight to Home for someone already signed in, and to an empty box with nothing typed', async () => {
 		const signedIn = fakeEvent({ url: 'http://localhost/welcome?/start', form: { text: 'Catat uang kos' }, locals: { accessToken: 't' } });
-		expect(await thrown(() => actions.start(signedIn as never))).toMatchObject({ status: 303, location: '/chat/new?q=Catat%20uang%20kos' });
+		expect(await thrown(() => actions.start(signedIn as never))).toMatchObject({ status: 303, location: '/?q=Catat%20uang%20kos' });
 		const empty = fakeEvent({ url: 'http://localhost/welcome?/start', form: { text: '   ' } });
-		expect(await thrown(() => actions.start(empty as never))).toMatchObject({ status: 303, location: `/sign-in?redirect_to=${encodeURIComponent('/chat/new')}` });
+		expect(await thrown(() => actions.start(empty as never))).toMatchObject({ status: 303, location: '/sign-in' });
 	});
 
 	it('keeps at most 2,000 characters of it', async () => {
 		const event = fakeEvent({ url: 'http://localhost/welcome?/start', form: { text: 'a'.repeat(5000) }, locals: { accessToken: 't' } });
-		expect(await thrown(() => actions.start(event as never))).toMatchObject({ location: `/chat/new?q=${'a'.repeat(2000)}` });
+		expect(await thrown(() => actions.start(event as never))).toMatchObject({ location: `/?q=${'a'.repeat(2000)}` });
 	});
 
 	describe('on its own domain', () => {
@@ -50,7 +50,7 @@ describe('the landing page', () => {
 			const event = fakeEvent({ url: 'https://nomi.build/?/start', form: { text: 'Catat uang kos' } });
 			expect(await thrown(() => actions.start(event as never))).toMatchObject({
 				status: 303,
-				location: `https://app.nomi.build/sign-in?redirect_to=${encodeURIComponent('/chat/new?q=Catat%20uang%20kos')}`,
+				location: `https://app.nomi.build/sign-in?${new URLSearchParams({ redirect_to: '/?q=Catat%20uang%20kos' })}`,
 			});
 		});
 	});

@@ -94,5 +94,5 @@
 	bind:drawerOpen
 	onNewChat={() => store.focusComposer()}
 >
-	<HomeMain {store} unread={data.unread} onOpenDrawer={() => (drawerOpen = true)} />
+	<HomeMain {store} unread={data.unread} prompt={data.prompt} onOpenDrawer={() => (drawerOpen = true)} />
 </ChatWorkspaceShell>

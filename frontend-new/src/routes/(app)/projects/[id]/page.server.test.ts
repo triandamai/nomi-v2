@@ -33,6 +33,19 @@ describe('a project’s workspace', () => {
 		expect(await thrown(() => load(at(() => new Response('', { status: 404 }), { id: 'p1' }).event as never))).toMatchObject({ status: 404 });
 	});
 
+	it.each([
+		[true, { role: null, businessType: 'retail', heardFrom: null }],
+		[false, null],
+	])('knows whether to ask who the person is, now that they have an app (%s)', async (asks, expected) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'static' });
+			if (call.url.endsWith('/api/onboarding')) return json({ needed: false, step: 5, ask_later: asks, answers: { role: null, business_type: 'retail', heard_from: null } });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect(((await load(event as never)) as { askLater: unknown }).askLater).toEqual(expected);
+	});
+
 	it('opens a presentation in Presentation Studio, with its chat and its newest deck', async () => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Pitch deck', kind: 'presentation', session_id: 's1', files: [], stack: 'static' });

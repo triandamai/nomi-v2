@@ -52,6 +52,7 @@
 	} from '@lucide/svelte';
 	import { beforeNavigate, goto, invalidate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { saveAbout } from '$lib/onboarding/about';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
@@ -103,6 +104,7 @@
 		type CodeBrowserCursor,
 		type CodeLine,
 	} from './components/CodeBrowser.svelte';
+	import AboutYou from './components/AboutYou.svelte';
 	import TurnQueueTray, {
 		type TurnPublishRequest,
 		type TurnQueueAsk,
@@ -863,6 +865,12 @@
 	const consoleLines = $derived(consoleRawLines.slice(consoleClearedAt));
 	const consoleErrorCount = $derived(consoleLines.filter((line) => line.level === 'err').length);
 
+	let aboutYou = $state.raw(untrack(() => data.askLater));
+	$effect(() => {
+		const asked = data.askLater;
+		if (asked) untrack(() => (aboutYou ??= asked));
+	});
+
 	const trayAsks = $derived<TurnQueueAsk[]>(
 		ws.line.map((ask, index) => ({
 			id: ws.shownAsks[index]?.id ?? `ask-${index}`,
@@ -1336,6 +1344,11 @@
 {/snippet}
 
 {#snippet together()}
+	{#if aboutYou && !ws.viewer}
+		<div class="ws-about" hidden={ws.asks.length > 0}>
+			<AboutYou known={aboutYou} save={saveAbout} onclose={() => (aboutYou = null)} />
+		</div>
+	{/if}
 	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
 		<div class="ws-together">
 			{#if liveCard && ws.liveUrl}
@@ -5429,6 +5442,10 @@
 		padding: 0;
 		border-top: 0;
 		background: transparent;
+	}
+
+	.ws-about {
+		padding-top: 8px;
 	}
 
 	.ws-together {

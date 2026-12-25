@@ -3,6 +3,7 @@ import { m } from '$lib/paraglide/messages';
 import { loadChatPage } from '$lib/server/chatPage';
 import { loadStudio } from '$lib/server/designStudio';
 import { loadDeck } from '$lib/server/deckStudio';
+import { loadOnboarding } from '$lib/server/onboarding';
 import { loadVideo } from '$lib/server/videoStudio';
 import * as tools from '$lib/server/workspace';
 import { changeDomain, loadDeploy, loadDomain, loadProject, rollBack, takeDown, transfer } from '$lib/server/workspace';
@@ -31,7 +32,7 @@ export const load: PageServerLoad = async (event) => {
 		return { ...chat, v4: true as const, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
 	}
 	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
-	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded] = await Promise.all([
+	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded, onboarding] = await Promise.all([
 		loadChatPage(event, loaded.project.session_id),
 		loadDeploy(event, id),
 		loadDomain(event, id),
@@ -42,13 +43,14 @@ export const load: PageServerLoad = async (event) => {
 		loaded.project.stack === 'static' ? tools.hasTables(event, id) : true,
 		tools.loadOwnDomains(event, id),
 		loadStudio(event, loaded.project.session_id),
+		loadOnboarding(event),
 	]);
 	// Static files and server-side workspace previews use the same project-scoped grant. The
 	// workspace proxy keeps Fly's private Sprite credential on the server, never in the browser.
 	const token = event.locals.accessToken;
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
-	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio };
+	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });

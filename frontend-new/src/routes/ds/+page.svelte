@@ -1089,6 +1089,19 @@
 										onclose={() => pushToast('Questions put aside', undefined, 'info')}
 									/>
 								</Card>
+								<Card>
+									<QuestionPanel
+										who={{ agent: 'nomi' }}
+										question={{ title: 'Usahanya di bidang apa?', options: [{ title: 'Makanan dan minuman' }, { title: 'Toko atau retail' }, { title: 'Jasa' }, { title: 'Lainnya' }] }}
+										step={0}
+										total={3}
+										picked={[]}
+										later="Nanti"
+										onpick={(title) => pushToast('Answer kept', title, 'info')}
+										onback={() => pushToast('Back one question', undefined, 'info')}
+										onclose={() => pushToast('Asked again another time', undefined, 'info')}
+									/>
+								</Card>
 								<ClarifyCard
 									kind="questions"
 									blocking={false}
