@@ -553,6 +553,14 @@ pub const APP_DATABASE_THERE: &str = "This app already has its database on Nomi 
 pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it already has: follow the database guide.";
 pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
      and don't ask the person about it.";
+pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from one of them instead of from nothing:\n\
+     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of \"Pick one direction\" in the design guide. Don't mix the bases.\n\
+     - Take the idea, not the design: how the screen is divided, what is big and what is quiet, which colour does which job. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
+     - Build it with the components the app starts with. The \"never do these\" list in the design guide still counts.\n\
+     - What the person asked for wins over every design.\n\
+     - When you call build_ready, say in learned_from which one you built from.";
+pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
+pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
 pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
      needs_database true and follow the relay guide. Use the guide below only when that tells you to.";
 

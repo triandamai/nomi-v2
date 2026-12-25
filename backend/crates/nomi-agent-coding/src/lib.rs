@@ -4,6 +4,7 @@
 
 pub mod brief;
 pub mod change_size;
+pub mod designs;
 pub mod files;
 pub mod guides;
 pub mod hand_edits;
@@ -26,6 +27,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
+use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
 use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
@@ -189,6 +191,7 @@ pub struct CodingAgent {
     relay_ops: SharedRelayOps,
     sandbox_ops: SharedSandboxOps,
     code_interactor: Option<SharedCodeInteractor>,
+    design_library: SharedDesignLibrary,
 }
 
 impl CodingAgent {
@@ -199,6 +202,7 @@ impl CodingAgent {
             relay_ops: std::sync::Arc::new(NoRelayOps),
             sandbox_ops: std::sync::Arc::new(NoSandboxOps),
             code_interactor: None,
+            design_library: std::sync::Arc::new(NoDesignLibrary),
         }
     }
 
@@ -219,6 +223,11 @@ impl CodingAgent {
     pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
         self.sandbox_ops = std::sync::Arc::new(CodeInteractorSandboxOps::new(interactor.clone()));
         self.code_interactor = Some(interactor);
+        self
+    }
+
+    pub fn with_design_library(mut self, design_library: SharedDesignLibrary) -> Self {
+        self.design_library = design_library;
         self
     }
 
@@ -309,7 +318,8 @@ impl SubAgent for CodingAgent {
                 Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
                 _ => None,
             };
-            return Ok(ToolOutcome::text([Some(renamed), database].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
+            let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, &input).await.map_err(|e| e.to_string())?;
+            return Ok(ToolOutcome::text([Some(renamed), database, designs].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
@@ -386,10 +396,11 @@ impl SubAgent for CodingAgent {
         } else {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await
         };
-        Some(match flow {
-            Some(flow) => format!("{brief}\n\n{flow}"),
-            None => brief,
-        })
+        let look = designs::kept(conn, session_id).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, %session_id, "failed to read the designs an app was built from");
+            None
+        });
+        Some([Some(brief), flow, look].into_iter().flatten().collect::<Vec<_>>().join("\n\n"))
     }
 
     fn intent_label(&self) -> Cow<'static, str> {

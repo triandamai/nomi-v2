@@ -323,6 +323,12 @@ pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
 
 /// `read_design_skill`: a skill (or one of its references), an area's index (`index:<area>`),
 /// a keyword search (`search:<keywords>`), or the list of areas (`index`).
+pub fn taste_fonts() -> Vec<String> {
+    let Ok(table) = read_design_skill(&serde_json::json!({ "topic": "sora-taste", "reference": "fonts" })) else { return Vec::new() };
+    let rows = table.lines().filter_map(|line| line.strip_prefix("| ")?.split('|').next());
+    rows.map(str::trim).filter(|font| *font != "Font").map(str::to_string).collect()
+}
+
 pub fn read_design_skill(input: &Value) -> Result<String, String> {
     let text = |field: &str| input.get(field).and_then(Value::as_str).map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
     let Some(topic) = text("topic") else {
@@ -685,6 +691,7 @@ mod tests {
         }
         let names: HashSet<&str> = rows.iter().map(|row| row[0]).collect();
         assert_eq!(names.len(), 40, "no font is listed twice");
+        assert_eq!(taste_fonts(), rows.iter().map(|row| row[0]).collect::<Vec<_>>());
         assert!(fonts.contains("Use Google Fonts only"));
     }
 

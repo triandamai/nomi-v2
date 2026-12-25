@@ -93,6 +93,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "fd1473a6a0105d9a6970c0fa51508a8a4ee43bb5dc091f942744ccfa8101e3e4",
         "b569b19f969ad1689398a1ed534f2275be5756c4021097ca12f41473c2a625fd",
         "0d41a606b41fc2dcec4ee783df33d92110d88a6aba22db4609c96697eb96f6ff",
+        "98c64a67761df08abd1e1ae0db9e5b81b466d119803e470fc4cb4f41f81c782d",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",

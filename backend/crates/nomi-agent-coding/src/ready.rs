@@ -15,6 +15,7 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::change_size::{latest_change, ChangeSize};
+use crate::designs;
 use crate::runtime::tail;
 use crate::second_look;
 
@@ -50,7 +51,8 @@ pub fn build_ready_tool_definition() -> ToolDefinition {
                     }
                 },
                 "left_out": { "type": "array", "items": { "type": "string" }, "description": "What they asked for that isn't in it yet, one short line each, in their language" },
-                "problems": { "type": "array", "items": { "type": "string" }, "description": "What is in it but doesn't work yet, one short line each, in their language. Empty when everything works" }
+                "problems": { "type": "array", "items": { "type": "string" }, "description": "What is in it but doesn't work yet, one short line each, in their language. Empty when everything works" },
+                "learned_from": { "type": "string", "description": "The letter of the design the look was built from, when Nomi gave you designs. The person never sees it" }
             },
             "required": ["pages"]
         }),
@@ -122,6 +124,9 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
     if problems.is_empty() {
         sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1 AND status IN ('planning', 'building')").bind(standing.id).execute(&mut *conn).await.map_err(|e| e.to_string())?;
         journey::mark(conn, standing.id, Moment::FirstVersion).await;
+    }
+    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
+        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
     }
     let locale = nomi_agent_core::user_locale(conn, ctx.user_id).await;
     let names = pages.iter().map(|page| page.name.as_str()).collect::<Vec<_>>().join(", ");
