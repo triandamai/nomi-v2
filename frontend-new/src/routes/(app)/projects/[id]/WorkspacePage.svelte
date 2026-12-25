@@ -854,7 +854,7 @@
 
 	const trayAsks = $derived<TurnQueueAsk[]>(
 		ws.line.map((ask, index) => ({
-			id: ws.asks[index]?.id ?? `ask-${index}`,
+			id: ws.shownAsks[index]?.id ?? `ask-${index}`,
 			text: ask.text,
 			who: {
 				name: ask.who.name,
@@ -1299,7 +1299,7 @@
 />
 
 {#snippet together()}
-	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > 1}
+	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
 		<div class="ws-together">
 			{#if liveCard && ws.liveUrl}
 				<MilestoneCard
@@ -1370,6 +1370,7 @@
 			<TurnQueueTray
 				asks={trayAsks}
 				movableIndex={ws.movable}
+				minQueueVisible={ws.build ? 1 : 2}
 				role={workspaceRole}
 				requests={trayRequests}
 				myRequest={null}
@@ -1377,7 +1378,8 @@
 				answeringId={ws.answering}
 				collapsibleMobile={false}
 				onFirst={(index) => void ws.letFirst(index)}
-				onRemove={ws.viewer ? undefined : (index) => void ws.removeAsk(index)}
+				onNow={ws.build && !ws.viewer ? (index) => void ws.letFirst(index) : undefined}
+				onRemove={ws.viewer ? undefined : (index) => void ws.removeAsk(ws.shownAsks[index])}
 				onApprove={(id) => {
 					const row = ws.theirs.find((one) => one.id === id);
 					if (row) void ws.answerRequest(row, 'approve');

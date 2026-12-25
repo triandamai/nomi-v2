@@ -60,7 +60,8 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
-import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
+import { follow, type WaitingMessages } from '$lib/chat/build/waiting';
+import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
@@ -494,7 +495,6 @@ export class Workspace {
 		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
 		this.frames.open(path);
 	};
-	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { openPage: this.openPage } : null);
 	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
@@ -1583,6 +1583,8 @@ export class Workspace {
 
 	// ── Asks in line ──────────────────────────────────────────────────────────────────────────
 	asks = $state<QueuedAsk[]>([]);
+	ahead = $state<number | null>(null);
+	waiting = $state<WaitingMessages>({});
 	#readingQueue: Promise<void> | null = null;
 	#queueAgain = false;
 	loadQueue(): Promise<void> {
@@ -1595,33 +1597,49 @@ export class Workspace {
 				this.#queueAgain = false;
 				const response = await fetch(`/projects/${this.project.id}/queue`).catch(() => null);
 				// The line is a nicety: when it can't be read, the last one stays until the chat moves on.
-				if (response?.ok) this.asks = ((await response.json()) as { asks: QueuedAsk[] }).asks;
+				if (response?.ok) this.#lineIs((await response.json()) as AskQueue);
 			} while (this.#queueAgain);
 			this.#readingQueue = null;
 		})();
 		return this.#readingQueue;
 	}
+	#lineIs({ asks, ahead = this.ahead }: AskQueue) {
+		this.asks = asks;
+		this.ahead = ahead;
+		if (this.modes.build_order === 'build_first') this.waiting = follow(this.waiting, { asks, ahead });
+	}
+	#mine = (messageId: string) => !this.viewer && this.asks.some((ask) => ask.message_id === messageId && ask.mine);
+	#takeBack = async (messageId: string) => {
+		const { [messageId]: _, ...others } = this.waiting;
+		this.waiting = others;
+		return this.removeAsk(this.asks.find((ask) => ask.message_id === messageId));
+	};
+	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { openPage: this.openPage, waiting: this.waiting, mine: this.#mine, takeBack: this.#takeBack } : null);
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
 	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
-	readonly line = $derived(askLine(this.asks));
-	readonly movable = $derived(this.viewer ? -1 : movableAsk(this.asks));
+	readonly shownAsks = $derived(this.build ? this.asks.filter((ask) => ask.state !== 'running' && ask.when === 'after').map((ask) => ({ ...ask, state: 'queued' as const })) : this.asks);
+	readonly line = $derived(askLine(this.shownAsks));
+	readonly movable = $derived(this.viewer || this.build ? -1 : movableAsk(this.asks));
 	async letFirst(index: number) {
-		const ask = this.asks[index];
+		const ask = this.shownAsks[index];
 		if (!ask) return;
 		const response = await fetch(`/projects/${this.project.id}/queue/${encodeURIComponent(ask.id)}`, { method: 'POST' }).catch(() => null);
-		const body = response ? ((await response.json().catch(() => null)) as { asks?: QueuedAsk[]; message?: string } | null) : null;
-		if (response?.ok && body?.asks) return void (this.asks = body.asks);
+		const body = response ? ((await response.json().catch(() => null)) as (Partial<AskQueue> & { message?: string }) | null) : null;
+		if (response?.ok && body?.asks) return this.#lineIs({ asks: body.asks, ahead: body.ahead });
 		toasts.show({ kind: 'error', title: m.queue_move_failed(), detail: body?.message || undefined });
 		void this.loadQueue();
 	}
-	async removeAsk(index: number) {
-		const ask = this.asks[index];
-		if (!ask || ask.state === 'running' || this.viewer) return;
+	async removeAsk(ask: QueuedAsk | undefined): Promise<boolean> {
+		if (!ask || ask.state === 'running' || this.viewer) return false;
 		const response = await fetch(`/projects/${this.project.id}/queue/${encodeURIComponent(ask.id)}`, { method: 'DELETE' }).catch(() => null);
-		const body = response ? ((await response.json().catch(() => null)) as { asks?: QueuedAsk[]; message?: string } | null) : null;
-		if (response?.ok && body?.asks) return void (this.asks = body.asks);
+		const body = response ? ((await response.json().catch(() => null)) as (Partial<AskQueue> & { message?: string }) | null) : null;
+		if (response?.ok && body?.asks) {
+			this.#lineIs({ asks: body.asks, ahead: body.ahead });
+			return true;
+		}
 		toasts.show({ kind: 'error', title: m.queue_remove_failed(), detail: body?.message || undefined });
 		void this.loadQueue();
+		return false;
 	}
 
 	// ── Requests to publish ───────────────────────────────────────────────────────────────────

@@ -67,7 +67,9 @@
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import { buildTook, listsWork, openList } from '$lib/chat/build/foldBuild';
 	import WorkLine from '$lib/chat/build/WorkLine.svelte';
+	import type { SendWhen, Taken } from '$lib/adapters/build';
 	import type { BuildContext } from '$lib/chat/build/context';
+	import WaitingNote from '$lib/chat/build/WaitingNote.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
@@ -657,7 +659,7 @@
 
 	// Sending. Offline, it waits in the outbox; signed out, it waits for the sign-in; refused, it
 	// stays where it was written with Retry and Edit.
-	async function send(text: string, options: { late?: boolean; note?: string } = {}) {
+	async function send(text: string, options: { late?: boolean; note?: string; when?: SendWhen } = {}) {
 		if (!pane && !options.late) {
 			const crewLookup = crew
 				.filter((c): c is Extract<(typeof crew)[number], { kind: 'crew' }> => c.kind === 'crew')
@@ -734,9 +736,11 @@
 			},
 			{ sessionId: chatId },
 		);
-		turn = turnSent(turn, Date.now());
-		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>(`${api}/messages`, { method: 'POST', body: { text } });
+		const joining = Boolean(options.when) && working;
+		if (!joining) turn = turnSent(turn, Date.now());
+		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken }>(`${api}/messages`, { method: 'POST', body: { text, when: options.when } });
 		if (result.ok) {
+			if (joining && result.data.taken === 'now') turn = turnSent(turn, Date.now());
 			pending = pending.filter((item) => item.key !== local.key);
 			messages = upsert(messages, { ...result.data.message, content_html: '' });
 			onactivity?.();
@@ -751,7 +755,7 @@
 			}
 			return;
 		}
-		turn = idleTurn();
+		if (!joining) turn = idleTurn();
 		if (result.offline) {
 			outbox.keep(outboxKey, text);
 			setPending(local.key, { status: 'queued' });
@@ -777,8 +781,12 @@
 
 	function editPending(item: Pending) {
 		pending = pending.filter((one) => one.key !== item.key);
+		restoreMessage(item.text);
+	}
+
+	function restoreMessage(text: string) {
 		// Its files come back as chips (the backend reads each tag against its own records).
-		const parts = splitAttachments(item.text);
+		const parts = splitAttachments(text);
 		draft = parts.text;
 		uploads.restore(parts.files.map((file) => ({ id: file.id, name: file.name, kind: file.kind, mime: file.mime ?? '', size: file.size ?? 0, status: 'ready', reference: `<attachment id="${file.id}" name="${file.name}" kind="${file.kind}" mime="${file.mime ?? ''}" size="${file.size ?? 0}"/>` })));
 		field?.focus();
@@ -1624,7 +1632,7 @@
 	}
 
 	/** The message as it goes: the text (after any quoted lines), then each ready file's tag. */
-	function submit(text: string, note?: string) {
+	function submit(text: string, note?: string, when?: SendWhen) {
 		const quoted = quote;
 		const lead = [...(quoted ? [quoted.text] : []), ...about.map((part) => part.text)].join('\n');
 		if (quoted) onunquote?.();
@@ -1634,7 +1642,14 @@
 		uploads.clear();
 		removedLine = null;
 		clearDraft(chatId);
-		void send(body, { note });
+		void send(body, { note, when });
+	}
+
+	async function takeBack(message: RenderedMessage) {
+		if (!(await build?.takeBack(message.id))) return;
+		messages = messages.filter((one) => one.id !== message.id);
+		if (draft.trim() || uploads.uploaded.length > 0) return;
+		restoreMessage(message.content);
 	}
 
 	function onlyAsks(entry: Extract<ThreadEntry, { type: 'reply' }>): boolean {
@@ -2028,6 +2043,11 @@
 	{/if}
 {/snippet}
 
+{#snippet waitingNote(message: RenderedMessage, build: BuildContext)}
+	{@const state = build.waiting[message.id]}
+	<WaitingNote {state} name="Koda" onback={state === 'next' && build.mine(message.id) ? () => void takeBack(message) : undefined} />
+{/snippet}
+
 {#snippet userMessage(message: RenderedMessage, latest: boolean)}
 	{@const total = (message.versions ?? 0) + 1}
 	{@const shown = viewing[message.id] ? versions[message.id]?.[viewing[message.id] - 1] : undefined}
@@ -2047,6 +2067,7 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
+		{#if build?.waiting[message.id]}{@render waitingNote(message, build)}{/if}
 	{:else}
 		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
 		{#if parts.text}
@@ -2082,6 +2103,7 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
+		{#if build?.waiting[message.id]}{@render waitingNote(message, build)}{/if}
 	{/if}
 {/snippet}
 
@@ -2834,7 +2856,8 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => (answering ? answer(text) : submit(text))}
+				whileBusy={build ? 'choose' : 'block'}
+				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
 				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
@@ -2866,7 +2889,8 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => (answering ? answer(text) : submit(text))}
+				whileBusy={build ? 'choose' : 'block'}
+				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onmodel={(key) => void useModel(key)}
 				onthinking={(level) => void useThinking(level)}

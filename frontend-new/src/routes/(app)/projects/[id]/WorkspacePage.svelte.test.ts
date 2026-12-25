@@ -1629,3 +1629,91 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(toolbar.getByRole('button').elements()).toHaveLength(1);
 	});
 });
+
+describe('writing while Koda works, in a project Koda builds alone', () => {
+	type Ask = { id: string; message_id: string; text: string; who: string; mine: boolean; state: string; when: string; created_at: string };
+	const at = '2026-12-18T10:00:00Z';
+	const message = (id: string, text: string) => ({ id, sender: 'user', content: text, content_html: '', content_blocks: null, created_at: at, my_feedback: null, agent_display_name: null, memory_count: 0 });
+	const ask = (id: string, text: string, state: string, when = 'next'): Ask => ({ id: `job-${id}`, message_id: id, text, who: 'Mario Prasetyo', mine: true, state, when, created_at: at });
+	let line: Ask[] = [];
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	const tell = (event: Record<string, unknown>) => chatFeeds.at(-1)!.event(event as never);
+
+	async function building(phone = false) {
+		await page.viewport(phone ? 390 : 1280, phone ? 844 : 800);
+		chatFeeds.length = 0;
+		calls = [];
+		line = [ask('m1', 'Buat kasir', 'running')];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/agent-status')) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/messages') && method === 'POST') {
+				const sent = JSON.parse(String(init?.body)) as { text: string; when?: string };
+				const id = `m${line.length + 1}`;
+				line = [...line, ask(id, sent.text, line.length === 1 ? 'next' : 'queued', sent.when)];
+				return new Response(JSON.stringify({ message: message(id, sent.text), reply: null, stopped: false, taken: sent.when }), { status: 200 });
+			}
+			if (path.includes('/queue')) {
+				const job = path.split('/queue/')[1];
+				if (method === 'DELETE') line = line.filter((one) => one.id !== job);
+				if (method === 'POST') line = line.map((one) => (one.id === job ? { ...one, when: 'next' } : one));
+				return new Response(JSON.stringify({ asks: line, ahead: null }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData({ phone });
+		const project = { ...data.project, build_order: 'build_first', chat_mode: 'build' };
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project, messages: [message('m1', 'Buat kasir')] } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		tell({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-m1', phase: 'thinking', detail: null, subject: null });
+		tell({ kind: 'Delta', turn_job_id: 'job-m1', agent_session_id: 'a1', event: { ThinkingDelta: { index: 0, text: 'Halaman kasir dulu' } } });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+		return target;
+	}
+
+	const box = () => page.getByRole('textbox', { name: 'Message' });
+	const sent = () => calls.filter((call) => call.path.endsWith('/messages')).map((call) => call.body);
+
+	it.each([['desktop', false], ['phone', true]] as const)('waits for the next step and can be taken back, words and all, on a %s', async (_, phone) => {
+		await building(phone);
+		await box().fill('Tombolnya merah');
+		await page.getByRole('button', { name: 'Send', exact: true }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		expect(sent()).toEqual([{ text: 'Tombolnya merah', when: 'next' }]);
+		await page.getByRole('button', { name: 'Take back' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).not.toBeInTheDocument();
+		await expect.element(box()).toHaveValue('Tombolnya merah');
+		expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/projects/p1/queue/job-m2' });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+	});
+
+	it('says once that Koda has it', async () => {
+		const target = await building();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		line = [line[0]];
+		tell({ kind: 'QueueChanged' });
+		await expect.element(page.getByText('Koda has this now')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Take back' })).not.toBeInTheDocument();
+		expect(target.textContent!.split('Koda has this now')).toHaveLength(2);
+	});
+
+	it('keeps one for later above the box, and lets it go sooner', async () => {
+		await building();
+		await box().fill('Tambah laporan');
+		await page.getByRole('button', { name: 'When Koda picks it up' }).click();
+		await page.getByRole('menuitem', { name: 'After this' }).click();
+		await expect.element(page.getByText('Waits until this work is finished')).toBeVisible();
+		await page.getByRole('button', { name: 'Do it now' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Do it now' })).not.toBeInTheDocument();
+		expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/projects/p1/queue/job-m2' });
+	});
+});

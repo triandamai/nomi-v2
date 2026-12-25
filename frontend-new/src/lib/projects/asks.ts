@@ -25,6 +25,8 @@ export type PublishRequestRow = {
 	created_at: string;
 };
 
+export type AskQueue = { asks: QueuedAsk[]; ahead?: number | null };
+
 export type LineAsk = { text: string; who: { name: string; initials: string; peer?: 1 | 2 }; state: QueuedAsk['state']; meta: string };
 
 const WHERE: Record<QueuedAsk['state'], (name: string) => string> = {

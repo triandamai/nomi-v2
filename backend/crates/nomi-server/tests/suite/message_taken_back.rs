@@ -36,6 +36,23 @@ async fn a_message_taken_back_leaves_the_chat_so_koda_never_reads_it(pool: PgPoo
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_line_says_which_messages_wait_for_his_next_step(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let budi = app.person("budi@nomi.test").await;
+    let (_, session) = app.build_first(&budi, "Kasir").await;
+    let (_, first) = waiting(&app, &budi, session, "Buat kasir").await;
+    sqlx::query("UPDATE turn_jobs SET status = 'processing' WHERE id = $1").bind(first).execute(&pool).await.unwrap();
+    for (text, how) in [("Tombolnya merah", json!({})), ("Tambah laporan", json!({ "when": "after" })), ("@Dana cek uangku", json!({})), ("Rencanakan stok", json!({ "mode": "plan" }))] {
+        let mut body = how;
+        body["text"] = json!(text);
+        assert_eq!(app.send("POST", &format!("/api/sessions/{session}/messages"), &budi, body).await.0, StatusCode::ACCEPTED);
+    }
+    let (_, line) = app.get(&format!("/api/sessions/{session}/queue"), &budi).await;
+    let when: Vec<_> = line["asks"].as_array().unwrap().iter().skip(1).map(|ask| (ask["text"].as_str().unwrap(), ask["when"].as_str().unwrap())).collect();
+    assert_eq!(when, [("Tombolnya merah", "next"), ("Tambah laporan", "after"), ("@Dana cek uangku", "after"), ("Rencanakan stok", "after")]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn one_that_koda_already_took_stays(pool: PgPool) {
     let app = App::new(pool.clone());
     let budi = app.person("budi@nomi.test").await;

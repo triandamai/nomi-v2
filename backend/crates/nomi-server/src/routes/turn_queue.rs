@@ -46,6 +46,16 @@ struct Row {
     delivery: Delivery,
     created_at: DateTime<Utc>,
     claimed_at: Option<DateTime<Utc>>,
+    joins_running: Option<bool>,
+}
+
+impl Row {
+    fn when(&self) -> Delivery {
+        match self.joins_running {
+            Some(joins) if !joins || !nomi_agent_core::steer::is_for_the_builder(&self.text) => Delivery::After,
+            _ => self.delivery,
+        }
+    }
 }
 
 pub async fn ahead_of(pool: &sqlx::PgPool, session_id: Uuid) -> Result<Option<i64>, sqlx::Error> {
@@ -73,7 +83,10 @@ pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT j.id, j.message_id, j.text, \
                 COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS who, \
-                ci.user_id, j.status, j.delivery, j.created_at, j.claimed_at \
+                ci.user_id, j.status, j.delivery, j.created_at, j.claimed_at, \
+                CASE WHEN j.status = 'pending' THEN \
+                    (SELECT r.mode = 'build' AND j.mode = 'build' AND EXISTS (SELECT 1 FROM projects p WHERE p.session_id = $1 AND p.kind = 'web' AND p.build_order = 'build_first') \
+                     FROM turn_jobs r WHERE r.session_id = $1 AND r.status = 'processing' LIMIT 1) END AS joins_running \
          FROM turn_jobs j \
          JOIN channel_identities ci ON ci.id = j.sender_channel_identity_id \
          LEFT JOIN user_profiles up ON up.user_id = ci.user_id \
@@ -98,13 +111,13 @@ pub async fn queue_of(pool: &sqlx::PgPool, me: Uuid, session_id: Uuid) -> Result
                 "queued"
             };
             QueuedAsk {
+                when: row.when(),
                 id: row.id,
                 message_id: row.message_id,
                 text: row.text,
                 who: row.who,
                 mine: row.user_id == me,
                 state,
-                when: row.delivery,
                 created_at: row.created_at,
                 started_at: if state == "running" { row.claimed_at } else { None },
             }
