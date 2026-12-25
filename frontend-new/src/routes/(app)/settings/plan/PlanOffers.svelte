@@ -89,7 +89,7 @@
 					{:else if choice === 'waiting'}<Button width="full" disabled>{m.plan_on_waitlist()}</Button>
 					{:else if choice === 'closed'}<Button width="full" disabled>{m.plan_choose_name({ name: plan.name })}</Button>{/if}
 					<ul class="po-lines">
-						{#each planIncludes(plan) as line (line.text)}<li><Icon icon={ICONS[line.kind]} size={16} /><span>{line.text}</span></li>{/each}
+						{#each planIncludes(plan) as line, index (line.key ?? `${line.kind}-${index}`)}<li><Icon icon={ICONS[line.kind]} size={16} /><span>{line.text}</span></li>{/each}
 					</ul>
 				</li>
 			{/each}

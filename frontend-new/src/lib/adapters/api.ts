@@ -582,8 +582,7 @@ export type ProjectSeoInput = {
 	show_nomi_badge?: boolean;
 };
 
-export type ProjectBrandingResponse = {
-	branding: ProjectSeo;
+export type ProjectBrandingResponse = ProjectSeo & {
 	can_hide_badge: boolean;
 	plan_slug: string;
 	plan_name: string;

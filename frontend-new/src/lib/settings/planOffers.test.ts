@@ -34,6 +34,9 @@ describe('plan cards', () => {
 	});
 
 	it('leaves out what a small plan doesn’t have, and says what has no limit', () => {
+		const repeated = { ...pro, features: ['The whole crew', 'The whole crew'] };
+		expect(planIncludes(repeated).map((line) => line.key)).toContain('0:The whole crew');
+		expect(planIncludes(repeated).map((line) => line.key)).toContain('1:The whole crew');
 		const free = { ...pro, features: [], max_projects: 1, max_org_members: 1, max_custom_crew: 0, max_storage_mb: 100, custom_domain: false };
 		expect(planIncludes(free).map((line) => line.text)).toEqual(['1.6M tokens a month', '1 project', '100 MB of storage']);
 		const max = { ...pro, features: [], max_projects: null, max_org_members: null, max_custom_crew: null, max_storage_mb: null };
