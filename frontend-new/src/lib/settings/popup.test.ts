@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('$app/navigation', () => ({ invalidate: vi.fn(async () => {}), invalidateAll: vi.fn(async () => {}) }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/chat/1') } }));
+const appNavigation = vi.hoisted(() => ({ invalidate: vi.fn(async () => {}), invalidateAll: vi.fn(async () => {}) }));
+vi.mock('$app/navigation', () => appNavigation);
+const appState = vi.hoisted(() => ({ page: { url: new URL('http://localhost/chat/1') }, navigating: { to: null as { url: URL } | null } }));
+vi.mock('$app/state', () => appState);
 
-const { invalidate, isSettingsPath, sectionFile, settingsPage, settingsPopup } = await import('./popup.svelte');
+const { invalidate, isSettingsPath, sectionFile, settingsPage, settingsPopup, refreshInBackground } = await import('./popup.svelte');
 
 const FILES = ['./settings/general/+page.svelte', './settings/workspaces/+page.svelte', './settings/workspaces/[id]/+page.svelte'];
 
@@ -27,7 +29,14 @@ describe('the Settings popup', () => {
 		settingsPopup.url = null;
 	});
 
+	it('does not surface invalidation aborts when navigation replaces the current page', async () => {
+		const navigationError = new Error('navigation aborted');
+		appNavigation.invalidate.mockRejectedValueOnce(navigationError);
+		await expect(refreshInBackground('app:plan')).resolves.toBeUndefined();
+	});
+
 	it('reads the section again after a save, and forgets what was unsaved', async () => {
+		appNavigation.invalidate.mockResolvedValue(undefined);
 		settingsPopup.reload = vi.fn(async () => {});
 		settingsPopup.unsaved = true;
 		await invalidate('app:general');

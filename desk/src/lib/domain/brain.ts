@@ -349,7 +349,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 		name: 'Web App v2 & Design System v4',
 		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Paraglide EN/ID · Vite 8 · Cloudflare Workers',
 		port: '5175 (prod 3000 / CF Workers)',
-		deployTarget: 'Cloudflare Workers + Static Assets (nomi-web, nomi-gallery via staging.yml / release.yml)',
+		deployTarget: 'Cloudflare Workers + Static Assets (nomi-web, nomi-gallery via staging.yml / release.yml; nomi-gallery is production only, also alone via gallery-release.yml)',
 		summary: 'Code-first Nomi Design System v4 ($lib/ui/ + /ds portal + /redesign full-app preview) alongside legacy $lib/ds surfaces and real-backend E2E.',
 		highlights: [
 			'Nomi DS v4 lives in src/lib/ui/ (OKLCH tokens, 15 primitives, 35 blocks, 6 shells, two-way INDEX.md) with live Desktop/Tablet/Mobile showcase at /ds.',
@@ -620,7 +620,7 @@ export const ENGINEERING_RULES = [
 	},
 	{
 		title: 'Release governance via Desk',
-		detail: 'Deploys only run from tags cut in Desk Releases: vX.Y.Z-stagingN (staging), vX.Y.Z (production), desk-vX.Y.Z[-stagingN] (portal/desk), native-vX.Y.Z[-stagingN] (native apps). Production requires 2 approvals on the exact commit (founder/CTO + co-founder); founder or CTO can publish directly.',
+		detail: 'Deploys only run from tags cut in Desk Releases: vX.Y.Z-stagingN (staging), vX.Y.Z (production), desk-vX.Y.Z (portal/desk, production only), native-vX.Y.Z[-stagingN] (native apps), gallery-vX.Y.Z (design-system gallery, production only), refs-vX.Y.Z (Sora references, production only). Production requires 2 approvals on the exact commit (founder/CTO + co-founder); founder or CTO can publish directly.',
 	},
 	{
 		title: 'No AI attribution, ever',

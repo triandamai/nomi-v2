@@ -150,7 +150,14 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
         || hosting_mode == nomi_settings::config::HostingProvider::Cloudflare;
     let on_fly_mode = target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
         || hosting_mode == nomi_settings::config::HostingProvider::Fly;
-    let external_mode = on_cf_mode || on_fly_mode;
+    let new_app = target.shipyard_app.is_none() && target.cf_script_name.is_none() && target.fly_app_name.is_none();
+    let on_cloud_run = target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN
+        || (new_app && hosting_mode == nomi_settings::config::HostingProvider::CloudRun);
+    if on_cloud_run {
+        crate::cloud_run_deploy::store_secret(state, &target, name, value).await?;
+        stored_remotely = true;
+    }
+    let external_mode = on_cf_mode || on_fly_mode || on_cloud_run;
 
     if let Ok(client) = client(state) {
         if !external_mode || target.shipyard_app.is_some() {

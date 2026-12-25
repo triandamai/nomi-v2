@@ -85,7 +85,6 @@ function buildDeploys(repoRoot: string, currentEnv: 'local' | 'staging' | 'produ
 		}
 	}
 
-	const stagingUrl = process.env.PUBLIC_FLOWS_STAGING_URL || 'https://nomi-gallery-staging.nomi.workers.dev/flows';
 	const prodUrl = process.env.PUBLIC_FLOWS_PROD_URL || 'https://nomi-gallery.nomi.workers.dev/flows';
 
 	const gitLines = safeGit(repoRoot, ['log', '-n', '10', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%cI%x1f%D']).split('\n').filter(Boolean);
@@ -96,7 +95,6 @@ function buildDeploys(repoRoot: string, currentEnv: 'local' | 'staging' | 'produ
 		const isStagingTag = /\btag:\s*v\d+\.\d+\.\d+-staging/.test(refs ?? '');
 		const env: FlowDeployEntry['env'] = isProdTag ? 'production' : isStagingTag || index === 0 ? 'staging' : 'branch';
 		const branchName = isProdTag ? 'main' : isStagingTag ? currentBranch : currentBranch || 'staging';
-		const baseUrl = env === 'production' ? prodUrl : stagingUrl;
 		return {
 			id: `git-${shortSha}`,
 			env,
@@ -108,7 +106,7 @@ function buildDeploys(repoRoot: string, currentEnv: 'local' | 'staging' | 'produ
 			prNumber: prMatch ? Number(prMatch[1]) : undefined,
 			commitUrl: fullSha ? `${REPO_URL}/commit/${fullSha}` : undefined,
 			runUrl: `${REPO_URL}/actions`,
-			url: currentEnv === 'local' ? '/flows' : baseUrl,
+			url: currentEnv === 'local' ? '/flows' : prodUrl,
 			deployedBy: index === 0 ? (currentEnv === 'local' ? 'local dev' : 'github-actions[bot]') : 'github-actions[bot]',
 			current: index === 0,
 		};

@@ -354,6 +354,27 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(headers.get('x-asset-path')).toBe('waitlist%2Fhero.mp4');
 	});
 
+	it('gives a workspace’s preview host to the workspace, socket included, and never to Nomi', async () => {
+		const label = '11111111222233334444555555555555';
+		const socket = /** @type {Response} */ (/** @type {unknown} */ ({ status: 101, webSocket: makeFakeSocket() }));
+		const fetcher = vi.fn(async (_url, init) => (new Headers(init.headers).get('upgrade') ? socket : new Response('vite')));
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+		const host = `https://${label}-preview.nomi.test`;
+		const previews = { ...env, PREVIEW_HOST_SUFFIX: '-preview.nomi.test' };
+		const cookie = '__Host-nomi-preview=g.1.x';
+
+		const asset = await handler.fetch(new Request(`${host}/@vite/client`, { headers: { cookie } }), previews, {});
+		expect(await asset.text(), 'the dev server’s own paths are not probes here').toBe('vite');
+		expect(String(fetcher.mock.calls[0][0])).toBe('https://api.nomi.test/api/projects/11111111-2222-3333-4444-555555555555/sandbox/preview/@vite/client');
+		const upgraded = await handler.fetch(new Request(`${host}/?token=t`, { headers: { cookie, origin: host, upgrade: 'websocket', 'sec-websocket-protocol': 'vite-hmr' } }), previews, {});
+		expect(upgraded).toBe(socket);
+		const sent = new Headers(fetcher.mock.calls[1][1].headers);
+		expect([sent.get('x-nomi-preview-grant'), sent.get('sec-websocket-protocol')]).toEqual(['g.1.x', 'vite-hmr']);
+		expect((await handler.fetch(new Request('https://nothing-preview.nomi.test/'), previews, {})).status).toBe(404);
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+	});
+
 	it('delegates normal requests to SvelteKit', async () => {
 		const handler = createCloudflareHandler(fallback);
 		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});

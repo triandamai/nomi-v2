@@ -7,12 +7,12 @@ import type { SandboxStatus } from '$lib/adapters/api';
 /** `building`: the crew hasn't finished a first build, so there is nothing to start yet. */
 export type SandboxPhase = 'loading' | 'building' | 'waking' | 'starting' | 'running' | 'stopped' | 'failed';
 
-/** The address if it's a real https URL, else null (never a `javascript:` or `data:` frame). */
+/** The address if it's a real https URL (or this computer's), else null: never a `javascript:` or `data:` frame. */
 export function safePreviewUrl(url: string | null): string | null {
 	if (!url) return null;
-	if (url.startsWith('/') && !url.startsWith('//')) return url;
 	try {
-		return new URL(url).protocol === 'https:' ? url : null;
+		const { protocol, hostname } = new URL(url);
+		return protocol === 'https:' || (protocol === 'http:' && hostname.endsWith('.localhost')) ? url : null;
 	} catch {
 		return null;
 	}

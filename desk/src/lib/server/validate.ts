@@ -118,10 +118,10 @@ export function parseBranchInput(b: Body): Result<BranchInput> {
 	return done({ kind: kind ?? 'staging', version, source }, errors);
 }
 
-export type DraftInput = { category: 'platform' | 'desk'; branch: string; followUp?: ReleaseFollowUp } | { category: 'native'; branch: string; version: string; buildType: 'release' | 'debug' };
+export type DraftInput = { category: Exclude<ReleaseCategory, 'native'>; branch: string; followUp?: ReleaseFollowUp } | { category: 'native'; branch: string; version: string; buildType: 'release' | 'debug' };
 export function parseDraftInput(b: Body): Result<DraftInput> {
 	const errors: Record<string, string> = {};
-	const category: ReleaseCategory = oneOf(b.category, ['platform', 'desk', 'native'] as const) ?? 'platform';
+	const category: ReleaseCategory = oneOf(b.category, ['platform', 'desk', 'native', 'refs', 'gallery'] as const) ?? 'platform';
 	const branch = text(b.branch, 200);
 	if (!branch) errors.branch = 'Pick a branch.';
 	if (category !== 'native') {

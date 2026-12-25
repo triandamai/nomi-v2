@@ -289,7 +289,7 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
-pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly"];
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
 /// `fly` Machines). Relay + Postgres stay on Shipyard.
@@ -310,6 +310,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("fly_runtime_image", "FLY_APPS_RUNTIME_IMAGE", Kind::Text),
         field("fly_memory_mb", "FLY_APPS_MEMORY_MB", Kind::Number),
         field("fly_api_base", "FLY_APPS_API_BASE", Kind::Text),
+        field("gcp_service_account_key", "GCP_APPS_SERVICE_ACCOUNT_KEY", Kind::Secret),
+        field("gcp_region", "GCP_APPS_REGION", Kind::Text),
+        field("gcp_image_repository", "GCP_APPS_IMAGE_REPOSITORY", Kind::Text),
+        field("gcp_memory_mb", "GCP_APPS_MEMORY_MB", Kind::Number),
+        field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
+        field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
+        field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        saved_only("gcp_max_apps", Kind::Number),
+        saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
@@ -328,6 +337,9 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
         field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
         field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
         field("shipyard_builder_key", "SHIPYARD_BUILD_RUNNER_KEY", Kind::Secret),
+        field("shipyard_registry_url", "SHIPYARD_REGISTRY_URL", Kind::Domain),
+        field("shipyard_registry_key", "SHIPYARD_REGISTRY_KEY", Kind::Secret),
+        saved_only("shipyard_registry_repository", Kind::Text),
     ],
 };
 
@@ -874,6 +886,7 @@ pub enum HostingProvider {
     Shipyard,
     Cloudflare,
     Fly,
+    CloudRun,
 }
 
 impl HostingProvider {
@@ -882,6 +895,7 @@ impl HostingProvider {
             "shipyard" => Some(Self::Shipyard),
             "cloudflare" => Some(Self::Cloudflare),
             "fly" => Some(Self::Fly),
+            "cloud_run" => Some(Self::CloudRun),
             _ => None,
         }
     }
@@ -891,6 +905,7 @@ impl HostingProvider {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => "cloudflare",
             Self::Fly => "fly",
+            Self::CloudRun => "cloud_run",
         }
     }
 }
@@ -1138,6 +1153,18 @@ mod tests {
     }
 
     #[test]
+    fn build_runner_registry_fields_are_secret_scoped_and_saved() {
+        let section = section_named("build_runner").expect("build runner config is registered");
+        let host = section.fields.iter().find(|field| field.name == "shipyard_registry_url").unwrap();
+        let key = section.fields.iter().find(|field| field.name == "shipyard_registry_key").unwrap();
+        let repo = section.fields.iter().find(|field| field.name == "shipyard_registry_repository").unwrap();
+        assert_eq!(host.env, Some("SHIPYARD_REGISTRY_URL"));
+        assert_eq!(key.env, Some("SHIPYARD_REGISTRY_KEY"));
+        assert_eq!(key.kind, Kind::Secret);
+        assert_eq!(repo.env, None);
+    }
+
+    #[test]
     fn hosting_and_build_runner_sections_order_primary_and_fallbacks() {
         let default_hosting = Section::default();
         assert_eq!(hosting_provider(&default_hosting), HostingProvider::Shipyard);
@@ -1148,6 +1175,11 @@ mod tests {
         assert_eq!(hosting_provider(&fly_hosting), HostingProvider::Fly);
         assert_eq!(hosting_provider(&fly_hosting).name(), "fly");
         assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        let cloud_run = Section::from_pairs([("provider", "cloud_run")]);
+        assert_eq!(hosting_provider(&cloud_run), HostingProvider::CloudRun);
+        assert_eq!(HostingProvider::CloudRun.name(), "cloud_run");
+        let key = HOSTING.fields.iter().find(|f| f.name == "gcp_service_account_key").expect("Google's key is set in Admin");
+        assert_eq!(key.kind, Kind::Secret);
         assert_eq!(HostingProvider::from_name("unknown"), None);
 
         let default_runners = Section::default();

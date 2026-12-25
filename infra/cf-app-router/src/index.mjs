@@ -55,6 +55,20 @@ function isMissingWorkerError(err) {
 	);
 }
 
+function originUrl(origin, requested) {
+	try {
+		const base = new URL(origin);
+		if (base.protocol !== 'https:') return null;
+		const target = new URL(requested);
+		target.protocol = 'https:';
+		target.host = base.host;
+		target.port = base.port;
+		return target.href;
+	} catch {
+		return null;
+	}
+}
+
 const KV_READ_OPTIONS = { type: 'json', cacheTtl: 60 };
 
 async function resolveRoute(hostname, baseDomain, kv) {
@@ -99,12 +113,30 @@ export default {
 			});
 		}
 
+		let origin = null;
 		if (env.APP_ROUTES) {
 			const appState = await env.APP_ROUTES.get(`app:${resolved.slug}`, KV_READ_OPTIONS).catch(() => null);
 			if (appState && typeof appState === 'object' && appState.offline) {
 				return statusPage(503, 'App is offline', 'The owner has taken this app offline.', {
 					'retry-after': '60',
 				});
+			}
+			origin = appState?.origin ?? null;
+		}
+
+		const headers = new Headers(request.headers);
+		headers.set('x-forwarded-host', hostname);
+		headers.set('x-forwarded-proto', url.protocol.replace(':', '') || 'https');
+
+		if (origin) {
+			const target = originUrl(origin, url);
+			if (!target) {
+				return statusPage(502, 'App unavailable', 'The app could not be reached right now.');
+			}
+			try {
+				return await fetch(new Request(target, new Request(request, { headers, redirect: 'manual' })));
+			} catch {
+				return statusPage(502, 'App failed to respond', 'The app could not be reached right now.');
 			}
 		}
 
@@ -118,9 +150,6 @@ export default {
 			return statusPage(502, 'App unavailable', 'The app could not be reached right now.');
 		}
 
-		const headers = new Headers(request.headers);
-		headers.set('x-forwarded-host', hostname);
-		headers.set('x-forwarded-proto', url.protocol.replace(':', '') || 'https');
 		const forwardedRequest = new Request(request, { headers });
 
 		try {

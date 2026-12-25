@@ -19,9 +19,15 @@
 			"/unsubscribe/*/one-click",
 			"/chat/*/ws",
 			"/projects/*/ws",
-			"/projects/*/sandbox/preview/*",
 			"/activity/ws",
-			"/admin/agents/ws"
+			"/admin/agents/ws",
+			"/favicon*",
+			"/icon-*",
+			"/apple-touch-icon.png",
+			"/og-image.png",
+			"/site.webmanifest",
+			"/push-worker.js",
+			"/brand/*"
 		]
 	},
 	"observability": {
