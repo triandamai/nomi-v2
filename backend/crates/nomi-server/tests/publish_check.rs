@@ -229,6 +229,21 @@ async fn a_publish_that_is_tried_again_doubles_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_live_menu_is_the_one_the_owner_sees_and_not_the_one_koda_started_with(pool: PgPool) {
+    let migration = "create table menu (id uuid primary key default gen_random_uuid(), name text not null, price integer not null); \
+        alter table menu enable row level security; create policy see on menu for select using (true); \
+        insert into menu (name, price) values ('Es Kopi Susu', 18000), ('Teh Tarik', 12000);";
+    let shop = Shop::open(pool, migration).await;
+    shop.data.run("production", migration).await;
+    shop.data.run("dev", "update menu set price = 20000 where name = 'Es Kopi Susu'; delete from menu where name = 'Teh Tarik';").await;
+
+    let (status, body) = shop.publish(json!(["menu"])).await;
+
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(shop.data.all("select name, price from production.menu").await, json!([{ "name": "Es Kopi Susu", "price": 20000 }]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_failed_check_leaves_the_old_version_online(pool: PgPool) {
     let shop = Shop::open(pool, OPEN).await;
     shop.went_live().await;

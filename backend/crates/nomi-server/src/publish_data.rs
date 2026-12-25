@@ -277,9 +277,13 @@ pub(crate) async fn copy(state: &impl ShipyardAccess, project_id: Uuid, tables: 
     let to = relay.backend(project_id).await.map_err(relay_error).map_err(said)?;
     let (Some(from), Some(to)) = (from.environment(DEV), to.environment(PRODUCTION)) else { return Err("the live database has no address yet".to_string()) };
     let mut moving = Moving { data: &data, live: relay, from, to, project_id, pictures: BTreeSet::new() };
+    let order = in_order(&chosen, &facts);
+    for name in order.iter().rev() {
+        moving.clear(name).await;
+    }
     let mut brought = 0;
-    for name in in_order(&chosen, &facts) {
-        brought += moving.table(&facts[&name], &chosen).await.map_err(said)?;
+    for name in &order {
+        brought += moving.table(&facts[name], &chosen).await.map_err(said)?;
     }
     moving.pictures().await;
     Ok(brought)
@@ -331,6 +335,12 @@ impl Moving<'_> {
             rows(&self.live, self.project_id, PRODUCTION, &sql, false).await?;
         }
         Ok(brought)
+    }
+
+    async fn clear(&self, name: &str) {
+        if let Err(why) = self.live.query(self.project_id, PRODUCTION, &format!("delete from {}", quoted(name)), false).await {
+            tracing::warn!(project_id = %self.project_id, table = name, %why, "what the setup put in a live table stays next to the owner's rows");
+        }
     }
 
     async fn is_empty(&self, table: &str) -> Result<bool, ApiError> {
