@@ -1274,6 +1274,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/onboarding/complete",
             post(crate::routes::onboarding::complete),
         )
+        .route("/api/onboarding/later", post(crate::routes::onboarding::answer_later))
         .route(
             "/api/public/profile/:username",
             get(profile_routes::get_public_profile),
