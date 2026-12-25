@@ -2305,7 +2305,7 @@ const server = createServer((req, res) => {
 				};
 				if (req.method === 'GET') {
 					return sendJson(res, 200, {
-						branding: ensureBranding(),
+						...ensureBranding(),
 						can_hide_badge: true,
 						plan_slug: 'pro',
 						plan_name: 'Pro',
@@ -2327,7 +2327,7 @@ const server = createServer((req, res) => {
 						if ('branding_accent' in body) current.branding_accent = body.branding_accent ? String(body.branding_accent).trim() : null;
 						if ('show_nomi_badge' in body) current.show_nomi_badge = Boolean(body.show_nomi_badge);
 						sendJson(res, 200, {
-							branding: current,
+							...current,
 							can_hide_badge: true,
 							plan_slug: 'pro',
 							plan_name: 'Pro',
