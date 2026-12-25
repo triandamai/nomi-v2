@@ -68,6 +68,25 @@ export const MOVES = [
 	category('one-product-page', 'One product, one page', 'One product fills the page with its facts beside it.'),
 ] as const satisfies readonly Category[];
 
+export const USES = [
+	category('take-orders', 'Take orders', 'A cashier or waiter picks items and takes the payment.'),
+	category('see-numbers', 'See numbers', 'Totals, charts and reports.'),
+	category('manage-list', 'Manage a list', 'Many records of one kind in rows or a table: stock, customers, orders, members.'),
+	category('book', 'Book', 'Pick a date, time, seat, room, table or appointment.'),
+	category('browse-and-buy', 'Browse and buy', 'People look through products, homes, jobs or places, and pick or buy one.'),
+	category('pay', 'Pay', 'A wallet, card, transfer, bill or invoice.'),
+	category('plan-work', 'Plan work', 'Tasks, projects and calendars.'),
+	category('read', 'Read', 'Articles, news, notes and books.'),
+	category('learn', 'Learn', 'Lessons, courses and progress.'),
+	category('talk', 'Talk', 'Chat, mail, comments and assistants.'),
+	category('make', 'Make or edit', 'An editor or tool where a person makes or changes something.'),
+	category('control', 'Control', 'Switch or set a device, music, an alarm or settings.'),
+	category('play', 'Play', 'Games and quizzes.'),
+	category('present', 'Present', 'A public page that presents a company, product, person, place or event.'),
+	category('join', 'Join', 'Sign up, sign in, or fill in a form.'),
+	category('move', 'Move', 'Maps, deliveries and trips.'),
+] as const satisfies readonly Category[];
+
 export const SUBJECTS = [
 	category('culture', 'Culture', 'Art, film, books and design itself.'),
 	category('tech', 'Technology', 'Technology and software.'),
@@ -171,6 +190,7 @@ export const TOPICS = [
 
 export const GROUPS = {
 	kind: { label: 'Type', options: KINDS, picks: 'any' },
+	uses: { label: 'What people do', options: USES, picks: 'any' },
 	topics: { label: 'Topic', options: TOPICS, picks: 'any' },
 	styles: { label: 'Style', options: STYLES, picks: 'all' },
 	moves: { label: 'Way to build', options: MOVES, picks: 'all' },

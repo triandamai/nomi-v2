@@ -17,6 +17,8 @@
 		"check": "svelte-kit sync && node scripts/check.mjs",
 		"test": "vitest run --no-file-parallelism",
 		"import": "node --env-file-if-exists=.env scripts/import.ts",
+		"write-notes": "node --env-file-if-exists=.env scripts/write-notes.ts",
+		"import-notes": "node --env-file-if-exists=.env scripts/import-notes.ts",
 		"start": "node build/index.js"
 	},
 	"devDependencies": {

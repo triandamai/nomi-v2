@@ -22,6 +22,10 @@ const FOR_CODE: &[&str] = &[
     "sparkle_icon",
     "initials_avatar",
     "placeholder_copy",
+    "space_inside",
+    "one_owner_of_space",
+    "crowded_row",
+    "squeezed_list",
     "clipped",
     "sideways_scroll",
     "broken_images",
@@ -204,6 +208,26 @@ pub static RULES: &[CraftRule] = &[
         lesson: "Check that every image loads in the built page before calling it done.",
         said_by: &["broken image(s)"],
     },
+    CraftRule {
+        slug: "space_inside",
+        lesson: "Keep space between the edge of every box and what is in it: 16 in a card or panel, 24 in a dialog or sheet, and 16 at both sides of a phone screen.",
+        said_by: &["touches the edge"],
+    },
+    CraftRule {
+        slug: "one_owner_of_space",
+        lesson: "Let the box give the space and the parts inside none at its edge. Check it again after every rewrite, because that is when it gets lost.",
+        said_by: &[],
+    },
+    CraftRule {
+        slug: "crowded_row",
+        lesson: "On a phone a row holds one text and at most two small controls. Move the rest to a second line or a menu, so no text lies on another.",
+        said_by: &["lies on top of"],
+    },
+    CraftRule {
+        slug: "squeezed_list",
+        lesson: "In a panel with a list, a total and a button only the list scrolls. It keeps room for two rows, and the total and the button stay in view on a low screen.",
+        said_by: &["has no room left"],
+    },
 ];
 
 #[cfg(test)]
@@ -215,6 +239,7 @@ mod tests {
         let rules = super::for_code();
         assert_eq!(rules.lines().count(), super::FOR_CODE.len(), "every rule he is given exists");
         assert!(!rules.contains("fit_content") && !rules.contains("canvas"), "nothing that only makes sense on her canvas");
+        assert!(rules.contains("the edge of every box") && rules.contains("It keeps room for two rows"), "{rules}");
     }
 
     use super::*;

@@ -174,6 +174,21 @@ async fn setting_accent_color_does_not_clobber_theme_and_vice_versa(pool: PgPool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn saving_another_setting_does_not_pick_a_time_zone(pool: PgPool) {
+    let router = build_router(test_state(pool));
+    let token = register_and_login(router.clone(), "wulan@example.com").await;
+
+    let (_, saved) = json_request(router.clone(), "PUT", "/api/preferences", json!({ "theme": "dark" }), Some(&token)).await;
+    let (_, read) = json_request(router.clone(), "GET", "/api/preferences", Value::Null, Some(&token)).await;
+    assert_eq!((&saved["has_stored_timezone"], &read["has_stored_timezone"]), (&json!(false), &json!(false)));
+
+    let (_, saved) = json_request(router.clone(), "PUT", "/api/preferences", json!({ "timezone": "Asia/Jakarta" }), Some(&token)).await;
+    let (_, read) = json_request(router, "GET", "/api/preferences", Value::Null, Some(&token)).await;
+    assert_eq!((&saved["has_stored_timezone"], &read["has_stored_timezone"]), (&json!(true), &json!(true)));
+    assert_eq!(read["timezone"], "Asia/Jakarta");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn every_new_theme_can_be_saved(pool: PgPool) {
     let router = build_router(test_state(pool));
     let token = register_and_login(router.clone(), "themes@example.com").await;

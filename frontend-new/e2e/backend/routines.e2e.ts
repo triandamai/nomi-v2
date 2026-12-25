@@ -11,6 +11,7 @@ const panel = (page: Page, name: string) => page.getByRole('dialog', { name, exa
 const planned = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^${name}, .*planned$`) }).first();
 const make = async (account: Account, name: string, extra: Record<string, unknown> = {}) =>
 	(await (await api(account, '/api/routines', { method: 'POST', body: JSON.stringify({ name, instruction: 'List the invoices nobody paid yet.', agent: 'money', repeat: 'daily', time: '08:00', ...extra }) })).json()) as Listed;
+const MODEL_FAILS = '__SIMULATE_TURN_FAILURE__';
 const comingWeek = () => `/schedule?date=${new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)}`;
 
 async function openRoutines(page: Page) {
@@ -123,7 +124,7 @@ test('work that needs an OK is approved right where it waits', async ({ page, co
 
 test('a test run is confirmed first, then starts', async ({ page, context }) => {
 	const account = await createAccount();
-	const { id } = await make(account, 'Morning sales');
+	const { id } = await make(account, 'Morning sales', { instruction: MODEL_FAILS });
 	await finishRun(id, { status: 'done', summary: 'Rp 1.250.000 from 9 orders.', hoursAgo: 0 });
 	await signInAs(context, account);
 	await openRoutines(page);

@@ -24,7 +24,7 @@ async function call<T>(event: ApiEvent, path: string, init?: RequestInit): Promi
 		const said = await readApiError(response);
 		return {
 			ok: false,
-			problem: { status: said.status, message: said.message, ...(said.code && { code: said.code }), ...(said.models && { models: said.models }) },
+			problem: { status: said.status, message: said.message, ...(said.code && { code: said.code }), ...(said.room !== undefined && { room: said.room }), ...(said.models && { models: said.models }) },
 		};
 	}
 	const text = await response.text().catch(() => '');
@@ -63,7 +63,7 @@ export async function act<T = unknown>(event: ApiEvent, action: string, path: st
 
 /** A form's own refusal, before anything is sent (a missing name, a number that isn't one). */
 export function refuse(action: string, message: string, extra: Record<string, unknown> = {}) {
-	return fail(400, { action, ok: false as const, problem: { status: 400, message, code: 'invalid' }, ...extra });
+	return fail(400, { action, ok: false as const, problem: { status: 400, message, code: 'invalid' } as Problem, ...extra });
 }
 
 /** A form field, trimmed; empty when it isn't there. */

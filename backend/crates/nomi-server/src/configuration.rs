@@ -167,6 +167,10 @@ impl std::fmt::Debug for SandboxConfig {
     }
 }
 
+pub async fn new_people_a_day() -> Option<i64> {
+    sandbox_config().await.map(|sandboxes| i64::from(sandboxes.starts_per_hour))
+}
+
 /// The sandbox settings, or `None` (use WebContainer) unless the switch is on, the active
 /// provider is enabled, and its key is set.
 pub async fn sandbox_config() -> Option<SandboxConfig> {

@@ -323,6 +323,12 @@ pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
 
 /// `read_design_skill`: a skill (or one of its references), an area's index (`index:<area>`),
 /// a keyword search (`search:<keywords>`), or the list of areas (`index`).
+pub fn taste_fonts() -> Vec<String> {
+    let Ok(table) = read_design_skill(&serde_json::json!({ "topic": "sora-taste", "reference": "fonts" })) else { return Vec::new() };
+    let rows = table.lines().filter_map(|line| line.strip_prefix("| ")?.split('|').next());
+    rows.map(str::trim).filter(|font| *font != "Font").map(str::to_string).collect()
+}
+
 pub fn read_design_skill(input: &Value) -> Result<String, String> {
     let text = |field: &str| input.get(field).and_then(Value::as_str).map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
     let Some(topic) = text("topic") else {
@@ -685,6 +691,7 @@ mod tests {
         }
         let names: HashSet<&str> = rows.iter().map(|row| row[0]).collect();
         assert_eq!(names.len(), 40, "no font is listed twice");
+        assert_eq!(taste_fonts(), rows.iter().map(|row| row[0]).collect::<Vec<_>>());
         assert!(fonts.contains("Use Google Fonts only"));
     }
 
@@ -735,8 +742,11 @@ mod tests {
         let craft = read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
         assert!(craft.contains("3 seconds") || craft.contains("three seconds"), "sora-craft includes Taste Skill 2.6 opening clarity");
         let layout = read_design_skill(&json!({"topic": "sora-craft", "reference": "typography-and-layout"})).unwrap();
+        assert!(layout.contains("`space-and-boxes`"), "the layout guide points at the one table of gaps");
+        let space = read_design_skill(&json!({"topic": "sora-craft", "reference": "space-and-boxes"})).unwrap();
         for relationship in ["Two parts of one fact", "One labels the other", "Siblings in one group", "Different groups", "Different sections", "Different regions of the page"] {
-            assert!(layout.contains(relationship), "the layout guide covers {relationship:?}");
+            assert!(space.contains(relationship), "the space guide covers {relationship:?}");
+            assert!(!layout.contains(relationship), "and is the only one that holds it");
         }
         assert!(!layout.contains("gap: 12"), "the layout guide agrees with the spacing steps");
         let handoff = read_design_skill(&json!({"topic": "components-handoff"})).unwrap();

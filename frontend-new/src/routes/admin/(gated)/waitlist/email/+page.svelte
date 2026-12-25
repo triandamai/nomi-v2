@@ -13,6 +13,7 @@
 	import ConfirmDialog from '$lib/ds/admin/ConfirmDialog.svelte';
 	import AdminTable, { type TableColumn } from '$lib/ds/admin/AdminTable.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
+	import Toggle from '$lib/ds/inputs/Toggle.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
@@ -34,6 +35,13 @@
 	let bodyValue = $state('');
 	let actionLabelValue = $state('');
 	let actionUrlValue = $state('');
+	let opensNomi = $state(false);
+
+	function openNomi(on: boolean) {
+		if (!on || actionUrlValue) return;
+		actionUrlValue = '/sign-in';
+		actionLabelValue ||= m.admin_waitlist_opens_action();
+	}
 
 	function loadCeoPreset() {
 		senderValue = 'ceo';
@@ -108,6 +116,14 @@
 							<TextField label={m.admin_waitlist_limit()} name="limit" placeholder="500" mono autocomplete="off" helper={m.admin_waitlist_limit_helper()} smallHelper />
 						</div>
 					</fieldset>
+					<div class="flex items-start justify-between gap-4 rounded-md p-4 outline -outline-offset-1 outline-border">
+						<div class="flex min-w-0 flex-col gap-1">
+							<span class="text-ui text-text">{m.admin_waitlist_opens()}</span>
+							<span class="text-caption text-text-2">{m.admin_waitlist_opens_helper()}</span>
+						</div>
+						<Toggle label={m.admin_waitlist_opens()} bind:checked={opensNomi} onchange={openNomi} />
+						{#if opensNomi}<input type="hidden" name="opens_nomi" value="on" />{/if}
+					</div>
 				</div>
 				{#if form?.action === 'draft' && form.ok}
 					{@const drafted = form.data as { wave: number; reach: number }}
@@ -126,7 +142,13 @@
 		{:else if form?.action === 'send'}
 			<Notice
 				kind={form.ok ? 'success' : 'error'}
-				text={form.ok ? m.admin_waitlist_queued({ count: number((form.data as { queued: number }).queued) }) : form.problem?.code === 'already_sent' ? m.admin_waitlist_already_sent() : m.admin_waitlist_action_failed()}
+				text={form.ok
+					? m.admin_waitlist_queued({ count: number((form.data as { queued: number }).queued) })
+					: form.problem?.code === 'already_sent'
+						? m.admin_waitlist_already_sent()
+						: form.problem?.code === 'too_many_today'
+							? m.admin_waitlist_too_many({ room: number(form.problem.room ?? 0) })
+							: m.admin_waitlist_action_failed()}
 			/>
 		{/if}
 		{#if data.campaigns.ok}
@@ -147,6 +169,9 @@
 									<span>{dateTime(row.sent_at ?? row.created_at, language)}</span>
 									{#if row.sender === 'ceo'}
 										<span class="rounded bg-accent-bg px-1.5 py-0.5 text-accent">{m.admin_waitlist_sender_badge_ceo()}</span>
+									{/if}
+									{#if row.opens_nomi}
+										<span class="rounded bg-surface-2 px-1.5 py-0.5 text-text-2">{m.admin_waitlist_opens_badge()}</span>
 									{/if}
 								</span>
 							</span>
@@ -184,7 +209,7 @@
 <ConfirmDialog
 	bind:open={confirming}
 	title={m.admin_waitlist_send_title({ wave: String(sending?.wave ?? '') })}
-	body={m.admin_waitlist_send_body({ subject: sending?.subject ?? '' })}
+	body={sending?.opens_nomi ? m.admin_waitlist_send_opens_body({ subject: sending.subject }) : m.admin_waitlist_send_body({ subject: sending?.subject ?? '' })}
 	confirmLabel={m.admin_waitlist_send_confirm()}
 	cancelLabel={m.admin_cancel()}
 	onconfirm={() => {

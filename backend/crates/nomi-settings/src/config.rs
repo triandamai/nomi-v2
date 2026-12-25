@@ -125,17 +125,20 @@ pub const SMTP: SectionDef = SectionDef {
 };
 
 pub const BUILD_ORDERS: &[&str] = &["relay", "build_first"];
+pub const LAUNCH_GROUPS: &[&str] = &["staff", "playground", "waitlist", "everyone"];
 
 pub const AGENT_LOOP: SectionDef = SectionDef {
     name: "agent_loop",
     fields: &[
         field("turn_concurrency", "TURN_CONCURRENCY", Kind::Number),
         field("build_concurrency", "BUILD_CONCURRENCY", Kind::Number),
+        field("requests_per_provider", "MODEL_REQUESTS_AT_ONCE", Kind::Number),
         field("turn_time_limit_secs", "TURN_TIME_LIMIT_SECS", Kind::Number),
         field("delegation_time_limit_secs", "DELEGATION_TIME_LIMIT_SECS", Kind::Number),
         // How many of a project's issues the crew works at once (issue board → Ready to dev).
         saved_only("issues_per_project", Kind::Number),
         field("build_order", "NEW_PROJECT_BUILD_ORDER", Kind::Choice(BUILD_ORDERS)),
+        field("build_first_for", "BUILD_FIRST_FOR", Kind::Choice(LAUNCH_GROUPS)),
     ],
 };
 
@@ -926,9 +929,26 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
     }
 }
 
-pub async fn new_project_build_order() -> &'static str {
-    let chosen = current(&AGENT_LOOP).await.get("build_order");
-    BUILD_ORDERS.iter().find(|order| chosen.as_deref() == Some(**order)).copied().unwrap_or(BUILD_ORDERS[0])
+pub async fn build_first_is_on() -> bool {
+    current(&AGENT_LOOP).await.get("build_order").as_deref() == Some("build_first")
+}
+
+pub async fn new_project_build_order(db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
+    build_order_from(&current(&AGENT_LOOP).await, db, user_id).await
+}
+
+/// The build order `section` (the `agent_loop` section) gives `user_id`'s new projects.
+pub async fn build_order_from(section: &Section, db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
+    if section.get("build_order").as_deref() != Some("build_first") {
+        return Ok("relay");
+    }
+    let included = match section.get("build_first_for").as_deref() {
+        Some(group @ ("staff" | "playground" | "waitlist")) => {
+            sqlx::query_scalar("SELECT nomi_in_launch_group($1, $2)").bind(user_id).bind(group).fetch_one(db).await?
+        }
+        _ => true,
+    };
+    Ok(if included { "build_first" } else { "relay" })
 }
 
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {

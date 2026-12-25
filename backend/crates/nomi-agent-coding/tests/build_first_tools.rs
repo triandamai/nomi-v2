@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_agent_coding::{catalog_tools, CodingAgent};
-use nomi_agent_core::app_check::{AppCheck, PageCheck, PageProblem};
+use nomi_agent_core::app_check::{AppCheck, LayoutFault, PageCheck, PageProblem, Viewport};
 use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
 use nomi_agent_core::sandbox_ops::{SandboxOps, WakeOutcome};
 use nomi_agent_core::{ContentBlock, Db, SubAgent, ToolContext, ToolOutcome};
@@ -317,6 +317,24 @@ async fn after_two_rounds_the_open_problems_are_named(pool: PgPool) {
 
     let next = build.asks("Benerin menunya").await;
     assert!(build.says_ready(next, &iris).await.is_err(), "a new message starts over");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_layout_mistake_goes_back_once_and_never_to_the_person(pool: PgPool) {
+    let untidy = || app(vec![PageProblem::Layout { fault: LayoutFault::TouchesTheEdge, on: Viewport::Desktop, what: vec!["div class=\"order\" \"Pesanan\"".into()] }]);
+    let (build, _) = Build::opening(&pool, [untidy(), untidy()]).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let iris = says("OK");
+    let refused = build.says_ready(turn, &iris).await.unwrap_err();
+    assert!(refused.contains("on a computer: something touches the edge of its box") && refused.contains("class=\"order\""), "{refused}");
+    assert!(iris.received_requests.lock().unwrap().is_empty());
+
+    let posted = build.says_ready(turn, &iris).await.unwrap();
+    assert!(problems_of(&posted).is_empty(), "the app works, so the person isn't told it is broken");
+    assert_eq!(build.status().await, "ready");
+    assert_eq!(iris.received_requests.lock().unwrap().len(), 1, "a layout mistake doesn't take Iris's look away");
+    let kept: Vec<(i32, bool)> = sqlx::query_as("SELECT cardinality(problems), sent_back FROM app_checks WHERE project_id = $1 AND looked_by = 'browser' ORDER BY created_at").bind(build.project).fetch_all(&pool).await.unwrap();
+    assert_eq!(kept, [(1, true), (1, false)]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

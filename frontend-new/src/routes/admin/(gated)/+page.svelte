@@ -14,6 +14,10 @@
 	let { data } = $props();
 
 	const language = getLocale();
+	const waiting = $derived(data.now?.waiting.reduce((sum, lane) => sum + lane.people, 0) ?? 0);
+	const longest = $derived(Math.max(0, ...(data.now?.waiting.map((lane) => lane.longest_seconds) ?? [])));
+	const refused = $derived(data.now?.refused.reduce((sum, one) => sum + one.refused, 0) ?? 0);
+	const oneDecimal = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
 	const tile = (value: number) => ({ value: compact(value, language), exact: full(value, language) });
 </script>
 
@@ -21,6 +25,18 @@
 
 {#if data.dashboard.ok}
 	{@const stats = data.dashboard.data}
+	{#if data.now}
+		{@const half = data.now.first_word_seconds.half}
+		<section aria-label={m.admin_now()} class="flex flex-col gap-3" data-testid="right-now">
+			<SectionLabel label={m.admin_now()} />
+			<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+				<StatTile label={m.admin_now_waiting()} value={full(waiting, language)} note={waiting > 0 ? m.admin_now_waiting_note({ count: full(longest, language) }) : m.admin_now_waiting_none()} live={waiting > 0} />
+				<StatTile label={m.admin_now_first_word()} value={half === null ? m.admin_now_nothing() : m.admin_now_seconds({ count: oneDecimal.format(half) })} note={m.admin_now_first_word_note()} />
+				<StatTile label={m.admin_now_refused()} value={full(refused, language)} note={m.admin_now_refused_note()} />
+				<StatTile label={m.admin_now_connections()} value={full(data.now.connections.in_use, language)} note={m.admin_now_connections_note({ count: full(data.now.connections.most, language) })} />
+			</div>
+		</section>
+	{/if}
 	<section aria-label={m.admin_overview_glance()} class="flex flex-col gap-3">
 		<SectionLabel label={m.admin_overview_glance()} />
 		<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">

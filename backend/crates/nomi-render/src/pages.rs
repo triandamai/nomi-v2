@@ -9,12 +9,15 @@ use crate::cdp::{CdpNetworkPolicy, CdpPage, UrlGuard};
 use crate::RenderError;
 
 const PAGE_OPENS_WITHIN: Duration = Duration::from_secs(25);
+const SETTLES_ON_A_NEW_SCREEN: Duration = Duration::from_millis(250);
+const LAYOUT_JS: &str = include_str!("layout.js");
 
 #[derive(Debug, Clone)]
 pub struct AppVisit {
     pub address: String,
     pub paths: Vec<String>,
     pub viewport: (u32, u32),
+    pub second_viewport: Option<(u32, u32)>,
     pub linked_pages: usize,
     pub pictures: usize,
 }
@@ -24,6 +27,14 @@ pub struct AppVisit {
 pub struct PageLink {
     pub to: String,
     pub label: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub on_the_edge: Vec<String>,
+    pub on_each_other: Vec<String>,
+    pub squeezed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -49,6 +60,10 @@ pub struct PageLook {
     pub errors: Vec<String>,
     pub wider_by: f64,
     pub sticks_out: Vec<String>,
+    #[serde(skip)]
+    pub layout: Layout,
+    #[serde(skip)]
+    pub layout_on_second: Layout,
     pub links: Vec<PageLink>,
     pub landed_on: String,
     pub asks_to_sign_in: bool,
@@ -135,7 +150,7 @@ async fn visit_each(page: &mut CdpPage, address: &Url, visit: &AppVisit) -> Resu
     let mut linked = 0;
     let mut looks = Vec::new();
     while let Some((path, asked_for)) = ahead.pop_front() {
-        let look = look_at(page, address, &path, asked_for, looks.len() < visit.pictures, visit.viewport).await?;
+        let look = look_at(page, address, &path, asked_for, looks.len() < visit.pictures, visit).await?;
         for link in &look.links {
             if linked < visit.linked_pages && known.insert(without_query(&link.to)) {
                 linked += 1;
@@ -152,7 +167,24 @@ fn without_query(path: &str) -> String {
     if path.is_empty() { "/".to_string() } else { path.to_string() }
 }
 
-async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool, picture: bool, (width, height): (u32, u32)) -> Result<PageLook, RenderError> {
+async fn measured(page: &mut CdpPage) -> Layout {
+    let measured = page.eval_json(LAYOUT_JS).await.map_err(|e| e.to_string()).and_then(|seen| serde_json::from_value(seen).map_err(|e| e.to_string()));
+    measured.unwrap_or_else(|why| {
+        tracing::warn!(%why, "a page's layout wasn't measured");
+        Layout::default()
+    })
+}
+
+async fn measured_on(page: &mut CdpPage, second: (u32, u32), first: (u32, u32)) -> Result<Layout, RenderError> {
+    page.set_viewport(second.0, second.1).await?;
+    tokio::time::sleep(SETTLES_ON_A_NEW_SCREEN).await;
+    let layout = measured(page).await;
+    page.set_viewport(first.0, first.1).await?;
+    Ok(layout)
+}
+
+async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool, picture: bool, visit: &AppVisit) -> Result<PageLook, RenderError> {
+    let (width, height) = visit.viewport;
     let here = PageLook { path: path.to_string(), asked_for, ..PageLook::default() };
     let target = address.join(path).ok().filter(|url| url.origin() == address.origin());
     let Some(target) = target else { return Ok(PageLook { left_the_app: true, ..here }) };
@@ -170,7 +202,12 @@ async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool,
     let look: PageLook = serde_json::from_value(seen).map_err(|e| RenderError::Failed(format!("the page couldn't be read: {e}")))?;
     let picture = if picture { page.screenshot_png_scaled(width, height, 1.0).await.ok() } else { None };
     let landed_elsewhere = without_query(&look.landed_on) != without_query(target.path());
-    Ok(PageLook { path: here.path, asked_for, picture, landed_elsewhere, ..look })
+    let layout = measured(page).await;
+    let layout_on_second = match visit.second_viewport {
+        Some(second) => measured_on(page, second, visit.viewport).await?,
+        None => Layout::default(),
+    };
+    Ok(PageLook { path: here.path, asked_for, picture, landed_elsewhere, layout, layout_on_second, ..look })
 }
 
 #[cfg(test)]
@@ -192,7 +229,7 @@ mod tests {
     async fn visit(server: &MockServer, paths: &[&str], linked_pages: usize) -> Option<Vec<PageLook>> {
         let chromium = find_chromium(None)?;
         let dir = tempfile::tempdir().unwrap();
-        let visit = AppVisit { address: server.uri(), paths: paths.iter().map(|p| p.to_string()).collect(), viewport: (390, 844), linked_pages, pictures: 1 };
+        let visit = AppVisit { address: server.uri(), paths: paths.iter().map(|p| p.to_string()).collect(), viewport: (390, 844), second_viewport: Some((1280, 640)), linked_pages, pictures: 1 };
         Some(visit_app(&chromium, dir.path(), &visit, std::sync::Arc::new(|_| Box::pin(async { Ok(()) }))).await.unwrap())
     }
 
@@ -236,6 +273,74 @@ mod tests {
         let Some(looks) = visit(&server, &["/laporan", "/masuk", "/pesanan", "/stok", "/pesan"], 0).await else { return };
         let told: Vec<(&str, bool, bool)> = looks.iter().map(|look| (look.path.as_str(), look.landed_elsewhere, look.asks_to_sign_in)).collect();
         assert_eq!(told, [("/laporan", true, true), ("/masuk", false, true), ("/pesanan", false, true), ("/stok", false, false), ("/pesan", false, false)]);
+    }
+
+    const KASIR: &str = "<style>*{box-sizing:border-box;margin:0} body{font:15px/1.4 sans-serif;padding:16px} .box{border:1px solid #ccc;border-radius:12px} .inside{padding:16px} button{padding:8px 12px}</style>";
+
+    #[tokio::test]
+    async fn a_box_or_a_screen_without_space_inside_is_seen() {
+        let order = "<h2>Pesanan</h2><p>Kopi hitam 2 x Rp 8.000</p><button>Bayar</button>";
+        let server = app(&[
+            ("/rapat", 200, &format!("{KASIR}<div class='box order'>{order}</div>")),
+            ("/lega", 200, &format!("{KASIR}<div class='box inside'>{order}</div>")),
+            ("/layar", 200, &format!("{KASIR}<main style='margin:0 -16px'><h1>Menu hari ini</h1><p>Kopi hitam</p><p>Es teh</p></main>")),
+            ("/lebar", 200, &format!("{KASIR}<div class='box' style='overflow:hidden'><img alt='Kopi' style='display:block;width:100%;height:120px' src='data:image/gif;base64,R0lGODlhAQABAAAAACw='><div class='inside'>{order}</div><div style='border-top:1px solid #ccc'><p style='padding:16px'>Buka 07.00</p></div></div>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/rapat", "/lega", "/layar", "/lebar"], 0).await else { return };
+        let edges: Vec<usize> = looks.iter().map(|look| look.layout.on_the_edge.len()).collect();
+        assert_eq!(edges, [1, 0, 1, 0], "{looks:#?}");
+        assert!(looks[0].layout.on_the_edge[0].contains("class=\"box order\"") && looks[0].layout.on_the_edge[0].contains("Pesanan"), "{:?}", looks[0].layout.on_the_edge);
+        assert!(looks[2].layout.on_the_edge[0].starts_with("the screen: h1 \"Menu hari ini\""), "{:?}", looks[2].layout.on_the_edge);
+    }
+
+    #[tokio::test]
+    async fn a_good_product_tile_and_a_field_are_left_alone() {
+        let tile = "<button style='width:160px;height:100px;padding:12px;background:#eee;border:0;border-radius:12px;text-align:left'>Kopi hitam<br>Rp 8.000</button>";
+        let field = "<input placeholder='Cari menu' style='width:100%;padding:8px 12px'>";
+        let flush = "<button style='width:100px'>Hapus</button>";
+        let server = app(&[
+            ("/petak", 200, &format!("{KASIR}{field}<p style='height:16px'></p>{tile} {tile}")),
+            ("/kotak", 200, &format!("{KASIR}<div class='box inside'>{field}<p>Menu</p>{tile}</div>")),
+            ("/tepi", 200, &format!("{KASIR}<div class='box' style='width:300px;height:120px'>{flush}<p style='padding:16px'>Kopi hitam</p></div>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/petak", "/kotak", "/tepi"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.on_the_edge.len()).collect::<Vec<_>>(), [0, 0, 1], "{looks:#?}");
+    }
+
+    #[tokio::test]
+    async fn texts_that_lie_on_each_other_are_seen() {
+        let row = |style: &str| format!("<div style='display:flex;width:300px;{style}'><div style='flex:1;min-width:0'><span style='white-space:nowrap'>Kopi robusta panas dengan gula aren asli</span></div><b>Rp 8.000</b></div>");
+        let server = app(&[
+            ("/tumpuk", 200, &format!("{KASIR}{}", row(""))),
+            ("/rapi", 200, &format!("{KASIR}{}", row("flex-wrap:wrap;flex-direction:column"))),
+            ("/lapis", 200, &format!("{KASIR}<p>Halaman di belakang</p><div style='position:fixed;inset:0;background:#fff;padding:16px'><p>Bayar pesanan</p></div>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/tumpuk", "/rapi", "/lapis"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.on_each_other.len()).collect::<Vec<_>>(), [1, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.on_each_other[0].contains("Kopi robusta") && looks[0].layout.on_each_other[0].contains("Rp 8.000"), "{:?}", looks[0].layout.on_each_other);
+    }
+
+    #[tokio::test]
+    async fn a_list_without_room_is_seen() {
+        let rows = "<p style='height:44px'>Kopi hitam</p>".repeat(6);
+        let panel = |high: u32| format!("<div class='box inside' style='display:flex;flex-direction:column;height:{high}px'><h2>Pesanan</h2><div class='daftar' style='flex:1;min-height:0;overflow-y:auto'>{rows}</div><button>Bayar</button></div>");
+        let server = app(&[("/sempit", 200, &format!("{KASIR}{}", panel(130))), ("/cukup", 200, &format!("{KASIR}{}", panel(400))), ("/pendek", 200, &format!("{KASIR}<div style='overflow-y:auto;height:40px'>Satu baris</div>"))]).await;
+        let Some(looks) = visit(&server, &["/sempit", "/cukup", "/pendek"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.squeezed.len()).collect::<Vec<_>>(), [1, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.squeezed[0].contains("class=\"daftar\""), "{:?}", looks[0].layout.squeezed);
+    }
+
+    #[tokio::test]
+    async fn a_mistake_that_only_a_computer_shows_is_seen_there() {
+        let page = format!("{KASIR}<style>.panel{{display:none}} @media (min-width:900px){{.panel{{display:block;width:360px}}}}</style><h1>Kasir</h1><aside class='box panel'><h2>Pesanan</h2><p>Belum ada pesanan</p><button>Bayar</button></aside>");
+        let server = app(&[("/", 200, &page), ("/lagi", 200, &page)]).await;
+        let Some(looks) = visit(&server, &["/", "/lagi"], 0).await else { return };
+        for look in &looks {
+            assert_eq!((look.layout.on_the_edge.len(), look.layout_on_second.on_the_edge.len()), (0, 1), "every page starts on the phone again: {look:?}");
+        }
     }
 
     #[tokio::test]

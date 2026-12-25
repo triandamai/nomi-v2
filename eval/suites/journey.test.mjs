@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { EXAMPLES, JOURNEY_PROMPTS, MOMENTS, checkJourneys, checkShop, formatJourneys, makeExamples, pagesOf, runJourney } from './journey.mjs';
+import { EXAMPLES, JOURNEY_PROMPTS, MOMENTS, checkJourneys, checkShop, formatJourneys, makeExamples, pagesOf, runJourney, runJourneySuite } from './journey.mjs';
 
 const seconds = { first_word: 4, opened: 6, preview_running: 90, first_page: 200, first_version: 600, first_link: null };
 const journey = (changes = {}) => ({ id: 'kasir', prompt: 'Bikin web kasir', seconds, stops: 2, costUsd: 0.4, pages: [{ path: '/', opens: true }], error: null, ...changes });
@@ -10,6 +10,11 @@ describe('the journey from prompt to first version', () => {
 	it('runs the six prompts', () => {
 		assert.equal(JOURNEY_PROMPTS.length, 6);
 		assert.equal(JOURNEY_PROMPTS[0].prompt, 'Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian');
+	});
+
+	it('a_missing_baseline_stops_the_run_before_it_costs_anything', async () => {
+		const client = new Proxy({}, { get: (_, name) => assert.fail(`the run used ${String(name)}`) });
+		await assert.rejects(runJourneySuite(client, { baseline: 'baselines/none.json', outDir: 'results' }, {}), /baselines\/none\.json/);
 	});
 
 	it('the_examples_on_home_are_built_from_the_sentences_home_shows', () => {

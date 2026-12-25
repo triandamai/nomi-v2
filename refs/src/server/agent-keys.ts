@@ -35,6 +35,13 @@ export async function turnOffKey(id: number, person: Person): Promise<void> {
 	await sql()`UPDATE agent_keys SET revoked_at = now() WHERE id = ${id} AND revoked_at IS NULL AND ${canManage(person)}`;
 }
 
+export const NEEDS_KEY = 'Send a working key from the People page: Authorization: Bearer refs_…';
+
+export async function agentFrom({ headers }: Request): Promise<Agent | null> {
+	const [, key] = headers.get('authorization')?.match(/^Bearer (\S+)$/i) ?? [];
+	return key ? recordKeyUse(key) : null;
+}
+
 export async function recordKeyUse(key: string): Promise<Agent | null> {
 	const [agent] = await sql()<Agent[]>`
 		UPDATE agent_keys SET uses = uses + 1, last_used_at = now() FROM people

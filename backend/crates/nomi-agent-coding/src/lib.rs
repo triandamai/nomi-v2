@@ -4,6 +4,7 @@
 
 pub mod brief;
 pub mod change_size;
+pub mod designs;
 pub mod files;
 pub mod guides;
 pub mod hand_edits;
@@ -26,7 +27,8 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
-use nomi_agent_core::project_name::{rename_project_tool_definition, RENAME_PROJECT_TOOL_NAME};
+use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
+use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
@@ -189,6 +191,7 @@ pub struct CodingAgent {
     relay_ops: SharedRelayOps,
     sandbox_ops: SharedSandboxOps,
     code_interactor: Option<SharedCodeInteractor>,
+    design_library: SharedDesignLibrary,
 }
 
 impl CodingAgent {
@@ -199,6 +202,7 @@ impl CodingAgent {
             relay_ops: std::sync::Arc::new(NoRelayOps),
             sandbox_ops: std::sync::Arc::new(NoSandboxOps),
             code_interactor: None,
+            design_library: std::sync::Arc::new(NoDesignLibrary),
         }
     }
 
@@ -219,6 +223,11 @@ impl CodingAgent {
     pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
         self.sandbox_ops = std::sync::Arc::new(CodeInteractorSandboxOps::new(interactor.clone()));
         self.code_interactor = Some(interactor);
+        self
+    }
+
+    pub fn with_design_library(mut self, design_library: SharedDesignLibrary) -> Self {
+        self.design_library = design_library;
         self
     }
 
@@ -304,8 +313,13 @@ impl SubAgent for CodingAgent {
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
         if name == RENAME_PROJECT_TOOL_NAME {
-            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?;
-            return renamed.map(ToolOutcome::text).ok_or_else(|| "this chat has no project to rename".to_string());
+            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?.ok_or("this chat has no project to rename")?;
+            let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
+                Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
+                _ => None,
+            };
+            let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, &input).await.map_err(|e| e.to_string())?;
+            return Ok(ToolOutcome::text([Some(renamed), database, designs].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
@@ -313,7 +327,11 @@ impl SubAgent for CodingAgent {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
         let outcome = if name == "read_guide" {
-            guides::read_guide(&input).map(ToolOutcome::text)?
+            let guide = guides::read_guide(&input)?;
+            ToolOutcome::text(match input["topic"].as_str().map(str::trim) {
+                Some("database") => relay::database_guide(conn, self.relay_ops.as_ref(), session_id, guide).await,
+                _ => guide,
+            })
         } else if name == ENSURE_DEV_MODE_TOOL_NAME {
             interactor::ensure_dev_mode_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else if name == GET_PREVIEW_URL_TOOL_NAME {
@@ -332,9 +350,9 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Vec<ToolDefinition> {
-        let mut tools = relay::chat_tools(conn, session_id, user_id, messages).await;
+        let mut tools = relay::chat_tools(conn, self.relay_ops.as_ref(), session_id, user_id, messages).await;
         if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
-            tools.extend([rename_project_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
+            tools.extend([name_new_app_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
         }
         tools
     }
@@ -378,10 +396,11 @@ impl SubAgent for CodingAgent {
         } else {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await
         };
-        Some(match flow {
-            Some(flow) => format!("{brief}\n\n{flow}"),
-            None => brief,
-        })
+        let look = designs::kept(conn, session_id).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, %session_id, "failed to read the designs an app was built from");
+            None
+        });
+        Some([Some(brief), flow, look].into_iter().flatten().collect::<Vec<_>>().join("\n\n"))
     }
 
     fn intent_label(&self) -> Cow<'static, str> {
@@ -469,9 +488,10 @@ mod tests {
     fn an_approved_design_is_matched_not_replaced_by_a_new_look() {
         let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).and_then(|rest| rest.split("\n").next()).unwrap();
         let approved = step.find("approved design").expect("step 5 says what to do with an approved design");
-        let pick = step.find("pick one direction").expect("and still picks a direction without one");
+        let pick = step.find("write the app's idea in one sentence").expect("and still needs an idea without one");
         assert!(approved < pick, "the approved design comes first: {step}");
-        assert!(step.contains("Otherwise"), "picking a direction is only for when there is no approved design: {step}");
+        assert!(step.contains("keep space inside every box"), "{step}");
+        assert!(step.contains("Otherwise"), "his own idea is only for when there is no approved design: {step}");
     }
 
     #[test]
@@ -481,7 +501,7 @@ mod tests {
         let bans = step.find("never ship the generic AI look").expect("still bans the generic look");
         assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
         assert!(!step.contains("Either way"), "{step}");
-        assert!(step.contains("the design wins over the design guide, its 'never do these' list included"), "{step}");
+        assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
     }
 
     #[test]

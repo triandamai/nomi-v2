@@ -55,7 +55,7 @@ impl SandboxManager {
     }
 
     pub async fn keep_warm(&self) -> Result<Made, sqlx::Error> {
-        if nomi_settings::config::new_project_build_order().await != nomi_agent_core::build::BuildOrder::BuildFirst.as_str() {
+        if !nomi_settings::config::build_first_is_on().await {
             throw_all_away(&self.pool).await?;
             return Ok(Made::default());
         }

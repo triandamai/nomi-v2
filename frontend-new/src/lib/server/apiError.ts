@@ -4,7 +4,7 @@
  * or a plain sentence. Auth-code calls aren't sent `Accept: application/problem+json`: that
  * rewrite drops the extra fields.
  */
-export type ApiError = { status: number; code?: string; message: string; attemptsLeft?: number; seconds?: number; models?: string[] };
+export type ApiError = { status: number; code?: string; message: string; attemptsLeft?: number; seconds?: number; room?: number; models?: string[] };
 
 const SLUG = /^[a-z][a-z0-9_]*$/;
 
@@ -28,6 +28,7 @@ export async function readApiError(response: Response): Promise<ApiError> {
 		message: said,
 		...(typeof body.attempts_left === 'number' && { attemptsLeft: body.attempts_left }),
 		...(typeof body.seconds === 'number' && { seconds: body.seconds }),
+		...(typeof body.room === 'number' && { room: body.room }),
 		...(Array.isArray(body.models) && { models: body.models.filter((model): model is string => typeof model === 'string') }),
 	};
 }

@@ -124,7 +124,9 @@ async fn main() {
     };
     let app = nomi_server::app::build_router(state);
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.expect("failed to bind to port 8080");
+    let chosen_address = var("LISTEN_ADDR").ok();
+    let address = nomi_app::listen_address(chosen_address.as_deref());
+    let listener = tokio::net::TcpListener::bind(address).await.expect("failed to listen on LISTEN_ADDR (0.0.0.0:8080 unless set)");
     match nomi_agent_workspace::connection::GoogleConfig::current().await {
         // Both must be listed exactly under the Google OAuth client's authorized redirect URIs.
         Some(google) => tracing::info!(
@@ -134,6 +136,6 @@ async fn main() {
         ),
         None => tracing::info!("Google not configured (Admin → Configuration → Google, or GOOGLE_*)"),
     }
-    tracing::info!("listening on 0.0.0.0:8080");
+    tracing::info!("listening on {address}");
     shutdown::serve_until_asked_to_stop(axum::serve(listener, app).with_graceful_shutdown(nomi_agent_core::handover::when_requested())).await;
 }

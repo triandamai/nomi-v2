@@ -113,6 +113,9 @@
 						{#if ref.skip}
 							<div><h2>Skip</h2><p>{ref.skip}</p></div>
 						{/if}
+						{#if ref.note}
+							<div><h2>How it is built</h2><p class="note">{ref.note}</p></div>
+						{/if}
 						<dl>
 							{#each rows as { group, keys } (group)}
 								<div>
@@ -242,6 +245,10 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 4px;
+	}
+
+	.note {
+		white-space: pre-line;
 	}
 
 	.quiet {

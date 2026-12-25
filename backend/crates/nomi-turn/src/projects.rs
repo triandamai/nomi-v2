@@ -129,7 +129,7 @@ pub async fn move_to_new_project_with_mode(
     .fetch_one(&mut *tx)
     .await?;
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
-    let build_order = nomi_settings::config::new_project_build_order().await;
+    let build_order = nomi_settings::config::new_project_build_order(&mut *tx, user_id).await?;
     let chat_mode = if build_order == BuildOrder::BuildFirst.as_str() && lead == Lead::Rena { Mode::Plan } else { Mode::Build };
     let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime, build_order, chat_mode) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id")
         .bind(user_id)

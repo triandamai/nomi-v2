@@ -711,6 +711,7 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::product_analytics::get_chat),
         )
         .route("/api/admin/journeys", get(crate::routes::admin_journeys::get_journeys))
+        .route("/api/admin/metrics", get(crate::routes::metrics::get))
         .route(
             "/api/admin/analytics/export",
             get(crate::routes::product_analytics::export_csv),

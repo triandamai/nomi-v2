@@ -5,7 +5,7 @@ const REST_AT_FIRST: [&str; 5] = ["money", "reminders", "workspace", "files", "h
 
 pub(crate) async fn start_with_the_builders(conn: &mut PgConnection, user_id: Uuid) -> Result<(), sqlx::Error> {
     let settings = nomi_settings::config::current_on(conn, &nomi_settings::config::AGENT_LOOP).await?;
-    if settings.get("build_order").as_deref() != Some("build_first") {
+    if nomi_settings::config::build_order_from(&settings, &mut *conn, user_id).await? != "build_first" {
         return Ok(());
     }
     sqlx::query("INSERT INTO user_agent_settings (user_id, agent_type, enabled) SELECT $1, kind, false FROM unnest($2::text[]) kind ON CONFLICT DO NOTHING")

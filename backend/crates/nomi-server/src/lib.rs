@@ -14,6 +14,7 @@ pub mod cloud_run_deploy;
 pub mod cloudflare_deploy;
 pub mod code_interactor;
 pub mod deploy_interactor;
+pub mod design_library;
 pub mod design_project_source;
 pub mod direction_worker;
 pub mod disposable_email;
@@ -120,7 +121,7 @@ fn build_agent_registry_inner(
         Box::new(nomi_agent_personality::PersonalityAgent),
         Box::new(nomi_agent_supervisor::SupervisorAgent),
         Box::new(nomi_agent_planning::PlanningAgent::new().with_project_ops(project_ops.clone()).with_relay_ops(relay_ops.clone())),
-        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor.clone())),
+        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor.clone()).with_design_library(design_library::KeptDesignLibrary::shared(pool.clone()))),
         Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops).with_code_interactor(code_interactor)),
         // Sora: off for everyone until Admin → Configuration → Design rolls her out.
         Box::new(sora),

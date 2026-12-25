@@ -97,7 +97,7 @@
 			{#if ended === 'staff'}
 				<Button variant="secondary" href="/settings/help" onclick={onhelp}>{m.note_help()}</Button>
 			{:else if ended !== 'not_available'}
-				<Button onclick={() => void start()}>{ended === 'failed' ? m.regen_again() : m.share_try_new()}</Button>
+				<Button variant="primary" onclick={() => void start()}>{ended === 'failed' ? m.regen_again() : m.share_try_new()}</Button>
 			{/if}
 		</div>
 	{:else if !link}
@@ -111,7 +111,7 @@
 				<input bind:this={field} class="sd-field" readonly aria-label={m.share_try_link()} value={link.url} onfocus={(event) => event.currentTarget.select()} />
 				<div class="sd-actions">
 					{#if canSend}
-						<Button onclick={() => void send()}><Icon icon={Send} size={14} /><span>{m.share_try_send()}</span></Button>
+						<Button variant="primary" onclick={() => void send()}><Icon icon={Send} size={14} /><span>{m.share_try_send()}</span></Button>
 					{/if}
 					<Button variant={canSend ? 'secondary' : 'primary'} onclick={() => void copy({ asked: true })}>
 						<Icon icon={copied ? Check : Copy} size={14} /><span>{copied ? m.share_try_copied() : m.share_try_copy()}</span>
