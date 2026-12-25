@@ -60,8 +60,8 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
-import { follow, type WaitingMessages } from '$lib/chat/build/waiting';
-import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
+import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
+import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
@@ -100,6 +100,7 @@ export type ToolSheet =
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
+const LINE_EVERY_MS = 5_000;
 const PICTURE_AFTER_MS = 20_000;
 const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
@@ -318,6 +319,11 @@ export class Workspace {
 		$effect(() => {
 			if (!this.live || !Object.keys(this.live.pointers).length) return;
 			const timer = setInterval(() => (this.pointerClock = Date.now()), 1000);
+			return () => clearInterval(timer);
+		});
+		$effect(() => {
+			if (!this.inLine) return;
+			const timer = setInterval(() => void this.loadQueue(), LINE_EVERY_MS);
 			return () => clearInterval(timer);
 		});
 		onMount(() => {
@@ -1588,6 +1594,9 @@ export class Workspace {
 	asks = $state<QueuedAsk[]>([]);
 	ahead = $state<number | null>(null);
 	waiting = $state<WaitingMessages>({});
+	fixing = $state<OwnFix | null>(null);
+	#closest = $state<number | null>(null);
+	readonly inLine = $derived(this.modes.build_order === 'build_first' && this.ahead !== null);
 	#readingQueue: Promise<void> | null = null;
 	#queueAgain = false;
 	loadQueue(): Promise<void> {
@@ -1606,9 +1615,11 @@ export class Workspace {
 		})();
 		return this.#readingQueue;
 	}
-	#lineIs({ asks, ahead = this.ahead }: AskQueue) {
+	#lineIs({ asks, ahead = this.ahead, fixing = this.fixing }: AskQueue) {
 		this.asks = asks;
 		this.ahead = ahead;
+		this.fixing = fixing;
+		this.#closest = closestPlace(this.#closest, ahead);
 		if (this.modes.build_order === 'build_first') this.waiting = follow(this.waiting, { asks, ahead });
 	}
 	#mine = (messageId: string) => !this.viewer && this.asks.some((ask) => ask.message_id === messageId && ask.mine);
@@ -1629,6 +1640,9 @@ export class Workspace {
 					takeBack: this.#takeBack,
 					canChange: !this.viewer,
 					publish: this.deploy?.role === 'admin' && this.button.state === 'ready' ? () => (this.confirming = true) : undefined,
+					place: this.#closest !== null && this.#closest > 1 ? this.#closest : null,
+					fixing: this.fixing,
+					project: this.project.name,
 				}
 			: null,
 	);

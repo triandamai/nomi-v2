@@ -6986,5 +6986,12 @@
 	"ready_looks": "See other looks",
 	"ready_looks_ask": "@Sora show me three other looks for this app",
 	"ready_retry": "Try again",
-	"ready_retry_ask": "Try again to fix what doesn’t work yet: {problems}"
+	"ready_retry_ask": "Try again to fix what doesn’t work yet: {problems}",
+	"note_fixing": "Something isn’t right yet, Koda is fixing it",
+	"note_fixing_free": "This doesn’t use your allowance",
+	"note_place": "You’re number {n} in line",
+	"note_stopped": "Stopped. What was finished stays.",
+	"note_quota_kept": "Your work is saved, and the app still opens as it is now.",
+	"note_help": "Ask the Nomi team for help",
+	"note_help_text": "In the project {project}, this doesn’t work yet: {problems}"
 }

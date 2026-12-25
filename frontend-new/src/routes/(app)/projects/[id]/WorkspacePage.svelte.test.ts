@@ -1753,6 +1753,107 @@ describe('the first version is ready, in a project Koda builds alone', () => {
 	});
 });
 
+describe('when something isn’t right, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const mine = { id: 'job-u1', message_id: 'u1', text: 'Buat kasir', who: 'Mario Prasetyo', mine: true, state: 'next', when: 'after', created_at: at };
+	let line: Record<string, unknown> = {};
+	let sent: Record<string, unknown>[] = [];
+	let looked = 0;
+	let atWork = false;
+
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean } = {}) {
+		await page.viewport(1280, 800);
+		chatFeeds.length = 0;
+		sent = [];
+		looked = 0;
+		atWork = working;
+		line = { asks: [], ahead: null, fixing: null, ...queue };
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && atWork) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/queue')) {
+				looked += 1;
+				return new Response(JSON.stringify(line), { status: 200 });
+			}
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said(`s${sent.length}`, 'user', body.text), reply: null, stopped: body.text === 'stop', taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		return target;
+	}
+
+	const changed = () => chatFeeds.at(-1)!.event({ kind: 'QueueChanged' } as never);
+
+	it('his own mistake is one line, without the error and without using the allowance', async () => {
+		await open({ queue: { fixing: { free: true } } });
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).toBeVisible();
+		await expect.element(page.getByText('This doesn’t use your allowance')).toBeVisible();
+		line = { ...line, fixing: { free: false } };
+		changed();
+		await expect.element(page.getByText('This doesn’t use your allowance')).not.toBeInTheDocument();
+		line = { ...line, fixing: null };
+		changed();
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).not.toBeInTheDocument();
+	});
+
+	it('the number in line only goes down or away', async () => {
+		await open({ queue: { asks: [mine], ahead: 2 } });
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 5 };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 1 };
+		changed();
+		await expect.element(page.getByText('You’re number 2 in line')).toBeVisible();
+		line = { ...line, ahead: 0 };
+		changed();
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+		line = { ...line, ahead: 3 };
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before + 3));
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+	});
+
+	it('used up never hides the app, and says the work is kept', async () => {
+		const target = await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'You’ve used this month’s allowance on Nomi’s models.', [{ kind: 'quota_notice' }])] });
+		await expect.element(page.getByText(/Your work is saved, and the app still opens as it is now/)).toBeVisible();
+		expect(target.querySelector('.pvs-root')).not.toBeNull();
+	});
+
+	it('stopped keeps what is finished, and goes on from there', async () => {
+		await open({ working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		await page.getByRole('button', { name: 'Stop reply' }).click();
+		atWork = false;
+		await expect.element(page.getByText('Stopped. What was finished stays.')).toBeVisible();
+		await page.getByRole('button', { name: 'Continue' }).click();
+		await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: 'Pick up where you left off' }));
+		await expect.element(page.getByText('Stopped. What was finished stays.')).not.toBeInTheDocument();
+	});
+});
+
 describe('writing while Koda works, in a project Koda builds alone', () => {
 	type Ask = { id: string; message_id: string; text: string; who: string; mine: boolean; state: string; when: string; created_at: string };
 	const at = '2026-12-18T10:00:00Z';

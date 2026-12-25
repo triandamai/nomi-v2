@@ -1,4 +1,5 @@
 import type { BuildMode } from '$lib/adapters/build';
+import type { OwnFix } from '$lib/projects/asks';
 import type { WaitingMessages } from './waiting';
 
 export type BuildContext = {
@@ -10,4 +11,7 @@ export type BuildContext = {
 	takeBack: (messageId: string) => Promise<boolean>;
 	canChange: boolean;
 	publish?: () => void;
+	place: number | null;
+	fixing: OwnFix | null;
+	project: string;
 };

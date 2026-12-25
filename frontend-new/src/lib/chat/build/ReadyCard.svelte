@@ -12,22 +12,28 @@
 		onPublish?: () => void;
 		onLooks?: () => void;
 		onRetry?: () => void;
+		onHelp?: () => void;
 	};
-	let { pages, leftOut, problems, first, newest, onopen, onShare, onPublish, onLooks, onRetry }: Props = $props();
+	let { pages, leftOut, problems, first, newest, onopen, onShare, onPublish, onLooks, onRetry, onHelp }: Props = $props();
 
 	const works = $derived(problems.length === 0);
 	const small = $derived(!first && works && leftOut.length === 0);
-	const actions = $derived(
+	type Action = { label: string; variant: 'primary' | 'secondary' | 'ghost'; run?: () => void; href?: string };
+	const choices = $derived<Action[]>(
 		!newest
 			? []
 			: works
 				? [
-						{ label: m.ready_share(), run: onShare, variant: 'primary' as const },
-						{ label: m.ready_publish(), run: onPublish, variant: 'secondary' as const },
-						{ label: m.ready_looks(), run: first ? onLooks : undefined, variant: 'ghost' as const },
-					].filter((one) => one.run)
-				: [{ label: m.ready_retry(), run: onRetry, variant: 'primary' as const }].filter((one) => one.run),
+						{ label: m.ready_share(), run: onShare, variant: 'primary' },
+						{ label: m.ready_publish(), run: onPublish, variant: 'secondary' },
+						{ label: m.ready_looks(), run: first ? onLooks : undefined, variant: 'ghost' },
+					]
+				: [
+						{ label: m.ready_retry(), run: onRetry, variant: 'primary' },
+						{ label: m.note_help(), run: onHelp, variant: 'ghost', href: '/settings/help' },
+					],
 	);
+	const actions = $derived(choices.filter((one) => one.run));
 </script>
 
 {#snippet lines(title: string, list: string[])}
@@ -71,7 +77,7 @@
 		{#if actions.length > 0}
 			<div class="rc-actions" data-actions>
 				{#each actions as action (action.label)}
-					<Button variant={action.variant} onclick={() => action.run?.()}>{action.label}</Button>
+					<Button variant={action.variant} href={action.href} onclick={() => action.run?.()}>{action.label}</Button>
 				{/each}
 			</div>
 		{/if}

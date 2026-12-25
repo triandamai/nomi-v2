@@ -26,7 +26,9 @@
 	import PlanBlock from './PlanBlock.svelte';
 	import type { BuildContext } from './build/context';
 	import PlanReview from './build/PlanReview.svelte';
+	import LineNote from './build/LineNote.svelte';
 	import ReadyCard from './build/ReadyCard.svelte';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import type { PhoneFlows } from './phoneFlows.svelte';
 
 	type Props = {
@@ -228,6 +230,7 @@
 					onopen={(path) => build?.openPage(path)}
 					onPublish={build?.publish}
 					onLooks={looks && build?.canChange ? () => onsend(m.ready_looks_ask()) : undefined}
+					onHelp={() => (helpDraft.text = m.note_help_text({ project: build?.project ?? '', problems: block.problems.join('; ') }))}
 					onRetry={build?.canChange ? () => onsend(m.ready_retry_ask({ problems: block.problems.join('; ') })) : undefined}
 				/>
 			{:else if block.kind === 'todo'}
@@ -474,6 +477,12 @@
 						</div>
 					</Dialog>
 				{/if}
+			{:else if block.kind === 'stopped' && build}
+				<LineNote
+					text={m.note_stopped()}
+					actionLabel={latest && !working && !answered[block.key] && build.canChange ? m.reply_continue() : undefined}
+					onaction={() => send(block.key, m.stopped_resume_message())}
+				/>
 			{:else if block.kind === 'stopped'}
 				<RunStateCard
 					kind="stopped"

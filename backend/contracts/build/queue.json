@@ -23,5 +23,8 @@
       "when": "after",
       "who": "Budi"
     }
-  ]
+  ],
+  "fixing": {
+    "free": true
+  }
 }

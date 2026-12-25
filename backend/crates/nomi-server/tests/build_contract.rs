@@ -11,7 +11,7 @@ use nomi_server::routes::plan_run::RunPlanResponse;
 use nomi_server::routes::project_sandbox::SandboxResponse;
 use nomi_server::routes::projects::ProjectModes;
 use nomi_server::routes::sessions::{IngestMessageResponse, MessageItem, SendMessageRequest};
-use nomi_server::routes::turn_queue::{Queue, QueuedAsk};
+use nomi_server::routes::turn_queue::{Fixing, Queue, QueuedAsk};
 use nomi_agent_core::build::{BuildOrder, BuiltPage, Delivery, Mode, PageStatus, PlanLook, PlanPage, PlanParts, Taken};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -96,7 +96,7 @@ fn every_contract_example_is_what_the_server_really_sends() {
         created_at: Utc.with_ymd_and_hms(2027, 1, 12, 3, 0, 0).unwrap(),
         started_at: None,
     };
-    same("queue", &Queue { asks: vec![ask(1, "next", Delivery::Next), ask(2, "queued", Delivery::After)], ahead: Some(2) });
+    same("queue", &Queue { asks: vec![ask(1, "next", Delivery::Next), ask(2, "queued", Delivery::After)], ahead: Some(2), fixing: Some(Fixing { free: true }) });
     same("plan", &ContentBlock::Plan { plan_id: id(3), agent_session_id: id(4), title: "Kasir Warung Kopi".into(), version: 1, parts: Some(parts()), started: false });
     same("plan-build-answer", &RunPlanResponse { user_message_id: id(5), turn_job_id: id(6) });
     same(

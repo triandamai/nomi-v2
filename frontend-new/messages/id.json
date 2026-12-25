@@ -6986,5 +6986,12 @@
 	"ready_looks": "Lihat tampilan lain",
 	"ready_looks_ask": "@Sora tunjukkan tiga tampilan lain untuk aplikasi ini",
 	"ready_retry": "Coba lagi",
-	"ready_retry_ask": "Coba perbaiki lagi yang belum jalan: {problems}"
+	"ready_retry_ask": "Coba perbaiki lagi yang belum jalan: {problems}",
+	"note_fixing": "Ada yang belum pas, Koda sedang memperbaiki",
+	"note_fixing_free": "Ini tidak memakai jatahmu",
+	"note_place": "Kamu nomor {n}",
+	"note_stopped": "Dihentikan. Yang sudah selesai tetap ada.",
+	"note_quota_kept": "Pekerjaanmu tersimpan, dan aplikasinya tetap bisa dibuka seperti sekarang.",
+	"note_help": "Minta bantuan tim Nomi",
+	"note_help_text": "Di proyek {project}, ini belum jalan: {problems}"
 }

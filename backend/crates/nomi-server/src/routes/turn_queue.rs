@@ -29,10 +29,16 @@ pub struct QueuedAsk {
     pub started_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Fixing {
+    pub free: bool,
+}
+
 #[derive(Serialize)]
 pub struct Queue {
     pub asks: Vec<QueuedAsk>,
     pub ahead: Option<i64>,
+    pub fixing: Option<Fixing>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -75,7 +81,15 @@ async fn answer(state: &AppState, me: Uuid, session_id: Uuid) -> Result<Json<Que
     let failed = |_: sqlx::Error| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the queue");
     let asks = queue_of(&state.pool, me, session_id).await.map_err(failed)?;
     let ahead = ahead_of(&state.pool, session_id).await.map_err(failed)?;
-    Ok(Json(Queue { asks, ahead }))
+    let fixing = own_fix(&state.pool, session_id).await.map_err(failed)?;
+    Ok(Json(Queue { asks, ahead, fixing }))
+}
+
+async fn own_fix(pool: &sqlx::PgPool, session_id: Uuid) -> Result<Option<Fixing>, sqlx::Error> {
+    sqlx::query_as("SELECT free FROM turn_jobs WHERE session_id = $1 AND origin = 'self_fix' AND status IN ('pending', 'processing') ORDER BY created_at LIMIT 1")
+        .bind(session_id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// The asks still waiting or running in the chat, in the order they'll be answered.

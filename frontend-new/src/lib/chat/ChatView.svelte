@@ -69,6 +69,7 @@
 	import WorkLine from '$lib/chat/build/WorkLine.svelte';
 	import type { SendWhen, Taken } from '$lib/adapters/build';
 	import type { BuildContext } from '$lib/chat/build/context';
+	import LineNote from '$lib/chat/build/LineNote.svelte';
 	import WaitingNote from '$lib/chat/build/WaitingNote.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
@@ -472,6 +473,7 @@
 				messages = incoming;
 				hasOlder = older;
 				turn = initialTurn(data.agentStatus);
+				stoppedHere = false;
 				unloaded = [];
 				void readCrewAtWork();
 				pending = [];
@@ -742,6 +744,7 @@
 		);
 		const joining = Boolean(options.when) && working;
 		if (!joining) turn = turnSent(turn, Date.now());
+		stoppedHere = false;
 		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken }>(`${api}/messages`, { method: 'POST', body: { text, when: options.when, mode: build?.mode } });
 		if (result.ok) {
 			if (joining && result.data.taken === 'now') turn = turnSent(turn, Date.now());
@@ -756,6 +759,7 @@
 				if (result.data.reply) hidden.add(result.data.reply.id);
 				messages = messages.filter((message) => !hidden.has(message.id));
 				turn = turnStopped(turn, Date.now());
+				stoppedHere = true;
 			}
 			return;
 		}
@@ -814,6 +818,7 @@
 	}
 
 	/** Stop: the same "stop" a person could type, answered by the supervisor (there's no endpoint). */
+	let stoppedHere = $state(false);
 	async function stop() {
 		if (!working) return;
 		const elapsed = turn.startedAt ? Date.now() - turn.startedAt : 0;
@@ -827,6 +832,7 @@
 		if (result.data.reply) hidden.add(result.data.reply.id);
 		messages = messages.filter((message) => !hidden.has(message.id));
 		turn = turnStopped(turn, Date.now());
+		stoppedHere = true;
 	}
 
 	/** Stop all (the crew-working banner): the same "stop", even while no reply of this turn streams. */
@@ -979,6 +985,8 @@
 		};
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
 	}
+
+	const failureBody = (failure: { kind: string; text: string }) => (build && failure.kind === 'quota' ? `${failure.text} ${m.note_quota_kept()}` : failure.text);
 
 	/** A failure on a phone (Errors & recovery AyrHG): the phone's title and labels, the desktop's moves. */
 	function phoneFailure(message: RenderedMessage, failure: { kind: Parameters<typeof failureView>[0]; text: string; retry: boolean }) {
@@ -2490,7 +2498,7 @@
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
-								body={entry.failure.text}
+								body={failureBody(entry.failure)}
 								primaryLabel={view.primary?.label}
 								primaryHref={view.primary?.href}
 								secondaryLabel={view.secondary?.label}
@@ -2503,7 +2511,7 @@
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
-								body={entry.failure.text}
+								body={failureBody(entry.failure)}
 								primaryLabel={view.actions[0]?.label}
 								primaryHref={view.actions[0]?.href}
 								secondaryLabel={view.actions[1]?.label}
@@ -2803,6 +2811,14 @@
 						turn = turnSent(turn, Date.now());
 					}}
 				/>
+			{/if}
+
+			{#if build?.place}
+				<LineNote text={m.note_place({ n: String(build.place) })} />
+			{:else if build?.fixing}
+				<LineNote text={m.note_fixing()} detail={build.fixing.free ? m.note_fixing_free() : undefined} />
+			{:else if build && stoppedHere && !working}
+				<LineNote text={m.note_stopped()} actionLabel={build.canChange ? m.reply_continue() : undefined} onaction={() => void send(m.stopped_resume_message())} />
 			{/if}
 
 			{@render after?.()}

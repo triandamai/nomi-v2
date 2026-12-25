@@ -25,7 +25,8 @@ export type PublishRequestRow = {
 	created_at: string;
 };
 
-export type AskQueue = { asks: QueuedAsk[]; ahead?: number | null };
+export type OwnFix = { free: boolean };
+export type AskQueue = { asks: QueuedAsk[]; ahead?: number | null; fixing?: OwnFix | null };
 
 export type LineAsk = { text: string; who: { name: string; initials: string; peer?: 1 | 2 }; state: QueuedAsk['state']; meta: string };
 

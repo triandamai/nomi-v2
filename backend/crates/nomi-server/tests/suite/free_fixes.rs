@@ -16,8 +16,12 @@ async fn the_eleventh_fix_of_the_day_counts(pool: PgPool) {
         assert_eq!(answer["handed_to_koda"], true, "round {round}: {answer}");
         let (free, origin): (bool, String) = sqlx::query_as("SELECT free, origin FROM turn_jobs WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1").bind(session).fetch_one(&pool).await.unwrap();
         assert_eq!((free, origin.as_str()), (round <= 10, "self_fix"), "round {round}");
+        let (_, line) = app.get(&format!("/api/sessions/{session}/queue"), &budi).await;
+        assert_eq!((&line["fixing"], &line["asks"]), (&json!({ "free": round <= 10 }), &json!([])), "the chat says it, nobody asked for it");
         let said: Vec<String> = sqlx::query_scalar("SELECT content FROM messages WHERE session_id = $1").bind(session).fetch_all(&pool).await.unwrap();
         assert_eq!(said.len(), usize::from(round == 11), "told once, before the first one that counts: {said:?}");
         sqlx::query("UPDATE turn_jobs SET status = 'completed' WHERE session_id = $1").bind(session).execute(&pool).await.unwrap();
     }
+    let (_, line) = app.get(&format!("/api/sessions/{session}/queue"), &budi).await;
+    assert_eq!(line["fixing"], json!(null));
 }

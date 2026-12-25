@@ -15,12 +15,12 @@ async function draw(props: Record<string, unknown> = {}, width = 440) {
 	target.setAttribute('data-nv-root', '');
 	target.style.width = `${width}px`;
 	document.body.append(target);
-	const calls = { onopen: vi.fn(), onShare: vi.fn(), onPublish: vi.fn(), onLooks: vi.fn(), onRetry: vi.fn() };
+	const calls = { onopen: vi.fn(), onShare: vi.fn(), onPublish: vi.fn(), onLooks: vi.fn(), onRetry: vi.fn(), onHelp: vi.fn() };
 	await render(ReadyCard, { target, props: { pages, leftOut: [], problems: [], first: true, newest: true, ...calls, ...props } as never });
 	return { target, ...calls };
 }
 
-const buttons = (target: HTMLElement) => [...target.querySelectorAll('[data-actions] button')].map((one) => one.textContent?.trim());
+const buttons = (target: HTMLElement) => [...target.querySelectorAll('[data-actions] :is(button, a)')].map((one) => one.textContent?.trim());
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,7 +50,7 @@ describe('the first version is ready', () => {
 		await expect.element(page.getByText('Not everything works yet')).toBeVisible();
 		await expect.element(page.getByText('Laporan belum menghitung uang kembalian')).toBeVisible();
 		expect(target.textContent).not.toContain('Ready to try');
-		expect(buttons(target)).toEqual(['Try again']);
+		expect(buttons(target)).toEqual(['Try again', 'Ask the Nomi team for help']);
 		await page.getByRole('button', { name: 'Try again' }).click();
 		expect(onRetry).toHaveBeenCalledOnce();
 	});
