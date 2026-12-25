@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
+use nomi_agent_core::build::{BuildOrder, Mode};
 use nomi_turn::bootstrap::ensure_web_channel_identity;
 use nomi_agent_coding::{guess_content_type, project_file_key, validate_path};
 use nomi_auth::extractor::AuthClaims;
@@ -111,6 +112,7 @@ pub struct ListProjectsResponse {
     /// The domain published apps are addressed under (Admin → Configuration → Domains), so the
     /// page can say where a new project will live; null when none is set.
     pub base_domain: Option<String>,
+    pub new_build_order: &'static str,
 }
 
 fn internal(context: &'static str) -> impl Fn(sqlx::Error) -> (StatusCode, &'static str) {
@@ -158,7 +160,7 @@ pub async fn list_projects(
         None => project_org(&state.pool, claims.sub).await.map_err(internal("failed to list projects"))?,
     };
     let Some(org_id) = org_id else {
-        return Ok(Json(ListProjectsResponse { org_id: None, projects: Vec::new(), base_domain: crate::configuration::apps_base_domain().await }));
+        return Ok(Json(list_response(None, Vec::new()).await));
     };
 
     let mut projects: Vec<ProjectSummary> =
@@ -172,7 +174,16 @@ pub async fn list_projects(
         tracing::warn!(error = %e, "failed to load the projects' build progress");
     }
 
-    Ok(Json(ListProjectsResponse { org_id: Some(org_id), projects, base_domain: crate::configuration::apps_base_domain().await }))
+    Ok(Json(list_response(Some(org_id), projects).await))
+}
+
+async fn list_response(org_id: Option<Uuid>, projects: Vec<ProjectSummary>) -> ListProjectsResponse {
+    ListProjectsResponse {
+        org_id,
+        projects,
+        base_domain: crate::configuration::apps_base_domain().await,
+        new_build_order: nomi_settings::config::new_project_build_order().await,
+    }
 }
 
 #[derive(Serialize)]
@@ -251,7 +262,12 @@ pub async fn create_project_session(
             .ok()
             .flatten()
             .unwrap_or(false);
-        if !is_playground {
+        if is_playground {
+            let mut conn = state.pool.acquire().await.map_err(internal("failed to create project"))?;
+            if let Err(e) = nomi_agent_coding::scaffolds::ensure_seeded(&mut conn, &state.project_storage, created.project_id).await {
+                tracing::warn!(error = %e, project_id = %created.project_id, "failed to give a playground project its starter files");
+            }
+        } else {
             if let Ok(mut conn) = state.pool.acquire().await {
                 if let Err(e) = nomi_agent_coding::scaffolds::seed_project_with_options(
                     &mut conn,
@@ -334,13 +350,14 @@ pub(crate) async fn start_project(
     // Where the project runs is chosen once, here: projects that already exist keep theirs.
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
     let project_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO projects (user_id, session_id, org_id, name, runtime) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO projects (user_id, session_id, org_id, name, runtime, build_order) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(user_id)
     .bind(bootstrap_result.session_id)
     .bind(org_id)
     .bind(name)
     .bind(runtime)
+    .bind(nomi_settings::config::new_project_build_order().await)
     .fetch_one(&state.pool)
     .await
     .map_err(internal("failed to create project"))?;
@@ -389,6 +406,18 @@ pub struct ProjectDetailResponse {
     pub issue: Option<IssueChatRef>,
     /// Project SEO & OpenGraph metadata for social sharing and search indexing.
     pub seo: crate::routes::project_seo::ProjectSeo,
+    #[serde(flatten)]
+    pub modes: ProjectModes,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct ProjectModes {
+    pub build_order: BuildOrder,
+    pub chat_mode: Mode,
+}
+
+async fn load_modes(pool: &sqlx::PgPool, project_id: Uuid) -> Result<ProjectModes, sqlx::Error> {
+    sqlx::query_as("SELECT build_order, chat_mode FROM projects WHERE id = $1").bind(project_id).fetch_one(pool).await
 }
 
 /// The issue a project's issue chat works on.
@@ -482,6 +511,7 @@ pub async fn get_project(
         backend,
         issue: None,
         seo,
+        modes: load_modes(&state.pool, project_id).await.map_err(internal("failed to load project"))?,
     }))
 }
 
@@ -570,6 +600,7 @@ pub async fn get_project_by_session(
         backend,
         issue,
         seo,
+        modes: load_modes(&state.pool, project_id).await.map_err(internal("failed to load project"))?,
     }))
 }
 

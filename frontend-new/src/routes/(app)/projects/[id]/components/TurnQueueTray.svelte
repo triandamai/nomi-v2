@@ -62,6 +62,7 @@
 		showEmptyRequests?: boolean;
 		onFirst?: (index: number) => void;
 		onRemove?: (index: number) => void;
+		onNow?: (index: number) => void;
 		onApprove?: (requestId: string) => void;
 		onDecline?: (requestId: string) => void;
 		onReview?: () => void;
@@ -87,6 +88,7 @@
 		showEmptyRequests = false,
 		onFirst,
 		onRemove,
+		onNow,
 		onApprove,
 		onDecline,
 		onReview,
@@ -294,6 +296,9 @@
 									{#if ask.state === 'next'}
 										<Badge tone="neutral">{m.queue_next()}</Badge>
 									{/if}
+									{#if onNow}
+										<Button variant="ghost" size="sm" onclick={() => onNow(index)}><span>{m.queue_now()}</span></Button>
+									{/if}
 									{#if onRemove}
 										<button
 											type="button"
@@ -312,7 +317,7 @@
 					{/each}
 				</ol>
 
-				<footer class="tqt-q-foot">
+				{#if !onNow}<footer class="tqt-q-foot">
 					<span class="tqt-q-hint">{m.queue_hint({ agent: 'Koda' })}</span>
 					{#if onFirst && movableAsk && movableIndex >= 0}
 						<Button
@@ -326,7 +331,7 @@
 							<span>{m.queue_first({ name: firstName(movableAsk.who.name) })}</span>
 						</Button>
 					{/if}
-				</footer>
+				</footer>{/if}
 			</section>
 		{/if}
 	</div>

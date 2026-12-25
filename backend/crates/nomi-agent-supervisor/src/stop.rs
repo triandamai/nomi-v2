@@ -318,6 +318,8 @@ pub async fn stop_agents(conn: &mut PgConnection, request: &StopRequest) -> Resu
              FROM channel_identities ci \
              WHERE ci.id = tj.sender_channel_identity_id AND ci.user_id = $1 AND tj.status = 'pending' \
                AND ($2::uuid IS NULL OR tj.session_id = $2) \
+               AND ($2::uuid IS NULL OR tj.origin = 'self_fix' \
+                    OR NOT EXISTS (SELECT 1 FROM projects p WHERE p.session_id = tj.session_id AND p.build_order = 'build_first')) \
              RETURNING tj.session_id",
         )
         .bind(request.user_id)

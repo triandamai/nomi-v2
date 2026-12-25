@@ -1,4 +1,6 @@
 <script lang="ts" module>
+	import type { PreviewNote } from '$lib/projects/previewFrame';
+	import type { PreviewFrames } from '$lib/projects/previewFrames.svelte';
 	import type { PeerCursorTone, PeerCursorUnit } from '$lib/ui/blocks/PeerCursor.svelte';
 
 	export type PreviewStageState = 'auto' | 'empty' | 'loading' | 'error' | 'populated';
@@ -13,6 +15,14 @@
 		unit?: PeerCursorUnit;
 		tone?: PeerCursorTone;
 		active?: boolean;
+	};
+
+	export type PreviewLive = {
+		frames: PreviewFrames;
+		note: PreviewNote;
+		picture: string | null;
+		place: () => { scrollX: number; scrollY: number };
+		onswap: () => void;
 	};
 
 	export type PreviewFollowSync = {
@@ -46,6 +56,7 @@
 		deployLabel?: string;
 		statusLabel?: string;
 		statusTone?: StatusTone;
+		live?: PreviewLive | null;
 		sandboxOn?: boolean;
 		sandboxPhase?: SandboxPhase;
 		sandboxLog?: string;
@@ -88,6 +99,7 @@
 		deployLabel,
 		statusLabel,
 		statusTone,
+		live = null,
 		sandboxOn = false,
 		sandboxPhase = 'loading',
 		sandboxLog = '',
@@ -122,6 +134,9 @@
 	}: Props = $props();
 
 	let frameLoaded = $state(false);
+	let elements = $state<Record<string, HTMLIFrameElement | null>>({});
+	const greeted = new Set<string>();
+	const frontKey = $derived(live?.frames.front?.key ?? null);
 	let scaledWidth = $state(334);
 	let scaledHeight = $state(216);
 	let tabletWrapWidth = $state(768);
@@ -200,6 +215,12 @@
 		if (statusLabel) {
 			return { label: statusLabel, tone: statusTone ?? 'neutral' };
 		}
+		if (live && sandboxPhase !== 'failed') {
+			if (live.note === 'starter') return { label: m.preview_starter_short(), tone: 'neutral' };
+			if (live.note === 'updating') return { label: m.preview_updating(), tone: 'warn' };
+			if (live.note === 'asleep') return { label: sandboxPhase === 'stopped' ? m.preview_asleep() : m.preview_waking(), tone: 'neutral' };
+			return frontKey ? { label: m.preview_running(), tone: 'accent' } : { label: m.preview_starting(), tone: 'warn' };
+		}
 		if (liveLabel) {
 			return { label: liveLabel === 'live' ? 'Live' : liveLabel, tone: 'accent' };
 		}
@@ -220,7 +241,7 @@
 	const resolvedShownUrl = $derived(normalizeShownUrl(shownUrl, sandboxOn));
 
 	const loadingHeading = $derived(
-		sandboxPhase === 'building'
+		live ? (sandboxPhase === 'starting' ? m.preview_starting() : m.preview_place()) : sandboxPhase === 'building'
 			? m.sandbox_building_title()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_title()
@@ -230,7 +251,7 @@
 	);
 
 	const loadingDetail = $derived(
-		sandboxPhase === 'building'
+		live ? m.preview_soon() : sandboxPhase === 'building'
 			? m.sandbox_building_body()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_body()
@@ -238,7 +259,7 @@
 	);
 
 	const progressLine = $derived(
-		sandboxPhase === 'waking' || sandboxPhase === 'starting' ? latestLine(sandboxLog) : null,
+		!live && (sandboxPhase === 'waking' || sandboxPhase === 'starting') ? latestLine(sandboxLog) : null,
 	);
 
 	const errorHeading = $derived(
@@ -291,6 +312,7 @@
 	});
 
 	$effect(() => {
+		if (live) return;
 		void frameUrl;
 		void reloadKey;
 		void activeFrame;
@@ -313,9 +335,32 @@
 		);
 	});
 
+	$effect(() => {
+		void activeFrame;
+		if (!live || !frontKey) return;
+		frame = elements[frontKey] ?? null;
+		untrack(() => (greeted.has(frontKey) ? live.onswap() : onFrameLoading?.()));
+	});
+
+	function hearBehind(event: MessageEvent) {
+		const behind = live?.frames.back;
+		const window = behind && elements[behind.key]?.contentWindow;
+		if (!live || !behind || !window || event.source !== window || (event.data as { type?: unknown } | null)?.type !== 'nomi:canvas-ready') return;
+		window.postMessage({ type: 'nomi:preview-sync', ...live.place() }, '*');
+		greeted.add(behind.key);
+		live.frames.ready(behind.key);
+	}
+
 	function handleWindowMessage(event: MessageEvent) {
+		hearBehind(event);
 		if (!frame || event.source !== frame.contentWindow) return;
+		if (frontKey && (event.data as { type?: unknown } | null)?.type === 'nomi:canvas-ready') live?.frames.ready(frontKey);
 		onPreviewMessage?.(event.data);
+	}
+
+	function handleFrameLoad(key: string) {
+		live?.frames.loaded(key);
+		if (key === frontKey) handleLoad();
 	}
 
 	function handleLoad() {
@@ -386,9 +431,32 @@
 <svelte:window onmessage={handleWindowMessage} />
 
 {#snippet app(look: string, style?: string)}
-	{#key reloadKey}
-		<iframe bind:this={frame} src={frameUrl} {title} class={look} {style} onload={handleLoad}></iframe>
-	{/key}
+	{#if live}
+		<div class="pvs-stack">
+			{#each live.frames.shown as one (one.key)}
+				{@const behind = one.key !== frontKey}
+				<iframe
+					bind:this={elements[one.key]}
+					name="nomi-hold"
+					src={one.url}
+					{title}
+					class={look}
+					{style}
+					data-behind={behind ? '' : undefined}
+					inert={behind}
+					aria-hidden={behind ? 'true' : undefined}
+					onload={() => handleFrameLoad(one.key)}
+				></iframe>
+			{/each}
+		</div>
+		{#if live.note === 'starter'}
+			<p class="pvs-starter" role="status">{m.preview_starter()}</p>
+		{/if}
+	{:else}
+		{#key reloadKey}
+			<iframe bind:this={frame} src={frameUrl} {title} class={look} {style} onload={handleLoad}></iframe>
+		{/key}
+	{/if}
 	{@render overlay?.()}
 {/snippet}
 
@@ -530,6 +598,11 @@
 					<div class="pvs-desk-frame" data-device-frame="desktop">{@render app('pvs-full-frame')}</div>
 				</div>
 			{/if}
+		{:else if live?.picture && live.note === 'asleep'}
+			<button type="button" class="pvs-asleep" disabled={sandboxPhase !== 'stopped'} onclick={() => retryAction?.()}>
+				<img src={live.picture} alt="" />
+				<span class="pvs-asleep-word" aria-live="polite">{sandboxPhase === 'stopped' ? m.preview_wake() : m.preview_waking()}</span>
+			</button>
 		{:else if effectiveState === 'loading'}
 			<div class="pvs-state-scroll" data-nv-scroll use:keyboardScroll>
 				<div class="pvs-state-card" role="status" aria-live="polite">
@@ -1014,6 +1087,90 @@
 		overflow: hidden;
 		border-radius: var(--nv-r-md);
 		background: var(--nv-surface);
+	}
+
+	.pvs-stack {
+		position: relative;
+		width: 100%;
+		height: 100%;
+		min-height: 0;
+		flex: 1;
+		overflow: hidden;
+	}
+
+	.pvs-stack iframe {
+		position: absolute;
+		inset: 0 auto auto 0;
+	}
+
+	.pvs-stack iframe[data-behind] {
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.pvs-starter {
+		position: absolute;
+		inset-block-start: 12px;
+		inset-inline: 12px;
+		z-index: 1;
+		width: fit-content;
+		max-width: calc(100% - 24px);
+		margin: 0 auto;
+		padding: 6px 12px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
+		color: var(--nv-text-1);
+		font-size: 12px;
+		line-height: 18px;
+		text-align: center;
+		text-wrap: balance;
+		pointer-events: none;
+	}
+
+	.pvs-asleep {
+		position: relative;
+		display: flex;
+		min-height: 0;
+		width: 100%;
+		flex: 1;
+		align-items: flex-start;
+		justify-content: center;
+		overflow: hidden;
+		padding: 0;
+		border: 0;
+		background: var(--nv-surface);
+		cursor: pointer;
+	}
+
+	.pvs-asleep:disabled {
+		cursor: default;
+	}
+
+	.pvs-asleep:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -2px;
+	}
+
+	.pvs-asleep img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		object-position: top;
+		opacity: 0.45;
+	}
+
+	.pvs-asleep-word {
+		position: absolute;
+		inset-block-start: 50%;
+		padding: 10px 16px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
+		color: var(--nv-text-1);
+		font-size: 14px;
+		font-weight: 500;
+		transform: translateY(-50%);
 	}
 
 	.pvs-scaled-frame {

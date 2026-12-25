@@ -5,13 +5,15 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use nomi_agent_core::build::{PageStatus, PlanPage};
+use nomi_agent_core::plan_parts::CurrentPlan;
 use nomi_agent_core::plans::{latest_plan_by, open_checklist_items};
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 
 use crate::guides;
 use nomi_agent_core::prompts::{
     KODA_BRIEF_DESIGN_COMPONENTS_REACT, KODA_BRIEF_DESIGN_COMPONENTS_SVELTE, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
-    KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
+    KODA_BRIEF_BUILD_FIRST, KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_AGREED, KODA_BRIEF_PLAN_DONE, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
     KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS,
 };
 use nomi_agent_core::code_interactor::AgentCodeInteractor;
@@ -376,7 +378,8 @@ pub async fn task_brief_with_interactor(
         }
     }
 
-    match latest_plan_by(conn, s3, session_id, "planning").await {
+    let agreed = nomi_agent_core::plan_parts::current(&mut **conn, session_id).await.ok().flatten();
+    match latest_plan_by(conn, s3, session_id, "planning").await.filter(|_| agreed.is_none()) {
         Some(plan) => match plan.content {
             Some(content) => {
                 brief.push_str(&format!(
@@ -400,7 +403,11 @@ pub async fn task_brief_with_interactor(
                 plan.title, plan.version
             )),
         },
-        None => brief.push_str(&format!("## Plan\n{KODA_BRIEF_NO_PLAN}\n\n")),
+        None if agreed.is_some() => brief.push_str(&agreed.as_ref().map(agreed_plan_section).unwrap_or_default()),
+        None => {
+            let build_first = nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await == Some(project_id);
+            brief.push_str(&format!("## Plan\n{}\n\n", if build_first { KODA_BRIEF_BUILD_FIRST } else { KODA_BRIEF_NO_PLAN }));
+        }
     }
 
     let stack_guide = guides::guide_for_stack(&stack).unwrap_or("sveltekit");
@@ -448,6 +455,21 @@ pub async fn task_brief_with_interactor(
         }
     }
     Some(brief.trim_end().to_string())
+}
+
+fn agreed_plan_section(plan: &CurrentPlan) -> String {
+    let left: Vec<&PlanPage> = plan.parts.pages.iter().filter(|page| !matches!(page.status, PageStatus::Done | PageStatus::LeftOut)).collect();
+    let all_there = left.is_empty() && !plan.parts.pages.is_empty();
+    let how = if all_there { KODA_BRIEF_PLAN_DONE } else { KODA_BRIEF_PLAN_AGREED };
+    let mut section = format!("## The plan the person agreed to (version {})\n{how}\n\n{}\n\n", plan.version, plan.as_json());
+    if !all_there {
+        section.push_str("## Done when\n");
+        for page in left {
+            section.push_str(&format!("- {} ({}) works\n", page.name, page.id));
+        }
+        section.push_str(&format!("- {KODA_BRIEF_DONE_RUNNING}\n\n"));
+    }
+    section
 }
 
 pub(crate) fn maybe_append_brand_kit(

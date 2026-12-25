@@ -3,7 +3,7 @@ import type { ContainerUsage, DatabaseTable, IssueBoard, DeployOverview, ExportS
 import { apiFetch, type ApiEvent } from './api';
 import { readTable } from '$lib/projects/database';
 import type { OwnDomain } from '$lib/projects/domains';
-import type { PublishRequestRow, QueuedAsk } from '$lib/projects/asks';
+import type { AskQueue, PublishRequestRow } from '$lib/projects/asks';
 
 // A project's workspace on the server: the project (its files and chat), where it's live (the
 // list carries the address; the project itself doesn't), and finding a project by its chat.
@@ -319,15 +319,15 @@ async function chatOf(event: ApiEvent, id: string): Promise<string | null> {
 }
 
 /** The asks waiting or running in the project's chat, in the order they'll be answered; null where it can't be read. */
-export async function loadQueue(event: ApiEvent, id: string): Promise<{ asks: QueuedAsk[] } | null> {
+export async function loadQueue(event: ApiEvent, id: string): Promise<AskQueue | null> {
 	const session = await chatOf(event, id);
 	if (!session) return null;
 	const response = await call(event, `/api/sessions/${encodeURIComponent(session)}/queue`);
-	return response.ok ? ((await response.json()) as { asks: QueuedAsk[] }) : null;
+	return response.ok ? ((await response.json()) as AskQueue) : null;
 }
 
 /** Answers this waiting ask next; the line as it is now, or why not. */
-export async function moveFirst(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & { asks: QueuedAsk[] }) | Exclude<Sent, { ok: true }>> {
+export async function moveFirst(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & AskQueue) | Exclude<Sent, { ok: true }>> {
 	const session = await chatOf(event, id);
 	if (!session) return { ok: false, status: 404, message: '' };
 	let response: Response;
@@ -338,11 +338,11 @@ export async function moveFirst(event: ApiEvent, id: string, jobId: string): Pro
 		return { ok: false, status: 503, message: '' };
 	}
 	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
-	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
+	return { ok: true, ...((await response.json()) as AskQueue) };
 }
 
 /** Removes a waiting ask from the line; the line as it is now, or why not. */
-export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & { asks: QueuedAsk[] }) | Exclude<Sent, { ok: true }>> {
+export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & AskQueue) | Exclude<Sent, { ok: true }>> {
 	const session = await chatOf(event, id);
 	if (!session) return { ok: false, status: 404, message: '' };
 	let response: Response;
@@ -353,7 +353,7 @@ export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string
 		return { ok: false, status: 503, message: '' };
 	}
 	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
-	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
+	return { ok: true, ...((await response.json()) as AskQueue) };
 }
 
 /** The project's requests to publish, open ones first; null where they can't be read. */

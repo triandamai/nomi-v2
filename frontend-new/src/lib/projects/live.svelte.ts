@@ -1,4 +1,5 @@
 import { createLiveLink, type LinkSocket, type LiveLink } from '$lib/live/link';
+import { previewReady, type PreviewReadyEvent } from '$lib/adapters/build';
 import type { SharedPart } from '$lib/canvas/canvas.svelte';
 import type { PresentPerson } from '$lib/server/workspace';
 import type { PeerPointer } from './peers';
@@ -49,6 +50,7 @@ export class ProjectLive {
 	#again = false;
 	#deployListeners = new Set<(event: string) => void>();
 	#sandboxListeners = new Set<(phase: string) => void>();
+	#previewListeners = new Set<(event: PreviewReadyEvent) => void>();
 	#followSyncListeners = new Set<() => void>();
 
 	constructor(projectId: string, openSocket: (url: string) => LinkSocket = (url) => new WebSocket(url)) {
@@ -111,6 +113,11 @@ export class ProjectLive {
 		return () => this.#sandboxListeners.delete(listener);
 	}
 
+	onPreviewReady(listener: (event: PreviewReadyEvent) => void): () => void {
+		this.#previewListeners.add(listener);
+		return () => this.#previewListeners.delete(listener);
+	}
+
 	onFollowSyncRequest(listener: () => void): () => void {
 		this.#followSyncListeners.add(listener);
 		return () => this.#followSyncListeners.delete(listener);
@@ -167,6 +174,8 @@ export class ProjectLive {
 		} catch {
 			return;
 		}
+		const answered = previewReady(event);
+		if (answered) for (const listener of this.#previewListeners) listener(answered);
 		if (event.kind === 'PresenceChanged' && event.user_id !== this.me) void this.refresh();
 		if (event.kind === 'DeployChanged') for (const listener of this.#deployListeners) listener(typeof event.event === 'string' ? event.event : '');
 		if (event.kind === 'SandboxChanged') {

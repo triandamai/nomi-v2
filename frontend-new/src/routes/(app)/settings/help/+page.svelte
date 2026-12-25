@@ -4,6 +4,7 @@
 	import { docHref, type DocListed } from '$lib/documentation/docs';
 	import { invalidate, settingsPage } from '$lib/settings/popup.svelte';
 	import { settingsAction } from '$lib/settings/action';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import { HELP_KINDS, HELP_MOST_CHARS, helpKind, helpStatus } from '$lib/settings/help';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -31,8 +32,9 @@
 	const when = new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 	const kinds = HELP_KINDS.map((kind) => ({ value: kind, label: helpKind(kind) }));
 
-	let text = $state('');
-	let kind = $state<string>('question');
+	const draft = helpDraft.take();
+	let text = $state(draft);
+	let kind = $state<string>(draft ? 'problem' : 'question');
 	let busy = $state(false);
 	let failed = $state<string>();
 	let articles = $state.raw<DocListed[]>([]);

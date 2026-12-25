@@ -17,7 +17,7 @@ use crate::crypto::{decrypt, encrypt, parse_key};
 
 /// How long a process trusts what it last read before reading again: how soon a save made in
 /// one process (the server) reaches another (the worker).
-const CACHE_SECONDS: u64 = 10;
+pub const CACHE_SECONDS: u64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -124,6 +124,8 @@ pub const SMTP: SectionDef = SectionDef {
     ],
 };
 
+pub const BUILD_ORDERS: &[&str] = &["relay", "build_first"];
+
 pub const AGENT_LOOP: SectionDef = SectionDef {
     name: "agent_loop",
     fields: &[
@@ -133,6 +135,7 @@ pub const AGENT_LOOP: SectionDef = SectionDef {
         field("delegation_time_limit_secs", "DELEGATION_TIME_LIMIT_SECS", Kind::Number),
         // How many of a project's issues the crew works at once (issue board → Ready to dev).
         saved_only("issues_per_project", Kind::Number),
+        field("build_order", "NEW_PROJECT_BUILD_ORDER", Kind::Choice(BUILD_ORDERS)),
     ],
 };
 
@@ -250,6 +253,8 @@ pub const SANDBOX: SectionDef = SectionDef {
         // What the hourly sweep does with provider sandboxes no project owns: only log them
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
+        saved_only("lanes", Kind::Number),
+        saved_only("warm_min", Kind::Number),
     ],
 };
 
@@ -458,9 +463,9 @@ pub fn settings_key() -> Option<[u8; 32]> {
 }
 
 /// What's saved for `def`. Without `key`, secrets are skipped (and the environment's used).
-pub async fn load(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
+pub async fn load(db: impl sqlx::PgExecutor<'_>, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
     let rows: Vec<(String, Option<String>, Option<Vec<u8>>)> =
-        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(pool).await?;
+        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(db).await?;
     let mut values = BTreeMap::new();
     for (name, value, sealed) in rows {
         let Some(field) = def.fields.iter().find(|f| f.name == name) else { continue };
@@ -667,21 +672,64 @@ pub fn forget() {
 }
 
 /// `def` as the code should use it now: saved values (when `install` was called), else the
-/// process environment. Never fails: a database that can't be read means the environment.
+/// process environment. Never fails: a database that can't be read means the values last read,
+/// else the environment.
 pub async fn current(def: &'static SectionDef) -> Section {
-    if let Some((at, section)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(def.name) {
-        if at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
-            return section.clone();
-        }
-    }
-    let pool = pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
-    let saved = match pool {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return section,
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
+    let saved = match installed() {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
-    let section = saved.unwrap_or(Saved { def, values: BTreeMap::new() }).with_env(process_env);
+    remember(def, saved, last)
+}
+
+/// `current` for code that already holds a connection: reading through the pool there waits for a
+/// second one, and on a full pool nobody gets it.
+pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return Ok(section),
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
+    let saved = match installed() {
+        Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
+        None => None,
+    };
+    Ok(remember(def, saved, last))
+}
+
+fn installed() -> Option<PgPool> {
+    pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
+    let section = match (saved, last) {
+        (Some(saved), _) => saved.with_env(process_env),
+        (None, Some(last)) => last,
+        (None, None) => Saved { def, values: BTreeMap::new() }.with_env(process_env),
+    };
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(def.name, (Instant::now(), section.clone()));
     section
+}
+
+enum LastRead {
+    Trusted(Section),
+    MineToRefresh(Section),
+    Never,
+}
+
+fn last_read(name: &str) -> LastRead {
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let Some((read_at, section)) = cache.get_mut(name) else { return LastRead::Never };
+    if read_at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
+        return LastRead::Trusted(section.clone());
+    }
+    *read_at = Instant::now();
+    LastRead::MineToRefresh(section.clone())
 }
 
 /// The project runs in the user's browser (WebContainer).
@@ -866,6 +914,11 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
         fields if fields.is_empty() => SandboxSetup::Ready,
         fields => SandboxSetup::Missing { fields },
     }
+}
+
+pub async fn new_project_build_order() -> &'static str {
+    let chosen = current(&AGENT_LOOP).await.get("build_order");
+    BUILD_ORDERS.iter().find(|order| chosen.as_deref() == Some(**order)).copied().unwrap_or(BUILD_ORDERS[0])
 }
 
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {

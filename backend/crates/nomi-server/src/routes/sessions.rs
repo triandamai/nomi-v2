@@ -6,6 +6,8 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use rumqttc::{AsyncClient, Event, Packet, QoS};
 use serde::{Deserialize, Serialize};
+use nomi_agent_core::build::{Delivery, Mode, Taken};
+use nomi_turn::ingest::Sent;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -521,6 +523,30 @@ pub struct MessageItem {
     /// Files the person sent this message without, and why (the bubble's "Sent without" note).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+}
+
+impl MessageItem {
+    pub fn sent(id: Uuid, content: String, left_out: Vec<LeftOut>, created_at: DateTime<Utc>) -> Self {
+        Self {
+            id,
+            sender: "user".to_string(),
+            content,
+            content_blocks: None,
+            created_at,
+            my_feedback: None,
+            agent_display_name: None,
+            memory_count: 0,
+            steps: Vec::new(),
+            sources: Vec::new(),
+            author_name: None,
+            sender_identity: None,
+            edited_at: None,
+            versions: 0,
+            saved_memories: Vec::new(),
+            used_memories: Vec::new(),
+            left_out,
+        }
+    }
 }
 
 /// Why a file was left out of a message.
@@ -1176,6 +1202,10 @@ pub struct SendMessageRequest {
     /// Files the person sent this without (the model they chose can't read them).
     #[serde(default)]
     pub left_out: Vec<LeftOut>,
+    #[serde(default)]
+    pub mode: Option<Mode>,
+    #[serde(default)]
+    pub when: Delivery,
 }
 
 /// The most a message's text may hold, in characters (attached files are counted by name only;
@@ -1194,6 +1224,27 @@ pub struct IngestMessageResponse {
     /// nomi_agent_supervisor::stop): its reply, already in the chat. Nothing was queued.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervisor_reply: Option<MessageItem>,
+    pub taken: Taken,
+}
+
+async fn taken(pool: &sqlx::PgPool, session_id: Uuid, turn_job_id: Uuid, when: Delivery, text: &str) -> Result<Taken, sqlx::Error> {
+    let (busy, steerable): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing')), \
+                COALESCE((SELECT kind = 'web' AND build_order = 'build_first' FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1), false) \
+                    AND (SELECT mode FROM turn_jobs WHERE id = $2) = 'build' \
+                    AND (SELECT mode FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing') \
+                         ORDER BY (status = 'processing') DESC, priority DESC, created_at LIMIT 1) IS NOT DISTINCT FROM 'build'",
+    )
+    .bind(session_id)
+    .bind(turn_job_id)
+    .fetch_one(pool)
+    .await?;
+    let steerable = steerable && nomi_agent_core::steer::is_for_the_builder(text);
+    Ok(match (busy, steerable, when) {
+        (false, _, _) => Taken::Now,
+        (true, true, Delivery::Next) => Taken::Next,
+        _ => Taken::After,
+    })
 }
 
 #[tracing::instrument(skip(state, claims, req), fields(session_id = %session_id, user_id = %claims.sub, text_len = req.text.len()))]
@@ -1233,7 +1284,7 @@ pub async fn send_message(
     // records so what agents read about a file is what was really uploaded.
     let (text, attachment_ids) = crate::routes::attachments::check_message_references(&state.pool, claims.sub, &req.text).await?;
     let left_out = clean_left_out(std::mem::take(&mut req.left_out));
-    let req = SendMessageRequest { text, left_out: Vec::new() };
+    let req = SendMessageRequest { text, left_out: Vec::new(), ..req };
 
     // Someone working in a teammate's project chat may never have opened a chat of their own:
     // without their web identity, ingesting would file the message under a brand-new person.
@@ -1252,7 +1303,7 @@ pub async fn send_message(
         &claims.sub.to_string(),
         &req.text,
         Some(claims.active_org_id),
-        left_out_json.as_ref(),
+        Sent { left_out: left_out_json.as_ref(), mode: req.mode, when: req.when },
     )
     .await
     .map_err(|e| {
@@ -1285,28 +1336,14 @@ pub async fn send_message(
         })?;
 
     announce_sent(&state.pool, claims.sub, session_id, title, [ingested.user_message_id]).await;
+    let taken = taken(&state.pool, session_id, ingested.turn_job_id, req.when, &req.text).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to see when the message is taken");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to ingest message")
+    })?;
 
-    let user_message = MessageItem {
-        id: ingested.user_message_id,
-        sender: "user".to_string(),
-        content: req.text,
-        content_blocks: None,
-        created_at,
-        my_feedback: None,
-        agent_display_name: None,
-        memory_count: 0,
-        steps: Vec::new(),
-        sources: Vec::new(),
-        author_name: None,
-        sender_identity: None,
-        edited_at: None,
-        versions: 0,
-        saved_memories: Vec::new(),
-        used_memories: Vec::new(),
-        left_out,
-    };
+    let user_message = MessageItem::sent(ingested.user_message_id, req.text, left_out, created_at);
 
-    Ok((StatusCode::ACCEPTED, Json(IngestMessageResponse { user_message, supervisor_reply: None })))
+    Ok((StatusCode::ACCEPTED, Json(IngestMessageResponse { user_message, supervisor_reply: None, taken })))
 }
 
 /// What was just said in a chat reaches the person's other devices: the messages go to the
@@ -1406,25 +1443,7 @@ async fn try_stop_command(
     };
     tracing::info!(stopped = ?outcome.report.stopped, chats = outcome.report.chats, "supervisor stopped agents");
 
-    let user_message = MessageItem {
-        id: outcome.user_message_id,
-        sender: "user".to_string(),
-        content: text.to_string(),
-        content_blocks: None,
-        created_at: fetch_message_created_at(&state.pool, outcome.user_message_id).await?,
-        my_feedback: None,
-        agent_display_name: None,
-        memory_count: 0,
-        steps: Vec::new(),
-        sources: Vec::new(),
-        author_name: None,
-        sender_identity: None,
-        edited_at: None,
-        versions: 0,
-        saved_memories: Vec::new(),
-        used_memories: Vec::new(),
-        left_out: Vec::new(),
-    };
+    let user_message = MessageItem::sent(outcome.user_message_id, text.to_string(), Vec::new(), fetch_message_created_at(&state.pool, outcome.user_message_id).await?);
     // Background task cards the stop ended: every device fetches them again.
     for (session_id, message_id) in &outcome.report.updated_message_ids {
         crate::chat_events::message_updated(bootstrap.user_id, *session_id, *message_id);
@@ -1448,7 +1467,7 @@ async fn try_stop_command(
         used_memories: Vec::new(),
         left_out: Vec::new(),
     };
-    Ok(Some(IngestMessageResponse { user_message, supervisor_reply: Some(supervisor_reply) }))
+    Ok(Some(IngestMessageResponse { user_message, supervisor_reply: Some(supervisor_reply), taken: Taken::Now }))
 }
 
 const TITLE_FALLBACK_MAX_CHARS: usize = 60;

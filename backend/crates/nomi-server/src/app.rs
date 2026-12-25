@@ -344,6 +344,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/:id/messages/:message_id/approval",
             put(sessions_routes::resolve_approval),
         )
+        .route("/api/sessions/:id/plan", patch(crate::routes::plan::edit))
+        .route("/api/sessions/:id/plan/build", post(crate::routes::plan::build))
         .route(
             "/api/sessions/:id/agent-plans/:agent_session_id/run",
             post(crate::routes::plan_run::run_plan),
@@ -1698,6 +1700,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/projects/:id/cursor",
             post(crate::routes::project_presence::cursor),
+        )
+        .route(
+            "/api/sessions/:id/messages/:message_id/answers",
+            post(crate::routes::answers::answer),
         )
         .route(
             "/api/sessions/:id/queue",

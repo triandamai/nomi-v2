@@ -20,13 +20,15 @@ use nomi_storage::ProjectStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use nomi_server::configuration::{sandbox_config, sandbox_credentials, ReaperMode, SandboxBackend, SandboxConfig};
+use nomi_server::configuration::{sandbox_config, sandbox_credentials, ReaperMode, SandboxBackend, SandboxConfig, DEFAULT_LANES};
 use crate::sandbox_cleanup::{self, REAP_INTERVAL};
 use nomi_server::sandbox_manager::{ReconcileOutcome, SandboxManager};
 use nomi_server::sandbox_runs::RUN_LEASE;
 use nomi_server::sandbox_steps::ServerSteps;
 use nomi_server::sandbox_usage::DRIFT_INTERVAL;
 use nomi_server::sandbox_store as store;
+use nomi_server::warm_sandboxes::throw_all_away;
+use tokio::sync::Notify;
 
 /// How long the loop sleeps between looks for due rows.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -38,8 +40,7 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const EXPIRY_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Most rows claimed in one pass.
 const BATCH_SIZE: i64 = 10;
-/// Most rows reconciled at the same time.
-const CONCURRENCY: usize = 4;
+const WARM_AFTER_A_FAILURE: Duration = Duration::from_secs(5 * 60);
 
 /// Run one piece of the worker's work, catching a panic in it: the panic is logged as `what`
 /// and `None` comes back, so one bad row or pass never ends the loop that every sandbox depends
@@ -89,23 +90,46 @@ pub struct SandboxWorker {
     runner: Option<Arc<ServerSteps>>,
     /// Projects whose commands are being run right now, so a project never runs two at once.
     running_now: Arc<Mutex<HashSet<Uuid>>>,
+    walking_now: Arc<Mutex<HashSet<Uuid>>>,
+    lanes: usize,
+    a_lane_is_free: Arc<Notify>,
+    warming_until: Arc<Mutex<Option<Instant>>>,
 }
 
 /// Removes a project from the set of running ones when its task ends, however it ends.
 struct RunningGuard {
     set: Arc<Mutex<HashSet<Uuid>>>,
     project_id: Uuid,
+    free: Arc<Notify>,
 }
 
 impl Drop for RunningGuard {
     fn drop(&mut self) {
         self.set.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.project_id);
+        self.free.notify_one();
     }
 }
 
 impl SandboxWorker {
     pub fn new(pool: PgPool, manager: Arc<SandboxManager>, idle_stop_secs: u64) -> Self {
-        Self { pool, manager, idle_stop_secs, stop_only: Default::default(), reaper_mode: ReaperMode::default(), runner: None, running_now: Default::default() }
+        Self {
+            pool,
+            manager,
+            idle_stop_secs,
+            stop_only: Default::default(),
+            reaper_mode: ReaperMode::default(),
+            runner: None,
+            running_now: Default::default(),
+            walking_now: Default::default(),
+            lanes: DEFAULT_LANES as usize,
+            a_lane_is_free: Default::default(),
+            warming_until: Default::default(),
+        }
+    }
+
+    pub fn with_lanes(mut self, lanes: usize) -> Self {
+        self.lanes = lanes.max(1);
+        self
     }
 
     /// Set what the orphan sweep does (it only logs by default).
@@ -138,7 +162,7 @@ impl SandboxWorker {
     }
 
     /// Start running the waiting commands of every sandbox project that is up and has some, at
-    /// most `CONCURRENCY` projects at once. A project open in the browser runtime is left to that
+    /// most `lanes` projects at once. A project open in the browser runtime is left to that
     /// page, which claims its commands (see `sandbox_runs::claim_next`). Each project runs in its own task, so a long command
     /// never holds up reconciling. Returns how many projects were started.
     pub async fn dispatch_runs(&self) -> usize {
@@ -167,14 +191,14 @@ impl SandboxWorker {
         for (project_id, sandbox_id) in due {
             {
                 let mut now = self.running_now.lock().unwrap_or_else(|e| e.into_inner());
-                if now.len() >= CONCURRENCY {
+                if now.len() >= self.lanes {
                     break;
                 }
                 if !now.insert(project_id) {
                     continue;
                 }
             }
-            let guard = RunningGuard { set: self.running_now.clone(), project_id };
+            let guard = RunningGuard { set: self.running_now.clone(), project_id, free: self.a_lane_is_free.clone() };
             let runner = runner.clone();
             tokio::spawn(async move {
                 let _guard = guard;
@@ -194,31 +218,66 @@ impl SandboxWorker {
         {
             tracing::debug!("sandbox worker: running Sprites remain in the network-policy sweep");
         }
-        let rows = match self.claim().await {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::warn!(error = %e, "sandbox worker: claiming due rows failed");
-                return 0;
-            }
-        };
+        let rows = self.claim_or_none(BATCH_SIZE).await;
         let count = rows.len();
-        stream::iter(rows)
-            .for_each_concurrent(CONCURRENCY, |row| async move {
-                let project_id = row.project_id;
-                match guarded("reconcile", self.manager.reconcile(row)).await {
-                    Some(ReconcileOutcome::Settled) => {}
-                    Some(ReconcileOutcome::RetryAt(at)) => tracing::debug!(%project_id, %at, "sandbox: will retry"),
-                    Some(ReconcileOutcome::Failed(why)) => tracing::warn!(%project_id, why = %self.manager.redact(&why), "sandbox: failed"),
-                    None => tracing::error!(%project_id, "sandbox: reconciling panicked"),
-                }
-            })
-            .await;
+        stream::iter(rows).for_each_concurrent(self.lanes, |row| walk(self.manager.clone(), row)).await;
         count
     }
 
-    async fn claim(&self) -> Result<Vec<store::SandboxRow>, sqlx::Error> {
+    pub async fn start_due(&self) -> usize {
+        if !self.stop_only.load(std::sync::atomic::Ordering::SeqCst) {
+            self.manager.apply_network_policy_to_running().await;
+        }
+        let free = self.lanes.saturating_sub(self.walking_now.lock().unwrap_or_else(|e| e.into_inner()).len());
+        let rows = if free == 0 { Vec::new() } else { self.claim_or_none(free as i64).await };
+        let count = rows.len();
+        for row in rows {
+            let project_id = row.project_id;
+            self.walking_now.lock().unwrap_or_else(|e| e.into_inner()).insert(project_id);
+            let lane = RunningGuard { set: self.walking_now.clone(), project_id, free: self.a_lane_is_free.clone() };
+            let manager = self.manager.clone();
+            tokio::spawn(async move {
+                let _lane = lane;
+                walk(manager, row).await;
+            });
+        }
+        count
+    }
+
+    pub fn a_lane_is_free(&self) -> Arc<Notify> {
+        self.a_lane_is_free.clone()
+    }
+
+    pub async fn keep_warm(&self) -> usize {
+        keep_warm(&self.manager).await.unwrap_or(0)
+    }
+
+    fn start_keeping_warm(&self) {
+        let mut until = self.warming_until.lock().unwrap_or_else(|e| e.into_inner());
+        if until.is_some_and(|at| at > Instant::now()) {
+            return;
+        }
+        *until = Some(Instant::now() + nomi_server::sandbox_manager::STUCK_AFTER);
+        let (manager, until) = (self.manager.clone(), self.warming_until.clone());
+        tokio::spawn(async move {
+            let next = match guarded("keep warm", keep_warm(&manager)).await.flatten() {
+                Some(_) => None,
+                None => Some(Instant::now() + WARM_AFTER_A_FAILURE),
+            };
+            *until.lock().unwrap_or_else(|e| e.into_inner()) = next;
+        });
+    }
+
+    async fn claim_or_none(&self, limit: i64) -> Vec<store::SandboxRow> {
+        self.claim(limit).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "sandbox worker: claiming due rows failed");
+            Vec::new()
+        })
+    }
+
+    async fn claim(&self, limit: i64) -> Result<Vec<store::SandboxRow>, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let rows = store::claim_due_in(&mut tx, BATCH_SIZE, self.stop_only.load(std::sync::atomic::Ordering::SeqCst)).await?;
+        let rows = store::claim_due_in(&mut tx, limit, self.stop_only.load(std::sync::atomic::Ordering::SeqCst)).await?;
         tx.commit().await?;
         Ok(rows)
     }
@@ -246,6 +305,9 @@ impl SandboxWorker {
     /// The switch is off: ask every sandbox wanted running to stop, so `tick` winds them down.
     /// Returns how many rows changed.
     pub async fn wind_down(&self) -> usize {
+        if let Err(e) = throw_all_away(&self.pool).await {
+            tracing::warn!(error = %e, "sandbox worker: throwing the ready-made sandboxes away failed");
+        }
         let result = async {
             let mut conn = self.pool.acquire().await?;
             store::want_all_stopped(&mut conn).await
@@ -277,8 +339,29 @@ impl SandboxWorker {
     }
 }
 
+async fn walk(manager: Arc<SandboxManager>, row: store::SandboxRow) {
+    let project_id = row.project_id;
+    match guarded("reconcile", manager.reconcile(row)).await {
+        Some(ReconcileOutcome::Settled) => {}
+        Some(ReconcileOutcome::RetryAt(at)) => tracing::debug!(%project_id, %at, "sandbox: will retry"),
+        Some(ReconcileOutcome::Failed(why)) => tracing::warn!(%project_id, why = %manager.redact(&why), "sandbox: failed"),
+        None => tracing::error!(%project_id, "sandbox: reconciling panicked"),
+    }
+}
+
+async fn keep_warm(manager: &SandboxManager) -> Option<usize> {
+    match manager.keep_warm().await {
+        Ok(made) if made.failed == 0 => Some(made.ready),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::warn!(error = %e, "sandbox worker: keeping some ready-made failed");
+            None
+        }
+    }
+}
+
 /// What makes two configs need different managers (the key is compared, never logged).
-type Signature = (SandboxBackend, String, String, String, u64, u64, u32, u32, ReaperMode, Option<NetworkPolicy>);
+type Signature = (SandboxBackend, String, String, String, u64, u64, (u32, u32, u32, u32), ReaperMode, Option<NetworkPolicy>);
 
 fn signature(cfg: &SandboxConfig) -> Signature {
     (
@@ -288,8 +371,7 @@ fn signature(cfg: &SandboxConfig) -> Signature {
         format!("{:?}", cfg.size),
         cfg.idle_stop_secs,
         cfg.auto_stop_secs,
-        cfg.starts_per_minute,
-        cfg.starts_per_hour,
+        (cfg.starts_per_minute, cfg.starts_per_hour, cfg.lanes, cfg.warm_min),
         cfg.reaper_mode,
         cfg.network_policy.clone(),
     )
@@ -369,7 +451,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
             let provider = build_provider(&cfg, &http_client);
             let steps = Arc::new(ServerSteps::new(pool.clone(), project_storage.clone(), provider.clone()).with_relay_access(Some(settings_key), http_client.clone()).with_shipyard(shipyard.clone()));
             let manager = Arc::new(SandboxManager::new(provider, steps.clone(), pool.clone(), cfg.clone()));
-            current = Some((sig, SandboxWorker::new(pool.clone(), manager, cfg.idle_stop_secs).with_runs(steps).with_reaper_mode(cfg.reaper_mode)));
+            current = Some((sig, SandboxWorker::new(pool.clone(), manager, cfg.idle_stop_secs).with_runs(steps).with_lanes(cfg.lanes as usize).with_reaper_mode(cfg.reaper_mode)));
         }
         let mut busy = true;
         if let Some((_, worker)) = &current {
@@ -378,8 +460,10 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
             if mode == PassMode::StopOnly {
                 busy = guarded("wind down", worker.wind_down()).await.unwrap_or(0) > 0;
             }
-            busy |= guarded("tick", worker.tick()).await.unwrap_or(0) > 0;
-            if mode == PassMode::On {
+            if mode == PassMode::StopOnly {
+                busy |= guarded("tick", worker.tick()).await.unwrap_or(0) > 0;
+            } else {
+                guarded("start due", worker.start_due()).await;
                 guarded("dispatch runs", worker.dispatch_runs()).await;
             }
             guarded("drain deletions", worker.drain_deletions()).await;
@@ -388,6 +472,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
                 guarded("watchdog", worker.run_watchdog()).await;
                 if mode == PassMode::On {
                     guarded("liveness", worker.check_alive()).await;
+                    worker.start_keeping_warm();
                 }
                 last_sweep = Instant::now();
             }
@@ -410,10 +495,11 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
             tokio::time::sleep(OFF_POLL_INTERVAL).await;
             continue;
         }
-        if let Some(l) = listener.as_mut() {
-            let _ = tokio::time::timeout(POLL_INTERVAL, l.recv()).await;
-        } else {
-            tokio::time::sleep(POLL_INTERVAL).await;
+        let a_lane_is_free = current.as_ref().map(|(_, worker)| worker.a_lane_is_free()).unwrap_or_default();
+        tokio::select! {
+            _ = async { listener.as_mut().expect("guarded by the branch condition").recv().await }, if listener.is_some() => {}
+            _ = a_lane_is_free.notified() => {}
+            _ = tokio::time::sleep(POLL_INTERVAL) => {}
         }
     }
 }
@@ -437,6 +523,8 @@ mod tests {
             starts_per_hour: 100,
             monthly_minutes_per_user: 1000,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         };
         let before = signature(&cfg);
         cfg.network_policy = Some(NetworkPolicy {

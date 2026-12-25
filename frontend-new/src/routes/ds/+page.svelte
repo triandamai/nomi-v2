@@ -30,6 +30,8 @@
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
+	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Prose from '$lib/ui/primitives/Prose.svelte';
@@ -117,6 +119,8 @@
 	let demoSeg = $state('high');
 	let demoDialogOpen = $state(false);
 	let demoPopoverOpen = $state(false);
+	let demoWhen = $state('next');
+	let demoBuildMode = $state<'build' | 'plan'>('build');
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
 	let demoCanvasMode = $state<CanvasMode>('select');
@@ -128,6 +132,7 @@
 	let demoReminderDone = $state(false);
 	let demoMemoryUndone = $state(false);
 	let demoClarifySheet = $state(false);
+	let demoKept = $state<(string[] | null)[]>([null]);
 	let demoPlanSheet = $state(false);
 	let demoComposerText = $state('');
 	let demoWorking = $state(true);
@@ -649,6 +654,18 @@
 										</div>
 									{/snippet}
 								</Popover>
+								<ChoiceMenu
+									ariaLabel="When Koda picks it up"
+									value={demoWhen}
+									choices={[
+										{ value: 'next', title: 'Next', detail: 'Koda picks it up in the next step' },
+										{ value: 'after', title: 'After this', detail: 'Starts once this work is finished' },
+									]}
+									onpick={(value) => (demoWhen = value)}
+								>
+									{#snippet trigger()}<span>{demoWhen === 'next' ? 'Next' : 'After this'}</span>{/snippet}
+								</ChoiceMenu>
+								<BuildModePicker value={demoBuildMode} onchange={(mode) => (demoBuildMode = mode)} />
 								<Button variant="secondary" onclick={() => pushToast('Published v3', 'Live at warung-kopi.nomi.build')}>
 									<span>Fire toast</span>
 								</Button>
@@ -913,7 +930,7 @@
 									agent="koda"
 									title="Koda’s build checklist"
 									todoItems={[
-										{ text: 'Build QRIS checkout page', state: 'done' },
+										{ text: 'Build QRIS checkout page', state: 'done', openLabel: 'Open QRIS checkout', onopen: () => pushToast('Opened in the preview', undefined, 'info') },
 										{ text: 'Connect order history list', state: 'running' },
 										{ text: 'Test your app before publishing', state: 'waiting' },
 									]}
@@ -1072,6 +1089,23 @@
 										onclose={() => pushToast('Questions put aside', undefined, 'info')}
 									/>
 								</Card>
+								<ClarifyCard
+									kind="questions"
+									blocking={false}
+									name="Koda"
+									questions={[
+										{
+											title: 'How do customers pay?',
+											other: true,
+											options: [{ title: 'Cash and QRIS', recommended: true }, { title: 'Cash only' }],
+										},
+									]}
+									answers={demoKept}
+									onSubmit={(answers) => {
+										demoKept = answers;
+										return true;
+									}}
+								/>
 								<ClarifyCard
 									kind="questions"
 									presentation="sheet"

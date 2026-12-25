@@ -24,19 +24,24 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, ListChecks, Mic, Plus, Square } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { VoiceDictation } from '$lib/chat/voice.svelte';
+	import type { BuildMode, SendWhen } from '$lib/adapters/build';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
+	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import ModelPicker, { type ModelOption as PickerModelOption, type ThinkingLevel as PickerThinkingLevel } from '$lib/ui/blocks/ModelPicker.svelte';
 
 	type Props = {
 		value?: string;
 		placeholder?: string;
 		busy?: boolean;
+		whileBusy?: 'block' | 'choose';
+		mode?: { value: BuildMode; onchange: (mode: BuildMode) => void };
 		phone?: boolean;
 		layout?: 'pill' | 'stacked';
 		noticeText?: string;
@@ -49,7 +54,7 @@
 		enterSends?: boolean;
 		pickerAbove?: boolean;
 		field?: HTMLTextAreaElement;
-		onsend: (text: string) => void;
+		onsend: (text: string, when?: SendWhen) => void;
 		onstop?: () => void;
 		onattach?: () => void;
 		onrecord?: () => void;
@@ -73,6 +78,8 @@
 		value = $bindable(''),
 		placeholder,
 		busy = false,
+		whileBusy = 'block',
+		mode,
 		phone = false,
 		layout = 'pill',
 		noticeText,
@@ -267,10 +274,17 @@
 		});
 	}
 
+	const apple = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgent);
+	const nextKeys = $derived(enterSends ? 'Enter' : apple ? '⌘ Enter' : 'Ctrl Enter');
+	const afterKeys = apple ? '⌥ Enter' : 'Alt Enter';
 	const SETTLE_MS = 500;
 	let sentAt = -Infinity;
 
-	function send() {
+	const planning = $derived(mode?.value === 'plan');
+	const joining = $derived(busy && whileBusy === 'choose' && !answering);
+	const choosing = $derived(joining && !planning);
+
+	function send(when: SendWhen = 'next') {
 		if (!canSend) return;
 		voice.stop();
 		const raw = value.trim();
@@ -282,7 +296,7 @@
 		}
 		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
 		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;
-		onsend(text);
+		onsend(text, choosing ? when : joining ? 'after' : undefined);
 		value = '';
 		mention = null;
 		closeMenus();
@@ -334,9 +348,9 @@
 			return;
 		}
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-		if (!enterSends && !event.metaKey && !event.ctrlKey) return;
+		if (!enterSends && !event.metaKey && !event.ctrlKey && !(choosing && event.altKey)) return;
 		event.preventDefault();
-		send();
+		send(event.altKey ? 'after' : 'next');
 	}
 
 	function grow(element: HTMLTextAreaElement) {
@@ -400,6 +414,10 @@
 		use:grow
 		class="ac-input outline-none"
 	></textarea>
+{/snippet}
+
+{#snippet modeSlot()}
+	{#if mode && !answering}<BuildModePicker value={mode.value} onchange={mode.onchange} />{/if}
 {/snippet}
 
 {#snippet modelPickerSlot()}
@@ -499,7 +517,29 @@
 {/snippet}
 
 {#snippet sendOrStopBtn()}
-	{#if busy && onstop}
+	{#if joining}
+		{#if onstop}
+			<button type="button" class="ac-icon-btn ac-stop-next" aria-label={m.reply_stop()} title={m.reply_stop()} onclick={onstop}>
+				<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
+			</button>
+		{/if}
+		<span class="ac-send-group">
+			{#if choosing}<ChoiceMenu
+				ariaLabel={m.send_when()}
+				align="end"
+				compact
+				disabled={!canSend}
+				choices={[
+					{ value: 'next', title: m.queue_next(), detail: m.send_next_detail(), keys: nextKeys },
+					{ value: 'after', title: m.send_after(), detail: m.send_after_detail(), keys: afterKeys },
+				]}
+				onpick={(when) => send(when)}
+			>
+				{#snippet trigger()}<Icon icon={ChevronDown} size={13} />{/snippet}
+			</ChoiceMenu>{/if}
+			{@render sendBtn()}
+		</span>
+	{:else if busy && onstop}
 		<button
 			type="button"
 			class="ac-send-btn ac-stop-btn"
@@ -510,19 +550,23 @@
 			<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
 		</button>
 	{:else}
-		<button
-			type="button"
-			class="ac-send-btn"
-			data-ready={canSend ? 'true' : undefined}
-			aria-label={answering ? answering.label : m.composer_send()}
-			aria-describedby={hintId}
-			aria-disabled={!canSend ? 'true' : undefined}
-			disabled={!canSend}
-			onclick={send}
-		>
-			<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
-		</button>
+		{@render sendBtn()}
 	{/if}
+{/snippet}
+
+{#snippet sendBtn()}
+	<button
+		type="button"
+		class="ac-send-btn"
+		data-ready={canSend ? 'true' : undefined}
+		aria-label={answering ? answering.label : m.composer_send()}
+		aria-describedby={hintId}
+		aria-disabled={!canSend ? 'true' : undefined}
+		disabled={!canSend}
+		onclick={() => send()}
+	>
+		<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
+	</button>
 {/snippet}
 
 <div
@@ -532,9 +576,15 @@
 	data-phone={phone ? 'true' : undefined}
 	data-idle={phoneIdle ? 'true' : undefined}
 >
-	{#if files || notice || noticeText}
+	{#if files || notice || noticeText || (planning && !answering)}
 		<div class="ac-above">
 			{@render files?.()}
+			{#if planning && !answering}
+				<p class="ac-notice-line" data-said>
+					<Icon icon={ListChecks} size={12} />
+					<span>{m.mode_plan_note()}</span>
+				</p>
+			{/if}
 			{#if noticeText}
 				<p class="ac-notice-line">
 					<Icon icon={FilePenLine} size={12} />
@@ -559,6 +609,7 @@
 				<div class="ac-stacked-bar" data-action={action ? 'true' : undefined}>
 					<div class="ac-stacked-left">
 						{@render attachBtn()}
+						{@render modeSlot()}
 						{@render modelPickerSlot()}
 					</div>
 					<span class="ac-spacer"></span>
@@ -574,6 +625,7 @@
 				{@render attachBtn()}
 				{@render promptField()}
 				<div class="ac-actions">
+					{@render modeSlot()}
 					{@render modelPickerSlot()}
 					{@render summonSlot()}
 					{@render micBtn()}
@@ -979,6 +1031,16 @@
 		cursor: pointer;
 	}
 
+	.ac-stop-next {
+		color: var(--nv-text);
+	}
+
+	.ac-send-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+	}
+
 	.ac-pop-anchor {
 		position: relative;
 	}
@@ -1168,6 +1230,11 @@
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.ac-notice-line[data-said] {
+		font-family: inherit;
+		font-size: 12px;
 	}
 
 	.ac-notice-line :global(svg) {

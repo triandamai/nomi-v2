@@ -20,6 +20,9 @@ engine:
   failed_project: "⚠️ Couldn't create the project — %{reason}"
   failed_tool: "⚠️ `%{tool}` failed — %{reason}"
 turn:
+  started_planning: "I started a project for this. Rena is planning it now."
+  started_designing: "I started a project for this. Sora is designing directions now."
+  started_building: "I started a project for this. Koda is building it now."
   handed_off: "I've passed this to %{agent}. It'll reply here when it's done."
   working_with: "Working on it with the %{agent} agent — I'll update you here."
   agent_failed: "I wasn't able to get an answer from the %{agent} agent. %{reason}"
@@ -81,6 +84,7 @@ home:
   untitled_chat: "a chat"
 crew:
   switched_off: "%{name} is switched off in your crew settings, so Nomi is answering instead."
+  not_in_project: "%{name} isn't part of this project. %{helper} is on it."
   paused: "Paused · switched off in your crew settings"
   finished: "Finished · %{task}"
   waiting_approval: "Waiting on you · approval needed"
@@ -289,6 +293,18 @@ health:
   card_minutes: "%{count} min"
   card_set_one: "1 set"
   card_sets: "%{count} sets"
+plan:
+  pages: "Pages"
+  data: "Data"
+  look: "Look"
+  not_included: "Not included yet"
+  assumed: "What I assumed"
+  technical: "Technical details"
+  changes: "What changes"
+  stays: "What stays"
+  existing_data: "The data you already have"
+  left_out: "%{page}: not built yet. %{why}"
+  build_it: "Build it as planned"
 build:
   verified: "✓ Checked on the final files"
   failing: "✗ Not working yet"
@@ -299,6 +315,9 @@ build:
   check_stale: "%{command} ran on older files"
   check_not_run: "%{command} didn't run"
   unverified_hint: "They run when the project is open in your browser, and anything that fails goes back to Koda."
+  ready: "Ready to try: %{pages}."
+  ready_except: "You can open %{pages}. Not working yet: %{problems}."
+  fix_counts: "Fixing an error in the app. The 10 free fixes for today are used up, so this one uses your allowance."
 together:
   joined_build: "%{name} joined: can build and publish."
   joined_prompt: "%{name} joined: can ask Koda for changes."

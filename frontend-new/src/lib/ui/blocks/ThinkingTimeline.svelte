@@ -137,6 +137,7 @@
 		position: relative;
 		display: inline-flex;
 		width: fit-content;
+		max-width: 100%;
 		min-height: 28px;
 		align-items: center;
 		gap: 5px;
@@ -169,6 +170,7 @@
 
 	.tl-chev {
 		display: inline-flex;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
 		transition: transform var(--nv-dur-base) var(--nv-ease-out);
@@ -185,7 +187,11 @@
 	}
 
 	.tl-trigger-text {
+		min-width: 0;
+		overflow: hidden;
 		font-variant-numeric: tabular-nums;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.tl-trigger-text[data-working='true'],
@@ -224,6 +230,8 @@
 	}
 
 	.tl-trigger-meta {
+		flex-shrink: 0;
+		white-space: nowrap;
 		color: var(--nv-text-3);
 		font-weight: 400;
 		font-variant-numeric: tabular-nums;

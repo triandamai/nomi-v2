@@ -8,6 +8,7 @@
 	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
 	import { VoiceDictation } from '$lib/chat/voice.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import type { BuildMode } from '$lib/adapters/build';
 	import PromptComposer, { type ComposerMode } from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips, { type StarterChipItem } from '$lib/ui/blocks/StarterChips.svelte';
 	import CommunityCard from '$lib/ui/blocks/CommunityCard.svelte';
@@ -28,6 +29,7 @@
 
 	let draft = $state('');
 	let composerMode = $state<ComposerMode>('auto');
+	let buildMode = $state<BuildMode>('build');
 	let composerEl = $state<HTMLTextAreaElement>();
 	let picker = $state<HTMLInputElement>();
 	let toNomi = $state(false);
@@ -109,6 +111,7 @@
 		deck: m.home_mode_deck(),
 		chat: m.home_mode_chat(),
 		buildApp: m.home_cta_app(),
+		planApp: m.home_plan_app(),
 		createDeck: m.home_cta_deck(),
 		askNomi: m.home_cta_chat(),
 	});
@@ -293,7 +296,7 @@
 		composerEl?.focus();
 	}
 
-	async function submitPrompt({ text, mode }: { text: string; mode: ComposerMode }) {
+	async function submitPrompt({ text, mode, buildMode }: { text: string; mode: ComposerMode; buildMode?: BuildMode }) {
 		voice.stop();
 		const clean = text.trim();
 		if (!clean || store.uploadsBlocked || store.streaming) return;
@@ -312,7 +315,7 @@
 		});
 		let ok = false;
 		if (mode === 'web' || (mode === 'auto' && looksLikeBuild)) {
-			ok = await store.startNewApp('web', clean);
+			ok = await store.startNewApp('web', clean, buildMode);
 		} else if (mode === 'presentation') {
 			ok = await store.startNewApp('presentation', clean);
 		} else {
@@ -549,6 +552,8 @@
 			<PromptComposer
 				bind:value={draft}
 				bind:mode={composerMode}
+				bind:buildMode
+				plans={store.plans}
 				bind:selectedModel={store.selectedModel}
 				bind:selectedThinking={store.selectedThinking}
 				bind:textarea={composerEl}
@@ -662,7 +667,7 @@
 						title={store.submitError.title}
 						detail={store.submitError.detail}
 						actionLabel={draft.trim() ? m.home_retry() : undefined}
-						onAction={() => void submitPrompt({ text: draft, mode: composerMode })}
+						onAction={() => void submitPrompt({ text: draft, mode: composerMode, buildMode: store.plans && composerMode === 'web' ? buildMode : undefined })}
 					/>
 				</div>
 			{/if}

@@ -7,13 +7,14 @@
 use chrono::{DateTime, Utc};
 use nomi_storage::ProjectStore;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::files::{save_bytes, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
 pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
+pub const STATIC_STACK: &str = "static";
 pub const SCAFFOLD_STACKS: [&str; 6] = [
     "sveltekit",
     SVELTEKIT_RELAY_STACK,
@@ -81,6 +82,7 @@ pub fn default_scaffold(stack: &str) -> Option<ScaffoldTemplate> {
         "react" => Some(react_default()),
         "vue" => Some(vue_default()),
         "astro" => Some(astro_default()),
+        STATIC_STACK => Some(static_default()),
         ADMIN_DASHBOARD_MODULE => Some(admin_dashboard_default()),
         _ => None,
     }
@@ -724,6 +726,76 @@ import Layout from '../layouts/Layout.astro';
     }
 }
 
+fn static_default() -> ScaffoldTemplate {
+    ScaffoldTemplate {
+        stack: STATIC_STACK.to_string(),
+        name: "Plain site".to_string(),
+        description: "HTML, CSS and JavaScript files that run as they are, with SEO/OpenGraph meta tags.".to_string(),
+        is_custom: false,
+        updated_at: None,
+        files: vec![
+            file(
+                "index.html",
+                r##"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- nomi:seo:start -->
+    <title>App</title>
+    <meta name="description" content="Built with Nomi." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="App" />
+    <meta property="og:description" content="Built with Nomi." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="App" />
+    <meta name="twitter:description" content="Built with Nomi." />
+    <!-- nomi:seo:end -->
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main></main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
+"##,
+            ),
+            file(
+                "styles.css",
+                r##":root {
+  --ground: #ffffff;
+  --ink: #171717;
+  --muted: #525252;
+  --line: #e5e5e5;
+  --accent: #171717;
+  --radius: 8px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+"##,
+            ),
+            file("app.js", "export {};\n"),
+        ],
+    }
+}
+
 pub fn validate_scaffold_files(files: &[ScaffoldFile]) -> Result<(), String> {
     if files.is_empty() {
         return Err("scaffold must contain at least one file".to_string());
@@ -1163,6 +1235,66 @@ pub async fn seed_project_with_options(
     Ok(written)
 }
 
+pub async fn ensure_seeded(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) -> Result<bool, String> {
+    ensure_seeded_with_relay(conn, storage, project_id, None).await
+}
+
+pub async fn ensure_seeded_with_relay(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    relay_sdk: Option<(&str, &str)>,
+) -> Result<bool, String> {
+    let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
+    let untouched: Option<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT name, stack, backend, include_admin FROM projects p \
+         WHERE id = $1 AND kind = 'web' AND version = 0 AND template IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id) FOR UPDATE",
+    )
+    .bind(project_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some((name, stack, backend, include_admin)) = untouched else { return Ok(false) };
+    let template = desired_template(&stack, &backend);
+    if template == ADMIN_DASHBOARD_MODULE || !save_starter(&mut tx, storage, project_id, &name, &template, include_admin, relay_sdk).await? {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE projects SET template = $2, files_version = files_version + 1, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .bind(&template)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+async fn save_starter(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    name: &str,
+    template: &str,
+    include_admin: bool,
+    relay_sdk: Option<(&str, &str)>,
+) -> Result<bool, String> {
+    let Some(starter) = load_scaffold(conn, template).await.map_err(|e| e.to_string())? else { return Ok(false) };
+    let sdk = relay_sdk.filter(|_| template == SVELTEKIT_RELAY_STACK);
+    for file in &starter.files {
+        let rendered = render_file_content(&file.path, &file.content, name, sdk);
+        save_bytes(conn, storage, project_id, &file.path, rendered.as_bytes()).await?;
+    }
+    if include_admin && ["sveltekit", SVELTEKIT_RELAY_STACK].contains(&template) {
+        if let Some(admin) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE).await.map_err(|e| e.to_string())? {
+            for file in &admin.files {
+                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn project_slug(name: &str) -> String {
     let mut out = String::new();
     let mut last_dash = false;
@@ -1265,23 +1397,8 @@ pub async fn reseed_if_stack_changed_with_relay(
     for path in existing {
         let _ = crate::files::remove_file(conn, storage, project_id, &path).await;
     }
-    let Some(tpl) = load_scaffold(conn, &target).await.map_err(|e| e.to_string())? else {
+    if !save_starter(conn, storage, project_id, &name, &target, include_admin, relay_sdk).await? {
         return Ok(false);
-    };
-    let sdk = if target == SVELTEKIT_RELAY_STACK { relay_sdk } else { None };
-    for file in &tpl.files {
-        let rendered = render_file_content(&file.path, &file.content, &name, sdk);
-        save_bytes(conn, storage, project_id, &file.path, rendered.as_bytes()).await?;
-    }
-    if include_admin && stack == "sveltekit" {
-        if let Some(admin_tpl) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE)
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            for file in &admin_tpl.files {
-                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
-            }
-        }
     }
     sqlx::query("UPDATE projects SET template = $2, include_admin = $3, updated_at = now() WHERE id = $1")
         .bind(project_id)

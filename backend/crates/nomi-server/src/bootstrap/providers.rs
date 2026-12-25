@@ -217,6 +217,15 @@ struct TurnProvider {
     http_client: reqwest::Client,
 }
 
+impl TurnProvider {
+    async fn builds_first(&self) -> bool {
+        match self.pool.acquire().await {
+            Ok(mut conn) => nomi_agent_core::build_flow::build_first_project(&mut conn, self.session_id).await.is_some(),
+            Err(_) => false,
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl LlmProvider for TurnProvider {
     async fn complete_stream(&self, request: nomi_llm::LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
@@ -228,10 +237,16 @@ impl LlmProvider for TurnProvider {
     }
 
     async fn for_agent(&self, agent_type: &str) -> Option<Arc<dyn LlmProvider>> {
-        if purpose_for_agent(agent_type) != ModelPurpose::Design {
+        let purpose = purpose_for_agent(agent_type);
+        let has_its_own = match purpose {
+            ModelPurpose::Design => true,
+            ModelPurpose::Coding => self.builds_first().await,
+            ModelPurpose::Chat => false,
+        };
+        if !has_its_own {
             return None;
         }
-        Some(build_llm_provider_in_session(&self.pool, self.user_id, self.session_id, &self.settings_key, self.http_client.clone(), ModelPurpose::Design).await)
+        Some(build_llm_provider_in_session(&self.pool, self.user_id, self.session_id, &self.settings_key, self.http_client.clone(), purpose).await)
     }
 }
 

@@ -4,6 +4,7 @@ use std::time::Duration;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use nomi_agent_core::build::{Delivery, Mode, Origin};
 use nomi_agent_core::{handover, TurnError};
 
 use crate::lease::Renewing;
@@ -150,6 +151,14 @@ pub struct ClaimedJob {
     pub org_id_hint: Option<Uuid>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ask {
+    pub mode: Option<Mode>,
+    pub delivery: Delivery,
+    pub origin: Origin,
+    pub message_id: Option<Uuid>,
+}
+
 pub async fn enqueue(
     tx: &mut Transaction<'_, Postgres>,
     session_id: Uuid,
@@ -157,14 +166,30 @@ pub async fn enqueue(
     text: &str,
     org_id_hint: Option<Uuid>,
 ) -> Result<Uuid, TurnError> {
+    enqueue_ask(tx, session_id, sender_channel_identity_id, text, org_id_hint, Ask::default()).await
+}
+
+pub async fn enqueue_ask(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: Uuid,
+    sender_channel_identity_id: Uuid,
+    text: &str,
+    org_id_hint: Option<Uuid>,
+    ask: Ask,
+) -> Result<Uuid, TurnError> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, org_id_hint, lane) \
-         VALUES ($1, $2, $3, $4, CASE WHEN chat_project($1) IS NULL THEN 'chat' ELSE 'build' END) RETURNING id",
+        "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, org_id_hint, lane, mode, delivery, origin, message_id) \
+         VALUES ($1, $2, $3, $4, CASE WHEN chat_project($1) IS NULL THEN 'chat' ELSE 'build' END, \
+                 COALESCE($5, (SELECT chat_mode FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1), 'build'), $6, $7, $8) RETURNING id",
     )
     .bind(session_id)
     .bind(sender_channel_identity_id)
     .bind(text)
     .bind(org_id_hint)
+    .bind(ask.mode)
+    .bind(ask.delivery)
+    .bind(ask.origin)
+    .bind(ask.message_id)
     .fetch_one(&mut **tx)
     .await?;
     nomi_agent_core::journey::prompted(&mut **tx, session_id, id).await?;
@@ -207,6 +232,11 @@ pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedJob>,
         text,
         org_id_hint,
     }))
+}
+
+pub async fn is_own_fix(pool: &PgPool, job: Uuid) -> Result<bool, sqlx::Error> {
+    let origin: Option<Origin> = sqlx::query_scalar("SELECT origin FROM turn_jobs WHERE id = $1").bind(job).fetch_optional(pool).await?;
+    Ok(origin == Some(Origin::SelfFix))
 }
 
 pub async fn lane_of(pool: &PgPool, job_id: Uuid) -> Result<Lane, sqlx::Error> {

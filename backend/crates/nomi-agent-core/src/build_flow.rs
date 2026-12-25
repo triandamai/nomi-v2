@@ -40,6 +40,7 @@ pub struct Facts {
     pub building: bool,
     /// Koda has finished work in this chat before.
     pub built: bool,
+    pub build_first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +81,9 @@ impl Facts {
         if self.built {
             return Stage::Built;
         }
+        if self.build_first {
+            return Stage::ReadyToBuild;
+        }
         if design_on {
             match (self.approved_version, self.handoff_version) {
                 (Some(approved), Some(handed)) if approved == handed => return Stage::ReadyToBuild,
@@ -108,7 +112,7 @@ impl Facts {
         if design_on && self.media {
             return if [PLANNING_AGENT_TYPE, CODING_AGENT_TYPE].contains(&to) { Err(prompts::FLOW_MEDIA_SORA_OWNS.to_string()) } else { Ok(()) };
         }
-        if !design_on || !self.has_project || self.built || self.building {
+        if !design_on || !self.has_project || self.built || self.building || self.build_first {
             return Ok(());
         }
         let stage = self.stage(true);
@@ -200,6 +204,7 @@ pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, s
         Option<i32>,
         bool,
         bool,
+        bool,
     ) = sqlx::query_as(
         "SELECT \
            EXISTS(SELECT 1 FROM projects WHERE session_id = $1), \
@@ -211,16 +216,18 @@ pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, s
            (SELECT max(version) FROM design_artifacts WHERE session_id = $1), \
            (SELECT artifact_version FROM design_approvals WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1), \
            (SELECT artifact_version FROM design_handoffs WHERE session_id = $1 ORDER BY version DESC LIMIT 1), \
-           EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'claimed', 'processing')), \
+           EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'claimed', 'processing')) \
+             OR EXISTS(SELECT 1 FROM projects p JOIN turn_jobs j ON j.session_id = p.session_id WHERE p.session_id = $1 AND p.build_order = 'build_first' AND j.status = 'processing'), \
            EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status = 'completed') \
-             OR EXISTS(SELECT 1 FROM projects WHERE session_id = $1 AND status = 'ready')",
+             OR EXISTS(SELECT 1 FROM projects WHERE session_id = $1 AND (status = 'ready' OR build_order = 'build_first' AND version > 0)), \
+           EXISTS(SELECT 1 FROM projects WHERE session_id = $1 AND build_order = 'build_first' AND kind = 'web')",
     )
     .bind(session_id)
     .bind(CODING_AGENT_TYPE)
     .fetch_one(conn)
     .await?;
-    let (has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built) = row;
-    Ok(Facts { has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built })
+    let (has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built, build_first) = row;
+    Ok(Facts { has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built, build_first })
 }
 
 /// `Facts::handover` for this chat and person as things are saved now: the reason when `from`
@@ -242,7 +249,33 @@ pub async fn context_for(conn: &mut PgConnection, session_id: Uuid) -> Option<St
     if facts.media {
         return Some(media_context(&facts));
     }
+    if facts.build_first {
+        return Some(prompts::FLOW_FIRST_GUEST.to_string());
+    }
     Some(context(facts.stage(nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await)))
+}
+
+pub async fn build_first_project(conn: &mut PgConnection, session_id: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT id FROM projects WHERE session_id = $1 AND build_order = 'build_first' AND kind = 'web' ORDER BY created_at DESC LIMIT 1")
+        .bind(session_id)
+        .fetch_optional(conn)
+        .await
+        .ok()
+        .flatten()
+}
+
+pub async fn build_first_context(conn: &mut PgConnection, session_id: Uuid) -> Option<String> {
+    let facts = facts(conn, session_id).await.ok()?;
+    if !facts.build_first {
+        return None;
+    }
+    let now = if facts.built { prompts::FLOW_FIRST_APP_EXISTS } else { prompts::FLOW_FIRST_NOTHING_YET };
+    let guide = format!("{}\n\n{} {now}", nomi_soul::body(nomi_soul::ids::BUILD_FIRST), prompts::FLOW_NOW);
+    if facts.approved_version.is_some() {
+        return Some(guide);
+    }
+    let rules = nomi_soul::render(nomi_soul::ids::CODING_DESIGN_RULES, &[("rules", &crate::craft_rules::for_code())]);
+    Some(format!("{guide}\n\n{rules}"))
 }
 
 pub async fn context_when_koda_is_asked(conn: &mut PgConnection, session_id: Uuid) -> Option<String> {
@@ -271,6 +304,19 @@ mod tests {
     /// A chat with a project where the person wrote at minute 0.
     fn asked() -> Facts {
         Facts { has_project: true, person_spoke_at: at(0), ..Facts::default() }
+    }
+
+    #[test]
+    fn a_build_first_project_waits_for_nobody() {
+        let first = Facts { build_first: true, ..asked() };
+        assert_eq!(first.stage(true), Stage::ReadyToBuild, "no plan, no design: the words are enough");
+        assert_eq!(Facts { building: true, ..first.clone() }.stage(true), Stage::Building);
+        assert_eq!(Facts { built: true, ..first.clone() }.stage(true), Stage::Built);
+        let planned = Facts { plan_at: at(1), brief_at: at(1), directions_at: at(2), preview_version: Some(1), ..first };
+        assert_eq!(planned.stage(true), Stage::ReadyToBuild, "a plan or a design beside it holds nothing up");
+        for (from, to) in [(PLANNING_AGENT_TYPE, CODING_AGENT_TYPE), (DESIGN_AGENT_TYPE, CODING_AGENT_TYPE), (PLANNING_AGENT_TYPE, DESIGN_AGENT_TYPE)] {
+            assert_eq!(planned.handover(true, from, to), Ok(()), "{from} to {to}");
+        }
     }
 
     #[test]

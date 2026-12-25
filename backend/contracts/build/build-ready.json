@@ -1,0 +1,15 @@
+{
+  "first": true,
+  "kind": "build_ready",
+  "left_out": [
+    "Stok bahan"
+  ],
+  "pages": [
+    {
+      "name": "Menu",
+      "path": "/menu"
+    }
+  ],
+  "problems": [],
+  "version": 12
+}

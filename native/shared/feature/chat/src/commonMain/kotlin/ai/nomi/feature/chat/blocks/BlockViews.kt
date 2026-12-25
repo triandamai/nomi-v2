@@ -57,6 +57,7 @@ fun MessageBlocks(
                 is ContentBlock.Reasoning -> ReasoningBlock(block.text)
                 is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone, phone)
                 is ContentBlock.Questions -> ai.nomi.feature.chat.views.QuestionsBlock(block.block, agent, answered, onSend)
+                is ContentBlock.BuildReady -> ReadyBlock(block, agent)
                 is ContentBlock.Notice -> {
                     val text = block.text?.takeIf { it.isNotBlank() } ?: fallbackText
                     if (text.isNotBlank()) Prose(text, phone = phone)
@@ -84,6 +85,31 @@ private fun PlanBlock(block: ContentBlock.Plan, agent: String?) {
     ) {
         DsText(block.title, Ds.ui, Ds.text, Modifier.padding(CardBodyPadding), weight = FontWeight.Medium)
     }
+}
+
+@Composable
+private fun ReadyBlock(block: ContentBlock.BuildReady, agent: String?) {
+    DsCard(
+        Modifier.widthIn(max = CardMaxWidth),
+        strong = false,
+        header = {
+            Mascot(Crew.forAgentType(agent), CardMascot)
+            DsCardTitle(readyTitle(block), singleLine = true)
+        },
+    ) {
+        Column(Modifier.padding(CardBodyPadding), verticalArrangement = Arrangement.spacedBy(CardBodyGap)) {
+            readyLines(block).forEach { DsText(it, Ds.ui, Ds.text2) }
+        }
+    }
+}
+
+internal fun readyTitle(block: ContentBlock.BuildReady): String =
+    if (block.problems.isEmpty()) "Ready to try" else "Not everything works yet"
+
+internal fun readyLines(block: ContentBlock.BuildReady): List<String> = buildList {
+    addAll(block.problems)
+    if (block.pages.isNotEmpty()) add("Pages: ${block.pages.joinToString(", ")}")
+    if (block.leftOut.isNotEmpty()) add("Not included: ${block.leftOut.joinToString(", ")}")
 }
 
 /** A block this build can't draw: the message's own text in a quiet card, and where to see the rest. */

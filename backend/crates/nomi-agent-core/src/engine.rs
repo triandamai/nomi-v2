@@ -12,6 +12,7 @@ use crate::locale::Locale;
 use crate::memory;
 use crate::permissions;
 use crate::personal_crew::Level;
+use crate::plan_mode::Part;
 use crate::registry::AgentRegistry;
 use crate::subagent::SubAgent;
 use crate::tool_catalog::ToolCatalog;
@@ -74,7 +75,7 @@ const PHASE_WRITING_REPLY: &str = "writing_reply";
 const PHASE_WAITING: &str = "waiting";
 /// The provider couldn't be reached: the detail is `{"attempt", "max", "retry_at"}`.
 const PHASE_RETRYING: &str = "retrying";
-const PHASE_SLOW: &str = "slow";
+pub const PHASE_SLOW: &str = "slow";
 const SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 /// A command runs in the project: the detail is `{"command", "started_at"}`.
 const PHASE_RUNNING_COMMAND: &str = "running_command";
@@ -274,6 +275,7 @@ async fn run_agent_turn_in_reply(
     let own_model = provider.for_agent(agent_type.as_ref()).await;
     let provider = own_model.as_deref().unwrap_or(provider);
     let mut timings = TurnTimings::new(session_id, agent_session_id, agent_type.as_ref());
+    let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
     let unfinished = match worklog.as_deref_mut() {
         Some(worklog) => worklog.unfinished(conn).await?,
@@ -333,6 +335,10 @@ async fn run_agent_turn_in_reply(
     let apps = apps.into_iter().map(|one| one.app_name).collect();
     let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills, apps };
     tools.extend(engine_tools_for(agent, registry, &inputs));
+    let part = crate::plan_mode::part(conn, session_id, agent_type.as_ref(), turn_job_id).await;
+    let building = part == Part::Builder;
+    let has_plan = building && crate::plan_parts::current(conn, session_id).await?.is_some();
+    tools = part.shape(tools, registry.tool_catalog().map(|c| c.as_ref()), &inputs.switches, has_plan);
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
     // In a project's chat, its tools default to that project: no one asks the person for an id.
@@ -492,6 +498,10 @@ async fn run_agent_turn_in_reply(
         "max" => nomi_llm::ReasoningEffort::Max,
         _ => agent.default_reasoning_effort().unwrap_or(nomi_llm::ReasoningEffort::Medium),
     };
+    let (plan_mode_block, plan_now_block) = match part {
+        Part::Planner => (Some(nomi_soul::body(nomi_soul::ids::PLAN_MODE).to_string()), Some(crate::plan_mode::context(conn, session_id).await?)),
+        _ => (None, None),
+    };
     // Keep the static prefix ahead of per-turn volatile blocks so provider prompt caches hit.
     let system_prompt = assemble_system_prompt(
         vec![
@@ -506,6 +516,7 @@ async fn run_agent_turn_in_reply(
             personality_block,
             soul_block,
             gen_ui_block,
+            plan_mode_block,
             chat_project_block,
             issue_chat_block,
         ],
@@ -519,6 +530,7 @@ async fn run_agent_turn_in_reply(
             crew_board_block,
             notes_board_block,
             project_crew_context_block,
+            plan_now_block,
             current_time_block,
         ],
     );
@@ -547,6 +559,14 @@ async fn run_agent_turn_in_reply(
         if crate::stop::is_stop_requested(conn, user_id, session_id, &agent_type, started_at).await {
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
+        }
+        if building {
+            let run = crate::steer::Run { session_id, job_id: turn_job_id, first_step: turn_idx == 0 };
+            if crate::steer::into_this_step(conn, &run, &mut messages, worklog.as_deref_mut()).await? {
+                if let Some((publisher, _)) = mqtt {
+                    let _ = publisher.publish(session_id, &StreamEnvelope::QueueChanged).await;
+                }
+            }
         }
 
         update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None, None, provider.model_label()).await;
@@ -810,13 +830,17 @@ async fn run_agent_turn_in_reply(
 
         // Questions for the person end the turn: the card goes up and the agent waits for their
         // answer, which reaches it as their next message.
-        if agent.asks_questions() {
+        if agent.asks_questions() && !building {
             let asked = pending_tool_use_blocks.iter().find_map(|b| match b {
                 ContentBlock::ToolUse { name, input, .. } if name.as_str() == ASK_USER_TOOL_NAME => Some(input),
                 _ => None,
             });
             if let Some(input) = asked {
-                match parse_questions(input) {
+                let card = match part {
+                    Part::Planner => crate::questions::before_a_plan(conn, session_id, agent.display_name().as_ref(), input).await,
+                    _ => parse_questions(input),
+                };
+                match card {
                     Ok((block, text)) => {
                         let message_id = post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), &text, Some(&block)).await;
                         update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;

@@ -65,6 +65,12 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { answersText, imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
+	import { buildTook, listsWork, openList } from '$lib/chat/build/foldBuild';
+	import WorkLine from '$lib/chat/build/WorkLine.svelte';
+	import type { SendWhen, Taken } from '$lib/adapters/build';
+	import type { BuildContext } from '$lib/chat/build/context';
+	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import WaitingNote from '$lib/chat/build/WaitingNote.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
@@ -127,11 +133,13 @@
 		onAttachmentsHandled?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
+		above?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 		buildable?: boolean;
+		build?: BuildContext | null;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -341,7 +349,7 @@
 	const liveNames = $derived(
 		showsLive ? [...(turn.end?.status === 'interrupted' ? [] : [liveAgent ?? 'Nomi']), ...turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi')] : [],
 	);
-	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }), liveNames));
+	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId, build: build !== null }), liveNames));
 	const entries = $derived(thread.shown);
 	const crew = $derived(mentionOptions(data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
@@ -360,6 +368,10 @@
 	const asking = $derived.by(() => (askingKey ? untrack(() => new Asking(questions?.questions ?? [])) : null));
 	const answering = $derived(asking && !asking.parked ? asking : null);
 	const answersSoFar = $derived(asking && questions ? answersText(questions.asked.map((question) => ({ question })), asking.answers) : '');
+	const newestWith = (kind: string) => messages.findLast((message) => message.content_blocks?.some((block) => block.kind === kind))?.id;
+	const newestPlanId = $derived(newestWith('plan'));
+	const newestReadyId = $derived(newestWith('build_ready'));
+	const canShowLooks = $derived(data.crew.rows.some((row) => row.name === 'Sora'));
 	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
 	const modelLabel = $derived(models.flatMap((group) => group.models).find((option) => option.chosen)?.label ?? data.model?.label ?? data.models.current?.label);
@@ -377,6 +389,13 @@
 			? (entries.findLast((entry) => entry.type === 'reply' && entry.failure)?.type === 'reply' ? (entries.findLast((entry) => entry.type === 'reply' && entry.failure) as { message: RenderedMessage }).message.id : null)
 			: null;
 	});
+
+	const liveName = $derived(liveAgent ?? 'Nomi');
+	const liveHost = $derived.by(() => {
+		const last = entries.at(-1);
+		return showsLive && !cutOff && last?.type === 'reply' && last.bare && nameOf(last.message) === liveName ? last : null;
+	});
+	const openListId = $derived(working ? openList(entries) : null);
 
 	// The shell's top bar and crew panel follow this chat. Attaching reads what the header holds,
 	// which detaching changes: untracked, or each would set off the other.
@@ -455,6 +474,7 @@
 				messages = incoming;
 				hasOlder = older;
 				turn = initialTurn(data.agentStatus);
+				stoppedHere = false;
 				unloaded = [];
 				void readCrewAtWork();
 				pending = [];
@@ -646,7 +666,7 @@
 
 	// Sending. Offline, it waits in the outbox; signed out, it waits for the sign-in; refused, it
 	// stays where it was written with Retry and Edit.
-	async function send(text: string, options: { late?: boolean; note?: string } = {}) {
+	async function send(text: string, options: { late?: boolean; note?: string; when?: SendWhen } = {}) {
 		if (!pane && !options.late) {
 			const crewLookup = crew
 				.filter((c): c is Extract<(typeof crew)[number], { kind: 'crew' }> => c.kind === 'crew')
@@ -723,9 +743,12 @@
 			},
 			{ sessionId: chatId },
 		);
-		turn = turnSent(turn, Date.now());
-		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>(`${api}/messages`, { method: 'POST', body: { text } });
+		const joining = Boolean(options.when) && working;
+		if (!joining) turn = turnSent(turn, Date.now());
+		stoppedHere = false;
+		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken }>(`${api}/messages`, { method: 'POST', body: { text, when: options.when, mode: build?.mode } });
 		if (result.ok) {
+			if (joining && result.data.taken === 'now') turn = turnSent(turn, Date.now());
 			pending = pending.filter((item) => item.key !== local.key);
 			messages = upsert(messages, { ...result.data.message, content_html: '' });
 			onactivity?.();
@@ -737,10 +760,11 @@
 				if (result.data.reply) hidden.add(result.data.reply.id);
 				messages = messages.filter((message) => !hidden.has(message.id));
 				turn = turnStopped(turn, Date.now());
+				stoppedHere = true;
 			}
 			return;
 		}
-		turn = idleTurn();
+		if (!joining) turn = idleTurn();
 		if (result.offline) {
 			outbox.keep(outboxKey, text);
 			setPending(local.key, { status: 'queued' });
@@ -766,8 +790,12 @@
 
 	function editPending(item: Pending) {
 		pending = pending.filter((one) => one.key !== item.key);
+		restoreMessage(item.text);
+	}
+
+	function restoreMessage(text: string) {
 		// Its files come back as chips (the backend reads each tag against its own records).
-		const parts = splitAttachments(item.text);
+		const parts = splitAttachments(text);
 		draft = parts.text;
 		uploads.restore(parts.files.map((file) => ({ id: file.id, name: file.name, kind: file.kind, mime: file.mime ?? '', size: file.size ?? 0, status: 'ready', reference: `<attachment id="${file.id}" name="${file.name}" kind="${file.kind}" mime="${file.mime ?? ''}" size="${file.size ?? 0}"/>` })));
 		field?.focus();
@@ -791,6 +819,7 @@
 	}
 
 	/** Stop: the same "stop" a person could type, answered by the supervisor (there's no endpoint). */
+	let stoppedHere = $state(false);
 	async function stop() {
 		if (!working) return;
 		const elapsed = turn.startedAt ? Date.now() - turn.startedAt : 0;
@@ -804,6 +833,7 @@
 		if (result.data.reply) hidden.add(result.data.reply.id);
 		messages = messages.filter((message) => !hidden.has(message.id));
 		turn = turnStopped(turn, Date.now());
+		stoppedHere = true;
 	}
 
 	/** Stop all (the crew-working banner): the same "stop", even while no reply of this turn streams. */
@@ -956,6 +986,8 @@
 		};
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
 	}
+
+	const failureBody = (failure: { kind: string; text: string }) => (build && failure.kind === 'quota' ? `${failure.text} ${m.note_quota_kept()}` : failure.text);
 
 	/** A failure on a phone (Errors & recovery AyrHG): the phone's title and labels, the desktop's moves. */
 	function phoneFailure(message: RenderedMessage, failure: { kind: Parameters<typeof failureView>[0]; text: string; retry: boolean }) {
@@ -1377,6 +1409,10 @@
 			thread.saved[(stream ? stream.agent : liveAgent) ?? 'Nomi']?.activities ?? [],
 			turn.activities.filter((step) => !stream || step.by === stream.key).map((step) => ({ tool: workVerb(step.tool), target: step.target, kind: step.kind })),
 		);
+	const liveMeta = $derived.by(() => {
+		if (working && !turn.end) return mainThinking || !writtenText ? '' : workingMeta(mainStream);
+		return [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ');
+	});
 	const linesOf = (stream: AgentStream | null) => (stream?.reply.file?.lines ? m.work_lines({ count: String(stream.reply.file.lines) }) : undefined);
 	function workingLabel(stream: AgentStream | null): string {
 		if (stream?.reply.file && stream.reply.tool) return workLabel(stream.reply.tool.name, stream.reply.file.path);
@@ -1609,7 +1645,7 @@
 	}
 
 	/** The message as it goes: the text (after any quoted lines), then each ready file's tag. */
-	function submit(text: string, note?: string) {
+	function submit(text: string, note?: string, when?: SendWhen) {
 		const quoted = quote;
 		const lead = [...(quoted ? [quoted.text] : []), ...about.map((part) => part.text)].join('\n');
 		if (quoted) onunquote?.();
@@ -1619,7 +1655,14 @@
 		uploads.clear();
 		removedLine = null;
 		clearDraft(chatId);
-		void send(body, { note });
+		void send(body, { note, when });
+	}
+
+	async function takeBack(message: RenderedMessage) {
+		if (!(await build?.takeBack(message.id))) return;
+		messages = messages.filter((one) => one.id !== message.id);
+		if (draft.trim() || uploads.uploaded.length > 0) return;
+		restoreMessage(message.content);
 	}
 
 	function onlyAsks(entry: Extract<ThreadEntry, { type: 'reply' }>): boolean {
@@ -1834,6 +1877,78 @@
 	}
 </script>
 
+{#snippet cardBlocks(card: RenderedMessage, latest: boolean)}
+	<ReplyBlocks
+		blocks={replyBlocks(card, { language })}
+		{api}
+		messageId={card.id}
+		agentName={nameOf(card)}
+		{language}
+		timeZone={time.timeZone}
+		now={time.now}
+		{working}
+		{latest}
+		onsend={(text) => send(text)}
+		{phone}
+		{flows}
+		onreload={() => fetchMessage(card.id)}
+		{chatId}
+		onanswer={() => field?.focus()}
+		{build}
+		newestPlan={card.id === newestPlanId}
+		newestReady={card.id === newestReadyId}
+		looks={canShowLooks}
+		onOpenSourceFile={openSourceFile}
+	/>
+{/snippet}
+
+{#snippet liveInner()}
+	{@const liveActivities = stepsOf(mainStream)}
+	{@const thoughts = mainThinking ? [mainThinking] : (thread.saved[liveName]?.reasoning ?? [])}
+	{#if thoughts.length > 0 || liveActivities.length > 0}
+		<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
+			<ThinkingTimeline
+				working={!writtenText && working}
+				labels={thinkingLabels(mainStream)}
+				meta={linesOf(mainStream)}
+				elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
+				steps={[
+					...liveActivities,
+					...v4ThinkingSteps(thoughts),
+				]}
+			/>
+		</div>
+	{:else if !writtenText && working}
+		<div class="cv-v4-live-step">
+			<ThinkingTimeline
+				working
+				labels={thinkingLabels(mainStream)}
+				meta={linesOf(mainStream)}
+				elapsed={elapsed || '1s'}
+				steps={[]}
+			/>
+		</div>
+	{/if}
+	{#each turn.settling as item (item.key)}
+		<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{item.text}</p>
+	{/each}
+	{#if writtenText}
+		{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: liveAgent }, { fromSupport: data.fromSupport })}
+			<HighlightedReply text={steady.shown} {phone} fallbackAsCode={!hasCodeBlocks(steady.shown)} />
+		{:else}
+			<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{steady.shown}</p>
+			{#if turn.end && turn.end.status === 'interrupted'}
+				<RunStateCard
+					kind="pending"
+					title={turn.end.reason || m.meta_stopped()}
+					primaryLabel={m.reply_continue()}
+					onPrimary={continueReply}
+				/>
+			{/if}
+		{/if}
+	{/if}
+{/snippet}
+
 <svelte:window {onkeydown} />
 
 
@@ -1945,6 +2060,11 @@
 	{/if}
 {/snippet}
 
+{#snippet waitingNote(message: RenderedMessage, build: BuildContext)}
+	{@const state = build.waiting[message.id]}
+	<WaitingNote {state} name="Koda" onback={state === 'next' && build.mine(message.id) ? () => void takeBack(message) : undefined} />
+{/snippet}
+
 {#snippet userMessage(message: RenderedMessage, latest: boolean)}
 	{@const total = (message.versions ?? 0) + 1}
 	{@const shown = viewing[message.id] ? versions[message.id]?.[viewing[message.id] - 1] : undefined}
@@ -1964,6 +2084,7 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
+		{#if build?.waiting[message.id]}{@render waitingNote(message, build)}{/if}
 	{:else}
 		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
 		{#if parts.text}
@@ -1999,6 +2120,7 @@
 		{/if}
 		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
 		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
+		{#if build?.waiting[message.id]}{@render waitingNote(message, build)}{/if}
 	{/if}
 {/snippet}
 
@@ -2139,7 +2261,7 @@
 					<a href="/settings/plan" class="cv-v4-m-banner-act">{m.phone_credits_usage()}</a>
 				</div>
 			{/if}
-			{#if flows.working.length > 0}
+			{#if flows.working.length > 0 && !build}
 				<div role="status" class="cv-v4-m-working">
 					<span class="cv-v4-m-work-stack" aria-hidden="true">
 						{#each flows.working as name, index (`${name}-${index}`)}
@@ -2199,7 +2321,7 @@
 				{/if}
 			{/if}
 
-			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.message.id)}
+			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.type === 'reply' ? entry.key : entry.message.id)}
 				{#if entry.type === 'day'}
 					{#if !phone || entries.filter((one) => one.type === 'day').length > 1}
 						<div class="cv-v4-divider" role="separator" aria-label={entry.label}>
@@ -2324,14 +2446,32 @@
 						{:else if phone && retried && firstOfTurn && message.created_at > retried.after}
 							{@render v4Note(m.phone_retried_note({ seconds: String(retried.seconds) }), Hourglass, 'start', true)}
 						{/if}
-						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
-							<ThinkingTimeline
-								labels={thinkingLabels()}
-								elapsed={v4ThinkingElapsed(message.id, entry.turnStart ? Date.parse(message.created_at) - Date.parse(entry.turnStart) : null)}
-								steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
-							/>
+						{#snippet stepsTaken()}
+							{#if entry.reasoning.length > 0 || entry.activities.length > 0}
+								<ThinkingTimeline
+									labels={thinkingLabels()}
+									elapsed={v4ThinkingElapsed(message.id, entry.turnStart ? Date.parse(message.created_at) - Date.parse(entry.turnStart) : null)}
+									steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
+								/>
+							{/if}
+						{/snippet}
+						{#if !entry.lead.some(listsWork)}
+							{@render stepsTaken()}
 						{/if}
-						{#if !entry.thinkingOnly}
+						{#each entry.lead as card (card.id)}
+							{@const work = listsWork(card) ? replyBlocks(card, { language }).find((block) => block.kind === 'todo') : undefined}
+							<div data-message-id={card.id} class="contents">
+								{#if work}
+									<WorkLine agent={work.agent} items={work.items} working={card.id === openListId} tookMs={buildTook(entries, index)} onopen={build?.openPage} steps={stepsTaken} />
+								{:else}
+									{@render cardBlocks(card, entry.latest)}
+								{/if}
+							</div>
+						{/each}
+						{#if entry === liveHost}
+							{@render liveInner()}
+						{/if}
+						{#if !entry.thinkingOnly && !entry.bare}
 						{#if cutOff === message.id && turn.end && phone}
 							<p class="cv-v4-cut-text">{writtenText}</p>
 							<RunStateCard
@@ -2359,7 +2499,7 @@
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
-								body={entry.failure.text}
+								body={failureBody(entry.failure)}
 								primaryLabel={view.primary?.label}
 								primaryHref={view.primary?.href}
 								secondaryLabel={view.secondary?.label}
@@ -2372,7 +2512,7 @@
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
-								body={entry.failure.text}
+								body={failureBody(entry.failure)}
 								primaryLabel={view.actions[0]?.label}
 								primaryHref={view.actions[0]?.href}
 								secondaryLabel={view.actions[1]?.label}
@@ -2457,24 +2597,7 @@
 							{/if}
 							{#each entry.cards as card (card.id)}
 								<div data-message-id={card.id} class="contents">
-									<ReplyBlocks
-										blocks={replyBlocks(card, { language })}
-										{api}
-										messageId={card.id}
-										agentName={nameOf(card)}
-										{language}
-										timeZone={time.timeZone}
-										now={time.now}
-										{working}
-										latest={entry.latest}
-										onsend={(text) => send(text)}
-										{phone}
-										{flows}
-										onreload={() => void fetchMessage(card.id)}
-										chatId={chatId}
-										onanswer={() => field?.focus()}
-										onOpenSourceFile={openSourceFile}
-									/>
+									{@render cardBlocks(card, entry.latest)}
 								</div>
 							{/each}
 							<ReplyBlocks
@@ -2490,11 +2613,15 @@
 								onsend={(text) => send(text)}
 								{phone}
 								{flows}
-								onreload={() => void fetchMessage(message.id)}
+								onreload={() => fetchMessage(message.id)}
 								chatId={chatId}
 								onanswer={() => field?.focus()}
 								sentAt={message.created_at}
 								fresh={!loadedAtStart.has(message.id)}
+								{build}
+								newestPlan={message.id === newestPlanId}
+								newestReady={message.id === newestReadyId}
+								looks={canShowLooks}
 								opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 								onOpenSourceFile={openSourceFile}
 							/>
@@ -2546,7 +2673,7 @@
 						{/if}
 						<article class="cv-v4-reply" data-dimmed={editing !== null && asked?.id === editing ? 'true' : undefined} aria-label={speakerName}>
 							<div class="cv-v4-rhead">
-								<Mascot agent={agentId} shape={speakerLook.shape} tone={speakerLook.tone} size={20} live />
+								<Mascot agent={agentId} shape={speakerLook.shape} tone={speakerLook.tone} size={20} live mood={entry === liveHost && working && !turn.end ? 'thinking' : 'idle'} />
 								<span class="cv-v4-speaker">{speakerName}</span>
 								<span class="cv-v4-role">{v4RoleFor(agentId)}</span>
 								{#if v4Version}
@@ -2557,7 +2684,9 @@
 									</span>
 								{/if}
 								<span class="cv-v4-rmeta">
-									{showReplyTokens && replyTokens[message.id]
+									{entry === liveHost
+										? liveMeta
+										: showReplyTokens && replyTokens[message.id]
 										? `${v4TimeLabel} · ${formatTokens(replyTokens[message.id].input + replyTokens[message.id].output)} tok`
 										: v4TimeLabel}
 								</span>
@@ -2651,57 +2780,8 @@
 					</div>
 				</article>
 			{/each}
-			{#if showsLive && !cutOff}
+			{#if showsLive && !cutOff && !liveHost}
 				{@const liveId = mascotForName(liveAgent)}
-				{@const liveName = liveAgent ?? 'Nomi'}
-				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !writtenText)}
-				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
-				{#snippet liveInner()}
-					{@const liveActivities = stepsOf(mainStream)}
-					{@const thoughts = mainThinking ? [mainThinking] : (thread.saved[liveName]?.reasoning ?? [])}
-					{#if thoughts.length > 0 || liveActivities.length > 0}
-						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
-							<ThinkingTimeline
-								working={!writtenText && working}
-								labels={thinkingLabels(mainStream)}
-								meta={linesOf(mainStream)}
-								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
-								steps={[
-									...liveActivities,
-									...v4ThinkingSteps(thoughts),
-								]}
-							/>
-						</div>
-					{:else if !writtenText && working}
-						<div class="cv-v4-live-step">
-							<ThinkingTimeline
-								working
-								labels={thinkingLabels(mainStream)}
-								meta={linesOf(mainStream)}
-								elapsed={elapsed || '1s'}
-								steps={[]}
-							/>
-						</div>
-					{/if}
-					{#each turn.settling as item (item.key)}
-						<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{item.text}</p>
-					{/each}
-					{#if writtenText}
-						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: liveAgent }, { fromSupport: data.fromSupport })}
-							<HighlightedReply text={steady.shown} {phone} fallbackAsCode={!hasCodeBlocks(steady.shown)} />
-						{:else}
-							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{steady.shown}</p>
-							{#if turn.end && turn.end.status === 'interrupted'}
-								<RunStateCard
-									kind="pending"
-									title={turn.end.reason || m.meta_stopped()}
-									primaryLabel={m.reply_continue()}
-									onPrimary={continueReply}
-								/>
-							{/if}
-						{/if}
-					{/if}
-				{/snippet}
 				<article class="cv-v4-reply" aria-label={liveName}>
 					<div class="cv-v4-rhead">
 						<Mascot agent={liveId} size={20} live mood={working && !turn.end ? 'thinking' : 'idle'} />
@@ -2734,11 +2814,19 @@
 				/>
 			{/if}
 
+			{#if build?.place}
+				<LineNote text={m.note_place({ n: String(build.place) })} />
+			{:else if build?.fixing}
+				<LineNote text={m.note_fixing()} detail={build.fixing.free ? m.note_fixing_free() : undefined} />
+			{:else if build && stoppedHere && !working}
+				<LineNote text={m.note_stopped()} actionLabel={build.canChange ? m.reply_continue() : undefined} onaction={() => void send(m.stopped_resume_message())} />
+			{/if}
+
 			{@render after?.()}
 		</div>
 	</div>
 
-	<div use:forwardScrollTo={() => scroller} class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
+	<div use:forwardScrollTo={() => scroller} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
 		<div class="cv-jump" data-phone={phone ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
 			{#if phone}
 				<button
@@ -2770,6 +2858,7 @@
 			{#if troubleText}{@render v4Note(troubleText, trouble === 'offline' ? WifiOff : Hourglass)}{/if}
 		</div>
 		{#if phone}
+			{#if !questions}{@render above?.()}{/if}
 			{#if quote || about.length > 0}<div class="flex flex-col gap-2 px-4 pb-2">{@render v4CodeQuote()}{@render aboutParts()}</div>{/if}
 			{#if !questions}
 				<MobileChatFlows {flows} {entries} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
@@ -2797,7 +2886,9 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => (answering ? answer(text) : submit(text))}
+				whileBusy={build ? 'choose' : 'block'}
+				mode={build ? { value: build.mode, onchange: build.setMode } : undefined}
+				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
 				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
@@ -2829,7 +2920,9 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => (answering ? answer(text) : submit(text))}
+				whileBusy={build ? 'choose' : 'block'}
+				mode={build ? { value: build.mode, onchange: build.setMode } : undefined}
+				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onmodel={(key) => void useModel(key)}
 				onthinking={(level) => void useThinking(level)}

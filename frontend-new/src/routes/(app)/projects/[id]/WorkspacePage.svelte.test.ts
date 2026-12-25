@@ -3,7 +3,6 @@ import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ChatHandlers } from '$lib/chat/events';
-import { initViewport } from '$lib/viewport';
 import inside from '$lib/canvas/app/inside.js?raw';
 import '$lib/ui/tokens.css';
 
@@ -63,6 +62,7 @@ vi.mock('$lib/projects/live.svelte', () => {
 });
 
 import { toasts } from '$lib/toasts';
+import { initViewport } from '$lib/viewport';
 import WorkspacePage from './WorkspacePage.svelte';
 import type { PageData } from './$types';
 
@@ -1635,6 +1635,431 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
 		await expect.element(toolbar.getByRole('button', { name: 'Comment' })).toBeVisible();
 		expect(toolbar.getByRole('button').elements()).toHaveLength(1);
+	});
+});
+
+describe('a plan in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const parts = {
+		purpose: 'Mencatat pesanan',
+		pages: [{ id: 'p1', name: 'Menu', detail: null, status: 'todo', why: null }],
+		data: 'Hanya kamu yang bisa melihat',
+		look: null,
+		not_included: [],
+		assumed: [],
+		technical: '',
+		existing: null,
+	};
+	const plan = (id: string, version: number, withParts = true) => ({
+		id,
+		sender: 'agent',
+		content: 'Rencana',
+		content_html: '',
+		content_blocks: [{ kind: 'plan', plan_id: `plan-${version}`, agent_session_id: 'a1', title: 'Kasir Teduh', version, ...(withParts && { parts }) }],
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: 'Rena',
+		memory_count: 0,
+	});
+	const asked = { ...plan('u1', 0), sender: 'user', content: 'Buat kasir', content_blocks: null, agent_display_name: null };
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	async function planned(cards: ReturnType<typeof plan>[], role = 'admin') {
+		await page.viewport(1280, 800);
+		calls = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/plan/build')) return new Response(JSON.stringify({ turn_job_id: 'j1', user_message_id: 'm9' }), { status: 202 });
+			if (path.includes('/agent-plans/')) return new Response(JSON.stringify({ plans: [{ id: 'plan-1', title: 'Kasir Teduh', version: 1, content: '- [ ] Halaman menu', state: 'proposed' }], build: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		const deploy = data.deploy ? { ...data.deploy, role } : { role };
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, deploy, project: { ...data.project, build_order: 'build_first', chat_mode: 'plan' }, messages: [asked, ...cards] } as unknown as WorkspaceData } });
+	}
+
+	it('after the yes it says Build again', async () => {
+		await planned([plan('r1', 1)]);
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await page.getByRole('button', { name: 'Build it now' }).click();
+		await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { version: 1 } }));
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+	});
+
+	it('only the newest plan can be built', async () => {
+		await planned([plan('r1', 1), plan('r2', 2)]);
+		await expect.element(page.getByText('Earlier plan, version 1')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(1);
+	});
+
+	it('someone who may only look sees the plan and no button', async () => {
+		await planned([plan('r1', 1)], 'viewer');
+		await expect.element(page.getByText('Mencatat pesanan')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(0);
+	});
+
+	it('an old plan without parts still shows its old card', async () => {
+		await planned([plan('r1', 1, false)]);
+		await expect.element(page.getByText('Halaman menu')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).toBeVisible();
+	});
+});
+
+describe('the first version is ready, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const ready = (problems: string[] = []) => ({ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: ['Stok bahan'], problems });
+	let sent: Record<string, unknown>[] = [];
+
+	async function open(block: Record<string, unknown>) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said('m8', 'user', body.text), reply: null, stopped: false, taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const project = { ...data.project, build_order: 'build_first', chat_mode: 'build' };
+		const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba: Kasir.', [block]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, crew: { ...data.crew, rows: [{ id: 'sora', name: 'Sora', role: 'Designer' }] }, project, messages } as unknown as WorkspaceData } });
+	}
+
+	it('one card, then his closing words, and other looks are asked in the chat', async () => {
+		await open(ready());
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		await expect.element(page.getByText('Siap dicoba: Kasir.')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'See other looks' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: '@Sora show me three other looks for this app' }));
+	});
+
+	it('something that doesn’t work is tried again with its name', async () => {
+		await open(ready(['Laporan belum menghitung kembalian']));
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: 'Try again to fix what doesn’t work yet: Laporan belum menghitung kembalian' }));
+	});
+});
+
+describe('when something isn’t right, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const mine = { id: 'job-u1', message_id: 'u1', text: 'Buat kasir', who: 'Mario Prasetyo', mine: true, state: 'next', when: 'after', created_at: at };
+	let line: Record<string, unknown> = {};
+	let sent: Record<string, unknown>[] = [];
+	let looked = 0;
+	let atWork = false;
+
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean } = {}) {
+		await page.viewport(1280, 800);
+		chatFeeds.length = 0;
+		sent = [];
+		looked = 0;
+		atWork = working;
+		line = { asks: [], ahead: null, fixing: null, ...queue };
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && atWork) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/queue')) {
+				looked += 1;
+				return new Response(JSON.stringify(line), { status: 200 });
+			}
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said(`s${sent.length}`, 'user', body.text), reply: null, stopped: body.text === 'stop', taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		return target;
+	}
+
+	const changed = () => chatFeeds.at(-1)!.event({ kind: 'QueueChanged' } as never);
+
+	it('his own mistake is one line, without the error and without using the allowance', async () => {
+		await open({ queue: { fixing: { free: true } } });
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).toBeVisible();
+		await expect.element(page.getByText('This doesn’t use your allowance')).toBeVisible();
+		line = { ...line, fixing: { free: false } };
+		changed();
+		await expect.element(page.getByText('This doesn’t use your allowance')).not.toBeInTheDocument();
+		line = { ...line, fixing: null };
+		changed();
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).not.toBeInTheDocument();
+	});
+
+	it('the number in line only goes down or away', async () => {
+		await open({ queue: { asks: [mine], ahead: 2 } });
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 5 };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 1 };
+		changed();
+		await expect.element(page.getByText('You’re number 2 in line')).toBeVisible();
+		line = { ...line, ahead: 0 };
+		changed();
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+		line = { ...line, ahead: 3 };
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before + 3));
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+	});
+
+	it('used up never hides the app, and says the work is kept', async () => {
+		const target = await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'You’ve used this month’s allowance on Nomi’s models.', [{ kind: 'quota_notice' }])] });
+		await expect.element(page.getByText(/Your work is saved, and the app still opens as it is now/)).toBeVisible();
+		expect(target.querySelector('.pvs-root')).not.toBeNull();
+	});
+
+	it('stopped keeps what is finished, and goes on from there', async () => {
+		await open({ working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		await page.getByRole('button', { name: 'Stop reply' }).click();
+		atWork = false;
+		await expect.element(page.getByText('Stopped. What was finished stays.')).toBeVisible();
+		await page.getByRole('button', { name: 'Continue' }).click();
+		await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: 'Pick up where you left off' }));
+		await expect.element(page.getByText('Stopped. What was finished stays.')).not.toBeInTheDocument();
+	});
+});
+
+describe('writing while Koda works, in a project Koda builds alone', () => {
+	type Ask = { id: string; message_id: string; text: string; who: string; mine: boolean; state: string; when: string; created_at: string };
+	const at = '2026-12-18T10:00:00Z';
+	const message = (id: string, text: string) => ({ id, sender: 'user', content: text, content_html: '', content_blocks: null, created_at: at, my_feedback: null, agent_display_name: null, memory_count: 0 });
+	const ask = (id: string, text: string, state: string, when = 'next'): Ask => ({ id: `job-${id}`, message_id: id, text, who: 'Mario Prasetyo', mine: true, state, when, created_at: at });
+	let line: Ask[] = [];
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	const tell = (event: Record<string, unknown>) => chatFeeds.at(-1)!.event(event as never);
+
+	async function building(phone = false, mode: 'build' | 'plan' = 'build') {
+		await page.viewport(phone ? 390 : 1280, phone ? 844 : 800);
+		chatFeeds.length = 0;
+		calls = [];
+		line = [ask('m1', 'Buat kasir', 'running')];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/agent-status')) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/messages') && method === 'POST') {
+				const sent = JSON.parse(String(init?.body)) as { text: string; when?: string };
+				const id = `m${line.length + 1}`;
+				line = [...line, ask(id, sent.text, line.length === 1 ? 'next' : 'queued', sent.when)];
+				return new Response(JSON.stringify({ message: message(id, sent.text), reply: null, stopped: false, taken: sent.when }), { status: 200 });
+			}
+			if (path.includes('/queue')) {
+				const job = path.split('/queue/')[1];
+				if (method === 'DELETE') line = line.filter((one) => one.id !== job);
+				if (method === 'POST') line = line.map((one) => (one.id === job ? { ...one, when: 'next' } : one));
+				return new Response(JSON.stringify({ asks: line, ahead: null }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData({ phone });
+		const project = { ...data.project, build_order: 'build_first', chat_mode: mode };
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project, messages: [message('m1', 'Buat kasir')] } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		tell({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-m1', phase: 'thinking', detail: null, subject: null });
+		tell({ kind: 'Delta', turn_job_id: 'job-m1', agent_session_id: 'a1', event: { ThinkingDelta: { index: 0, text: 'Halaman kasir dulu' } } });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+		return target;
+	}
+
+	const box = () => page.getByRole('textbox', { name: 'Message' });
+	const sent = () => calls.filter((call) => call.path.endsWith('/messages')).map((call) => call.body);
+
+	it.each([['desktop', false], ['phone', true]] as const)('waits for the next step and can be taken back, words and all, on a %s', async (_, phone) => {
+		await building(phone);
+		await box().fill('Tombolnya merah');
+		await page.getByRole('button', { name: 'Send', exact: true }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		expect(sent()).toEqual([{ text: 'Tombolnya merah', when: 'next', mode: 'build' }]);
+		await page.getByRole('button', { name: 'Take back' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).not.toBeInTheDocument();
+		await expect.element(box()).toHaveValue('Tombolnya merah');
+		expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/projects/p1/queue/job-m2' });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+	});
+
+	it('says once that Koda has it', async () => {
+		const target = await building();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		line = [line[0]];
+		tell({ kind: 'QueueChanged' });
+		await expect.element(page.getByText('Koda has this now')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Take back' })).not.toBeInTheDocument();
+		expect(target.textContent!.split('Koda has this now')).toHaveLength(2);
+	});
+
+	it('keeps one for later above the box, and lets it go sooner', async () => {
+		await building();
+		await box().fill('Tambah laporan');
+		await page.getByRole('button', { name: 'When Koda picks it up' }).click();
+		await page.getByRole('menuitem', { name: 'After this' }).click();
+		await expect.element(page.getByText('Waits until this work is finished')).toBeVisible();
+		await page.getByRole('button', { name: 'Do it now' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Do it now' })).not.toBeInTheDocument();
+		expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/projects/p1/queue/job-m2' });
+	});
+
+	it('opens in its own way of working, sends it along, and goes back to Build after the yes', async () => {
+		await building(false, 'plan');
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await box().fill('Rencanakan stok');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent()).toEqual([{ text: 'Rencanakan stok', when: 'after', mode: 'plan' }]));
+		await page.getByRole('button', { name: 'How Koda works on it' }).click();
+		await page.getByRole('menuitemradio', { name: 'Build' }).click();
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent().at(-1)).toEqual({ text: 'Tombolnya merah', when: 'next', mode: 'build' }));
+	});
+});
+
+describe('on a phone and a tablet, in a project Koda builds alone', () => {
+	const live = 'https://kopi-teduh.apps.nomi.build';
+
+	async function open(width: number, height: number, { liveUrl = live, order = 'build_first', working = false }: { liveUrl?: string | null; order?: string; working?: boolean } = {}) {
+		await page.viewport(width, height);
+		chatFeeds.length = 0;
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && working) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData({ phone: width <= 768, liveUrl, preview: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: order, chat_mode: 'build' } } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		if (width <= 768) await page.getByRole('radio', { name: 'Chat' }).click();
+		return target;
+	}
+
+	const rect = (element: Element) => element.getBoundingClientRect();
+
+	it('a small live picture of the app sits above the box, and opens without loading again', async () => {
+		const target = await open(390, 844);
+		const peek = page.getByRole('button', { name: 'See the app' });
+		await expect.element(peek).toBeVisible();
+		const app = target.querySelector('iframe')!;
+		app.dataset.kept = 'yes';
+		await vi.waitFor(() => expect(rect(app).width).toBeLessThan(120));
+		const box = target.querySelector('[data-composer]')!;
+		expect(rect(peek.element()).bottom).toBeLessThanOrEqual(rect(box).top + 1);
+		expect(rect(app).top).toBeGreaterThanOrEqual(rect(peek.element()).top);
+
+		await peek.click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+		await expect.element(peek).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(rect(target.querySelector('iframe')!).width).toBeGreaterThan(300));
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+
+		await page.getByRole('radio', { name: 'Chat' }).click();
+		await expect.element(peek).toBeVisible();
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+	});
+
+	it('nothing to look at yet means no picture', async () => {
+		await open(390, 844, { liveUrl: null });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+		expect(page.getByRole('button', { name: 'See the app' }).elements()).toHaveLength(0);
+	});
+
+	it.each([
+		['Android', async () => page.viewport(390, 420)],
+		['an iPhone', async () => {
+			vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(420);
+			window.visualViewport!.dispatchEvent(new Event('resize'));
+		}],
+	])('the keyboard never covers the box or Stop on %s', async (_, openKeyboard) => {
+		const target = await open(390, 844, { working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		const stop = page.getByRole('button', { name: 'Stop reply' });
+		await expect.element(stop).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Stop all' })).not.toBeInTheDocument();
+		const forget = initViewport();
+		try {
+			await openKeyboard();
+			await expect.element(page.getByRole('button', { name: 'See the app' })).not.toBeInTheDocument();
+			await vi.waitFor(() => expect(rect(target.querySelector('[data-composer]')!).bottom).toBeLessThanOrEqual(420));
+			expect(rect(stop.element()).bottom).toBeLessThanOrEqual(420);
+			expect(rect(stop.element()).top).toBeGreaterThanOrEqual(0);
+		} finally {
+			forget();
+			vi.restoreAllMocks();
+			document.documentElement.style.removeProperty('--viewport-height');
+		}
+	});
+
+	it('from 820 wide the chat and the app stand side by side, with a line that moves', async () => {
+		const target = await open(820, 1180);
+		const line = page.getByRole('separator', { name: 'Resize chat' });
+		await expect.element(line).toBeVisible();
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).not.toBeInTheDocument();
+		const app = target.querySelector('iframe')!;
+		expect(rect(app).width).toBeGreaterThan(300);
+		const before = rect(app).left;
+		(line.element() as HTMLElement).focus();
+		line.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+		await vi.waitFor(() => expect(rect(app).left).toBeGreaterThan(before));
+		const header = page.getByRole('banner').element();
+		for (const button of header.querySelectorAll('button')) if (rect(button).width > 0) expect(rect(button).right).toBeLessThanOrEqual(rect(header).right + 1);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('narrower than that keeps one at a time', async () => {
+		await open(800, 1100);
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).toBeVisible();
 	});
 });
 

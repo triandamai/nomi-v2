@@ -90,6 +90,8 @@
 	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
+	import type { Attachment } from 'svelte/attachments';
+	import AppPeek from '$lib/chat/build/AppPeek.svelte';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
 	import PreviewSketch from './components/PreviewSketch.svelte';
@@ -222,8 +224,9 @@
 	let isTablet = $state(
 		typeof window !== 'undefined' && window.innerWidth <= 1023 && window.innerWidth > 768,
 	);
+	const onePaneUntil = $derived(ws.build ? 819 : 840);
 	let isSinglePaneTablet = $state(
-		typeof window !== 'undefined' && window.innerWidth <= 840 && window.innerWidth > 768,
+		typeof window !== 'undefined' && window.innerWidth <= untrack(() => onePaneUntil) && window.innerWidth > 768,
 	);
 	let compactPlaceholder = $state(typeof window !== 'undefined' && window.innerWidth <= 380);
 	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 320 : 350);
@@ -252,16 +255,19 @@
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		const mqTablet = window.matchMedia('(max-width: 1023px)');
-		const mqSinglePane = window.matchMedia('(max-width: 840px)');
+		const mqSinglePane = window.matchMedia(`(max-width: ${onePaneUntil}px)`);
 		const mqMobile = window.matchMedia('(max-width: 768px)');
 		const mqCompact = window.matchMedia('(max-width: 380px)');
+		let wasNarrow: boolean | null = null;
 		const sync = () => {
 			const narrow = mqTablet.matches;
 			const mobile = mqMobile.matches || window.innerWidth <= 768;
 			viewportMobile = mobile;
 			isTablet = narrow && !mobile;
-			isSinglePaneTablet = (mqSinglePane.matches || window.innerWidth <= 840) && !mobile;
+			isSinglePaneTablet = mqSinglePane.matches && !mobile;
 			compactPlaceholder = mqCompact.matches;
+			if (narrow === wasNarrow) return;
+			wasNarrow = narrow;
 			if (narrow) {
 				railOpen = false;
 				if (chatWidth > 320) chatWidth = 320;
@@ -270,7 +276,7 @@
 				if (chatWidth === 320) chatWidth = 350;
 			}
 		};
-		sync();
+		untrack(sync);
 		mqTablet.addEventListener('change', sync);
 		mqSinglePane.addEventListener('change', sync);
 		mqMobile.addEventListener('change', sync);
@@ -878,7 +884,7 @@
 
 	const trayAsks = $derived<TurnQueueAsk[]>(
 		ws.line.map((ask, index) => ({
-			id: ws.asks[index]?.id ?? `ask-${index}`,
+			id: ws.shownAsks[index]?.id ?? `ask-${index}`,
 			text: ask.text,
 			who: {
 				name: ask.who.name,
@@ -993,11 +999,32 @@
 	}
 
 	async function reloadPreview() {
+		if (ws.stacked) return ws.frames.reload();
 		if (!ws.sandboxOn && !ws.liveUrl) await invalidate('app:workspace-project');
 		ws.reloads += 1;
 	}
 
 	let mobileToolsOpen = $state(false);
+
+	const hasPeek = $derived(Boolean(ws.build && (ws.frame || (ws.liveStage?.note === 'asleep' && ws.picture))));
+	const peekNote = $derived(ws.liveStage?.note === 'starter' ? m.preview_starter() : ws.liveStage?.note === 'updating' ? m.peek_updating() : undefined);
+	let peekAt = $state<{ x: number; y: number; scale: number; height: number } | null>(null);
+
+	const followPeek: Attachment<HTMLElement> = (slot) => {
+		const place = () => {
+			const at = slot.getBoundingClientRect();
+			if (!wsRootEl || at.width === 0) return void (peekAt = null);
+			const root = wsRootEl.getBoundingClientRect();
+			const scale = at.width / root.width;
+			peekAt = { x: at.left - root.left, y: at.top - root.top, scale, height: at.height / scale };
+		};
+		const sizes = new ResizeObserver(place);
+		for (const element of [slot, slot.closest('[data-chat-dock]'), slot.closest('.ws-m-chat-pane')]) if (element) sizes.observe(element);
+		return () => {
+			sizes.disconnect();
+			peekAt = null;
+		};
+	};
 
 	$effect(() => {
 		const commenting = ws.canvas.mode === 'comment';
@@ -1259,8 +1286,12 @@
 	onclose={() => (leaving = null)}
 />
 
+{#snippet peek()}
+	{#if hasPeek}<AppPeek note={peekNote} place={followPeek} onopen={() => (ws.workspaceView = 'pane')} />{/if}
+{/snippet}
+
 {#snippet together()}
-	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > 1}
+	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
 		<div class="ws-together">
 			{#if liveCard && ws.liveUrl}
 				<MilestoneCard
@@ -1331,6 +1362,7 @@
 			<TurnQueueTray
 				asks={trayAsks}
 				movableIndex={ws.movable}
+				minQueueVisible={ws.build ? 1 : 2}
 				role={workspaceRole}
 				requests={trayRequests}
 				myRequest={null}
@@ -1338,7 +1370,8 @@
 				answeringId={ws.answering}
 				collapsibleMobile={false}
 				onFirst={(index) => void ws.letFirst(index)}
-				onRemove={ws.viewer ? undefined : (index) => void ws.removeAsk(index)}
+				onNow={ws.build && !ws.viewer ? (index) => void ws.letFirst(index) : undefined}
+				onRemove={ws.viewer ? undefined : (index) => void ws.removeAsk(ws.shownAsks[index])}
 				onApprove={(id) => {
 					const row = ws.theirs.find((one) => one.id === id);
 					if (row) void ws.answerRequest(row, 'approve');
@@ -1802,7 +1835,7 @@
 				<ChatView
 					{data}
 					pane
-					placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
+					placeholder={compactPlaceholder || chatWidth <= 320 ? m.ws_ask_koda() : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
 					about={ws.canvas.about}
@@ -1816,16 +1849,26 @@
 					onactivity={() => void ws.loadQueue()}
 					onresumed={ws.handleChatResumed}
 					onevent={ws.handleChatEvent}
+					above={peek}
 					after={together}
-					buildable={ws.project.status === 'planning' && !ws.viewer}
+					buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
+					build={ws.build}
 				/>
 			</div>
 
-			{#if mobileTab === 'preview'}
-				<div class="ws-m-preview-pane">
+			{#if mobileTab === 'preview' || hasPeek}
+				<div
+					class="ws-m-preview-pane"
+					data-peek={mobileTab === 'preview' ? undefined : peekAt ? 'shown' : 'away'}
+					inert={mobileTab !== 'preview'}
+					style:--peek-height={mobileTab !== 'preview' && peekAt ? `${peekAt.height}px` : undefined}
+					style:--peek-scale={mobileTab !== 'preview' && peekAt ? peekAt.scale : undefined}
+					style:transform={mobileTab !== 'preview' && peekAt ? `translate(${peekAt.x}px, ${peekAt.y}px) scale(${peekAt.scale})` : undefined}
+				>
 					<PreviewStage
 						title={ws.project.name}
 						frameUrl={ws.frame}
+						live={ws.liveStage}
 						shownUrl={ws.sandboxOn
 							? ws.onDevice
 								? m.device_preview_shown()
@@ -1839,7 +1882,7 @@
 						error={ws.runtime?.error ?? null}
 						bind:device={ws.device}
 						mobileLayout={true}
-						showAddressBar={Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
+						showAddressBar={mobileTab === 'preview' && Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
 						showDeviceSwitch={Boolean(ws.frame)}
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
@@ -3529,6 +3572,7 @@
 				<header
 					class="ws-topbar"
 					data-chat-open={chatOpen && !isSinglePaneTablet ? 'true' : 'false'}
+					data-beside={ws.build && !isSinglePaneTablet ? 'true' : undefined}
 					data-split-active={splitHandleActive && chatOpen ? 'true' : undefined}
 					style:--ws-chat-w={`${topbarChatWidth}px`}
 				>
@@ -3759,7 +3803,7 @@
 							<ChatView
 								{data}
 								pane
-								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : 'Ask Koda to add a feature, fix a bug, or adjust layout…'}
+								placeholder={compactPlaceholder || chatWidth <= 320 ? m.ws_ask_koda() : m.ws_ask_koda_long()}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								about={ws.canvas.about}
@@ -3774,7 +3818,8 @@
 								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
 								after={together}
-								buildable={ws.project.status === 'planning' && !ws.viewer}
+								buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
+								build={ws.build}
 							/>
 							{#if dropping}
 								<div class="ws-drop-overlay">
@@ -4364,6 +4409,7 @@
 											<PreviewStage
 												title={ws.project.name}
 												frameUrl={ws.frame}
+												live={ws.liveStage}
 												shownUrl={ws.sandboxOn
 													? ws.onDevice
 														? m.device_preview_shown()
@@ -4527,6 +4573,7 @@
 	}
 
 	.ws-root[data-mobile='true'] {
+		position: relative;
 		background: var(--nv-bg);
 	}
 
@@ -5728,6 +5775,20 @@
 		overflow: hidden;
 	}
 
+	.ws-m-preview-pane[data-peek] {
+		position: absolute;
+		inset: 0 auto auto 0;
+		width: 100%;
+		height: 100%;
+		clip-path: inset(0 0 calc(100% - var(--peek-height)) 0 round calc(var(--nv-r-sm) / var(--peek-scale)));
+		pointer-events: none;
+		transform-origin: 0 0;
+	}
+
+	.ws-m-preview-pane[data-peek='away'] {
+		visibility: hidden;
+	}
+
 	.ws-m-picked {
 		display: flex;
 		min-height: 44px;
@@ -6568,7 +6629,7 @@
 	}
 
 	@media (max-width: 840px) {
-		.ws-topbar {
+		.ws-topbar:not([data-beside]) {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
@@ -6578,14 +6639,14 @@
 			backdrop-filter: blur(12px);
 		}
 
-		.ws-topbar-left {
+		.ws-topbar:not([data-beside]) .ws-topbar-left {
 			flex: 0 1 auto;
 			padding: 0;
 			border-inline-end: 0;
 			background: transparent;
 		}
 
-		.ws-topbar-right {
+		.ws-topbar:not([data-beside]) .ws-topbar-right {
 			flex: 1;
 			padding: 0;
 			background: transparent;

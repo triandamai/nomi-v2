@@ -3,6 +3,8 @@ use uuid::Uuid;
 
 use super::bootstrap;
 use super::queue;
+use nomi_agent_core::build::{Delivery, Mode};
+use nomi_agent_core::build_intent::wants_plan;
 use nomi_agent_core::TurnError;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,11 +24,16 @@ pub async fn ingest_inbound_message(
     text: &str,
     org_id_hint: Option<Uuid>,
 ) -> Result<IngestResult, TurnError> {
-    ingest_inbound_message_with(pool, channel, chat_type, chat_id, sender_channel_user_id, text, org_id_hint, None).await
+    ingest_inbound_message_with(pool, channel, chat_type, chat_id, sender_channel_user_id, text, org_id_hint, Sent::default()).await
 }
 
-/// [`ingest_inbound_message`], keeping `left_out` (the files the person sent the message without)
-/// on the message in the same transaction that queues its turn, so the crew reads it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sent<'a> {
+    pub left_out: Option<&'a serde_json::Value>,
+    pub mode: Option<Mode>,
+    pub when: Delivery,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn ingest_inbound_message_with(
     pool: &PgPool,
@@ -36,12 +43,13 @@ pub async fn ingest_inbound_message_with(
     sender_channel_user_id: &str,
     text: &str,
     org_id_hint: Option<Uuid>,
-    left_out: Option<&serde_json::Value>,
+    sent: Sent<'_>,
 ) -> Result<IngestResult, TurnError> {
     let bootstrap::BootstrapResult { sender_channel_identity_id, session_id, .. } =
         bootstrap::bootstrap_identity_and_session(pool, channel, chat_type, chat_id, sender_channel_user_id, org_id_hint)
             .await?;
 
+    let mode = if wants_plan(text) { Some(Mode::Plan) } else { sent.mode };
     let mut tx = pool.begin().await?;
 
     let user_message_id: Uuid = sqlx::query_scalar(
@@ -50,11 +58,15 @@ pub async fn ingest_inbound_message_with(
     .bind(session_id)
     .bind(sender_channel_identity_id)
     .bind(text)
-    .bind(left_out)
+    .bind(sent.left_out)
     .fetch_one(&mut *tx)
     .await?;
 
-    let turn_job_id = queue::enqueue(&mut tx, session_id, sender_channel_identity_id, text, org_id_hint).await?;
+    if let Some(mode) = mode {
+        sqlx::query("UPDATE projects SET chat_mode = $2 WHERE session_id = $1 AND chat_mode <> $2").bind(session_id).bind(mode).execute(&mut *tx).await?;
+    }
+    let ask = queue::Ask { mode, delivery: sent.when, message_id: Some(user_message_id), ..queue::Ask::default() };
+    let turn_job_id = queue::enqueue_ask(&mut tx, session_id, sender_channel_identity_id, text, org_id_hint, ask).await?;
 
     tx.commit().await?;
 

@@ -266,6 +266,19 @@ pub async fn spawn_agent_session(
         "spawned active agent session"
     );
 
+    announce_started(conn, mqtt, session_id, agent_session_id, sender_channel_identity_id, agent_type, agent_display_name).await;
+    Ok(agent_session_id)
+}
+
+pub(crate) async fn announce_started(
+    conn: &mut PoolConnection<Postgres>,
+    mqtt: Option<(&MqttPublisher, Uuid)>,
+    session_id: Uuid,
+    agent_session_id: Uuid,
+    sender_channel_identity_id: Uuid,
+    agent_type: &str,
+    agent_display_name: &str,
+) {
     if let Some((publisher, _)) = mqtt {
         // Best-effort, and only resolved when there's actually a publisher to send it to —
         // mirrors this codebase's existing "MQTT is optional infrastructure" convention.
@@ -294,8 +307,6 @@ pub async fn spawn_agent_session(
             let _ = publisher.publish(session_id, &envelope).await;
         }
     }
-
-    Ok(agent_session_id)
 }
 
 pub async fn complete_agent_session(

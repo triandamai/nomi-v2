@@ -13,9 +13,34 @@ const VERBS: Record<string, () => string> = {
 	web_search: m.work_searching_web,
 	run_command: m.work_running,
 	update_todos: m.work_listing_steps,
+	ensure_dev_mode: m.work_starting_app,
+	get_preview_url: m.work_opening_app,
+	create_workspace_checkpoint: m.work_saving_version,
+	restore_workspace_checkpoint: m.work_restoring_version,
+	publish_project: m.work_publishing,
+	rename_project: m.work_naming_app,
+	rename_chat: m.work_naming_chat,
+	build_ready: m.work_checking_result,
+	ask_user: m.work_asking,
+	read_plan: m.work_reading_plan,
+	write_plan: m.work_writing_plan,
+	find_tools: m.work_finding_way,
+	ask_agent: m.work_asking_crew,
+	post_crew_note: m.work_crew_note,
+	add_attachment: m.work_adding_file,
+	generate_image: m.work_making_image,
+	make_file: m.work_making_file,
+	show: m.work_showing,
+	complete_task: m.work_closing_task,
+	run_background_task: m.work_running,
+	list_background_tasks: m.work_running,
+	cancel_background_task: m.work_running,
+	describe_backend: m.work_checking_data,
+	apply_migrations: m.work_preparing_data,
+	deploy_functions: m.work_preparing_service,
 };
 const TAKES_A_FILE = new Set(['write_file', 'write_files', 'edit_file', 'delete_file', 'read_file']);
-const SAYS_IT_ALL = new Set(['run_command', 'update_todos', 'list_files']);
+const SAYS_WHICH = new Set(['read_guide', 'read_web_page', 'search_files', 'web_search', 'rename_project', 'rename_chat', 'make_file']);
 
 export const workVerb = (tool: string): string => VERBS[tool]?.() ?? m.phase_calling_tool({ tool: tool.replace(/[._]/g, ' ') });
 
@@ -32,6 +57,7 @@ export function fileLabel(path: string): string {
 
 export function workLabel(tool: string, target?: string | null): string {
 	const verb = workVerb(tool);
-	if (!target || SAYS_IT_ALL.has(tool)) return verb;
-	return TAKES_A_FILE.has(tool) ? `${verb} ${fileLabel(target)}` : `${verb}: ${target}`;
+	if (!target) return verb;
+	if (TAKES_A_FILE.has(tool)) return `${verb} ${fileLabel(target)}`;
+	return SAYS_WHICH.has(tool) || !(tool in VERBS) ? `${verb}: ${target}` : verb;
 }
