@@ -57,6 +57,7 @@
 		{#if data.messages.data.length === 0}<p class="text-ui text-text-3">{m.admin_help_empty()}</p>{/if}
 		{#each data.messages.data as thread (thread.id)}
 			<FormSection title={thread.from?.name || thread.from?.email || m.admin_help_someone()} description={`${helpKind(thread.kind)} · ${dateTime(thread.updated_at, language)}`}>
+				{#if thread.project}<a href="/admin/projects/{thread.project.id}" class="mb-3 inline-block rounded-xs text-ui text-text outline-offset-2 hover:underline">{m.help_about_project({ project: thread.project.name })}</a>{/if}
 				<ol class="flex flex-col gap-3">
 					{#each thread.messages as message (message.id)}
 						<li class="flex flex-col gap-0.5">

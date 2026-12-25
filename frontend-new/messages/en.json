@@ -7072,5 +7072,8 @@
 	"away_many": "While you were away, Koda finished {count} changes. The newest version is open.",
 	"away_broken": "While you were away, Koda worked on it, but not everything runs yet.",
 	"away_stopped": "While you were away, Koda stopped before it was done.",
-	"away_asked": "While you were away, Koda stopped to ask you something."
+	"away_asked": "While you were away, Koda stopped to ask you something.",
+	"help_about_project": "About {project}",
+	"help_about_project_off": "Leave the project out",
+	"note_help_stopped": "In {project}, Koda stopped three times in a row before it was done."
 }

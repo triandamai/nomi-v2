@@ -1673,7 +1673,7 @@ export class Workspace {
 					publish: this.deploy?.role === 'admin' && this.button.state === 'ready' ? () => (this.confirming = true) : undefined,
 					place: this.#closest !== null && this.#closest > 1 ? this.#closest : null,
 					fixing: this.fixing,
-					project: this.project.name,
+					project: { id: this.project.id, name: this.project.name },
 					restore: this.viewer ? undefined : this.goBack,
 					history: () => (this.versionsOpen = true),
 					share: this.tryLink?.available ? () => (this.sharingToTry = true) : undefined,

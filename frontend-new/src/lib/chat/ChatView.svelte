@@ -66,6 +66,8 @@
 	import { answersText, imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import { buildTook, listsWork, openList } from '$lib/chat/build/foldBuild';
+	import { needsPeople } from '$lib/chat/build/tries';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import WorkLine from '$lib/chat/build/WorkLine.svelte';
 	import type { SendWhen, Taken } from '$lib/adapters/build';
 	import type { BuildContext } from '$lib/chat/build/context';
@@ -990,6 +992,11 @@
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
 	}
 
+	const peopleHelp = $derived(
+		build && needsPeople(messages)
+			? { label: m.note_help(), href: '/settings/help', onclick: () => helpDraft.fill({ text: m.note_help_stopped({ project: build.project.name }), project: build.project }) }
+			: null,
+	);
 	const failureBody = (failure: { kind: string; text: string }) => (build && failure.kind === 'quota' ? `${failure.text} ${m.note_quota_kept()}` : failure.text);
 
 	/** A failure on a phone (Errors & recovery AyrHG): the phone's title and labels, the desktop's moves. */
@@ -2509,29 +2516,31 @@
 							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
+							{@const second = (entry.latest && peopleHelp) || view.secondary}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
 								primaryLabel={view.primary?.label}
 								primaryHref={view.primary?.href}
-								secondaryLabel={view.secondary?.label}
-								secondaryHref={view.secondary?.href}
+								secondaryLabel={second?.label}
+								secondaryHref={second?.href}
 								onPrimary={view.primary?.onclick}
-								onSecondary={view.secondary?.onclick}
+								onSecondary={second?.onclick}
 							/>
 						{:else if entry.failure}
 							{@const view = failureActions(message, entry.failure)}
+							{@const second = (entry.latest && peopleHelp) || view.actions[1]}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
 								primaryLabel={view.actions[0]?.label}
 								primaryHref={view.actions[0]?.href}
-								secondaryLabel={view.actions[1]?.label}
-								secondaryHref={view.actions[1]?.href}
+								secondaryLabel={second?.label}
+								secondaryHref={second?.href}
 								onPrimary={view.actions[0]?.onclick}
-								onSecondary={view.actions[1]?.onclick}
+								onSecondary={second?.onclick}
 							/>
 						{:else}
 							{@const images = imagesOf([...entry.cards, message])}

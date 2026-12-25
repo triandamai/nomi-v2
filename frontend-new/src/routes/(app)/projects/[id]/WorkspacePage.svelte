@@ -93,6 +93,7 @@
 	import type { Attachment } from 'svelte/attachments';
 	import AppPeek from '$lib/chat/build/AppPeek.svelte';
 	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import { awayLine } from '$lib/chat/build/whileAway';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
@@ -4525,6 +4526,7 @@
 		language={getLocale()}
 		timeZone={ws.time.timeZone}
 		touch={touch.current}
+		onhelp={() => helpDraft.fill({ text: '', project: { id: ws.project.id, name: ws.project.name } })}
 		onclose={() => (ws.sharingToTry = false)}
 	/>
 

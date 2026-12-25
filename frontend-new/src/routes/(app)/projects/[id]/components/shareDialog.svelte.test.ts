@@ -15,8 +15,9 @@ async function draw(props: Record<string, unknown> = {}, made: MadeLink[] = [{ l
 	const make = vi.fn(async () => (made.length > 1 ? made.shift()! : made[0]));
 	const turnOff = vi.fn(async (_: string) => true);
 	const onclose = vi.fn();
-	const view = await render(ShareDialog, { target, props: { open: true, name: 'Kasir Kopi Senja', closedBy: null, make, turnOff, language: 'en', timeZone: 'Asia/Jakarta', touch: false, onclose, ...props } });
-	return { target, make, turnOff, copied, onclose, view };
+	const onhelp = vi.fn();
+	const view = await render(ShareDialog, { target, props: { open: true, name: 'Kasir Kopi Senja', closedBy: null, make, turnOff, language: 'en', timeZone: 'Asia/Jakarta', touch: false, onhelp, onclose, ...props } });
+	return { target, make, turnOff, copied, onhelp, onclose, view };
 }
 
 const field = () => page.getByRole('textbox', { name: 'Link to your app' });
@@ -70,9 +71,13 @@ describe('ShareDialog', () => {
 	});
 
 	it('a link the Nomi team closed leads to help, not to a new one', async () => {
-		const { make } = await draw({ closedBy: 'staff' });
+		const { make, onhelp } = await draw({ closedBy: 'staff' });
 		await expect.element(page.getByText(/The Nomi team closed your link/)).toBeVisible();
-		await expect.element(page.getByRole('link', { name: 'Ask the Nomi team for help' })).toHaveAttribute('href', '/settings/help');
+		const help = page.getByRole('link', { name: 'Ask the Nomi team for help' });
+		await expect.element(help).toHaveAttribute('href', '/settings/help');
+		(help.element() as HTMLElement).addEventListener('click', (event) => event.preventDefault());
+		await help.click();
+		expect(onhelp).toHaveBeenCalledOnce();
 		await expect.element(page.getByRole('button', { name: 'Make a new link' })).not.toBeInTheDocument();
 		expect(make).not.toHaveBeenCalled();
 	});

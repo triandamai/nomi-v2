@@ -14,7 +14,7 @@ export type BuildContext = {
 	publish?: () => void;
 	place: number | null;
 	fixing: OwnFix | null;
-	project: string;
+	project: { id: string; name: string };
 	restore?: (to: number) => Promise<Restored>;
 	history: () => void;
 	share?: () => void;

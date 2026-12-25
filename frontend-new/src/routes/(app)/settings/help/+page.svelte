@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { X } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { goto } from '$app/navigation';
 	import { docHref, type DocListed } from '$lib/documentation/docs';
 	import { invalidate, settingsPage } from '$lib/settings/popup.svelte';
@@ -33,8 +35,9 @@
 	const kinds = HELP_KINDS.map((kind) => ({ value: kind, label: helpKind(kind) }));
 
 	const draft = helpDraft.take();
-	let text = $state(draft);
-	let kind = $state<string>(draft ? 'problem' : 'question');
+	let text = $state(draft.text);
+	let project = $state.raw(draft.project);
+	let kind = $state<string>(draft.text || draft.project ? 'problem' : 'question');
 	let busy = $state(false);
 	let failed = $state<string>();
 	let articles = $state.raw<DocListed[]>([]);
@@ -58,11 +61,12 @@
 		event.preventDefault();
 		if (busy || !text.trim()) return;
 		busy = true;
-		const answer = thread ? await settingsAction(PATH, 'reply', { id: thread.id, body: text }) : await settingsAction(PATH, 'ask', { kind, body: text });
+		const answer = thread ? await settingsAction(PATH, 'reply', { id: thread.id, body: text }) : await settingsAction(PATH, 'ask', { kind, body: text, ...(project && { project: project.id }) });
 		busy = false;
 		if (!answer.ok) return void (failed = answer.problem?.message ?? m.help_error());
 		if (!thread) toasts.show({ kind: 'success', title: m.help_sent() });
 		text = '';
+		project = null;
 		look('');
 		await invalidate('app:help');
 	}
@@ -89,6 +93,12 @@
 	<SettingsScreen title={m.account_help()} phone={phone.current} {theme} back={{ href: '/settings', label: m.settings_nav() }}>
 		<form class="hp-form" onsubmit={submit}>
 			<Textarea label={m.help_box()} placeholder={m.help_box_hint()} rows={4} maxlength={HELP_MOST_CHARS} bind:value={text} error={failed} oninput={look} />
+			{#if project}
+				<p class="hp-about">
+					<span>{m.help_about_project({ project: project.name })}</span>
+					<Button variant="ghost" size="sm" iconOnly ariaLabel={m.help_about_project_off()} onclick={() => (project = null)}><Icon icon={X} size={14} /></Button>
+				</p>
+			{/if}
 			{#if articles.length}
 				<SettingsGroup title={m.help_maybe()}>
 					{#each articles as article (article.slug)}
@@ -116,6 +126,21 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
+	}
+
+	.hp-about {
+		display: flex;
+		align-items: center;
+		align-self: flex-start;
+		gap: 4px;
+		max-width: 100%;
+		margin: -8px 0 0;
+		padding-inline-start: 12px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-md);
+		color: var(--nv-text-2);
+		font-size: 14px;
+		overflow-wrap: anywhere;
 	}
 
 	.hp-send {

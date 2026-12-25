@@ -18,9 +18,10 @@
 		language: string;
 		timeZone?: string;
 		touch: boolean;
+		onhelp: () => void;
 		onclose: () => void;
 	};
-	let { open = $bindable(false), name, closedBy, make, turnOff, language, timeZone, touch, onclose }: Props = $props();
+	let { open = $bindable(false), name, closedBy, make, turnOff, language, timeZone, touch, onhelp, onclose }: Props = $props();
 
 	type Ended = 'off' | 'reports' | 'staff' | 'not_available' | 'failed';
 	const WHY: Record<Ended, () => string> = {
@@ -94,7 +95,7 @@
 		<div class="sd-ended">
 			<p role="status">{WHY[ended]()}</p>
 			{#if ended === 'staff'}
-				<Button variant="secondary" href="/settings/help">{m.note_help()}</Button>
+				<Button variant="secondary" href="/settings/help" onclick={onhelp}>{m.note_help()}</Button>
 			{:else if ended !== 'not_available'}
 				<Button onclick={() => void start()}>{ended === 'failed' ? m.regen_again() : m.share_try_new()}</Button>
 			{/if}

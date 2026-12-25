@@ -7072,5 +7072,8 @@
 	"away_many": "Selama kamu pergi, Koda menyelesaikan {count} perubahan. Versi terbarunya sudah terbuka.",
 	"away_broken": "Selama kamu pergi, Koda mengerjakannya, tapi belum semuanya jalan.",
 	"away_stopped": "Selama kamu pergi, Koda berhenti sebelum selesai.",
-	"away_asked": "Selama kamu pergi, Koda berhenti untuk bertanya padamu."
+	"away_asked": "Selama kamu pergi, Koda berhenti untuk bertanya padamu.",
+	"help_about_project": "Tentang {project}",
+	"help_about_project_off": "Lepas proyeknya",
+	"note_help_stopped": "Di proyek {project}, Koda tiga kali berturut-turut berhenti sebelum selesai."
 }

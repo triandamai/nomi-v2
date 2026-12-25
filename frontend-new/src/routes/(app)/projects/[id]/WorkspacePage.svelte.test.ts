@@ -66,6 +66,7 @@ vi.mock('$lib/projects/live.svelte', () => {
 
 import { toasts } from '$lib/toasts';
 import { initViewport } from '$lib/viewport';
+import { helpDraft } from '$lib/settings/helpDraft.svelte';
 import WorkspacePage from './WorkspacePage.svelte';
 import type { PageData } from './$types';
 
@@ -2033,6 +2034,16 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		changed();
 		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
 		await expect.element(news).not.toBeInTheDocument();
+	});
+
+	it('after three failed tries the Nomi team is one click away, with the project along', async () => {
+		const stopped = (id: string) => said(id, 'agent', 'Koda stopped.', [{ kind: 'run_failed', reason: 'other', retry: { message_id: 'u1' } }]);
+		const help = page.getByRole('link', { name: 'Ask the Nomi team for help' });
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), stopped('a1'), said('u2', 'user', 'Lagi'), stopped('a2'), said('u3', 'user', 'Lagi'), stopped('a3')] });
+		await expect.element(help).toHaveAttribute('href', '/settings/help');
+		(help.element() as HTMLElement).addEventListener('click', (event) => event.preventDefault());
+		await help.click();
+		expect(helpDraft.take().project).toEqual({ id: makeData().project.id, name: makeData().project.name });
 	});
 
 	it('offers only the builders and your own agents after an @', async () => {
