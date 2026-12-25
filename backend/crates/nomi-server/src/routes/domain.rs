@@ -58,6 +58,20 @@ pub async fn get(State(state): State<AppState>, AuthClaims(claims): AuthClaims, 
         || (target.shipyard_app.is_none()
             && target.cf_script_name.is_none()
             && active_hosting == nomi_settings::config::HostingProvider::Fly);
+    if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+        let url: Option<String> = sqlx::query_scalar(
+            "SELECT url FROM project_publishes WHERE project_id = $1 AND environment = $2 AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(ENV)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal("failed to load the address"))?
+        .flatten();
+        let hostname = url.as_deref().and_then(|u| u.strip_prefix("https://")).map(|h| h.trim_end_matches('/').to_string());
+        let subdomain = hostname.as_deref().map(|h| first_label(h).to_string());
+        return Ok(Json(ProjectDomain { hostname, subdomain, url, can_edit: false, base_domain, pending_hostname: None }));
+    }
     if use_fly {
         let fly_base = Some("fly.dev".to_string());
         let Some(app_name) = target.fly_app_name.clone() else {
@@ -213,6 +227,9 @@ pub async fn check(
         || (target.shipyard_app.is_none()
             && target.cf_script_name.is_none()
             && active_hosting == nomi_settings::config::HostingProvider::Fly);
+    if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+        return Err((StatusCode::CONFLICT, "This app's address can't be renamed. Add a domain of your own instead.".to_string()));
+    }
     if use_fly {
         let answer = crate::fly_deploy::check_fly_app_name(&state.pool, project_id, &name).await?;
         return Ok(Json(answer));
@@ -249,6 +266,9 @@ pub async fn change(
     let name = clean(&req.subdomain)?;
     let hostname = full_hostname(&name).await;
     let target = target(&state, project_id).await?;
+    if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+        return Err((StatusCode::CONFLICT, "This app's address can't be renamed. Add a domain of your own instead.".to_string()));
+    }
     if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
         return Err((
             StatusCode::CONFLICT,

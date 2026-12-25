@@ -1049,6 +1049,20 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::admin_projects::issues),
         )
         .route(
+            "/api/admin/databases",
+            get(crate::routes::admin_databases::list),
+        )
+        .route("/api/admin/app-operations", get(crate::routes::admin_app_operations::show))
+        .route(
+            "/api/admin/app-operations/databases/:project_id",
+            axum::routing::delete(crate::routes::admin_app_operations::databases_deleted),
+        )
+        .route(
+            "/api/admin/projects/:id/databases/:environment",
+            axum::routing::put(crate::routes::admin_databases::register)
+                .delete(crate::routes::admin_databases::forget),
+        )
+        .route(
             "/api/admin/sandboxes",
             get(crate::routes::admin_projects::sandboxes),
         )

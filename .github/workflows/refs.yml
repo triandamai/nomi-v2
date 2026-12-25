@@ -1,5 +1,6 @@
 name: Refs
 
+# Also called by release.yml and refs-release.yml so a tagged build never deploys without a green run.
 on:
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - 'frontend-new/src/lib/ui/**'
       - 'frontend-new/src/app.css'
       - '.github/workflows/refs.yml'
+  workflow_call:
   workflow_dispatch:
 
 concurrency:

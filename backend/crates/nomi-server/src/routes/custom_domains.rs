@@ -202,6 +202,11 @@ async fn look(records: &mut [DnsRecord], app_host: Option<&str>) {
     }
 }
 
+/// Whether visitors reach the app through Cloudflare's app router.
+fn through_cloudflare(deploy_provider: &str) -> bool {
+    matches!(deploy_provider, crate::cloudflare_deploy::PROVIDER_CLOUDFLARE | crate::cloud_run_deploy::PROVIDER_CLOUD_RUN)
+}
+
 /// Looks `hostname`'s records up now and keeps what was found. `None` when the domain isn't
 /// on `project_id`.
 pub(crate) async fn check_one(
@@ -219,7 +224,7 @@ pub(crate) async fn check_one(
         return Ok(None);
     };
     let proj_meta: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT deploy_provider, cf_script_name, fly_app_name FROM projects WHERE id = $1",
+        "SELECT deploy_provider, CASE WHEN deploy_provider = 'cloud_run' THEN cloud_run_service ELSE cf_script_name END, fly_app_name FROM projects WHERE id = $1",
     )
     .bind(project_id)
     .fetch_optional(pool)
@@ -237,7 +242,7 @@ pub(crate) async fn check_one(
     let mut all_found = !records.is_empty() && records.iter().all(|r| r.status == FOUND);
     let mut https_status = "pending";
 
-    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+    if through_cloudflare(&deploy_provider) {
         let key_env = crate::relay_connection::settings_key_from_env();
         if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(pool, key_env.as_ref()).await {
             let http = crate::http_client();
@@ -334,8 +339,7 @@ pub(crate) async fn check_one(
     if was_verified.is_some() != all_found {
         crate::project_events::changed(project_id, "domain.checked");
         if all_found
-            && (deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-                || deploy_provider == crate::fly_deploy::PROVIDER_FLY)
+            && crate::deploy_interactor::nomi_deploys(&deploy_provider)
         {
             if let (Some(shipyard), Some(key)) = (
                 nomi_shipyard::ShipyardConfig::from_env(),
@@ -577,7 +581,7 @@ pub async fn remove(
             .ok()
             .flatten();
     if let Some((deploy_provider, fly_app_name)) = proj_meta {
-        if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+        if through_cloudflare(&deploy_provider) {
             if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await {
                 let cf_client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
                 let _ = cf_client.delete_domain_route(&clean).await;

@@ -251,7 +251,6 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 					return json({ ok: true, baseBranch, deploys: [], fallback: true }, 200);
 				}
 				const commits = await commitsRes.json();
-				const stagingUrl = env.STAGING_FLOWS_URL || 'https://nomi-gallery-staging.nomi.workers.dev/flows';
 				const prodUrl = env.PROD_FLOWS_URL || 'https://nomi-gallery.nomi.workers.dev/flows';
 				const deploys = (Array.isArray(commits) ? commits : []).map((c, index) => {
 					const subject = String(c.commit?.message || '').split('\n')[0] || 'Commit';
@@ -269,7 +268,7 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 						prNumber: prMatch ? Number(prMatch[1]) : undefined,
 						commitUrl: c.html_url,
 						runUrl: `https://github.com/${repo}/actions`,
-						url: envName === 'production' ? prodUrl : stagingUrl,
+						url: prodUrl,
 						deployedBy: 'github-actions[bot]',
 						current: index === 0,
 					};

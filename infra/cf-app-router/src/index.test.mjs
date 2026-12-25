@@ -160,4 +160,62 @@ describe('cf-app-router fetch handler', () => {
 		const res = await router.fetch(new Request('https://broken-app.nomiapp.wb.id/'), env);
 		assert.equal(res.status, 502);
 	});
+
+	describe('apps hosted outside Cloudflare', () => {
+		const origin = 'https://kopi-abc-et.a.run.app';
+		async function through(url, init, initial, answer = () => new Response('from the origin')) {
+			const seen = [];
+			const real = globalThis.fetch;
+			globalThis.fetch = async (request) => {
+				seen.push(request);
+				return answer(request);
+			};
+			try {
+				const env = { APPS_BASE_DOMAIN: 'nomiapp.wb.id', APP_ROUTES: makeKv(initial), DISPATCHER: makeDispatcher() };
+				return { res: await router.fetch(new Request(url, init), env), seen };
+			} finally {
+				globalThis.fetch = real;
+			}
+		}
+
+		it('sends the request to the origin with the address the visitor used', async () => {
+			const { res, seen } = await through(
+				'https://kopi.nomiapp.wb.id/pesan?meja=4',
+				{ method: 'POST', body: 'kopi susu', headers: { cookie: 'a=1', 'x-forwarded-host': 'evil.example' } },
+				{ 'app:kopi': { origin } }
+			);
+			assert.equal(await res.text(), 'from the origin');
+			assert.equal(seen[0].url, `${origin}/pesan?meja=4`);
+			assert.equal(seen[0].method, 'POST');
+			assert.equal(await seen[0].text(), 'kopi susu');
+			assert.equal(seen[0].redirect, 'manual');
+			assert.equal(seen[0].headers.get('cookie'), 'a=1');
+			assert.equal(seen[0].headers.get('x-forwarded-host'), 'kopi.nomiapp.wb.id');
+			assert.equal(seen[0].headers.get('x-forwarded-proto'), 'https');
+		});
+
+		it('never lets a path choose another host', async () => {
+			const { seen } = await through('https://kopi.nomiapp.wb.id//evil.example/x', {}, { 'app:kopi': { origin } });
+			assert.equal(new URL(seen[0].url).host, 'kopi-abc-et.a.run.app');
+		});
+
+		it('serves custom domains, and stops when the app is offline', async () => {
+			const routes = { 'domain:shop.example.com': { slug: 'kopi' }, 'app:kopi': { origin } };
+			const { seen } = await through('https://shop.example.com/', {}, routes);
+			assert.equal(seen[0].headers.get('x-forwarded-host'), 'shop.example.com');
+			const { res, seen: none } = await through('https://shop.example.com/', {}, { ...routes, 'app:kopi': { origin, offline: true } });
+			assert.equal(res.status, 503);
+			assert.equal(none.length, 0);
+		});
+
+		it('says the app is unavailable when the origin is not https or does not answer', async () => {
+			const { res, seen } = await through('https://kopi.nomiapp.wb.id/', {}, { 'app:kopi': { origin: 'http://10.0.0.1' } });
+			assert.equal(res.status, 502);
+			assert.equal(seen.length, 0);
+			const failed = await through('https://kopi.nomiapp.wb.id/', {}, { 'app:kopi': { origin } }, () => {
+				throw new Error('connection refused');
+			});
+			assert.equal(failed.res.status, 502);
+		});
+	});
 });

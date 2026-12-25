@@ -142,9 +142,12 @@
 		{/snippet}
 
 		<div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border bg-surface p-3.5">
-			<span class="text-ui font-medium text-text">{m.admin_cfg_hosting_active_provider()}</span>
+			<span class={['text-ui font-medium text-text', canManage && 'max-sm:hidden']}>{m.admin_cfg_hosting_active_provider()}</span>
 			{#if canManage}
-				<div class="max-w-full overflow-x-auto">
+				<div class="w-full sm:hidden">
+					<Select label={m.admin_cfg_hosting_active_provider()} options={providerOptions} value={activeProvider} onchange={selectActiveProvider} />
+				</div>
+				<div class="max-w-full overflow-x-auto max-sm:hidden">
 					<Segmented
 						label={m.admin_cfg_hosting_active_provider()}
 						options={providerOptions}
