@@ -188,7 +188,7 @@ pub async fn collect_stream(mut stream: impl Stream<Item = Result<StreamEvent, L
                                 match serde_json::from_str(&input_json) {
                                     Ok(input) => input,
                                     Err(e) => {
-                                        broken_tool_input = Some(format!("invalid tool input json: {e}"));
+                                        broken_tool_input = Some(e.to_string());
                                         continue;
                                     }
                                 }
@@ -203,7 +203,7 @@ pub async fn collect_stream(mut stream: impl Stream<Item = Result<StreamEvent, L
             StreamEvent::Done { stop_reason, input_tokens, output_tokens } => {
                 if let Some(error) = broken_tool_input {
                     if stop_reason != StopReason::MaxTokens {
-                        return Err(LlmError::ParseError(error));
+                        return Err(LlmError::BrokenToolCall(error));
                     }
                 }
                 let content = finished.into_values().collect();

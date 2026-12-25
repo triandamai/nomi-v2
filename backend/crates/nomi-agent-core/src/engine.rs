@@ -550,7 +550,7 @@ async fn run_agent_turn_in_reply(
     // How often each tool call has failed which way, for repeated_failure_limit.
     let mut failures: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
 
-    for turn_idx in 0..budget * (1 + MAX_CONTINUATIONS) {
+    'steps: for turn_idx in 0..budget * (1 + MAX_CONTINUATIONS) {
         if turn_idx > 0 && turn_idx % budget == 0 {
             if !progressing {
                 break;
@@ -694,6 +694,12 @@ async fn run_agent_turn_in_reply(
                     attempt += 1;
                     update_agent_phase(db.conn().await?, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None).await;
                     db.rest();
+                }
+                Err(nomi_llm::LlmError::BrokenToolCall(why)) if cut_off_retries < MAX_CUT_OFF_RETRIES => {
+                    tracing::warn!(%session_id, %agent_session_id, agent = %agent_type, %why, "a tool call arrived broken; asking for it again");
+                    cut_off_retries += 1;
+                    messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: crate::prompts::BROKEN_CALL_RETRY.to_string() }] });
+                    continue 'steps;
                 }
                 Err(e) => return Err(TurnError::LlmCallFailed(e)),
             }

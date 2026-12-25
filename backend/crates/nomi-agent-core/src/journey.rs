@@ -67,7 +67,7 @@ pub fn is_page(path: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name);
     let in_pages = path.split('/').any(|folder| folder == "pages" || folder == "routes");
     match name.rsplit('.').next() {
-        Some("html") => true,
+        Some("html") => !["src/", "static/", "public/"].iter().any(|folder| path.starts_with(folder)),
         Some("svelte") => name == "+page.svelte" || stem == "App",
         Some("tsx" | "jsx" | "vue" | "astro") => stem == "page" || stem == "App" || in_pages && !stem.starts_with('_'),
         _ => false,
@@ -109,7 +109,7 @@ mod tests {
         for page in ["index.html", "src/App.tsx", "src/routes/+page.svelte", "src/routes/menu/+page.svelte", "app/menu/page.tsx", "src/pages/Laporan.tsx"] {
             assert!(is_page(page), "{page}");
         }
-        for part in ["src/components/Cart.tsx", "src/routes/+layout.svelte", "src/pages/_app.tsx", "package.json", "src/lib/api.ts", "src/pages/menu.css"] {
+        for part in ["src/app.html", "static/pay.html", "src/components/Cart.tsx", "src/routes/+layout.svelte", "src/pages/_app.tsx", "package.json", "src/lib/api.ts", "src/pages/menu.css"] {
             assert!(!is_page(part), "{part}");
         }
     }

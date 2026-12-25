@@ -137,6 +137,9 @@ pub const CUT_OFF_RETRY: &str = "Your last response hit the output limit before 
      nothing in it ran. Continue from where you were, in smaller steps: at most a few files or a few hundred lines per \
      tool call, and split long files across write_file then edit_file calls.";
 
+pub const BROKEN_CALL_RETRY: &str = "A tool call in your last response arrived as incomplete JSON, so nothing in that response ran. \
+     Send it again as complete, valid JSON. If it was long, split it over smaller calls.";
+
 /// Sora's advice after a cut-off: her previews are saved with save_preview (and large .pen files
 /// can be built incrementally with patch_preview), and her handoff can't be split, so it is written shorter.
 pub const DESIGN_CUT_OFF_RETRY: &str = "Your last response hit the output limit before it finished, so it was discarded \

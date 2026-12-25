@@ -4,7 +4,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
-use nomi_llm::{ContentBlock, LlmRequest, LlmResponse, StopReason, ToolDefinition};
+use nomi_llm::{ContentBlock, LlmRequest, LlmResponse, StopReason, StreamEvent, ToolDefinition};
 use nomi_agent_core::{run_agent_turn, LoopOutcome, SubAgent, ToolOutcome, COMPLETE_TASK_TOOL_NAME};
 use nomi_agent_core::AgentRegistry;
 use nomi_agent_core::TurnError;
@@ -1790,6 +1790,57 @@ async fn a_tool_call_cut_off_by_the_output_limit_is_retried_in_smaller_steps(poo
     // The cut-off call isn't replayed (it has no result); the agent is told to go smaller instead.
     assert!(!retry.iter().any(|m| m.content.iter().any(|b| matches!(b, ContentBlock::ToolUse { .. }))));
     assert!(matches!(&retry.last().unwrap().content[0], ContentBlock::Text { text } if text.contains("smaller steps")));
+}
+
+struct BreaksItsFirstCalls {
+    broken: usize,
+    then: FakeLlmProvider,
+}
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for BreaksItsFirstCalls {
+    async fn complete_stream(&self, request: LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        let stream = self.then.complete_stream(request).await?;
+        if self.then.received_requests.lock().unwrap().len() > self.broken {
+            return Ok(stream);
+        }
+        let block = nomi_llm::PartialBlock::ToolUse { id: "t1".to_string(), name: "complete_task".to_string(), thought_signature: None };
+        Ok(Box::pin(futures_util::stream::iter([
+            Ok(StreamEvent::ContentBlockStart { index: 0, block }),
+            Ok(StreamEvent::ToolInputDelta { index: 0, partial_json: "{\"files\": [".to_string() }),
+            Ok(StreamEvent::ContentBlockDone { index: 0 }),
+            Ok(StreamEvent::Done { stop_reason: StopReason::ToolUse, input_tokens: 1, output_tokens: 1 }),
+        ])))
+    }
+}
+
+async fn run_with_broken_calls(pool: &PgPool, broken: usize) -> (Result<LoopOutcome, TurnError>, Vec<LlmRequest>) {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    let said = LlmResponse { content: vec![ContentBlock::Text { text: "Done.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 2, output_tokens: 2 };
+    let provider = BreaksItsFirstCalls { broken, then: FakeLlmProvider::success(said) };
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let asked = provider.then.received_requests.lock().unwrap().clone();
+    (outcome, asked)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_tool_call_that_arrives_broken_is_asked_for_again(pool: PgPool) {
+    let (outcome, asked) = run_with_broken_calls(&pool, 1).await;
+
+    assert_eq!(outcome.unwrap(), LoopOutcome::Reply { text: "Done.".to_string(), memory_ids_used: vec![], input_tokens: 2, output_tokens: 2 });
+    assert_eq!(asked.len(), 2);
+    assert!(matches!(&asked[1].messages.last().unwrap().content[0], ContentBlock::Text { text } if text == nomi_agent_core::prompts::BROKEN_CALL_RETRY));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_model_that_only_sends_broken_calls_ends_the_run_with_an_error(pool: PgPool) {
+    let (outcome, asked) = run_with_broken_calls(&pool, 100).await;
+
+    assert!(matches!(outcome, Err(TurnError::LlmCallFailed(nomi_llm::LlmError::BrokenToolCall(_)))), "{outcome:?}");
+    assert_eq!(asked.len(), 4);
 }
 
 /// TestAgent, but with its own advice for continuing after a cut-off.
