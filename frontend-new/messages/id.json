@@ -6993,5 +6993,7 @@
 	"note_stopped": "Dihentikan. Yang sudah selesai tetap ada.",
 	"note_quota_kept": "Pekerjaanmu tersimpan, dan aplikasinya tetap bisa dibuka seperti sekarang.",
 	"note_help": "Minta bantuan tim Nomi",
-	"note_help_text": "Di proyek {project}, ini belum jalan: {problems}"
+	"note_help_text": "Di proyek {project}, ini belum jalan: {problems}",
+	"peek_open": "Lihat aplikasi",
+	"peek_updating": "Sedang diperbarui"
 }

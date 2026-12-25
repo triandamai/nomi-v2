@@ -133,12 +133,13 @@
 		onAttachmentsHandled?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
+		above?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 		buildable?: boolean;
 		build?: BuildContext | null;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false, build = null }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -2825,7 +2826,7 @@
 		</div>
 	</div>
 
-	<div use:forwardScrollTo={() => scroller} class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
+	<div use:forwardScrollTo={() => scroller} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
 		<div class="cv-jump" data-phone={phone ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
 			{#if phone}
 				<button
@@ -2857,6 +2858,7 @@
 			{#if troubleText}{@render v4Note(troubleText, trouble === 'offline' ? WifiOff : Hourglass)}{/if}
 		</div>
 		{#if phone}
+			{#if !questions}{@render above?.()}{/if}
 			{#if quote || about.length > 0}<div class="flex flex-col gap-2 px-4 pb-2">{@render v4CodeQuote()}{@render aboutParts()}</div>{/if}
 			{#if !questions}
 				<MobileChatFlows {flows} {entries} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />

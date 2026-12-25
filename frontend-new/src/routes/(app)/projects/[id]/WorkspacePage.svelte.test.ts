@@ -3,7 +3,6 @@ import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ChatHandlers } from '$lib/chat/events';
-import { initViewport } from '$lib/viewport';
 import inside from '$lib/canvas/app/inside.js?raw';
 import '$lib/ui/tokens.css';
 
@@ -63,6 +62,7 @@ vi.mock('$lib/projects/live.svelte', () => {
 });
 
 import { toasts } from '$lib/toasts';
+import { initViewport } from '$lib/viewport';
 import WorkspacePage from './WorkspacePage.svelte';
 import type { PageData } from './$types';
 
@@ -1953,5 +1953,103 @@ describe('writing while Koda works, in a project Koda builds alone', () => {
 		await box().fill('Tombolnya merah');
 		await userEvent.keyboard('{Enter}');
 		await vi.waitFor(() => expect(sent().at(-1)).toEqual({ text: 'Tombolnya merah', when: 'next', mode: 'build' }));
+	});
+});
+
+describe('on a phone and a tablet, in a project Koda builds alone', () => {
+	const live = 'https://kopi-teduh.apps.nomi.build';
+
+	async function open(width: number, height: number, { liveUrl = live, order = 'build_first', working = false }: { liveUrl?: string | null; order?: string; working?: boolean } = {}) {
+		await page.viewport(width, height);
+		chatFeeds.length = 0;
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && working) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData({ phone: width <= 768, liveUrl, preview: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: order, chat_mode: 'build' } } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		if (width <= 768) await page.getByRole('radio', { name: 'Chat' }).click();
+		return target;
+	}
+
+	const rect = (element: Element) => element.getBoundingClientRect();
+
+	it('a small live picture of the app sits above the box, and opens without loading again', async () => {
+		const target = await open(390, 844);
+		const peek = page.getByRole('button', { name: 'See the app' });
+		await expect.element(peek).toBeVisible();
+		const app = target.querySelector('iframe')!;
+		app.dataset.kept = 'yes';
+		await vi.waitFor(() => expect(rect(app).width).toBeLessThan(120));
+		const box = target.querySelector('[data-composer]')!;
+		expect(rect(peek.element()).bottom).toBeLessThanOrEqual(rect(box).top + 1);
+		expect(rect(app).top).toBeGreaterThanOrEqual(rect(peek.element()).top);
+
+		await peek.click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+		await expect.element(peek).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(rect(target.querySelector('iframe')!).width).toBeGreaterThan(300));
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+
+		await page.getByRole('radio', { name: 'Chat' }).click();
+		await expect.element(peek).toBeVisible();
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+	});
+
+	it('nothing to look at yet means no picture', async () => {
+		await open(390, 844, { liveUrl: null });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+		expect(page.getByRole('button', { name: 'See the app' }).elements()).toHaveLength(0);
+	});
+
+	it.each([
+		['Android', async () => page.viewport(390, 420)],
+		['an iPhone', async () => {
+			vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(420);
+			window.visualViewport!.dispatchEvent(new Event('resize'));
+		}],
+	])('the keyboard never covers the box or Stop on %s', async (_, openKeyboard) => {
+		const target = await open(390, 844, { working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		const stop = page.getByRole('button', { name: 'Stop reply' });
+		await expect.element(stop).toBeVisible();
+		const forget = initViewport();
+		try {
+			await openKeyboard();
+			await expect.element(page.getByRole('button', { name: 'See the app' })).not.toBeInTheDocument();
+			await vi.waitFor(() => expect(rect(target.querySelector('[data-composer]')!).bottom).toBeLessThanOrEqual(420));
+			expect(rect(stop.element()).bottom).toBeLessThanOrEqual(420);
+			expect(rect(stop.element()).top).toBeGreaterThanOrEqual(0);
+		} finally {
+			forget();
+			vi.restoreAllMocks();
+			document.documentElement.style.removeProperty('--viewport-height');
+		}
+	});
+
+	it('from 820 wide the chat and the app stand side by side, with a line that moves', async () => {
+		const target = await open(820, 1180);
+		const line = page.getByRole('separator', { name: 'Resize chat' });
+		await expect.element(line).toBeVisible();
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).not.toBeInTheDocument();
+		const app = target.querySelector('iframe')!;
+		expect(rect(app).width).toBeGreaterThan(300);
+		const before = rect(app).left;
+		(line.element() as HTMLElement).focus();
+		line.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+		await vi.waitFor(() => expect(rect(app).left).toBeGreaterThan(before));
+		const header = page.getByRole('banner').element();
+		for (const button of header.querySelectorAll('button')) if (rect(button).width > 0) expect(rect(button).right).toBeLessThanOrEqual(rect(header).right + 1);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('narrower than that keeps one at a time', async () => {
+		await open(800, 1100);
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).toBeVisible();
 	});
 });

@@ -6993,5 +6993,7 @@
 	"note_stopped": "Stopped. What was finished stays.",
 	"note_quota_kept": "Your work is saved, and the app still opens as it is now.",
 	"note_help": "Ask the Nomi team for help",
-	"note_help_text": "In the project {project}, this doesn’t work yet: {problems}"
+	"note_help_text": "In the project {project}, this doesn’t work yet: {problems}",
+	"peek_open": "See the app",
+	"peek_updating": "Updating"
 }
