@@ -6,6 +6,7 @@ pub mod crew_settings;
 pub mod crew_skills;
 pub mod admin_legal;
 pub mod legal;
+pub mod metrics;
 pub mod tool_catalog;
 pub mod admin_access;
 pub mod admin_billing;

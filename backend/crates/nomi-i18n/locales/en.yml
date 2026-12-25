@@ -408,3 +408,11 @@ undo:
 canvas:
   changed_one: "%{name} changed 1 thing on %{page}"
   changed_many: "%{name} changed %{count} things on %{page}"
+ops:
+  waiting_title: "People are waiting for the crew"
+  waiting_one: "1 person is waiting for %{what}, %{seconds} seconds so far."
+  waiting_many: "%{people} people are waiting for %{what}. The longest has waited %{seconds} seconds."
+  waiting_for_chat: "chat replies"
+  waiting_for_build: "their builds"
+  waiting_for_background: "background work"
+  waiting_do: "Raise what one server takes on under Configuration, or add a server."

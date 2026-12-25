@@ -408,3 +408,11 @@ undo:
 canvas:
   changed_one: "%{name} mengubah 1 hal di %{page}"
   changed_many: "%{name} mengubah %{count} hal di %{page}"
+ops:
+  waiting_title: "Ada yang menunggu kru"
+  waiting_one: "1 orang menunggu %{what}, sudah %{seconds} detik."
+  waiting_many: "%{people} orang menunggu %{what}. Yang paling lama sudah %{seconds} detik."
+  waiting_for_chat: "balasan chat"
+  waiting_for_build: "aplikasinya dibangun"
+  waiting_for_background: "pekerjaan di belakang layar"
+  waiting_do: "Naikkan batas per server di Konfigurasi, atau tambah server."

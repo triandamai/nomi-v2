@@ -234,6 +234,32 @@ pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedJob>,
     }))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+pub struct Waiting {
+    pub lane: String,
+    pub people: i64,
+    pub longest_seconds: i64,
+}
+
+pub async fn waiting(pool: &PgPool) -> Result<Vec<Waiting>, sqlx::Error> {
+    sqlx::query_as(
+        "WITH waiting AS ( \
+             SELECT lane, session_id, created_at FROM turn_jobs j WHERE status = 'pending' \
+                AND NOT EXISTS (SELECT 1 FROM turn_jobs r WHERE r.session_id = j.session_id AND r.status = 'processing') \
+             UNION ALL \
+             SELECT 'background', session_id, created_at FROM agent_delegations d WHERE status = 'pending' \
+                AND NOT EXISTS (SELECT 1 FROM agent_delegations busy WHERE busy.session_id = d.session_id \
+                                  AND busy.target_agent_type = d.target_agent_type AND busy.status = 'processing') \
+         ) \
+         SELECT l.lane, COUNT(DISTINCT w.session_id) AS people, \
+                COALESCE(EXTRACT(EPOCH FROM now() - MIN(w.created_at)), 0)::bigint AS longest_seconds \
+         FROM unnest(ARRAY['chat', 'build', 'background']) WITH ORDINALITY AS l(lane, place) LEFT JOIN waiting w ON w.lane = l.lane \
+         GROUP BY l.lane, l.place ORDER BY l.place",
+    )
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn is_own_fix(pool: &PgPool, job: Uuid) -> Result<bool, sqlx::Error> {
     let origin: Option<Origin> = sqlx::query_scalar("SELECT origin FROM turn_jobs WHERE id = $1").bind(job).fetch_optional(pool).await?;
     Ok(origin == Some(Origin::SelfFix))
