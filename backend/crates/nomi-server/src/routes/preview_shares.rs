@@ -69,7 +69,7 @@ async fn domain_for(pool: &PgPool, project_id: Uuid) -> Result<Option<String>, A
     if runtime != RUNTIME_SANDBOX || sandbox_config().await.is_none() {
         return Ok(None);
     }
-    Ok(share_domain().await)
+    Ok(share_domain(pool).await)
 }
 
 pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<PreviewShares>, ApiError> {
