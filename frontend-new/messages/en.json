@@ -7066,5 +7066,11 @@
 	"about_plan_only": "You are on the {plan} plan.",
 	"about_plans_open": "See plans",
 	"waitlist_crew_iris_role": "Checks",
-	"waitlist_crew_iris_does": "Opens every page before you do"
+	"waitlist_crew_iris_does": "Opens every page before you do",
+	"away_first": "While you were away, your app got its first version. It is open now.",
+	"away_one": "While you were away, Koda finished one change. The newest version is open.",
+	"away_many": "While you were away, Koda finished {count} changes. The newest version is open.",
+	"away_broken": "While you were away, Koda worked on it, but not everything runs yet.",
+	"away_stopped": "While you were away, Koda stopped before it was done.",
+	"away_asked": "While you were away, Koda stopped to ask you something."
 }

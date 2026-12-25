@@ -92,6 +92,8 @@
 	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import AppPeek from '$lib/chat/build/AppPeek.svelte';
+	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import { awayLine } from '$lib/chat/build/whileAway';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
 	import PreviewSketch from './components/PreviewSketch.svelte';
@@ -871,6 +873,11 @@
 		if (asked) untrack(() => (aboutYou ??= asked));
 	});
 
+	let whileAway = $state(untrack(() => (ws.build ? awayLine(data.messages, data.project.away_since) : null)));
+	$effect(() => {
+		if (ws.asks.length > 0) whileAway = null;
+	});
+
 	const trayAsks = $derived<TurnQueueAsk[]>(
 		ws.line.map((ask, index) => ({
 			id: ws.shownAsks[index]?.id ?? `ask-${index}`,
@@ -1344,6 +1351,9 @@
 {/snippet}
 
 {#snippet together()}
+	{#if whileAway}
+		<div class="ws-away"><LineNote text={whileAway} /></div>
+	{/if}
 	{#if aboutYou && !ws.viewer}
 		<div class="ws-about" hidden={ws.asks.length > 0}>
 			<AboutYou known={aboutYou} save={saveAbout} onclose={() => (aboutYou = null)} />
@@ -5444,7 +5454,8 @@
 		background: transparent;
 	}
 
-	.ws-about {
+	.ws-about,
+	.ws-away {
 		padding-top: 8px;
 	}
 

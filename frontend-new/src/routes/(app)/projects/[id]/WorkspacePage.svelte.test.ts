@@ -1936,7 +1936,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	let looked = 0;
 	let atWork = false;
 
-	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null, crew }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown; crew?: unknown[] } = {}) {
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null, crew, awaySince = null }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown; crew?: unknown[]; awaySince?: string | null } = {}) {
 		await page.viewport(1280, 800);
 		chatFeeds.length = 0;
 		sent = [];
@@ -1961,7 +1961,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		});
 		const data = makeData();
 		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages, askLater, ...(crew && { crew: { ...data.crew, rows: crew } }) } as unknown as WorkspaceData } });
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build', away_since: awaySince }, messages, askLater, ...(crew && { crew: { ...data.crew, rows: crew } }) } as unknown as WorkspaceData } });
 		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
 		return target;
 	}
@@ -2017,6 +2017,22 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		line = { ...line, asks: [] };
 		changed();
 		await expect.element(business).toBeVisible();
+	});
+
+	it('a build that ended while away shows its ready card, with one line that steps aside when work starts', async () => {
+		const done = said('a1', 'agent', 'Kasirmu siap.', [{ kind: 'build_ready', version: 1, first: true, pages: [{ name: 'Kasir', path: '/' }], left_out: [], problems: [] }]);
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), done], awaySince: '2020-01-01T00:00:00Z' });
+		const news = page.getByText('While you were away, your app got its first version. It is open now.');
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(news).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(news).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(news).not.toBeInTheDocument();
 	});
 
 	it('offers only the builders and your own agents after an @', async () => {

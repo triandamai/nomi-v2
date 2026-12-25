@@ -7066,5 +7066,11 @@
 	"about_plan_only": "Kamu memakai paket {plan}.",
 	"about_plans_open": "Lihat paket",
 	"waitlist_crew_iris_role": "Pemeriksa",
-	"waitlist_crew_iris_does": "Buka tiap halaman duluan sebelum kamu"
+	"waitlist_crew_iris_does": "Buka tiap halaman duluan sebelum kamu",
+	"away_first": "Selama kamu pergi, versi pertama aplikasimu jadi. Sekarang sudah terbuka.",
+	"away_one": "Selama kamu pergi, Koda menyelesaikan satu perubahan. Versi terbarunya sudah terbuka.",
+	"away_many": "Selama kamu pergi, Koda menyelesaikan {count} perubahan. Versi terbarunya sudah terbuka.",
+	"away_broken": "Selama kamu pergi, Koda mengerjakannya, tapi belum semuanya jalan.",
+	"away_stopped": "Selama kamu pergi, Koda berhenti sebelum selesai.",
+	"away_asked": "Selama kamu pergi, Koda berhenti untuk bertanya padamu."
 }

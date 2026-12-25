@@ -613,6 +613,7 @@ export type ProjectDetail = {
 	seo?: ProjectSeo;
 	build_order?: BuildOrder;
 	chat_mode?: BuildMode;
+	away_since?: string | null;
 };
 
 /** One publish of a project (`GET /api/projects/:id/deploy`), newest first. */

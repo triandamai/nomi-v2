@@ -131,6 +131,31 @@ async fn someone_who_went_quiet_or_left_is_no_longer_here(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_project_says_since_when_someone_was_away_after_an_hour_and_only_to_them(pool: PgPool) {
+    let t = team(&pool).await;
+    let presence = format!("/api/projects/{}/presence", t.project_id);
+    let project = format!("/api/projects/{}", t.project_id);
+    let away = |who: String| {
+        let (router, project) = (t.router.clone(), project.clone());
+        async move { request(router, "GET", &project, Some(&who), None).await.1["away_since"].clone() }
+    };
+    assert_eq!(away(t.ana.clone()).await, Value::Null, "never opened before");
+
+    request(t.router.clone(), "POST", &presence, Some(&t.ana), None).await;
+    request(t.router.clone(), "DELETE", &presence, Some(&t.ana), None).await;
+    assert_eq!(away(t.ana.clone()).await, Value::Null, "just left");
+
+    sqlx::query("UPDATE project_presence SET last_seen = now() - interval '61 minutes'").execute(&pool).await.unwrap();
+    assert!(away(t.ana.clone()).await.is_string());
+    assert_eq!(away(t.ben.clone()).await, Value::Null);
+
+    request(t.router.clone(), "POST", &presence, Some(&t.ana), None).await;
+    assert_eq!(away(t.ana.clone()).await, Value::Null, "back again");
+    let (_, seen_by_ben) = request(t.router.clone(), "GET", &presence, Some(&t.ben), None).await;
+    assert_eq!(names(&seen_by_ben), vec!["ana"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn typing_is_for_people_who_can_open_the_project(pool: PgPool) {
     let t = team(&pool).await;
     let typing = format!("/api/projects/{}/typing", t.project_id);
