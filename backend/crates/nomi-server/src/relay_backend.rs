@@ -460,7 +460,59 @@ async fn configure_deployed_relay(
             .map_err(fail(STEP_SETUP))?;
         }
     }
+    let left_behind = bring_saved_secrets(deps, client, &relay, org, app, project_id, env).await.map_err(fail(STEP_SETUP))?;
+    if !left_behind.is_empty() {
+        tracing::warn!(%project_id, env, names = ?left_behind, "saved secrets couldn't be read back for the new backend");
+        crate::shipyard::notify_admins(deps.pool, project_id, "secrets_left_behind", &left_behind.join(", ")).await;
+    }
     Ok(())
+}
+
+async fn bring_saved_secrets(
+    deps: &Deps<'_>,
+    client: &Shipyard<'_>,
+    relay: &Relay<'_>,
+    org: &str,
+    app: &str,
+    project_id: Uuid,
+    env: &str,
+) -> Result<Vec<String>, String> {
+    let saved: Vec<String> = sqlx::query_scalar("SELECT name FROM project_secrets WHERE project_id = $1 AND name <> ALL($2) ORDER BY name")
+        .bind(project_id)
+        .bind([SECRET_URL, SECRET_ANON_KEY, SECRET_SERVICE_KEY])
+        .fetch_all(deps.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    if saved.is_empty() {
+        return Ok(saved);
+    }
+    let listed = client.list_secrets(org, app).await.unwrap_or(Value::Null);
+    let mut left_behind = Vec::new();
+    for name in saved {
+        let value = match secret_reference(&listed, &name, env) {
+            Some(reference) => client.reveal(reference).await.ok(),
+            None => None,
+        };
+        let brought = match value {
+            Some(value) => relay.put_secret(project_id, &name, Some(&value)).await.is_ok(),
+            None => false,
+        };
+        if !brought {
+            left_behind.push(name);
+        }
+    }
+    Ok(left_behind)
+}
+
+fn secret_reference<'a>(listed: &'a Value, name: &str, env: &str) -> Option<&'a str> {
+    let entries = listed.as_array().or_else(|| listed.get("secrets").and_then(Value::as_array))?;
+    let named = |wanted: Option<&str>| {
+        entries
+            .iter()
+            .find(|entry| entry.get("name").and_then(Value::as_str) == Some(name) && entry.get("environment").and_then(Value::as_str) == wanted)
+            .and_then(|entry| entry.get("ref").and_then(Value::as_str))
+    };
+    named(Some(env)).or_else(|| named(None))
 }
 
 fn existing_secret_names(value: &Value, env: &str) -> std::collections::HashSet<String> {
@@ -1175,6 +1227,7 @@ pub(crate) async fn prepare_for_publish(
     user_id: Uuid,
     environment: &str,
     agent: Option<&str>,
+    data_tables: &[String],
 ) -> Result<Option<String>, String> {
     if environment != PRODUCTION {
         return Ok(None);
@@ -1214,7 +1267,7 @@ pub(crate) async fn prepare_for_publish(
     let files = crate::routes::deploy::project_files(state, project_id).await.map_err(|(_, message)| message)?;
     let has_functions = files.iter().any(|(path, _)| path.starts_with("nomi/functions/"));
     project_relays::begin(pool, &settings_key, project_id, PRODUCTION, &new_control_key(), DEFAULT_RELAY_VERSION).await?;
-    let agent = agent.map(str::to_string);
+    let (agent, data_tables) = (agent.map(str::to_string), data_tables.to_vec());
     tokio::spawn(async move {
         let deps = Deps { pool: handle.pool(), http: handle.http_client(), shipyard: &handle.config, settings_key: &settings_key };
         run(&deps, project_id, PRODUCTION, has_functions).await;
@@ -1222,7 +1275,7 @@ pub(crate) async fn prepare_for_publish(
         if !ready {
             return; // `run` already said why.
         }
-        if let Err((_, message)) = crate::routes::deploy::start_publish(&handle, project_id, user_id, PRODUCTION, agent.as_deref()).await {
+        if let Err((_, message)) = crate::routes::deploy::start_publish(&handle, project_id, user_id, PRODUCTION, agent.as_deref(), &data_tables).await {
             tracing::warn!(%project_id, %message, "the publish after the backend was set up didn't start");
             crate::shipyard::notify_admins(deps.pool, project_id, "backend_failed", &message).await;
         }

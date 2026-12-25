@@ -307,7 +307,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      1. Call list_files again only after files change outside your own writes.\n\
      2. Follow the stack's guide (read it with read_guide if your brief doesn't include it), read the design guide \
      and, in SvelteKit or React, the components guide before writing any UI, and the relay guide on a Relay project (the database guide before adding Drizzle to one \
-     that isn't). Follow their versions, config files and \
+     that isn't). For an app that takes money, that staff with different rights use, or that starts from a menu, price list \
+     or spreadsheet the person attached, also read the payments-id, staff-roles or own-data guide before its first migration. \
+     Follow their versions, config files and \
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
@@ -850,7 +852,8 @@ pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratc
 /// The project's secrets; `{names}` is their names, never their values.
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
-     in the preview they're missing, so handle that plainly.";
+     in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \
+     preview, as ctx.env.";
 
 /// Under Done when, when the plan has no open checklist items.
 pub const KODA_BRIEF_DONE_PLAN_BUILT: &str = "Everything the plan describes is built.";
@@ -918,6 +921,12 @@ pub const KODA_BRIEF_RELAY_PACKAGES: &str = "Packages on this Nomi: the client i
 /// their headings.
 pub const KODA_BRIEF_GUIDE_LEFT_OUT: &str = "Sections left out here (read_guide {topic} returns them): {sections}.";
 
+pub const WENT_BACK: &str = "({name} put the app back to version {version}{made_for}. Every file is as it was then: anything \
+written later is gone from the project, so read a file again before you change it.{database})";
+
+pub const WENT_BACK_DATABASE: &str = " The database did not go back. These changes to it came after that version and are \
+still in it: {files}. Don't make them again. If the database has to look different now, add a new migration after them.";
+
 /// Told to the crew, after the person's message, for each file they sent it without because the
 /// model they picked can't read it ({name}, {model}).
 pub const LEFT_OUT_NOTE: &str = "(Not sent with this message: {name}. {model} can't read that kind of file, so you did not get it. Say so if it matters.)";
@@ -977,6 +986,11 @@ pub const PLAN_MODE_NOTHING_DONE: &str = "## What Koda did here last\nNothing ye
 
 pub const STEER_NOTE: &str = "This came in while you were working. Fit it into what you are doing, change what you already built where it asks for \
      that, then carry on with the rest:";
+
+pub const WORK_NOTES: &str = "Your notes on your earlier work in this project. The steps themselves are no longer sent; what came after them follows in full:";
+pub const WORK_NOTES_SO_FAR: &str = "Notes so far:";
+pub const EARLIER_STEPS: &str = "(Your latest steps in this project follow. The request they started from is no longer in view.)";
+pub const STOPPED_BEFORE_AN_ANSWER: &str = "(This work was stopped before I answered.)";
 
 /// The ask_user schema's `recommended` property.
 pub const ASK_USER_RECOMMENDED_DESCRIPTION: &str = "true on the one option you suggest; at most one per question";

@@ -13,7 +13,7 @@ use nomi_auth::extractor::AuthClaims;
 use crate::app::AppState;
 use crate::notifications::{self, Kind, Notice};
 use crate::routes::admin_access::require_admin_owned;
-use crate::routes::deploy::{internal, ApiError};
+use crate::routes::deploy::{internal, project_role, ApiError};
 
 const MOST_CHARS: usize = 4000;
 const MOST_AN_HOUR: i64 = 20;
@@ -40,6 +40,14 @@ struct ThreadRow {
     updated_at: DateTime<Utc>,
     name: Option<String>,
     email: Option<String>,
+    project_id: Option<Uuid>,
+    project_name: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct AboutProject {
+    id: Uuid,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -56,6 +64,7 @@ pub struct Thread {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     messages: Vec<Message>,
+    project: Option<AboutProject>,
     #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<Person>,
 }
@@ -72,8 +81,8 @@ fn checked(body: &str) -> Result<&str, ApiError> {
 async fn threads(pool: &PgPool, one: Option<Uuid>, user_id: Option<Uuid>, status: Option<&str>, for_team: bool) -> Result<Vec<Thread>, ApiError> {
     let failed = internal("failed to load the messages");
     let rows: Vec<ThreadRow> = sqlx::query_as(
-        "SELECT t.id, t.kind, t.status, t.created_at, t.updated_at, f.display_name AS name, COALESCE(w.email, g.email) AS email \
-         FROM help_threads t JOIN users u ON u.id = t.user_id \
+        "SELECT t.id, t.kind, t.status, t.created_at, t.updated_at, f.display_name AS name, COALESCE(w.email, g.email) AS email, p.id AS project_id, p.name AS project_name \
+         FROM help_threads t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id \
          LEFT JOIN user_profiles f ON f.user_id = u.id LEFT JOIN web_credentials w ON w.user_id = u.id LEFT JOIN google_identities g ON g.user_id = u.id \
          WHERE ($1::uuid IS NULL OR t.id = $1) AND ($2::uuid IS NULL OR t.user_id = $2) AND ($3::text IS NULL OR t.status = $3) \
          ORDER BY t.updated_at DESC LIMIT $4",
@@ -104,6 +113,7 @@ async fn threads(pool: &PgPool, one: Option<Uuid>, user_id: Option<Uuid>, status
             status: row.status,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            project: row.project_id.zip(row.project_name).map(|(id, name)| AboutProject { id, name }),
             from: for_team.then_some(Person { name: row.name, email: row.email }),
         })
         .collect())
@@ -151,16 +161,21 @@ impl About {
 pub struct NewThread {
     kind: About,
     body: String,
+    project_id: Option<Uuid>,
 }
 
 pub async fn ask(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(new): Json<NewThread>) -> Result<(StatusCode, Json<Thread>), ApiError> {
     let failed = internal("failed to send the message");
     let body = checked(&new.body)?;
+    if let Some(project_id) = new.project_id {
+        project_role(&state.pool, project_id, claims.sub).await?;
+    }
     not_too_many(&state.pool, claims.sub).await?;
     let mut tx = state.pool.begin().await.map_err(&failed)?;
-    let id: Uuid = sqlx::query_scalar("INSERT INTO help_threads (user_id, kind) VALUES ($1, $2) RETURNING id")
+    let id: Uuid = sqlx::query_scalar("INSERT INTO help_threads (user_id, kind, project_id) VALUES ($1, $2, $3) RETURNING id")
         .bind(claims.sub)
         .bind(new.kind.as_str())
+        .bind(new.project_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(&failed)?;

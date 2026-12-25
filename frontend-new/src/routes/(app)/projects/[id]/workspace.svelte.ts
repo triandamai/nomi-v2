@@ -2,6 +2,8 @@ import { onMount, untrack } from 'svelte';
 import { m } from '$lib/paraglide/messages';
 import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
+import { loadCheck, publishWith } from '$lib/projects/publishCheck';
+import { sanitizeUiError } from './panels/plainError';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type {
 	AnalyticsRangeKey,
@@ -60,6 +62,8 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
+import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
+import { goBackTo, loadVersions } from '$lib/projects/versions';
 import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
@@ -72,6 +76,7 @@ import type { CanvasTool } from '$lib/canvas/modes';
 import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
 import { pagePath } from '$lib/canvas/words';
 import type { BuildContext } from '$lib/chat/build/context';
+import type { Restored } from '$lib/chat/build/undo';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -167,6 +172,13 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			if (!this.sandboxOn || this.onDevice || this.viewer) return;
+			const id = this.projectId;
+			void loadSharing(id).then((sharing) => {
+				if (id === this.projectId) this.tryLink = sharing;
+			});
 		});
 		$effect(() => {
 			if (!this.stacked) return;
@@ -434,23 +446,20 @@ export class Workspace {
 				...(previous && { action: { label: m.deploy_roll_back_to({ number: previous.version }), onclick: () => void this.rollBack(previous.id) } }),
 			});
 		} else if (done?.status === 'failed') {
-			toasts.show({ kind: 'error', title: m.deploy_failed({ number: done.version }), detail: done.error ?? m.deploy_failed_body() });
+			toasts.show({ kind: 'error', title: after.url ? m.publish_failed_online() : m.publish_failed_nothing(), detail: sanitizeUiError(done.error, m.deploy_failed_body()) });
 		}
 	}
 
 	confirming = $state(false);
-	sending = $state(false);
-	startPublish = async () => {
-		this.sending = true;
-		const result = await pageAction(`/projects/${this.project.id}`, 'publish');
-		this.sending = false;
-		this.confirming = false;
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.deploy_couldnt_start(), detail: result.message });
-			return;
+	checkBeforePublish = () => loadCheck(this.project.id);
+	startPublish = async (tables: string[]) => {
+		const answer = await publishWith(this.project.id, tables);
+		if ('started' in answer) {
+			await this.refresh();
+			this.confirming = false;
 		}
-		await this.refresh();
-	}
+		return answer;
+	};
 
 	rollingBack = $state<string>();
 	async rollBack(publishId: string) {
@@ -538,6 +547,7 @@ export class Workspace {
 
 	// ── Domain ────────────────────────────────────────────────────────────────────────────────
 	readonly address = $derived(this.data.address);
+	readonly newAddress = $derived(this.address?.base_domain ? m.projects_deploy_new_url({ domain: this.address.base_domain }) : m.projects_deploy_new_url_plain());
 	renaming = $state(false);
 	name = $state('');
 	check = $state<SubdomainCheck>({ state: 'idle' });
@@ -1453,11 +1463,32 @@ export class Workspace {
 		toasts.show({ kind: 'success', title: m.canvas_saved(), ...(before !== null && { action: { label: m.canvas_restore(), onclick: () => void this.restoreBefore(before) } }) });
 	};
 	restoreBefore = async (before: number) => {
-		const response = await fetch(`/projects/${this.projectId}/versions/${before}/restore`, { method: 'POST' }).catch(() => null);
-		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.canvas_restore_failed() });
+		const answer = await this.goBack(before);
+		if (answer === 'building') toasts.show({ kind: 'info', title: m.undo_busy() });
+		else if (answer !== 'done') toasts.show({ kind: 'error', title: answer === 'no_files' ? m.undo_no_files() : m.canvas_restore_failed() });
+	};
+	goBack = async (version: number): Promise<Restored> => {
+		const answer = await goBackTo(this.projectId, version);
+		if (answer !== 'done') return answer;
 		await invalidate('app:workspace-project');
 		toasts.show({ kind: 'success', title: m.canvas_restored() });
+		return answer;
 	};
+	tryLink = $state.raw<Sharing | null>(null);
+	sharingToTry = $state(false);
+	readonly canShare = $derived(Boolean(this.liveUrl) || this.tryLink?.available === true);
+	share = () => {
+		if (this.liveUrl) this.sharing = true;
+		else if (this.canShare) this.sharingToTry = true;
+	};
+	makeTryLink = async () => {
+		const made = await makeLink(this.projectId);
+		if ('link' in made) this.tryLink = { available: true, shares: [made.link], closed_by: null };
+		return made;
+	};
+	closeTryLink = (id: string) => closeLink(this.projectId, id);
+	versionsOpen = $state(false);
+	loadVersions = (before?: number) => loadVersions(this.projectId, before);
 	comments = $state<PreviewComment[]>([]);
 	commentsLoading = $state(false);
 	commentsError = $state<string | null>(null);
@@ -1636,7 +1667,10 @@ export class Workspace {
 					publish: this.deploy?.role === 'admin' && this.button.state === 'ready' ? () => (this.confirming = true) : undefined,
 					place: this.#closest !== null && this.#closest > 1 ? this.#closest : null,
 					fixing: this.fixing,
-					project: this.project.name,
+					project: { id: this.project.id, name: this.project.name },
+					restore: this.viewer ? undefined : this.goBack,
+					history: () => (this.versionsOpen = true),
+					share: this.tryLink?.available ? () => (this.sharingToTry = true) : undefined,
 				}
 			: null,
 	);

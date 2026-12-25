@@ -408,6 +408,7 @@ pub struct ProjectDetailResponse {
     pub seo: crate::routes::project_seo::ProjectSeo,
     #[serde(flatten)]
     pub modes: ProjectModes,
+    pub away_since: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -512,6 +513,7 @@ pub async fn get_project(
         issue: None,
         seo,
         modes: load_modes(&state.pool, project_id).await.map_err(internal("failed to load project"))?,
+        away_since: super::project_presence::away_since(&state.pool, project_id, claims.sub).await.map_err(internal("failed to load project"))?,
     }))
 }
 
@@ -601,6 +603,7 @@ pub async fn get_project_by_session(
         issue,
         seo,
         modes: load_modes(&state.pool, project_id).await.map_err(internal("failed to load project"))?,
+        away_since: super::project_presence::away_since(&state.pool, project_id, claims.sub).await.map_err(internal("failed to load project"))?,
     }))
 }
 

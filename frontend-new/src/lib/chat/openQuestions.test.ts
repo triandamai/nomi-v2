@@ -29,4 +29,12 @@ describe('openQuestions', () => {
 		expect(open(asks('Bayar pakai apa?', false))).toBeNull();
 		expect(open(asks('Siapa yang pakai?', true), asks('Bayar pakai apa?', false))?.asked).toEqual(['Siapa yang pakai?']);
 	});
+
+	it('keeps the crew’s opening line when it is all the reply says', () => {
+		const opened = asks('Bulan apa?');
+		opened.content_blocks = [{ ...opened.content_blocks![0], intro: 'Satu hal dulu' }] as never;
+		expect(open(opened)?.questions[0].helper).toBeUndefined();
+		opened.content = '';
+		expect(open(opened)?.questions[0].helper).toBe('Satu hal dulu');
+	});
 });

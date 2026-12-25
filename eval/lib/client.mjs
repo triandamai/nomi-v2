@@ -151,6 +151,21 @@ export class NomiEvalClient {
 		return json;
 	}
 
+	async upload(name, bytes) {
+		const response = await fetch(`${this.baseUrl}/api/attachments`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${this.token}`, 'x-file-name': encodeURIComponent(name) },
+			body: bytes,
+		});
+		if (!response.ok) throw new Error(`uploading ${name} failed (${response.status})`);
+		return (await response.json()).reference;
+	}
+
+	async readFile(projectId, path) {
+		const { json, text } = await this.request(`/api/projects/${projectId}/files/${path.split('/').map(encodeURIComponent).join('/')}`);
+		return json?.content ?? text;
+	}
+
 	async listMessages(sessionId) {
 		const { json } = await this.request(`/api/sessions/${sessionId}/messages`);
 		return Array.isArray(json) ? json : json?.messages ?? [];

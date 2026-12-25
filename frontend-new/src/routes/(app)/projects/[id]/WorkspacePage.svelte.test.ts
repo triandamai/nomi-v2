@@ -57,12 +57,16 @@ vi.mock('$lib/projects/live.svelte', () => {
 		onFollowSyncRequest() {
 			return () => {};
 		}
+		onPreviewReady() {
+			return () => {};
+		}
 	}
 	return { ProjectLive };
 });
 
 import { toasts } from '$lib/toasts';
 import { initViewport } from '$lib/viewport';
+import { helpDraft } from '$lib/settings/helpDraft.svelte';
 import WorkspacePage from './WorkspacePage.svelte';
 import type { PageData } from './$types';
 
@@ -277,6 +281,9 @@ function setupFetch(overrides?: {
 		if (url.includes('/deploy') && init?.method === 'DELETE') {
 			return new Response(JSON.stringify({ ok: true }), { status: 200 });
 		}
+		if (url.endsWith('/deploy/check')) {
+			return new Response(JSON.stringify({ ready: true, items: [], data: { first_publish: false, tables: [] } }), { status: 200 });
+		}
 		if (url.includes('/deploy')) {
 			return new Response(
 				JSON.stringify({ available: true, role: 'admin', url: null, unpublished_changes: 2, backend_setup: null, publishes: [] }),
@@ -488,7 +495,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(beforeWidth);
 
 		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
-		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
+		const stopBtn = page.getByRole('button', { name: 'Stop', exact: true });
 		await expect.element(stopBtn).toBeVisible();
 		await stopBtn.click();
 		expect(fetchSpy).toHaveBeenCalledWith(
@@ -1761,6 +1768,164 @@ describe('the first version is ready, in a project Koda builds alone', () => {
 	});
 });
 
+describe('sharing an app to try', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({ id, sender, content, content_html: `<p>${content}</p>`, content_blocks: blocks, created_at: at, my_feedback: null, agent_display_name: sender === 'agent' ? 'Koda' : null, memory_count: 0 });
+	const link = { id: 's1', url: 'https://ab12.cobain.app/', created_at: at, expires_at: '2027-01-01T10:00:00Z' };
+	const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba.', [{ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: [], problems: [] }]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+	let asked: string[] = [];
+
+	async function open({ role = 'admin', available = true } = {}) {
+		await page.viewport(1280, 800);
+		asked = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (!path.endsWith('/preview-shares')) return base(input, init);
+			asked.push(init?.method ?? 'GET');
+			return new Response(JSON.stringify(init?.method === 'POST' ? link : { available, shares: [], closed_by: null }), { status: 200 });
+		});
+		vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+		const data = makeData({ liveUrl: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, sandbox: true, deploy: { ...data.deploy, role }, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		return () => [...target.querySelectorAll<HTMLElement>('[data-card] [data-actions] button, .pb-share-btn')].filter((one) => one.textContent?.trim() === 'Share' || one.ariaLabel === 'Share');
+	}
+
+	it('the ready card shares it with one click', async () => {
+		const ways = await open();
+		await vi.waitFor(() => expect(ways()).toHaveLength(2));
+		ways()[0].click();
+		await expect.element(page.getByRole('textbox', { name: 'Link to your app' })).toHaveValue(link.url);
+		expect(asked).toEqual(['GET', 'POST']);
+	});
+
+	it('a viewer doesn’t get the button', async () => {
+		const ways = await open({ role: 'viewer' });
+		expect(ways()).toEqual([]);
+		expect(asked).toEqual([]);
+	});
+
+	it('nothing to share, no button', async () => {
+		const ways = await open({ available: false });
+		await vi.waitFor(() => expect(asked).toEqual(['GET']));
+		expect(ways()).toEqual([]);
+	});
+});
+
+describe('publishing on one screen', () => {
+	const check = { ready: true, items: [{ id: 'tables_locked', ok: true, detail: null }], data: { first_publish: true, tables: [{ name: 'menu', rows: 24, suggested: true, cannot: null, needs: [] }] } };
+	let sent: unknown[] = [];
+
+	async function open(answer: { status: number; body: unknown }) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/deploy/check')) return new Response(JSON.stringify(check), { status: 200 });
+			if (!path.endsWith('/deploy') || init?.method !== 'POST') return base(input, init);
+			sent.push(JSON.parse(String(init.body)));
+			return new Response(JSON.stringify(answer.body), { status: answer.status });
+		});
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ unpublishedChanges: 2 }) } });
+		await page.getByRole('banner').getByRole('button', { name: /^Publish/ }).click();
+		const dialog = page.getByRole('dialog', { name: 'Publish warung-kopi-menu' });
+		await expect.element(dialog.getByRole('checkbox', { name: 'menu' })).toBeChecked();
+		await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+		return dialog;
+	}
+
+	it('checks, brings the ticked data along and closes when it has started', async () => {
+		const dialog = await open({ status: 202, body: { id: 'x', status: 'running' } });
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(sent).toEqual([{ data_tables: ['menu'] }]);
+	});
+
+	it('stays open when it isn’t safe', async () => {
+		const unsafe = { ...check, ready: false, items: [{ id: 'tables_locked', ok: false, detail: 'Anyone can read the orders table' }] };
+		const dialog = await open({ status: 409, body: { error: 'check_failed', check: unsafe, fixing: true } });
+		await expect.element(dialog.getByText(/Koda is fixing it/)).toBeVisible();
+	});
+});
+
+describe('going back, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, extra: Record<string, unknown> = {}) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: null,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+		...extra,
+	});
+	const wentBack = { kind: 'went_back', user_id: 'u-ana', name: 'Ana', version: 13, restored_from: 11, before: 12, made_for: null, database: [] };
+	let restored: string[] = [];
+
+	async function open({ messages, version = 12, order = 'build_first' }: { messages: unknown[]; version?: number; order?: string }) {
+		await page.viewport(1280, 800);
+		restored = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/restore')) {
+				restored.push(path);
+				return new Response(null, { status: 204 });
+			}
+			if (/\/versions(\?|$)/.test(path)) return new Response(JSON.stringify({ current: version, has_more: false, versions: [{ version: 12, by: { name: null, agent: 'Koda' }, at, summary: 'Tambah laporan', files: 20, restorable: true, restored_from: null, current: true }, { version: 11, by: { name: null, agent: 'Koda' }, at, summary: 'Buat kasir', files: 18, restorable: true, restored_from: null, current: false }] }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, project: { ...data.project, version, build_order: order, chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+	}
+
+	const back = () => page.getByRole('button', { name: 'Back to before this' });
+
+	it('goes back to before this change, not to it', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'Go back', exact: true }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+	});
+
+	it('a message that changed nothing has no button', async () => {
+		await open({ messages: [said('u1', 'user', 'Jam bukanya?'), said('r1', 'agent', 'Jam delapan.')] });
+		await expect.element(page.getByText('Jam delapan.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+
+	it('going back can be undone', async () => {
+		await open({ version: 13, messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 }), said('n1', 'agent', 'Ana took the app back to version 11', { agent_display_name: null, content_blocks: [wentBack] })] });
+		await expect.element(page.getByText('Ana took the app back to version 11')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Use version 12 again' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/12/restore']));
+	});
+
+	it('an older version is picked from the list', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'All versions' }).click();
+		await page.getByRole('button', { name: 'Use this version: Buat kasir' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+		await expect.element(page.getByRole('dialog', { name: 'All versions' })).not.toBeInTheDocument();
+	});
+
+	it('stays as it was in a project that still works the old way', async () => {
+		await open({ order: 'relay', messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await expect.element(page.getByText('Laporannya sudah ada.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+});
+
 describe('when something isn’t right, in a project Koda builds alone', () => {
 	const at = '2026-12-18T10:00:00Z';
 	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
@@ -1780,7 +1945,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	let looked = 0;
 	let atWork = false;
 
-	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean } = {}) {
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null, crew, awaySince = null }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown; crew?: unknown[]; awaySince?: string | null } = {}) {
 		await page.viewport(1280, 800);
 		chatFeeds.length = 0;
 		sent = [];
@@ -1805,7 +1970,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		});
 		const data = makeData();
 		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build', away_since: awaySince }, messages, askLater, ...(crew && { crew: { ...data.crew, rows: crew } }) } as unknown as WorkspaceData } });
 		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
 		return target;
 	}
@@ -1842,6 +2007,60 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		changed();
 		await vi.waitFor(() => expect(looked).toBeGreaterThan(before + 3));
 		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+	});
+
+	it('asks who the person is only when Koda rests, and keeps their place when he starts again', async () => {
+		const role = page.getByRole('button', { name: 'Answer', exact: true });
+		await open({ askLater: { role: null, businessType: null, heardFrom: null }, queue: { asks: [mine] } });
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(0));
+		await expect.element(role).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(role).toBeVisible();
+		await role.click();
+		await page.getByRole('button', { name: 'Freelancer' }).click();
+		const business = page.getByRole('heading', { name: 'What kind of business is it?' });
+		await expect.element(business).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(business).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(business).toBeVisible();
+	});
+
+	it('a build that ended while away shows its ready card, with one line that steps aside when work starts', async () => {
+		const done = said('a1', 'agent', 'Kasirmu siap.', [{ kind: 'build_ready', version: 1, first: true, pages: [{ name: 'Kasir', path: '/' }], left_out: [], problems: [] }]);
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), done], awaySince: '2020-01-01T00:00:00Z' });
+		const news = page.getByText('While you were away, your app got its first version.');
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(news).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(news).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(news).not.toBeInTheDocument();
+	});
+
+	it('after three failed tries the Nomi team is one click away, with the project along', async () => {
+		const stopped = (id: string) => said(id, 'agent', 'Koda stopped.', [{ kind: 'run_failed', reason: 'other', retry: { message_id: 'u1' } }]);
+		const help = page.getByRole('link', { name: 'Ask the Nomi team for help' });
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), stopped('a1'), said('u2', 'user', 'Lagi'), stopped('a2'), said('u3', 'user', 'Lagi'), stopped('a3')] });
+		await expect.element(help).toHaveAttribute('href', '/settings/help');
+		(help.element() as HTMLElement).addEventListener('click', (event) => event.preventDefault());
+		await help.click();
+		expect(helpDraft.take().project).toEqual({ id: makeData().project.id, name: makeData().project.name });
+	});
+
+	it('offers only the builders and your own agents after an @', async () => {
+		await open({ crew: ['nomi', 'koda', 'sora', 'iris', 'rena', 'dana'].map((agent) => ({ agent, name: agent[0].toUpperCase() + agent.slice(1), role: 'Helps' })).concat([{ look: 'tara', agentType: 'a1', isOwn: true, name: 'Oda', role: 'Writes' } as never, { look: 'tara', agentType: 'a2', name: 'Shared', role: 'Writes' } as never]) });
+		await page.getByRole('textbox').first().fill('@');
+		await expect.element(page.getByRole('option', { name: /Koda/ })).toBeVisible();
+		const names = page.getByRole('option').elements().map((option) => /Nomi|Koda|Sora|Iris|Rena|Dana|Oda|Shared/.exec(option.textContent ?? '')?.[0]);
+		expect(names).toEqual(['Nomi', 'Koda', 'Sora', 'Iris', 'Rena', 'Oda']);
 	});
 
 	it('used up never hides the app, and says the work is kept', async () => {

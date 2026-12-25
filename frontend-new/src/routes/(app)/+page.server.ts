@@ -26,7 +26,7 @@ export const load: PageServerLoad = (event) => {
 				.then(([list, models, showcase]) => ({ plans: list?.new_build_order === 'build_first', projects: list?.projects ?? [], models, showcase }))
 				.catch(() => ({ ...EMPTY_STREAM, showcase: { items: [], failed: true } }))
 		: Promise.resolve(EMPTY_STREAM);
-	return { v4: true as const, ready };
+	return { v4: true as const, ready, prompt: (event.url.searchParams.get('q') ?? '').slice(0, 2000) };
 };
 
 export const actions: Actions = {

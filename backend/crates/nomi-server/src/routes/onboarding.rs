@@ -6,13 +6,14 @@ use serde::Deserialize;
 use super::auth::{json_error, JsonError};
 use crate::app::AppState;
 use nomi_auth::extractor::AuthClaims;
-use nomi_auth::onboarding::{self, ChangeError, Changes, Onboarding};
+use nomi_auth::onboarding::{self, ChangeError, Changes, LaterAnswers, Onboarding};
 
 fn refused(error: ChangeError) -> JsonError {
     match error {
         ChangeError::Invalid(code) => json_error(StatusCode::BAD_REQUEST, code),
         ChangeError::NoOnboarding => json_error(StatusCode::NOT_FOUND, "no_onboarding"),
         ChangeError::Completed => json_error(StatusCode::CONFLICT, "onboarding_completed"),
+        ChangeError::NotFinished => json_error(StatusCode::CONFLICT, "onboarding_not_finished"),
         ChangeError::Db(e) => failed(e),
     }
 }
@@ -28,6 +29,10 @@ pub async fn get(State(state): State<AppState>, AuthClaims(claims): AuthClaims) 
 
 pub async fn put(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(changes): Json<Changes>) -> Result<Json<Onboarding>, JsonError> {
     onboarding::save(&state.pool, claims.sub, changes).await.map(Json).map_err(refused)
+}
+
+pub async fn answer_later(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(answers): Json<LaterAnswers>) -> Result<Json<Onboarding>, JsonError> {
+    onboarding::answer_later(&state.pool, claims.sub, answers).await.map(Json).map_err(refused)
 }
 
 #[derive(Deserialize, Default)]

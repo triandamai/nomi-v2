@@ -161,26 +161,13 @@ pub(crate) async fn start_cloudflare_publish(
     user_id: Uuid,
     agent: Option<&str>,
     custom_runner: Option<Arc<RoutingBuildRunner>>,
+    data_tables: &[String],
 ) -> Result<PublishRow, ApiError> {
     let settings_key = state.settings_key();
     let (cf_cfg, base_domain) = require_cf_and_domain(state.pool(), settings_key.as_ref()).await?;
 
     // Apply production Relay migrations + functions before the new web Worker goes out.
-    if let Err(refused) = crate::relay_ops::apply_before_publish(
-        state.pool(),
-        state.http_client(),
-        relay.as_ref(),
-        target.id,
-        &files,
-    )
-    .await
-    {
-        if agent.is_some() {
-            crate::shipyard::notify_admins(state.pool(), target.id, "backend_failed", &refused.1)
-                .await;
-        }
-        return Err(refused);
-    }
+    crate::publish_data::make_live_data_ready(state, target.id, environment, relay.as_ref(), &files, agent, data_tables).await?;
 
     let mut public_env = Vec::new();
     let mut worker_secrets = Vec::new();

@@ -1,5 +1,6 @@
 import type { RenderedMessage } from '$lib/adapters/api';
 import { foldBuild, isBuildCard } from './build/foldBuild';
+import { wentBackOf, type WentBack } from './build/undo';
 import { dayKey, dayLabel } from './dates';
 import { failureOf, type Failure } from './failure';
 import { handEditOf, type HandEdit } from './handEdit';
@@ -17,6 +18,7 @@ export type ThreadEntry =
 	| { type: 'new'; count: number }
 	| { type: 'user'; message: RenderedMessage; latest: boolean }
 	| { type: 'edit'; message: RenderedMessage; edit: HandEdit }
+	| { type: 'went_back'; message: RenderedMessage; went: WentBack }
 	| {
 			type: 'reply';
 			key: string;
@@ -167,6 +169,8 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 		}
 		const edit = handEditOf(message);
 		if (edit) return void entries.push({ type: 'edit', message, edit });
+		const went = wentBackOf(message);
+		if (went) return void entries.push({ type: 'went_back', message, went });
 		const offered = suggestionsOf(message);
 		if (offered) {
 			const before = entries.findLast((entry) => entry.type === 'reply');

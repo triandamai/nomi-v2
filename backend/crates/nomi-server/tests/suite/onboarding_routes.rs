@@ -243,3 +243,67 @@ async fn a_new_account_from_an_invite_still_gets_onboarding(pool: PgPool) {
     let (_, body) = app.call("GET", "/api/onboarding", Some(token), None).await;
     assert_eq!(body["needed"], true);
 }
+
+async fn first_version_of(app: &App, who: &support::Person) {
+    let (project, _) = app.build_first(who, "Kasir Kopi Budi").await;
+    sqlx::query("INSERT INTO build_journeys (project_id, first_version_at) VALUES ($1, now())").bind(project).execute(&app.pool).await.unwrap();
+}
+
+async fn asks_later(app: &App, who: &support::Person) -> bool {
+    let (status, body) = app.get("/api/onboarding", who).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["ask_later"].as_bool().unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_name_is_enough_to_start(pool: PgPool) {
+    let app = App::new(pool);
+    let budi = app.person("budi@warungkopi.id").await;
+    app.send("PUT", "/api/profile", &budi, json!({ "display_name": "Budi Santoso" })).await;
+
+    let (status, body) = app.send("POST", "/api/onboarding/complete", &budi, json!({})).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((body["needed"].as_bool(), body["ask_later"].as_bool()), (Some(false), Some(false)), "nothing is asked before the first version");
+    first_version_of(&app, &budi).await;
+    assert!(asks_later(&app, &budi).await);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn we_ask_later_only_once(pool: PgPool) {
+    let app = App::new(pool);
+    let mut asked = Vec::new();
+    for (email, answer) in [("budi@warungkopi.id", json!({ "role": "business_owner", "business_type": "food_beverage", "heard_from": "tiktok" })), ("sari@warungkopi.id", json!({}))] {
+        let person = app.person(email).await;
+        app.send("POST", "/api/onboarding/complete", &person, json!({})).await;
+        first_version_of(&app, &person).await;
+        assert!(asks_later(&app, &person).await);
+
+        let (status, body) = app.send("POST", "/api/onboarding/later", &person, answer).await;
+
+        assert_eq!((status, body["ask_later"].as_bool()), (StatusCode::OK, Some(false)), "{body}");
+        assert!(!asks_later(&app, &person).await);
+        asked.push(body["answers"].clone());
+    }
+    assert_eq!((asked[0]["role"].as_str(), asked[0]["business_type"].as_str(), asked[0]["heard_from"].as_str()), (Some("business_owner"), Some("food_beverage"), Some("tiktok")));
+    assert_eq!(asked[1], serde_json::from_str::<Value>(NO_ANSWERS).unwrap(), "\"Nanti\" keeps nothing");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn someone_who_already_answered_or_is_still_signing_up_is_not_asked_later(pool: PgPool) {
+    let app = App::new(pool);
+    let budi = app.person("budi@warungkopi.id").await;
+    first_version_of(&app, &budi).await;
+    assert!(!asks_later(&app, &budi).await, "sign-up comes first");
+
+    app.send("PUT", "/api/onboarding", &budi, json!({ "role": "business_owner", "business_type": "retail" })).await;
+    app.send("POST", "/api/onboarding/complete", &budi, json!({})).await;
+    assert!(!asks_later(&app, &budi).await, "there is nothing left to ask");
+
+    let sari = app.person("sari@warungkopi.id").await;
+    let (status, body) = app.send("POST", "/api/onboarding/later", &sari, json!({ "role": "founder" })).await;
+    assert_eq!((status, body["error"].as_str()), (StatusCode::CONFLICT, Some("onboarding_not_finished")));
+    app.send("POST", "/api/onboarding/complete", &sari, json!({})).await;
+    let (status, body) = app.send("POST", "/api/onboarding/later", &sari, json!({ "role": "astronaut" })).await;
+    assert_eq!((status, body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_role")));
+}

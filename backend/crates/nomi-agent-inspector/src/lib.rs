@@ -15,12 +15,14 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::agent_permissions::{self, Scope};
+use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, OPEN_APP_PAGE_TOOL_NAME};
+use nomi_agent_core::code_interactor::SharedCodeInteractor;
 use nomi_agent_core::content_block::{ContentBlock, TableColumn, TableVariant};
 use nomi_agent_core::project_ops::{DataSource, NoProjectOps, QueryRows, SharedProjectOps, DEFAULT_PUBLISH_ENVIRONMENT};
-use nomi_agent_core::{SubAgent, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, ToolContext, ToolOutcome};
 use nomi_llm::ToolDefinition;
 
-pub const INSPECTOR_AGENT_TYPE: &str = "inspector";
+pub use nomi_agent_core::crew::INSPECTOR_AGENT_TYPE;
 
 /// Seeing what log lines say.
 pub const READ_LOGS: &str = "read_logs";
@@ -45,15 +47,21 @@ const MAX_ROWS_FOR_MODEL: usize = 50;
 
 pub struct InspectorAgent {
     project_ops: SharedProjectOps,
+    code_interactor: Option<SharedCodeInteractor>,
 }
 
 impl InspectorAgent {
     pub fn new() -> Self {
-        Self { project_ops: std::sync::Arc::new(NoProjectOps) }
+        Self { project_ops: std::sync::Arc::new(NoProjectOps), code_interactor: None }
     }
 
     pub fn with_project_ops(mut self, project_ops: SharedProjectOps) -> Self {
         self.project_ops = project_ops;
+        self
+    }
+
+    pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
+        self.code_interactor = Some(interactor);
         self
     }
 }
@@ -279,6 +287,17 @@ impl SubAgent for InspectorAgent {
 
     fn tools(&self) -> Vec<ToolDefinition> {
         tool_definitions()
+    }
+
+    async fn chat_tools(&self, conn: &mut PoolConnection<Postgres>, session_id: Uuid, _user_id: Uuid, _messages: &[nomi_llm::LlmMessage]) -> Vec<ToolDefinition> {
+        let opens_pages = self.code_interactor.is_some() && nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some();
+        opens_pages.then(open_app_page_tool_definition).into_iter().collect()
+    }
+
+    async fn execute_long_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value) -> Option<Result<ToolOutcome, String>> {
+        let interactor = self.code_interactor.as_ref().filter(|_| name == OPEN_APP_PAGE_TOOL_NAME)?;
+        db.rest();
+        Some(open_app_page(interactor.as_ref(), ctx.user_id, input).await)
     }
 
     async fn execute_tool(

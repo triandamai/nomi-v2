@@ -17,6 +17,12 @@ describe('Settings › Help', () => {
 		expect(sent.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/help', body: { kind: 'problem', body: 'Aplikasiku tidak bisa dibuka.' } });
 	});
 
+	it('sends the project along when one is attached', async () => {
+		const sent = event({ kind: 'problem', body: 'Belum jalan', project: 'p1' });
+		await actions.ask(sent.event);
+		expect(sent.api.calls[0]).toMatchObject({ body: { kind: 'problem', body: 'Belum jalan', project_id: 'p1' } });
+	});
+
 	it('says what is wrong without sending an empty message', async () => {
 		const empty = event({ kind: 'question', body: '  ' });
 		expect(await actions.ask(empty.event)).toMatchObject({ status: 400, data: { message: 'Write a message of up to 4,000 characters.' } });

@@ -13,6 +13,7 @@ use nomi_auth::extractor::AuthClaims;
 
 use super::deploy::{internal, require_builder};
 use crate::app::AppState;
+use crate::project_line::teller;
 
 const MAX_PAGE_CHARS: usize = 200;
 
@@ -70,38 +71,14 @@ pub async fn save(
 }
 
 async fn say_in_chat(pool: &PgPool, project_id: Uuid, user_id: Uuid, page: &str, count: usize, version: i64, before: i64) {
-    let person: Result<Option<(Uuid, String)>, sqlx::Error> = sqlx::query_as(
-        "SELECT p.session_id, COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) FROM projects p \
-         LEFT JOIN user_profiles up ON up.user_id = $2 LEFT JOIN web_credentials w ON w.user_id = $2 LEFT JOIN google_identities g ON g.user_id = $2 \
-         WHERE p.id = $1 AND p.session_id IS NOT NULL",
-    )
-    .bind(project_id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await;
-    let (session_id, name) = match person {
-        Ok(Some(found)) => found,
-        Ok(None) => return,
-        Err(e) => return tracing::warn!(%project_id, error = %e, "couldn't say in the chat what changed"),
+    let said = async {
+        let Some(teller) = teller(pool, project_id, user_id).await? else { return Ok(()) };
+        let key = if count == 1 { "canvas.changed_one" } else { "canvas.changed_many" };
+        let text = teller.locale.tf(key, &[("name", &teller.name), ("count", &count.to_string()), ("page", page)]);
+        let block = json!({ "kind": "hand_edit", "user_id": user_id, "name": teller.name, "page": page, "count": count, "version": version, "before": before });
+        teller.say(pool, &text, block).await
     };
-    let locale = crate::shipyard::person_locale(pool, user_id).await;
-    let key = if count == 1 { "canvas.changed_one" } else { "canvas.changed_many" };
-    let text = locale.tf(key, &[("name", &name), ("count", &count.to_string()), ("page", page)]);
-    let block = json!([{ "kind": "hand_edit", "user_id": user_id, "name": name, "page": page, "count": count, "version": version, "before": before }]);
-    let posted: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, is_notice) VALUES ($1, NULL, $2, $3, true) RETURNING id",
-    )
-    .bind(session_id)
-    .bind(text)
-    .bind(block)
-    .fetch_one(pool)
-    .await;
-    match posted {
-        Ok(message_id) => {
-            if let Some(publisher) = crate::project_events::publisher() {
-                let _ = publisher.publish(session_id, &nomi_realtime::StreamEnvelope::MessageCreated { message_id }).await;
-            }
-        }
-        Err(e) => tracing::warn!(%project_id, error = %e, "couldn't say in the chat what changed"),
+    if let Err(e) = said.await as Result<(), sqlx::Error> {
+        tracing::warn!(%project_id, error = %e, "couldn't say in the chat what changed");
     }
 }

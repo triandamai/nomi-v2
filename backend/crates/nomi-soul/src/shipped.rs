@@ -6,6 +6,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "5f9fbe500d20dc9f63478d58a378512292fd440cc63058d7daee5c383c9a86a4",
         "0d46c4e6eee1f04f3ba0aaea9dcfc7487df8d9fc45ccd0332a9629679c781b32",
         "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
+        "62f279f3147e83da1253cdf51a0d7be02792d49d2b79bfb4a320073eb3bc6cdb",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
@@ -46,6 +47,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("agents/inspector", &[
         "0a38cbf4b381b45dc65149a92b50d2b8eba93c42c78fd89b94eb7960be063777",
+        "f1f5a2622e2e18de26ae07979ee51bedc87f370156a02ab543b02b3c3d75bdd1",
     ]),
     ("agents/money", &[
         "5bb5d853374155b0bc1846369cd1807a327e8f2ef212d5d948040e49df183927",
@@ -88,6 +90,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/build-first", &[
         "fd1473a6a0105d9a6970c0fa51508a8a4ee43bb5dc091f942744ccfa8101e3e4",
+        "b569b19f969ad1689398a1ed534f2275be5756c4021097ca12f41473c2a625fd",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -133,12 +136,16 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/reasoning-style", &[
         "64e3887ef84f82e3ec4864822ac925a79ba2b9af9c3a6c1194eea2f007f50fc0",
+        "c6a03956fe1d662c656ac4b32f05417134651aa0f990c2b33290a2fa300da512",
     ]),
     ("core/recent-activity", &[
         "4868d212f70f5fd033bbaea2e8d7f36a9b5802220b236c908f17359d386fa0da",
     ]),
     ("core/remixed-member-wrapper", &[
         "bae623909ef96ff877b6e2fdf78e5993d89255db002615d1565165872332dcb9",
+    ]),
+    ("core/second-look", &[
+        "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",
@@ -148,6 +155,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/support-widget", &[
         "b43ca07dbb7221b9b174deb90b0644c0c3f0908e501e60eb9b9a6d57af6e8753",
+    ]),
+    ("core/work-notes", &[
+        "66d0052620642b3a2e503758d2483f1f9dde3ec02242426ae0d9551a0c4b3e60",
     ]),
     ("sub-agents/personality", &[
         "7fda54d6a4dd324a4c159929bb284caa2fd56299760129744ba32edda7f33b9f",

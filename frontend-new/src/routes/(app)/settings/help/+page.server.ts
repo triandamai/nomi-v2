@@ -19,9 +19,9 @@ const answer = (sent: Sent<HelpThread>) => (sent.ok ? { id: sent.data.id } : fai
 
 export const actions: Actions = {
 	ask: async (event) => {
-		const [kind, body] = await field(event, 'kind', 'body');
+		const [kind, body, project] = await field(event, 'kind', 'body', 'project');
 		if (!body || !isHelpKind(kind)) return fail(400, { message: helpError(400) });
-		return answer(await send<HelpThread>(event, '/api/help', 'POST', { kind, body }));
+		return answer(await send<HelpThread>(event, '/api/help', 'POST', { kind, body, ...(project && { project_id: project }) }));
 	},
 	reply: async (event) => {
 		const [id, body] = await field(event, 'id', 'body');

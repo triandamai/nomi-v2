@@ -28,6 +28,7 @@
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import type { Recent } from '$lib/adapters/shell';
+	import { BUILDERS } from '$lib/chat/builders';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 	import { chatHeader } from '$lib/chat/header.svelte';
@@ -101,7 +102,7 @@
 		stage: Snippet;
 	};
 
-	const CORE_CREW: CrewId[] = ['nomi', 'koda', 'dana', 'sora', 'kala'];
+	const CORE_CREW: CrewId[] = [...BUILDERS, 'dana', 'kala'];
 
 	let {
 		theme,
@@ -1323,7 +1324,7 @@
 							<div class="cws-empty-art" aria-hidden="true">
 								<span class="cws-empty-side"><Mascot agent="koda" size={20} live /></span>
 								<span class="cws-empty-main"><Mascot agent="nomi" size={32} live /></span>
-								<span class="cws-empty-side"><Mascot agent="dana" size={20} live /></span>
+								<span class="cws-empty-side"><Mascot agent="sora" size={20} live /></span>
 							</div>
 							<p class="cws-empty-heading">No chats yet</p>
 							<p class="cws-empty-sub">Start one with the crew and it shows up here.</p>
@@ -1353,7 +1354,7 @@
 												<Mascot agent="nomi" size={16} live={false} />
 												<Mascot agent="koda" size={16} live={false} />
 												<Mascot agent="sora" size={16} live={false} />
-												<Mascot agent="dana" size={16} live={false} />
+												<Mascot agent="iris" size={16} live={false} />
 											</span>
 										</span>
 										<span class="cws-row-body">

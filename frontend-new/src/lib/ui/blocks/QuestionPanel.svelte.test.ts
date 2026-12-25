@@ -83,4 +83,12 @@ describe('QuestionPanel', () => {
 		await page.getByRole('button', { name: 'Answer later' }).click();
 		expect(onclose).toHaveBeenCalledOnce();
 	});
+
+	it('writes the way out in words when it is told which ones', async () => {
+		const { onclose } = await open(who, 366, { later: 'Nanti' });
+		await expect.element(page.getByText('Nanti')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Answer later' })).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Nanti' }).click();
+		expect(onclose).toHaveBeenCalledOnce();
+	});
 });

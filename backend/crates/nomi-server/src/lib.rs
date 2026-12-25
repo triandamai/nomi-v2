@@ -2,6 +2,7 @@ pub mod account_notices;
 pub mod configuration;
 pub mod data_export;
 pub mod app;
+pub mod app_check;
 pub mod app_cleanup;
 pub mod app_database;
 pub mod ask_built;
@@ -26,10 +27,13 @@ pub mod notifications;
 pub mod picture_test;
 pub mod presence;
 pub mod project_events;
+pub mod project_line;
 pub mod problem;
 pub mod mcp_ops;
 pub mod project_ops;
 pub mod public_url;
+pub mod publish_check;
+mod publish_data;
 pub mod project_relays;
 pub mod relay_backend;
 pub mod relay_connection;
@@ -46,6 +50,7 @@ pub mod sandbox_steps;
 pub mod sandbox_store;
 pub mod sandbox_sync;
 pub mod sandbox_usage;
+pub mod share_door;
 pub mod shipyard;
 pub mod shipyard_builder;
 pub mod source_snapshot;
@@ -115,8 +120,8 @@ fn build_agent_registry_inner(
         Box::new(nomi_agent_personality::PersonalityAgent),
         Box::new(nomi_agent_supervisor::SupervisorAgent),
         Box::new(nomi_agent_planning::PlanningAgent::new().with_project_ops(project_ops.clone()).with_relay_ops(relay_ops.clone())),
-        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor)),
-        Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops)),
+        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor.clone())),
+        Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops).with_code_interactor(code_interactor)),
         // Sora: off for everyone until Admin → Configuration → Design rolls her out.
         Box::new(sora),
     ])

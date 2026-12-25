@@ -1,4 +1,5 @@
 import { isRedirect } from '@sveltejs/kit';
+import { m } from '$lib/paraglide/messages';
 import type { ContainerUsage, DatabaseTable, IssueBoard, DeployOverview, ExportSummary, ProjectShowcase, DomainAnswer, MetricsRange, ProjectDetail, ProjectDomain, ProjectList, ProjectMembers, ProjectMetrics, ProjectSecrets, QueryResult, SandboxLogs, SandboxStatus } from '$lib/adapters/api';
 import { apiFetch, type ApiEvent } from './api';
 import { readTable } from '$lib/projects/database';
@@ -53,10 +54,12 @@ async function post(event: ApiEvent, path: string, body?: unknown): Promise<Sent
 		if (isRedirect(error)) throw error;
 		return { ok: false, status: 503, message: '' };
 	}
-	let message = (await response.text()).trim().slice(0, 300);
+	const said = (await response.text()).trim();
+	let message = said.slice(0, 300);
 	try {
-		const parsed = JSON.parse(message);
-		if (typeof parsed?.message === 'string') message = parsed.message;
+		const parsed = JSON.parse(said);
+		if (parsed?.error === 'check_failed') message = m.publish_not_safe();
+		else if (typeof parsed?.message === 'string') message = parsed.message;
 		else if (typeof parsed?.error === 'string') message = parsed.error;
 	} catch {}
 	return response.ok ? { ok: true } : { ok: false, status: response.status, message };

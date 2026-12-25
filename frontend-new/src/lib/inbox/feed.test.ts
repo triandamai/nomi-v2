@@ -205,7 +205,7 @@ describe('an entry, as a row says it', () => {
 		expect(entryDetail(only({ invites: [invite({ project: { id: 'p5', name: 'Kasir' }, role: 'admin' })] }), 'en')).toBe('You’ll join Warung Kopi as an admin');
 		expect(entryDetail(only({ publish_requests: [publish({ files: ['a.ts'] })] }), 'en')).toBe('1 changed file goes live');
 		expect(entryDetail(only({ publish_requests: [publish({ files: [], note: 'New menu prices' })] }), 'en')).toBe('New menu prices');
-		expect(entryDetail(only({ publish_requests: [publish({ files: [] })] }), 'en')).toBe('What’s in the preview goes live');
+		expect(entryDetail(only({ publish_requests: [publish({ files: [] })] }), 'en')).toBe('The latest version goes online');
 		expect(entryDetail(only({ approvals: [approval({ description: null })] }), 'en')).toBe('Use Gmail');
 	});
 

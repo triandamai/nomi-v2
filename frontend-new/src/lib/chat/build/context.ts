@@ -1,5 +1,6 @@
 import type { BuildMode } from '$lib/adapters/build';
 import type { OwnFix } from '$lib/projects/asks';
+import type { Restored } from './undo';
 import type { WaitingMessages } from './waiting';
 
 export type BuildContext = {
@@ -13,5 +14,8 @@ export type BuildContext = {
 	publish?: () => void;
 	place: number | null;
 	fixing: OwnFix | null;
-	project: string;
+	project: { id: string; name: string };
+	restore?: (to: number) => Promise<Restored>;
+	history: () => void;
+	share?: () => void;
 };

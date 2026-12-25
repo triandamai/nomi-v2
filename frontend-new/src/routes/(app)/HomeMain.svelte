@@ -17,18 +17,22 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
+	import { appExamples, type AppExample } from '$lib/home/examples';
+	import ExamplePeek from './ExamplePeek.svelte';
 	import HomeRecentDrawer from './HomeRecentDrawer.svelte';
 	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
 	type Props = {
 		store: MemberStore;
 		unread?: number;
+		prompt?: string;
 		onOpenDrawer?: () => void;
 	};
-	let { store, unread = 0, onOpenDrawer }: Props = $props();
+	let { store, unread = 0, prompt = '', onOpenDrawer }: Props = $props();
 
-	let draft = $state('');
-	let composerMode = $state<ComposerMode>('auto');
+	const typedBefore = untrack(() => prompt);
+	let draft = $state(typedBefore);
+	let composerMode = $state<ComposerMode>(typedBefore ? 'web' : 'auto');
 	let buildMode = $state<BuildMode>('build');
 	let composerEl = $state<HTMLTextAreaElement>();
 	let picker = $state<HTMLInputElement>();
@@ -70,28 +74,8 @@
 			: (store.crew.find((member) => member.id === store.startsWith && !member.isOwn) ?? null),
 	);
 
-	type HomeStarter = StarterChipItem & { mode: 'web' | 'chat' | 'presentation' };
-
-	const starters = $derived<HomeStarter[]>([
-		{
-			label: m.home_starter_pos_label(),
-			prompt: m.home_starter_pos_prompt(),
-			agent: 'koda' as CrewId,
-			mode: 'web',
-		},
-		{
-			label: m.home_starter_bca_label(),
-			prompt: m.home_starter_bca_prompt(),
-			agent: 'dana' as CrewId,
-			mode: 'chat',
-		},
-		{
-			label: m.home_starter_deck_label(),
-			prompt: m.home_starter_deck_prompt(),
-			agent: 'sora' as CrewId,
-			mode: 'presentation',
-		},
-	]);
+	const examples = appExamples();
+	const starters = examples.map(({ label, prompt }): StarterChipItem => ({ label, prompt, agent: 'koda' }));
 
 	const placeholder = $derived(
 		composerMode === 'web'
@@ -281,17 +265,19 @@
 		event.currentTarget.value = '';
 	}
 
+	let looking = $state.raw<AppExample | null>(null);
+
 	function pickStarter(item: StarterChipItem) {
-		const full = starters.find((entry) => entry.label === item.label);
-		const starterIdx = starters.findIndex((entry) => entry.label === item.label);
-		const starterKey = starterIdx === 0 ? 'pos_qris' : starterIdx === 1 ? 'bca_recap' : starterIdx === 2 ? 'pitch_deck' : 'starter';
-		track('home.starter_click', {
-			starter_key: starterKey,
-			agent: item.agent,
-			mode: full?.mode === 'web' ? 'app' : full?.mode === 'presentation' ? 'deck' : 'chat',
-		});
-		draft = item.prompt;
-		if (full) composerMode = full.mode;
+		const example = examples.find((one) => one.label === item.label);
+		track('home.starter_click', { starter_key: example?.key ?? 'starter', agent: item.agent, mode: 'app' });
+		if (example?.picture) looking = example;
+		else startFrom(item.prompt);
+	}
+
+	function startFrom(prompt: string) {
+		looking = null;
+		draft = prompt;
+		composerMode = 'web';
 		store.submitError = null;
 		composerEl?.focus();
 	}
@@ -680,6 +666,10 @@
 			<div class="hm-starters">
 				<StarterChips items={starters} ariaLabel={m.home_starters_aria()} onpick={pickStarter} />
 			</div>
+			{#if looking}
+				{@const example = looking}
+				<ExamplePeek {example} onuse={() => startFrom(example.prompt)} onclose={() => (looking = null)} />
+			{/if}
 
 			{#if mentionMatches.length > 0}
 				<div class="hm-mention-list" role="listbox" aria-label="Crew mentions">

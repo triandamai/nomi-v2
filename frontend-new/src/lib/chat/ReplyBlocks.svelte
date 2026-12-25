@@ -228,9 +228,10 @@
 					first={block.first}
 					newest={newestReady}
 					onopen={(path) => build?.openPage(path)}
+					onShare={build?.share}
 					onPublish={build?.publish}
 					onLooks={looks && build?.canChange ? () => onsend(m.ready_looks_ask()) : undefined}
-					onHelp={() => (helpDraft.text = m.note_help_text({ project: build?.project ?? '', problems: block.problems.join('; ') }))}
+					onHelp={build ? () => helpDraft.fill({ text: m.note_help_text({ project: build.project.name, problems: block.problems.join('; ') }), project: build.project }) : undefined}
 					onRetry={build?.canChange ? () => onsend(m.ready_retry_ask({ problems: block.problems.join('; ') })) : undefined}
 				/>
 			{:else if block.kind === 'todo'}

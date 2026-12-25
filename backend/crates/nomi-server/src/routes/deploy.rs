@@ -18,6 +18,7 @@ use nomi_auth::extractor::AuthClaims;
 use nomi_shipyard::{manifest, MetricsRange, Shipyard, ShipyardError};
 
 use crate::app::AppState;
+use crate::publish_check::NotReady;
 use crate::project_ops::ShipyardAccess;
 use crate::shipyard::{self as nomi_shipyard_side, EnsureError, ProjectTarget};
 
@@ -365,6 +366,8 @@ fn mark_live(publishes: &mut [PublishRow]) {
 #[derive(Deserialize, Default)]
 pub struct PublishRequest {
     pub environment: Option<String>,
+    #[serde(default)]
+    pub data_tables: Vec<String>,
 }
 
 /// Sends `source` with `manifest` and records the publish. The row is kept even when Shipyard
@@ -458,10 +461,12 @@ pub async fn publish(
     body: Option<Json<PublishRequest>>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
-    let environment = body.and_then(|Json(b)| b.environment).unwrap_or_else(|| DEFAULT_ENV.to_string());
-    let body = match begin_publish(&state, project_id, claims.sub, &environment, None).await? {
+    let PublishRequest { environment, data_tables } = body.map(|Json(b)| b).unwrap_or_default();
+    let environment = environment.unwrap_or_else(|| DEFAULT_ENV.to_string());
+    let body = match begin_publish(&state, project_id, claims.sub, &environment, None, &data_tables).await? {
         Started::Publishing(row) => serde_json::to_value(row).map_err(internal("failed to describe the publish"))?,
         Started::Preparing(message) => json!({ "preparing": true, "message": message }),
+        Started::NotSafe(NotReady { check, fixing }) => return Ok((StatusCode::CONFLICT, Json(json!({ "error": "check_failed", "check": check, "fixing": fixing })))),
     };
     Ok((StatusCode::ACCEPTED, Json(body)))
 }
@@ -471,6 +476,7 @@ pub(crate) enum Started {
     Publishing(PublishRow),
     /// The app's own backend is being set up first; the publish follows by itself.
     Preparing(String),
+    NotSafe(NotReady),
 }
 
 /// `start_publish`, after making the app's own production backend when it's the first publish
@@ -481,14 +487,18 @@ pub(crate) async fn begin_publish(
     user_id: Uuid,
     environment: &str,
     agent: Option<&str>,
+    data_tables: &[String],
 ) -> Result<Started, ApiError> {
-    if let Some(message) = crate::relay_backend::prepare_for_publish(state, project_id, user_id, environment, agent)
+    if let Some(not_ready) = crate::publish_check::stands_in_the_way(state, project_id, user_id, agent.is_some()).await? {
+        return Ok(Started::NotSafe(not_ready));
+    }
+    if let Some(message) = crate::relay_backend::prepare_for_publish(state, project_id, user_id, environment, agent, data_tables)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?
     {
         return Ok(Started::Preparing(message));
     }
-    start_publish(state, project_id, user_id, environment, agent).await.map(Started::Publishing)
+    start_publish(state, project_id, user_id, environment, agent, data_tables).await.map(Started::Publishing)
 }
 
 /// Publishes the project's current files to `environment` as `user_id` (whose right to was
@@ -500,6 +510,7 @@ pub(crate) async fn start_publish(
     user_id: Uuid,
     environment: &str,
     agent: Option<&str>,
+    data_tables: &[String],
 ) -> Result<PublishRow, ApiError> {
     valid_env(environment)?;
     let running: bool = sqlx::query_scalar(
@@ -576,6 +587,7 @@ pub(crate) async fn start_publish(
                 user_id,
                 agent,
                 None,
+                data_tables,
             )
             .await;
         }
@@ -589,6 +601,7 @@ pub(crate) async fn start_publish(
                 user_id,
                 agent,
                 None,
+                data_tables,
             )
             .await;
         }
@@ -600,14 +613,7 @@ pub(crate) async fn start_publish(
         let dockerfile = manifest::dockerfile(&target.stack, &files);
         files.push(("Dockerfile".to_string(), dockerfile.into_bytes()));
     }
-    // A Relay project's production database gets its new migrations before the new code goes out.
-    if let Err(refused) = crate::relay_ops::apply_before_publish(state.pool(), state.http_client(), relay.as_ref(), project_id, &files).await {
-        // Koda answers in the chat; the admins may not be watching it.
-        if agent.is_some() {
-            crate::shipyard::notify_admins(state.pool(), project_id, "backend_failed", &refused.1).await;
-        }
-        return Err(refused);
-    }
+    crate::publish_data::make_live_data_ready(state, project_id, environment, relay.as_ref(), &files, agent, data_tables).await?;
     let mut secrets = crate::routes::project_secrets::names(state.pool(), project_id).await?;
     if crate::relay_ops::on_relay(state.pool(), project_id).await.unwrap_or(false) {
         if let Some(ref relay_cfg) = relay {

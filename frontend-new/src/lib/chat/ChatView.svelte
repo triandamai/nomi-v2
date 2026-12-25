@@ -66,15 +66,20 @@
 	import { answersText, imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import { buildTook, listsWork, openList } from '$lib/chat/build/foldBuild';
+	import { needsPeople } from '$lib/chat/build/tries';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import WorkLine from '$lib/chat/build/WorkLine.svelte';
 	import type { SendWhen, Taken } from '$lib/adapters/build';
 	import type { BuildContext } from '$lib/chat/build/context';
 	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import { versionBefore, wentBackLine } from '$lib/chat/build/undo';
+	import UndoLine from '$lib/chat/build/UndoLine.svelte';
 	import WaitingNote from '$lib/chat/build/WaitingNote.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
+	import { BUILDERS } from '$lib/chat/builders';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
@@ -351,7 +356,7 @@
 	);
 	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId, build: build !== null }), liveNames));
 	const entries = $derived(thread.shown);
-	const crew = $derived(mentionOptions(data.crew.rows));
+	const crew = $derived(mentionOptions(build ? data.crew.rows.filter((row) => row.isOwn || (row.agent && BUILDERS.includes(row.agent))) : data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
 		crew.map((option) => {
 			if (option.kind !== 'crew') return option;
@@ -371,6 +376,7 @@
 	const newestWith = (kind: string) => messages.findLast((message) => message.content_blocks?.some((block) => block.kind === kind))?.id;
 	const newestPlanId = $derived(newestWith('plan'));
 	const newestReadyId = $derived(newestWith('build_ready'));
+	const lastWentBack = $derived(entries.findLast((entry) => entry.type === 'went_back')?.went ?? null);
 	const canShowLooks = $derived(data.crew.rows.some((row) => row.name === 'Sora'));
 	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
@@ -987,6 +993,11 @@
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
 	}
 
+	const peopleHelp = $derived(
+		build && needsPeople(messages)
+			? { label: m.note_help(), href: '/settings/help', onclick: () => helpDraft.fill({ text: m.note_help_stopped({ project: build.project.name }), project: build.project }) }
+			: null,
+	);
 	const failureBody = (failure: { kind: string; text: string }) => (build && failure.kind === 'quota' ? `${failure.text} ${m.note_quota_kept()}` : failure.text);
 
 	/** A failure on a phone (Errors & recovery AyrHG): the phone's title and labels, the desktop's moves. */
@@ -2347,6 +2358,16 @@
 							{/if}
 						</div>
 					</div>
+				{:else if entry.type === 'went_back'}
+					<div class="cv-v4-by-hand">
+						<Icon icon={Undo2} size={14} />
+						<div>
+							<p>{wentBackLine(entry.went, me)}</p>
+							{#if onrestore && entry.went.version === version}
+								<V4Button size="sm" variant="ghost" onclick={() => onrestore(entry.went.before)}>{m.undo_use_again({ version: String(entry.went.before) })}</V4Button>
+							{/if}
+						</div>
+					</div>
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
@@ -2496,29 +2517,31 @@
 							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
+							{@const second = (entry.latest && peopleHelp) || view.secondary}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
 								primaryLabel={view.primary?.label}
 								primaryHref={view.primary?.href}
-								secondaryLabel={view.secondary?.label}
-								secondaryHref={view.secondary?.href}
+								secondaryLabel={second?.label}
+								secondaryHref={second?.href}
 								onPrimary={view.primary?.onclick}
-								onSecondary={view.secondary?.onclick}
+								onSecondary={second?.onclick}
 							/>
 						{:else if entry.failure}
 							{@const view = failureActions(message, entry.failure)}
+							{@const second = (entry.latest && peopleHelp) || view.actions[1]}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
 								primaryLabel={view.actions[0]?.label}
 								primaryHref={view.actions[0]?.href}
-								secondaryLabel={view.actions[1]?.label}
-								secondaryHref={view.actions[1]?.href}
+								secondaryLabel={second?.label}
+								secondaryHref={second?.href}
 								onPrimary={view.actions[0]?.onclick}
-								onSecondary={view.actions[1]?.onclick}
+								onSecondary={second?.onclick}
 							/>
 						{:else}
 							{@const images = imagesOf([...entry.cards, message])}
@@ -2625,6 +2648,12 @@
 								opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 								onOpenSourceFile={openSourceFile}
 							/>
+							{@const undoTo = build?.restore ? versionBefore(message.project_version, version, lastWentBack) : null}
+							{#if build?.restore && undoTo !== null}
+								{#key undoTo}
+									<UndoLine to={undoTo} busy={working} onrestore={build.restore} onhistory={build.history} />
+								{/key}
+							{/if}
 							{#if continued && message.created_at > continued.after}
 								{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
 							{/if}

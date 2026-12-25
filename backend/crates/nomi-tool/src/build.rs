@@ -73,4 +73,6 @@ pub struct PlanExisting {
 pub struct BuiltPage {
     pub name: String,
     pub path: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }

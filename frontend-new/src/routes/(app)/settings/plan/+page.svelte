@@ -7,6 +7,7 @@
 	import { clock } from '$lib/clock';
 	import { dayKey } from '$lib/chat/dates';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
+	import { CREW } from '$lib/ds/agents/crew';
 	import type { PlanOffer, PlanPayment } from '$lib/adapters/api';
 	import { dayMonth } from '$lib/settings/profile';
 	import { allowance, rupiah, usageByCrew, usd } from '$lib/settings/plan';
@@ -49,7 +50,7 @@
 	const crew = $derived(
 		usageByCrew(usage.by_crew ?? []).map((row) => {
 			const agent = row.agent_type ? crewOf(row.agent_type) : undefined;
-			const known = data.crew.rows.find((one) => agent && one.agent === agent)?.name;
+			const known = CREW.find((one) => one.id === agent)?.name;
 			return { ...row, agent, name: row.agent_type ? (known ?? row.agent_type.charAt(0).toUpperCase() + row.agent_type.slice(1).replaceAll('_', ' ')) : m.plan_by_crew_rest() };
 		}),
 	);

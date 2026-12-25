@@ -21,6 +21,7 @@ const VERBS: Record<string, () => string> = {
 	rename_project: m.work_naming_app,
 	rename_chat: m.work_naming_chat,
 	build_ready: m.work_checking_result,
+	open_app_page: m.work_looking_at_page,
 	ask_user: m.work_asking,
 	read_plan: m.work_reading_plan,
 	write_plan: m.work_writing_plan,
@@ -40,7 +41,7 @@ const VERBS: Record<string, () => string> = {
 	deploy_functions: m.work_preparing_service,
 };
 const TAKES_A_FILE = new Set(['write_file', 'write_files', 'edit_file', 'delete_file', 'read_file']);
-const SAYS_WHICH = new Set(['read_guide', 'read_web_page', 'search_files', 'web_search', 'rename_project', 'rename_chat', 'make_file']);
+const SAYS_WHICH = new Set(['read_guide', 'read_web_page', 'open_app_page', 'search_files', 'web_search', 'rename_project', 'rename_chat', 'make_file']);
 
 export const workVerb = (tool: string): string => VERBS[tool]?.() ?? m.phase_calling_tool({ tool: tool.replace(/[._]/g, ' ') });
 

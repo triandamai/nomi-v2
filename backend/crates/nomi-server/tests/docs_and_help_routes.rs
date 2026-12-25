@@ -88,3 +88,24 @@ async fn too_many_messages_in_an_hour_are_turned_away(pool: PgPool) {
     }
     assert_eq!(app.send("POST", "/api/help", &ana, new).await.0, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_message_can_carry_a_project_the_person_can_open(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@nomi.test").await;
+    let ana = app.person("ana@acme.test").await;
+    let ben = app.person("ben@acme.test").await;
+    let (project, _) = app.project(&ana, "Kasir Kopi").await;
+    let asked = json!({ "kind": "problem", "body": "Checkout does not open.", "project_id": project });
+
+    assert_eq!(app.send("POST", "/api/help", &ben, asked.clone()).await.0, StatusCode::NOT_FOUND);
+    let (status, thread) = app.send("POST", "/api/help", &ana, asked).await;
+    assert_eq!(status, StatusCode::CREATED, "{thread}");
+    assert_eq!(thread["project"], json!({ "id": project, "name": "Kasir Kopi" }));
+    let (_, waiting) = app.get("/api/admin/support/messages?status=open", &admin).await;
+    assert_eq!(waiting[0]["project"]["name"], "Kasir Kopi");
+
+    sqlx::query("DELETE FROM projects WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let (_, mine) = app.get("/api/help", &ana).await;
+    assert_eq!((mine[0]["project"].clone(), mine[0]["messages"].as_array().unwrap().len()), (Value::Null, 1));
+}

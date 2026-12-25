@@ -682,6 +682,7 @@ pub(crate) async fn notify_admins(pool: &PgPool, project_id: Uuid, what: &str, d
             "publish_failed" => ("deploy.publish_failed_title", "deploy.publish_failed_body"),
             "backend_failed" => ("deploy.publish_failed_title", "deploy.backend_failed_body"),
             "backend_setup_failed" => ("deploy.backend_setup_failed_title", "deploy.backend_setup_failed_body"),
+            "secrets_left_behind" => ("deploy.secrets_left_behind_title", "deploy.secrets_left_behind_body"),
             "crashed" => ("deploy.crashed_title", "deploy.crashed_body"),
             "error_rate_alert" => ("deploy.error_rate_title", "deploy.error_rate_body"),
             "publish_requested" => ("deploy.request_title", "deploy.request_body"),
@@ -703,7 +704,7 @@ pub(crate) fn deploy_category(what: &str) -> crate::notification_settings::Categ
     match what {
         "published" => Category::DeployReady,
         "publish_requested" => Category::PublishRequests,
-        "publish_failed" | "backend_failed" | "backend_setup_failed" | "crashed" => Category::DeployFailures,
+        "publish_failed" | "backend_failed" | "backend_setup_failed" | "secrets_left_behind" | "crashed" => Category::DeployFailures,
         _ => Category::AppHealth,
     }
 }

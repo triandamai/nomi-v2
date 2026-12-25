@@ -1,5 +1,6 @@
 pub mod approved_lessons;
 pub mod agent_permissions;
+pub mod app_check;
 pub mod attachments;
 pub mod brand_kit;
 pub use nomi_tools_background as background;
@@ -36,6 +37,7 @@ pub mod dynamic_agent;
 pub mod engine;
 pub mod handover;
 pub mod gen_ui_sources;
+pub mod going_back;
 pub mod input_check;
 pub mod error;
 pub use nomi_tool::locale;
@@ -75,6 +77,7 @@ pub use nomi_tool::tools;
 pub use nomi_tool::views;
 pub use nomi_tools_voice as voice;
 pub use nomi_tools_web as web;
+pub mod work_notes;
 pub mod working_memory;
 pub mod worklog;
 

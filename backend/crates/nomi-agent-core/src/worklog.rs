@@ -4,6 +4,8 @@ use sqlx::types::Json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::work_notes::size_of;
+
 pub const INTERRUPTED: &str = "Interrupted: the server restarted. Check whether this already happened before doing it again.";
 
 pub(crate) struct Worklog {
@@ -45,13 +47,16 @@ impl Worklog {
 
     pub async fn write(&mut self, conn: &mut PgConnection, messages: &[LlmMessage]) -> Result<(), sqlx::Error> {
         let Some(new) = messages.get(self.written..).filter(|new| !new.is_empty()) else { return Ok(()) };
-        sqlx::query("INSERT INTO agent_steps (session_id, agent_session_id, agent_type, turn_job_id, starts_run, messages) VALUES ($1, $2, $3, $4, $5, $6)")
+        let (chars, calls_tools) = size_of(new);
+        sqlx::query("INSERT INTO agent_steps (session_id, agent_session_id, agent_type, turn_job_id, starts_run, messages, chars, calls_tools) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
             .bind(self.session_id)
             .bind(self.agent_session_id)
             .bind(&self.agent_type)
             .bind(self.turn_job_id)
             .bind(self.written == 0)
             .bind(Json(new))
+            .bind(chars)
+            .bind(calls_tools)
             .execute(conn)
             .await?;
         self.written = messages.len();
@@ -81,20 +86,34 @@ pub async fn open_run(conn: &mut PgConnection, turn_job_id: Uuid) -> Result<Opti
     Ok(run.map(|(agent_session_id, agent_type)| OpenRun { agent_session_id, agent_type }))
 }
 
-fn close_open_tools(mut messages: Vec<LlmMessage>) -> Vec<LlmMessage> {
-    let interrupted: Vec<ContentBlock> = match messages.last() {
-        Some(last) if last.role == LlmRole::Assistant => last
-            .content
-            .iter()
-            .filter_map(|block| match block {
-                ContentBlock::ToolUse { id, .. } => Some(ContentBlock::ToolResult { tool_use_id: id.clone(), content: INTERRUPTED.to_string(), is_error: true }),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    if !interrupted.is_empty() {
-        messages.push(LlmMessage { role: LlmRole::User, content: interrupted });
+pub(crate) fn close_open_tools(messages: Vec<LlmMessage>) -> Vec<LlmMessage> {
+    let mut closed: Vec<LlmMessage> = Vec::with_capacity(messages.len());
+    let mut open: Vec<String> = Vec::new();
+    for mut message in messages {
+        if message.role == LlmRole::Assistant {
+            closed.extend(interrupted(&mut open));
+            open = message.content.iter().filter_map(|block| if let ContentBlock::ToolUse { id, .. } = block { Some(id.clone()) } else { None }).collect();
+        } else {
+            message.content.retain(|block| if let ContentBlock::ToolResult { tool_use_id, .. } = block { take(&mut open, tool_use_id) } else { true });
+            if let Some(missing) = interrupted(&mut open) {
+                message.content.splice(0..0, missing.content);
+            }
+        }
+        if !message.content.is_empty() {
+            closed.push(message);
+        }
     }
-    messages
+    closed.extend(interrupted(&mut open));
+    closed
+}
+
+fn take(open: &mut Vec<String>, id: &str) -> bool {
+    let at = open.iter().position(|one| one == id);
+    at.map(|at| open.remove(at)).is_some()
+}
+
+fn interrupted(open: &mut Vec<String>) -> Option<LlmMessage> {
+    let results: Vec<ContentBlock> =
+        open.drain(..).map(|tool_use_id| ContentBlock::ToolResult { tool_use_id, content: INTERRUPTED.to_string(), is_error: true }).collect();
+    (!results.is_empty()).then_some(LlmMessage { role: LlmRole::User, content: results })
 }

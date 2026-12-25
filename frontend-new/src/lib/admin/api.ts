@@ -404,6 +404,9 @@ export type Draft = { id: string; question: string; title: string; body: string;
 
 export type SupportKey = { id: string; name: string; prefix: string; product_name: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
+export type ReportReason = 'spam' | 'abuse' | 'personal_info' | 'illegal' | 'other';
+export type AppReport = { id: string; share_id: string; project_id: string; project: string; reason: ReportReason; open: boolean; created_at: string };
+
 export type AskedQuestion = { id: string; question: string; answer: string; answered: boolean; customer: string | null; key_name: string | null; gen_ui_enabled?: boolean; created_at: string };
 
 // Configuration and payment (admin_configuration.rs, admin_payment.rs) ----------------------------

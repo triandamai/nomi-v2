@@ -110,7 +110,7 @@ fn every_contract_example_is_what_the_server_really_sends() {
     );
     same(
         "build-ready",
-        &ContentBlock::BuildReady { version: 12, first: true, pages: vec![BuiltPage { name: "Menu".into(), path: "/menu".into() }], left_out: vec!["Stok bahan".into()], problems: vec![] },
+        &ContentBlock::BuildReady { version: 12, first: true, pages: vec![BuiltPage { name: "Menu".into(), path: "/menu".into(), private: false }], left_out: vec!["Stok bahan".into()], problems: vec![] },
     );
     same("project-modes", &ProjectModes { build_order: BuildOrder::BuildFirst, chat_mode: Mode::Build });
 }

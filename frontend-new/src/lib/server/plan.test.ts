@@ -3,7 +3,7 @@ import { fakeBackend, fakeEvent, json } from './testing/fakeEvent';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
-const { joinWaitlist, loadPayment, loadPlan, startBillingCheckout, startCheckout } = await import('./plan');
+const { joinWaitlist, loadPayment, loadPlan } = await import('./plan');
 
 const eventWith = (answer: Parameters<typeof fakeBackend>[0]) => {
 	const backend = fakeBackend(answer);
@@ -36,27 +36,11 @@ describe('Plan & usage on the server', () => {
 		expect(await loadPlan(down.event, null)).toBeNull();
 	});
 
-	it('joins a plan’s waitlist, and starts paying for one on the gateway’s page', async () => {
-		const { backend, event } = eventWith((call) => (call.url.endsWith('/waitlist') ? json({ on_waitlist: true }) : json({ url: 'https://checkout.xendit.co/web/abc' })));
+	it('joins a plan’s waitlist, or says it could not', async () => {
+		const { backend, event } = eventWith(() => json({ on_waitlist: true }));
 		expect(await joinWaitlist(event, 'pro 1')).toBe(true);
-		expect(await startCheckout(event, 'pro 1')).toEqual({ url: 'https://checkout.xendit.co/web/abc' });
-		expect(backend.calls.map((call) => [call.method, call.url.replace('http://api.test', '')])).toEqual([
-			['POST', '/api/plans/pro%201/waitlist'],
-			['POST', '/api/plans/pro%201/checkout'],
-		]);
-	});
-
-	it('passes the backend’s reason on when paying can’t start, and never follows a page that isn’t https', async () => {
-		expect(await startCheckout(eventWith(() => json({ error: 'payments_not_configured' }, 503)).event, 'pro')).toEqual({ error: 'payments_not_configured', status: 503 });
-		expect(await startCheckout(eventWith(() => json({ error: 'already_on_plan' }, 409)).event, 'pro')).toEqual({ error: 'already_on_plan', status: 409 });
-		expect(await startCheckout(eventWith(() => json({ url: 'javascript:alert(1)' })).event, 'pro')).toEqual({ error: 'gateway_error', status: 502 });
+		expect(backend.calls.map((call) => [call.method, call.url.replace('http://api.test', '')])).toEqual([['POST', '/api/plans/pro%201/waitlist']]);
 		expect(await joinWaitlist(eventWith(() => new Response('', { status: 404 })).event, 'gone')).toBe(false);
-	});
-
-	it('starts multi-month billing checkout via /api/billing/checkout', async () => {
-		const { backend, event } = eventWith(() => json({ payment_id: 'pay-9', status: 'pending', invoice_url: 'https://checkout.xendit.co/web/yr' }));
-		expect(await startBillingCheckout(event, 'p-pro', 12)).toEqual({ url: 'https://checkout.xendit.co/web/yr' });
-		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/billing/checkout', body: { plan_id: 'p-pro', months: 12 } });
 	});
 
 	it('reads the payment the person came back from', async () => {

@@ -302,6 +302,7 @@ pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
         field("provider", "APP_HOSTING_PROVIDER", Kind::Choice(HOSTING_PROVIDERS)),
+        field("share_domain", "SHARE_DOMAIN", Kind::Domain),
         field("cf_account_id", "CF_APPS_ACCOUNT_ID", Kind::Text),
         field("cf_api_token", "CF_APPS_API_TOKEN", Kind::Secret),
         field("cf_dispatch_namespace", "CF_APPS_DISPATCH_NAMESPACE", Kind::Text),
@@ -675,12 +676,21 @@ pub fn forget() {
 /// process environment. Never fails: a database that can't be read means the values last read,
 /// else the environment.
 pub async fn current(def: &'static SectionDef) -> Section {
+    current_through(installed(), def).await
+}
+
+/// `current` for code that has a pool of its own at hand, so it never leans on the installed one.
+pub async fn current_in(pool: &PgPool, def: &'static SectionDef) -> Section {
+    current_through(Some(pool.clone()), def).await
+}
+
+async fn current_through(pool: Option<PgPool>, def: &'static SectionDef) -> Section {
     let last = match last_read(def.name) {
         LastRead::Trusted(section) => return section,
         LastRead::MineToRefresh(section) => Some(section),
         LastRead::Never => None,
     };
-    let saved = match installed() {
+    let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };

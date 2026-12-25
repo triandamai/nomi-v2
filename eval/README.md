@@ -24,7 +24,7 @@ EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --sav
 EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --baseline results/sora-baseline.json --fail-on-regression
 npm run stack:down
 
-# 4. Prompt to first version: five prompts, with times, stops, cost and a picture of each page
+# 4. Prompt to first version: six prompts, one with a menu photo, with times, stops, cost and a picture of each page
 npm run stack:up
 EVAL_LLM_API_KEY=... npm run journey:live -- --provider openai --model gpt-5 --save results/journey.json
 # After a change, fail when a moment is 20% slower or a page doesn't open:
@@ -72,6 +72,8 @@ Environment overrides for `agy-llm.mjs`:
 
 ## The journey run
 `journey:live` needs `frontend-new` installed (it uses its Playwright). Without a sandbox configured in Admin only plain HTML projects can be opened, so for the other stacks point `--api-url` at a backend that has one. The times come from Admin, so the run makes its own account an admin in the stack's database; for another backend set `EVAL_PSQL` to a command that opens that database. Nothing is published, so the first link stays empty.
+
+`examples:live` builds the four examples Home shows, from the same sentences, and saves a picture of each one that works in `frontend-new/src/lib/home/pictures/`. An example without a picture there simply fills the message box.
 
 ## Triggering from Desk / GitHub Actions
 Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:

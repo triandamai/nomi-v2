@@ -4,6 +4,7 @@ import { fakeBackend, fakeEvent, json, thrown } from '$lib/server/testing/fakeEv
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
 const route = await import('./+server');
+const check = await import('./check/+server');
 
 const overview = {
 	available: true,
@@ -31,7 +32,42 @@ const cancelledPublish = {
 	is_live: false,
 };
 
+const asking = (body: unknown, origin = 'http://localhost') => new Request('http://localhost/projects/p1/deploy', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const from = (api: ReturnType<typeof fakeBackend>, request?: Request) => ({ ...fakeEvent({ url: 'http://localhost/projects/p1/deploy', params: { id: 'p1' }, locals: { accessToken: 'tok' }, fetch: api.fetch }), ...(request && { request }) }) as never;
+
 describe('project deploy proxy (/projects/[id]/deploy)', () => {
+	describe('POST', () => {
+		it('publishes with the chosen tables, and passes on what the backend says', async () => {
+			const check = { ready: false, items: [], data: { first_publish: true, tables: [] } };
+			const api = fakeBackend(() => json({ error: 'check_failed', check, fixing: true }, 409));
+			const response = await route.POST(from(api, asking({ data_tables: ['menu', 7], other: 1 })));
+			expect(api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/deploy/publish', body: { data_tables: ['menu'] } });
+			expect(response.status).toBe(409);
+			expect(await response.json()).toEqual({ error: 'check_failed', check, fixing: true });
+		});
+
+		it('turns a plain refusal into something the page can read', async () => {
+			const api = fakeBackend(() => new Response("there's nothing to publish yet", { status: 422 }));
+			const response = await route.POST(from(api, asking(null)));
+			expect([response.status, await response.json()]).toEqual([422, { error: "there's nothing to publish yet" }]);
+		});
+
+		it('refuses another site', async () => {
+			const api = fakeBackend(() => json({}));
+			expect((await route.POST(from(api, asking({}, 'https://evil.test')))).status).toBe(403);
+			expect(api.calls).toHaveLength(0);
+		});
+	});
+
+	describe('GET check', () => {
+		it('passes the check on, whatever it says', async () => {
+			const api = fakeBackend(() => json({ ready: true }, 200));
+			expect(await (await check.GET(from(api))).json()).toEqual({ ready: true });
+			expect(api.calls[0].url).toBe('http://api.test/api/projects/p1/deploy/check');
+			expect((await check.GET(from(fakeBackend(() => new Response('no answer', { status: 502 }))))).status).toBe(502);
+		});
+	});
+
 	describe('GET', () => {
 		it('returns the deploy overview from the backend', async () => {
 			const api = fakeBackend(() => json(overview));

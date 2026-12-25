@@ -14,7 +14,8 @@ const row = {
 	needed: true,
 	step: 3,
 	skipped: false,
-	answers: { role: 'business_owner', business_type: 'food_beverage', team_size: '6_10', heard_from: null, heard_from_other: null },
+	ask_later: true,
+	answers: { role: 'business_owner', business_type: 'food_beverage', heard_from: null },
 };
 
 describe('loading onboarding', () => {
@@ -23,17 +24,19 @@ describe('loading onboarding', () => {
 		expect(await onboarding.loadOnboarding(event)).toEqual({
 			needed: true,
 			step: 3,
-			answers: { role: 'business_owner', businessType: 'food_beverage', teamSize: '6_10', heardFrom: null },
+			askLater: true,
+			answers: { role: 'business_owner', businessType: 'food_beverage', heardFrom: null },
 		});
 		expect(backend.calls[0].url).toBe('http://api.test/api/onboarding');
 	});
 
 	it('drops values it does not know and keeps the step in range', async () => {
-		const { event } = eventWith(() => json({ needed: true, step: 9, answers: { role: 'astronaut', team_size: '1_5' } }));
+		const { event } = eventWith(() => json({ needed: true, step: 9, answers: { role: 'astronaut', heard_from: 'tiktok' } }));
 		const loaded = await onboarding.loadOnboarding(event);
 		expect(loaded?.step).toBe(1);
 		expect(loaded?.answers.role).toBeNull();
-		expect(loaded?.answers.teamSize).toBe('1_5');
+		expect(loaded?.answers.heardFrom).toBe('tiktok');
+		expect(loaded?.askLater).toBe(false);
 	});
 
 	it('is null when the backend cannot say', async () => {
@@ -43,22 +46,25 @@ describe('loading onboarding', () => {
 });
 
 describe('saving onboarding', () => {
-	it('puts the changes and returns the new state', async () => {
-		const { backend, event } = eventWith(() => json({ ...row, step: 4 }));
-		const result = await onboarding.saveOnboarding(event, { business_type: 'retail', team_size: '1_5', step: 4 });
-		expect(result.ok && result.onboarding.step).toBe(4);
-		expect(backend.calls[0]).toMatchObject({ url: 'http://api.test/api/onboarding', method: 'PUT', body: { business_type: 'retail', team_size: '1_5', step: 4 } });
+	it('keeps how far the person got', async () => {
+		const { backend, event } = eventWith(() => json({ ...row, step: 2 }));
+		const result = await onboarding.reachStep(event, 2);
+		expect(result.ok && result.onboarding.step).toBe(2);
+		expect(backend.calls[0]).toMatchObject({ url: 'http://api.test/api/onboarding', method: 'PUT', body: { step: 2 } });
 	});
 
 	it('passes on the backend’s refusal code', async () => {
 		const { event } = eventWith(() => json({ error: 'onboarding_completed' }, 409));
-		expect(await onboarding.saveOnboarding(event, { step: 2 })).toEqual({ ok: false, status: 409, code: 'onboarding_completed' });
+		expect(await onboarding.reachStep(event, 2)).toEqual({ ok: false, status: 409, code: 'onboarding_completed' });
 	});
 
-	it('completes, saying whether it was skipped', async () => {
-		const { backend, event } = eventWith(() => json({ ...row, needed: false, skipped: true }));
-		const result = await onboarding.completeOnboarding(event, true);
-		expect(result.ok && result.onboarding.needed).toBe(false);
-		expect(backend.calls[0]).toMatchObject({ url: 'http://api.test/api/onboarding/complete', method: 'POST', body: { skipped: true } });
+	it('sends only the answers given later, and nothing for "Nanti"', async () => {
+		const { backend, event } = eventWith(() => json({ ...row, needed: false, ask_later: false }));
+		await onboarding.answerLater(event, { role: 'freelancer', businessType: null, heardFrom: 'tiktok' });
+		await onboarding.answerLater(event, { role: null, businessType: null, heardFrom: null });
+		expect(backend.calls.map((call) => [call.url, call.method, call.body])).toEqual([
+			['http://api.test/api/onboarding/later', 'POST', { role: 'freelancer', heard_from: 'tiktok' }],
+			['http://api.test/api/onboarding/later', 'POST', {}],
+		]);
 	});
 });

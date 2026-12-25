@@ -54,6 +54,7 @@ fn ctx_for(user_id: Uuid) -> nomi_agent_core::ToolContext<'static> {
         mqtt: None,
         builtin_skills: &[],
         embedder: None,
+        provider: None,
     }
 }
 

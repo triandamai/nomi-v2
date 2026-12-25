@@ -54,7 +54,9 @@
 	} from '@lucide/svelte';
 	import { beforeNavigate, goto, invalidate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { saveAbout } from '$lib/onboarding/about';
 	import { m } from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/toasts';
 	import { fromChat } from '$lib/projects/fromChat';
@@ -92,6 +94,9 @@
 	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import AppPeek from '$lib/chat/build/AppPeek.svelte';
+	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
+	import { awayLine } from '$lib/chat/build/whileAway';
 	import SplitPane from './components/SplitPane.svelte';
 	import PreviewComments from './components/PreviewComments.svelte';
 	import PreviewSketch from './components/PreviewSketch.svelte';
@@ -104,6 +109,7 @@
 		type CodeBrowserCursor,
 		type CodeLine,
 	} from './components/CodeBrowser.svelte';
+	import AboutYou from './components/AboutYou.svelte';
 	import TurnQueueTray, {
 		type TurnPublishRequest,
 		type TurnQueueAsk,
@@ -114,6 +120,9 @@
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
+	import ShareDialog from './components/ShareDialog.svelte';
+	import PublishDialog from './components/PublishDialog.svelte';
+	import VersionHistory from './components/VersionHistory.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
 		failedPublish,
@@ -199,6 +208,7 @@
 
 	const ws = new Workspace(() => data);
 	const phoneMq = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
+	const touch = new MediaQuery('(pointer: coarse)');
 	let viewportMobile = $state(
 		typeof window === 'undefined' ? untrack(() => Boolean(data.phone)) : window.innerWidth <= 768,
 	);
@@ -543,9 +553,9 @@
 				else if (asked.open === 'export') {
 					shutMobileSheet();
 					void ws.openExport();
-				} else if (asked.open === 'share' && ws.liveUrl) {
+				} else if (asked.open === 'share' && ws.canShare) {
 					shutMobileSheet();
-					ws.sharing = true;
+					ws.share();
 				} else if (asked.open === 'takedown' && ws.liveUrl) {
 					openMobileSheet('takedown');
 				} else if (asked.open === 'code') {
@@ -560,7 +570,7 @@
 			} else {
 				if (asked.open === 'settings') ws.sheet = 'settings';
 				else if (asked.open === 'export') void ws.openExport();
-				else if (asked.open === 'share' && ws.liveUrl) ws.sharing = true;
+				else if (asked.open === 'share' && ws.canShare) ws.share();
 				else if (asked.open === 'takedown' && ws.liveUrl) {
 					ws.sheet = 'settings';
 					ws.openDialog('takedown');
@@ -882,6 +892,17 @@
 	const consoleLines = $derived(consoleRawLines.slice(consoleClearedAt));
 	const consoleErrorCount = $derived(consoleLines.filter((line) => line.level === 'err').length);
 
+	let aboutYou = $state.raw(untrack(() => data.askLater));
+	$effect(() => {
+		const asked = data.askLater;
+		if (asked) untrack(() => (aboutYou ??= asked));
+	});
+
+	let whileAway = $state(untrack(() => (ws.build ? awayLine(data.messages, data.project.away_since) : null)));
+	$effect(() => {
+		if (ws.asks.length > 0) whileAway = null;
+	});
+
 	const trayAsks = $derived<TurnQueueAsk[]>(
 		ws.line.map((ask, index) => ({
 			id: ws.shownAsks[index]?.id ?? `ask-${index}`,
@@ -1110,6 +1131,8 @@
 			ws.removingDomain ||
 			ws.confirming ||
 			ws.sharing ||
+			ws.sharingToTry ||
+			ws.versionsOpen ||
 			ws.exporting ||
 			ws.pushing ||
 			ws.mineOpen
@@ -1291,6 +1314,14 @@
 {/snippet}
 
 {#snippet together()}
+	{#if whileAway}
+		<div class="ws-away"><LineNote text={whileAway} /></div>
+	{/if}
+	{#if aboutYou && !ws.viewer}
+		<div class="ws-about" hidden={ws.asks.length > 0}>
+			<AboutYou known={aboutYou} save={saveAbout} onclose={() => (aboutYou = null)} />
+		</div>
+	{/if}
 	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
 		<div class="ws-together">
 			{#if liveCard && ws.liveUrl}
@@ -2156,14 +2187,14 @@
 						</div>
 					</div>
 
-					<div class="ws-m-sheet-foot" data-count={ws.liveUrl ? '2' : '1'}>
-						{#if ws.liveUrl}
+					<div class="ws-m-sheet-foot" data-count={ws.canShare ? '2' : '1'}>
+						{#if ws.canShare}
 							<Button
 								variant="secondary"
 								size="md"
 								onclick={() => {
 									shutMobileSheet();
-									ws.sharing = true;
+									ws.share();
 								}}
 							>
 								<Icon icon={Share2} size={14} />
@@ -3668,7 +3699,7 @@
 							version={`v${ws.liveNumber ?? ws.rows[0]?.version ?? ws.project.version}`}
 							versions={previewBarVersions}
 							showVersion={!isSinglePaneTablet && (ws.rows.length > 0 || (ws.project.version ?? 0) > 0)}
-							showShare={Boolean(ws.liveUrl)}
+							showShare={ws.canShare}
 							showExport={true}
 							shareLabel={m.workspace_share()}
 							exportLabel={m.workspace_export()}
@@ -3678,7 +3709,7 @@
 								ws.sheet = 'deployments';
 								tabletPane = 'trailing';
 							}}
-							onShare={() => (ws.sharing = true)}
+							onShare={ws.share}
 							onExport={() => void ws.openExport()}
 						>
 							{#snippet trailLead()}
@@ -4468,27 +4499,50 @@
 		</AppShell>
 	{/if}
 
+	<ShareDialog
+		bind:open={ws.sharingToTry}
+		name={ws.project.name}
+		closedBy={ws.tryLink?.closed_by ?? null}
+		make={ws.makeTryLink}
+		turnOff={ws.closeTryLink}
+		language={getLocale()}
+		timeZone={ws.time.timeZone}
+		touch={touch.current}
+		onhelp={() => helpDraft.fill({ text: '', project: { id: ws.project.id, name: ws.project.name } })}
+		onclose={() => (ws.sharingToTry = false)}
+	/>
+
+	<VersionHistory
+		bind:open={ws.versionsOpen}
+		load={ws.loadVersions}
+		busy={ws.asks.some((ask) => ask.state === 'running')}
+		canChange={!ws.viewer}
+		language={getLocale()}
+		timeZone={ws.time.timeZone}
+		onrestore={ws.goBack}
+		onclose={() => (ws.versionsOpen = false)}
+	/>
+
+	<PublishDialog
+		bind:open={ws.confirming}
+		name={ws.project.name}
+		address={ws.liveUrl ? ws.shownUrl : null}
+		newAddress={ws.newAddress}
+		lastFailed={ws.button.state === 'failed'}
+		load={ws.checkBeforePublish}
+		publish={ws.startPublish}
+		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed } : null}
+		stopping={ws.cancellingPublish}
+		onstop={() => void ws.cancelPublish()}
+		language={getLocale()}
+		onclose={() => (ws.confirming = false)}
+	/>
+
 	<PublishShareExportDialogs
 		projectId={ws.project.id}
 		projectName={ws.project.name}
 		liveUrl={ws.liveUrl}
 		shownUrl={ws.shownUrl}
-		liveNumber={ws.liveNumber}
-		nextNumber={ws.nextNumber}
-		unpublishedChanges={ws.button.state === 'ready' ? ws.button.count : (ws.deploy?.unpublished_changes ?? null)}
-		publishStateKind={ws.button.state}
-		confirmPublishOpen={ws.confirming}
-		publishing={ws.sending || ws.button.state === 'publishing'}
-		publishProgress={runningPublish
-			? {
-					step: m.projects_deploy_sheet_time(),
-					elapsed: ws.button.state === 'publishing' ? ws.button.elapsed : undefined,
-				}
-			: null}
-		cancellingPublish={ws.cancellingPublish}
-		onClosePublish={() => (ws.confirming = false)}
-		onConfirmPublish={() => void ws.startPublish()}
-		onStopPublish={() => void ws.cancelPublish()}
 		shareOpen={ws.sharing}
 		sharePreview={ws.sharePreview}
 		showcased={ws.showcased}
@@ -5394,6 +5448,11 @@
 		padding: 0;
 		border-top: 0;
 		background: transparent;
+	}
+
+	.ws-about,
+	.ws-away {
+		padding-top: 8px;
 	}
 
 	.ws-together {

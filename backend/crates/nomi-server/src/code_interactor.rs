@@ -21,6 +21,7 @@ use nomi_agent_coding::runtime::{
     WORKSPACE_CHECKPOINT_COMMAND,
 };
 pub use nomi_agent_coding::{ProjectWorkspaceStore, WebContainerInteractor};
+use nomi_agent_core::app_check::{AppCheck, PageCheck, Viewport};
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, AttachmentAddRequest, AttachmentAddResult, CodeCapabilities, CodeContext,
     CodeEnvironmentKind, CommandRequest, CommandStatus, DevModeState, DevModeStatus,
@@ -30,6 +31,7 @@ use nomi_agent_core::code_interactor::{
 use nomi_agent_core::prompts::{SANDBOX_STARTING, SANDBOX_UNAVAILABLE_NOW};
 use nomi_storage::ProjectStore;
 
+use crate::app_check::{AppPages, PageOpener};
 use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
 use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State, PHASE_IDLE};
@@ -696,6 +698,7 @@ pub struct RoutingCodeInteractor {
     boat: BoatCodeInteractor,
     nirvana: NirvanaCodeInteractor,
     fly: FlyCodeInteractor,
+    pages: AppPages,
     config_override: Option<SandboxConfig>,
 }
 
@@ -703,6 +706,7 @@ impl RoutingCodeInteractor {
     pub fn new(pool: PgPool, storage: ProjectStore) -> Self {
         let workspace = ProjectWorkspaceStore::new(pool.clone(), storage);
         Self {
+            pages: AppPages::new(pool.clone()),
             pool,
             webcontainer: WebContainerInteractor::from_workspace(workspace.clone()),
             boat: BoatCodeInteractor::from_workspace(workspace.clone()),
@@ -721,6 +725,11 @@ impl RoutingCodeInteractor {
         self.nirvana = self.nirvana.with_config(config.clone());
         self.fly = self.fly.with_config(config.clone());
         self.config_override = Some(config);
+        self
+    }
+
+    pub fn with_page_opener(mut self, opener: Arc<dyn PageOpener>) -> Self {
+        self.pages = self.pages.with_opener(opener);
         self
     }
 
@@ -882,6 +891,14 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
     async fn get_preview_url(&self, ctx: CodeContext) -> Result<PreviewInfo, String> {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).get_preview_url(ctx).await
+    }
+
+    async fn open_page(&self, ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
+        self.pages.open(ctx, path, viewport).await
+    }
+
+    async fn check_app(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
+        self.pages.check(ctx, paths).await
     }
 }
 

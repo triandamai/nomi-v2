@@ -75,7 +75,7 @@ async fn mark_taken(conn: &mut PgConnection, waiting: &[Steer]) -> Result<Vec<Uu
         .await
 }
 
-fn already_heard(messages: &[LlmMessage], text: &str) -> bool {
+pub fn already_heard(messages: &[LlmMessage], text: &str) -> bool {
     let own_words = text.split(FILES_FROM).next().unwrap_or_default().trim();
     !own_words.is_empty()
         && messages

@@ -523,6 +523,8 @@ pub struct MessageItem {
     /// Files the person sent this message without, and why (the bubble's "Sent without" note).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_version: Option<i64>,
 }
 
 impl MessageItem {
@@ -545,6 +547,7 @@ impl MessageItem {
             saved_memories: Vec::new(),
             used_memories: Vec::new(),
             left_out,
+            project_version: None,
         }
     }
 }
@@ -667,12 +670,13 @@ pub struct ListMessagesResponse {
 /// begins halfway through the crew's replies to one request.
 const MESSAGE_COLUMNS: &str = "m.id, m.sender_channel_identity_id, m.content, m.created_at, m.content_blocks, mf.rating, m.agent_display_name, \
      (SELECT count(*) FROM message_memory_usage u WHERE u.message_id = m.id) AS memory_count, m.edited_at, \
-     (SELECT count(*) FROM message_versions v WHERE v.message_id = m.id) AS versions, m.left_out";
+     (SELECT count(*) FROM message_versions v WHERE v.message_id = m.id) AS versions, m.left_out, \
+     (SELECT min(made.version) FROM project_versions made WHERE made.message_id = m.id) AS project_version";
 
-type MessageRow = (Uuid, Option<Uuid>, String, DateTime<Utc>, Option<serde_json::Value>, Option<String>, Option<String>, i64, Option<DateTime<Utc>>, i64, Option<serde_json::Value>);
+type MessageRow = (Uuid, Option<Uuid>, String, DateTime<Utc>, Option<serde_json::Value>, Option<String>, Option<String>, i64, Option<DateTime<Utc>>, i64, Option<serde_json::Value>, Option<i64>);
 
 fn to_message_item(
-    (id, sender, content, created_at, content_blocks, my_feedback, agent_display_name, memory_count, edited_at, versions, left_out): MessageRow,
+    (id, sender, content, created_at, content_blocks, my_feedback, agent_display_name, memory_count, edited_at, versions, left_out, project_version): MessageRow,
 ) -> MessageItem {
     MessageItem {
         id,
@@ -692,6 +696,7 @@ fn to_message_item(
         saved_memories: Vec::new(),
         used_memories: Vec::new(),
         left_out: left_out.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default(),
+        project_version,
     }
 }
 
@@ -1466,6 +1471,7 @@ async fn try_stop_command(
         saved_memories: Vec::new(),
         used_memories: Vec::new(),
         left_out: Vec::new(),
+        project_version: None,
     };
     Ok(Some(IngestMessageResponse { user_message, supervisor_reply: Some(supervisor_reply), taken: Taken::Now }))
 }

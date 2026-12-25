@@ -15,12 +15,13 @@
 		total: number;
 		picked: string[];
 		who?: { agent: CrewId; shape?: AgentShapeName; tone?: AgentTone };
+		later?: string;
 		onpick: (title: string) => void;
 		onback: () => void;
 		onclose: () => void;
 	};
 
-	let { question, step, total, picked, who, onpick, onback, onclose }: Props = $props();
+	let { question, step, total, picked, who, later, onpick, onback, onclose }: Props = $props();
 
 	const id = $props.id();
 	let panel = $state<HTMLElement>();
@@ -46,7 +47,11 @@
 			{#if step > 0}
 				<Button variant="ghost" iconOnly ariaLabel={m.clarify_back_one()} onclick={onback}><Icon icon={ChevronLeft} size={16} /></Button>
 			{/if}
-			<Button variant="ghost" iconOnly ariaLabel={m.clarify_later()} onclick={onclose}><Icon icon={X} size={16} /></Button>
+			{#if later}
+				<Button variant="ghost" size="sm" onclick={onclose}>{later}</Button>
+			{:else}
+				<Button variant="ghost" iconOnly ariaLabel={m.clarify_later()} onclick={onclose}><Icon icon={X} size={16} /></Button>
+			{/if}
 		</div>
 	</div>
 
@@ -124,7 +129,7 @@
 	}
 
 	.qp-scroll {
-		max-height: clamp(96px, calc(var(--viewport-height, 100dvh) - 360px), 320px);
+		max-height: var(--qp-room, clamp(96px, calc(var(--viewport-height, 100dvh) - 360px), 320px));
 		flex-shrink: 0;
 		border-radius: var(--nv-r-md);
 		overflow-y: auto;

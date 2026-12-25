@@ -20,6 +20,8 @@ pub mod ids {
     pub const SUMMARIZE_CHAT: &str = "core/summarize-chat";
     pub const CHAT_EPISODE: &str = "core/chat-episode";
     pub const CHAT_FILE_NOTE: &str = "core/chat-file-note";
+    pub const WORK_NOTES: &str = "core/work-notes";
+    pub const SECOND_LOOK: &str = "core/second-look";
     pub const SESSION_TITLE: &str = "core/session-title";
     pub const BUILD_FLOW_GUIDE: &str = "core/build-flow-guide";
     pub const MEDIA_FLOW_GUIDE: &str = "core/media-flow-guide";
@@ -201,6 +203,26 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/core/chat-episode.md"),
+    },
+    SoulSpec {
+        id: ids::WORK_NOTES,
+        group: SoulGroup::Core,
+        slug: "work-notes",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/work-notes.md"),
+    },
+    SoulSpec {
+        id: ids::SECOND_LOOK,
+        group: SoulGroup::Core,
+        slug: "second-look",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/second-look.md"),
     },
     SoulSpec {
         id: ids::CHAT_FILE_NOTE,
