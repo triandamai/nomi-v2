@@ -1,22 +1,29 @@
-import { deskTagFor, hasDeskProdTag, hasProdTag, nativeTagFor, parseVersion, previousDeskTag, previousTag, tagFor, type Environment, type ReleaseFollowUp } from './semver';
+import { appTagFor, hasAppProdTag, hasProdTag, nativeTagFor, parseVersion, previousAppTag, previousTag, tagFor, type Environment, type ReleaseFollowUp, type SingleApp } from './semver';
 import type { BranchInfo, NativeBuildType, Release, ReleaseCategory } from './types';
 
 const BYTES_PER_UNIT = 1024;
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'];
 const WORKFLOW: Record<Release['environment'], string> = { staging: 'Staging', production: 'Release' };
-const DESK_WORKFLOW = 'Desk Release';
-const NATIVE_WORKFLOW = 'Native Release';
+const APP_WORKFLOW: Record<Exclude<ReleaseCategory, 'platform'>, string> = { desk: 'Desk Release', native: 'Native Release', refs: 'Refs Release', gallery: 'Gallery Release' };
 
 export const CATEGORY_OPTIONS: { value: ReleaseCategory; label: string }[] = [
 	{ value: 'platform', label: 'Nomi' },
 	{ value: 'desk', label: 'Desk' },
 	{ value: 'native', label: 'Native app' },
+	{ value: 'refs', label: 'Refs' },
+	{ value: 'gallery', label: 'Gallery' },
 ];
 
 export const BRANCH_KIND_OPTIONS: { value: BranchInfo['kind']; label: string }[] = [
 	{ value: 'staging', label: 'Staging' },
 	{ value: 'release', label: 'Release' },
 ];
+
+export const asCategory = (value: string): ReleaseCategory => CATEGORY_OPTIONS.find((o) => o.value === value)?.value ?? 'platform';
+
+export const isSingleApp = (category: ReleaseCategory): category is SingleApp => category !== 'platform' && category !== 'native';
+
+export const hasStagingSite = (category: ReleaseCategory): boolean => !isSingleApp(category);
 
 export const FOLLOW_UP_OPTIONS: { value: ReleaseFollowUp; label: string }[] = [
 	{ value: 'patch', label: 'Patch' },
@@ -28,26 +35,28 @@ export const BUILD_TYPE_OPTIONS: { value: NativeBuildType; label: string }[] = [
 	{ value: 'debug', label: 'Debug' },
 ];
 
-export const NATIVE_EMPTY_COPY = 'No native releases yet.';
-export const DESK_EMPTY_COPY = 'No desk releases yet.';
-export const PLATFORM_EMPTY_COPY = 'No Nomi releases yet.';
+const EMPTY_COPY: Record<ReleaseCategory, string> = {
+	platform: 'No Nomi releases yet.',
+	desk: 'No desk releases yet.',
+	native: 'No native releases yet.',
+	refs: 'No refs releases yet.',
+	gallery: 'No gallery releases yet.',
+};
 
-export const categoryLabel = (category: ReleaseCategory): string =>
-	category === 'native' ? 'Native app' : category === 'desk' ? 'Desk' : 'Nomi';
+export const categoryLabel = (category: ReleaseCategory): string => CATEGORY_OPTIONS.find((o) => o.value === category)!.label;
 
 export const followUpLabel = (followUp: ReleaseFollowUp): string => (followUp === 'hotfix' ? 'Hotfix' : 'Patch');
 
 export const buildTypeLabel = (buildType: NativeBuildType): string => (buildType === 'debug' ? 'Debug' : 'Release');
 
-export const emptyCopy = (category: ReleaseCategory): string =>
-	category === 'native' ? NATIVE_EMPTY_COPY : category === 'desk' ? DESK_EMPTY_COPY : PLATFORM_EMPTY_COPY;
+export const emptyCopy = (category: ReleaseCategory): string => EMPTY_COPY[category];
 
 export const environmentOf = (kind: BranchInfo['kind']): Environment => (kind === 'staging' ? 'staging' : 'production');
 
 export const nativeVersionsUrl = (environment: Environment): string => `/api/releases/native-versions?environment=${environment}`;
 
 export const workflowName = (release: Pick<Release, 'category' | 'environment'>): string =>
-	release.category === 'native' ? NATIVE_WORKFLOW : release.category === 'desk' ? DESK_WORKFLOW : WORKFLOW[release.environment];
+	release.category === 'platform' ? WORKFLOW[release.environment] : APP_WORKFLOW[release.category];
 
 export const pipelineTitle = (release: Pick<Release, 'category' | 'environment'>): string => `${workflowName(release)} pipeline`;
 
@@ -60,7 +69,7 @@ export function needsFollowUpSelection(category: ReleaseCategory, kind: BranchIn
 	if (category === 'native' || kind !== 'release') return false;
 	const parsed = parseVersion(version);
 	if (!parsed) return false;
-	return category === 'desk' ? hasDeskProdTag(parsed, tags) : hasProdTag(parsed, tags);
+	return isSingleApp(category) ? hasAppProdTag(category, parsed, tags) : hasProdTag(parsed, tags);
 }
 
 export function platformTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
@@ -73,15 +82,20 @@ export function platformPreviousTagPreview(kind: BranchInfo['kind'], version: st
 	return tag ? previousTag(tag, tags) : null;
 }
 
-export function deskTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+export function appTagPreview(app: SingleApp, kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
 	const parsed = parseVersion(version);
-	return parsed ? deskTagFor(kind, parsed, tags, followUp).tag : null;
+	return parsed ? appTagFor(app, kind, parsed, tags, followUp).tag : null;
 }
 
-export function deskPreviousTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
-	const tag = deskTagPreview(kind, version, tags, followUp);
-	return tag ? previousDeskTag(tag, tags) : null;
+export function appPreviousTagPreview(app: SingleApp, kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+	const tag = appTagPreview(app, kind, version, tags, followUp);
+	return tag ? previousAppTag(app, tag, tags) : null;
 }
+
+export const deskTagPreview = (kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null => appTagPreview('desk', kind, version, tags, followUp);
+
+export const deskPreviousTagPreview = (kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null =>
+	appPreviousTagPreview('desk', kind, version, tags, followUp);
 
 export function nativeTagPreview(environment: Environment, version: string, tags: string[], buildType: NativeBuildType = 'release'): string | null {
 	const parsed = parseVersion(version);

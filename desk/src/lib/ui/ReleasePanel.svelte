@@ -7,12 +7,15 @@
 		BUILD_TYPE_OPTIONS,
 		CATEGORY_OPTIONS,
 		FOLLOW_UP_OPTIONS,
+		appPreviousTagPreview,
+		appTagPreview,
+		asCategory,
 		buildTypeLabel,
 		categoryLabel,
-		deskPreviousTagPreview,
-		deskTagPreview,
 		environmentOf,
 		followUpLabel,
+		hasStagingSite,
+		isSingleApp,
 		nativeTagPreview,
 		nativeVersionsUrl,
 		needsFollowUpSelection,
@@ -50,11 +53,11 @@
 	let creating = $state(false);
 	let wasOpen = false;
 
-	const category = $derived<ReleaseCategory>(pickedCategory === 'native' ? 'native' : pickedCategory === 'desk' ? 'desk' : 'platform');
-	const branchKind = $derived<BranchInfo['kind']>(pickedBranchKind === 'release' ? 'release' : 'staging');
+	const category = $derived<ReleaseCategory>(asCategory(pickedCategory));
+	const branchKind = $derived<BranchInfo['kind']>(pickedBranchKind === 'release' || !hasStagingSite(category) ? 'release' : 'staging');
 	const followUp = $derived<ReleaseFollowUp>(pickedFollowUp === 'hotfix' ? 'hotfix' : 'patch');
 	const buildType = $derived<NativeBuildType>(pickedBuildType === 'debug' ? 'debug' : 'release');
-	const desk = $derived(category === 'desk');
+	const app = $derived(isSingleApp(category) ? category : null);
 	const native = $derived(category === 'native');
 	const filteredBranches = $derived(list.filter((b) => b.kind === branchKind));
 	const options = $derived(filteredBranches.map((b) => ({ value: b.name, label: b.name })));
@@ -65,10 +68,10 @@
 	const needsFollowUp = $derived(chosen ? needsFollowUpSelection(category, chosen.kind, chosen.version, tags) : false);
 	const platformTag = $derived(category === 'platform' && chosen ? platformTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
 	const platformPreviousTag = $derived(category === 'platform' && chosen ? platformPreviousTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
-	const deskTag = $derived(desk && chosen ? deskTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
-	const deskPreviousTag = $derived(desk && chosen ? deskPreviousTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
+	const appTag = $derived(app && chosen ? appTagPreview(app, chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
+	const appPreviousTag = $derived(app && chosen ? appPreviousTagPreview(app, chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
 	const nativeTag = $derived(native && environment && version ? nativeTagPreview(environment, version, tags, buildType) : null);
-	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : desk ? Boolean(deskTag) : needsFollowUp ? Boolean(platformTag) : chosen?.nextTag.available === true);
+	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : app ? Boolean(appTag) : needsFollowUp ? Boolean(platformTag) : chosen?.nextTag.available === true);
 
 	$effect(() => {
 		if (open && !wasOpen) pickedCategory = initialCategory;
@@ -198,8 +201,12 @@
 				<div class="mt-4 flex justify-center"><Button variant="secondary" label="Go to Branches" href="/branches" /></div>
 			</div>
 		{:else}
-			<FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={pickedCategory} />
-			<FilterTabs label="Branch type" options={BRANCH_KIND_OPTIONS} bind:value={pickedBranchKind} />
+			<div class="flex overflow-x-auto [&>[role=radiogroup]]:min-w-full [&>[role=radiogroup]]:max-w-none"><FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={pickedCategory} /></div>
+			{#if hasStagingSite(category)}
+				<FilterTabs label="Branch type" options={BRANCH_KIND_OPTIONS} bind:value={pickedBranchKind} />
+			{:else}
+				<p class="text-caption text-text-2">{categoryLabel(category)} has no staging site, so it releases straight to production.</p>
+			{/if}
 			{#if filteredBranches.length}
 				<Select label="Branch" bind:value={branch} {options} disabled={creating} />
 			{:else}
@@ -210,7 +217,7 @@
 			{/if}
 			{#if needsFollowUp && chosen}
 				<div class="flex flex-col gap-2">
-					<p class="text-caption text-text-2">{desk ? `desk-v${chosen.version}` : `v${chosen.version}`} is already released in production. Choose patch or hotfix.</p>
+					<p class="text-caption text-text-2">{app ? `${app}-v${chosen.version}` : `v${chosen.version}`} is already released in production. Choose patch or hotfix.</p>
 					<FilterTabs label="Follow-up release" options={FOLLOW_UP_OPTIONS} bind:value={pickedFollowUp} />
 				</div>
 			{/if}
@@ -247,7 +254,7 @@
 						<dd class="text-text">{buildTypeLabel(buildType)}</dd>
 					{/if}
 					<dt class="text-text-3">Tag</dt>
-					<dd class="font-mono text-text">{native ? (nativeTag ?? 'Pick a version') : desk ? (deskTag ?? '—') : (platformTag ?? chosen.nextTag.tag)}</dd>
+					<dd class="font-mono text-text">{native ? (nativeTag ?? 'Pick a version') : app ? (appTag ?? '—') : (platformTag ?? chosen.nextTag.tag)}</dd>
 					<dt class="text-text-3">Head</dt>
 					<dd class="flex min-w-0 items-baseline gap-2">
 						<span class="shrink-0 font-mono text-text-2">{chosen.sha.slice(0, SHA_LENGTH)}</span>
@@ -255,7 +262,7 @@
 					</dd>
 					{#if !native}
 						<dt class="text-text-3">Previous tag</dt>
-						<dd class="font-mono text-text-2">{desk ? (deskPreviousTag ?? 'None yet') : (platformPreviousTag ?? chosen.previousTag ?? 'None yet')}</dd>
+						<dd class="font-mono text-text-2">{app ? (appPreviousTag ?? 'None yet') : (platformPreviousTag ?? chosen.previousTag ?? 'None yet')}</dd>
 					{/if}
 				</dl>
 				{#if category === 'platform' && !needsFollowUp && !chosen.nextTag.available}<p class="text-caption text-text-2">v{chosen.version} is already released.</p>{/if}

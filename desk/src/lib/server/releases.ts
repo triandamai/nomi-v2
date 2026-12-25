@@ -1,6 +1,7 @@
 import type { TransactionSql } from 'postgres';
 import { canApprove, canPublish, type Leaders } from '$lib/domain/release-rules';
-import { branchName, branchSuggestions, compareParsedTags, compareVersions, deskTagFor, formatVersion, nativeTagFor, nativeVersionProblem, nativeVersionSuggestions, nextPatchVersion, parseBranch, parseDeskTag, parseNativeTag, parseTag, parseVersion, previousDeskTag, previousNativeTag, previousTag, tagFor, type Environment, type BranchKind, type ReleaseFollowUp, type Version } from '$lib/domain/semver';
+import { categoryLabel, hasStagingSite } from '$lib/domain/release-view';
+import { appTagFor, branchName, branchSuggestions, compareParsedTags, compareVersions, formatVersion, nativeTagFor, nativeVersionProblem, nativeVersionSuggestions, nextPatchVersion, parseAppTag, parseBranch, parseNativeTag, parseTag, parseVersion, previousAppTag, previousNativeTag, previousTag, tagFor, type Environment, type BranchKind, type ReleaseFollowUp, type SingleApp, type Version } from '$lib/domain/semver';
 import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseAsset, ReleaseStatus, User } from '$lib/domain/types';
 import { sql } from './db';
 import { GitHubError, type GitHub } from './github';
@@ -173,8 +174,8 @@ export async function createBranch(gh: GitHub, kind: BranchKind, version: string
 
 export async function createDraft(gh: GitHub, input: DraftInput | { category: 'native'; branch: string; version: string; buildType?: 'release' | 'debug' }, user: User): Promise<Release> {
 	if (input.category === 'native') return createNativeDraft(gh, input.branch, input.version, input.buildType ?? 'release', user);
-	if (input.category === 'desk') return createDeskDraft(gh, input.branch, input.followUp, user);
-	return createPlatformDraft(gh, input.branch, input.followUp, user);
+	if (input.category === 'platform') return createPlatformDraft(gh, input.branch, input.followUp, user);
+	return createAppDraft(gh, input.category, input.branch, input.followUp, user);
 }
 
 const NATIVE_UNSIGNED_NOTICE = 'These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one.';
@@ -222,29 +223,30 @@ export async function nativeVersionOptions(gh: GitHub, environment: Environment)
 	return suggestions.filter((s) => nativeVersionProblem(parseVersion(s)!) === null);
 }
 
-async function createDeskDraft(gh: GitHub, branch: string, followUp: ReleaseFollowUp | undefined, user: User): Promise<Release> {
+async function createAppDraft(gh: GitHub, app: SingleApp, branch: string, followUp: ReleaseFollowUp | undefined, user: User): Promise<Release> {
 	const parsed = parseBranch(branch);
 	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
-	const [unfinished] = await sql()`SELECT id, tag FROM releases WHERE category = 'desk' AND branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
+	if (parsed.kind === 'staging') throw new ReleaseRefused(`${categoryLabel(app)} has no staging site. Pick a release/ branch.`);
+	const [unfinished] = await sql()`SELECT id, tag FROM releases WHERE category = ${app} AND branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
 	if (unfinished) {
-		const existingKind = parseDeskTag(unfinished.tag)?.followUp?.kind;
+		const existingKind = parseAppTag(app, unfinished.tag)?.followUp?.kind;
 		if (followUp && existingKind && existingKind !== followUp) {
 			throw new ReleaseRefused(`${unfinished.tag} is already drafted from ${branch}. Open that draft or delete it first.`);
 		}
 		return (await getRelease(unfinished.id))!;
 	}
 	const tags = await gh.listTags();
-	const { tag } = deskTagFor(parsed.kind, parsed.version, tags, followUp);
+	const { tag } = appTagFor(app, parsed.kind, parsed.version, tags, followUp);
 	const [existing] = await sql()`SELECT id, status FROM releases WHERE tag = ${tag}`;
 	if (existing?.status === 'published') throw new ReleaseRefused(`${tag} is already released.`);
 	if (existing) return (await getRelease(existing.id))!;
 	const head = await gh.branchHead(branch);
 	if (!head) throw missingBranch(branch);
-	const previous = previousDeskTag(tag, tags);
+	const previous = previousAppTag(app, tag, tags);
 	const notes = await gh.generateNotes(tag, head.sha, previous);
 	const [row] = await sql()`
 		INSERT INTO releases (category, environment, branch, version, tag, commit_sha, previous_tag, notes, created_by)
-		VALUES ('desk', ${ENVIRONMENT[parsed.kind]}, ${branch}, ${formatVersion(parsed.version)}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
+		VALUES (${app}, ${ENVIRONMENT[parsed.kind]}, ${branch}, ${formatVersion(parsed.version)}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
 		ON CONFLICT (tag) DO NOTHING RETURNING id`;
 	const id = row?.id ?? (await sql()`SELECT id FROM releases WHERE tag = ${tag}`)[0].id;
 	return (await getRelease(id))!;
@@ -338,6 +340,7 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 	try {
 		published = await withLockedRelease(id, async (tx, release) => {
 			if (release.status === 'published') throw new ReleaseRefused(`${release.tag} was just released by ${release.publishedByName}.`);
+			if (release.environment === 'staging' && !hasStagingSite(release.category)) throw new ReleaseRefused(`${categoryLabel(release.category)} has no staging site. Delete this draft and release from a release/ branch.`);
 			const editable = { ...release, status: editableStatus(release.status) };
 			const tagRef = `refs/tags/${release.tag}`;
 			const taggedSha = await gh.refSha(tagRef);
