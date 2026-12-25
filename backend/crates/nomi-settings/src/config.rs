@@ -467,9 +467,9 @@ pub fn settings_key() -> Option<[u8; 32]> {
 }
 
 /// What's saved for `def`. Without `key`, secrets are skipped (and the environment's used).
-pub async fn load(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
+pub async fn load(db: impl sqlx::PgExecutor<'_>, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
     let rows: Vec<(String, Option<String>, Option<Vec<u8>>)> =
-        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(pool).await?;
+        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(db).await?;
     let mut values = BTreeMap::new();
     for (name, value, sealed) in rows {
         let Some(field) = def.fields.iter().find(|f| f.name == name) else { continue };
@@ -684,11 +684,33 @@ pub async fn current(def: &'static SectionDef) -> Section {
         LastRead::MineToRefresh(section) => Some(section),
         LastRead::Never => None,
     };
-    let pool = pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
-    let saved = match pool {
+    let saved = match installed() {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
+    remember(def, saved, last)
+}
+
+/// `current` for code that already holds a connection: reading through the pool there waits for a
+/// second one, and on a full pool nobody gets it.
+pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return Ok(section),
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
+    let saved = match installed() {
+        Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
+        None => None,
+    };
+    Ok(remember(def, saved, last))
+}
+
+fn installed() -> Option<PgPool> {
+    pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
     let section = match (saved, last) {
         (Some(saved), _) => saved.with_env(process_env),
         (None, Some(last)) => last,
