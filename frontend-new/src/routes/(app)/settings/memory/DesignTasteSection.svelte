@@ -125,7 +125,7 @@
 	.dt-title {
 		margin: 0;
 		color: var(--nv-text);
-		font-size: var(--nv-text-md);
+		font-size: 16px;
 		font-weight: 500;
 	}
 
@@ -143,17 +143,13 @@
 		padding: 12px 8px 12px 16px;
 	}
 
-	.dt-row + .dt-row {
-		border-top: 1px solid var(--nv-border);
-	}
-
 	.dt-mark {
 		display: grid;
 		width: 28px;
 		height: 28px;
 		place-items: center;
-		border: 1px solid var(--nv-border-strong);
 		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface-2);
 		color: var(--nv-text-3);
 	}
 
@@ -191,8 +187,6 @@
 		align-items: center;
 		gap: 12px;
 		padding: 32px 16px;
-		border-radius: var(--nv-r-lg);
-		background: radial-gradient(50% 50% at 50% 50%, var(--nv-aura-4), transparent);
 		text-align: center;
 	}
 

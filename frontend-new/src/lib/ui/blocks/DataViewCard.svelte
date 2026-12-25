@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUpRight, Check, CheckSquare, Sparkles, Square } from '@lucide/svelte';
+	import { ArrowUpRight, Check, CheckSquare, Circle, Sparkles } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '../primitives/Badge.svelte';
 	import Button from '../primitives/Button.svelte';
@@ -210,7 +210,7 @@
 				<li class="dv-list-item" data-done={item.done ? 'true' : undefined}>
 					<span class="dv-marker" aria-hidden="true">
 						{#if listStyle === 'check'}
-							<Icon icon={item.done ? CheckSquare : Square} size={15} />
+							<Icon icon={item.done ? CheckSquare : Circle} size={15} />
 						{:else if listStyle === 'numbered'}
 							<span class="dv-num">{idx + 1}</span>
 						{:else}

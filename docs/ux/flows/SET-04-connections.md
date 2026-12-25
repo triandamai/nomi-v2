@@ -3,51 +3,55 @@
 - **Status:** `proposed`
 - **Domain:** SET
 - **Routes:** `/(app)/settings/connections`
-- **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`
+- **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`, `apps.rs`, `nomi-tools-apps`
 - **Preview:** `/settings/connections`
 - **Flow:** `docs/ux/flows/SET-04-connections.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** #681 (backend #680)
+- **E2E:** `e2e/backend/settings-connections.e2e.ts`
 
 ## User story
-As a builder, I want to connect Google Workspace, GitHub, Hevy and custom MCP servers and see what each can do, so that the crew works with my real tools.
+As a builder, I want to connect Google, GitHub, Hevy and design tools and see what each is for, so that the crew works with my real tools.
 
 ## Acceptance
-- Each connection shows status, account and the permissions it grants.
-- Disconnecting says which crew features stop working.
+- Every app in the OpenConnector directory can be searched and browsed by kind.
+- Each app says what it’s for, and the account once connected.
+- Disconnecting names who stops being able to use it.
+- A refused key or token says why and isn’t kept.
 
 ## Happy path
-1. Open `/(app)/settings/connections` (`GET /api/connections`, `GET /api/connections/github`) to view built-in integrations and custom MCP servers.
-2. Connect **Google Workspace** (unlocking **Tara** for Gmail, Calendar, Docs, Sheets, Drive), **GitHub** (OAuth or PAT, unlocking repo import in `APPS-02` and repo push export in `BUILD-07`), **Hevy** (unlocking **Raga** workout tracking), or add a **Custom MCP** endpoint for custom crew skills (`HOME-05`).
-3. Click **Disconnect** on any linked account to review which crew actions pause (e.g. "Tara will no longer read Calendar or draft Gmail replies") before confirming token revocation.
+1. Open Connections.
+2. Search for Notion, press Connect and sign in there.
+3. Connect GitHub with a token.
+4. Add a design tool by its address.
+5. Disconnect one, after reading what stops.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Disconnected tools display clear scope badges (`Gmail`, `Repos`, `Workouts`), which crew agent uses them, and a single **Connect** button. |
-| **Loading** | OAuth redirect or MCP capability handshake shows busy button state while verifying scopes and discovered tools. |
-| **Error** | Expired OAuth token or unreachable MCP server renders a plain-language `StateBanner` with **Reconnect** and zero raw HTTP codes. |
-| **Populated** | Connected cards show linked account identity (e.g. `budi@warungkopi.id`, `@budi-kopi`), granted scopes, active crew badges (**Tara**, **Koda**, **Raga**), and **Disconnect**. |
-| **Mobile** | 390px single-column integration cards with scope chips in the card body and full-width 44px `Connect` / `Disconnect` footer buttons. |
+| **Empty** | Every app with a Connect button. |
+| **Loading** | The button is busy while the key is checked. |
+| **Error** | The field says why the key was refused. |
+| **Populated** | GitHub connected as budi-santoso. |
+| **Mobile** | The same rows on their own screen. |
 
 ## Viewports
-- Desktop 1280×800: `SettingsShell` (`820px` column) with built-in integrations grid and Custom MCP list.
-- Tablet 820×1180: single-column cards inside Settings.
-- Mobile 390×844 and 320 reflow: stacked cards with bottom-sheet MCP / disconnect confirmation `Dialog`.
+- Desktop 1280×800: a large popup over the page the person was on, sections on the left.
+- Tablet 820×1180: the same popup, narrower.
+- Mobile 390×844 and 320 reflow: each section is its own screen with a way back.
 
 ## Components
-- `src/lib/ui/blocks/SettingsShell.svelte`
-- `src/lib/ui/primitives/Card.svelte`
-- `src/lib/ui/primitives/Badge.svelte`
-- `src/lib/ui/primitives/Button.svelte`
+- `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/SettingsScreen.svelte`
+- `src/lib/ui/blocks/SettingsGroup.svelte`
+- `src/lib/ui/blocks/SettingRow.svelte`
 - `src/lib/ui/primitives/Dialog.svelte`
-- `src/lib/ui/primitives/Input.svelte`
-- `src/lib/ui/blocks/StateBanner.svelte`
+- `src/lib/ui/primitives/Checkbox.svelte`
+- `src/lib/ui/blocks/ConfirmDialog.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: integration cards follow `$lib/ui` mobile-adaptive card footer geometry (scope badges in body, CTA in footer).
+- Ported from `$lib/ds`: none.
 - New in `$lib/ui`: none.
-- Route-local: `src/routes/(app)/settings/connections/+page.svelte`.
+- Route-local: `settings/connections/AppsSection.svelte`, `settings/connections/DesignToolsMcpSection.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light

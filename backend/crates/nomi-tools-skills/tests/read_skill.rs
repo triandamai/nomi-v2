@@ -28,8 +28,12 @@ async fn add(pool: &PgPool, user_id: Uuid, name: &str, references: Vec<Reference
     store::insert(&mut conn, user_id, CHEF, &validate(&text, references).unwrap(), Origin::Typed, None).await.unwrap().id
 }
 
+fn named(name: &str) -> Box<dyn Tool> {
+    tools(COPY).into_iter().find(|tool| tool.definition().name == name).unwrap()
+}
+
 fn tool() -> Box<dyn Tool> {
-    tools(COPY).pop().unwrap()
+    named("read_skill")
 }
 
 async fn read(pool: &PgPool, user_id: Uuid, input: serde_json::Value) -> Result<String, String> {
@@ -46,7 +50,7 @@ fn properties_and_not_offered_without_skills() {
     assert_eq!(t.approval(), nomi_tool::Approval::Never);
     assert_eq!(t.auto_offer(), nomi_tool::AutoOffer::Everyone);
     assert!(t.posts_activity());
-    assert!(t.offer(&OfferContext { reminder_targets: &[], mentions_files: false, skills: &[] }).is_none());
+    assert!(t.offer(&OfferContext { reminder_targets: &[], mentions_files: false, skills: &[], apps: &[] }).is_none());
 }
 
 #[test]
@@ -54,7 +58,7 @@ fn offer_lists_mine_before_builtin() {
     let mine = vec![SkillEntry { name: "menu".into(), description: "My own menu skill, for this week.".into() }];
     let merged = merged_index(BUILTIN, mine);
     assert_eq!(merged.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["menu", "plating"], "mine first; the shadowed built-in is gone");
-    let offered = tool().offer(&OfferContext { reminder_targets: &[], mentions_files: false, skills: &merged }).unwrap();
+    let offered = tool().offer(&OfferContext { reminder_targets: &[], mentions_files: false, skills: &merged, apps: &[] }).unwrap();
     assert!(offered.description.starts_with("Read one of your skills."));
     assert!(offered.description.contains("- menu: My own menu skill, for this week.\n- plating: How to plate a dish so it looks good."));
     assert!(!offered.description.contains("{index}"));
@@ -112,4 +116,18 @@ async fn other_users_skill_is_not_read(pool: PgPool) {
     add(&pool, other, "pantry", vec![]).await;
     let err = read(&pool, me, json!({"name": "pantry"})).await.unwrap_err();
     assert!(!err.contains("pantry,") && !err.contains("pantry\n"), "{err}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_saved_skill_asks_first_and_reaches_the_whole_crew(pool: PgPool) {
+    let me = user(&pool).await;
+    let save = named("save_skill");
+    assert!(save.asks_first());
+    let input = json!({"name": "Nota Harian", "description": "Use when the day's sales notes need to be written up.", "instructions": "# Nota harian\n\n1. List every sale."});
+    let mut conn = pool.acquire().await.unwrap();
+    save.execute(&mut conn, &ToolContext::new(Uuid::new_v4(), Uuid::new_v4(), me, "chitchat", "Nomi"), input.clone()).await.unwrap();
+    let again = save.execute(&mut conn, &ToolContext::new(Uuid::new_v4(), Uuid::new_v4(), me, "chitchat", "Nomi"), input).await;
+    assert!(again.is_err());
+    drop(conn);
+    assert!(read(&pool, me, json!({"name": "nota-harian"})).await.unwrap().contains("List every sale"));
 }

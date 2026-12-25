@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "INBOX-02",
   "route": "/(app)/settings/notifications",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-23T12:29:04.000Z",
   "sections": [
     {
       "id": "inbox-02-main",

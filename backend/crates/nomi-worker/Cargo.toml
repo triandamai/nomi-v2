@@ -21,6 +21,7 @@ nomi-llm = { path = "../nomi-llm" }
 nomi-embedding = { path = "../nomi-embedding" }
 nomi-attachments = { path = "../nomi-attachments" }
 nomi-payment = { path = "../nomi-payment" }
+nomi-tools-apps = { path = "../nomi-tools-apps" }
 nomi-usage = { path = "../nomi-usage" }
 nomi-mail = { path = "../nomi-mail" }
 nomi-i18n = { path = "../nomi-i18n" }
@@ -41,6 +42,7 @@ async-trait = "0.1"
 axum = { version = "0.7", features = ["ws"] }
 hex = "0.4"
 nomi-agent-chitchat = { path = "../nomi-agent-chitchat" }
+nomi-agent-money = { path = "../nomi-agent-money" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 nomi-test-support = { path = "../nomi-test-support" }
 tower = { version = "0.4", features = ["util"] }

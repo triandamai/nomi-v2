@@ -1,3 +1,5 @@
+import { m } from '$lib/paraglide/messages';
+
 export type CatalogApp = {
 	id: string;
 	name: string;
@@ -33,13 +35,6 @@ export type McpServersPayload = {
 };
 
 export type McpStatusKind = 'built_in' | 'connected' | 'expired' | 'not_connected';
-
-export type McpStatusMeta = {
-	kind: McpStatusKind;
-	label: string;
-	tone: 'neutral' | 'accent' | 'warn' | 'danger' | 'violet';
-	dot: boolean;
-};
 
 export type McpPresetItem = {
 	key: string;
@@ -90,25 +85,23 @@ const DISPLAY_LABELS: Record<string, string> = {
 	figma: 'Figma',
 };
 
-const MCP_ERROR_COPY: Record<string, string> = {
-	private_url: 'That server address isn’t reachable from Nomi. Use a public web address starting with https://.',
-	invalid_url: 'Enter a valid server address starting with https:// or http://.',
-	missing_url: 'Enter the server address before connecting.',
-	missing_name: 'Give this tool a short name (up to 80 characters).',
-	dcr_not_supported: 'This server doesn’t support automatic sign-in setup. Try adding it without sign-in instead.',
-	oauth_rejected: 'The server declined the sign-in request. Double-check the address and try again.',
-	oauth_unavailable: 'Couldn’t reach that server’s sign-in right now. Try again in a moment.',
-	too_many: 'You’ve reached the limit of 20 custom tools. Remove one before adding another.',
-	state_expired: 'That sign-in took too long and expired. Click Connect to try again.',
-	invalid_callback: 'The sign-in reply was incomplete. Click Connect to start over.',
-	already_added: 'That server address is already in your list.',
-	command_not_supported: 'Only remote web addresses are supported here. Enter an https:// link instead.',
-	invalid_origin: 'Couldn’t prepare the return link. Reload this page and try again.',
-	missing_origin: 'Couldn’t prepare the return link. Reload this page and try again.',
-	not_found: 'That connection was already removed.',
+const MCP_ERROR_COPY: Record<string, () => string> = {
+	private_url: m.mcp_error_private_url,
+	invalid_url: m.mcp_error_invalid_url,
+	missing_url: m.mcp_error_missing_url,
+	missing_name: m.mcp_error_missing_name,
+	dcr_not_supported: m.mcp_error_dcr_not_supported,
+	oauth_rejected: m.mcp_error_oauth_rejected,
+	oauth_unavailable: m.mcp_error_oauth_unavailable,
+	too_many: m.mcp_error_too_many,
+	state_expired: m.mcp_error_state_expired,
+	invalid_callback: m.mcp_error_invalid_callback,
+	already_added: m.mcp_error_already_added,
+	command_not_supported: m.mcp_error_command_not_supported,
+	invalid_origin: m.mcp_error_invalid_origin,
+	missing_origin: m.mcp_error_invalid_origin,
+	not_found: m.mcp_error_not_found,
 };
-
-const GENERIC_ERROR_COPY = 'Couldn’t finish that change. Please try again.';
 
 export function displayMcpLabel(name: string): string {
 	const key = name.trim().toLowerCase();
@@ -130,19 +123,6 @@ export function resolveServerStatus(server: McpServer): McpStatusKind {
 	if (server.status === 'expired') return 'expired';
 	if (server.connected || server.status === 'ok' || server.auth_kind === 'none') return 'connected';
 	return 'expired';
-}
-
-export function getMcpStatusMeta(kind: McpStatusKind): McpStatusMeta {
-	switch (kind) {
-		case 'built_in':
-			return { kind, label: 'Built-in · Ready', tone: 'accent', dot: true };
-		case 'connected':
-			return { kind, label: 'Connected', tone: 'accent', dot: true };
-		case 'expired':
-			return { kind, label: 'Needs reconnect', tone: 'warn', dot: true };
-		case 'not_connected':
-			return { kind, label: 'Not connected', tone: 'neutral', dot: false };
-	}
 }
 
 function ensureBuiltIn(recommended: RecommendedMcpServer[]): RecommendedMcpServer[] {
@@ -197,8 +177,8 @@ function isRawSlug(value: string): boolean {
 }
 
 export function mcpErrorMessage(code?: string, fallbackMessage?: string): string {
-	if (code && MCP_ERROR_COPY[code]) return MCP_ERROR_COPY[code];
+	if (code && MCP_ERROR_COPY[code]) return MCP_ERROR_COPY[code]();
 	const trimmed = fallbackMessage?.trim() ?? '';
 	if (trimmed && !isRawSlug(trimmed) && !MCP_ERROR_COPY[trimmed]) return trimmed;
-	return GENERIC_ERROR_COPY;
+	return m.mcp_error_other();
 }

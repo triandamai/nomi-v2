@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use crate::boat::{check_preview_url, plain_segment, shell_quote, transport_error};
 use crate::redact::redact;
 use crate::{
-    CreateSpec, ExecOutput, PreviewUrl, ProcessHandle, ProcessStatus, ResumeSpec, SandboxError,
-    SandboxId, SandboxInfo, SandboxProvider, SandboxState, Size, Ttl,
+    CheckpointInfo, CreateSpec, ExecOutput, NetworkPolicy, PreviewUrl, ProcessHandle, ProcessStatus,
+    ResumeSpec, SandboxError, SandboxId, SandboxInfo, SandboxProvider, SandboxState, Size, Ttl,
 };
 
 pub const DEFAULT_API_BASE: &str = "https://api.sprites.dev";
@@ -33,6 +33,9 @@ pub const MAX_LABELS: usize = 64;
 pub const MAX_NAME_LEN: usize = 64;
 pub const MAX_FS_CHUNK_BYTES: usize = 15 * 1024 * 1024;
 pub const LIST_PAGE_SIZE: u32 = 100;
+pub const CHECKPOINT_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_CHECKPOINT_ID_LEN: usize = 128;
+const MAX_CHECKPOINT_COMMENT_BYTES: usize = 512;
 const ERROR_BODY_PREVIEW_CHARS: usize = 200;
 
 #[derive(Clone)]
@@ -65,6 +68,10 @@ impl fmt::Debug for FlySpritesProvider {
     }
 }
 
+fn is_loopback(url: &reqwest::Url) -> bool {
+    url.host_str() == Some("127.0.0.1")
+}
+
 impl FlySpritesProvider {
     pub fn new(config: FlySpritesConfig, client: reqwest::Client) -> Self {
         let trimmed_base = config.base_url.trim().trim_end_matches('/');
@@ -89,6 +96,67 @@ impl FlySpritesProvider {
         } else {
             format!("Bearer {}", self.config.api_token)
         }
+    }
+
+    /// Authorization for a private Sprite service URL, which accepts the raw Sprites token as a
+    /// bearer token rather than the Fly API's `FlyV1` scheme.
+    pub fn preview_auth_header(&self) -> Result<reqwest::header::HeaderValue, SandboxError> {
+        let token = self.config.api_token.strip_prefix("FlyV1 ").unwrap_or(&self.config.api_token);
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| SandboxError::Refused("Sprites preview authorization is invalid".to_string()))
+    }
+
+    /// Verify the Sprite's saved private preview URL before any server-side use. A provider whose
+    /// own API is on this machine (a local fake) may also serve previews from this machine.
+    pub fn validate_preview_url(&self, preview_url: &str) -> Result<(), SandboxError> {
+        let base = reqwest::Url::parse(preview_url)
+            .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
+        if is_loopback(&base) && reqwest::Url::parse(&self.config.base_url).is_ok_and(|api| is_loopback(&api)) {
+            return Ok(());
+        }
+        let host = base.host_str().unwrap_or_default();
+        if base.scheme() != "https"
+            || !host.ends_with(".sprites.app")
+            || base.port().is_some()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(SandboxError::Refused(
+                "Sprites preview address is outside the provider domain".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Build a request to the Sprite's private preview service. The saved URL is provider output,
+    /// but validating its host here prevents a damaged database row from turning this proxy into
+    /// an arbitrary authenticated fetch.
+    pub fn preview_request(
+        &self,
+        preview_url: &str,
+        method: Method,
+        path_and_query: &str,
+        headers: reqwest::header::HeaderMap,
+        body: reqwest::Body,
+    ) -> Result<RequestBuilder, SandboxError> {
+        self.validate_preview_url(preview_url)?;
+        let base = reqwest::Url::parse(preview_url)
+            .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
+        if !path_and_query.starts_with('/') || path_and_query.starts_with("//") {
+            return Err(SandboxError::Refused("Sprites preview path is invalid".to_string()));
+        }
+        let target = base
+            .join(path_and_query)
+            .map_err(|_| SandboxError::Refused("Sprites preview path is invalid".to_string()))?;
+        if target.origin() != base.origin() {
+            return Err(SandboxError::Refused("Sprites preview target is invalid".to_string()));
+        }
+        Ok(self
+            .client
+            .request(method, target)
+            .headers(headers)
+            .header(AUTHORIZATION, self.preview_auth_header()?)
+            .body(body))
     }
 
     fn req(&self, method: Method, path: &str) -> RequestBuilder {
@@ -161,10 +229,11 @@ impl FlySpritesProvider {
         self.send_json(rb).await.map(|_| ())
     }
 
-    fn create_body(&self, name: &str, spec: &CreateSpec) -> Value {
+    fn create_body(&self, name: &str, spec: &CreateSpec, start: bool) -> Value {
         let (max_cpus, max_ram_gb) = size_resources(spec.size);
         let mut config = json!({
             "auto_idle": true,
+            "ephemeral_disk": false,
             "idle_timeout_ms": ttl_ms(spec.ttl).clamp(MIN_IDLE_MS, MAX_IDLE_MS),
             "max_cpus": max_cpus,
             "max_ram_gb": max_ram_gb,
@@ -175,9 +244,109 @@ impl FlySpritesProvider {
         json!({
             "name": name,
             "labels": encode_labels(&spec.labels),
-            "start": true,
-            "url_settings": { "auth": "public" },
+            "start": start,
+            "url_settings": { "auth": "sprite", "private_access": "org_users" },
             "config": config,
+        })
+    }
+
+    async fn create_sprite(
+        &self,
+        spec: &CreateSpec,
+        start: bool,
+    ) -> Result<(SandboxInfo, bool), SandboxError> {
+        let name = sprite_name_from_key(&spec.idempotency_key);
+        let rb = self
+            .req(Method::POST, "/v1/sprites")
+            .json(&self.create_body(&name, spec, start));
+        let resp = rb
+            .send()
+            .await
+            .map_err(|e| self.scrub(transport_error(e)))?;
+        let status = resp.status();
+        let retry_after = parse_retry_after(&resp);
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| self.scrub(transport_error(e)))?;
+        if status == StatusCode::CONFLICT {
+            return self.get(&SandboxId(name)).await.map(|info| (info, false));
+        }
+        if !status.is_success() {
+            return Err(self.scrub(map_http_error(status, retry_after, &text)));
+        }
+        let frames = parse_sprites_frames(&text);
+        if let Some(err_frame) = frames
+            .iter()
+            .find(|frame| frame["type"].as_str() == Some("error"))
+        {
+            return Err(self.scrub(map_error_frame(err_frame, retry_after)));
+        }
+        let sprite = frames
+            .into_iter()
+            .rev()
+            .find(|frame| frame.get("name").is_some() || frame.get("id").is_some())
+            .ok_or_else(|| {
+                SandboxError::Other("Sprites create returned no sprite payload".to_string())
+            })?;
+        parse_sprite(&sprite).map(|info| (info, true))
+    }
+
+    async fn send_progress(
+        &self,
+        rb: RequestBuilder,
+        operation: &str,
+    ) -> Result<Vec<Value>, SandboxError> {
+        let resp = rb
+            .timeout(CHECKPOINT_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| self.scrub(transport_error(error)))?;
+        let status = resp.status();
+        let retry_after = parse_retry_after(&resp);
+        let text = resp
+            .text()
+            .await
+            .map_err(|error| self.scrub(transport_error(error)))?;
+        if !status.is_success() {
+            return Err(self.scrub(map_http_error(status, retry_after, &text)));
+        }
+        let frames = parse_sprites_frames(&text);
+        if let Some(error_frame) = frames
+            .iter()
+            .find(|frame| frame["type"].as_str() == Some("error"))
+        {
+            return Err(self.scrub(map_error_frame(error_frame, retry_after)));
+        }
+        if !frames
+            .iter()
+            .any(|frame| frame["type"].as_str() == Some("complete"))
+        {
+            return Err(SandboxError::Other(format!(
+                "Sprites {operation} returned without a completion frame"
+            )));
+        }
+        Ok(frames)
+    }
+
+    async fn get_checkpoint(
+        &self,
+        id: &SandboxId,
+        checkpoint_id: &str,
+    ) -> Result<CheckpointInfo, SandboxError> {
+        let path = checkpoint_path(id, checkpoint_id, "")?;
+        let body = self.send_json(self.req(Method::GET, &path)).await?;
+        let returned_id = body["id"].as_str().ok_or_else(|| {
+            SandboxError::Other("Sprites checkpoint response had no id".to_string())
+        })?;
+        if returned_id != checkpoint_id {
+            return Err(SandboxError::Other(
+                "Sprites returned a different checkpoint id".to_string(),
+            ));
+        }
+        Ok(CheckpointInfo {
+            id: returned_id.to_string(),
+            comment: body["comment"].as_str().map(str::to_string),
         })
     }
 }
@@ -337,6 +506,78 @@ fn sprite_path(id: &SandboxId, rest: &str) -> Result<String, SandboxError> {
         return Err(SandboxError::Refused("not a valid sprite name".to_string()));
     }
     Ok(format!("/v1/sprites/{}{rest}", id.0))
+}
+
+fn checkpoint_path(
+    id: &SandboxId,
+    checkpoint_id: &str,
+    rest: &str,
+) -> Result<String, SandboxError> {
+    validate_checkpoint_id(checkpoint_id)?;
+    sprite_path(id, &format!("/checkpoints/{checkpoint_id}{rest}"))
+}
+
+fn validate_checkpoint_id(checkpoint_id: &str) -> Result<(), SandboxError> {
+    let bytes = checkpoint_id.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() > MAX_CHECKPOINT_ID_LEN
+        || !bytes[0].is_ascii_alphanumeric()
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'))
+    {
+        return Err(SandboxError::Refused(
+            "not a valid Sprites checkpoint id".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_network_policy(policy: &NetworkPolicy) -> Result<(), SandboxError> {
+    if policy.rules.is_empty() {
+        return Err(SandboxError::Refused(
+            "network policy must contain at least one egress rule".to_string(),
+        ));
+    }
+    for rule in &policy.rules {
+        let action = rule.get("action").and_then(Value::as_str);
+        let has_selector = ["domain", "address", "include"].iter().any(|key| {
+            rule.get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+        });
+        let allows_all = matches!(action, None | Some("allow"))
+            && (rule["domain"].as_str() == Some("*")
+                || matches!(rule["address"].as_str(), Some("0.0.0.0/0" | "::/0")));
+        if !rule.is_object()
+            || !matches!(action, None | Some("allow"))
+            || !has_selector
+            || allows_all
+        {
+            return Err(SandboxError::Refused(
+                "network policy rules support only allow destinations and must be restricted"
+                    .to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn normalize_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
+    NetworkPolicy {
+        rules: policy
+            .rules
+            .iter()
+            .map(|rule| {
+                let mut normalized = rule.clone();
+                if let Some(fields) = normalized.as_object_mut() {
+                    fields.remove("action");
+                    fields.remove("protocol");
+                }
+                normalized
+            })
+            .collect(),
+    }
 }
 
 fn proc_id(handle: &ProcessHandle) -> Result<&str, SandboxError> {
@@ -536,30 +777,39 @@ fn format_keep_awake_until(resp: &Value) -> Option<String> {
 #[async_trait]
 impl SandboxProvider for FlySpritesProvider {
     async fn create(&self, spec: CreateSpec) -> Result<SandboxInfo, SandboxError> {
-        let name = sprite_name_from_key(&spec.idempotency_key);
-        let rb = self
-            .req(Method::POST, "/v1/sprites")
-            .json(&self.create_body(&name, &spec));
-        let resp = rb.send().await.map_err(|e| self.scrub(transport_error(e)))?;
-        let status = resp.status();
-        let retry_after = parse_retry_after(&resp);
-        let text = resp.text().await.map_err(|e| self.scrub(transport_error(e)))?;
-        if status == StatusCode::CONFLICT {
-            return self.get(&SandboxId(name)).await;
+        self.create_sprite(&spec, true).await.map(|(info, _)| info)
+    }
+
+    async fn create_with_network_policy(
+        &self,
+        spec: CreateSpec,
+        policy: NetworkPolicy,
+    ) -> Result<SandboxInfo, SandboxError> {
+        validate_network_policy(&policy)?;
+        let policy = normalize_network_policy(&policy);
+        let (mut info, created) = self.create_sprite(&spec, false).await?;
+        let current_policy = if created {
+            None
+        } else {
+            Some(match self.get_network_policy(&info.id).await {
+                Ok(policy) => policy,
+                Err(SandboxError::NotFound) => NetworkPolicy { rules: Vec::new() },
+                Err(error) => return Err(error),
+            })
+        };
+        let policy_changed = current_policy.as_ref() != Some(&policy);
+
+        if info.state == SandboxState::Running && (created || policy_changed) {
+            self.stop(&info.id, false).await?;
+            info.state = SandboxState::Stopped;
         }
-        if !status.is_success() {
-            return Err(self.scrub(map_http_error(status, retry_after, &text)));
+        if policy_changed {
+            self.set_network_policy(&info.id, policy).await?;
         }
-        let frames = parse_sprites_frames(&text);
-        if let Some(err_frame) = frames.iter().find(|f| f["type"].as_str() == Some("error")) {
-            return Err(self.scrub(map_error_frame(err_frame, retry_after)));
+        if info.state != SandboxState::Running {
+            info = self.resume(&info.id, ResumeSpec { ttl: spec.ttl }).await?;
         }
-        let sprite = frames
-            .into_iter()
-            .rev()
-            .find(|f| f.get("name").is_some() || f.get("id").is_some())
-            .ok_or_else(|| SandboxError::Other("Sprites create returned no sprite payload".to_string()))?;
-        parse_sprite(&sprite)
+        Ok(info)
     }
 
     async fn get(&self, id: &SandboxId) -> Result<SandboxInfo, SandboxError> {
@@ -865,7 +1115,9 @@ impl SandboxProvider for FlySpritesProvider {
         let updated = self
             .send_json(
                 self.req(Method::PUT, &sprite_path(id, "")?)
-                    .json(&json!({ "url_settings": { "auth": "public" } })),
+                    .json(&json!({
+                        "url_settings": { "auth": "sprite", "private_access": "org_users" }
+                    })),
             )
             .await?;
         let url = match updated["url"].as_str() {
@@ -880,5 +1132,104 @@ impl SandboxProvider for FlySpritesProvider {
         };
         check_preview_url(&url)?;
         Ok(PreviewUrl { url })
+    }
+
+    async fn create_checkpoint(
+        &self,
+        id: &SandboxId,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<CheckpointInfo, SandboxError> {
+        validate_checkpoint_id(checkpoint_id)?;
+        if comment.is_some_and(|comment| comment.len() > MAX_CHECKPOINT_COMMENT_BYTES) {
+            return Err(SandboxError::Refused(
+                "Sprites checkpoint comment exceeds 512 UTF-8 bytes".to_string(),
+            ));
+        }
+        let path = sprite_path(id, "/checkpoint")?;
+        let mut body = json!({ "id": checkpoint_id });
+        if let Some(comment) = comment {
+            body["comment"] = Value::String(comment.to_string());
+        }
+        let response = self
+            .req(Method::POST, &path)
+            .json(&body)
+            .timeout(CHECKPOINT_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| self.scrub(transport_error(error)))?;
+        let status = response.status();
+        let retry_after = parse_retry_after(&response);
+        let text = response
+            .text()
+            .await
+            .map_err(|error| self.scrub(transport_error(error)))?;
+        if !status.is_success() {
+            let parsed = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+            let (code, _) = extract_error_code_and_message(&parsed, &text);
+            if status == StatusCode::CONFLICT && code == "checkpoint_already_exists" {
+                return self.get_checkpoint(id, checkpoint_id).await;
+            }
+            return Err(self.scrub(map_http_error(status, retry_after, &text)));
+        }
+        let frames = parse_sprites_frames(&text);
+        if let Some(error_frame) = frames
+            .iter()
+            .find(|frame| frame["type"].as_str() == Some("error"))
+        {
+            let (code, _) = extract_error_code_and_message(error_frame, "");
+            if code == "checkpoint_already_exists" {
+                return self.get_checkpoint(id, checkpoint_id).await;
+            }
+            return Err(self.scrub(map_error_frame(error_frame, retry_after)));
+        }
+        if !frames
+            .iter()
+            .any(|frame| frame["type"].as_str() == Some("complete"))
+        {
+            return Err(SandboxError::Other(
+                "Sprites checkpoint returned without a completion frame".to_string(),
+            ));
+        }
+        Ok(CheckpointInfo {
+            id: checkpoint_id.to_string(),
+            comment: comment.map(str::to_string),
+        })
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        id: &SandboxId,
+        checkpoint_id: &str,
+    ) -> Result<(), SandboxError> {
+        let path = checkpoint_path(id, checkpoint_id, "/restore")?;
+        self.send_progress(self.req(Method::POST, &path), "checkpoint restore")
+            .await
+            .map(|_| ())
+    }
+
+    async fn get_network_policy(&self, id: &SandboxId) -> Result<NetworkPolicy, SandboxError> {
+        let path = sprite_path(id, "/policy/network")?;
+        let body = self.send_json(self.req(Method::GET, &path)).await?;
+        let rules = body["rules"].as_array().cloned().ok_or_else(|| {
+            SandboxError::Other("Sprites network policy response had no rules".to_string())
+        })?;
+        Ok(normalize_network_policy(&NetworkPolicy { rules }))
+    }
+
+    async fn set_network_policy(
+        &self,
+        id: &SandboxId,
+        policy: NetworkPolicy,
+    ) -> Result<(), SandboxError> {
+        validate_network_policy(&policy)?;
+        let policy = normalize_network_policy(&policy);
+        let path = sprite_path(id, "/policy/network")?;
+        self.send_json(
+            self.req(Method::POST, &path)
+                .json(&json!({ "rules": policy.rules })),
+        )
+        .await
+        .map(|_| ())
     }
 }

@@ -63,13 +63,5 @@ jobs:
       - name: Build
         run: npm run build
 
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: refs/Dockerfile
-          push: false
-          cache-from: type=gha,scope=refs
-          cache-to: type=gha,mode=max,scope=refs
+      - name: Pack the Cloudflare Worker
+        run: npm run build:worker && npx wrangler deploy --dry-run

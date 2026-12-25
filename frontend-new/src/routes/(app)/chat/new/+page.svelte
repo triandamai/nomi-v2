@@ -264,7 +264,6 @@
 	usage={data.usage}
 	crew={data.crew.rows}
 	streaming={busy}
-	showBottomBar={false}
 >
 	{#snippet topbar()}
 		{#if !phone.current}

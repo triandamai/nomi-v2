@@ -104,7 +104,7 @@ pub static RULES: &[CraftRule] = &[
     },
     CraftRule {
         slug: "eyebrow_labels",
-        lesson: "Skip small tracked uppercase labels above headings; let the heading carry the section.",
+        lesson: "Skip small tracked uppercase labels above headings unless the design's idea needs them; let the heading carry the section.",
         said_by: &["Taste (eyebrow spam)"],
     },
     CraftRule {

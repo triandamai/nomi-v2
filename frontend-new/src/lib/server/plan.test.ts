@@ -11,14 +11,15 @@ const eventWith = (answer: Parameters<typeof fakeBackend>[0]) => {
 };
 
 describe('Plan & usage on the server', () => {
-	it('loads the month asked for, the plans, the person’s own keys and when they joined', async () => {
+	it('loads the month asked for, the plans, the lengths to pay for, the subscription and the payments', async () => {
 		const { backend, event } = eventWith((call) => {
 			if (call.url.includes('/api/usage')) return json({ month: '2026-09' });
 			if (call.url.endsWith('/api/plans')) return json({ plans: [], current_plan_id: 'p1' });
-			if (call.url.endsWith('/api/llm/connections')) return json({ connections: [{ id: 'k1' }] });
-			return json({ joined_at: '2026-07-14T00:00:00Z' });
+			if (call.url.endsWith('/api/billing/terms')) return json([{ id: 't1', months: 1, discount_percent: 0 }]);
+			if (call.url.endsWith('/api/billing/subscription')) return json({ paid_until: null, auto_renew: true, lapsed: false });
+			return json([{ id: 'pay1' }]);
 		});
-		expect(await loadPlan(event, '2026-09')).toEqual({ usage: { month: '2026-09' }, plans: { plans: [], current_plan_id: 'p1' }, keys: [{ id: 'k1' }], joinedAt: '2026-07-14T00:00:00Z' });
+		expect(await loadPlan(event, '2026-09')).toEqual({ usage: { month: '2026-09' }, plans: { plans: [], current_plan_id: 'p1' }, terms: [{ id: 't1', months: 1, discount_percent: 0 }], subscription: { paid_until: null, auto_renew: true, lapsed: false }, payments: [{ id: 'pay1' }] });
 		expect(backend.calls.map((call) => call.url)).toContain('http://api.test/api/usage?month=2026-09');
 	});
 
@@ -30,7 +31,7 @@ describe('Plan & usage on the server', () => {
 
 	it('leaves out what fails beside the usage, and says it couldn’t load without the usage', async () => {
 		const partial = eventWith((call) => (call.url.includes('/api/usage') ? json({ month: '2026-10' }) : new Response('', { status: 500 })));
-		expect(await loadPlan(partial.event, null)).toEqual({ usage: { month: '2026-10' }, plans: null, keys: null, joinedAt: null });
+		expect(await loadPlan(partial.event, null)).toEqual({ usage: { month: '2026-10' }, plans: null, terms: [], subscription: null, payments: [] });
 		const down = eventWith(() => 'unreachable');
 		expect(await loadPlan(down.event, null)).toBeNull();
 	});

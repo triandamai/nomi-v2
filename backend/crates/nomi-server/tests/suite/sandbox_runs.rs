@@ -325,6 +325,89 @@ async fn runs_wait_until_the_sandbox_has_the_current_files(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn checkpoint_operations_run_in_the_worker_and_restore_resyncs_canonical_files(pool: PgPool) {
+    let f = fixture(pool).await;
+    f.provider
+        .write_file(&f.sandbox, "/home/user/project/src/page.svelte", b"before")
+        .await
+        .unwrap();
+    sqlx::query("UPDATE project_sandboxes SET synced_version = 4, synced_manifest = '{\"src/page.svelte\":\"old\"}', deps_hash = 'old-hash' WHERE project_id = $1")
+        .bind(f.project)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+
+    let created = f
+        .queue(
+            "__nomi_workspace_checkpoint",
+            &["create", "before-refactor", "Before the refactor"],
+            20,
+        )
+        .await;
+    f.steps().execute_pending(f.project, &f.sandbox).await;
+    assert_eq!(f.run(created).await.0, "done");
+    assert!(f.run(created).await.2.unwrap().contains("before-refactor"));
+    assert!(
+        f.execs().is_empty(),
+        "checkpoint actions must not become shell commands"
+    );
+
+    f.provider
+        .write_file(&f.sandbox, "/home/user/project/src/page.svelte", b"after")
+        .await
+        .unwrap();
+    let restored = f
+        .queue(
+            "__nomi_workspace_checkpoint",
+            &["restore", "before-refactor"],
+            10,
+        )
+        .await;
+    f.steps().execute_pending(f.project, &f.sandbox).await;
+    assert_eq!(f.run(restored).await.0, "done");
+    assert_eq!(
+        f.provider
+            .files(&f.sandbox)
+            .get("/home/user/project/src/page.svelte")
+            .unwrap(),
+        b"before"
+    );
+    let (synced_version, synced_manifest, deps_hash): (i64, serde_json::Value, Option<String>) =
+        sqlx::query_as("SELECT synced_version, synced_manifest, deps_hash FROM project_sandboxes WHERE project_id = $1")
+            .bind(f.project)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(synced_version, -1);
+    assert_eq!(synced_manifest, json!({}));
+    assert_eq!(deps_hash, None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn browser_runtime_cannot_claim_workspace_checkpoint_operations(pool: PgPool) {
+    let f = fixture(pool).await;
+    let shell = f.queue("npm", &["run", "check"], 20).await;
+    let checkpoint = f
+        .queue(
+            "__nomi_workspace_checkpoint",
+            &["create", "checkpoint-1"],
+            10,
+        )
+        .await;
+
+    let mut conn = f.pool.acquire().await.unwrap();
+    let claimed = nomi_agent_coding::runtime::claim_runs(&mut conn, f.project)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        claimed.iter().map(|run| run.id).collect::<Vec<_>>(),
+        vec![shell]
+    );
+    assert_eq!(f.run(checkpoint).await.0, "pending");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn sandbox_does_not_claim_runs_while_a_browser_page_is_online(pool: PgPool) {
     let f = fixture(pool).await;
     let first = f.queue("npm", &["run", "check"], 2).await;

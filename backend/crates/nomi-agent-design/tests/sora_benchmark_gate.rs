@@ -606,6 +606,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "warm-editorial".into(),
             name: "Warm Editorial".into(),
+            idea: None,
             summary: "Editorial coffee house warmth.".into(),
             rationale: "Inviting morning craft".into(),
             trade_offs: vec!["Lower information density".into()],
@@ -623,6 +624,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "clean-swiss".into(),
             name: "Clean Swiss".into(),
+            idea: None,
             summary: "High-precision monochrome grid.".into(),
             rationale: "Crisp speed for repeat checkout".into(),
             trade_offs: vec!["More utilitarian feel".into()],
@@ -640,6 +642,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "obsidian-craft".into(),
             name: "Obsidian Craft".into(),
+            idea: None,
             summary: "Dark studio espresso bar.".into(),
             rationale: "Distinctive evening specialty mood".into(),
             trade_offs: vec!["Dark mode default".into()],

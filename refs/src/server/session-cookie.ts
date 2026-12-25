@@ -3,8 +3,8 @@ import { endSession, startSession } from './accounts';
 
 export const SESSION_COOKIE = 'refs_session';
 
-export async function openSession(cookies: Cookies, personId: number): Promise<void> {
-	const { token, expiresAt } = await startSession(personId);
+export async function openSession(cookies: Cookies, personId: number, days?: number): Promise<void> {
+	const { token, expiresAt } = await startSession(personId, days);
 	cookies.set(SESSION_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', expires: expiresAt });
 }
 

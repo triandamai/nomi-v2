@@ -3,6 +3,7 @@
 //! change to it applies the next time Nomi starts.
 
 use nomi_settings::config;
+use serde_json::json;
 
 /// S3 as saved in Admin → Configuration, field by field over the environment's `S3_*` and
 /// `AWS_*`; `None` keeps files on disk.
@@ -141,6 +142,9 @@ pub struct SandboxConfig {
     pub backend: SandboxBackend,
     pub api_base: String,
     pub api_key: String,
+    /// Admin's restricted HTTPS destinations for Fly Sprites; absent only while the worker is
+    /// winding down existing sandboxes because Fly is not ready to create or resume.
+    pub network_policy: Option<nomi_sandbox::NetworkPolicy>,
     pub size: nomi_sandbox::Size,
     pub idle_stop_secs: u64,
     /// The provider-side auto-stop asked on every create, resume and extension, in seconds.
@@ -211,6 +215,18 @@ fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, S
 
 fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
     let (backend, api_base, api_key) = parse_backend(section)?;
+    let network_policy = match &backend {
+        SandboxBackend::Fly { .. } => section
+            .get("fly_egress_domains")
+            .filter(|domains| !domains.trim().is_empty())
+            .map(|domains| nomi_sandbox::NetworkPolicy {
+                rules: config::parse_domain_list(Some(&domains))
+                    .into_iter()
+                    .map(|domain| json!({ "domain": domain, "port": 443 }))
+                    .collect(),
+            }),
+        _ => None,
+    };
     let size = match section.get("size").as_deref() {
         Some("default") => nomi_sandbox::Size::Default,
         Some("large") => nomi_sandbox::Size::Large,
@@ -222,6 +238,7 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         backend,
         api_base,
         api_key,
+        network_policy,
         size,
         idle_stop_secs: section.number("idle_stop_secs").unwrap_or(DEFAULT_IDLE_STOP_SECS),
         auto_stop_secs: section.number("auto_stop_secs").unwrap_or(DEFAULT_AUTO_STOP_SECS).max(MIN_AUTO_STOP_SECS),
@@ -261,6 +278,11 @@ pub async fn support_feature_enabled_for_pool(pool: &sqlx::PgPool, settings_key:
         }
         Err(_) => support_feature_enabled_for(user_id).await,
     }
+}
+
+pub async fn community_url() -> Option<String> {
+    let url = config::current(&config::COMMUNITY).await.get("discord_url")?.trim().to_string();
+    url.starts_with("https://").then_some(url)
 }
 
 pub const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 300;
@@ -358,6 +380,9 @@ pub struct BuildRunnerSettings {
     pub timeout_secs: u64,
     pub shipyard_builder_url: Option<String>,
     pub shipyard_builder_key: Option<String>,
+    pub shipyard_registry_url: Option<String>,
+    pub shipyard_registry_key: Option<String>,
+    pub shipyard_registry_repository: Option<String>,
 }
 
 pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
@@ -366,6 +391,9 @@ pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettin
         timeout_secs: section.number("timeout_secs").unwrap_or(DEFAULT_BUILD_TIMEOUT_SECS),
         shipyard_builder_url: section.get("shipyard_builder_url").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         shipyard_builder_key: section.get("shipyard_builder_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_url: section.get("shipyard_registry_url").map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_key: section.get("shipyard_registry_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_repository: section.get("shipyard_registry_repository").map(|s| s.trim().trim_matches('/').to_string()).filter(|s| !s.is_empty()),
     }
 }
 
@@ -638,12 +666,36 @@ mod tests {
             ("provider", "fly"),
             ("fly_enabled", "on"),
             ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org,github.com"),
             ("fly_image", "ubuntu:24.04"),
         ]);
         let fly_cfg = sandbox_from_section(&fly_on).unwrap();
         assert_eq!(fly_cfg.backend.name(), "fly");
         assert_eq!(fly_cfg.api_key, "fm2_tok");
         assert_eq!(fly_cfg.api_base, nomi_sandbox::fly_sprites::DEFAULT_API_BASE);
+        assert_eq!(
+            fly_cfg.network_policy,
+            Some(nomi_sandbox::NetworkPolicy {
+                rules: vec![
+                    json!({ "domain": "registry.npmjs.org", "port": 443 }),
+                    json!({ "domain": "github.com", "port": 443 }),
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn fly_credentials_remain_available_to_stop_workspaces_without_an_egress_policy() {
+        let fly_without_policy = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+        ]);
+
+        assert!(sandbox_from_section(&fly_without_policy).is_none());
+        let credentials = parse_sandbox(&fly_without_policy).expect("the worker can still stop Fly Sprites");
+        assert_eq!(credentials.api_key, "fm2_tok");
+        assert!(credentials.network_policy.is_none());
     }
 
     #[test]

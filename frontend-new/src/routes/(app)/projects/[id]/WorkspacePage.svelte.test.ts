@@ -494,12 +494,11 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await toolsTrigger.click();
 		const tabletTools = page.getByRole('navigation', { name: 'Project tools' });
 		await expect.element(tabletTools).toBeVisible();
-		expect(Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
+		await expect.poll(() => Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
 		const scrim = container.querySelector('.as-scrim') as HTMLElement | null;
 		expect(scrim).not.toBeNull();
 		scrim!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-		await tick();
-		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
+		await expect.poll(() => container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
 
 		await toolsTrigger.click();
 		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
@@ -757,14 +756,15 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
 
 		const rootEl = container.querySelector('[data-nv-root]') as HTMLElement;
-		const themeBtn = container.querySelector('button[aria-label="Switch to light theme"]') as HTMLButtonElement | null;
-		expect(themeBtn).not.toBeNull();
+		const surface = () => getComputedStyle(rootEl).backgroundColor;
+		const dark = surface();
 		rootEl.setAttribute('data-theme', 'light');
 		await new Promise((r) => setTimeout(r, 30));
-		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to dark theme');
+		expect(rootEl.getAttribute('data-theme')).toBe('light');
+		expect(surface()).not.toBe(dark);
 		document.documentElement.setAttribute('data-theme', 'dark');
 		await new Promise((r) => setTimeout(r, 30));
-		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to light theme');
+		expect(rootEl.getAttribute('data-theme')).toBe('dark');
 		document.documentElement.removeAttribute('data-theme');
 
 		await page.viewport(820, 1180);

@@ -2,15 +2,14 @@
   "version": 1,
   "storyId": "SET-06",
   "route": "/(app)/settings/workspaces",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-06-main",
-      "title": "SET-06 — Workspaces, UU PDP Full Data Export (nomi-data.zip) & Account Deletion",
+      "title": "SET-06 — Workspaces",
       "frameIds": [
         "set-06-list",
         "set-06-detail",
-        "set-06-export",
         "set-06-mobile"
       ]
     }
@@ -18,7 +17,7 @@
   "frames": [
     {
       "id": "set-06-list",
-      "name": "1 · Workspaces Directory (/settings/workspaces)",
+      "name": "1 · Workspace settings",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -27,7 +26,7 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/workspaces",
-      "caption": "All personal and team workspaces with roles and project counts.",
+      "caption": "Pick the workspace at the top; its people are right below.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-06/workspaces-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-06/workspaces-desktop-light.webp"
@@ -35,7 +34,7 @@
     },
     {
       "id": "set-06-detail",
-      "name": "2 · Team Members & Roles (/settings/workspaces/org-2)",
+      "name": "2 · General",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -43,42 +42,25 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/settings/workspaces/org-2",
-      "caption": "Invite teammates, adjust owner/admin/member roles, and manage pending invites.",
+      "liveRoute": "/settings/workspaces",
+      "caption": "Rename it, leave it or close it.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-06/workspace-detail-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-06/workspace-detail-desktop-light.webp"
       }
     },
     {
-      "id": "set-06-export",
-      "name": "3 · UU PDP Data Export & 30-Day Grace Deletion (/settings/legal)",
+      "id": "set-06-mobile",
+      "name": "Phone · Members",
       "x": 2840,
       "y": 0,
-      "width": 1280,
-      "height": 800,
-      "state": "populated",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/settings/legal",
-      "caption": "Download async nomi-data.zip archive or initiate 30-day restorable account deletion.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/AUTH-07/legal-settings-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/AUTH-07/legal-settings-desktop-light.webp"
-      }
-    },
-    {
-      "id": "set-06-mobile",
-      "name": "Mobile · Workspace Members (390px)",
-      "x": 1420,
-      "y": 940,
       "width": 390,
       "height": 844,
       "state": "mobile",
       "viewport": "mobile",
       "platform": "web",
-      "liveRoute": "/settings/workspaces/org-2",
-      "caption": "390px mobile workspace member management.",
+      "liveRoute": "/settings/workspaces",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-06/workspaces-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-06/workspaces-mobile-light.webp"
@@ -92,31 +74,17 @@
       "toFrameId": "set-06-detail",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Open Warung Kopi Team",
-      "kind": "happy",
-      "fromHotspot": {
-        "rx": 0.911,
-        "ry": 0.431,
-        "targetLabel": "Create a workspace For a team, a client or a side bu"
-      }
+      "label": "One workspace",
+      "kind": "happy"
     },
     {
       "id": "set-06-e2",
       "fromFrameId": "set-06-detail",
-      "toFrameId": "set-06-export",
+      "toFrameId": "set-06-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Export data / Delete account",
-      "kind": "branch"
-    },
-    {
-      "id": "set-06-e3",
-      "fromFrameId": "set-06-detail",
-      "toFrameId": "set-06-mobile",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

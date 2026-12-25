@@ -297,35 +297,20 @@ pub async fn load_profile_data(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Pro
     ];
 
     #[allow(clippy::type_complexity)]
-    let showcase_rows: Vec<(Uuid, String, Option<String>, String, Option<String>, Option<i64>)> = if !showcase_project_ids.is_empty() {
-        sqlx::query_as(
-            "SELECT p.id, p.name, p.description, p.status, \
-                    (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
-                    (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
-             FROM projects p \
-             WHERE p.id = ANY($1) AND p.user_id = $2 \
+    let showcase_rows: Vec<(Uuid, String, Option<String>, String, Option<String>, Option<i64>)> = sqlx::query_as(
+        "SELECT p.id, p.name, p.description, p.status, \
+                (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
+                (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
+         FROM projects p \
+         WHERE p.id = ANY($1) AND p.user_id = $2 \
+         ORDER BY array_position($1, p.id) \
              LIMIT 3",
-        )
-        .bind(&showcase_project_ids)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default()
-    } else {
-        sqlx::query_as(
-            "SELECT p.id, p.name, p.description, p.status, \
-                    (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
-                    (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
-             FROM projects p \
-             WHERE p.user_id = $1 \
-             ORDER BY p.updated_at DESC \
-             LIMIT 3",
-        )
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default()
-    };
+    )
+    .bind(&showcase_project_ids)
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
 
     let showcase_projects: Vec<ShowcaseProject> = showcase_rows
         .into_iter()

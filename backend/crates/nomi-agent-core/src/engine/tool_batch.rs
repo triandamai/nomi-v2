@@ -34,11 +34,25 @@ pub fn is_gateable(catalog: Option<&ToolCatalog>, tool_name: &str) -> bool {
     !UNGATED_LOOP_TOOLS.contains(&tool_name) && catalog.and_then(|c| c.get(tool_name)).map_or(true, |t| t.approval() == Approval::Checked)
 }
 
+pub fn asks_first(catalog: Option<&ToolCatalog>, tool_name: &str) -> bool {
+    catalog.and_then(|c| c.get(tool_name)).is_some_and(|t| t.asks_first())
+}
+
 fn changes_design(tool_name: &str) -> bool {
     matches!(tool_name, "propose_directions" | "generate_visual_directions" | "save_preview" | "patch_preview" | "approve_version")
 }
 
 pub(super) fn describe_pending_action(tool_name: &str, input: &serde_json::Value, locale: Locale) -> String {
+    if tool_name == nomi_tools_apps::CHANGE_APP_TOOL_NAME {
+        if let Some((app, action)) = nomi_tools_apps::describe(input) {
+            return locale.tf("engine.approve_app", &[("app", &app), ("action", &action)]);
+        }
+    }
+    if tool_name == nomi_tools_skills::SAVE_SKILL_TOOL_NAME {
+        if let Some(name) = input.get("name").and_then(|v| v.as_str()) {
+            return locale.tf("engine.approve_skill", &[("name", &name.replace('-', " "))]);
+        }
+    }
     let path = input.get("path").and_then(|v| v.as_str());
     match (tool_name, path) {
         ("delete_file", Some(path)) => locale.tf("engine.approve_delete", &[("path", path)]),
@@ -204,7 +218,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 Some(Level::Never) | Some(Level::Allow) => continue,
                 // Always the card, unless this very call was decided in this chat just now.
                 Some(Level::Ask) => permissions::session_decision(conn, user_id, session_id, name, input).await.unwrap_or(permissions::PermissionDecision::Ask),
-                None if !agent.tool_call_needs_approval(name, input) => continue,
+                None if !asks_first(registry.tool_catalog().map(|c| c.as_ref()), name) && !agent.tool_call_needs_approval(name, input) => continue,
                 None => permissions::check_tool_permission_in_session(conn, user_id, session_id, name, input).await,
             };
             if !matches!(decision, permissions::PermissionDecision::Ask) {

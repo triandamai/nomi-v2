@@ -1,27 +1,21 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import type { DeviceItem } from '$lib/adapters/api';
-import { loadGeneral, saveReminders, signOutDevices, startGoogleLink, unlinkGoogle } from '$lib/server/general';
+import { loadAccount, saveReminders, signOutDevices, signOutOthers, startGoogleLink, unlinkGoogle } from '$lib/server/general';
 import { parseQuiet } from '$lib/settings/general';
 import { savePreferences as saveEmails } from '$lib/server/inbox';
 import { displayEmail } from '$lib/auth/format';
 import { emailProblem } from '$lib/server/authFlow';
 import { apiFetch } from '$lib/server/api';
-import { clearSession } from '$lib/server/session';
+import { clearSession, REFRESH_COOKIE } from '$lib/server/session';
 import type { Verification } from '$lib/server/signIn';
 import { readApiError } from '$lib/server/apiError';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Settings › General (App / Settings / General m7lvY1): how the person signs in, their language,
- * zone and theme, which emails they get, and their devices. Every change saves as it's made
- * (`autosave` puts that in the top bar); the theme, language and zone through /preferences.
- */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:general');
-	const data = await loadGeneral(event);
+	const data = await loadAccount(event);
 	if (!data) error(503, { message: m.general_load_failed() });
-	return { title: m.settings_general(), autosave: true, ...data };
+	return { title: m.settings_account(), v4: true, ...data };
 };
 
 /** A code sent for the account (a new address, closing it): what the dialog says about it. */
@@ -41,21 +35,45 @@ async function codeFailure(response: Response) {
 	return null;
 }
 
+function proofOf(form: FormData): Record<string, string> {
+	const password = String(form.get('password') ?? '');
+	const code = sixDigits(form);
+	return password ? { password } : code ? { challenge_id: String(form.get('challenge_id') ?? ''), code } : {};
+}
+
 const sixDigits = (form: FormData) => String(form.get('code') ?? '').replace(/\D/g, '');
 
 /** Calls the backend; one that can't be reached answers 503. */
 const call = (event: Parameters<typeof apiFetch>[0], path: string, init: RequestInit) => apiFetch(event, path, init).catch(() => null);
 
+async function ownCode(event: Parameters<typeof apiFetch>[0], path: string) {
+	const response = await call(event, path, { method: 'POST' });
+	if (!response) return fail(503, { message: m.action_failed() });
+	if (response.ok) return sentCode((await response.json()) as Verification);
+	if (response.status === 502) return fail(502, { message: m.verify_email_failed() });
+	return fail(response.status, { message: (await readApiError(response)).code === 'no_email_account' ? m.general_email_no_account() : m.action_failed() });
+}
+
 export const actions: Actions = {
+	requestExport: async (event) => {
+		const response = await apiFetch(event, '/api/account/export', { method: 'POST' }).catch(() => null);
+		return response?.ok ? { exporting: true } : fail(502, { message: m.legal_settings_export_request_failed() });
+	},
 	/** Changing the email: a code to the new address (`POST /api/account/email`). */
 	emailStart: async (event) => {
-		const email = String((await event.request.formData()).get('email') ?? '').trim();
+		const form = await event.request.formData();
+		const email = String(form.get('email') ?? '').trim();
 		const problem = emailProblem(email);
 		if (problem) return fail(400, { field: 'email', message: problem === 'email_required' ? m.err_email_required() : m.err_email_invalid() });
-		const response = await call(event, '/api/account/email', { method: 'POST', body: JSON.stringify({ email }) });
+		const proof = proofOf(form);
+		if (!Object.keys(proof).length) return fail(400, { field: 'password', message: m.account_proof_needed() });
+		const response = await call(event, '/api/account/email', { method: 'POST', body: JSON.stringify({ email, ...proof }) });
 		if (!response) return fail(503, { message: m.action_failed() });
 		if (response.ok) return sentCode((await response.json()) as Verification);
+		const failed = await codeFailure(response.clone());
+		if (failed) return failed;
 		const { code } = await readApiError(response);
+		if (code === 'wrong_password') return fail(403, { field: 'password', message: m.general_password_wrong() });
 		if (code === 'email_taken') return fail(409, { field: 'email', message: m.register_email_taken() });
 		if (code === 'same_email') return fail(400, { field: 'email', message: m.general_email_same() });
 		if (code === 'invalid_email') return fail(400, { field: 'email', message: m.err_email_invalid() });
@@ -76,14 +94,8 @@ export const actions: Actions = {
 		if ((await readApiError(response)).code === 'email_taken') return fail(409, { field: 'code', message: m.register_email_taken(), ended: true });
 		return fail(response.status, { message: m.action_failed() });
 	},
-	/** Closing an account without its password: a code to its address. */
-	deleteCode: async (event) => {
-		const response = await call(event, '/api/account/delete/code', { method: 'POST' });
-		if (!response) return fail(503, { message: m.action_failed() });
-		if (response.ok) return sentCode((await response.json()) as Verification);
-		if (response.status === 502) return fail(502, { message: m.verify_email_failed() });
-		return fail(response.status, { message: (await readApiError(response)).code === 'no_email_account' ? m.general_email_no_account() : m.action_failed() });
-	},
+	confirmCode: (event) => ownCode(event, '/api/account/confirm/code'),
+	deleteCode: (event) => ownCode(event, '/api/account/delete/code'),
 	/**
 	 * Closes the account (`DELETE /api/account`) with the password or the emailed code; this device
 	 * is signed out and lands on sign in, which says it's closed. A workspace only they own, with
@@ -122,13 +134,13 @@ export const actions: Actions = {
 		const done = await unlinkGoogle(event);
 		return done.ok ? { unlinked: true } : fail(done.status, { message: done.message });
 	},
-	/** Every device but this one (the backend marks it `current` from this device's id). */
 	signOutOthers: async (event) => {
-		const response = await apiFetch(event, '/api/devices');
-		if (!response.ok) return fail(response.status, { message: m.action_failed() });
-		const others = ((await response.json()) as DeviceItem[]).filter((device) => !device.current).map((device) => device.id);
-		const done = await signOutDevices(event, others);
-		return done.ok ? { signedOut: others.length } : fail(done.status, { message: done.message });
+		const done = await signOutOthers(event, event.cookies.get(REFRESH_COOKIE) ?? '');
+		return done.ok ? { signedOut: true } : fail(done.status, { message: m.action_failed() });
+	},
+	signOutDevice: async (event) => {
+		const done = await signOutDevices(event, [String((await event.request.formData()).get('id') ?? '')]);
+		return done.ok ? { signedOut: true } : fail(done.status, { message: done.message });
 	},
 	/**
 	 * Sets or changes the password while signed in (`PUT /api/auth/password`): the current one
@@ -142,10 +154,15 @@ export const actions: Actions = {
 		if (String(form.get('confirm') ?? '') !== next) return fail(400, { field: 'confirm', message: m.err_password_mismatch() });
 		const response = await apiFetch(event, '/api/auth/password', {
 			method: 'PUT',
-			body: JSON.stringify({ new_password: next, ...(current && { current_password: current }) }),
+			body: JSON.stringify({ new_password: next, ...(current ? { current_password: current } : proofOf(form)) }),
 		}).catch(() => null);
 		if (!response) return fail(503, { message: m.action_failed() });
-		if (response.ok) return { password: current ? 'changed' : 'set' };
+		if (response.ok) {
+			const left = form.get('sign_out_others') !== 'true' || (await signOutOthers(event, event.cookies.get(REFRESH_COOKIE) ?? '')).ok;
+			return { password: current ? 'changed' : 'set', othersStay: !left };
+		}
+		const failed = await codeFailure(response.clone());
+		if (failed) return failed;
 		const { code } = await readApiError(response);
 		if (code === 'wrong_password') return fail(403, { field: 'current', message: m.general_password_wrong() });
 		if (code === 'too_short') return fail(400, { field: 'next', message: m.err_password_short() });

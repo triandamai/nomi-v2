@@ -1,9 +1,11 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import type { Snippet } from 'svelte';
 
 	type Props = {
 		open?: boolean;
 		align?: 'start' | 'end';
+		side?: 'top' | 'bottom';
 		ariaLabel: string;
 		trigger: Snippet;
 		content: Snippet;
@@ -12,6 +14,7 @@
 	let {
 		open = $bindable(false),
 		align = 'start',
+		side = 'bottom',
 		ariaLabel,
 		trigger,
 		content,
@@ -255,6 +258,7 @@
 				bind:this={panelEl}
 				class="nv-pop-panel"
 				data-align={align}
+				data-side={side}
 				role="dialog"
 				tabindex="-1"
 				aria-label={ariaLabel}
@@ -298,6 +302,12 @@
 		inset-inline-end: 0;
 	}
 
+	.nv-pop-panel[data-side='top'] {
+		top: auto;
+		bottom: calc(100% + 8px);
+		transform-origin: bottom left;
+	}
+
 	.nv-pop-scrim,
 	.nv-pop-grab-hit {
 		display: none;
@@ -309,6 +319,10 @@
 				opacity: 0;
 				transform: scale(0.97) translateY(-4px);
 			}
+
+			.nv-pop-panel[data-side='top'] {
+				transform: scale(0.97) translateY(4px);
+			}
 		}
 	}
 
@@ -318,8 +332,7 @@
 			position: fixed;
 			inset: 0;
 			z-index: 75;
-			background: oklch(0 0 0 / 0.44);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 			transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 		}
 
@@ -339,6 +352,7 @@
 		}
 
 		.nv-pop-panel,
+		.nv-pop-panel[data-side='top'],
 		.nv-pop-panel[data-align='end'] {
 			position: fixed;
 			top: auto;

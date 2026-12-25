@@ -1054,8 +1054,8 @@ describe('PublishShareExportDialogs', () => {
 				expect(lr.right).toBeLessThanOrEqual(panelRect.right + 1);
 			}
 
-			expect(xLink.querySelector('.lucide-at-sign')).toBeNull();
-			expect(xLink.querySelector('.lucide-share-2, .lucide-external-link')).not.toBeNull();
+			expect(xLink.querySelector('.lucide-user-round')).toBeNull();
+			expect(xLink.querySelector('.lucide-square-arrow-up, .lucide-square-arrow-out-up-right')).not.toBeNull();
 
 			const ogCard = panel.querySelector('.pse-og-card') as HTMLElement;
 			const ogMain = ogCard.querySelector('.pse-og-main') as HTMLElement;

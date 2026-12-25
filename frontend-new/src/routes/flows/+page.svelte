@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { browser, dev } from '$app/environment';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
@@ -1711,7 +1712,7 @@
 			position: fixed;
 			inset: var(--nv-topbar-h) 0 0 0;
 			z-index: 35;
-			background: oklch(0 0 0 / 0.45);
+			background: var(--nv-scrim);
 		}
 
 		.fl-sidebar {

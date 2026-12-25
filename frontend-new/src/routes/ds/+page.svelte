@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { page } from '$app/state';
 	import {
 		ArrowLeft,
@@ -67,6 +68,7 @@
 	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import InboxRow from '$lib/ui/blocks/InboxRow.svelte';
+	import WorkEntry from '$lib/ui/blocks/WorkEntry.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import WaitlistForm, { type WaitlistFormCopy, type WaitlistStatus } from '$lib/ui/blocks/WaitlistForm.svelte';
 	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
@@ -1537,23 +1539,33 @@
 						</SpecimenCard>
 					{:else if activePage === 'inbox-states'}
 						<SpecimenCard
-							title="InboxRow & 5 Honest System States"
+							title="InboxRow, WorkEntry & 5 Honest System States"
 							responsive
 							align="stretch"
-							code={`<InboxRow title="Confirm QRIS fee" detail="Warung Kopi Menu" time="2m" />\n<StateBanner kind="cost" actionLabel="Run build" />`}
+							code={`<InboxRow title="Finflow is live" time="08:40" agent="koda" unread onOpen={open} onMarkRead={markRead} />\n<StateBanner kind="cost" actionLabel="Run build" />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
 								<Card padding="none">
+									<InboxRow title="Budi mengundangmu ke Warung Kopi" detail="Kamu bergabung sebagai anggota" time="09:12" initials="BS">
+										{#snippet actions()}
+											<Button size="sm" onclick={() => pushToast('Undangan ditolak', undefined, 'info')}>Tolak</Button>
+											<Button variant="primary" size="sm" onclick={() => pushToast('Kamu bergabung ke Warung Kopi')}>Gabung</Button>
+										{/snippet}
+									</InboxRow>
 									<InboxRow
-										title="Konfirmasi 3 transfer BCA tanpa catatan"
-										detail="Dana menunggu persetujuan sebelum menutup rekap"
-										time="2m"
-										agent="dana"
-										bind:done={demoInboxDone}
-										onOpen={() => pushToast('Opening Dana chat', undefined, 'info')}
+										title="Finflow sudah tayang"
+										detail="Versi baru bisa dibuka semua orang"
+										time="08:40"
+										agent="koda"
+										unread={!demoInboxDone}
+										onMarkRead={() => (demoInboxDone = true)}
+										onOpen={() => pushToast('Opening Finflow', undefined, 'info')}
 									/>
 								</Card>
+								<WorkEntry roomy agent="dana" name="Tagihan belum dibayar" time="08:00" label="Tagihan belum dibayar, 08:00" state="done" onOpen={() => pushToast('Tagihan belum dibayar', undefined, 'info')} />
+								<WorkEntry roomy agent="tara" name="Ingatkan pelanggan yang telat bayar" time="09:00" label="Ingatkan pelanggan yang telat bayar, 09:00" state="waiting" status="Menunggu persetujuanmu" onOpen={() => pushToast('Ingatkan pelanggan yang telat bayar', undefined, 'info')} />
+								<WorkEntry roomy agent="sora" name="Ide foto menu" time="10:00" label="Ide foto menu, 10:00" state="planned" onOpen={() => pushToast('Ide foto menu', undefined, 'info')} />
 								<StateBanner kind="cost" actionLabel="Continue" onAction={() => pushToast('Build started')} />
 								<StateBanner kind="offline" detail="Queued 1 message · syncs automatically when online." />
 								<StateBanner kind="error" actionLabel="Retry" onAction={() => pushToast('Retrying upload', undefined, 'info')} />
@@ -2353,8 +2365,7 @@
 			inset: 0;
 			z-index: 80;
 			display: flex;
-			background: oklch(0 0 0 / 0.56);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 		}
 
 		.ds-drawer {

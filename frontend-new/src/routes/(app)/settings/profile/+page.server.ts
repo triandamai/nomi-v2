@@ -12,7 +12,7 @@ export const load: PageServerLoad = async (event) => {
 	event.depends('app:profile');
 	const data = await loadProfile(event);
 	if (!data) error(503, { message: m.profile_load_failed() });
-	return { title: m.settings_profile(), ...data };
+	return { title: m.settings_profile(), v4: true, ...data };
 };
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();

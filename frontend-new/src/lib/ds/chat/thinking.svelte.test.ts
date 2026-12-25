@@ -14,7 +14,7 @@ import { tokenColor } from '../test-utils';
 describe('Reasoning', () => {
 	it('streams while it runs, with the time so far', async () => {
 		const { container } = await render(Reasoning, { live: true, label: 'Thinking', elapsed: '00:04', text: 'Looking at October in Dana’s records…' });
-		expect(container.querySelector('svg.lucide-loader-circle')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-loader-pinwheel')).not.toBeNull();
 		await expect.element(page.getByText('Looking at October in Dana’s records…')).toBeVisible();
 		expect(getComputedStyle(page.getByText('00:04').element()).fontFamily).toContain('Geist Mono');
 	});
@@ -53,7 +53,7 @@ describe('ThoughtSteps', () => {
 		expect(page.getByRole('listitem').elements()).toHaveLength(2);
 		expect(getComputedStyle(page.getByText('dana.records · 142 rows · 1.1s').element()).fontFamily).toContain('Geist Mono');
 		expect(container.querySelectorAll('svg.lucide-check')).toHaveLength(1);
-		expect(container.querySelectorAll('svg.lucide-loader-circle')).toHaveLength(1);
+		expect(container.querySelectorAll('svg.lucide-loader-pinwheel')).toHaveLength(1);
 		await page.getByRole('button', { name: /Worked through 4 steps/ }).click();
 		expect(page.getByRole('listitem').elements()).toHaveLength(0);
 	});
@@ -73,7 +73,7 @@ describe('PlanCard', () => {
 		await expect.element(page.getByText('2 of 4 done')).toBeInTheDocument();
 		for (const index of ['01', '02', '03', '04']) await expect.element(page.getByText(index, { exact: true })).toBeInTheDocument();
 		expect(container.querySelectorAll('svg.lucide-check')).toHaveLength(2);
-		expect(container.querySelector('svg.lucide-circle-dashed')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-clock')).not.toBeNull();
 		expect(getComputedStyle(page.getByText('Set a Sunday check-in reminder').element()).color).toBe(tokenColor('nm-text-2'));
 		await expect.element(page.getByText('Kala', { exact: true })).toBeInTheDocument();
 		await page.getByRole('button', { name: 'Stop plan' }).click();

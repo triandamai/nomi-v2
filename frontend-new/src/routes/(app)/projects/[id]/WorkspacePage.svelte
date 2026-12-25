@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import '$lib/ui/scrim.css';
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
@@ -68,6 +69,7 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import WorkspaceModeSwitch from '$lib/ui/blocks/WorkspaceModeSwitch.svelte';
 	import AppSpine from '$lib/ui/blocks/AppSpine.svelte';
+	import ProfileButton from '../../ProfileButton.svelte';
 	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
@@ -762,12 +764,6 @@
 		}
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
-	}
-
-	function toggleWorkspaceTheme() {
-		const next = theme === 'dark' ? 'light' : 'dark';
-		observedTheme = next;
-		themeCtx?.changeTheme(next);
 	}
 
 	const selfPresenceName = $derived(
@@ -3146,21 +3142,23 @@
 					active="projects"
 					streaming={kodaMood === 'thinking'}
 					unread={data.unread}
-					{railOpen}
-					theme={theme === 'dark' ? 'dark' : 'light'}
-					personName={ws.myName}
-					initials={ws.initials}
 					labels={{
 						appName: m.app_name(),
 						home: m.nav_home(),
 						chats: m.nav_chats(),
+						schedule: m.nav_schedule(),
 						projects: m.workspace_back(),
 						inbox: m.nav_inbox(),
-						settings: m.nav_settings(),
 					}}
-					onToggleRail={() => (railOpen = !railOpen)}
-					onToggleTheme={toggleWorkspaceTheme}
-				/>
+				>
+					{#snippet profile()}
+						<ProfileButton
+							name={ws.myName || m.nav_account()}
+							initials={ws.initials}
+							onTheme={(next) => void themeCtx?.changeTheme(next)}
+						/>
+					{/snippet}
+				</AppSpine>
 			{/snippet}
 
 			{#snippet rail()}
@@ -5931,8 +5929,7 @@
 		z-index: 90;
 		display: flex;
 		align-items: flex-end;
-		background: oklch(0 0 0 / 0.48);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 		opacity: 1;
 	}
 

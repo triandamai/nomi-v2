@@ -56,7 +56,7 @@ pub mod relay_ops;
 pub mod sandbox_ops;
 pub mod registry;
 pub mod reply;
-pub use nomi_tools_reminders::scheduled_jobs;
+pub use nomi_tools_reminders::{schedule, scheduled_jobs};
 pub mod stop;
 pub mod subagent;
 pub mod suggestions;

@@ -1,65 +1,65 @@
-import { error, fail } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import * as inbox from '$lib/server/inbox';
 import type { Outcome } from '$lib/server/chat';
-import { agenda, filterCounts, inboxEntries } from '$lib/inbox/feed';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
-/**
- * The Inbox (App / Inbox BFoiZ): notifications and reminders together. It reloads with the shell
- * (`app:shell`: a reminder going off posts in its chat) and when a notification arrives
- * (`app:inbox`). `?shown=` keeps the earlier pages of notifications shown so far.
- */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:shell', 'app:inbox');
 	const data = await inbox.loadInbox(event, Number(event.url.searchParams.get('shown')) || 1);
-	if (!data) error(503, { message: m.inbox_load_failed() });
-	const now = new Date();
-	const entries = inboxEntries(data.notifications, data.reminders);
-	const needs = filterCounts(entries, data.counts).needs;
-	const coming = agenda(entries, now, data.reminders.timezone).reduce((sum, day) => sum + day.entries.length, 0);
-	return { title: m.nav_inbox(), meta: m.inbox_meta({ needs, coming }), now: now.toISOString(), ...data };
+	return { v4: true, now: new Date().toISOString(), inbox: data };
 };
 
-const REPEATS = ['daily', 'weekly', 'monthly'];
-const REMINDER_ACTIONS = ['done', 'cancel', 'snooze'] as const;
-const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const NO_LONGER_OPEN = [404, 409, 410];
 
+const idsIn = (value: string) => value.split(',').filter(Boolean);
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const refused = (outcome: Extract<Outcome<unknown>, { ok: false }>) => fail(outcome.status, { message: outcome.message });
 
+async function answered(event: RequestEvent, answer: string, notices: string, sent: Promise<Outcome<unknown>>) {
+	const outcome = await sent;
+	if (!outcome.ok) return fail(outcome.status, { message: NO_LONGER_OPEN.includes(outcome.status) ? m.inbox_request_gone() : m.inbox_action_failed() });
+	await Promise.all(idsIn(notices).map((id) => inbox.markRead(event, id)));
+	return { answered: answer };
+}
+
+const unknownAnswer = () => fail(400, { message: m.inbox_action_failed() });
+
 export const actions: Actions = {
+	approval: async (event) => {
+		const form = await event.request.formData();
+		const [answer, session, message] = [field(form, 'do'), field(form, 'session'), field(form, 'id')];
+		if (answer === 'undo') return answered(event, answer, '', inbox.undoDeny(event, session, message));
+		if (answer !== 'approve' && answer !== 'deny') return unknownAnswer();
+		return answered(event, answer, '', inbox.decideApproval(event, session, message, answer));
+	},
+	invite: async (event) => {
+		const form = await event.request.formData();
+		const answer = field(form, 'do');
+		if (answer !== 'accept' && answer !== 'decline') return unknownAnswer();
+		return answered(event, answer, field(form, 'notices'), inbox.answerInvite(event, field(form, 'id'), answer));
+	},
+	move: async (event) => {
+		const form = await event.request.formData();
+		const answer = field(form, 'do');
+		if (answer !== 'approve' && answer !== 'decline') return unknownAnswer();
+		return answered(event, answer, field(form, 'notices'), inbox.answerMove(event, field(form, 'id'), answer));
+	},
+	publish: async (event) => {
+		const form = await event.request.formData();
+		const answer = field(form, 'do');
+		if (answer !== 'approve' && answer !== 'decline') return unknownAnswer();
+		return answered(event, answer, field(form, 'notices'), inbox.answerPublish(event, field(form, 'project'), field(form, 'id'), answer));
+	},
 	read: async (event) => {
 		const id = field(await event.request.formData(), 'id');
-		const done = await inbox.markRead(event, id);
-		return done.ok ? { read: id } : refused(done);
+		const done = await Promise.all(idsIn(id).map((one) => inbox.markRead(event, one)));
+		const failed = done.find((one) => !one.ok);
+		return failed && !failed.ok ? refused(failed) : { read: id };
 	},
 	readAll: async (event) => {
 		const done = await inbox.markAllRead(event);
 		return done.ok ? { readAll: true } : refused(done);
-	},
-	/** From the quick line, read in the browser: a title, a local date and time, and how it repeats. */
-	remind: async (event) => {
-		const form = await event.request.formData();
-		const [title, due_at, repeat] = [field(form, 'title'), field(form, 'due_at'), field(form, 'repeat')];
-		if (!title) return fail(400, { field: 'title', message: m.inbox_remind_what() });
-		if (!LOCAL_TIME.test(due_at) || (repeat && !REPEATS.includes(repeat))) return fail(400, { field: 'when', message: m.inbox_remind_when() });
-		const done = await inbox.remind(event, { title, due_at, recurrence: repeat || null });
-		if (!done.ok) return done.message.includes('future') ? fail(done.status, { field: 'when', message: m.inbox_remind_past() }) : refused(done);
-		return { reminded: { title, due_at } };
-	},
-	reminder: async (event) => {
-		const form = await event.request.formData();
-		const action = field(form, 'do') as (typeof REMINDER_ACTIONS)[number];
-		if (!REMINDER_ACTIONS.includes(action)) return fail(400, { message: m.inbox_action_failed() });
-		const minutes = action === 'snooze' ? Number(field(form, 'minutes')) || undefined : undefined;
-		const done = await inbox.actOnReminder(event, field(form, 'id'), action, minutes);
-		return done.ok ? { reminder: action } : refused(done);
-	},
-	cancelTask: async (event) => {
-		const id = field(await event.request.formData(), 'id');
-		const done = await inbox.cancelTask(event, id);
-		return done.ok ? { cancelledTask: id } : refused(done);
 	},
 	preferences: async (event) => {
 		const form = await event.request.formData();

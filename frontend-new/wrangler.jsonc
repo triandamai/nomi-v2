@@ -20,7 +20,14 @@
 			"/chat/*/ws",
 			"/projects/*/ws",
 			"/activity/ws",
-			"/admin/agents/ws"
+			"/admin/agents/ws",
+			"/favicon*",
+			"/icon-*",
+			"/apple-touch-icon.png",
+			"/og-image.png",
+			"/site.webmanifest",
+			"/push-worker.js",
+			"/brand/*"
 		]
 	},
 	"observability": {

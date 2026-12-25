@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { browser } from '$app/environment';
 	import { ArrowUpRight, ChevronRight, ChevronUp, Pin, X } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
@@ -106,7 +107,7 @@
 		sheetEl.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
 		sheetEl.style.zIndex = progress > 0.01 ? '70' : '30';
 
-		scrimEl.style.opacity = (progress * 0.42).toFixed(3);
+		scrimEl.style.opacity = progress.toFixed(3);
 		scrimEl.style.visibility = progress > 0.005 ? 'visible' : 'hidden';
 		scrimEl.style.pointerEvents = allowScrimClick ? 'auto' : 'none';
 
@@ -560,7 +561,7 @@
 			position: fixed;
 			inset: 0;
 			z-index: 68;
-			background: oklch(0 0 0 / 1);
+			background: var(--nv-scrim);
 			opacity: 0;
 			visibility: hidden;
 			pointer-events: none;

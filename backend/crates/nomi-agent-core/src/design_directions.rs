@@ -24,6 +24,7 @@ pub const MAX_TEXT_CHARS: usize = 800;
 const HEX_DIGITS: usize = 6;
 /// What the person is asked above the directions.
 pub const CHOICE_QUESTION: &str = "Which direction should we take?";
+pub const IDEA_DESCRIPTION: &str = "The one idea this direction is built on, in one sentence: what a stranger should get from it, taken from the brief and never a mood or a style";
 /// The colour shown as the example in error messages.
 const EXAMPLE_COLOUR: &str = "#B5532A";
 
@@ -46,6 +47,8 @@ pub struct Direction {
     /// A stable slug: previews, feedback and the handoff refer to the direction by it.
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea: Option<String>,
     /// What it looks like, in a sentence or two.
     pub summary: String,
     /// Why it fits this brief.
@@ -129,6 +132,7 @@ fn parse_direction(index: usize, input: &Value) -> Result<Direction, String> {
     Ok(Direction {
         id: raw_id,
         name: clipped(name),
+        idea: text_of(input, "idea").map(clipped),
         summary,
         rationale,
         trade_offs,
@@ -196,9 +200,10 @@ impl DesignDirections {
         let mut text = format!("# Design directions (version {version})\n");
         for d in &self.directions {
             let recommended = if d.recommended { ", recommended" } else { "" };
+            let idea = d.idea.as_ref().map(|idea| format!("Idea: {idea}\n")).unwrap_or_default();
             let colours: Vec<String> = d.palette.iter().map(|c| format!("{} {}", c.name, c.hex)).collect();
             text.push_str(&format!(
-                "\n## {} (id: {}{recommended})\n{}\nWhy: {}\nColours: {}\nFonts: {} (headings), {} (body)\nLayout: {}\n",
+                "\n## {} (id: {}{recommended})\n{idea}{}\nWhy: {}\nColours: {}\nFonts: {} (headings), {} (body)\nLayout: {}\n",
                 d.name,
                 d.id,
                 d.summary,
@@ -235,6 +240,7 @@ pub fn directions_input_schema() -> Value {
                     "properties": {
                         "id": {"type": "string", "description": "A short stable slug, lowercase with dashes; keep it when you refine the direction"},
                         "name": {"type": "string"},
+                        "idea": {"type": "string", "description": IDEA_DESCRIPTION},
                         "summary": {"type": "string", "description": "What it looks like, in a sentence or two"},
                         "rationale": {"type": "string", "description": "Why it fits this brief"},
                         "trade_offs": {"type": "array", "minItems": 1, "maxItems": MAX_TRADE_OFFS, "items": {"type": "string"}, "description": "What it costs or risks"},
@@ -249,7 +255,7 @@ pub fn directions_input_schema() -> Value {
                         "imagery": {"type": "string", "description": "Photos, illustration or none, and their style"},
                         "recommended": {"type": "boolean", "description": "true on the one you would pick"}
                     },
-                    "required": ["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
+                    "required": ["id", "name", "idea", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
                 }
             }
         },
@@ -317,6 +323,21 @@ mod tests {
         assert!(!editorial.recommended && editorial.imagery.is_none());
         assert_eq!(directions.find("SWISS").map(|d| d.name.as_str()), Some("Swiss utility"));
         assert_eq!(directions.find("nope"), None);
+    }
+
+    #[test]
+    fn a_direction_keeps_its_idea_and_an_older_one_without_it_still_opens() {
+        let mut input = set();
+        input["directions"][0]["idea"] = json!(" The oven is the clock of the street. ");
+        let directions = DesignDirections::parse(&input).unwrap();
+        assert_eq!(directions.directions[0].idea.as_deref(), Some("The oven is the clock of the street."));
+        assert_eq!(directions.directions[1].idea, None);
+        let markdown = directions.to_markdown(1);
+        assert_eq!(markdown.matches("Idea: ").count(), 1);
+        assert!(markdown.contains("Idea: The oven is the clock of the street.\n"), "{markdown}");
+        let saved = serde_json::to_value(&directions).unwrap();
+        assert!(saved["directions"][1].get("idea").is_none(), "{saved}");
+        assert_eq!(serde_json::from_value::<DesignDirections>(saved).unwrap(), directions);
     }
 
     #[test]
@@ -422,6 +443,6 @@ mod tests {
         let schema = directions_input_schema();
         let directions = &schema["properties"]["directions"];
         assert_eq!((directions["minItems"].as_u64(), directions["maxItems"].as_u64()), (Some(MIN_DIRECTIONS as u64), Some(MAX_DIRECTIONS as u64)));
-        assert_eq!(directions["items"]["required"], json!(["id", "name", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]));
+        assert_eq!(directions["items"]["required"], json!(["id", "name", "idea", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]));
     }
 }

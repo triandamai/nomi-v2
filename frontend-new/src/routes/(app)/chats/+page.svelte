@@ -659,7 +659,7 @@
 				>
 					<Icon icon={PanelLeftOpen} size={18} />
 					{#if data.unread > 0}
-						<span class="ch-m-unread-dot" aria-label="{data.unread} unread"></span>
+						<span class="ch-m-unread-dot" aria-label={m.inbox_waiting({ count: data.unread })}></span>
 					{/if}
 				</button>
 				<h1 class="ch-m-title">Crew</h1>
@@ -675,7 +675,7 @@
 					<a
 						href="/inbox"
 						class="ch-m-glass"
-						aria-label={data.unread > 0 ? `Inbox (${data.unread} unread)` : 'Inbox'}
+						aria-label={data.unread > 0 ? `Inbox (${m.inbox_waiting({ count: data.unread })})` : 'Inbox'}
 					>
 						<Icon icon={Bell} size={18} />
 						{#if data.unread > 0}

@@ -2,11 +2,11 @@
   "version": 1,
   "storyId": "SET-02",
   "route": "/(app)/settings/models",
-  "capturedAt": "2026-12-21T06:59:04.118Z",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
       "id": "set-02-main",
-      "title": "SET-02 — Default Models, Koda Build Model & Bring Your Own Key",
+      "title": "SET-02 — Models and keys",
       "frameIds": [
         "set-02-desktop",
         "set-02-mobile"
@@ -16,7 +16,7 @@
   "frames": [
     {
       "id": "set-02-desktop",
-      "name": "1 · Models & BYOK Provider Keys (/settings/models)",
+      "name": "1 · Models & keys",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -25,10 +25,7 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/settings/models",
-      "agents": [
-        "koda"
-      ],
-      "caption": "Pick Nomi-credit models vs verified masked BYOK keys (sk-proj-••••8a2f).",
+      "caption": "Defaults first, then each provider.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-02/models-desktop-dark.webp",
         "light": "docs/ux/flows/captures/SET-02/models-desktop-light.webp"
@@ -36,7 +33,7 @@
     },
     {
       "id": "set-02-mobile",
-      "name": "Mobile · Models & Keys (390px)",
+      "name": "Phone · Models & keys",
       "x": 1420,
       "y": 0,
       "width": 390,
@@ -45,7 +42,7 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings/models",
-      "caption": "390px single-column model & provider key settings.",
+      "caption": "The same rows on their own screen.",
       "captures": {
         "dark": "docs/ux/flows/captures/SET-02/models-mobile-dark.webp",
         "light": "docs/ux/flows/captures/SET-02/models-mobile-light.webp"
@@ -59,8 +56,8 @@
       "toFrameId": "set-02-mobile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

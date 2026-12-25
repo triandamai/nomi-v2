@@ -16,6 +16,7 @@ const mockState = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		get url() {
 			return mockState.url;
@@ -505,7 +506,12 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		});
 
 		await expect.element(page.getByRole('article', { name: 'warung-kopi' })).toBeVisible();
-		expect(document.querySelector('.as-rail')).not.toBeNull();
+		expect(document.querySelector('.as-rail')).toBeNull();
+		const here = document.querySelector<HTMLAnchorElement>('.nv-spine-btn[aria-current="page"]')!;
+		here.click();
+		await expect.poll(() => document.querySelector('.as-rail')).not.toBeNull();
+		here.click();
+		await expect.poll(() => document.querySelector('.as-rail')).toBeNull();
 		expect(document.querySelector('aside[aria-label="warung-kopi"]')).toBeNull();
 		expect(document.querySelector('form[data-nv-composer]')).toBeNull();
 		expect(document.querySelector('.pj-tile')).toBeNull();

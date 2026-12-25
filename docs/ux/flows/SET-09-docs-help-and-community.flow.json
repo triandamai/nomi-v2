@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "storyId": "SET-09",
+  "route": "/docs",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
+  "sections": [
+    {
+      "id": "set-09-main",
+      "title": "SET-09 — Documentation, Help and Community",
+      "frameIds": [
+        "set-09-docs-desktop",
+        "set-09-article-desktop",
+        "set-09-help-desktop",
+        "set-09-docs-mobile",
+        "set-09-help-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-09-docs-desktop",
+      "name": "1 · Documentation",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/docs?lang=en",
+      "caption": "Short articles by section.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-09/docs-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-09/docs-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-09-article-desktop",
+      "name": "2 · An article",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/docs/publish-your-app?lang=en",
+      "caption": "The rest of the articles stay on the left.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-09/article-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-09/article-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-09-help-desktop",
+      "name": "3 · Help",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/help",
+      "caption": "Write what’s going on; articles show up as you type.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-09/help-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-09/help-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-09-docs-mobile",
+      "name": "Phone · Documentation",
+      "x": 4260,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/docs?lang=en",
+      "caption": "The same articles in one column.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-09/docs-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SET-09/docs-mobile-light.webp"
+      }
+    },
+    {
+      "id": "set-09-help-mobile",
+      "name": "Phone · Help",
+      "x": 4790,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/help",
+      "caption": "Its own screen with a way back.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-09/help-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SET-09/help-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-09-e1",
+      "fromFrameId": "set-09-docs-desktop",
+      "toFrameId": "set-09-article-desktop",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Next",
+      "kind": "happy"
+    },
+    {
+      "id": "set-09-e2",
+      "fromFrameId": "set-09-article-desktop",
+      "toFrameId": "set-09-help-desktop",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Next",
+      "kind": "happy"
+    },
+    {
+      "id": "set-09-e3",
+      "fromFrameId": "set-09-help-desktop",
+      "toFrameId": "set-09-docs-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "On a phone",
+      "kind": "happy"
+    },
+    {
+      "id": "set-09-e4",
+      "fromFrameId": "set-09-docs-mobile",
+      "toFrameId": "set-09-help-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "On a phone",
+      "kind": "happy"
+    }
+  ]
+}

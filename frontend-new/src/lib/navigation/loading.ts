@@ -1,10 +1,11 @@
 /** The pages a navigation can name while it loads ("loading projects…"). */
-export type LoadingPage = 'home' | 'chat' | 'chats' | 'projects' | 'project' | 'inbox' | 'settings';
+export type LoadingPage = 'home' | 'chat' | 'chats' | 'schedule' | 'projects' | 'project' | 'inbox' | 'settings';
 
 const PAGES: [pattern: RegExp, page: LoadingPage][] = [
 	[/^\/$/, 'home'],
 	[/^\/chat(\/|$)/, 'chat'],
 	[/^\/chats(\/|$)/, 'chats'],
+	[/^\/schedule(\/|$)/, 'schedule'],
 	[/^\/projects\/?$/, 'projects'],
 	[/^\/projects\/[^/]+/, 'project'],
 	[/^\/inbox(\/|$)/, 'inbox'],
@@ -20,4 +21,4 @@ export function loadingPage(pathname: string): LoadingPage | null {
 export const opensAnotherPage = (from: string, to: string | null | undefined): boolean => Boolean(to) && to !== from;
 
 /** How long a navigation runs before its page's placeholder shows: a quick one just swaps. */
-export const LOADING_DELAY_MS = 150;
+export const LOADING_DELAY_MS = 400;

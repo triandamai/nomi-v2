@@ -54,4 +54,15 @@ describe('Settings › Workspace', () => {
 		expect(await thrown(() => actions.leave(event as never))).toMatchObject({ status: 303, location: '/settings/workspaces?left=Kopi%20Kita' });
 		expect(api.calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/orgs/w1/members/me' });
 	});
+
+	it('closes the workspace once its name is typed, and says why it can’t', async () => {
+		const answer = (closing: Response) => (call: { method: string; url: string }) => (call.method === 'DELETE' ? closing : json(call.url.endsWith('/api/orgs') ? { orgs: [] } : detail));
+		const wrong = at(answer(new Response(null, { status: 204 })), { name: 'Kopi' });
+		expect(await actions.close(wrong.event as never)).toMatchObject({ status: 400 });
+		expect(wrong.api.calls.some((call) => call.method === 'DELETE')).toBe(false);
+		const right = at(answer(new Response(null, { status: 204 })), { name: 'Kopi Kita' });
+		expect(await thrown(() => actions.close(right.event as never))).toMatchObject({ status: 303, location: '/settings/workspaces?closed=Kopi%20Kita' });
+		expect(right.api.calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/orgs/w1' });
+		expect(await actions.close(at(answer(new Response('nope', { status: 409 })), { name: 'Kopi Kita' }).event as never)).toMatchObject({ status: 409, data: { message: expect.any(String) } });
+	});
 });

@@ -15,6 +15,7 @@ const TYPES: Record<string, [() => string, () => string]> = {
 	team_and_account: [m.notif_type_team_and_account, m.notif_type_team_and_account_body],
 	chat_replies: [m.notif_type_chat_replies, m.notif_type_chat_replies_body],
 	reminders: [m.notif_type_reminders, m.notif_type_reminders_body],
+	routines: [m.notif_type_routines, m.notif_type_routines_body],
 	news: [m.notif_type_news, m.notif_type_news_body],
 };
 

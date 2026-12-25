@@ -17,6 +17,18 @@ async function call(event: ApiEvent, path: string, init?: RequestInit): Promise<
 	}
 }
 
+async function read<T>(response: Response | null): Promise<T | null> {
+	if (!response?.ok) return null;
+	return (await response.json().catch(() => null)) as T | null;
+}
+
+export async function onceWorkspaceChosen<T extends { org_id: string | null }>(shell: () => Promise<unknown>, list: () => Promise<T | null>): Promise<T | null> {
+	const listed = await list();
+	if (!listed || listed.org_id) return listed;
+	await shell();
+	return list();
+}
+
 /** A chat of a project's: its own (where Koda builds it) or one moved into it; `active` while a crew member works in it. */
 export type ProjectChatRow = { id: string; title: string | null; updated_at: string; project: string; own: boolean; active: boolean };
 
@@ -39,26 +51,26 @@ function chatsOf(sessions: SessionSummary[], ids: Set<string>): ProjectChatRow[]
 }
 
 export async function loadProjectSummaries(event: ApiEvent): Promise<ProjectList | null> {
-	const response = await call(event, '/api/projects');
-	if (!response.ok) return null;
-	return (await response.json()) as ProjectList;
+	return read<ProjectList>(await call(event, '/api/projects'));
 }
 
-export async function loadProjects(event: ApiEvent): Promise<LoadedProjects> {
-	const response = await call(event, '/api/projects');
-	if (!response.ok) return { list: null, status: response.status, members: [], chats: [], publishing: null };
-	const list = (await response.json()) as ProjectList;
+export async function loadProjects(event: ApiEvent, shell?: () => Promise<unknown>): Promise<LoadedProjects> {
+	let status = 503;
+	const readList = async () => {
+		const response = await call(event, '/api/projects');
+		if (!response.ok) status = response.status;
+		return read<ProjectList>(response);
+	};
+	const list = shell ? await onceWorkspaceChosen(shell, readList) : await readList();
+	if (!list) return { list: null, status, members: [], chats: [], publishing: null };
 	if (!list.org_id) return { list, members: [], chats: [], publishing: null };
 	const candidate = list.projects.find((project) => !project.deploy_url && (project.files_count ?? 0) > 0);
 	const [org, sessions, deploy] = await Promise.all([
-		call(event, `/api/orgs/${encodeURIComponent(list.org_id)}`),
-		list.projects.length ? call(event, '/api/sessions') : null,
-		candidate ? call(event, `/api/projects/${encodeURIComponent(candidate.id)}/deploy`) : null,
+		call(event, `/api/orgs/${encodeURIComponent(list.org_id)}`).then(read<{ members?: OrgMember[] }>),
+		list.projects.length ? call(event, '/api/sessions').then(read<{ sessions?: SessionSummary[] }>) : null,
+		candidate ? call(event, `/api/projects/${encodeURIComponent(candidate.id)}/deploy`).then(read<DeployOverview>) : null,
 	]);
-	const members = org.ok ? (((await org.json()) as { members?: OrgMember[] }).members ?? []) : [];
-	const all = sessions?.ok ? (((await sessions.json().catch(() => null)) as { sessions?: SessionSummary[] } | null)?.sessions ?? []) : [];
-	const publishing = deploy ? (deploy.ok ? ((await deploy.json()) as DeployOverview).available : null) : null;
-	return { list, members, chats: chatsOf(all, new Set(list.projects.map((project) => project.id))), publishing };
+	return { list, members: org?.members ?? [], chats: chatsOf(sessions?.sessions ?? [], new Set(list.projects.map((project) => project.id))), publishing: deploy?.available ?? null };
 }
 
 export type Started = { ok: true; sessionId: string; projectId: string; sent: boolean } | { ok: false; status: number; needsWorkspace?: boolean; message: string };

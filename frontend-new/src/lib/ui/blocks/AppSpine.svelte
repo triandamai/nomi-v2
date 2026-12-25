@@ -1,77 +1,56 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import {
+		CalendarClock,
 		House,
 		Inbox,
 		Layers,
 		MessageSquare,
-		Moon,
-		PanelLeft,
-		Search,
-		Settings,
-		Sun,
 	} from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 
-	export type AppSpineActive = 'home' | 'chats' | 'projects' | 'inbox' | 'settings' | 'none';
+	export type AppSpineActive = 'home' | 'chats' | 'schedule' | 'projects' | 'inbox' | 'settings' | 'none';
 
 	export type AppSpineProps = {
 		active: AppSpineActive;
 		streaming?: boolean;
 		unread?: number;
-		railOpen?: boolean;
-		theme?: 'light' | 'dark';
-		personName?: string;
-		initials?: string;
 		labels?: {
 			appName?: string;
 			home?: string;
 			chats?: string;
+			schedule?: string;
 			projects?: string;
 			inbox?: string;
-			settings?: string;
-			search?: string;
-			collapseSidebar?: string;
-			expandSidebar?: string;
-			switchToLight?: string;
-			switchToDark?: string;
 		};
-		onSearch?: () => void;
-		onToggleRail?: () => void;
-		onToggleTheme?: () => void;
+		current?: string;
+		onCurrent?: () => void;
+		profile?: Snippet;
 	};
 
 	let {
 		active,
 		streaming = false,
 		unread = 0,
-		railOpen = true,
-		theme = 'dark',
-		personName = '',
-		initials = '',
 		labels = {},
-		onSearch,
-		onToggleRail,
-		onToggleTheme,
+		current,
+		onCurrent,
+		profile,
 	}: AppSpineProps = $props();
 
 	const appNameLabel = $derived(labels.appName ?? 'Nomi');
 	const homeLabel = $derived(labels.home ?? 'Home');
 	const chatsLabel = $derived(labels.chats ?? 'Crew');
+	const scheduleLabel = $derived(labels.schedule ?? 'Schedule');
 	const projectsLabel = $derived(labels.projects ?? 'Apps');
 	const inboxLabel = $derived(labels.inbox ?? 'Inbox');
-	const settingsLabel = $derived(labels.settings ?? 'Settings');
-	const searchLabel = $derived(labels.search ?? 'Search');
-	const railLabel = $derived(
-		railOpen
-			? (labels.collapseSidebar ?? 'Collapse sidebar')
-			: (labels.expandSidebar ?? 'Expand sidebar'),
-	);
-	const themeLabel = $derived(
-		theme === 'dark'
-			? (labels.switchToLight ?? 'Switch to light theme')
-			: (labels.switchToDark ?? 'Switch to dark theme'),
-	);
+
+	function press(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+		if (!onCurrent || event.currentTarget.getAttribute('href') !== current || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		onCurrent();
+	}
 </script>
 
 <div class="nv-spine-group" data-app-spine="top">
@@ -84,6 +63,7 @@
 	<a
 		href="/"
 		class="nv-spine-btn"
+		onclick={press}
 		data-active={active === 'home'}
 		aria-label={homeLabel}
 		title={homeLabel}
@@ -94,6 +74,7 @@
 	<a
 		href="/chats"
 		class="nv-spine-btn"
+		onclick={press}
 		data-active={active === 'chats'}
 		aria-label={chatsLabel}
 		title={chatsLabel}
@@ -104,6 +85,7 @@
 	<a
 		href="/projects"
 		class="nv-spine-btn"
+		onclick={press}
 		data-active={active === 'projects'}
 		aria-label={projectsLabel}
 		title={projectsLabel}
@@ -112,8 +94,20 @@
 		<Icon icon={Layers} size={16} />
 	</a>
 	<a
+		href="/schedule"
+		class="nv-spine-btn"
+		onclick={press}
+		data-active={active === 'schedule'}
+		aria-label={scheduleLabel}
+		title={scheduleLabel}
+		aria-current={active === 'schedule' ? 'page' : undefined}
+	>
+		<Icon icon={CalendarClock} size={16} />
+	</a>
+	<a
 		href="/inbox"
 		class="nv-spine-btn"
+		onclick={press}
 		data-active={active === 'inbox'}
 		aria-label={inboxLabel}
 		title={inboxLabel}
@@ -121,61 +115,13 @@
 	>
 		<Icon icon={Inbox} size={16} />
 		{#if unread > 0}
-			<span class="nv-spine-badge" aria-label={`${unread} unread`}>{unread}</span>
+			<span class="nv-spine-badge" aria-label={`${unread} need you`}>{unread}</span>
 		{/if}
 	</a>
 </div>
 
 <div class="nv-spine-group" data-app-spine="bottom">
-	{#if onSearch}
-		<button
-			type="button"
-			class="nv-spine-btn"
-			aria-label={searchLabel}
-			title={searchLabel}
-			onclick={onSearch}
-		>
-			<Icon icon={Search} size={16} />
-		</button>
-	{/if}
-	{#if onToggleRail}
-		<button
-			type="button"
-			class="nv-spine-btn"
-			aria-label={railLabel}
-			title={railLabel}
-			aria-pressed={railOpen}
-			onclick={onToggleRail}
-		>
-			<Icon icon={PanelLeft} size={16} />
-		</button>
-	{/if}
-	{#if onToggleTheme}
-		<button
-			type="button"
-			class="nv-spine-btn"
-			aria-label={themeLabel}
-			title={themeLabel}
-			onclick={onToggleTheme}
-		>
-			<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
-		</button>
-	{/if}
-	<a
-		href="/settings"
-		class="nv-spine-btn"
-		data-active={active === 'settings'}
-		aria-label={settingsLabel}
-		title={settingsLabel}
-		aria-current={active === 'settings' ? 'page' : undefined}
-	>
-		<Icon icon={Settings} size={16} />
-	</a>
-	{#if personName}
-		<a href="/settings" class="nv-spine-avatar" aria-label={personName} title={personName}>
-			{initials}
-		</a>
-	{/if}
+	{@render profile?.()}
 </div>
 
 <style>
@@ -282,21 +228,5 @@
 		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
-	}
-
-	.nv-spine-avatar {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 32px;
-		height: 32px;
-		margin-top: 4px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: var(--nv-text-sm);
-		font-weight: var(--nv-weight-medium, 500);
-		text-decoration: none;
 	}
 </style>

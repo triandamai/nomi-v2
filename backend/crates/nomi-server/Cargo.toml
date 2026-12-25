@@ -13,6 +13,7 @@ nomi-embedding = { path = "../nomi-embedding" }
 nomi-realtime = { path = "../nomi-realtime" }
 nomi-auth = { path = "../nomi-auth" }
 nomi-settings = { path = "../nomi-settings" }
+nomi-tools-apps = { path = "../nomi-tools-apps" }
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-agent-money = { path = "../nomi-agent-money" }
 nomi-agent-reminders = { path = "../nomi-agent-reminders" }
@@ -24,6 +25,8 @@ rand = "0.8"
 regex = "1"
 hex = "0.4"
 sha2 = "0.10"
+hmac = "0.12"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 nomi-agent-chitchat = { path = "../nomi-agent-chitchat" }
 nomi-agent-personality = { path = "../nomi-agent-personality" }
@@ -49,6 +52,8 @@ base64 = "0.22"
 flate2 = "1"
 tar = "0.4"
 futures-util = "0.3.33"
+bytes = "1"
+memchr = "2"
 nomi-usage = { path = "../nomi-usage" }
 async-trait = "0.1"
 axum = { version = "0.7", features = ["ws"] }

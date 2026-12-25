@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "storyId": "SET-08",
+  "route": "/(app)/settings/skills",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
+  "sections": [
+    {
+      "id": "set-08-main",
+      "title": "SET-08 — Skills",
+      "frameIds": [
+        "set-08-skills-desktop",
+        "set-08-skill-desktop",
+        "set-08-skills-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-08-skills-desktop",
+      "name": "1 · Skills",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/skills",
+      "caption": "Read one, add it, or teach your own.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-08/skills-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-08/skills-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-08-skill-desktop",
+      "name": "2 · Read a skill",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/skills?ready=invoices",
+      "caption": "What it does, before adding it.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-08/skill-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-08/skill-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-08-skills-mobile",
+      "name": "Phone · Skills",
+      "x": 2840,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/skills",
+      "caption": "The same rows on their own screen.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-08/skills-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SET-08/skills-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-08-e1",
+      "fromFrameId": "set-08-skills-desktop",
+      "toFrameId": "set-08-skill-desktop",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Next",
+      "kind": "happy"
+    },
+    {
+      "id": "set-08-e2",
+      "fromFrameId": "set-08-skill-desktop",
+      "toFrameId": "set-08-skills-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "On a phone",
+      "kind": "happy"
+    }
+  ]
+}

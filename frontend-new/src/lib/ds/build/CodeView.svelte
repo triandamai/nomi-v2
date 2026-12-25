@@ -736,7 +736,7 @@
 	</div>
 
 	{#if importOpen}
-		<div class="absolute inset-0 z-30 flex items-center justify-center bg-bg/80 p-4 backdrop-blur-xs">
+		<div class="absolute inset-0 z-30 flex items-center justify-center bg-overlay p-4">
 			<form
 				class="flex w-full max-w-md flex-col gap-3 rounded-md border border-border-strong bg-surface p-4 shadow-float"
 				onsubmit={(e) => void submitImport(e)}

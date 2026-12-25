@@ -53,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!data) error(503, { message: m.gen_ui_load_failed() });
 	const active = data.sources.find((s) => s.selected);
 	return {
-		title: m.settings_gen_ui(),
+		title: m.settings_gen_ui(), v4: true,
 		meta: active ? active.name : m.gen_ui_default_name(),
 		...data,
 	};

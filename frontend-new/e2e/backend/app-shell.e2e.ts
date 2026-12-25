@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { api, createAccount, signInAs, type Account } from './support/accounts';
+import { fromProfile, pickTheme } from './support/profile';
 import { BACKEND_URL } from './support/env';
 
 // The signed-in app shell against the real backend (App / Home Vr4nn, the account menu LkJLt and
@@ -13,7 +14,9 @@ async function firstWorkspace(account: Account): Promise<{ id: string; name: str
 	return (await json<{ orgs: { id: string; name: string }[] }>(api(account, '/api/orgs'))).orgs[0];
 }
 
-const main = (page: Page) => page.getByRole('navigation', { name: 'Main' });
+const rail = (page: Page) => page.getByRole('complementary', { name: 'Primary navigation' });
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Workspace navigation' });
+const settings = (page: Page) => page.getByRole('navigation', { name: 'Settings', exact: true });
 
 /** Opens the app once it has hydrated: before then a click reaches only the server's markup. */
 async function open(page: Page, path = '/') {
@@ -47,65 +50,112 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, Dinda?');
 
 	await open(page, '/inbox');
-	await expect(main(page).getByRole('button', { name: 'Dinda Rahma' })).toBeVisible();
-	await expect(main(page).getByRole('button', { name: 'Projects from Kopi Kita' })).toBeVisible();
-	await expect(main(page).getByRole('link', { name: /^Chats/ })).toHaveText(/Chats\s*1/);
-	await expect(main(page).getByRole('link', { name: /^Projects/ })).toHaveText(/Projects\s*1/);
-	await expect(main(page).getByRole('link', { name: /^Inbox/ })).toHaveAttribute('aria-current', 'page');
-	await expect(main(page).locator(`a[href="/chat/${session_id}"]`)).toHaveText(/now$/);
-	await expect(main(page).getByRole('meter', { name: /plan$/ })).toBeVisible();
+	await expect(rail(page).getByRole('button', { name: 'Dinda Rahma' })).toBeVisible();
+	await expect(rail(page).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+
+	await open(page, '/chats');
+	await expect(sidebar(page).locator(`a[href="/chat/${session_id}"]`)).toHaveText(/now/);
+	await expect(sidebar(page).getByRole('button', { name: /plan/ })).toBeVisible();
+
+	await open(page, '/projects');
+	await expect(page.getByRole('radio', { name: /^All/ })).toHaveText(/All\s*1/);
+	await open(page, '/settings/workspaces');
+	await expect(page.getByRole('combobox', { name: 'Workspaces' }).locator('option:checked')).toHaveText('Kopi Kita');
 });
 
-test('the theme picked in the account menu applies at once and stays after a reload', async ({ page, context }) => {
+test('the side panel is there on Home and Chats, and slides out of the way on Projects, Schedule and Inbox', async ({ page, context }) => {
+	await signInAs(context, await createAccount());
+	await open(page);
+	const visit = async (name: string) => {
+		await rail(page).getByRole('link', { name, exact: true }).click();
+		await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+	};
+	await rail(page).evaluate((menu) => menu.setAttribute('data-first', ''));
+	const starts: number[] = [];
+	await expect(sidebar(page)).toBeVisible();
+	for (const name of ['Projects', 'Schedule', 'Inbox']) {
+		await visit(name);
+		await expect(sidebar(page)).toHaveCount(0);
+		const title = await page.getByRole('heading', { level: 1, name, exact: true }).boundingBox();
+		starts.push(Math.round(title?.x ?? 0));
+	}
+	expect(new Set(starts).size).toBe(1);
+	await rail(page).getByRole('link', { name: 'Inbox', exact: true }).click();
+	await expect(sidebar(page)).toBeVisible();
+	await visit('Projects');
+	await expect(sidebar(page)).toHaveCount(0);
+	await rail(page).getByRole('link', { name: 'Chats', exact: true }).click();
+	await expect(sidebar(page)).toBeVisible();
+	await expect(rail(page)).toHaveAttribute('data-first', '');
+});
+
+test('a page that fails says so inside the app, with the menu still there', async ({ page, context }) => {
+	await signInAs(context, await createAccount());
+	await open(page, '/inbox');
+	const failed = { type: 'data', nodes: [{ type: 'skip' }, { type: 'skip' }, { type: 'error', error: { message: 'Internal Error' }, status: 500 }] };
+	await page.route('**/projects/__data.json**', (route) => route.fulfill({ json: failed }));
+	await rail(page).getByRole('link', { name: 'Projects', exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Something broke on our side' })).toBeVisible();
+	await expect(rail(page).getByRole('link', { name: 'Projects', exact: true })).toHaveAttribute('aria-current', 'page');
+	await page.unroute('**/projects/__data.json**');
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Projects', exact: true })).toBeVisible();
+});
+
+test('the theme picked in the sidebar applies at once and stays after a reload', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
+	await page.emulateMedia({ colorScheme: 'dark' });
 	await open(page, '/inbox');
 
-	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
-	await page.getByRole('menuitemradio', { name: 'Light' }).click();
+	await pickTheme(page, 'Light');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await expect.poll(async () => (await json<{ theme: string }>(api(account, '/api/preferences'))).theme).toBe('light');
 
 	await page.reload({ waitUntil: 'networkidle' });
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
-	await expect(page.getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
 
-	await page.getByRole('menuitemradio', { name: 'System' }).click();
-	await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
-	await expect.poll(async () => (await json<{ theme: string }>(api(account, '/api/preferences'))).theme).toBe('system');
+	await pickTheme(page, 'Dark');
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await expect.poll(async () => (await json<{ theme: string }>(api(account, '/api/preferences'))).theme).toBe('dark');
+});
+
+test('on System the first page a light device gets is already light', async ({ page, context }) => {
+	const account = await createAccount();
+	await signInAs(context, account);
+	await page.emulateMedia({ colorScheme: 'light' });
+	const html = await (await context.request.get('/inbox')).text();
+	expect(html).toMatch(/<div[^>]*data-nv-root[^>]*data-theme="system"/);
 });
 
 test('a new workspace can be made, then picked for projects, and that stays', async ({ page, context }) => {
 	const account = await createAccount({ workspace: 'E2E space' });
 	await signInAs(context, account);
 	await open(page, '/inbox');
+	await fromProfile(page, 'link', 'Settings');
+	await settings(page).getByRole('link', { name: 'Workspace settings' }).click();
+	const which = page.getByRole('combobox', { name: 'Workspaces' });
+	await expect(which.locator('option:checked')).toHaveText('E2E space');
 
-	await main(page).getByRole('button', { name: 'Projects from E2E space' }).click();
-	await page.getByRole('menuitem', { name: 'Create workspace' }).click();
+	await page.getByRole('button', { name: 'New workspace' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Create a workspace' });
-	await dialog.getByRole('button', { name: 'Create' }).click();
-	await expect(dialog.getByText('Give the workspace a name.')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
 	await dialog.getByRole('textbox', { name: 'Name' }).fill('Warung Dinda');
-	await dialog.getByRole('textbox', { name: 'Name' }).press('Enter');
+	await dialog.getByRole('button', { name: 'Create' }).click();
 	await expect(dialog).toBeHidden();
-	await expect(page.getByRole('status').filter({ hasText: 'Created Warung Dinda' })).toBeVisible();
+	await expect(which.locator('option:checked')).toHaveText('Warung Dinda');
 
-	// Made, but projects still come from the first one until it's picked.
-	await main(page).getByRole('button', { name: 'Projects from E2E space' }).click();
-	await expect(page.getByRole('menuitemradio', { name: /E2E space/ })).toHaveAttribute('aria-checked', 'true');
-	await page.getByRole('menuitemradio', { name: /Warung Dinda/ }).click();
-	await expect(main(page).getByRole('button', { name: 'Projects from Warung Dinda' })).toBeVisible();
-	await expect(main(page).getByRole('link', { name: /^Projects/ })).toHaveText(/Projects\s*0/);
-
-	const created = (await json<{ orgs: { id: string; name: string }[]; project_org_id: string }>(api(account, '/api/orgs'))).orgs.find((org) => org.name === 'Warung Dinda');
-	expect((await json<{ project_org_id: string }>(api(account, '/api/orgs'))).project_org_id).toBe(created?.id);
-
+	const chosen = async () => {
+		const list = await json<{ project_org_id: string; orgs: { id: string; name: string }[] }>(api(account, '/api/orgs'));
+		return list.orgs.find((org) => org.id === list.project_org_id)?.name;
+	};
+	await expect.poll(chosen).toBe('Warung Dinda');
+	const before = page.url();
+	await which.selectOption('E2E space');
+	await expect.poll(chosen).toBe('E2E space');
+	await expect(page).not.toHaveURL(before);
 	await page.reload({ waitUntil: 'networkidle' });
-	await expect(main(page).getByRole('button', { name: 'Projects from Warung Dinda' })).toBeVisible();
-	await main(page).getByRole('button', { name: 'Projects from Warung Dinda' }).click();
-	await expect(page.getByRole('menuitemradio', { name: /Warung Dinda/ })).toHaveAttribute('aria-checked', 'true');
-	await expect(page.getByRole('menuitem', { name: /Workspace settings & members/ })).toHaveAttribute('href', `/settings/workspaces/${created?.id}`);
+	await expect(which.locator('option:checked')).toHaveText('E2E space');
 });
 
 test('logging out ends the sign-in: it lands on sign in, and the app asks for it again', async ({ page, context }) => {
@@ -113,8 +163,8 @@ test('logging out ends the sign-in: it lands on sign in, and the app asks for it
 	await signInAs(context, account);
 	await open(page, '/inbox');
 
-	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
-	await page.getByRole('menuitem', { name: 'Log out' }).click();
+	await fromProfile(page, 'link', 'Settings');
+	await settings(page).getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/sign-in$/);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain('refresh_token');
 

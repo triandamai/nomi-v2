@@ -45,6 +45,7 @@ pub mod ids {
     pub const PLANNING_DESIGN_DISCOVERY: &str = "agents/planning-design-discovery";
     pub const DESIGN: &str = "agents/design";
     pub const DESIGN_MEDIA_RULES: &str = "agents/design-media-rules";
+    pub const DESIGN_REFERENCES_RULES: &str = "agents/design-references-rules";
     pub const DESIGN_PREVIEW_RULES: &str = "agents/design-preview-rules";
     pub const DESIGN_CHANGE_RULES: &str = "agents/design-change-rules";
     pub const DESIGN_HANDOFF_RULES: &str = "agents/design-handoff-rules";
@@ -419,6 +420,16 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/agents/design-media-rules.md"),
+    },
+    SoulSpec {
+        id: ids::DESIGN_REFERENCES_RULES,
+        group: SoulGroup::Agents,
+        slug: "design-references-rules",
+        agent_type: Some("design"),
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/agents/design-references-rules.md"),
     },
     SoulSpec {
         id: ids::DESIGN_PREVIEW_RULES,

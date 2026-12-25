@@ -30,9 +30,11 @@ suite('a reference', () => {
 		expect(await refs.openRef('nope')).toBeNull();
 	});
 
-	it('shows similar ones: same type and subject, and a shared style', async () => {
-		const opened = await refs.openRef('0001');
-		expect((await refs.similarRefs(opened!)).map((ref) => ref.id)).toEqual(['0002']);
+	it('starts with the closest: same type and subject, and a shared style', async () => {
+		await db.add(sampleRef('0006', { kind: 'poster', subject: 'travel', styles: ['drawn'] }), sampleRef('0007', { kind: 'poster', subject: 'travel', styles: ['dark'] }));
+		const ids = (await refs.similarRefs((await refs.openRef('0001'))!, 12)).map((ref) => ref.id);
+		expect(ids[0]).toBe('0002');
+		expect(ids.slice(1).sort()).toEqual(['0003', '0006']);
 	});
 
 	it('puts the ones that share a topic first', async () => {
@@ -40,9 +42,18 @@ suite('a reference', () => {
 		await db.add(sampleRef('s0', { ...website, topics: ['batik-and-cloth', 'fashion'] }));
 		await db.add(...Array.from({ length: 14 }, (_, i) => sampleRef(`plain${i}`, website)));
 		await db.add(sampleRef('one', { ...website, topics: ['fashion'] }), sampleRef('both', { ...website, topics: ['fashion', 'batik-and-cloth'] }));
-		const ids = (await refs.similarRefs((await refs.openRef('s0'))!)).map((ref) => ref.id);
+		const ids = (await refs.similarRefs((await refs.openRef('s0'))!, 12)).map((ref) => ref.id);
 		expect(ids.slice(0, 2)).toEqual(['both', 'one']);
 		expect(ids).toHaveLength(12);
+	});
+
+	it('goes on as far as asked, in the same order, and knows how many there are', async () => {
+		await db.add(...Array.from({ length: 31 }, (_, i) => sampleRef(`far${i}`, { kind: 'app', subject: 'health', styles: ['mood'] })));
+		const opened = (await refs.openRef('far0'))!;
+		const [first, all] = await Promise.all([refs.similarRefs(opened, 12), refs.similarRefs(opened, 100)]);
+		expect(all).toHaveLength(30);
+		expect(all.slice(0, 12)).toEqual(first);
+		expect(await refs.countSimilar(opened)).toBe(30);
 	});
 
 	it('saves new categories and moves the design to them', async () => {
@@ -61,10 +72,10 @@ suite('a reference', () => {
 	});
 
 	it('takes a removed design out of search and pictures, and brings it back', async () => {
-		await refs.setRemoved('0002', true, personId);
+		await refs.setRemoved(['0002'], true, personId);
 		expect(await refs.pictureTag('0002')).toBeNull();
 		expect((await refs.removedRefs()).map((ref) => ref.id).sort()).toEqual(['0002', '0005']);
-		await refs.setRemoved('0002', false, personId);
+		await refs.setRemoved(['0002'], false, personId);
 		expect(await refs.pictureTag('0002')).toBe('tag-0002');
 		expect((await refs.removedRefs()).map((ref) => ref.id)).toEqual(['0005']);
 	});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { tick } from 'svelte';
 	import { Search, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -223,7 +224,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: 12vh 16px 20px;
-		background: oklch(0 0 0 / 0.56);
+		background: var(--nv-scrim);
 	}
 
 	.cp-panel {

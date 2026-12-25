@@ -674,6 +674,7 @@ mod tests {
         let dir = Direction {
             id: "editorial".into(),
             name: "Editorial".into(),
+            idea: None,
             summary: "Calm surface".into(),
             rationale: "Clear hierarchy".into(),
             trade_offs: vec!["Softer contrast".into()],

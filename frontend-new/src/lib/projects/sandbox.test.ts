@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { latestLine, safePreviewUrl, sandboxView, usesSandbox } from './sandbox';
 
-const SECRET = 'https://boat.example/p/s3cr3t-token';
+const SECRET = 'https://p1-preview.nomi.test/__nomi/open?grant=s3cr3t';
 const status = (over: Partial<Parameters<typeof sandboxView>[0]> = {}) => ({ runtime: 'sandbox', available: true, state: 'running', phase: 'running' as const, preview_url: SECRET, error: null, ...over });
 
 describe('a project’s sandbox', () => {
@@ -22,6 +22,9 @@ describe('a project’s sandbox', () => {
 		expect(safePreviewUrl('http://boat.example/p')).toBeNull();
 		expect(safePreviewUrl('javascript:alert(1)')).toBeNull();
 		expect(safePreviewUrl('not a url')).toBeNull();
+		expect(safePreviewUrl('/projects/p1/'), 'never this app’s own pages').toBeNull();
+		expect(safePreviewUrl('http://p1-preview.localhost:3000/'), 'this computer').toBe('http://p1-preview.localhost:3000/');
+		expect(safePreviewUrl('http://localhost.evil.test/')).toBeNull();
 		expect(safePreviewUrl(null)).toBeNull();
 	});
 

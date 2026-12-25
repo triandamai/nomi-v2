@@ -2,7 +2,7 @@
 //! shown back, and bad values are refused before anything is saved.
 use std::collections::BTreeMap;
 
-use nomi_settings::config::{load, save, view, Source, ATTACHMENTS, SMTP, STORAGE};
+use nomi_settings::config::{load, save, view, Source, ATTACHMENTS, SMTP, STORAGE, SUMOPOD};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -51,6 +51,50 @@ async fn the_view_never_shows_a_secret_and_says_where_each_value_comes_from(pool
     assert_eq!(field("port").source, Source::Environment);
     assert_eq!(field("username").source, Source::None);
     assert!(!serde_json::to_string(&fields).unwrap().contains("hunter2"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sumopod_connection_urls_are_encrypted_and_never_returned_in_admin_view(pool: PgPool) {
+    let user = admin(&pool).await;
+    let pooler_url = "postgres://workspace-user:pooler-secret@pooler.example.test/app";
+    let direct_url = "postgres://workspace-admin:direct-secret@db.example.test/app";
+    save(
+        &pool,
+        &KEY,
+        &SUMOPOD,
+        &changes(&[
+            ("dev_transaction_pooler_url", pooler_url),
+            ("dev_direct_url", direct_url),
+        ]),
+        user,
+    )
+    .await
+    .unwrap();
+
+    let fields = view(&pool, Some(&KEY), &SUMOPOD, |_| None).await.unwrap();
+    for name in ["dev_transaction_pooler_url", "dev_direct_url"] {
+        let field = fields.iter().find(|field| field.name == name).unwrap();
+        assert_eq!(
+            field.value, None,
+            "connection strings are not returned to the Admin UI"
+        );
+        assert!(field.set);
+        assert_eq!(field.source, Source::Saved);
+    }
+    let response = serde_json::to_string(&fields).unwrap();
+    assert!(!response.contains(pooler_url));
+    assert!(!response.contains(direct_url));
+
+    let sealed: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT value_encrypted FROM app_config WHERE section = 'sumopod' ORDER BY field",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sealed.len(), 2);
+    assert!(sealed
+        .iter()
+        .all(|value| !String::from_utf8_lossy(value).contains("secret")));
 }
 
 #[sqlx::test(migrations = "../../migrations")]

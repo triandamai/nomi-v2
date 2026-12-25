@@ -1,21 +1,15 @@
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import AppSpine from './AppSpine.svelte';
 
 describe('AppSpine', () => {
-	it('renders uniform 36x36 spine navigation buttons with active indicator and actions', async () => {
-		const onToggleRail = vi.fn();
-		const onToggleTheme = vi.fn();
+	it('renders uniform 36x36 spine navigation buttons with active indicator, and only the profile below', async () => {
 		render(AppSpine, {
 			active: 'projects',
 			unread: 2,
-			railOpen: true,
-			theme: 'dark',
-			personName: 'Mario Prasetyo',
-			initials: 'MP',
-			onToggleRail,
-			onToggleTheme,
+			profile: createRawSnippet(() => ({ render: () => '<button type="button">MP</button>' })),
 		});
 
 		const appsLink = page.getByRole('link', { name: 'Apps' }).element() as HTMLElement;
@@ -27,9 +21,26 @@ describe('AppSpine', () => {
 		expect(Math.round(homeLink.getBoundingClientRect().width)).toBe(36);
 		expect(Math.round(homeLink.getBoundingClientRect().height)).toBe(36);
 
-		await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-		expect(onToggleRail).toHaveBeenCalledTimes(1);
-		await page.getByRole('button', { name: 'Switch to light theme' }).click();
-		expect(onToggleTheme).toHaveBeenCalledTimes(1);
+		expect(page.getByRole('button').elements().map((button) => button.textContent)).toEqual(['MP']);
+	});
+
+	it('shows or hides the side panel when the page you are on is clicked again', async () => {
+		const onCurrent = vi.fn();
+		const { container } = await render(AppSpine, { active: 'schedule', current: '/schedule', onCurrent });
+		const left = vi.fn((event: Event) => event.preventDefault());
+		container.addEventListener('click', (event) => !event.defaultPrevented && left(event));
+		await page.getByRole('link', { name: 'Schedule' }).click();
+		expect(onCurrent).toHaveBeenCalledTimes(1);
+		expect(left).not.toHaveBeenCalled();
+		await page.getByRole('link', { name: 'Inbox' }).click();
+		expect(onCurrent).toHaveBeenCalledTimes(1);
+		expect(left).toHaveBeenCalledTimes(1);
+	});
+
+	it('puts Build right under chat, then Schedule, and marks the page you are on', async () => {
+		render(AppSpine, { active: 'schedule' });
+		const pages = page.getByRole('link').elements().map((link) => link.getAttribute('href'));
+		expect(pages.slice(1, 6)).toEqual(['/', '/chats', '/projects', '/schedule', '/inbox']);
+		await expect.element(page.getByRole('link', { name: 'Schedule' })).toHaveAttribute('aria-current', 'page');
 	});
 });

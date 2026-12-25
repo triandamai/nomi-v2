@@ -45,6 +45,8 @@ export const setRole = (event: ApiEvent, id: string, userId: string, role: OrgRo
 /** Removes someone, or leaves when it's the person themselves. */
 export const removeMember = (event: ApiEvent, id: string, userId: string) => send<void>(event, `${org(id)}/members/${encodeURIComponent(userId)}`, 'DELETE');
 
+export const closeWorkspace = (event: ApiEvent, id: string) => send<void>(event, org(id), 'DELETE');
+
 export type KbSourceType = 'markdown' | 'llms_txt' | 'url' | 'kb_articles';
 export type GenUiSourceType = 'markdown' | 'llms_txt' | 'url';
 

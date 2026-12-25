@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { stopBrowserPush } from '$lib/settings/browserPush';
+	import { playIcons } from '$lib/ui/iconMotion';
 	import { onMount } from 'svelte';
-	import { Bell, CheckCheck, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
+	import { Bell, CalendarClock, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
 	import { goto, invalidate, onNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
@@ -9,16 +11,16 @@
 	import { chatCrewRows } from '$lib/adapters/chat';
 	import { ChatHeader, setChatHeader } from '$lib/chat/header.svelte';
 	import { later } from '$lib/chat/later';
-	import { QUICK_REMINDER, inboxAction } from '$lib/inbox/actions';
 	import { setClock } from '$lib/clock';
 	import { tabId } from '$lib/device';
 	import { connectActivity } from '$lib/live/activity';
 	import { signedOutTarget } from '$lib/live/leaving';
-	import { settledRefresh, whenOnline } from '$lib/live/settle';
+	import { settledRefresh } from '$lib/live/settle';
 	import { SHORTCUT_KEYS, isTyping, shortcutFor } from '$lib/shortcuts';
 	import { APP_VERSION, VERSION_LABEL } from '$lib/version';
 	import { markSeen } from '$lib/releaseNotes';
 	import { applyTheme, type Theme } from '$lib/theme';
+	import { setAccountContext } from '$lib/accountContext';
 	import AppShell from '$lib/ds/shells/AppShell.svelte';
 	import { setPanelPlacement } from '$lib/ds/shells/panelPlacement';
 	import { setMainLayout } from '$lib/ds/shells/mainLayout';
@@ -26,7 +28,11 @@
 	import { PhoneScreen, setPhoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
 	import { phoneView } from '$lib/phone.svelte';
 	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
+	import { sectionOf } from '$lib/navigation/section';
 	import PageLoading from './PageLoading.svelte';
+	import WorkspaceShell from './WorkspaceShell.svelte';
+	import { ShellHost, setShellHost } from './shellHost.svelte';
+	import SettingsPopup from './SettingsPopup.svelte';
 	import Sidebar from '$lib/ds/chrome/Sidebar.svelte';
 	import NavItem from '$lib/ds/navigation/NavItem.svelte';
 	import NavGroupLabel from '$lib/ds/navigation/NavGroupLabel.svelte';
@@ -55,7 +61,6 @@
 	import MobileToasts from '$lib/chat/MobileToasts.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
-	import IconButton from '$lib/ds/actions/IconButton.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 
@@ -97,32 +102,28 @@
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
 	const isV4 = $derived(
-		(page.data.v4 === true || (phone.current && (isProjects || isInbox || isYou))) && !page.error,
+		(page.data.v4 === true || (phone.current && (isProjects || isYou))) && !page.error,
 	);
 	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && (page.data.kind === 'presentation' || page.data.kind === 'video'));
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
 	// Settings pages that are their own phone screens (Flow / Mobile — You & Settings): they draw the
 	// back bar to You and their title; the rest keep the settings top bar with its back link.
-	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
+	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/skills', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
 	// A settings page that couldn't load draws its own way back too (+error.svelte); a 404 keeps the shell's.
 	const ownSettingsTop = $derived(PHONE_SETTINGS.has(page.route.id ?? '') && !(page.error && page.status === 404));
+	const inSettingsPopup = $derived(!!page.route.id?.startsWith('/(app)/settings') && !phone.current);
 	const path = $derived(page.url.pathname);
 
 	// Another page on its way: its server load runs before anything changes, so after a moment its
 	// place shows a shimmering placeholder saying which page is coming, instead of the old page
 	// sitting still. A quick one just swaps.
 	const going = $derived(opensAnotherPage(page.url.pathname, navigating.to?.url.pathname) ? (navigating.to?.url.pathname ?? null) : null);
-	const loadingVariant = $derived<'default' | 'home' | 'chat'>(
-		going === '/'
-			? 'home'
-			: going && (going === '/chats' || going.startsWith('/chat/'))
-				? 'chat'
-				: isV4
-					? isHome
-						? 'home'
-						: 'chat'
-					: 'default',
+	const SHELL_PAGES = new Set<string | null | undefined>([HOME, CHAT, NEW_CHAT, INBOX, PROJECTS, '/(app)/chats', '/(app)/schedule']);
+	const inShell = $derived(
+		(isV4 && (SHELL_PAGES.has(page.route.id) || (isYou && phone.current))) || (Boolean(page.error) && !(phone.current && ownSettingsTop)),
 	);
+	const arrivesInShell = $derived(Boolean(going) && SHELL_PAGES.has(navigating.to?.route.id));
+	const shellHost = setShellHost(new ShellHost());
 	let slow = $state(false);
 	$effect(() => {
 		if (!going) {
@@ -136,6 +137,7 @@
 		home: () => m.app_loading_page({ page: m.nav_home().toLowerCase() }),
 		chat: m.app_loading_chat,
 		chats: () => m.app_loading_page({ page: m.nav_chats().toLowerCase() }),
+		schedule: () => m.app_loading_page({ page: m.nav_schedule().toLowerCase() }),
 		projects: () => m.app_loading_page({ page: m.nav_projects().toLowerCase() }),
 		project: m.app_loading_project,
 		inbox: () => m.app_loading_page({ page: m.nav_inbox().toLowerCase() }),
@@ -148,6 +150,8 @@
 
 	// Moving to another page cross-fades into it where the browser can (reduced motion: at once).
 	onNavigate((navigation) => {
+		const [from, to] = [navigation.from?.url.pathname, navigation.to?.url.pathname];
+		if (inShell && SHELL_PAGES.has(navigation.to?.route.id) && from && to && sectionOf(from) !== sectionOf(to)) return;
 		if (!document.startViewTransition || !opensAnotherPage(navigation.from?.url.pathname ?? '', navigation.to?.url.pathname)) return;
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		return new Promise((resolve) => {
@@ -215,7 +219,7 @@
 	});
 
 	let theme = $derived<Theme>(data.theme);
-	let unread = $derived(data.unread);
+	const unread = $derived(data.unread);
 	let shortcutsOpen = $state(false);
 
 	// This version's release notes (baked into the build for its own environment): they open
@@ -236,6 +240,10 @@
 	});
 	let sessionOver = $state(false);
 	let logout: HTMLFormElement | undefined = $state();
+	async function signOut() {
+		await stopBrowserPush().catch(() => {});
+		logout?.requestSubmit();
+	}
 
 	// The consent gate (Legal / Acceptance gate, Welcome consent): over every app page while the person
 	// owes an agreement to the Terms and Privacy Policy, until they agree or sign out. Agreeing is kept
@@ -330,6 +338,8 @@
 		toasts.show({ kind: 'success', title: m.workspace_chosen({ name }) });
 	}
 
+	setAccountContext({ chooseWorkspace, signOut });
+
 	// Create workspace: a name, sent to the backend; its reason shown when it says no.
 	let creating = $state(false);
 	let newName = $state('');
@@ -363,21 +373,6 @@
 		else nameError = said.message ? `${m.workspace_create_failed()}: ${said.message}` : m.workspace_create_failed();
 	}
 
-	// The Inbox's Mark all read, in the top bar: the sidebar's count and the page reload with it.
-	let markingRead = $state(false);
-
-	async function markAllRead() {
-		markingRead = true;
-		const result = await inboxAction('readAll');
-		markingRead = false;
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.inbox_action_failed(), detail: result.message });
-			return;
-		}
-		await invalidate('app:shell');
-		toasts.show({ kind: 'success', title: m.inbox_all_read() });
-	}
-
 	// The settings nav: its pages in their groups, narrowed by its search.
 	let settingsQuery = $state('');
 	const settingsGroups = $derived(
@@ -397,13 +392,13 @@
 					{ href: '/settings/crew', icon: 'users' as const, label: m.settings_crew() },
 					{ href: '/settings/models', icon: 'cpu' as const, label: m.settings_models() },
 					{ href: '/settings/memory', icon: 'brain' as const, label: m.settings_memory() },
-					{ href: '/settings/gen-ui', icon: 'settings-2' as const, label: m.settings_gen_ui() },
+					{ href: '/settings/skills', icon: 'brain' as const, label: m.skill_title() },
 				],
 			},
 			{
 				label: m.settings_workspace(),
 				items: [
-					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspaces() },
+					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspace_settings() },
 					{ href: '/settings/connections', icon: 'plug' as const, label: m.settings_connections() },
 				],
 			},
@@ -433,18 +428,13 @@
 
 	function onkeydown(event: KeyboardEvent) {
 		const { key, code, metaKey, ctrlKey, shiftKey, altKey } = event;
-		// Esc leaves settings for the app, unless something open (a menu, a dialog) took it first.
-		if (isSettings && key === 'Escape' && !event.defaultPrevented && !isTyping(event.target) && !document.querySelector('dialog[open]')) {
-			void goto('/');
-			return;
-		}
 		const shortcut = shortcutFor({ key, code, metaKey, ctrlKey, shiftKey, altKey, typing: isTyping(event.target) });
 		if (!shortcut) return;
 		event.preventDefault();
 		if (shortcut === 'search') {
 			// The field is in Home's top bar (and the app's list pages'); from anywhere else, Home.
 			if (searchField) searchField.focus();
-			else if (!isV4 || isWorkspace) void goto('/', { state: { search: true } });
+			else if (!inShell && (!isV4 || isWorkspace)) void goto('/', { state: { search: true } });
 		} else if (shortcut === 'new-chat') void goto('/chat/new');
 		else if (shortcut === 'settings') void goto('/settings');
 		else if (shortcut === 'workspace-settings' && workspaceSettings) void goto(workspaceSettings);
@@ -510,8 +500,7 @@
 				},
 				resumed: refresh,
 				notification(notification) {
-					unread += 1;
-					if (isInbox) whenOnline(() => void invalidate('app:inbox'));
+					refresh();
 					const link = notification.link;
 					toasts.show({
 						kind: 'info',
@@ -538,6 +527,8 @@
 			stop();
 		};
 	});
+
+	$effect(() => playIcons(document));
 </script>
 
 <svelte:window {onkeydown} />
@@ -552,7 +543,7 @@
 			version={VERSION_LABEL}
 			bind:query={settingsQuery}
 			onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
-			onlogout={() => logout?.requestSubmit()}
+			onlogout={signOut}
 		/>
 	{:else}
 		<Sidebar newChatHref="/chat/new" newChatShortcut={SHORTCUT_KEYS['new-chat']}>
@@ -560,6 +551,7 @@
 			<NavItem href="/inbox" icon={Inbox} label={m.nav_inbox()} count={unread > 0 ? unread : undefined} active={path.startsWith('/inbox')} />
 			<NavGroupLabel label={m.nav_talk()} />
 			<NavItem href="/chats" icon={MessageSquare} label={m.nav_chats()} count={data.chats} active={path.startsWith('/chats')} />
+			<NavItem href="/schedule" icon={CalendarClock} label={m.nav_schedule()} active={path.startsWith('/schedule')} />
 			{#if projectsWorkspace}
 				<NavGroupLabel label={m.nav_build()}>
 					<WorkspaceSwitcher current={projectsWorkspace.name} workspaces={data.workspaces} settingsHref={workspaceSettings} onchoose={chooseWorkspace} oncreate={startCreating} />
@@ -589,7 +581,7 @@
 					onshortcuts={() => (shortcutsOpen = true)}
 					legalHref="/settings/legal"
 					onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
-					onlogout={() => logout?.requestSubmit()}
+					onlogout={signOut}
 				/>
 			{/snippet}
 		</Sidebar>
@@ -668,16 +660,6 @@
 			memberCount={(page.data.members as unknown[] | undefined)?.length}
 			oninvite={workspaceSettings ? () => goto(workspaceSettings) : undefined}
 		/>
-	{:else if isInbox}
-		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
-			{#snippet actions()}
-				<!-- On a phone it's the icon alone, so the bar keeps room for the page's name. -->
-				<span class="max-sm:hidden"><Button label={m.inbox_mark_all_read()} variant="ghost" iconStart={CheckCheck} disabled={unread === 0} loading={markingRead} onclick={markAllRead} /></span>
-				<span class="sm:hidden"><IconButton icon={CheckCheck} label={m.inbox_mark_all_read()} variant="ghost" disabled={unread === 0 || markingRead} onclick={markAllRead} /></span>
-				<Button label={m.inbox_new_reminder()} variant="inverse" iconEnd={Plus} onclick={() => document.getElementById(QUICK_REMINDER)?.focus()} />
-				{@render themeButton()}
-			{/snippet}
-		</TopBar>
 	{:else if isChats}
 		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
 			{#snippet actions()}
@@ -705,16 +687,41 @@
 {/snippet}
 
 {#snippet content()}
-	{#if going && slow}<PageLoading label={loadingLabel} variant={loadingVariant} {theme} />{:else}{@render children()}{/if}
+	{#if going && slow}<PageLoading label={loadingLabel} to={inShell || arrivesInShell ? sectionOf(going) : null} />{:else}{@render children()}{/if}
 {/snippet}
 
-{#if isWorkspace || isV4 || (going && slow && loadingVariant !== 'default')}
+{#if !inSettingsPopup && (inShell || (slow && arrivesInShell))}
+	<WorkspaceShell
+		{theme}
+		personName={data.person.name}
+		recents={data.recents}
+		unread={data.unread}
+		usage={data.usage}
+		crew={data.crew.rows}
+		streaming={shellHost.streaming}
+		onNewChat={shellHost.onNewChat}
+		bind:drawerOpen={shellHost.drawerOpen}
+		bind:searchOpen={shellHost.searchOpen}
+		stage={content}
+	/>
+{:else if !inSettingsPopup && (isWorkspace || isV4)}
 	{@render content()}
-{:else}
+{:else if !inSettingsPopup}
 	<AppShell {sidebar} {topbar} panel={isHome || inThread ? crew : undefined}>
 		{@render content()}
 	</AppShell>
 {/if}
+
+<SettingsPopup
+	person={data.person}
+	plan={data.usage?.card.plan}
+	workspaces={data.workspaces}
+	workspaceId={page.route.id === '/(app)/settings/workspaces/[id]' ? page.params.id : projectsWorkspace?.id}
+	{theme}
+	phone={phone.current}
+	onSignOut={signOut}
+	section={content}
+/>
 
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
@@ -725,7 +732,7 @@
 {/if}
 {#if data.legal?.outdated && !legalAgreed}
 	{#await import('$lib/legal/LegalGate.svelte') then { default: LegalGate }}
-		<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+		<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={signOut} />
 	{/await}
 {/if}
 {#if releaseNotesOpen}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -9,6 +10,8 @@ export type PictureStore = {
 	save: (key: string, bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
 	read: (key: string) => Promise<ReadableStream<Uint8Array> | null>;
 };
+
+export const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex').slice(0, 24);
 
 export function pictureKey(id: string, size: PictureSize): string {
 	if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error(`"${id}" is not a reference id.`);

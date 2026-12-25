@@ -139,6 +139,10 @@ export function isAgentShape(value: string | null | undefined): value is AgentSh
 	return Boolean(value && value in SPECS);
 }
 
+export const STILL_TURN = 'matrix(0.96 -0.06 0 0.98 0 0)';
+export const STILL_LAYERS = ['translate(7.16 8.14) scale(0.96)', 'translate(2.38 4.22)', 'translate(1.59 4.3) scale(0.96)'];
+export const STILL_EYES = [35.89, 52.89].map((x) => ({ x, y: 39.34, width: 5.8, height: 15.95, rx: 2.9 }));
+
 export function isAgentTone(value: string | null | undefined): value is AgentTone {
 	return Boolean(value && value in TONE_STOPS);
 }

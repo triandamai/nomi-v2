@@ -23,6 +23,7 @@ Read this before your first `save_preview` for `kind: design` or `kind: asset`. 
 ```
 - Entry file is `canvas.pen`, written as **compact JSON with zero indentation** (no leading spaces; one short node per line so braces stay balanced and never corrupt a single giant line). Keep `save_preview` v1 lean (~8–16 KB: `themes`, `variables`, tiny compact design-system strip, and **only the 1 primary screen**), then append every additional screen (mobile, secondary views, extra carousel slides) one at a time via `patch_preview` (`op: "insert", parent_id: "root"`).
 - Optional top-level `"referenceMode": true` marks a faithful public URL recreation so Observed brand hexes are preserved without surface-neutrality or neon advisories.
+- Optional `"context": "idea: <the reason>"` on a part keeps small capitals, a lone number or a purple the design's idea needs; on a top-level frame it keeps a strong ground and accent. Contrast, clipping, overlap and filler text are always checked.
 - Place top-level frames with non-overlapping `x`/`y` (`120px` gap between frames). Widths: `390` mobile, `768` tablet, `1280` or `1440` desktop. Height: fixed px or `"fit_content"`.
 
 ## Supported Nodes

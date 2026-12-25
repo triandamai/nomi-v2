@@ -74,6 +74,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/login", post(auth_routes::login_handler))
         .route("/api/auth/refresh", post(auth_routes::refresh_handler))
         .route("/api/auth/logout", post(auth_routes::logout_handler))
+        .route(
+            "/api/auth/sign-out-others",
+            post(auth_routes::sign_out_others_handler),
+        )
         .route("/api/auth/verify", post(auth_routes::verify_handler))
         .route("/api/auth/start", post(auth_routes::start_handler))
         .route(
@@ -88,6 +92,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/account/delete/code",
             post(crate::routes::account::start_delete),
+        )
+        .route(
+            "/api/account/confirm/code",
+            post(crate::routes::account::start_confirm),
         )
         .route(
             "/api/account/email",
@@ -513,6 +521,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/agents/:type/skills/:id/refresh",
             post(crate::routes::crew_skills::refresh),
         )
+        .route(
+            "/api/agents/:type/uses",
+            get(crate::routes::crew_settings::uses).put(crate::routes::crew_settings::set_use),
+        )
+        .route("/api/skills/library", get(crate::routes::crew_skills::library))
+        .route(
+            "/api/skills/library/:slug",
+            get(crate::routes::crew_skills::library_skill).post(crate::routes::crew_skills::add_from_library),
+        )
         .route("/api/home", get(home_routes::home_summary))
         .route("/api/home/updates", get(home_routes::updates_page))
         .route("/api/home/today", get(home_routes::today_page))
@@ -535,6 +552,12 @@ pub fn build_router(state: AppState) -> Router {
             "/api/connections/catalog",
             get(crate::routes::connections_catalog::get_catalog),
         )
+        .route("/api/connections/apps", get(crate::routes::apps::browse))
+        .route("/api/connections/apps/:slug", get(crate::routes::apps::open))
+        .route("/api/connections/apps/:slug/icon", get(crate::routes::apps::icon))
+        .route("/api/connections/apps/:slug/connect", post(crate::routes::apps::connect))
+        .route("/api/connections/my-apps", get(crate::routes::apps::mine))
+        .route("/api/connections/my-apps/:id", delete(crate::routes::apps::disconnect))
         .route(
             "/api/connections/mcp",
             get(crate::routes::connections_catalog::list_mcp)
@@ -588,6 +611,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/connections/google/callback",
             post(connections_routes::complete_google),
         )
+        .route("/api/routines", get(crate::routes::routines::list).post(crate::routes::routines::create))
+        .route("/api/routines/schedule", get(crate::routes::routines::schedule))
+        .route(
+            "/api/routines/:id",
+            get(crate::routes::routines::open).put(crate::routes::routines::edit).delete(crate::routes::routines::delete),
+        )
+        .route("/api/routines/:id/pause", post(crate::routes::routines::pause))
+        .route("/api/routines/:id/resume", post(crate::routes::routines::resume))
+        .route("/api/routines/:id/test", post(crate::routes::routines::test))
         .route(
             "/api/reminders",
             get(reminders_routes::list_reminders).post(reminders_routes::create_reminder),
@@ -802,6 +834,13 @@ pub fn build_router(state: AppState) -> Router {
             put(crate::routes::support::update_article)
                 .delete(crate::routes::support::delete_article),
         )
+        .route("/api/docs", get(crate::routes::docs::list))
+        .route("/api/docs/:slug", get(crate::routes::docs::read))
+        .route("/api/help", get(crate::routes::help::mine).post(crate::routes::help::ask))
+        .route("/api/help/:id/replies", post(crate::routes::help::reply))
+        .route("/api/admin/support/messages", get(crate::routes::help::admin_list))
+        .route("/api/admin/support/messages/:id/reply", post(crate::routes::help::admin_reply))
+        .route("/api/admin/support/messages/:id/close", post(crate::routes::help::admin_close))
         .route(
             "/api/admin/support/drafts",
             get(crate::routes::support::list_drafts),
@@ -1369,6 +1408,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/users/:id/subscription",
             get(plans_routes::admin_get_subscription).put(plans_routes::admin_put_subscription),
         )
+        .route("/api/inbox/requests", get(crate::routes::inbox::requests))
         .route("/api/notifications", get(notifications_routes::list))
         .route(
             "/api/notifications/unread",
@@ -1951,6 +1991,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/projects/:id/sandbox",
             get(crate::routes::project_sandbox::get_sandbox),
+        )
+        .route(
+            "/api/projects/:id/sandbox/preview/",
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
+        )
+        .route(
+            "/api/projects/:id/sandbox/preview/*path",
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
         )
         .route(
             "/api/projects/:id/sandbox/start",

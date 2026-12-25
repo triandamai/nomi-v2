@@ -29,6 +29,8 @@ use crate::shipyard::{announce_publish_outcome, ProjectTarget, PublishFailure};
 
 pub const PROVIDER_FLY: &str = "fly";
 const DEFAULT_ENV: &str = "production";
+/// How long building and pushing a publish's image may take in all.
+const IMAGE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_FLY_APP_NAME_LEN: usize = 63;
 
 pub fn fly_error(e: FlyError) -> ApiError {
@@ -255,17 +257,21 @@ pub(crate) async fn start_fly_publish(
     let live_url = fly_app_url(&app_name);
 
     let publish_id = Uuid::new_v4();
-    let source_zip = nomi_shipyard::bundle::zip(&files)
-        .map_err(internal("failed to archive project source"))?;
-    let source_key = format!("publishes/{}/{publish_id}.zip", target.id);
-    state
-        .project_storage()
-        .put_bytes(&source_key, source_zip, "application/zip")
+    let source_snapshot = crate::source_snapshot::build(target.id, target.files_version, &files)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to create immutable source snapshot: {error}")))?;
+    let stored_snapshot = crate::source_snapshot::store(state.project_storage(), &source_snapshot)
         .await
-        .map_err(internal("failed to store published source"))?;
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to store immutable source snapshot: {error}")))?;
+    let source_key = stored_snapshot.storage_key.clone();
 
     let manifest_json = json!({
         "provider": PROVIDER_FLY,
+        "source_snapshot": {
+            "sha256": stored_snapshot.sha256,
+            "files_version": stored_snapshot.files_version,
+            "included_files": stored_snapshot.included_files,
+            "excluded_files": stored_snapshot.excluded_files,
+        },
         "fly_app_name": app_name,
         "region": fly_cfg.region,
         "stack": target.stack,
@@ -315,7 +321,7 @@ pub(crate) async fn start_fly_publish(
         environment: environment.to_string(),
         app_name,
         live_url,
-        files,
+        files: source_snapshot.files,
         public_env,
         app_secrets,
     };
@@ -359,8 +365,8 @@ pub async fn execute_publish_job(job: FlyPublishJob) {
     let build_req = BuildRequest {
         project_id: job.project_id,
         stack: job.stack.clone(),
-        files: job.files,
-        public_env: job.public_env,
+        files: job.files.clone(),
+        public_env: job.public_env.clone(),
         timeout: Duration::from_secs(build_settings.timeout_secs),
     };
 
@@ -654,6 +660,65 @@ pub async fn execute_publish_job(job: FlyPublishJob) {
             None,
         )
         .await;
+        record_image(&job, &build_settings, &artifact).await;
+    }
+}
+
+/// Pushes the live build as a container image, when a registry is set up, and records on the
+/// publish exactly which image that is, or why there is none. The app is already live: neither
+/// changes that.
+async fn record_image(job: &FlyPublishJob, settings: &crate::configuration::BuildRunnerSettings, artifact: &nomi_fly::FlyBuildArtifact) {
+    let Some(target) = crate::oci_build::RegistryTarget::configured(settings) else { return };
+    let pushed = async {
+        let target = target.map_err(|e| e.to_string())?;
+        let source: Option<String> = sqlx::query_scalar("SELECT manifest->'source_snapshot'->>'sha256' FROM project_publishes WHERE id = $1")
+            .bind(job.publish_id)
+            .fetch_one(&job.pool)
+            .await
+            .map_err(|_| "the source snapshot couldn't be read".to_string())?;
+        let mut secrets: Vec<String> = job
+            .app_secrets
+            .iter()
+            .filter(|(name, _)| !name.starts_with("PUBLIC_") && name != crate::relay_ops::SECRET_URL && name != crate::relay_ops::SECRET_ANON_KEY)
+            .map(|(_, value)| value.clone())
+            .collect();
+        secrets.extend([job.fly_cfg.api_token.clone(), hex::encode(job.signing_key)]);
+        secrets.extend(settings.shipyard_builder_key.clone());
+        let request = crate::oci_build::ImageRequest {
+            base_image: job.fly_cfg.runtime_image.clone(),
+            project_id: job.project_id,
+            publish_id: job.publish_id,
+            source_digest: source.unwrap_or_default(),
+            artifact,
+            secrets: &secrets,
+        };
+        match tokio::time::timeout(IMAGE_TIMEOUT, crate::oci_build::publish_image(&target, request)).await {
+            Ok(pushed) => pushed.map_err(|e| e.to_string()),
+            Err(_) => Err("the registry took too long".to_string()),
+        }
+    }
+    .await;
+    let image = match pushed {
+        Ok(image) => json!({
+            "status": "pushed",
+            "reference": image.reference,
+            "digest": image.digest,
+            "tag": image.tag,
+            "base_image": image.base_image,
+            "base_digest": image.base_digest,
+        }),
+        Err(reason) => {
+            tracing::warn!(publish_id = %job.publish_id, project_id = %job.project_id, %reason, "publish image not pushed");
+            json!({ "status": "failed", "reason": reason })
+        }
+    };
+    let saved = sqlx::query("UPDATE project_publishes SET manifest = manifest || jsonb_build_object('oci_image', $2::jsonb) WHERE id = $1")
+        .bind(job.publish_id)
+        .bind(image)
+        .execute(&job.pool)
+        .await;
+    if let Err(error) = saved {
+        tracing::error!(publish_id = %job.publish_id, %error, "publish image not recorded");
     }
 }
 
@@ -874,12 +939,20 @@ pub(crate) async fn rollback_fly_publish(
         .await;
 
     let new_id = Uuid::new_v4();
-    let manifest_json = json!({
+    let mut manifest_json = json!({
         "provider": PROVIDER_FLY,
         "fly_app_name": app_name,
         "region": fly_cfg.region,
         "stack": target.stack,
     });
+    let image: Option<Value> = sqlx::query_scalar("SELECT manifest->'oci_image' FROM project_publishes WHERE id = $1")
+        .bind(old_publish_id)
+        .fetch_one(state.pool())
+        .await
+        .map_err(internal("failed to read the publish's image"))?;
+    if let Some(image) = image {
+        manifest_json["oci_image"] = image;
+    }
 
     sqlx::query(
         "INSERT INTO project_publishes (id, project_id, environment, status, url, manifest, source_key, \

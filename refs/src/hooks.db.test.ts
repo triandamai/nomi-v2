@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handle } from './hooks.server';
 import { GET } from './routes/picture/[id]/[size]/+server';
+import { GET as GET_REMOVED } from './routes/removed/[id]/+server';
 import { setUp, startSession } from '$server/accounts';
 import { pictureStore } from '$server/pictures';
 import { setRemoved } from '$server/refs';
@@ -37,7 +38,7 @@ suite('who can see what', () => {
 
 	const visit = async (path: string, { token = '', headers = {} as Record<string, string> } = {}) => {
 		const url = new URL(path, 'http://localhost:5190');
-		const [, , id, size] = url.pathname.split('/');
+		const [, page, id, size] = url.pathname.split('/');
 		const event = {
 			url,
 			request: new Request(url, { headers }),
@@ -46,7 +47,11 @@ suite('who can see what', () => {
 			cookies: { get: () => token || undefined },
 			setHeaders: () => {},
 		} as unknown as RequestEvent;
-		const resolve = (inner: RequestEvent) => (path.startsWith('/picture/') ? GET(inner as Parameters<typeof GET>[0]) : new Response('page'));
+		const resolve = (inner: RequestEvent) => {
+			if (page === 'picture') return GET(inner as Parameters<typeof GET>[0]);
+			if (page === 'removed' && id) return GET_REMOVED(inner as unknown as Parameters<typeof GET_REMOVED>[0]);
+			return new Response('page');
+		};
 		try {
 			return await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 		} catch (thrown) {
@@ -54,17 +59,25 @@ suite('who can see what', () => {
 		}
 	};
 
-	it.each(['/', '/?q=kopi', '/ref/0276', '/ref/0276/edit', '/removed', '/people', '/anything'])('sends a stranger from %s to sign in', async (path) => {
+	it.each(['/', '/?q=kopi', '/ref/0276', '/ref/0276/edit', '/removed', '/people', '/waiting', '/boards', '/boards/abc', '/anything'])('sends a stranger from %s to sign in', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 303, location: path === '/' ? '/login' : `/login?next=${encodeURIComponent(path)}` });
 	});
 
-	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small'])('gives a stranger nothing at %s', async (path) => {
+	it.each(['/picture/0276/small', '/picture/0276/large', '/picture/9999/small', '/counts', '/counts?kind=poster', '/boards/abc/save', '/boards/choose'])('gives a stranger nothing at %s', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 401 });
 		expect(await visit(path, { token: 'made-up' })).toMatchObject({ status: 401 });
 	});
 
-	it.each(['/login', '/setup', '/invite/abc', '/health'])('leaves %s open', async (path) => {
+	it.each(['/login', '/setup', '/invite/abc', '/health', '/api/uploads/abc'])('leaves %s open', async (path) => {
 		expect(await visit(path)).toMatchObject({ status: 200 });
+	});
+
+	it('refuses a large body everywhere but at the agents’ addresses', async () => {
+		const headers = { 'content-length': String(600 * 1024) };
+		for (const path of ['/login', '/setup', '/invite/abc']) expect(await visit(path, { headers })).toMatchObject({ status: 413 });
+		expect(await visit('/login', { headers: { 'transfer-encoding': 'chunked' } })).toMatchObject({ status: 413 });
+		expect(await visit('/login', { headers: { 'content-length': '100' } })).toMatchObject({ status: 200 });
+		expect(await visit('/api/uploads/abc', { headers })).toMatchObject({ status: 200 });
 	});
 
 	it('shows a picture to the team and never lets others keep a copy', async () => {
@@ -81,13 +94,27 @@ suite('who can see what', () => {
 		expect(again).toMatchObject({ status: 304 });
 	});
 
+	it('shows the team the picture of a design that waits for a check', async () => {
+		await pictureStore(process.env).save('0300/small.webp', new TextEncoder().encode('waiting picture'));
+		await db.add(sampleRef('0300', { state: 'waiting' }));
+		expect(await ((await visit('/picture/0300/small', { token: session })) as Response).text()).toBe('waiting picture');
+		expect(await visit('/picture/0300/small')).toMatchObject({ status: 401 });
+	});
+
 	it('has no other size', async () => {
 		expect(await visit('/picture/0276/original', { token: session })).toMatchObject({ status: 404 });
 	});
 
 	it('stops showing a removed picture at once, even one the browser has kept', async () => {
 		const first = (await visit('/picture/0276/small', { token: session })) as Response;
-		await setRemoved('0276', true, personId);
+		await setRemoved(['0276'], true, personId);
 		expect(await visit('/picture/0276/small', { token: session, headers: { 'if-none-match': first.headers.get('etag')! } })).toMatchObject({ status: 404 });
+	});
+
+	it('shows a removed picture only to the team, and only in Removed', async () => {
+		expect(await visit('/removed/0276')).toMatchObject({ status: 401 });
+		expect(await ((await visit('/removed/0276', { token: session })) as Response).text()).toBe('picture');
+		await setRemoved(['0276'], false, personId);
+		expect(await visit('/removed/0276', { token: session })).toMatchObject({ status: 404 });
 	});
 });

@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type postgres from 'postgres';
 import { isWebAddress, labelProblem, type RefLabels } from '../lib/ref-labels.ts';
 import { pictureKey, type PictureStore } from './pictures.ts';
-import { preparePicture } from './prepare-picture.ts';
+import { preparePicture, type PreparedPicture } from './prepare-picture.ts';
 
 const AT_ONCE = 6;
 
@@ -36,19 +36,16 @@ function checkBundle(refs: BundleRef[]): void {
 	}
 }
 
-const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex').slice(0, 24);
-
-async function savePicture(store: PictureStore, id: string, source: string) {
-	const { small, large, width, height, palette } = await preparePicture(source);
+export async function savePicture(store: PictureStore, id: string, { small, large, width, height, palette, tag }: PreparedPicture) {
 	await Promise.all([store.save(pictureKey(id, 'small'), small), store.save(pictureKey(id, 'large'), large)]);
-	return { picture_width: width, picture_height: height, picture_tag: hashOf(large), palette };
+	return { picture_width: width, picture_height: height, picture_tag: tag, palette };
 }
 
 async function importOne(db: postgres.Sql, store: PictureStore, ref: BundleRef): Promise<keyof ImportResult> {
 	const [existing] = await db<{ edited: boolean }[]>`SELECT edited_at IS NOT NULL AS edited FROM refs WHERE id = ${ref.id}`;
 	if (existing?.edited) return 'kept';
 	const { sourceUrl, foundIn, picture, ...plain } = ref;
-	const saved = picture ? await savePicture(store, ref.id, picture) : { picture_width: null, picture_height: null, picture_tag: null, palette: [] as string[] };
+	const saved = picture ? await savePicture(store, ref.id, await preparePicture(await readFile(picture))) : { picture_width: null, picture_height: null, picture_tag: null, palette: [] as string[] };
 	const row = { ...plain, source_url: sourceUrl, found_in: foundIn, ...saved };
 	const [written] = await db`
 		INSERT INTO refs ${db(row)}

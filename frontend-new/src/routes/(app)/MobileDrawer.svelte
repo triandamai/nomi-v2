@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		CalendarClock,
 		Check,
 		ChevronDown,
 		House,
@@ -284,6 +285,19 @@
 					>
 						<span class="mdr-row-ic"><Icon icon={Layers} size={16} /></span>
 						<span class="mdr-row-label">Apps</span>
+					</a>
+					<a
+						href="/schedule"
+						class="mdr-row"
+						data-active={path.startsWith('/schedule')}
+						aria-current={path.startsWith('/schedule') ? 'page' : undefined}
+						onclick={(e) => {
+							e.preventDefault();
+							navigate('/schedule');
+						}}
+					>
+						<span class="mdr-row-ic"><Icon icon={CalendarClock} size={16} /></span>
+						<span class="mdr-row-label">{m.nav_schedule()}</span>
 					</a>
 					<a
 						href="/inbox"

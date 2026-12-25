@@ -67,6 +67,8 @@ mod email_unsubscribe_routes;
 mod extensions;
 #[path = "suite/identity.rs"]
 mod identity;
+#[path = "suite/inbox_requests_routes.rs"]
+mod inbox_requests_routes;
 #[path = "suite/issue_board_routes.rs"]
 mod issue_board_routes;
 #[path = "suite/legal_routes.rs"]
@@ -181,3 +183,5 @@ mod user_llm_selection_routes;
 mod workspaces_routes;
 #[path = "suite/waitlist_routes.rs"]
 mod waitlist_routes;
+#[path = "suite/routines_routes.rs"]
+mod routines_routes;

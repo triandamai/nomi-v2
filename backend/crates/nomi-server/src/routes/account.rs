@@ -13,12 +13,14 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use nomi_auth::closed_account;
 use nomi_auth::email_code::{self, CodeError, Purpose};
 use nomi_auth::extractor::AuthClaims;
 
 use super::auth::{
-    code_error, code_mailer, email_the_code, json_error, JsonError, VerificationInfo,
+    account_mailer, code_error, email_the_code, json_error, JsonError, VerificationInfo,
 };
+use crate::account_notices::{self, AccountNotice, Recipient};
 use crate::app::AppState;
 
 async fn locale_of(state: &AppState, user_id: Uuid) -> nomi_i18n::Locale {
@@ -43,13 +45,51 @@ async fn send_account_code(
         .await
         .map_err(code_error)?;
     let locale = locale_of(state, user_id).await;
-    email_the_code(code_mailer(state).as_ref(), &challenge, &code, locale).await?;
+    email_the_code(account_mailer(state).as_ref(), &challenge, &code, locale).await?;
     Ok(Json(VerificationInfo::from(&challenge)))
+}
+
+#[derive(Deserialize)]
+pub struct Proof {
+    pub password: Option<String>,
+    pub challenge_id: Option<Uuid>,
+    pub code: Option<String>,
+}
+
+impl Proof {
+    async fn check(
+        &self,
+        state: &AppState,
+        user_id: Uuid,
+        purpose: Purpose,
+    ) -> Result<bool, JsonError> {
+        match (
+            self.password.as_deref().filter(|p| !p.is_empty()),
+            self.challenge_id,
+            self.code.as_deref(),
+        ) {
+            (Some(password), _, _) => {
+                if !check_password(state, user_id, password).await? {
+                    return Err(json_error(StatusCode::FORBIDDEN, "wrong_password"));
+                }
+                Ok(true)
+            }
+            (None, Some(challenge_id), Some(code)) => {
+                email_code::verify_for_account(&state.pool, challenge_id, user_id, purpose, code)
+                    .await
+                    .map_err(code_error)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
 }
 
 #[derive(Deserialize)]
 pub struct ChangeEmailRequest {
     pub email: String,
+    #[serde(flatten)]
+    pub proof: Proof,
 }
 
 /// `POST /api/account/email`: sends a code to the new address. Nothing changes until it's entered
@@ -77,6 +117,9 @@ pub async fn start_email_change(
     }
     if email_taken(&state, &email).await? {
         return Err(json_error(StatusCode::CONFLICT, "email_taken"));
+    }
+    if !req.proof.check(&state, claims.sub, Purpose::ConfirmIdentity).await? {
+        tracing::warn!(user_id = %claims.sub, "an email change started without a password or code");
     }
     send_account_code(&state, claims.sub, Purpose::ChangeEmail, Some(&email)).await
 }
@@ -121,6 +164,7 @@ pub async fn verify_email_change(
     if email_taken(&state, &email).await? {
         return Err(json_error(StatusCode::CONFLICT, "email_taken"));
     }
+    let old_address = Recipient::of(&state.pool, claims.sub).await;
     let updated = sqlx::query(
         "UPDATE web_credentials SET email = $2, email_verified_at = now() WHERE user_id = $1",
     )
@@ -129,7 +173,16 @@ pub async fn verify_email_change(
     .execute(&state.pool)
     .await;
     match updated {
-        Ok(_) => Ok(Json(EmailChanged { email })),
+        Ok(_) => {
+            account_notices::tell(
+                account_mailer(&state),
+                old_address,
+                AccountNotice::EmailChanged {
+                    new_email: email.clone(),
+                },
+            );
+            Ok(Json(EmailChanged { email }))
+        }
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
             Err(json_error(StatusCode::CONFLICT, "email_taken"))
         }
@@ -143,24 +196,31 @@ pub async fn start_delete(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
 ) -> Result<Json<VerificationInfo>, JsonError> {
+    send_code_to_own_address(&state, claims.sub, Purpose::DeleteAccount).await
+}
+
+pub async fn start_confirm(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<Json<VerificationInfo>, JsonError> {
+    send_code_to_own_address(&state, claims.sub, Purpose::ConfirmIdentity).await
+}
+
+async fn send_code_to_own_address(
+    state: &AppState,
+    user_id: Uuid,
+    purpose: Purpose,
+) -> Result<Json<VerificationInfo>, JsonError> {
     let has_email: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM web_credentials WHERE user_id = $1)")
-            .bind(claims.sub)
+            .bind(user_id)
             .fetch_one(&state.pool)
             .await
             .map_err(db_error)?;
     if !has_email {
         return Err(json_error(StatusCode::NOT_FOUND, "no_email_account"));
     }
-    send_account_code(&state, claims.sub, Purpose::DeleteAccount, None).await
-}
-
-/// The password, or a code from `POST /api/account/delete/code`.
-#[derive(Deserialize)]
-pub struct DeleteAccountRequest {
-    pub password: Option<String>,
-    pub challenge_id: Option<Uuid>,
-    pub code: Option<String>,
+    send_account_code(state, user_id, purpose, None).await
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -250,7 +310,7 @@ const CLOSE_ACCOUNT: &[&str] = &[
 pub async fn delete_account(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
-    Json(req): Json<DeleteAccountRequest>,
+    Json(proof): Json<Proof>,
 ) -> Result<StatusCode, JsonError> {
     let user_id = claims.sub;
     // Check what's wrong before using up a code, so a refused delete can be tried again.
@@ -261,35 +321,14 @@ pub async fn delete_account(
             Json(serde_json::json!({ "error": "sole_owner", "orgs": blocking })),
         ));
     }
-    match (
-        req.password.as_deref().filter(|p| !p.is_empty()),
-        req.challenge_id,
-        req.code.as_deref(),
-    ) {
-        (Some(password), _, _) => {
-            if !check_password(&state, user_id, password).await? {
-                return Err(json_error(StatusCode::FORBIDDEN, "wrong_password"));
-            }
-        }
-        (None, Some(challenge_id), Some(code)) => {
-            email_code::verify_for_account(
-                &state.pool,
-                challenge_id,
-                user_id,
-                Purpose::DeleteAccount,
-                code,
-            )
-            .await
-            .map_err(code_error)?;
-        }
-        _ => {
-            return Err(json_error(
-                StatusCode::BAD_REQUEST,
-                "password_or_code_required",
-            ))
-        }
+    if !proof.check(&state, user_id, Purpose::DeleteAccount).await? {
+        return Err(json_error(
+            StatusCode::BAD_REQUEST,
+            "password_or_code_required",
+        ));
     }
 
+    let person = Recipient::of(&state.pool, user_id).await;
     let devices: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM devices WHERE user_id = $1")
         .bind(user_id)
         .fetch_all(&state.pool)
@@ -327,5 +366,15 @@ pub async fn delete_account(
         );
     }
     tracing::info!(%user_id, "account closed");
+    match closed_account::last_day_to_restore(&state.pool, user_id).await {
+        Ok(last_day) => account_notices::tell(
+            account_mailer(&state),
+            person,
+            AccountNotice::Closed { last_day },
+        ),
+        Err(e) => {
+            tracing::error!(error = %e, %user_id, "couldn't tell someone their account closed")
+        }
+    }
     Ok(StatusCode::NO_CONTENT)
 }

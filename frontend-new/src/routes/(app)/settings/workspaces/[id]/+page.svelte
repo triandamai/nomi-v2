@@ -1,467 +1,294 @@
 <script lang="ts">
-	import { Ellipsis, Folder, Lock, LogOut, Mail, MailPlus, UserMinus, UserRound, Users } from '@lucide/svelte';
-	import { invalidate } from '$app/navigation';
-	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { Plus, X } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { getAccountContext } from '$lib/accountContext';
+	import { invalidate, settingsPage } from '$lib/settings/popup.svelte';
+	import { settingsAction } from '$lib/settings/action';
 	import { m } from '$lib/paraglide/messages';
-	import { pageAction } from '$lib/pageAction';
+	import type { OrgRole } from '$lib/adapters/api';
 	import { ROLE_NAME } from '$lib/settings/workspaces';
 	import { canLeave, inviteRows, isManager, memberRows, type MemberRow } from '$lib/settings/workspace';
-	import { workspaceRows } from '$lib/adapters/shell';
-	import type { OrgRole } from '$lib/adapters/api';
+	import { phoneView } from '$lib/phone.svelte';
+	import { getThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import IconButton from '$lib/ds/actions/IconButton.svelte';
-	import Dialog from '$lib/ds/overlays/Dialog.svelte';
-	import Select from '$lib/ds/inputs/Select.svelte';
-	import TextField from '$lib/ds/inputs/TextField.svelte';
-	import SettingRow from '$lib/ds/settings/SettingRow.svelte';
-	import WorkspaceTile from '$lib/ds/settings/WorkspaceTile.svelte';
-	import WorkspaceStats from '$lib/ds/settings/WorkspaceStats.svelte';
-	import InviteBox from '$lib/ds/settings/InviteBox.svelte';
-	import PersonRow from '$lib/ds/settings/PersonRow.svelte';
-	import WorkspaceBoundary from '$lib/ds/settings/WorkspaceBoundary.svelte';
-	import { phoneView } from '$lib/phone.svelte';
-	import { phoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
-	import PhoneBackBar from '$lib/ds/chrome/PhoneBackBar.svelte';
-	import LargeTitle from '$lib/ds/chrome/LargeTitle.svelte';
-	import PhoneSettingsGroup from '$lib/ds/settings/PhoneSettingsGroup.svelte';
-	import PhoneFormScreen from '$lib/ds/settings/PhoneFormScreen.svelte';
-	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
-	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
-	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
-	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
-	import WorkspaceSupportSection from './WorkspaceSupportSection.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Input from '$lib/ui/primitives/Input.svelte';
+	import Select from '$lib/ui/primitives/Select.svelte';
+	import Tabs from '$lib/ui/primitives/Tabs.svelte';
+	import ConfirmDialog from '$lib/ui/blocks/ConfirmDialog.svelte';
+	import Face from '$lib/ui/blocks/Face.svelte';
+	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
+	import SettingsGroup from '$lib/ui/blocks/SettingsGroup.svelte';
+	import SettingsScreen from '$lib/ui/blocks/SettingsScreen.svelte';
 	import WorkspaceBrandKitSection from './WorkspaceBrandKitSection.svelte';
+	import WorkspaceSupportSection from './WorkspaceSupportSection.svelte';
 
-	// Settings › Workspace (App / Settings / Workspace wZm9B): one workspace. Its name (renamed by
-	// owners and admins), its numbers, inviting people (as members or admins), the members with
-	// their roles where the person may change them and Remove, the invites still open (Copy link,
-	// Revoke), leaving, and who can hand it over; beside it, what's shared there and what stays
-	// personal. Left out (AGENTS.md §9, BACKEND_TODO.md): who made it and when, shared templates,
-	// each member's projects and activity, Resend, and deleting the workspace.
 	let { data } = $props();
 
+	const guess = () => data.phone;
+	const phone = phoneView(guess());
+	const themes = getThemeContext();
+	const theme = $derived(themes?.theme ?? data.theme);
 	const detail = $derived(data.detail);
 	const path = $derived(`/settings/workspaces/${detail.id}`);
 	const manager = $derived(isManager(detail.my_role));
+	const owner = $derived(detail.my_role === 'owner');
 	const now = new Date();
 	const members = $derived(memberRows(detail, now));
-	const invites = $derived(inviteRows(detail.invites, now));
-	const tone = $derived(data.summary ? (workspaceRows({ orgs: [data.summary], project_org_id: null })[0]?.tone ?? 'plain') : 'plain');
-	const initial = $derived([...detail.name.trim()][0]?.toUpperCase() ?? '?');
+	const invites = $derived(manager ? inviteRows(detail.invites, now) : []);
 	const roleName = (role: OrgRole) => ROLE_NAME[role]();
 
-	async function act(name: string, fields: Record<string, string>, done: string) {
-		const result = await pageAction(path, name, fields);
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.action_failed(), detail: result.message });
-			return false;
-		}
-		toasts.show({ kind: 'success', title: done });
-		await invalidate('app:workspace');
-		return true;
+	const account = getAccountContext();
+	const choices = $derived(data.workspaces.some((one) => one.id === detail.id) ? data.workspaces.map((one) => ({ value: one.id, label: one.name })) : [{ value: detail.id, label: detail.name }, ...data.workspaces.map((one) => ({ value: one.id, label: one.name }))]);
+	let chosen = $derived(detail.id);
+
+	async function choose(id: string) {
+		await account?.chooseWorkspace(id);
+		await goto(`/settings/workspaces/${id}`, { replaceState: true, noScroll: true });
 	}
 
-	// Rename.
-	let renaming = $state(false);
+	async function create() {
+		busy = true;
+		const answer = await settingsAction('/settings/workspaces', 'create', { name });
+		busy = false;
+		if (!answer.ok) return void (askError = answer.problem?.message ?? m.workspace_create_failed());
+		stop();
+		toasts.show({ kind: 'success', title: m.workspace_created({ name: name.trim() }) });
+		await choose((answer.data.created as { id: string }).id);
+	}
+
+	onMount(() => {
+		const params = settingsPage.url.searchParams;
+		const [left, closed] = [params.get('left'), params.get('closed')];
+		if (!left && !closed) return;
+		toasts.show({ kind: 'success', title: left ? m.workspace_left({ name: left }) : m.workspace_closed({ name: closed ?? '' }) });
+		void goto(settingsPage.url.pathname, { replaceState: true, noScroll: true, keepFocus: true });
+	});
+
+	let tab = $state('members');
+	const tabs = $derived([
+		{ value: 'members', label: m.workspace_members_title() },
+		{ value: 'brand', label: m.workspace_brand_kit() },
+		...(data.support?.enabled ? [{ value: 'support', label: m.workspace_support() }] : []),
+		{ value: 'general', label: m.workspace_general() },
+	]);
+
+	type Ask = 'create' | 'rename' | 'leave' | 'close' | { remove: MemberRow } | null;
+	let ask = $state<Ask>(null);
+	let busy = $state(false);
+	let askError = $state<string>();
 	let name = $state('');
-	let nameError = $state<string>();
-	let saving = $state(false);
-	function startRenaming() {
-		name = detail.name;
-		nameError = undefined;
-		renaming = true;
+	const removing = $derived(ask !== null && typeof ask === 'object' ? ask.remove : null);
+
+	function start(what: Exclude<Ask, null>) {
+		askError = undefined;
+		name = what === 'rename' ? detail.name : '';
+		ask = what;
 	}
-	async function rename() {
-		saving = true;
-		const result = await pageAction(path, 'rename', { name });
-		saving = false;
-		if (!result.ok) return void (nameError = result.message || m.action_failed());
-		renaming = false;
-		toasts.show({ kind: 'success', title: m.workspace_renamed({ name: name.trim() }) });
-		await invalidate('app:workspace');
-		await invalidate('app:shell');
+	const stop = () => (ask = null);
+
+	async function answerAsk(action: string, fields: Record<string, string>, said?: string) {
+		busy = true;
+		const answer = await settingsAction(path, action, fields);
+		busy = false;
+		if (!answer.ok) return void (askError = answer.problem?.message);
+		stop();
+		if (said) toasts.show({ kind: 'success', title: said });
+		await Promise.all([invalidate('app:workspace'), invalidate('app:shell')]);
 	}
 
-	// Invite.
-	let box = $state<InviteBox>();
+	async function act(action: string, fields: Record<string, string>, said: string) {
+		const answer = await settingsAction(path, action, fields);
+		if (answer.ok) toasts.show({ kind: 'success', title: said });
+		else if (answer.problem) toasts.show({ kind: 'error', title: answer.problem.message });
+		await invalidate('app:workspace');
+	}
+
+	let emails = $state('');
+	let role = $state('member');
 	let inviting = $state(false);
 	let inviteError = $state<string>();
-	async function invite(emails: string[], role: string) {
+	async function invite() {
+		if (inviting) return;
 		inviting = true;
 		inviteError = undefined;
-		const result = await pageAction(path, 'invite', { emails: emails.join(','), role });
+		const answer = await settingsAction(path, 'invite', { emails, role });
 		inviting = false;
-		if (!result.ok) return void (inviteError = result.message || m.action_failed());
-		const { sent, failed } = result.data as { sent: number; failed: { email: string; message: string }[] };
+		if (!answer.ok) return void (inviteError = answer.problem?.message);
+		const { sent, failed } = answer.data as { sent: number; failed: { email: string; message: string }[] };
 		if (sent) toasts.show({ kind: 'success', title: sent === 1 ? m.workspace_invited_one() : m.workspace_invited_many({ count: sent }) });
-		if (failed.length) inviteError = failed.map((one) => `${one.email}: ${one.message}`).join(' · ');
-		else box?.clear();
-		await invalidate('app:workspace');
-	}
-
-	// Remove someone, after asking.
-	let removing = $state<MemberRow | null>(null);
-	let busy = $state(false);
-	async function remove() {
-		if (!removing) return;
-		busy = true;
-		const gone = await act('remove', { user: removing.id }, m.workspace_removed({ name: removing.name }));
-		busy = false;
-		if (gone) removing = null;
+		emails = failed.map((one) => one.email).join(', ');
+		inviteError = failed.length ? failed.map((one) => `${one.email}: ${one.message}`).join(' · ') : undefined;
+		if (sent) await invalidate('app:workspace');
 	}
 
 	async function copyLink(code: string) {
-		const link = `${page.url.origin}/invite/${encodeURIComponent(code)}`;
+		const link = `${settingsPage.url.origin}/invite/${encodeURIComponent(code)}`;
 		const copied = await navigator.clipboard?.writeText(link).then(() => true, () => false);
 		toasts.show(copied ? { kind: 'success', title: m.workspace_link_copied() } : { kind: 'error', title: m.workspace_link_copy_failed(), detail: link });
-	}
-
-	let leaving = $state(false);
-
-	// On a phone (Flow / Mobile — You & Settings, steps 19 and 20): Invite people first (a sheet:
-	// the address, the role as two choices with what each can do, Send invite in reach), then the
-	// people with their roles: a role the person may change opens a sheet, and Remove asks first;
-	// an open invite offers Copy link and Revoke; Leave comes last. Rename is off ⋯.
-	const guess = () => data.phone;
-	const phone = phoneView(guess());
-	const screen = phoneScreen();
-	$effect(() => {
-		screen.inside = phone.current && renaming;
-		return () => (screen.inside = false);
-	});
-	let inviteOpen = $state(false);
-	let inviteEmail = $state('');
-	let inviteRole = $state<'member' | 'admin'>('member');
-	let person = $state<MemberRow | null>(null);
-	let openInvite = $state<(typeof invites)[number] | null>(null);
-	let more = $state(false);
-	let leaveForm: HTMLFormElement | undefined = $state();
-	const people = $derived(members.length === 1 ? m.workspace_only_you() : m.workspace_members({ count: members.length }));
-
-	async function sendInvite() {
-		const emails = inviteEmail.split(/[\s,;]+/).map((one) => one.trim()).filter(Boolean);
-		if (!emails.length) return void (inviteError = m.workspace_invite_needed());
-		await invite(emails, inviteRole);
-		if (!inviteError) {
-			inviteEmail = '';
-			inviteOpen = false;
-		}
-	}
-
-	async function changeRole(member: MemberRow, role: OrgRole) {
-		person = null;
-		if (role !== member.role) await act('role', { user: member.id, role }, m.workspace_role_changed({ name: member.name, role: roleName(role) }));
 	}
 </script>
 
 <svelte:head><title>{detail.name} · {m.app_name()}</title></svelte:head>
 
-{#if phone.current}
-	<div class="h-full overflow-y-auto">
-		{#if renaming}
-			<PhoneFormScreen backLabel={detail.name} onback={() => (renaming = false)} title={m.workspace_rename_title()} onsubmit={rename}>
-				<TextField label={m.workspace_name()} name="name" bind:value={name} error={nameError} required />
-				{#snippet action()}<PhoneButton label={m.workspace_rename_save()} disabled={saving || !name.trim() || name.trim() === detail.name} onclick={rename} />{/snippet}
-			</PhoneFormScreen>
-		{:else}
-			<PhoneBackBar label={m.workspace_switcher()} href="/settings/workspaces">
-				{#snippet trailing()}
-					{#if manager}
-						<button
-							type="button"
-							aria-label={m.phone_workspace_more({ name: detail.name })}
-							class="inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-text outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus"
-							onclick={() => (more = true)}
-						>
-							<Ellipsis size={22} strokeWidth={1.5} aria-hidden="true" />
-						</button>
-					{/if}
-				{/snippet}
-			</PhoneBackBar>
-			<LargeTitle title={detail.name} />
-			<p class="-mt-1 px-5 pb-3.5 text-phone-sm text-text-3">{people} · {roleName(detail.my_role)}</p>
-			<div class="flex flex-col gap-5 px-4 pb-8">
-				{#if manager}
-					<PhoneSettingsGroup rows={[{ key: 'invite', icon: MailPlus, label: m.workspace_invite_title(), sub: m.phone_workspace_invite_sub(), onclick: () => ((inviteError = undefined), (inviteOpen = true)) }]} />
-				{/if}
-				<PhoneSettingsGroup
-					label={m.workspace_members_title()}
-					note={String(members.length + invites.length)}
-					rows={[
-						...members.map((member) => ({
-							key: member.id,
-							icon: UserRound,
-							label: member.name,
-							sub: member.you ? m.workspace_you() : undefined,
-							meta: roleName(member.role),
-							onclick: member.roleOptions.length || member.canRemove ? () => (person = member) : undefined,
-						})),
-						...(manager
-							? invites.map((one) => ({
-									key: one.code,
-									icon: Mail,
-									label: one.email,
-									sub: `${m.workspace_pending({ role: roleName(one.role) })} · ${one.meta}`,
-									tone: 'warning' as const,
-									onclick: () => (openInvite = one),
-								}))
-							: []),
-					]}
-				/>
-				<WorkspaceBrandKitSection
-					orgId={detail.id}
-					canManage={manager}
-					initialKits={data.brandKits ?? []}
-					initialError={data.brandKitsError ?? ''}
-					theme={data.theme}
-				/>
-				{#if data.support?.enabled}
-					<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
-				{/if}
-				<PhoneSettingsGroup
-					rows={[
-						{
-							key: 'leave',
-							icon: LogOut,
-							label: m.workspace_leave({ name: detail.name }),
-							sub: canLeave(detail) ? undefined : m.workspace_leave_last_owner(),
-							danger: true,
-							onclick: canLeave(detail) ? () => (leaving = true) : undefined,
-						},
-					]}
-				/>
-				<p class="px-1 text-phone-sm leading-firm text-text-3">{detail.my_role === 'owner' ? m.workspace_ownership_owner() : m.workspace_ownership_other()}</p>
-			</div>
-		{/if}
+<SettingsScreen title={m.settings_workspace_settings()} phone={phone.current} {theme} back={{ href: '/settings', label: m.settings_nav() }}>
+	<div class="ws-which" data-no-draft>
+		<Face name={detail.name} square size={36} />
+		<div class="ws-choose"><Select ariaLabel={m.workspace_switcher()} options={choices} bind:value={chosen} onchange={choose} /></div>
+		<Button variant="ghost" onclick={() => start('create')}><Icon icon={Plus} size={16} />{m.workspace_new()}</Button>
 	</div>
+	<Tabs options={tabs} value={tab} ariaLabel={detail.name} onchange={(value) => (tab = value)} />
 
-	<BottomSheet bind:open={inviteOpen} title={m.phone_workspace_invite_to({ name: detail.name })} subtitle={m.workspace_invite_body()}>
-		<form
-			class="phone-form flex flex-col gap-3.5 px-4 pb-2"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void sendInvite();
-			}}
-		>
-			<TextField label={m.workspace_invite_field()} type="email" name="emails" autocomplete="email" bind:value={inviteEmail} error={inviteError} placeholder={m.workspace_invite_placeholder()} />
-			<div class="-mx-4 flex flex-col">
-				<SheetOption label={m.workspace_role_member()} detail={m.workspace_role_member_body()} chosen={inviteRole === 'member'} onclick={() => (inviteRole = 'member')} />
-				<SheetOption label={m.workspace_role_admin()} detail={m.workspace_role_admin_body()} chosen={inviteRole === 'admin'} onclick={() => (inviteRole = 'admin')} />
-			</div>
-			<button type="submit" hidden aria-hidden="true" tabindex="-1"></button>
-			<PhoneButton label={m.workspace_invite_send_one()} disabled={inviting || !inviteEmail.trim()} onclick={() => void sendInvite()} />
-		</form>
-	</BottomSheet>
-
-	<BottomSheet open={person !== null} title={person?.name ?? ''} subtitle={person ? m.phone_workspace_role_sub({ name: person.name }) : undefined} onclose={() => (person = null)}>
-		{#if person}
-			{@const member = person}
-			{#each member.roleOptions as role (role)}
-				<SheetOption label={roleName(role)} chosen={role === member.role} onclick={() => void changeRole(member, role)} />
+	{#if tab === 'members'}
+		{#if manager}
+			<form
+				class="ws-invite"
+				data-no-draft
+				onsubmit={(event) => {
+					event.preventDefault();
+					void invite();
+				}}
+			>
+				<div class="ws-emails"><Input label={m.workspace_invite_title()} name="emails" inputmode="email" autocomplete="off" placeholder={m.workspace_invite_placeholder()} bind:value={emails} error={inviteError} /></div>
+				<div><Select label={m.workspace_invite_role()} options={[{ value: 'member', label: roleName('member') }, { value: 'admin', label: roleName('admin') }]} bind:value={role} /></div>
+				<div class="ws-send"><Button type="submit" variant="primary" loading={inviting} disabled={!emails.trim()}>{m.workspace_invite_send_one()}</Button></div>
+			</form>
+		{/if}
+		<SettingsGroup>
+			{#each members as member (member.id)}
+				<SettingRow title={member.you ? `${member.name} (${m.workspace_you()})` : member.name} hint={member.meta}>
+					{#snippet media()}<Face name={member.name} src={member.avatar} />{/snippet}
+					{#snippet control()}
+						{#if member.roleOptions.length}
+							<span class="ws-role">
+								<Select
+									ariaLabel={m.workspace_role_of({ name: member.name })}
+									options={member.roleOptions.map((one) => ({ value: one, label: roleName(one) }))}
+									value={member.role}
+									onchange={(next) => act('role', { user: member.id, role: next }, m.workspace_role_changed({ name: member.name, role: roleName(next as OrgRole) }))}
+								/>
+							</span>
+						{:else}
+							<span class="ws-quiet">{roleName(member.role)}</span>
+						{/if}
+						{#if member.canRemove}<Button size="sm" variant="ghost" iconOnly ariaLabel={m.workspace_remove_named({ name: member.name })} onclick={() => start({ remove: member })}><Icon icon={X} size={16} /></Button>{/if}
+					{/snippet}
+				</SettingRow>
 			{/each}
-			{#if member.canRemove}
-				<div class="px-4 pt-3 pb-2"><PhoneButton label={m.workspace_remove_named({ name: member.name })} variant="danger" icon={UserMinus} onclick={() => ((removing = member), (person = null))} /></div>
+			{#each invites as one (one.code)}
+				<SettingRow title={one.email} hint={`${m.workspace_pending({ role: roleName(one.role) })} · ${one.meta}`}>
+					{#snippet media()}<Face name={one.email} />{/snippet}
+					{#snippet control()}
+						<Button size="sm" onclick={() => copyLink(one.code)}>{m.workspace_copy_link()}</Button>
+						<Button size="sm" variant="ghost" iconOnly ariaLabel={m.workspace_revoke_named({ email: one.email })} onclick={() => act('revoke', { code: one.code }, m.workspace_revoked({ email: one.email }))}><Icon icon={X} size={16} /></Button>
+					{/snippet}
+				</SettingRow>
+			{/each}
+		</SettingsGroup>
+	{:else if tab === 'brand'}
+		<WorkspaceBrandKitSection orgId={detail.id} canManage={manager} initialKits={data.brandKits ?? []} initialError={data.brandKitsError ?? ''} />
+	{:else if tab === 'support' && data.support}
+		<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
+	{:else}
+		<SettingsGroup>
+			<SettingRow title={m.workspace_name()} hint={detail.name}>
+				{#snippet control()}{#if manager}<Button size="sm" onclick={() => start('rename')}>{m.workspace_rename()}</Button>{/if}{/snippet}
+			</SettingRow>
+			<SettingRow title={m.workspace_leave_title()} hint={canLeave(detail) ? m.workspace_leave_body() : m.workspace_leave_last_owner()}>
+				{#snippet control()}<Button size="sm" disabled={!canLeave(detail)} onclick={() => start('leave')}>{m.workspace_leave_action()}</Button>{/snippet}
+			</SettingRow>
+			{#if owner}
+				<SettingRow title={m.workspace_close()} hint={m.workspace_close_hint()}>
+					{#snippet control()}<Button size="sm" variant="danger" onclick={() => start('close')}>{m.workspace_close_action()}</Button>{/snippet}
+				</SettingRow>
 			{/if}
-		{/if}
-	</BottomSheet>
-	<ActionSheet
-		open={removing !== null}
-		title={m.workspace_remove_title({ name: removing?.name ?? '' })}
-		body={m.workspace_remove_body()}
-		cancel={m.action_cancel()}
-		actions={[{ label: m.workspace_remove(), danger: true, onclick: () => void remove() }]}
-		onclose={() => !busy && (removing = null)}
-	/>
-	<ActionSheet
-		open={openInvite !== null}
-		title={openInvite?.email ?? ''}
-		body={openInvite?.meta}
-		cancel={m.action_cancel()}
-		actions={openInvite
-			? [
-					{ label: m.workspace_copy_link(), onclick: () => openInvite && (void copyLink(openInvite.code), (openInvite = null)) },
-					{ label: m.workspace_revoke(), danger: true, onclick: () => openInvite && (void act('revoke', { code: openInvite.code }, m.workspace_revoked({ email: openInvite.email })), (openInvite = null)) },
-				]
-			: []}
-		onclose={() => (openInvite = null)}
-	/>
-	<ActionSheet bind:open={more} title={detail.name} cancel={m.action_cancel()} actions={[{ label: m.workspace_rename(), onclick: () => ((more = false), startRenaming()) }]} />
-	<form bind:this={leaveForm} method="POST" action="?/leave" hidden></form>
-	<ActionSheet
-		bind:open={leaving}
-		title={m.workspace_leave({ name: detail.name })}
-		body={m.workspace_leave_body()}
-		cancel={m.action_cancel()}
-		actions={[{ label: m.workspace_leave_action(), danger: true, onclick: () => ((leaving = false), leaveForm?.requestSubmit()) }]}
-	/>
-{:else}
+		</SettingsGroup>
+	{/if}
+</SettingsScreen>
 
-<div class="h-full overflow-y-auto">
-	<div class="flex max-w-316 flex-col gap-14 px-4 pt-8 pb-12 lg:flex-row lg:px-12">
-		<div class="flex min-w-0 flex-1 flex-col gap-8 lg:max-w-220">
-			<header class="flex flex-wrap items-center gap-4">
-				<WorkspaceTile {initial} {tone} size={56} />
-				<div class="flex min-w-0 flex-1 flex-col gap-1">
-					<h1 class="truncate text-display font-medium tracking-display text-text">{detail.name}</h1>
-					<p class="font-mono text-label text-text-3">{m.workspace_you_are({ role: roleName(detail.my_role) })}</p>
-				</div>
-				{#if manager}<Button variant="secondary" label={m.workspace_rename()} onclick={startRenaming} />{/if}
-			</header>
-
-			<WorkspaceStats
-				label={m.workspace_in_numbers()}
-				stats={[
-					...(data.summary ? [{ icon: Folder, value: data.summary.projects, label: m.workspace_stat_projects() }] : []),
-					{ icon: Users, value: detail.members.length, label: m.workspace_stat_members() },
-					...(manager ? [{ icon: Mail, value: detail.invites.length, label: m.workspace_stat_invites() }] : []),
-				]}
-			/>
-
-			{#if manager}
-				<section aria-labelledby="invite-title" class="flex flex-col gap-3">
-					<header class="flex flex-col gap-0.5">
-						<h2 id="invite-title" class="text-body font-medium text-text">{m.workspace_invite_title()}</h2>
-						<p class="text-caption text-text-3">{m.workspace_invite_body()}</p>
-					</header>
-					<InviteBox
-						bind:this={box}
-						labels={{
-							field: m.workspace_invite_field(),
-							placeholder: m.workspace_invite_placeholder(),
-							remove: m.workspace_invite_remove({ email: '{email}' }),
-							role: m.workspace_invite_role(),
-							note: m.workspace_invite_note(),
-							send: (count) => (count === 0 ? m.workspace_invite_send_none() : count === 1 ? m.workspace_invite_send_one() : m.workspace_invite_send({ count })),
-						}}
-						roles={[
-							{ value: 'member', title: m.workspace_role_member(), body: m.workspace_role_member_body() },
-							{ value: 'admin', title: m.workspace_role_admin(), body: m.workspace_role_admin_body() },
-						]}
-						error={inviteError}
-						busy={inviting}
-						onsend={invite}
-					/>
-				</section>
-			{/if}
-
-			<section aria-labelledby="members-title" class="flex flex-col gap-3">
-				<h2 id="members-title" class="text-body font-medium text-text">{m.workspace_members_title()}</h2>
-				<ul class="flex flex-col border-t border-border">
-					{#each members as member (member.id)}
-						<PersonRow name={member.name} initial={[...member.name][0]?.toUpperCase() ?? '?'} avatar={member.avatar} you={member.you ? m.workspace_you() : undefined} meta={member.meta}>
-							{#snippet controls()}
-								{#if member.roleOptions.length}
-									<div class="w-32">
-										<Select
-											label={m.workspace_role_of({ name: member.name })}
-											options={member.roleOptions.map((role) => ({ value: role, label: roleName(role) }))}
-											value={member.role}
-											onchange={(role) => act('role', { user: member.id, role }, m.workspace_role_changed({ name: member.name, role: roleName(role as OrgRole) }))}
-										/>
-									</div>
-								{:else}
-									<span class="text-caption text-text-2">{roleName(member.role)}</span>
-								{/if}
-								{#if member.canRemove}
-									<IconButton variant="ghost" icon={UserMinus} label={m.workspace_remove_named({ name: member.name })} onclick={() => (removing = member)} />
-								{/if}
-							{/snippet}
-						</PersonRow>
-					{/each}
-					{#each invites as invite (invite.code)}
-						<PersonRow name={invite.email} initial={invite.email.charAt(0).toUpperCase()} meta={invite.meta}>
-							{#snippet controls()}
-								<span class="font-mono text-label text-warning">{m.workspace_pending({ role: roleName(invite.role) })}</span>
-								<button type="button" onclick={() => copyLink(invite.code)} class="cursor-pointer rounded-xs text-caption text-text-2 outline-offset-2 hover:text-text">{m.workspace_copy_link()}</button>
-								<button
-									type="button"
-									aria-label={m.workspace_revoke_named({ email: invite.email })}
-									onclick={() => act('revoke', { code: invite.code }, m.workspace_revoked({ email: invite.email }))}
-									class="cursor-pointer rounded-xs text-caption text-text-3 outline-offset-2 hover:text-text">{m.workspace_revoke()}</button
-								>
-							{/snippet}
-						</PersonRow>
-					{/each}
-				</ul>
-			</section>
-
-			<WorkspaceBrandKitSection
-				orgId={detail.id}
-				canManage={manager}
-				initialKits={data.brandKits ?? []}
-				initialError={data.brandKitsError ?? ''}
-				theme={data.theme}
-			/>
-
-			{#if data.support?.enabled}
-				<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
-			{/if}
-
-			<section aria-labelledby="leave-title" class="flex flex-col gap-3">
-				<h2 id="leave-title" class="text-body font-medium text-text">{m.workspace_leave_title()}</h2>
-				<div class="flex flex-col border-t border-border">
-					<SettingRow title={m.workspace_leave({ name: detail.name })} description={canLeave(detail) ? m.workspace_leave_body() : m.workspace_leave_last_owner()}>
-						{#snippet control()}
-							<Button variant="danger" iconStart={LogOut} label={m.workspace_leave_action()} disabled={!canLeave(detail)} onclick={() => (leaving = true)} />
-						{/snippet}
-					</SettingRow>
-					<SettingRow title={m.workspace_ownership()} description={detail.my_role === 'owner' ? m.workspace_ownership_owner() : m.workspace_ownership_other()}>
-						{#snippet control()}
-							{#if detail.my_role !== 'owner'}<span class="inline-flex text-text-3"><Icon icon={Lock} size={14} /></span>{/if}
-						{/snippet}
-					</SettingRow>
-				</div>
-			</section>
-		</div>
-
-		<div class="w-full shrink-0 lg:w-58">
-			<WorkspaceBoundary
-				shared={{ title: m.workspace_shared_here(), items: [m.workspace_shared_projects(), m.workspace_shared_builds()] }}
-				personal={{ title: m.workspace_personal_title(), items: [m.workspace_personal_chats(), m.workspace_personal_memory(), m.workspace_personal_inbox()] }}
-				tip={m.workspace_switch_tip()}
-			/>
-		</div>
-	</div>
-</div>
-
-<Dialog bind:open={renaming} title={m.workspace_rename_title()}>
-	<form
-		class="pt-2"
-		onsubmit={(event) => {
-			event.preventDefault();
-			void rename();
-		}}
-	>
-		<TextField label={m.workspace_name()} bind:value={name} error={nameError} required />
-	</form>
-	{#snippet actions()}
-		<Button variant="secondary" label={m.action_cancel()} onclick={() => (renaming = false)} />
-		<Button variant="inverse" label={m.workspace_rename_save()} loading={saving} onclick={rename} />
-	{/snippet}
-</Dialog>
-
-<Dialog bind:open={() => removing !== null, (open) => !open && (removing = null)} title={m.workspace_remove_title({ name: removing?.name ?? '' })} description={m.workspace_remove_body()}>
-	{#snippet actions()}
-		<Button variant="secondary" label={m.action_cancel()} onclick={() => (removing = null)} />
-		<Button variant="danger" label={m.workspace_remove()} loading={busy} onclick={remove} />
-	{/snippet}
-</Dialog>
-
-<form method="POST" action="?/leave">
-	<Dialog bind:open={leaving} title={m.workspace_leave({ name: detail.name })} description={m.workspace_leave_body()}>
-		{#snippet actions()}
-			<Button variant="secondary" label={m.action_cancel()} onclick={() => (leaving = false)} />
-			<Button type="submit" variant="danger" label={m.workspace_leave_action()} />
-		{/snippet}
-	</Dialog>
-</form>
-{/if}
+<ConfirmDialog open={ask === 'create'} title={m.workspace_create_title()} confirm={m.workspace_create_action()} {busy} disabled={!name.trim()} onconfirm={create} onclose={stop}>
+	<Input label={m.workspace_name()} name="name" bind:value={name} error={askError} required />
+</ConfirmDialog>
+<ConfirmDialog
+	open={ask === 'rename'}
+	title={m.workspace_rename_title()}
+	confirm={m.workspace_rename_save()}
+	{busy}
+	disabled={!name.trim() || name.trim() === detail.name}
+	onconfirm={() => void answerAsk('rename', { name }, m.workspace_renamed({ name: name.trim() }))}
+	onclose={stop}
+>
+	<Input label={m.workspace_name()} name="name" bind:value={name} error={askError} required />
+</ConfirmDialog>
+<ConfirmDialog
+	open={removing !== null}
+	title={m.workspace_remove_title({ name: removing?.name ?? '' })}
+	body={m.workspace_remove_body()}
+	confirm={m.workspace_remove()}
+	danger
+	{busy}
+	error={askError}
+	onconfirm={() => removing && void answerAsk('remove', { user: removing.id }, m.workspace_removed({ name: removing.name }))}
+	onclose={stop}
+/>
+<ConfirmDialog open={ask === 'leave'} title={m.workspace_leave({ name: detail.name })} body={m.workspace_leave_body()} confirm={m.workspace_leave_action()} danger {busy} error={askError} onconfirm={() => void answerAsk('leave', {})} onclose={stop} />
+<ConfirmDialog
+	open={ask === 'close'}
+	title={m.workspace_close_title({ name: detail.name })}
+	body={m.workspace_close_body()}
+	confirm={m.workspace_close_action()}
+	danger
+	{busy}
+	disabled={name.trim() !== detail.name}
+	error={askError}
+	onconfirm={() => void answerAsk('close', { name })}
+	onclose={stop}
+>
+	<Input label={m.workspace_close_type({ name: detail.name })} name="name" autocomplete="off" bind:value={name} />
+</ConfirmDialog>
 
 <style>
-	/* 16pt on a phone so iOS doesn't zoom into the invite's field. */
-	.phone-form :global(input) {
-		font-size: var(--text-phone);
+	.ws-which {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.ws-choose {
+		min-width: 0;
+		max-width: 320px;
+		flex: 1;
+	}
+
+	.ws-invite {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 140px auto;
+		align-items: start;
+		gap: 8px;
+	}
+
+	.ws-send {
+		padding-top: 24px;
+	}
+
+	.ws-role {
+		width: 120px;
+	}
+
+	.ws-quiet {
+		font-size: 13px;
+		color: var(--nv-text-3);
+	}
+
+	@media (max-width: 767px) {
+		.ws-invite {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.ws-emails {
+			grid-column: 1 / -1;
+		}
 	}
 </style>

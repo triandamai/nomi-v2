@@ -123,6 +123,11 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("user_agent_souls", "user_id", PERSONAL),
     erase("user_agent_soul_versions", "user_id", PERSONAL),
     erase("user_agent_skills", "user_id", PERSONAL),
+    erase("user_agent_off", "user_id", PERSONAL),
+    erase("app_connections", "user_id", "apps they connected (and the sign-ins the connector keeps)"),
+    erase("help_threads", "user_id", "messages to the team"),
+    erase("help_messages", "user_id", "messages to the team"),
+    keep("help_messages", "sent_by", ADMIN),
     erase("gen_ui_sources", "user_id", PERSONAL),
     erase("dynamic_agents", "owner_user_id", "crew members they made"),
     keep("dynamic_agents", "created_by", "a crew member an admin made for everyone (theirs go by owner_user_id)"),
@@ -384,6 +389,11 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_agent_soul_versions", "DELETE FROM user_agent_soul_versions WHERE user_id = $1"),
     step("user_agent_souls", "DELETE FROM user_agent_souls WHERE user_id = $1"),
     step("user_agent_skills", "DELETE FROM user_agent_skills WHERE user_id = $1"),
+    step("user_agent_off", "DELETE FROM user_agent_off WHERE user_id = $1"),
+    step("erasure_cleanups", "INSERT INTO erasure_cleanups (kind, target) SELECT 'app_connection', connection_id FROM app_connections WHERE user_id = $1"),
+    step("help_messages", "DELETE FROM help_messages WHERE user_id = $1"),
+    step("help_threads", "DELETE FROM help_threads WHERE user_id = $1"),
+    step("app_connections", "DELETE FROM app_connections WHERE user_id = $1"),
     step("gen_ui_sources", "DELETE FROM gen_ui_sources WHERE user_id = $1"),
     step("dynamic_agents", "DELETE FROM dynamic_agents WHERE owner_user_id = $1"),
     step("agent_records", "DELETE FROM agent_records WHERE user_id = $1"),
@@ -641,6 +651,10 @@ async fn remove(stores: &Stores, kind: &str, target: &str, org_key: Option<&str>
         "blob" => stores.blobs.delete(target).await.map_err(|e| e.to_string()),
         "blob_prefix" => stores.blobs.delete_prefix(target).await.map_err(|e| e.to_string()),
         "project_prefix" => stores.projects.delete_prefix(target).await.map_err(|e| e.to_string()),
+        "app_connection" => {
+            let connector = nomi_tools_apps::Connector::current().await.filter(|c| c.can_connect())?;
+            connector.disconnect(target).await.map_err(|e| e.to_string())
+        }
         "shipyard_app" => {
             let config = stores.shipyard.as_ref()?;
             delete_app(&stores.http, config, org_key.unwrap_or_default(), target).await

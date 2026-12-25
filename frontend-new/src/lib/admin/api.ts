@@ -398,7 +398,7 @@ export type AdminSoulDetail = {
 
 // Support (support.rs) ---------------------------------------------------------------------------
 
-export type Article = { id: string; title: string; body: string; tags: string[]; published: boolean; created_at: string; updated_at: string };
+export type Article = { id: string; title: string; body: string; tags: string[]; published: boolean; in_docs: boolean; slug: string; section: string; language: 'en' | 'id'; created_at: string; updated_at: string };
 
 export type Draft = { id: string; question: string; title: string; body: string; status: string; times_asked: number; last_asked_at: string; article_id: string | null; created_at: string };
 

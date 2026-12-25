@@ -15,7 +15,7 @@ describe('Settings › Profile', () => {
 	it('names itself for the top bar and loads the profile with the live projects', async () => {
 		const api = fakeBackend((call) => (call.url.endsWith('/api/profile') ? json({ username: 'mario' }) : json({ projects: [{ id: 'p1', name: 'salah', shipyard_app: 'salah' }] })));
 		const data = await load(fakeEvent({ fetch: api.fetch, locals: { accessToken: 'token' } }) as never);
-		expect(data).toEqual({ title: 'Profile', profile: { username: 'mario' }, live: [{ id: 'p1', name: 'salah' }] });
+		expect(data).toEqual({ title: 'Profile', v4: true, profile: { username: 'mario' }, live: [{ id: 'p1', name: 'salah' }] });
 	});
 
 	it('shows the error page when the profile can’t load', async () => {
