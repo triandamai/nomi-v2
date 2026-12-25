@@ -297,7 +297,7 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
-pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly"];
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
 /// `fly` Machines). Relay + Postgres stay on Shipyard.
@@ -319,6 +319,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("fly_runtime_image", "FLY_APPS_RUNTIME_IMAGE", Kind::Text),
         field("fly_memory_mb", "FLY_APPS_MEMORY_MB", Kind::Number),
         field("fly_api_base", "FLY_APPS_API_BASE", Kind::Text),
+        field("gcp_service_account_key", "GCP_APPS_SERVICE_ACCOUNT_KEY", Kind::Secret),
+        field("gcp_region", "GCP_APPS_REGION", Kind::Text),
+        field("gcp_image_repository", "GCP_APPS_IMAGE_REPOSITORY", Kind::Text),
+        field("gcp_memory_mb", "GCP_APPS_MEMORY_MB", Kind::Number),
+        field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
+        field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
+        field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        saved_only("gcp_max_apps", Kind::Number),
+        saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
@@ -337,6 +346,9 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
         field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
         field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
         field("shipyard_builder_key", "SHIPYARD_BUILD_RUNNER_KEY", Kind::Secret),
+        field("shipyard_registry_url", "SHIPYARD_REGISTRY_URL", Kind::Domain),
+        field("shipyard_registry_key", "SHIPYARD_REGISTRY_KEY", Kind::Secret),
+        saved_only("shipyard_registry_repository", Kind::Text),
     ],
 };
 
@@ -455,9 +467,9 @@ pub fn settings_key() -> Option<[u8; 32]> {
 }
 
 /// What's saved for `def`. Without `key`, secrets are skipped (and the environment's used).
-pub async fn load(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
+pub async fn load(db: impl sqlx::PgExecutor<'_>, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
     let rows: Vec<(String, Option<String>, Option<Vec<u8>>)> =
-        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(pool).await?;
+        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(db).await?;
     let mut values = BTreeMap::new();
     for (name, value, sealed) in rows {
         let Some(field) = def.fields.iter().find(|f| f.name == name) else { continue };
@@ -667,16 +679,47 @@ pub fn forget() {
 /// process environment. Never fails: a database that can't be read means the values last read,
 /// else the environment.
 pub async fn current(def: &'static SectionDef) -> Section {
+    current_through(installed(), def).await
+}
+
+/// `current` for code that has a pool of its own at hand, so it never leans on the installed one.
+pub async fn current_in(pool: &PgPool, def: &'static SectionDef) -> Section {
+    current_through(Some(pool.clone()), def).await
+}
+
+async fn current_through(pool: Option<PgPool>, def: &'static SectionDef) -> Section {
     let last = match last_read(def.name) {
         LastRead::Trusted(section) => return section,
         LastRead::MineToRefresh(section) => Some(section),
         LastRead::Never => None,
     };
-    let pool = pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
     let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
+    remember(def, saved, last)
+}
+
+/// `current` for code that already holds a connection: reading through the pool there waits for a
+/// second one, and on a full pool nobody gets it.
+pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return Ok(section),
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
+    let saved = match installed() {
+        Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
+        None => None,
+    };
+    Ok(remember(def, saved, last))
+}
+
+fn installed() -> Option<PgPool> {
+    pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
     let section = match (saved, last) {
         (Some(saved), _) => saved.with_env(process_env),
         (None, Some(last)) => last,
@@ -891,7 +934,11 @@ pub async fn build_first_is_on() -> bool {
 }
 
 pub async fn new_project_build_order(db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
-    let section = current(&AGENT_LOOP).await;
+    build_order_from(&current(&AGENT_LOOP).await, db, user_id).await
+}
+
+/// The build order `section` (the `agent_loop` section) gives `user_id`'s new projects.
+pub async fn build_order_from(section: &Section, db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
     if section.get("build_order").as_deref() != Some("build_first") {
         return Ok("relay");
     }
@@ -922,6 +969,7 @@ pub enum HostingProvider {
     Shipyard,
     Cloudflare,
     Fly,
+    CloudRun,
 }
 
 impl HostingProvider {
@@ -930,6 +978,7 @@ impl HostingProvider {
             "shipyard" => Some(Self::Shipyard),
             "cloudflare" => Some(Self::Cloudflare),
             "fly" => Some(Self::Fly),
+            "cloud_run" => Some(Self::CloudRun),
             _ => None,
         }
     }
@@ -939,6 +988,7 @@ impl HostingProvider {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => "cloudflare",
             Self::Fly => "fly",
+            Self::CloudRun => "cloud_run",
         }
     }
 }
@@ -1186,6 +1236,18 @@ mod tests {
     }
 
     #[test]
+    fn build_runner_registry_fields_are_secret_scoped_and_saved() {
+        let section = section_named("build_runner").expect("build runner config is registered");
+        let host = section.fields.iter().find(|field| field.name == "shipyard_registry_url").unwrap();
+        let key = section.fields.iter().find(|field| field.name == "shipyard_registry_key").unwrap();
+        let repo = section.fields.iter().find(|field| field.name == "shipyard_registry_repository").unwrap();
+        assert_eq!(host.env, Some("SHIPYARD_REGISTRY_URL"));
+        assert_eq!(key.env, Some("SHIPYARD_REGISTRY_KEY"));
+        assert_eq!(key.kind, Kind::Secret);
+        assert_eq!(repo.env, None);
+    }
+
+    #[test]
     fn hosting_and_build_runner_sections_order_primary_and_fallbacks() {
         let default_hosting = Section::default();
         assert_eq!(hosting_provider(&default_hosting), HostingProvider::Shipyard);
@@ -1196,6 +1258,11 @@ mod tests {
         assert_eq!(hosting_provider(&fly_hosting), HostingProvider::Fly);
         assert_eq!(hosting_provider(&fly_hosting).name(), "fly");
         assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        let cloud_run = Section::from_pairs([("provider", "cloud_run")]);
+        assert_eq!(hosting_provider(&cloud_run), HostingProvider::CloudRun);
+        assert_eq!(HostingProvider::CloudRun.name(), "cloud_run");
+        let key = HOSTING.fields.iter().find(|f| f.name == "gcp_service_account_key").expect("Google's key is set in Admin");
+        assert_eq!(key.kind, Kind::Secret);
         assert_eq!(HostingProvider::from_name("unknown"), None);
 
         let default_runners = Section::default();

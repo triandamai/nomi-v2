@@ -1050,6 +1050,20 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::admin_projects::issues),
         )
         .route(
+            "/api/admin/databases",
+            get(crate::routes::admin_databases::list),
+        )
+        .route("/api/admin/app-operations", get(crate::routes::admin_app_operations::show))
+        .route(
+            "/api/admin/app-operations/databases/:project_id",
+            axum::routing::delete(crate::routes::admin_app_operations::databases_deleted),
+        )
+        .route(
+            "/api/admin/projects/:id/databases/:environment",
+            axum::routing::put(crate::routes::admin_databases::register)
+                .delete(crate::routes::admin_databases::forget),
+        )
+        .route(
             "/api/admin/sandboxes",
             get(crate::routes::admin_projects::sandboxes),
         )
@@ -2012,8 +2026,12 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::project_sandbox::get_sandbox),
         )
         .route(
+            "/api/projects/:id/sandbox/preview/",
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
+        )
+        .route(
             "/api/projects/:id/sandbox/preview/*path",
-            axum::routing::any(crate::routes::project_sandbox::proxy_sandbox_preview),
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
         )
         .route(
             "/api/projects/:id/sandbox/start",

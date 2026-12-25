@@ -5,7 +5,6 @@
 		ChevronDown,
 		ChevronRight,
 		Info,
-		Play,
 		Sparkles,
 		XCircle,
 	} from '@lucide/svelte';
@@ -25,7 +24,6 @@
 		overview: ProjectSeoAuditOverview | null;
 		loading?: boolean;
 		failed?: boolean;
-		running?: boolean;
 		canEdit?: boolean;
 		onRetry?: () => void;
 		onRunAudit?: () => void;
@@ -37,7 +35,6 @@
 		overview,
 		loading = false,
 		failed = false,
-		running = false,
 		canEdit = true,
 		onRetry,
 		onRunAudit,
@@ -161,21 +158,7 @@
 			{ value: 'autopilot', label: m.seo_audit_tab_autopilot() },
 		]}
 		onchange={(next) => (activeTab = next as SeoAuditTab)}
-	>
-		{#snippet trailing()}
-			{#if canEdit}
-				<Button
-					variant="primary"
-					size="sm"
-					loading={running}
-					onclick={() => onRunAudit?.()}
-				>
-					<Icon icon={Play} size={14} />
-					{running ? m.seo_audit_running() : m.seo_audit_run()}
-				</Button>
-			{/if}
-		{/snippet}
-	</Tabs>
+	/>
 
 	{#if loading && !overview}
 		<div class="sa-skeleton">

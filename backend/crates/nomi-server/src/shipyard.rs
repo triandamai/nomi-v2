@@ -67,6 +67,7 @@ pub struct ProjectTarget {
     pub cf_script_name: Option<String>,
     pub fly_app_name: Option<String>,
     pub fly_machine_id: Option<String>,
+    pub cloud_run_service: Option<String>,
     pub user_id: Uuid,
 }
 
@@ -80,7 +81,7 @@ impl ProjectTarget {
 pub async fn load_target(pool: &PgPool, project_id: Uuid) -> Result<Option<ProjectTarget>, sqlx::Error> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.stack, p.files_version, p.version, p.org_id, o.name AS org_name, \
-                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.fly_app_name, p.fly_machine_id, p.user_id \
+                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.fly_app_name, p.fly_machine_id, p.cloud_run_service, p.user_id \
          FROM projects p JOIN organizations o ON o.id = p.org_id WHERE p.id = $1",
     )
     .bind(project_id)

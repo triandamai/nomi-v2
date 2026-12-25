@@ -4,12 +4,10 @@
 		FileText,
 		Film,
 		Folder,
-		FolderPlus,
 		Image as ImageIcon,
 		LayoutGrid,
 		List,
 		Trash2,
-		Upload,
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { ProjectMediaItem, ProjectMediaList } from '$lib/adapters/api';
@@ -27,7 +25,6 @@
 		media: ProjectMediaList | null;
 		loading?: boolean;
 		failed?: boolean;
-		uploading?: boolean;
 		canEdit?: boolean;
 		onRetry?: () => void;
 		onOpenFolder?: (folder: string) => void;
@@ -41,7 +38,6 @@
 		media,
 		loading = false,
 		failed = false,
-		uploading = false,
 		canEdit = true,
 		onRetry,
 		onOpenFolder,
@@ -99,6 +95,12 @@
 		const next = item.folder ? `${item.folder}/${item.name}` : item.name;
 		selectedIds = [];
 		onOpenFolder?.(next);
+	};
+
+	export const pickFiles = () => fileInput?.click();
+
+	export const newFolder = () => {
+		folderModalOpen = true;
 	};
 
 	const handleFiles = (event: Event) => {
@@ -181,16 +183,6 @@
 					]}
 				/>
 			</div>
-			{#if canEdit}
-				<Button variant="secondary" size="sm" onclick={() => (folderModalOpen = true)}>
-					<Icon icon={FolderPlus} size={14} />
-					{m.media_new_folder()}
-				</Button>
-				<Button variant="primary" size="sm" loading={uploading} onclick={() => fileInput?.click()}>
-					<Icon icon={Upload} size={14} />
-					{uploading ? m.media_uploading() : m.media_upload()}
-				</Button>
-			{/if}
 			<Segmented
 				role="group"
 				ariaLabel="View mode"
@@ -268,7 +260,7 @@
 			title={m.media_empty_title()}
 			detail={m.media_empty_body()}
 			actionLabel={canEdit ? m.media_upload() : undefined}
-			onAction={canEdit ? () => fileInput?.click() : undefined}
+			onAction={canEdit ? pickFiles : undefined}
 		/>
 	{:else if viewMode === 'list'}
 		<div class="fm-table-wrap" data-nv-scroll>

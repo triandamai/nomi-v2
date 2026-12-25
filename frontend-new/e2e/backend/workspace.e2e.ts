@@ -116,7 +116,7 @@ test('Deployments, Domain, Monitor and Database say what can’t be done yet, an
 	// Analytics: opens cleanly in place of the retired Monitor view.
 	await tools.getByRole('button', { name: 'Analytics' }).click();
 	await expect(tools.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-pressed', 'true');
-	await page.getByRole('button', { name: 'Close' }).click();
+	await tools.getByRole('button', { name: 'Analytics' }).click();
 	await expect(tools.getByRole('button', { name: 'Analytics' })).toHaveAttribute('aria-pressed', 'false');
 
 	// Database: databases live where apps are published, which isn't set up here.
@@ -171,6 +171,25 @@ test('Settings: transfer to another workspace, and delete after typing the name'
 	expect((await api(account, `/api/projects/${going}`)).status).toBe(404);
 });
 
+test('Branding shows what is saved and keeps a new tab title', async ({ page, context }) => {
+	const owner = await createAccount();
+	const home = ((await (await api(owner, '/api/orgs')).json()) as { orgs: { id: string }[] }).orgs[0].id;
+	const id = ((await (await api(owner, '/api/projects', { method: 'POST', body: JSON.stringify({ org_id: home }) })).json()) as { project_id: string }).project_id;
+	expect((await api(owner, `/api/projects/${id}/branding`, { method: 'PUT', body: JSON.stringify({ title: 'Warung Kopi Bu Siti' }) })).ok).toBe(true);
+
+	await signInAs(context, owner);
+	await page.goto(`/projects/${id}`, { waitUntil: 'networkidle' });
+	await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Branding' }).click();
+	const branding = page.getByRole('region', { name: 'Branding' }).first();
+	const title = branding.getByRole('textbox', { name: 'Tab title' });
+	await expect(title).toHaveValue('Warung Kopi Bu Siti');
+
+	await title.fill('Kopi Kita');
+	await branding.getByRole('button', { name: 'Save branding' }).click();
+	await expect.poll(async () => ((await (await api(owner, `/api/projects/${id}/branding`)).json()) as { title: string }).title).toBe('Kopi Kita');
+	await expect(title).toHaveValue('Kopi Kita');
+});
+
 test('People and Environment: roles, access, an invite, and variables', async ({ page, context }) => {
 	const owner = await createAccount();
 	const sari = await createAccount();
@@ -186,7 +205,7 @@ test('People and Environment: roles, access, an invite, and variables', async ({
 	await page.goto(`/projects/${id}`, { waitUntil: 'networkidle' });
 	const tools = page.getByRole('navigation', { name: 'Project tools' });
 	await tools.getByRole('button', { name: /^Team & Access/ }).click();
-	const sheet = page.getByRole('region', { name: 'People' });
+	const sheet = page.getByRole('region', { name: 'Team & Access' });
 
 	// Sari opens it through the workspace; made a viewer, then taken off again.
 	await sheet.getByRole('combobox', { name: `${sariName}’s role` }).selectOption('viewer');
@@ -208,7 +227,7 @@ test('People and Environment: roles, access, an invite, and variables', async ({
 
 	// Environment: a proper name, then the backend's reason (no Shipyard here to keep it).
 	await tools.getByRole('button', { name: /^Secrets/ }).click();
-	const env = page.getByRole('region', { name: 'Environment' });
+	const env = page.getByRole('region', { name: 'Secrets' });
 	await expect(env.getByText('No variables yet.', { exact: false })).toBeVisible();
 	await env.getByRole('textbox', { name: 'Name' }).fill('1bad');
 	await env.getByLabel('Value').fill('1234');

@@ -5,6 +5,7 @@ import {
 	CONFIG_GROUP_KEYS,
 	DEFAULT_AUTH_ALLOWED_DOMAINS,
 	HOSTING_PROVIDERS,
+	isHostingProvider,
 	SECTION_NAME,
 	TESTABLE,
 	authAccessToggleOn,
@@ -126,10 +127,12 @@ describe('hosting and build runner configuration helpers', () => {
 	it('marks hosting as testable and names hosting and build runner fields', () => {
 		expect(TESTABLE).toContain('hosting');
 		expect(sectionLabel('hosting').title).toBe('App hosting');
-		expect(HOSTING_PROVIDERS).toEqual(['shipyard', 'cloudflare', 'fly']);
+		expect(HOSTING_PROVIDERS).toEqual(['shipyard', 'cloudflare', 'fly', 'cloud_run']);
 		expect(hostingProviderLabel('shipyard')).toBe('Shipyard');
 		expect(hostingProviderLabel('cloudflare')).toBe('Cloudflare');
 		expect(hostingProviderLabel('fly')).toBe('Fly.io');
+		expect(hostingProviderLabel('cloud_run')).toBe('Google Cloud Run');
+		expect(fieldLabel('hosting', 'gcp_image_repository')).toBe('Artifact Registry repository');
 		expect(fieldLabel('hosting', 'cf_dispatch_namespace')).toBe('Workers for Platforms dispatch namespace');
 		expect(fieldLabel('hosting', 'fly_org_slug')).toBe('Fly.io organization slug');
 		expect(sectionLabel('build_runner').title).toBe('App build runner');
@@ -153,6 +156,21 @@ describe('hosting and build runner configuration helpers', () => {
 		expect(partitioned.byProvider.cloudflare.map((f) => f.name)).toEqual(['cf_account_id', 'cf_api_token']);
 		expect(partitioned.byProvider.fly.map((f) => f.name)).toEqual(['fly_api_token', 'fly_org_slug', 'fly_region']);
 		expect(partitioned.byProvider.shipyard).toEqual([]);
+	});
+
+	it('gives Cloud Run its own fields, leaving none loose under the tabs', () => {
+		const names = ['gcp_service_account_key', 'gcp_region', 'gcp_image_repository', 'gcp_memory_mb', 'gcp_max_instances', 'gcp_runtime_image', 'gcp_api_base', 'gcp_max_apps', 'gcp_publishes_per_day'];
+		const partitioned = partitionHostingFields([field('provider', { kind: 'choice' }), ...names.map((name) => field(name))]);
+		expect(partitioned.byProvider.cloud_run.map((f) => f.name)).toEqual(names);
+		expect(partitioned.extra).toEqual([]);
+		expect(isHostingProvider('cloud_run')).toBe(true);
+	});
+
+	it('lists the Sumopod section with the runtime ones, under readable names', () => {
+		expect(groupConfigSections([{ name: 'sumopod' }]).map((group) => group.key)).toEqual(['runtime']);
+		expect(sectionLabel('sumopod')).toEqual({ title: 'App databases', description: expect.stringContaining('Sumopod') });
+		expect(fieldLabel('sumopod', 'dev_transaction_pooler_url')).toBe('Shared development pooler address');
+		expect(fieldLabel('sumopod', 'dev_direct_url')).toBe('Shared development direct address');
 	});
 
 	it('orders primary build runner followed by enabled fallbacks', () => {

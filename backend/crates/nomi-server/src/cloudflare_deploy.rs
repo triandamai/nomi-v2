@@ -114,7 +114,7 @@ pub async fn ensure_cf_slug(pool: &PgPool, target: &ProjectTarget) -> Result<Str
 
         let updated = sqlx::query(
             "UPDATE projects SET cf_script_name = $2, deploy_provider = 'cloudflare', updated_at = now() \
-             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
         )
         .bind(target.id)
         .bind(&candidate)
@@ -220,17 +220,21 @@ pub(crate) async fn start_cloudflare_publish(
     let live_url = format!("https://{script_name}.{base_domain}");
 
     let publish_id = Uuid::new_v4();
-    let source_zip = nomi_shipyard::bundle::zip(&files)
-        .map_err(internal("failed to archive project source"))?;
-    let source_key = format!("publishes/{}/{publish_id}.zip", target.id);
-    state
-        .project_storage()
-        .put_bytes(&source_key, source_zip, "application/zip")
+    let source_snapshot = crate::source_snapshot::build(target.id, target.files_version, &files)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to create immutable source snapshot: {error}")))?;
+    let stored_snapshot = crate::source_snapshot::store(state.project_storage(), &source_snapshot)
         .await
-        .map_err(internal("failed to store published source"))?;
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to store immutable source snapshot: {error}")))?;
+    let source_key = stored_snapshot.storage_key.clone();
 
     let manifest_json = json!({
         "provider": PROVIDER_CLOUDFLARE,
+        "source_snapshot": {
+            "sha256": stored_snapshot.sha256,
+            "files_version": stored_snapshot.files_version,
+            "included_files": stored_snapshot.included_files,
+            "excluded_files": stored_snapshot.excluded_files,
+        },
         "script_name": script_name,
         "dispatch_namespace": cf_cfg.dispatch_namespace,
         "stack": target.stack,
@@ -279,7 +283,7 @@ pub(crate) async fn start_cloudflare_publish(
         environment: environment.to_string(),
         script_name,
         live_url,
-        files,
+        files: source_snapshot.files,
         public_env,
         worker_secrets,
     };
@@ -744,7 +748,7 @@ pub async fn check_subdomain(
     base_domain: Option<&str>,
 ) -> Result<Value, ApiError> {
     let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2))",
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2 OR cloud_run_service = $2))",
     )
     .bind(project_id)
     .bind(name)
@@ -769,7 +773,7 @@ pub async fn check_subdomain(
         ));
         if cand.len() <= 63 {
             let cand_taken: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1)",
+                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1 OR cloud_run_service = $1)",
             )
             .bind(&cand)
             .fetch_one(pool)
@@ -893,7 +897,7 @@ pub(crate) async fn rename_subdomain(
 
     let updated = sqlx::query(
         "UPDATE projects SET cf_script_name = $2, updated_at = now() \
-         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
     )
     .bind(target.id)
     .bind(new_slug)
