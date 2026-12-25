@@ -9,7 +9,7 @@ use uuid::Uuid;
 use nomi_llm::ToolDefinition;
 
 use crate::content_block::ToolOutcome;
-use crate::ToolContext;
+use crate::{Db, ToolContext};
 
 #[async_trait]
 pub trait SubAgent: Send + Sync {
@@ -28,6 +28,10 @@ pub trait SubAgent: Send + Sync {
 
     async fn execute_tool_live(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, name: &str, input: Value) -> Result<ToolOutcome, String> {
         self.execute_tool(conn, ctx.session_id, ctx.agent_session_id, ctx.user_id, name, input).await
+    }
+
+    async fn execute_long_tool(&self, _db: &mut Db, _ctx: &ToolContext<'_>, _name: &str, _input: &Value) -> Option<Result<ToolOutcome, String>> {
+        None
     }
 
     /// Fed verbatim into the intent classifier's prompt. Never called for the agent that

@@ -759,3 +759,12 @@ export type AdminAnalyticsChat = {
 		open_reports: number;
 	};
 };
+
+export type JourneyMoment = 'first_word' | 'opened' | 'preview_running' | 'first_page' | 'first_version' | 'first_link';
+
+export type AdminJourneys = {
+	projects: number;
+	stops: number | null;
+	cost_per_first_version_usd: number | null;
+	moments: { moment: JourneyMoment; reached: number; seconds: number | null }[];
+};

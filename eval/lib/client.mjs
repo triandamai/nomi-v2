@@ -9,9 +9,10 @@ export class NomiEvalClient {
 	constructor(baseUrl) {
 		this.baseUrl = baseUrl.replace(/\/+$/, '');
 		this.token = null;
+		this.account = null;
 	}
 
-	async request(path, { method = 'GET', body, auth = true } = {}) {
+	async request(path, { method = 'GET', body, auth = true, again = true } = {}) {
 		const headers = { accept: 'application/json' };
 		if (body !== undefined) headers['content-type'] = 'application/json';
 		if (auth && this.token) headers.authorization = `Bearer ${this.token}`;
@@ -20,6 +21,10 @@ export class NomiEvalClient {
 			headers,
 			body: body !== undefined ? JSON.stringify(body) : undefined,
 		});
+		if (response.status === 401 && auth && again && this.account) {
+			await this.signIn(this.account);
+			return this.request(path, { method, body, auth, again: false });
+		}
 		const text = await response.text();
 		let json = null;
 		try {
@@ -74,6 +79,12 @@ export class NomiEvalClient {
 		return json;
 	}
 
+	async signIn({ email, password }) {
+		const { json } = await this.request('/api/auth/login', { method: 'POST', auth: false, body: { email, password } });
+		this.token = json.access_token;
+		this.account = { email, password };
+	}
+
 	async configureDefaultModel({ label, provider, modelId, apiKey, baseUrl }) {
 		await this.request('/api/llm/selection', {
 			method: 'PUT',
@@ -92,6 +103,44 @@ export class NomiEvalClient {
 	async createSession() {
 		const { json } = await this.request('/api/sessions', { method: 'POST', body: {} });
 		return json.session_id || json.id;
+	}
+
+	async ownOrg() {
+		const { json } = await this.request('/api/orgs');
+		return (Array.isArray(json) ? json : json.orgs)[0].id;
+	}
+
+	async createProject() {
+		const { json } = await this.request('/api/projects', { method: 'POST', body: { org_id: await this.ownOrg() } });
+		return { sessionId: json.session_id, projectId: json.project_id };
+	}
+
+	async getProject(projectId) {
+		const { json } = await this.request(`/api/projects/${projectId}`);
+		return json;
+	}
+
+	async getJourney(projectId) {
+		const { json } = await this.request(`/api/admin/journeys?days=1&project=${projectId}`);
+		return json;
+	}
+
+	async isWorking(sessionId) {
+		const [queue, activity] = await Promise.all([this.request(`/api/sessions/${sessionId}/queue`), this.listAgentActivity(sessionId)]);
+		return queue.json.asks.length > 0 || activity.some((item) => item.status === 'pending' || item.status === 'processing');
+	}
+
+	async approvePending(sessionId) {
+		const waiting = (await this.listMessages(sessionId)).filter((message) =>
+			(message.content_blocks ?? []).some((block) => block.kind === 'approval_request' && (block.status ?? 'pending') === 'pending'),
+		);
+		for (const message of waiting) await this.approveMessage(sessionId, message.id, 'approve').catch(() => {});
+		return waiting.length;
+	}
+
+	async previewBase(projectId) {
+		const { json } = await this.request(`/api/projects/${projectId}/sandbox`);
+		return `${this.baseUrl}/api/projects/${projectId}/${json.preview_url ? 'sandbox/preview' : 'preview'}`;
 	}
 
 	async sendMessage(sessionId, text) {

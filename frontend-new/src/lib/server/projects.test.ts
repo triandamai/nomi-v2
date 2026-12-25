@@ -14,7 +14,7 @@ describe('projects on the server', () => {
 		const list = { org_id: 'w1', projects: [{ id: 'p1', session_id: 's1', files_count: 3 }, { id: 'p2', session_id: 's2', deploy_url: 'https://p2.trian.space' }], base_domain: 'trian.space' };
 		const sessions = [
 			{ id: 's1', title: 'Build a menu', updated_at: '2026-11-13T09:00:00Z', project_id: 'p1', in_project_id: null, agent_active: true },
-			{ id: 'c2', title: 'Ideas', updated_at: '2026-11-12T09:00:00Z', project_id: null, in_project_id: 'p2' },
+			{ id: 'c2', title: 'Ideas', updated_at: '2026-11-12T09:00:00Z', project_id: null, in_project_id: 'p2', agent_active: true, working_agent: null },
 			{ id: 'c3', title: 'Lunch', updated_at: '2026-11-12T09:00:00Z', project_id: null, in_project_id: null },
 		];
 		const { backend, event } = eventWith((call) =>

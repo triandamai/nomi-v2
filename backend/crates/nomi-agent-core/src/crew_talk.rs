@@ -134,7 +134,7 @@ fn transcript(conversation: &[LlmMessage]) -> String {
 /// asker's tool result. Both the question and the answer are posted in the chat.
 #[allow(clippy::too_many_arguments)]
 pub async fn ask(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut crate::Db,
     mqtt: Option<&MqttPublisher>,
     s3: Option<&nomi_storage::S3Config>,
     provider: Option<&dyn LlmProvider>,
@@ -166,6 +166,7 @@ pub async fn ask(
     }
     let provider = provider.ok_or("the crew can't be asked right now: go on with what you know")?;
     let target = registry.find(target_type).ok_or_else(|| format!("{target_type} isn't a crew member you can ask"))?;
+    let conn = db.conn().await.map_err(|e| e.to_string())?;
     if !crate::personal_crew::is_enabled(conn, user_id, target_type).await {
         return Err(crate::personal_crew::switched_off_result(&target.display_name()));
     }
@@ -203,6 +204,7 @@ pub async fn ask(
         enable_reasoning: false,
         reasoning_effort: Default::default(),
     };
+    db.rest();
     let response = nomi_llm::complete(provider, request).await.map_err(|e| {
         tracing::warn!(error = %e, "crew: asking another agent failed");
         format!("{target_name} couldn't be reached: go on with what you know, or ask the person")
@@ -221,6 +223,7 @@ pub async fn ask(
     if answer.is_empty() {
         return Err(format!("{target_name} had no answer: go on with what you know, or ask the person"));
     }
+    let conn = db.conn().await.map_err(|e| e.to_string())?;
     crate::engine::post_activity_message(conn, mqtt, session_id, &target_name, &answer, None).await;
     Ok(format!("{target_name} says: {answer}"))
 }

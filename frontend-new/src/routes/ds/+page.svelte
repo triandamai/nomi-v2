@@ -46,6 +46,8 @@
 	import CodeDiffCard from '$lib/ui/blocks/CodeDiffCard.svelte';
 	import ApprovalCard from '$lib/ui/blocks/ApprovalCard.svelte';
 	import ClarifyCard from '$lib/ui/blocks/ClarifyCard.svelte';
+	import QuestionPanel from '$lib/ui/blocks/QuestionPanel.svelte';
+	import { Asking } from '$lib/chat/asking.svelte';
 	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
 	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
 	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
@@ -89,6 +91,11 @@
 	let themeChoice = $state<'system' | 'light' | 'dark'>(
 		initialTheme === 'light' || initialTheme === 'dark' ? initialTheme : 'dark',
 	);
+	const dockAsking = new Asking([
+		{ title: 'Who will use the cashier?', options: [{ title: 'Just me', recommended: true }, { title: 'Several cashiers', detail: 'Each person gets an account' }] },
+		{ title: 'What should it look like?', options: [{ title: 'Warm' }, { title: 'Clean' }, { title: 'Bold' }] },
+		{ title: 'How do customers pay?', multiple: true, options: [{ title: 'Cash' }, { title: 'QRIS' }, { title: 'Bank transfer' }] },
+	]);
 	let systemPrefersLight = $state(false);
 	let searchOpen = $state(false);
 	let drawerOpen = $state(false);
@@ -701,7 +708,7 @@
 							title="Live shimmer vs finished"
 							responsive
 							align="stretch"
-							code={`<ThinkingTimeline working defaultOpen steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
+							code={`<ThinkingTimeline working labels={{ working: 'Building the menu page' }} meta="1m 12s" steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
@@ -713,6 +720,8 @@
 								<ThinkingTimeline
 									working={demoWorking}
 									elapsed="4s"
+									labels={{ working: 'Building the menu page' }}
+									meta={demoWorking ? '1m 12s' : undefined}
 									defaultOpen
 									steps={[
 										{ tool: 'Edited', target: 'QrisPromoBanner.svelte', kind: 'edit', added: 42, removed: 6, duration: '1.2s' },
@@ -1039,6 +1048,18 @@
 									]}
 									onSubmit={() => pushToast('Answers sent', 'Crew is continuing', 'info')}
 								/>
+								<Card>
+									<QuestionPanel
+										who={{ agent: 'rena' }}
+										question={dockAsking.current}
+										step={dockAsking.step}
+										total={dockAsking.questions.length}
+										picked={dockAsking.picked}
+										onpick={(title) => dockAsking.pick(title) && pushToast('Answers sent', undefined, 'info')}
+										onback={() => dockAsking.back()}
+										onclose={() => pushToast('Questions put aside', undefined, 'info')}
+									/>
+								</Card>
 								<ClarifyCard
 									kind="questions"
 									presentation="sheet"

@@ -41,7 +41,7 @@ async fn classifies_into_a_dynamic_agent_by_intent_label(pool: PgPool) {
     let catalog = Arc::new(nomi_agent_core::ToolCatalog::empty());
     let provider = FakeLlmProvider::success(text_response("weather"));
 
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "what's the weather like?").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "what's the weather like?").await;
     assert_eq!(agent.intent_label(), "weather");
 }
 
@@ -63,7 +63,7 @@ async fn a_soft_disabled_dynamic_agent_is_excluded_from_classification(pool: PgP
     let catalog = Arc::new(nomi_agent_core::ToolCatalog::empty());
     let provider = FakeLlmProvider::success(text_response("disabled_intent"));
 
-    let agent = classify_intent(&mut conn, &provider, &registry, &catalog, "anything").await;
+    let agent = classify_intent(&mut nomi_agent_core::Db::new(&pool), &provider, &registry, &catalog, "anything").await;
     // Falls back to the default agent — the classifier prompt never even offered
     // "disabled_intent" as an option, and the post-classification fallback match against
     // dynamic_rows only searches ACTIVE rows (fetch_active_dynamic_agents), so a model that

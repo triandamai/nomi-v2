@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
-	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FileCode, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, WifiOff, X } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -23,8 +23,10 @@
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
-	import { threadEntries, turnDuration } from '$lib/chat/thread';
-	import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
+	import { type ThreadEntry, allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
+	import { workLabel, workVerb } from '$lib/chat/workWords';
+	import { steadyText } from '$lib/chat/steadyText.svelte';
+	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
 	import { wordCount, workingFor } from '$lib/chat/thinking';
@@ -33,6 +35,10 @@
 	import ChatMoveDialog from '$lib/chat/ChatMoveDialog.svelte';
 	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import V4Button from '$lib/ui/primitives/Button.svelte';
+	import { Asking } from './asking.svelte';
+	import { buildNowText, offersBuild } from './buildNow';
+	import { openQuestions } from './openQuestions';
+	import QuestionPanel from '$lib/ui/blocks/QuestionPanel.svelte';
 	import V4Prose from '$lib/ui/primitives/Prose.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import FileChip from '$lib/ui/blocks/FileChip.svelte';
@@ -56,10 +62,11 @@
 	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
+	import { answersText, imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
-	import ThinkingTimeline, { type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
@@ -114,8 +121,9 @@
 		after?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
+		buildable?: boolean;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder, buildable = false }: Props = $props();
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -238,6 +246,8 @@
 	const outboxKey = $derived(`/chat/${data.chat.id}`);
 
 	let messages = $state<RenderedMessage[]>(untrack(() => data.messages));
+	const LOAD_RETRIES_MS = [500, 2000];
+	let unloaded = $state<string[]>([]);
 	// A project the crew starts here (Flow / Chat — Open the project you asked for): its card opens
 	// it by itself three seconds after it arrives, unless the person stays; only a card that arrived
 	// on this visit, once, and while the page is in view. The chat keeps a shortcut to it.
@@ -295,6 +305,7 @@
 	/** The stop exchange sent from here: the stopped reply says it, so its messages wait for a reload. */
 	const hidden = new Set<string>();
 	let online = $state(true);
+	let droppedAt = $state<number | null>(null);
 	let backOnline = $state(false);
 	let modelKey = $state<string | null>(untrack(() => data.model?.key ?? data.models.current?.key ?? null));
 	let thinking = $state<ThinkingLevel | null>(untrack(() => data.thinking));
@@ -311,7 +322,19 @@
 	let olderFailed = $state(false);
 
 	const working = $derived(isWorking(turn));
-	const entries = $derived(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }));
+	const mainStream = $derived(mainStreamOf(turn));
+	const sideStreams = $derived(otherStreams(turn));
+	const liveAgent = $derived(mainStream?.agent ?? turn.agent);
+	const writtenText = $derived(mainStream?.reply.text ?? '');
+	const steady = steadyText(() => writtenText, () => !mainStream || mainStream.reply.ended || Boolean(turn.end));
+	const mainThinking = $derived(mainStream?.thinking ?? '');
+	const showsLive = $derived(working || Boolean(turn.end) || writtenText !== '' || turn.settling.length > 0);
+	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
+	const liveNames = $derived(
+		showsLive ? [...(turn.end?.status === 'interrupted' ? [] : [liveAgent ?? 'Nomi']), ...turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi')] : [],
+	);
+	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }), liveNames));
+	const entries = $derived(thread.shown);
 	const crew = $derived(mentionOptions(data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
 		crew.map((option) => {
@@ -324,6 +347,12 @@
 			};
 		}),
 	);
+	const questions = $derived(pending.length > 0 || working ? null : openQuestions(entries, language));
+	const askingKey = $derived(questions?.key);
+	const asking = $derived.by(() => (askingKey ? untrack(() => new Asking(questions?.questions ?? [])) : null));
+	const answering = $derived(asking && !asking.parked ? asking : null);
+	const answersSoFar = $derived(asking && questions ? answersText(questions.asked.map((question) => ({ question })), asking.answers) : '');
+	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
 	const modelLabel = $derived(models.flatMap((group) => group.models).find((option) => option.chosen)?.label ?? data.model?.label ?? data.models.current?.label);
 	const canUseCredits = $derived(data.models.groups.some((group) => group.source === 'nomi' && group.models.some((option) => option.enabled)));
@@ -394,7 +423,7 @@
 		const cleaned = chunks.map((c) => c.trim()).filter(Boolean);
 		if (cleaned.length === 0) return [];
 		return cleaned.map((text, idx) => ({
-			tool: cleaned.length === 1 ? 'Thought' : `Step ${idx + 1}`,
+			tool: cleaned.length === 1 ? m.work_thought() : m.work_thought_step({ step: String(idx + 1) }),
 			detail: text,
 			kind: 'think',
 		}));
@@ -418,6 +447,7 @@
 				messages = incoming;
 				hasOlder = older;
 				turn = initialTurn(data.agentStatus);
+				unloaded = [];
 				void readCrewAtWork();
 				pending = [];
 				editing = null;
@@ -442,6 +472,8 @@
 				return;
 			}
 			messages = mergeReloaded(incoming, messages, hasOlder);
+			for (const message of incoming) turn = messageLanded(turn, message);
+			unloaded = unloaded.filter((each) => !incoming.some((message) => message.id === each));
 		});
 	});
 
@@ -453,12 +485,9 @@
 		return () => clearInterval(timer);
 	});
 	const elapsed = $derived(turn.startedAt === null ? '' : elapsedLabel(tickNow - turn.startedAt));
-	const mainStream = $derived(turn.streams.findLast((stream) => stream.agent === turn.agent) ?? turn.streams.at(-1));
-	const sideStreams = $derived(working ? turn.streams.filter((stream) => stream !== mainStream && turn.openTurns.includes(stream.key)) : []);
-	const mainThinking = $derived(mainStream?.thinking || turn.reply.thinking);
 	/** "deepseek-flash · Working for 20s": Nomi works on the chat's model; another agent's comes from
 	 * its session, and none is shown rather than a wrong one. */
-	function workingMeta(stream: AgentStream | undefined) {
+	function workingMeta(stream: AgentStream | null) {
 		const agent = stream?.agent ?? turn.agent;
 		const model = stream?.model ?? (!agent || agent === 'Nomi' ? modelLabel : undefined);
 		const since = stream?.startedAt ?? turn.startedAt ?? tickNow;
@@ -467,9 +496,25 @@
 
 	async function fetchMessage(id: string) {
 		if (hidden.has(id)) return;
-		const result = await callJson<RenderedMessage>(`${api}/messages/${id}`);
-		if (!result.ok || hidden.has(id)) return;
-		messages = upsert(messages, result.data);
+		const from = api;
+		for (const wait of [...LOAD_RETRIES_MS, null]) {
+			const result = await callJson<RenderedMessage>(`${from}/messages/${id}`);
+			if (from !== api || hidden.has(id)) return;
+			if (result.ok) {
+				messages = upsert(messages, result.data);
+				turn = messageLanded(turn, result.data);
+				unloaded = unloaded.filter((each) => each !== id);
+				return;
+			}
+			if (result.signedOut || result.status === 404) return;
+			if (wait === null) break;
+			await new Promise((resolve) => setTimeout(resolve, wait));
+		}
+		if (!unloaded.includes(id)) unloaded = [...unloaded, id];
+	}
+
+	function loadAgain() {
+		for (const id of unloaded) void fetchMessage(id);
 	}
 
 	const ACTIVITY = new Set<ChatEvent['kind']>(['QueueChanged', 'MessageCreated', 'TurnCompleted', 'TurnFailed', 'ChatSettled']);
@@ -487,6 +532,8 @@
 				flows.sessionEnded(event.agent_session_id);
 				break;
 			case 'AgentPhaseChanged':
+				if (event.phase === 'waiting') flows.sessionEnded(event.agent_session_id);
+				else flows.sessionStarted(event.agent_session_id, event.agent_display_name ?? turn.agent ?? 'Nomi');
 				if (event.phase === 'retrying') retryWait ??= retryInfo(event.detail, Date.now()).seconds;
 				imageSince = event.detail === 'generate_image' ? (imageSince ?? Date.now()) : null;
 				break;
@@ -503,7 +550,7 @@
 				if (retryWait !== null) retried = { after: new Date(before.startedAt ?? Date.now()).toISOString(), seconds: retryWait };
 				retryWait = null;
 				if (event.message_id !== NIL) {
-					const timed = before.streams.findLast((stream) => stream.thoughtFor)?.thoughtFor ?? before.thoughtFor;
+					const timed = before.streams.findLast((stream) => stream.turnId === event.turn_job_id && stream.thoughtFor)?.thoughtFor;
 					if (timed) thoughtFor = { ...thoughtFor, [event.message_id]: Math.max(1, Math.round(timed / 1000)) };
 					if (before.tokens && (before.tokens.input > 0 || before.tokens.output > 0)) {
 						replyTokens = { ...replyTokens, [event.message_id]: before.tokens };
@@ -571,15 +618,16 @@
 			handlers: {
 				opened(resumed) {
 					// Nothing missed is replayed: what happened meanwhile comes with a reload.
-					if (resumed && !turn.end) turn = idleTurn();
-					whenOnline(() => {
-						void readCrewAtWork();
-						void invalidate('chat:page');
+					droppedAt = null;
+					whenOnline(async () => {
+						await Promise.all([readCrewAtWork(resumed), invalidate('chat:page')]);
+						if (resumed && id === chatId) turn = turnCaughtUp(turn);
 					});
 					onactivity?.();
 					if (resumed) onresumed?.();
 				},
 				event: onEvent,
+				dropped: () => (droppedAt = Date.now()),
 				lost(code) {
 					if (code === 4401) header.signedOutDraft = '';
 					else whenOnline(() => void invalidate('chat:page'));
@@ -758,12 +806,17 @@
 	}
 
 	/** Who of the crew is at work in the chat already (the feed only says who starts from now). */
-	async function readCrewAtWork() {
-		const result = await callJson<AgentStatus | null>(`${api}/agent-status`);
+	async function readCrewAtWork(resumed = false) {
+		const from = api;
+		const result = await callJson<AgentStatus | null>(`${from}/agent-status`);
+		if (from !== api) return;
+		if (resumed) turn = turnResumed(turn);
 		if (!result.ok) return;
 		if (result.data) {
 			const agentName = crewNameOf(result.data.agent_type);
-			flows.sessionStarted(result.data.agent_session_id, agentName);
+			const atWork = result.data.current_phase !== 'waiting';
+			if (atWork) flows.sessionStarted(result.data.agent_session_id, agentName);
+			else flows.sessionEnded(result.data.agent_session_id);
 			if (!turn.stopRequested) {
 				turn = turnWithAgentActivity(
 					turn,
@@ -776,9 +829,9 @@
 					Date.now(),
 				);
 			}
-			header.crew = { replied: header.crew.replied, working: agentName };
+			header.crew = { replied: header.crew.replied, working: atWork ? agentName : null };
 			onactivity?.();
-		} else if (!turn.pending && turn.openTurns.length > 0 && !turn.reply.text.trim()) {
+		} else if (!turn.pending && turn.openTurns.length > 0 && !turn.streams.some((stream) => stream.reply.text.trim())) {
 			turn = idleTurn();
 			header.crew = { replied: header.crew.replied, working: null };
 		}
@@ -1178,10 +1231,22 @@
 
 	// Scrolling: new things follow while the person is at the latest; scrolled up, they're counted
 	// on the pill and the NEW divider marks where they start. The person's own message brings them back.
+	let lastTop = 0;
+	let lastRoom = 0;
+	let lastLength = 0;
 	function onscroll() {
 		if (!scroller) return;
-		if (scroller.scrollTop < 240) void loadOlder();
-		atLatest = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+		const { scrollTop, scrollHeight, clientHeight } = scroller;
+		if (scrollTop < 240) void loadOlder();
+		const left = scrollHeight - scrollTop - clientHeight;
+		const reflowed = scrollHeight < lastLength || clientHeight !== lastRoom;
+		const wentUp = scrollTop < lastTop && left > 4;
+		lastTop = scrollTop;
+		lastRoom = clientHeight;
+		lastLength = scrollHeight;
+		if (wentUp && reflowed && atLatest) return jumpToLatest();
+		if (wentUp) atLatest = false;
+		else if (left < 80) atLatest = true;
 		if (atLatest) unseen = 0;
 	}
 
@@ -1197,7 +1262,8 @@
 		const count = messages.length;
 		const added = seenCount < 0 ? 0 : count - seenCount;
 		seenCount = count;
-		void turn.reply.text;
+		void steady.shown;
+		void turn.settling.length;
 		void pending.length;
 		if (prepending) return;
 		untrack(() => {
@@ -1207,6 +1273,13 @@
 				unseen += added;
 			}
 		});
+	});
+
+	$effect(() => {
+		if (!scroller) return;
+		const resized = new ResizeObserver(() => atLatest && scroller?.scrollTo({ top: scroller.scrollHeight }));
+		resized.observe(scroller);
+		return () => resized.disconnect();
 	});
 
 	async function loadOlder() {
@@ -1278,7 +1351,6 @@
 		};
 	});
 
-	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
 	const replyMeta = (message: RenderedMessage, turnStart: string | null, extra?: string) =>
 		[clock(message.created_at, time.timeZone), turnDuration(turnStart, message.created_at), extra].filter(Boolean).join(' · ');
 	const reasoningLabel = (id: string) => (thoughtFor[id] ? m.reasoning_thought_for_time({ time: workingFor(thoughtFor[id] * 1000) }) : m.reasoning_thinking());
@@ -1291,6 +1363,33 @@
 		if (phase.phase === 'writing_reply') return m.phase_writing();
 		if (phase.phase === 'thinking') return m.reasoning_thinking();
 		return m.phase_working();
+	});
+	const stepsOf = (stream: AgentStream | null): ThinkingStep[] =>
+		allSteps(
+			thread.saved[(stream ? stream.agent : liveAgent) ?? 'Nomi']?.activities ?? [],
+			turn.activities.filter((step) => !stream || step.by === stream.key).map((step) => ({ tool: workVerb(step.tool), target: step.target, kind: step.kind })),
+		);
+	const linesOf = (stream: AgentStream | null) => (stream?.reply.file?.lines ? m.work_lines({ count: String(stream.reply.file.lines) }) : undefined);
+	function workingLabel(stream: AgentStream | null): string {
+		if (stream?.reply.file && stream.reply.tool) return workLabel(stream.reply.tool.name, stream.reply.file.path);
+		if (stream && stream !== mainStream) return m.reasoning_thinking();
+		if (turn.phase?.phase === 'calling_tool' && turn.phase.detail) return workLabel(turn.phase.detail, turn.phase.subject);
+		if (turn.phase?.phase === 'running_command') return workLabel('run_command');
+		return phaseLabel;
+	}
+	const thinkingLabels = (stream: AgentStream | null = null): ThinkingLabels => ({
+		working: workingLabel(stream),
+		done: (time) => m.work_took({ time }),
+		steps: (count) => (count === 1 ? m.work_steps_one() : m.work_steps({ count: String(count) })),
+		finished: m.work_finished(),
+	});
+	const SHORT_DROP_MS = 3000;
+	const trouble = $derived(turnTrouble(turn, online && (droppedAt === null || tickNow - droppedAt < SHORT_DROP_MS), tickNow));
+	const troubleText = $derived.by(() => {
+		if (trouble === 'offline') return m.chat_connection_lost();
+		if (trouble === 'slow') return m.chat_slow();
+		if (trouble !== 'retrying') return null;
+		return retrying?.seconds ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now();
 	});
 	const retrying = $derived(turn.phase?.phase === 'retrying' ? retryInfo(turn.phase.detail, tickNow) : null);
 
@@ -1511,6 +1610,39 @@
 		removedLine = null;
 		clearDraft(chatId);
 		void send(body, { note });
+	}
+
+	function onlyAsks(entry: Extract<ThreadEntry, { type: 'reply' }>): boolean {
+		return [entry.message, ...entry.cards].some((message) => message.id === questions?.from.id) && (entry.quiet || !entry.message.content.trim());
+	}
+
+	const answerHint = $derived(answering ? (answering.current.options.length > 0 ? m.clarify_instead() : m.clarify_your_answer_hint()) : undefined);
+
+	$effect(() => {
+		if (draft.trim() && asking) untrack(() => (asking.parked = true));
+	});
+
+	function writeBox(text: string) {
+		if (answering) answering.typed = text;
+		else draft = text;
+	}
+
+	function pickAnswer(title: string) {
+		if (!answering) return;
+		if (answering.pick(title)) submit(answersSoFar);
+		else if (!phone && answering.current.options.length === 0) field?.focus();
+	}
+
+	function answer(text: string) {
+		if (!answering) return;
+		const called = mentionedAgents(text, data.crew.rows.map((row) => ({ agent: lookForName(row.name).agent, name: row.name })));
+		if (called.length > 0) submit(text);
+		else if (answering.next()) submit(answersSoFar);
+	}
+
+	function setQuestionsAside() {
+		if (asking) asking.parked = true;
+		if (!phone) field?.focus();
 	}
 
 	/** Sends without the pictures the model can't see; they're deleted, never sent. */
@@ -1734,6 +1866,39 @@
 		{#if glyph}<span class="cv-v4-note-ic" aria-hidden="true"><Icon icon={glyph} size={13} /></span>{/if}
 		<span>{text}</span>
 	</p>
+{/snippet}
+
+{#snippet askPanel()}
+	{#if asking && questions}
+		{@const by = lookForName(questions.from.name)}
+		{#if answering}
+			<QuestionPanel
+				question={answering.current}
+				step={answering.step}
+				total={answering.questions.length}
+				picked={answering.picked}
+				who={by}
+				onpick={pickAnswer}
+				onback={() => asking.back()}
+				onclose={setQuestionsAside}
+			/>
+		{:else}
+			{@const left = asking.questions.length - asking.step}
+			<div class="cv-parked">
+				<Mascot agent={by.agent} shape={by.shape} tone={by.tone} size={20} live />
+				<span>{left === 1 ? m.phone_clarify_waiting_one() : m.phone_clarify_waiting({ count: String(left) })}</span>
+				<V4Button size="sm" onclick={() => (asking.parked = false)}>{m.phone_clarify_answer()}</V4Button>
+			</div>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet boxAction()}
+	{#if canBuildNow}
+		<V4Button size="sm" variant={asking ? 'ghost' : 'primary'} onclick={() => submit(buildNowText(answersSoFar))}>{m.chat_build_now()}</V4Button>
+	{:else}
+		<V4Button size="sm" variant="ghost" onclick={() => submit(m.clarify_skip_message())}>{m.clarify_skip_all()}</V4Button>
+	{/if}
 {/snippet}
 
 {#snippet v4CodeQuote()}
@@ -2127,13 +2292,14 @@
 						{/if}
 						{#if entry.reasoning.length > 0 || entry.activities.length > 0}
 							<ThinkingTimeline
-								elapsed={v4ThinkingElapsed(message.id)}
+								labels={thinkingLabels()}
+								elapsed={v4ThinkingElapsed(message.id, entry.turnStart ? Date.parse(message.created_at) - Date.parse(entry.turnStart) : null)}
 								steps={[...v4ThinkingSteps(entry.reasoning), ...entry.activities]}
 							/>
 						{/if}
 						{#if !entry.thinkingOnly}
 						{#if cutOff === message.id && turn.end && phone}
-							<p class="cv-v4-cut-text">{turn.reply.text}</p>
+							<p class="cv-v4-cut-text">{writtenText}</p>
 							<RunStateCard
 								kind="pending"
 								title={m.phone_net_cut({ seconds: String(Math.round(turn.end.elapsedMs / 1000)) })}
@@ -2143,7 +2309,7 @@
 								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
 							/>
 						{:else if cutOff === message.id && turn.end && pane}
-							<p class="cv-v4-stream-text">{turn.reply.text}</p>
+							<p class="cv-v4-stream-text">{writtenText}</p>
 							<RunStateCard
 								kind="pending"
 								title={turn.end.reason || m.meta_stopped()}
@@ -2153,7 +2319,7 @@
 								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
 							/>
 						{:else if cutOff === message.id && turn.end}
-							<ReplyText text={turn.reply.text} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
+							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
 							<RunStateCard
@@ -2301,6 +2467,7 @@
 							{#if continued && message.created_at > continued.after}
 								{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
 							{/if}
+							{#if !onlyAsks(entry)}
 							{#if phone}
 								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
 								<MobileChatActionBar
@@ -2322,6 +2489,7 @@
 									onregenerateWith={entry.latest && !working ? (key) => void regenerateWith(message.id, key) : undefined}
 									onshare={() => share(message.id)}
 								/>
+							{/if}
 							{/if}
 							{#if entry.followUps.length > 0 && !working}
 								<div class="cv-v4-followups">
@@ -2440,55 +2608,55 @@
 						{/if}
 					</div>
 					<div class="cv-v4-rbody">
-						<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+						{#if stream.thinking}
+							<ThinkingTimeline working={!stream.reply.text} labels={thinkingLabels(stream)} meta={linesOf(stream)} elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={[...stepsOf(stream), ...v4ThinkingSteps([stream.thinking])]} />
+						{/if}
+						{#if stream.reply.text}
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{stream.reply.text}</p>
+						{/if}
 					</div>
 				</article>
 			{/each}
-			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
-				{@const liveId = mascotForName(turn.agent)}
-				{@const liveName = turn.agent ?? 'Nomi'}
-				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !turn.reply.text)}
+			{#if showsLive && !cutOff}
+				{@const liveId = mascotForName(liveAgent)}
+				{@const liveName = liveAgent ?? 'Nomi'}
+				{@const bodyShowsWorking = working && !turn.end && Boolean(mainThinking || !writtenText)}
 				{@const liveMeta = bodyShowsWorking ? '' : working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
 				{#snippet liveInner()}
-					{#if retrying && phone}
-						<RunStateCard
-							kind="failed"
-							title={m.failure_rate_limited()}
-							body={retrying.seconds > 0 ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now()}
-							secondaryLabel={m.phone_action_another_model()}
-							onSecondary={() => (sheet = { kind: 'model' })}
-						/>
-					{:else if retrying}
-						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
-					{/if}
-					{@const liveActivities = turn.activities ?? []}
-					{#if mainThinking || liveActivities.length > 0}
-						<div class={!turn.reply.text && working ? 'cv-v4-live-step' : undefined}>
+					{@const liveActivities = stepsOf(mainStream)}
+					{@const thoughts = mainThinking ? [mainThinking] : (thread.saved[liveName]?.reasoning ?? [])}
+					{#if thoughts.length > 0 || liveActivities.length > 0}
+						<div class={!writtenText && working ? 'cv-v4-live-step' : undefined}>
 							<ThinkingTimeline
-								working={!turn.reply.text && working}
-								defaultOpen={!turn.reply.text && working}
-								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
+								working={!writtenText && working}
+								labels={thinkingLabels(mainStream)}
+								meta={linesOf(mainStream)}
+								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor)}
 								steps={[
 									...liveActivities,
-									...v4ThinkingSteps(mainThinking ? [mainThinking] : []),
+									...v4ThinkingSteps(thoughts),
 								]}
 							/>
 						</div>
-					{:else if !turn.reply.text && working}
+					{:else if !writtenText && working}
 						<div class="cv-v4-live-step">
 							<ThinkingTimeline
 								working
-								defaultOpen
+								labels={thinkingLabels(mainStream)}
+								meta={linesOf(mainStream)}
 								elapsed={elapsed || '1s'}
-								steps={[{ tool: phaseLabel, kind: 'think' }]}
+								steps={[]}
 							/>
 						</div>
 					{/if}
-					{#if turn.reply.text}
-						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
-							<HighlightedReply text={turn.reply.text} {phone} fallbackAsCode={!hasCodeBlocks(turn.reply.text)} />
+					{#each turn.settling as item (item.key)}
+						<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{item.text}</p>
+					{/each}
+					{#if writtenText}
+						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: liveAgent }, { fromSupport: data.fromSupport })}
+							<HighlightedReply text={steady.shown} {phone} fallbackAsCode={!hasCodeBlocks(steady.shown)} />
 						{:else}
-							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{turn.reply.text}</p>
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{steady.shown}</p>
 							{#if turn.end && turn.end.status === 'interrupted'}
 								<RunStateCard
 									kind="pending"
@@ -2513,6 +2681,10 @@
 						{@render liveInner()}
 					</div>
 				</article>
+			{/if}
+
+			{#if unloaded.length > 0}
+				<StateBanner kind="offline" title={m.chat_reply_not_loaded()} detail={m.chat_reply_not_loaded_detail()} actionLabel={m.workspace_reload()} onAction={loadAgain} />
 			{/if}
 
 			{#if !pane && madeFiles.length > 0}
@@ -2560,16 +2732,24 @@
 				</button>
 			{/if}
 		</div>
+		<div class="cv-trouble" data-phone={phone ? 'true' : undefined} role="status">
+			{#if troubleText}{@render v4Note(troubleText, trouble === 'offline' ? WifiOff : Hourglass)}{/if}
+		</div>
 		{#if phone}
 			{#if quote}<div class="px-4 pb-2">{@render v4CodeQuote()}</div>{/if}
-			<MobileChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
+			{#if !questions}
+				<MobileChatFlows {flows} {entries} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
+			{/if}
 			<AuraChatComposer
 				phone
-				layout={pane ? 'stacked' : 'pill'}
-				bind:value={draft}
+				layout={pane || questions ? 'stacked' : 'pill'}
+				bind:value={() => (answering ? answering.typed : draft), writeBox}
+				top={questions ? askPanel : undefined}
+				action={canBuildNow || questions ? boxAction : undefined}
+				answering={answering ? { ready: answering.ready, label: answering.last ? m.clarify_send() : m.clarify_next() } : undefined}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
+				placeholder={answerHint ?? placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
 				busy={working}
 				pickerAbove
 				noticeText={flows.notice ?? undefined}
@@ -2583,7 +2763,7 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => submit(text)}
+				onsend={(text) => (answering ? answer(text) : submit(text))}
 				onstop={stop}
 				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
 				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
@@ -2593,11 +2773,14 @@
 		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
 			{@render v4CodeQuote()}
 			<AuraChatComposer
-				layout={pane ? 'stacked' : 'pill'}
-				bind:value={draft}
+				layout={pane || questions ? 'stacked' : 'pill'}
+				bind:value={() => (answering ? answering.typed : draft), writeBox}
+				top={questions ? askPanel : undefined}
+				action={canBuildNow || questions ? boxAction : undefined}
+				answering={answering ? { ready: answering.ready, label: answering.last ? m.clarify_send() : m.clarify_next() } : undefined}
 				bind:field
 				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : undefined)}
+				placeholder={answerHint ?? placeholder ?? (pane ? m.workspace_chat_placeholder() : undefined)}
 				busy={working}
 				pickerAbove
 				enterSends={page.data.chat?.enterSends ?? true}
@@ -2611,7 +2794,7 @@
 				files={chips.length || removedLine ? composerFiles : undefined}
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
-				onsend={(text) => submit(text)}
+				onsend={(text) => (answering ? answer(text) : submit(text))}
 				onstop={stop}
 				onmodel={(key) => void useModel(key)}
 				onthinking={(level) => void useThinking(level)}
@@ -3112,6 +3295,24 @@
 		transition: transform var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
 	}
 
+
+	:global([data-short-viewport]) .cv-v4-m-pane-scroller {
+		padding-block: 8px;
+	}
+
+	.cv-parked {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-body);
+	}
+
+	.cv-parked span:not(:first-child) {
+		min-width: 0;
+		flex: 1;
+	}
+
 	.cv-v4-m-jump-btn:active {
 		transform: scale(0.93);
 	}
@@ -3583,6 +3784,15 @@
 		white-space: nowrap;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.cv-trouble {
+		display: flex;
+		justify-content: center;
+	}
+
+	.cv-trouble > :global(.cv-v4-note) {
+		padding-bottom: 8px;
 	}
 
 	.cv-v4-note {

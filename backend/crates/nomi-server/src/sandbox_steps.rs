@@ -105,6 +105,9 @@ impl ProjectSteps for ServerSteps {
         if let Some(version) = version {
             self.record_check(project_id, version, &started).await;
         }
+        if let (true, Ok(mut conn)) = (started.is_ok(), self.pool.acquire().await) {
+            nomi_agent_core::journey::mark(&mut conn, project_id, nomi_agent_core::journey::Moment::PreviewRunning).await;
+        }
         started.map_err(step_error)
     }
 

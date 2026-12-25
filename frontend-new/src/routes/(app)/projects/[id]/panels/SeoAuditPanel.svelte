@@ -9,15 +9,12 @@
 		XCircle,
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
-	import type { ProjectSeoAuditOverview, SeoAuditCheck, SeoAuditRun, SeoAutopilotSettings } from '$lib/adapters/api';
+	import type { ProjectSeoAuditOverview, SeoAuditCheck, SeoAuditRun } from '$lib/adapters/api';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Input from '$lib/ui/primitives/Input.svelte';
-	import RadioGroup from '$lib/ui/primitives/RadioGroup.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
-	import Switch from '$lib/ui/primitives/Switch.svelte';
 	import Tabs from '$lib/ui/primitives/Tabs.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
@@ -27,11 +24,9 @@
 		overview: ProjectSeoAuditOverview | null;
 		loading?: boolean;
 		failed?: boolean;
-		savingAutopilot?: boolean;
 		canEdit?: boolean;
 		onRetry?: () => void;
-		onRunAudit?: (auditType?: 'quick' | 'standard' | 'comprehensive') => void;
-		onSaveAutopilot?: (patch: Partial<SeoAutopilotSettings>) => void;
+		onRunAudit?: () => void;
 		onAskKoda?: (check: SeoAuditCheck) => void;
 		class?: string;
 	};
@@ -40,11 +35,9 @@
 		overview,
 		loading = false,
 		failed = false,
-		savingAutopilot = false,
 		canEdit = true,
 		onRetry,
 		onRunAudit,
-		onSaveAutopilot,
 		onAskKoda,
 		class: className = '',
 	}: SeoAuditPanelProps = $props();
@@ -64,6 +57,11 @@
 			if (match) return match;
 		}
 		return overview.latest;
+	});
+
+	const hadAutopilotOn = $derived.by(() => {
+		const saved = overview?.autopilot;
+		return Boolean(saved && (saved.standard_audit_enabled || saved.comprehensive_audit_enabled || saved.auto_fix_mode !== 'off'));
 	});
 
 	const scoreCards = $derived.by(() => {
@@ -188,7 +186,7 @@
 				title={m.seo_audit_empty_title()}
 				detail={m.seo_audit_empty_body()}
 				actionLabel={canEdit ? m.seo_audit_run() : undefined}
-				onAction={canEdit ? () => onRunAudit?.('quick') : undefined}
+				onAction={canEdit ? () => onRunAudit?.() : undefined}
 			/>
 		{:else}
 			<section class="sa-ring-grid" aria-label="Audit scores">
@@ -418,102 +416,11 @@
 			</div>
 		{/if}
 	{:else if overview}
-		<div class="sa-autopilot">
-			<section class="sa-card">
-				<h3 class="sa-card-title">{m.seo_audit_autopilot_audits()}</h3>
-				<div class="sa-setting-list">
-					<div class="sa-setting-row">
-						<div class="sa-setting-copy">
-							<span class="sa-setting-label">{m.seo_audit_autopilot_quick()}</span>
-							<span class="sa-setting-hint">{m.seo_audit_autopilot_quick_desc()}</span>
-						</div>
-						<Switch
-							checked={overview.autopilot.quick_audit_enabled}
-							disabled={!canEdit || savingAutopilot}
-							label={m.seo_audit_autopilot_quick()}
-							onchange={(next) => onSaveAutopilot?.({ quick_audit_enabled: next })}
-						/>
-					</div>
-
-					<div class="sa-setting-row">
-						<div class="sa-setting-copy">
-							<span class="sa-setting-label">
-								{m.seo_audit_autopilot_standard()}
-								{#if !overview.can_use_paid_audits}
-									<Badge tone="neutral">{m.branding_badge_plan_tag()}</Badge>
-								{/if}
-							</span>
-							<span class="sa-setting-hint">{m.seo_audit_autopilot_standard_desc()}</span>
-						</div>
-						{#if overview.can_use_paid_audits}
-							<Switch
-								checked={overview.autopilot.standard_audit_enabled}
-								disabled={!canEdit || savingAutopilot}
-								label={m.seo_audit_autopilot_standard()}
-								onchange={(next) => onSaveAutopilot?.({ standard_audit_enabled: next })}
-							/>
-						{:else}
-							<Button variant="secondary" size="sm" href="/settings/plan">{m.seo_audit_upgrade()}</Button>
-						{/if}
-					</div>
-
-					<div class="sa-setting-row">
-						<div class="sa-setting-copy">
-							<span class="sa-setting-label">
-								{m.seo_audit_autopilot_comprehensive()}
-								{#if !overview.can_use_paid_audits}
-									<Badge tone="neutral">{m.branding_badge_plan_tag()}</Badge>
-								{/if}
-							</span>
-							<span class="sa-setting-hint">{m.seo_audit_autopilot_comprehensive_desc()}</span>
-						</div>
-						{#if overview.can_use_paid_audits}
-							<Switch
-								checked={overview.autopilot.comprehensive_audit_enabled}
-								disabled={!canEdit || savingAutopilot}
-								label={m.seo_audit_autopilot_comprehensive()}
-								onchange={(next) => onSaveAutopilot?.({ comprehensive_audit_enabled: next })}
-							/>
-						{:else}
-							<Button variant="secondary" size="sm" href="/settings/plan">{m.seo_audit_upgrade()}</Button>
-						{/if}
-					</div>
-				</div>
-			</section>
-
-			<section class="sa-card">
-				<h3 id="sa-autofix-heading" class="sa-card-title">{m.seo_audit_autopilot_fixes()}</h3>
-				<RadioGroup
-					name="seo-auto-fix"
-					ariaLabelledby="sa-autofix-heading"
-					value={overview.autopilot.auto_fix_mode}
-					disabled={!canEdit || savingAutopilot}
-					options={[
-						{ value: 'off', label: m.seo_audit_autopilot_off(), hint: m.seo_audit_autopilot_off_desc() },
-						{
-							value: 'critical_high',
-							label: m.seo_audit_autopilot_critical(),
-							hint: m.seo_audit_autopilot_critical_desc(),
-							badge: m.seo_audit_autopilot_recommended(),
-						},
-						{ value: 'all', label: m.seo_audit_autopilot_all(), hint: m.seo_audit_autopilot_all_desc() },
-					]}
-					onchange={(next) => onSaveAutopilot?.({ auto_fix_mode: next })}
-				/>
-
-				<div class="sa-setting-row sa-setting-divider">
-					<div class="sa-setting-copy">
-						<span class="sa-setting-label">{m.seo_audit_autopilot_publish()}</span>
-					</div>
-					<Switch
-						checked={overview.autopilot.auto_publish_fixes}
-						disabled={!canEdit || savingAutopilot || overview.autopilot.auto_fix_mode === 'off'}
-						label={m.seo_audit_autopilot_publish()}
-						onchange={(next) => onSaveAutopilot?.({ auto_publish_fixes: next })}
-					/>
-				</div>
-			</section>
-		</div>
+		<StateBanner
+			kind="empty"
+			title={m.plan_coming_soon()}
+			detail={hadAutopilotOn ? m.seo_audit_autopilot_was_on() : m.seo_audit_autopilot_soon()}
+		/>
 	{/if}
 </div>
 
@@ -814,68 +721,6 @@
 	}
 
 	.sa-muted {
-		color: var(--nv-text-2);
-	}
-
-	.sa-autopilot {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.sa-card {
-		background: var(--nv-surface);
-		border: 1px solid var(--nv-border);
-		border-radius: var(--nv-r-lg);
-		padding: 16px;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.sa-card-title {
-		margin: 0;
-		font-size: var(--nv-text-md);
-		font-weight: 500;
-		color: var(--nv-text);
-	}
-
-	.sa-setting-list {
-		display: flex;
-		flex-direction: column;
-	}
-
-	.sa-setting-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 12px 0;
-	}
-
-	.sa-setting-row + .sa-setting-row,
-	.sa-setting-divider {
-		border-top: 1px solid var(--nv-border);
-	}
-
-	.sa-setting-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-	}
-
-	.sa-setting-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: var(--nv-text-md);
-		font-weight: 500;
-		color: var(--nv-text);
-	}
-
-	.sa-setting-hint {
-		font-size: var(--nv-text-sm);
 		color: var(--nv-text-2);
 	}
 

@@ -44,6 +44,19 @@ fn guess_content_type_covers_common_extensions() {
     assert_eq!(guess_content_type("README"), "text/plain");
 }
 
+fn ctx_for(user_id: Uuid) -> nomi_agent_core::ToolContext<'static> {
+    nomi_agent_core::ToolContext {
+        session_id: Uuid::new_v4(),
+        agent_session_id: Uuid::new_v4(),
+        user_id,
+        agent_type: "coding",
+        agent_name: "Koda",
+        mqtt: None,
+        builtin_skills: &[],
+        embedder: None,
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn write_file_then_read_file_round_trips(pool: PgPool) {
     let (user_id, project_id) = seed_project(&pool).await;
@@ -233,19 +246,23 @@ async fn webcontainer_interactor_and_coding_agent_cover_full_workspace_lifecycle
 
     // CodingAgent wired with WebContainerInteractor routes tools through AgentCodeInteractor.
     let agent = CodingAgent::new(storage.clone()).with_code_interactor(WebContainerInteractor::shared(pool.clone(), storage.clone()));
-    let mut conn = pool.acquire().await.unwrap();
+    let mut db = nomi_agent_core::Db::new(&pool);
     let dev_out = agent
-        .execute_tool(&mut conn, Uuid::new_v4(), Uuid::new_v4(), user_id, ENSURE_DEV_MODE_TOOL_NAME, serde_json::json!({"project_id": project_id.to_string()}))
+        .execute_long_tool(&mut db, &ctx_for(user_id), ENSURE_DEV_MODE_TOOL_NAME, &serde_json::json!({"project_id": project_id.to_string()}))
         .await
+        .expect("the workspace runs it")
         .unwrap();
     assert!(dev_out.display_text.contains("running"));
     let preview_out = agent
-        .execute_tool(&mut conn, Uuid::new_v4(), Uuid::new_v4(), user_id, GET_PREVIEW_URL_TOOL_NAME, serde_json::json!({"project_id": project_id.to_string()}))
+        .execute_long_tool(&mut db, &ctx_for(user_id), GET_PREVIEW_URL_TOOL_NAME, &serde_json::json!({"project_id": project_id.to_string()}))
         .await
+        .expect("the workspace runs it")
         .unwrap();
     assert!(preview_out.display_text.contains("Ready: yes"));
 
     // Fallback CodingAgent (without code_interactor) also supports ensure_dev_mode and get_preview_url.
+    drop(db);
+    let mut conn = pool.acquire().await.unwrap();
     let fallback = CodingAgent::new(storage);
     let fb_dev = fallback
         .execute_tool(&mut conn, Uuid::new_v4(), Uuid::new_v4(), user_id, ENSURE_DEV_MODE_TOOL_NAME, serde_json::json!({"project_id": project_id.to_string()}))

@@ -143,7 +143,6 @@ fn text_response(text: &str) -> LlmResponse {
 async fn calling_delegate_to_agent_creates_a_pending_delegation_row(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let registry = AgentRegistry::new(vec![Box::new(DelegatingAgent), Box::new(TargetAgent)]);
     let provider = FakeLlmProvider::sequence(vec![
@@ -153,7 +152,7 @@ async fn calling_delegate_to_agent_creates_a_pending_delegation_row(pool: PgPool
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -238,7 +237,6 @@ impl SubAgent for ForegroundAgent {
 async fn delegating_to_a_specialist_that_answers_right_away_hands_the_turn_over(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let registry = AgentRegistry::new(vec![Box::new(DelegatingAgent), Box::new(ForegroundAgent)]);
     let provider = FakeLlmProvider::sequence(vec![LlmResponse {
@@ -258,7 +256,7 @@ async fn delegating_to_a_specialist_that_answers_right_away_hands_the_turn_over(
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
 
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &DelegatingAgent, session_id, session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &DelegatingAgent, session_id, session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -279,7 +277,6 @@ async fn delegate_to_agent_is_rejected_when_the_target_rejects_the_task(pool: Pg
     // no row created, an is_error tool result fed straight back — rather than let it through.
     let session_id = seed_session(&pool).await;
     let user_id = seed_user(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let registry = AgentRegistry::new(vec![Box::new(DelegatingAgent), Box::new(StrictTargetAgent)]);
     let provider = FakeLlmProvider::sequence(vec![
@@ -299,7 +296,7 @@ async fn delegate_to_agent_is_rejected_when_the_target_rejects_the_task(pool: Pg
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,

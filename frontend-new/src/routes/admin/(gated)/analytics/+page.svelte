@@ -32,6 +32,7 @@
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import AnalyticsChartCard from './AnalyticsChartCard.svelte';
+	import BuildJourneyCard from './BuildJourneyCard.svelte';
 
 	let { data } = $props();
 
@@ -273,6 +274,9 @@
 		/>
 	{:else if activeSection === 'overview' && data.overview.ok}
 		{@const ov = data.overview.data}
+		{#if data.journeys.ok}
+			<BuildJourneyCard journeys={data.journeys.data} {language} />
+		{/if}
 		{#if overviewIsQuiet(ov)}
 			<StateBanner
 				kind="empty"

@@ -167,8 +167,7 @@ async fn records_call_refused_without_uses_records(pool: PgPool) {
     ]);
     let embedding = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = registry(vec![Box::new(PLAIN)]);
-    let mut conn = pool.acquire().await.unwrap();
-    run_agent_turn(&mut conn, None, None, &provider, &embedding, &registry, &PLAIN, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding, &registry, &PLAIN, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 

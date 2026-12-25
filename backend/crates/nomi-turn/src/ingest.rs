@@ -60,3 +60,13 @@ pub async fn ingest_inbound_message_with(
 
     Ok(IngestResult { session_id, sender_channel_identity_id, user_message_id, turn_job_id })
 }
+
+pub async fn insert_inbound_message(pool: &PgPool, session_id: Uuid, sender_channel_identity_id: Uuid, text: &str) -> Result<Uuid, TurnError> {
+    let message_id = sqlx::query_scalar("INSERT INTO messages (session_id, sender_channel_identity_id, content) VALUES ($1, $2, $3) RETURNING id")
+        .bind(session_id)
+        .bind(sender_channel_identity_id)
+        .bind(text)
+        .fetch_one(pool)
+        .await?;
+    Ok(message_id)
+}

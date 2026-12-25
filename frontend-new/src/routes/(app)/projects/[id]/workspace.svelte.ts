@@ -36,7 +36,6 @@ import type {
 	ProjectAnalyticsMode,
 	ProjectNotificationPrefs,
 	SeoAuditCheck,
-	SeoAutopilotSettings,
 } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
 import { toasts } from '$lib/toasts';
@@ -1219,7 +1218,7 @@ export class Workspace {
 				this.view = 'design';
 			}
 			void invalidate('app:workspace-project');
-		}
+		} else if (event.kind === 'ChatSettled') void invalidate('app:workspace-project');
 	};
 	handleChatResumed = () => {
 		this.soraTracker = createSoraTracker();
@@ -1616,7 +1615,6 @@ export class Workspace {
 	seoAuditLoading = $state(false);
 	seoAuditFailed = $state(false);
 	seoAuditRunning = $state(false);
-	seoAutopilotSaving = $state(false);
 	async loadSeoAudit() {
 		this.seoAuditLoading = true;
 		this.seoAuditFailed = false;
@@ -1633,13 +1631,13 @@ export class Workspace {
 		}
 		this.seoAudit = body;
 	}
-	async runSeoAudit(auditType: 'quick' | 'standard' | 'comprehensive' = 'quick') {
+	async runSeoAudit() {
 		if (this.seoAuditRunning) return;
 		this.seoAuditRunning = true;
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/run`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ audit_type: auditType }),
+			body: JSON.stringify({ audit_type: 'quick' }),
 		}).catch(() => null);
 		this.seoAuditRunning = false;
 		if (!response?.ok) {
@@ -1650,24 +1648,6 @@ export class Workspace {
 		const body = (await response.json().catch(() => null)) as ProjectSeoAuditOverview | null;
 		if (body) this.seoAudit = body;
 		toasts.show({ kind: 'success', title: m.seo_audit_run_done() });
-	}
-	async saveSeoAutopilot(patch: Partial<SeoAutopilotSettings>) {
-		if (this.seoAutopilotSaving) return;
-		this.seoAutopilotSaving = true;
-		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/autopilot`, {
-			method: 'PUT',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(patch),
-		}).catch(() => null);
-		this.seoAutopilotSaving = false;
-		if (!response?.ok) {
-			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
-			toasts.show({ kind: 'error', title: m.seo_audit_autopilot_failed(), ...(err?.error ? { detail: err.error } : {}) });
-			return;
-		}
-		const next = (await response.json().catch(() => null)) as SeoAutopilotSettings | null;
-		if (next && this.seoAudit) this.seoAudit = { ...this.seoAudit, autopilot: next };
-		toasts.show({ kind: 'success', title: m.seo_audit_autopilot_saved() });
 	}
 	askKodaToFixSeoCheck = (check: SeoAuditCheck) => {
 		const prompt = check.fix_prompt || `Fix the SEO audit issue "${check.title}": ${check.summary}`;

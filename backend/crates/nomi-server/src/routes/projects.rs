@@ -441,6 +441,9 @@ pub async fn get_project(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
     let (name, description, plan, status, stack, files_version, version) = row.ok_or((StatusCode::NOT_FOUND, "project not found"))?;
+    if let Ok(mut conn) = state.pool.acquire().await {
+        nomi_agent_core::journey::mark(&mut conn, project_id, nomi_agent_core::journey::Moment::Opened).await;
+    }
 
     let files: Vec<ProjectFileSummary> = sqlx::query_as(
         "SELECT path, content_type, size_bytes FROM project_files WHERE project_id = $1 ORDER BY path",

@@ -15,10 +15,12 @@ pub use nomi_tool::content_block;
 pub mod context;
 pub mod crew;
 pub mod crew_talk;
+mod db;
 pub mod delegation;
 pub mod craft_rules;
 pub mod design_approval;
 pub mod deck_runtime;
+pub mod journey;
 pub mod video_runtime;
 pub mod design_artifact;
 pub mod design_images;
@@ -31,6 +33,7 @@ pub mod design_memory;
 pub mod design_review;
 pub mod dynamic_agent;
 pub mod engine;
+pub mod handover;
 pub mod gen_ui_sources;
 pub mod input_check;
 pub mod error;
@@ -67,6 +70,7 @@ pub use nomi_tool::views;
 pub use nomi_tools_voice as voice;
 pub use nomi_tools_web as web;
 pub mod working_memory;
+pub mod worklog;
 
 pub use background::{
     CANCEL_BACKGROUND_TASK_TOOL_NAME, LIST_BACKGROUND_TASKS_TOOL_NAME, RUN_BACKGROUND_TASK_TOOL_NAME,
@@ -74,6 +78,7 @@ pub use background::{
 pub use code_interactor::{AgentCodeInteractor, CodeCapabilities, CodeContext, CodeEnvironmentKind, SharedCodeInteractor};
 pub use content_block::{ApprovalStatus, ContentBlock, FileWriteEntry, TableColumn, TableVariant, TodoItem, TodoStatus, ToolMedia, ToolOutcome};
 pub use dynamic_agent::{DynamicAgent, DynamicAgentRow};
+pub use db::Db;
 pub use engine::{
     crew_tool_definitions, resolve_tool_batch, run_agent_turn, LoopOutcome, ToolBatchOutcome,
     COMPLETE_TASK_TOOL_NAME, CREATE_AGENT_TOOL_NAME, FIND_TOOLS_TOOL_NAME, DELEGATE_TOOL_NAME,

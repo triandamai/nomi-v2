@@ -173,13 +173,38 @@ pub async fn save_report(conn: &mut PgConnection, delegation_id: Uuid, session_i
 /// gets them passing.
 pub async fn finish_build(conn: &mut PgConnection, delegation_id: Uuid, session_id: Uuid, project_id: Uuid) -> Result<BuildReport, sqlx::Error> {
     let report = save_report(conn, delegation_id, session_id, project_id).await?;
+    mark_ready(conn, project_id, &report).await?;
+    Ok(report)
+}
+
+pub async fn finish_chat_build(conn: &mut PgConnection, session_id: Uuid) -> Result<(), sqlx::Error> {
+    let building: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT p.id, MIN(m.created_at) FROM projects p JOIN messages m ON m.session_id = p.session_id \
+         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.content_blocks) = 'array' THEN m.content_blocks ELSE '[]' END) b \
+         WHERE p.session_id = $1 AND p.status = 'building' AND b->>'kind' IN ('file_write', 'file_writes', 'file_edit') \
+           AND (SELECT e.event_type IN ('AgentReplied', 'AgentCompleted') FROM agent_events e \
+                WHERE e.session_id = $1 AND e.agent_type = $2 AND e.event_type IN ('ToolCalled', 'AgentReplied', 'AgentCompleted', 'AgentCancelled') \
+                ORDER BY e.created_at DESC LIMIT 1) \
+         GROUP BY p.id",
+    )
+    .bind(session_id)
+    .bind(crate::CODING_AGENT_TYPE)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((project_id, since)) = building else { return Ok(()) };
+    let report = build_report(conn, session_id, project_id, since).await?;
+    mark_ready(conn, project_id, &report).await
+}
+
+async fn mark_ready(conn: &mut PgConnection, project_id: Uuid, report: &BuildReport) -> Result<(), sqlx::Error> {
     if report.status != BuildStatus::Failing {
         sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1 AND status = 'building'")
             .bind(project_id)
             .execute(&mut *conn)
             .await?;
+        nomi_agent_core::journey::mark(conn, project_id, nomi_agent_core::journey::Moment::FirstVersion).await;
     }
-    Ok(report)
+    Ok(())
 }
 
 impl BuildReport {

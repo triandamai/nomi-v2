@@ -26,6 +26,19 @@ const MAX_CHECK_OUTPUT: usize = 3000;
 const MAX_DESIGN_FILE_CHARS: usize = 60_000;
 const PAGE_SUFFIX: &str = ".html";
 
+pub(crate) fn asked_by_name(messages: &[LlmMessage], name: &str) -> bool {
+    messages
+        .iter()
+        .filter(|m| m.role == LlmRole::User)
+        .flat_map(|m| m.content.iter())
+        .filter_map(|block| match block {
+            ContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .flat_map(nomi_agent_core::mention::mentioned_names)
+        .any(|mentioned| mentioned.eq_ignore_ascii_case(name))
+}
+
 /// The project named by the newest "Project <uuid>:" in what the person (or the agent handing
 /// the task over) said, else the newest project in this chat — `None` when there's neither, or
 /// the person can't open it.

@@ -285,3 +285,24 @@ async fn the_supervisor_tool_stops_agents_but_not_its_own_turn(pool: PgPool) {
         .unwrap();
     assert_eq!(exempt.as_deref(), Some("supervisor"));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn stop_never_picks_an_agent_of_someone_else(pool: PgPool) {
+    let seed = seed(&pool).await;
+    let someone: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    for (owner, name) in [(someone, "Bagas"), (seed.user_id, "Tiara")] {
+        sqlx::query(
+            "INSERT INTO dynamic_agents (name, system_prompt, intent_label, intent_description, created_by, owner_user_id) VALUES ($1, 'x', lower($1), 'x', $2, $2)",
+        )
+        .bind(name)
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let registry = AgentRegistry::new(vec![Box::new(ChitchatAgent)]);
+    let mut conn = pool.acquire().await.unwrap();
+    let names: Vec<String> = nomi_agent_supervisor::stop::known_agents(&mut conn, &registry, seed.user_id).await.into_iter().map(|a| a.display_name).collect();
+    assert!(names.contains(&"Tiara".to_string()), "{names:?}");
+    assert!(!names.contains(&"Bagas".to_string()), "{names:?}");
+}

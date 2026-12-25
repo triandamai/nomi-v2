@@ -1,6 +1,7 @@
 use std::env::var;
 
 use nomi_settings as settings;
+use nomi_worker::shutdown;
 
 #[tokio::main]
 async fn main() {
@@ -23,7 +24,7 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(1883);
 
-    let pool = sqlx::PgPool::connect(&database_url).await.expect("failed to connect to database");
+    let pool = settings::database::connect(&database_url).await.expect("failed to connect to database");
     tracing::info!("connected to database");
     sqlx::migrate!("../../migrations").run(&pool).await.expect("failed to run migrations");
     // The first legal drafts, once (drafts only: Admin › Legal publishes them).
@@ -134,5 +135,5 @@ async fn main() {
         None => tracing::info!("Google not configured (Admin → Configuration → Google, or GOOGLE_*)"),
     }
     tracing::info!("listening on 0.0.0.0:8080");
-    axum::serve(listener, app).await.expect("server error");
+    shutdown::serve_until_asked_to_stop(axum::serve(listener, app).with_graceful_shutdown(nomi_agent_core::handover::when_requested())).await;
 }

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ChatHandlers } from '$lib/chat/events';
+import { initViewport } from '$lib/viewport';
 import '$lib/ui/tokens.css';
 
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
@@ -242,6 +243,7 @@ function setupFetch(overrides?: {
 	requests?: unknown[];
 	issues?: { columns: unknown[] };
 	fileText?: string;
+	idle?: boolean;
 	branding?: Record<string, unknown>;
 	seoAudit?: Record<string, unknown>;
 	media?: Record<string, unknown>;
@@ -250,6 +252,11 @@ function setupFetch(overrides?: {
 }) {
 	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+		if (overrides?.idle && url.endsWith('/agent-status')) return new Response('null', { status: 200 });
+		if (overrides?.idle && url.endsWith('/messages') && init?.method === 'POST') {
+			const message = { id: 'm3', sender: 'user', content: JSON.parse(String(init.body)).text, content_blocks: null, created_at: '2026-12-18T10:00:00Z', my_feedback: null, agent_display_name: null, memory_count: 0 };
+			return new Response(JSON.stringify({ message, reply: null, stopped: false }), { status: 200 });
+		}
 		if (overrides?.down) return new Response('', { status: 503 });
 		if (url.endsWith('/branding') && overrides?.branding) {
 			return new Response(JSON.stringify(overrides.branding), { status: 200 });
@@ -1058,6 +1065,18 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
+	it('looks at the project again once the crew finishes, so a new build can be previewed', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		chatFeeds.length = 0;
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({}) } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+
+		invalidated.length = 0;
+		chatFeeds[0].event({ kind: 'ChatSettled', outcome: 'done', waiting: null, agent: 'Koda' });
+		expect(invalidated).toContain('app:workspace-project');
+	});
+
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
@@ -1329,6 +1348,196 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await userEvent.click(personalizeNavBtn);
 		await tick();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+	});
+
+	const kasir = (status: 'planning' | 'ready') => {
+		const data = makeData({ theme: 'light' });
+		const at = '2026-12-18T09:59:00Z';
+		return {
+			...data,
+			project: { ...data.project, status },
+			messages: [
+				{ id: 'm1', sender: 'user', content: 'Bikin web kasir buat warung kopi', content_blocks: null, content_html: '', created_at: at, my_feedback: null, agent_display_name: null, memory_count: 0 },
+				{ id: 'm2', sender: 'assistant', content: 'Siap, ada menu dan keranjang.', content_blocks: null, content_html: '<p>Siap, ada menu dan keranjang.</p>', created_at: at, my_feedback: null, agent_display_name: 'Rena', memory_count: 0 },
+			],
+		} as unknown as WorkspaceData;
+	};
+
+	it.each([
+		[1280, 800, false],
+		[390, 844, true],
+	])('starts the build with one press before the first version, at %i wide', async (width, height, phone) => {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...kasir('planning'), phone } as WorkspaceData } });
+		const build = page.getByRole('button', { name: 'Build now' });
+		await expect.element(build).toBeVisible();
+		await build.click();
+		await vi.waitFor(() => {
+			const sent = (fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][]).filter(([url, init]) => String(url).endsWith('/messages') && init?.method === 'POST');
+			expect(sent).toHaveLength(1);
+			expect(JSON.parse(String(sent[0][1]?.body)).text).toMatch(/^@Koda /);
+		});
+		await expect.element(build).not.toBeInTheDocument();
+	});
+
+	it('has no build button once the app has a first version', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({ idle: true });
+		await render(WorkspacePage, { target: mountTarget(), props: { data: kasir('ready') } });
+		await expect.element(page.getByText('Siap, ada menu dan keranjang.')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Build now' })).not.toBeInTheDocument();
+	});
+
+	const asking = () => {
+		const data = kasir('planning');
+		const messages = data.messages.map((message, index) =>
+			index === 1
+				? {
+						...message,
+						content_blocks: [
+							{
+								kind: 'questions',
+								questions: [
+									{ question: 'Siapa yang pakai kasirnya?', helper: 'Ini menentukan perlu akun atau tidak.', options: [{ label: 'Pemilik saja' }, { label: 'Beberapa kasir' }] },
+									{ question: 'Bayarnya pakai apa?', options: [{ label: 'Tunai' }, { label: 'QRIS' }], multiple: true },
+								],
+							},
+						],
+					}
+				: message,
+		);
+		return { ...data, messages } as unknown as WorkspaceData;
+	};
+	const sentTexts = () =>
+		(fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][])
+			.filter(([url, init]) => String(url).endsWith('/messages') && init?.method === 'POST')
+			.map(([, init]) => JSON.parse(String(init?.body)).text as string);
+
+	const screens = [
+		['desktop', 1280, 800, false],
+		['small phone', 320, 568, true],
+	] as const;
+
+	const modelsOf = (label: string) => ({ groups: [{ source: 'nomi', label: 'Nomi', models: [{ key: 'sonnet', label, enabled: true }] }], current: { key: 'sonnet', label } });
+
+	async function ask(width: number, height: number, phone: boolean, { model }: { model?: string } = {}) {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...asking(), phone, ...(model && { models: modelsOf(model) }) } as WorkspaceData } });
+		await expect.element(page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' })).toBeVisible();
+		return target;
+	}
+
+	it.each(screens)('asks inside the message box on a %s and sends the answers together', async (_, width, height, phone) => {
+		await ask(width, height, phone);
+		const box = page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest('[data-composer]')!;
+		expect(box.querySelectorAll('textarea')).toHaveLength(1);
+		await expect.element(page.getByText('Waiting for your answers')).toBeVisible();
+		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		await page.getByRole('button', { name: 'Tunai' }).click();
+		await page.getByRole('button', { name: 'QRIS' }).click();
+		await page.getByRole('button', { name: 'Send answers' }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['Siapa yang pakai kasirnya? Beberapa kasir\nBayarnya pakai apa? Tunai, QRIS']));
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+	});
+
+	it.each([...screens, ['tablet', 820, 1180, false]] as const)('keeps every control of the message box inside it, the model picker too, on a %s', async (_, width, height, phone) => {
+		await ask(width, height, phone, { model: 'Claude Sonnet 5.6 dengan nama panjang' });
+		const box = page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest('[data-nv-composer-inner]')!;
+		await expect.element(page.getByRole('button', { name: /Claude Sonnet 5.6/ })).toBeInTheDocument();
+		const edge = box.getBoundingClientRect();
+		const controls = [...box.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+		for (const control of controls) {
+			expect(control.left).toBeGreaterThanOrEqual(edge.left + 8);
+			expect(control.right).toBeLessThanOrEqual(edge.right - 8);
+		}
+		const bar = box.querySelector('.ac-stacked-bar')!;
+		const inBar = [...bar.querySelectorAll('button')].map((button) => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+		inBar.slice(1).forEach((button, index) => expect(button.left).toBeGreaterThanOrEqual(inBar[index].right));
+	});
+
+	const inner = () => page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest<HTMLElement>('[data-nv-composer-inner]')!;
+
+	it('fits a phone held sideways, answers still in reach', async () => {
+		onTestFinished(initViewport());
+		await ask(844, 390, false);
+		await vi.waitFor(() => expect(inner().getBoundingClientRect().bottom).toBeLessThanOrEqual(390));
+		expect(inner().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		expect(page.getByRole('button', { name: 'Pemilik saja' }).element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	});
+
+	it('makes way for the keyboard on a small phone: the question and the field stay, the answers come back after', async () => {
+		onTestFinished(initViewport());
+		await ask(320, 568, true);
+		const field = page.getByRole('textbox', { name: 'Your answer' });
+		(field.element() as HTMLElement).focus();
+		await page.viewport(320, 280);
+		await vi.waitFor(() => {
+			const box = inner().getBoundingClientRect();
+			expect(box.bottom).toBeLessThanOrEqual(280);
+			expect(inner().querySelector('h3')!.getBoundingClientRect().top).toBeGreaterThan(box.top);
+		});
+		await page.viewport(320, 568);
+		(field.element() as HTMLElement).blur();
+		await vi.waitFor(() => expect(inner().querySelector('.qp-scroll')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(88));
+	});
+
+	it('has nothing to copy or rate under a reply that only asks', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({ idle: true });
+		const data = asking();
+		const messages = data.messages.map((message, index) => (index === 1 ? { ...message, content: 'Siapa yang pakai kasirnya?\n- Pemilik saja\n- Beberapa kasir\n\nBayarnya pakai apa?\n- Tunai\n- QRIS' } : message));
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, messages } as WorkspaceData } });
+		await expect.element(page.getByText('Waiting for your answers')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Good reply' })).not.toBeInTheDocument();
+	});
+
+	it('builds straight from the questions, with what was answered so far', async () => {
+		await ask(1280, 800, false);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		expect(page.getByRole('button', { name: 'Build now' }).elements()).toHaveLength(1);
+		await page.getByRole('button', { name: 'Build now' }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['@Koda build it now\nSiapa yang pakai kasirnya? Beberapa kasir']));
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+	});
+
+	it('takes a typed answer in the same field and keeps the cursor there', async () => {
+		await ask(1280, 800, false);
+		const field = page.getByRole('textbox', { name: 'Your answer' });
+		await userEvent.fill(field, 'Aku dan adikku');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		await expect.element(field).toHaveFocus();
+		await userEvent.keyboard('Kasbon{Enter}');
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['Siapa yang pakai kasirnya? Aku dan adikku\nBayarnya pakai apa? Kasbon']));
+	});
+
+	it('hands a message for someone in the crew over as it is, not as an answer', async () => {
+		await ask(1280, 800, false);
+		await userEvent.fill(page.getByRole('textbox', { name: 'Your answer' }), '@Koda bikin aja dulu');
+		await page.getByRole('button', { name: 'Next', exact: true }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['@Koda bikin aja dulu']));
+	});
+
+	it('sets the questions aside for a normal message, and brings them back', async () => {
+		await ask(1280, 800, false);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await page.getByRole('button', { name: 'Answer later' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+		await expect.element(page.getByText('1 question waiting')).toBeVisible();
+		await page.getByRole('button', { name: 'Answer', exact: true }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+	});
+
+	it('never opens the keyboard by itself on a phone', async () => {
+		await ask(390, 844, true);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		expect(document.activeElement?.tagName).not.toBe('TEXTAREA');
 	});
 });
 

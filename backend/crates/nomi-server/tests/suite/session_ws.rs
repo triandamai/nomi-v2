@@ -159,7 +159,7 @@ fn canned_response(text: &str) -> LlmResponse {
 /// publishes TurnCompleted afterwards — mirroring the worker's own success path
 /// (nomi_worker::worker), since process_turn itself only publishes on failure.
 async fn run_one_claimed_turn(pool: &PgPool, reply_text: &str) -> Uuid {
-    let claimed = queue::claim_next(pool).await.unwrap().unwrap();
+    let claimed = queue::claim_next(pool, nomi_turn::queue::Lane::Chat).await.unwrap().unwrap();
     let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM channel_identities WHERE id = $1")
         .bind(claimed.sender_channel_identity_id)
         .fetch_one(pool)
@@ -193,7 +193,7 @@ async fn run_one_claimed_turn(pool: &PgPool, reply_text: &str) -> Uuid {
     .await
     .unwrap();
     // As the worker does: a chat's next turn is only claimed once this one is marked done.
-    queue::mark_completed(pool, claimed.id).await.unwrap();
+    queue::mark_completed(pool, claimed.id, claimed.attempt).await.unwrap();
 
     mqtt.publish(
         claimed.session_id,

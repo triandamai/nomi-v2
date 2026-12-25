@@ -13,7 +13,8 @@
 
 use std::collections::HashSet;
 
-use sqlx::{Connection, PgConnection, PgPool};
+use sqlx::pool::PoolConnection;
+use sqlx::{Connection, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use nomi_agent_core::{AgentRegistry, Locale};
@@ -101,8 +102,7 @@ pub fn parse_stop_command(text: &str, agents: &[KnownAgent]) -> Option<StopTarge
     Some(if agent.is_default { StopTarget::ThisChat } else { StopTarget::Agent { agent_type: agent.agent_type.clone() } })
 }
 
-/// The built-in agents plus every active dynamic agent.
-pub async fn known_agents(conn: &mut PgConnection, registry: &AgentRegistry) -> Vec<KnownAgent> {
+pub async fn known_agents(conn: &mut PoolConnection<Postgres>, registry: &AgentRegistry, user_id: Uuid) -> Vec<KnownAgent> {
     let mut agents: Vec<KnownAgent> = registry
         .agents()
         .iter()
@@ -115,15 +115,11 @@ pub async fn known_agents(conn: &mut PgConnection, registry: &AgentRegistry) -> 
         })
         .collect();
 
-    let dynamic: Vec<(Uuid, String, String)> =
-        sqlx::query_as("SELECT id, name, intent_label FROM dynamic_agents WHERE is_active = true")
-            .fetch_all(&mut *conn)
-            .await
-            .unwrap_or_default();
-    agents.extend(dynamic.into_iter().map(|(id, name, intent_label)| KnownAgent {
-        agent_type: id.to_string(),
-        aliases: vec![normalize(&name), normalize(&intent_label)],
-        display_name: name,
+    let theirs = nomi_agent_core::dynamic_agent::fetch_visible_dynamic_agents(conn, user_id).await.unwrap_or_default();
+    agents.extend(theirs.into_iter().map(|row| KnownAgent {
+        agent_type: row.id.to_string(),
+        aliases: vec![normalize(&row.name), normalize(&row.intent_label)],
+        display_name: row.name,
         is_default: false,
     }));
     agents
@@ -436,7 +432,7 @@ pub async fn handle_stop_message(
         return Ok(None);
     }
     let mut conn = pool.acquire().await?;
-    let agents = known_agents(&mut conn, registry).await;
+    let agents = known_agents(&mut conn, registry, user_id).await;
     let Some(target) = parse_stop_command(text, &agents) else {
         return Ok(None);
     };
