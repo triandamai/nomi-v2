@@ -187,7 +187,7 @@ Load the list with a normal query first, then apply changes; on `resync`, load i
 
 ## Functions
 
-Trusted server code SQL can't express (charging a card, sending email, a webhook from another
+Trusted server code SQL can't express (taking a payment, sending email, a webhook from another
 service) goes in a hosted function: one file per function in `nomi/functions/`, helpers in
 `nomi/functions/_shared/`. It's the only server code a static or single-page app has. Writing a
 file there deploys every function to dev, checked first: a type error comes back with its file
@@ -213,7 +213,8 @@ export default defineFunction(async (req, ctx) => {
 
 - `ctx.user` is the caller, already checked; `ctx.nomi` acts as them (row-level security
   applies); `ctx.admin` uses the service key, only for a step that must bypass it; `ctx.env` has
-  the project's secrets by name (ask the person to add them in the project's Secrets).
+  the project's secrets by name, in the preview too (ask the person to add them in the project's
+  Secrets). The payments-id guide has QRIS worked out in full.
 - It runs on Deno: `fetch`, `Request`, `Response`, Web Crypto. Imports are `nomi-relay`,
   `npm:` packages (`import Stripe from 'npm:stripe@17'`) and files in `_shared/`. No file system,
   no subprocesses, no `Deno.env` (use `ctx.env`).

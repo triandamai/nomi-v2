@@ -24,7 +24,7 @@ EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --sav
 EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --baseline results/sora-baseline.json --fail-on-regression
 npm run stack:down
 
-# 4. Prompt to first version: five prompts, with times, stops, cost and a picture of each page
+# 4. Prompt to first version: six prompts, one with a menu photo, with times, stops, cost and a picture of each page
 npm run stack:up
 EVAL_LLM_API_KEY=... npm run journey:live -- --provider openai --model gpt-5 --save results/journey.json
 # After a change, fail when a moment is 20% slower or a page doesn't open:

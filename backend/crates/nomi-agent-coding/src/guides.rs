@@ -13,6 +13,9 @@ pub const GUIDES: &[(&str, &str, &str)] = &[
     ("components", "Building the UI with shadcn-svelte (shadcn/ui in React): setup, theming from the design tokens, adding components without the CLI, and Sora's component names", include_str!("../guides/components.md")),
     ("database", "Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay)", include_str!("../guides/database.md")),
     ("relay", "Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay)", include_str!("../guides/relay.md")),
+    ("payments-id", "Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in", include_str!("../guides/payments-id.md")),
+    ("staff-roles", "Owner and cashier or other staff (projects on Relay): who may see and change what, kept in the data rules and not only hidden on the screen", include_str!("../guides/staff-roles.md")),
+    ("own-data", "Turning the menu photo, price list, Excel or CSV the person attached into the app's first real rows, and saying what couldn't be read", include_str!("../guides/own-data.md")),
     ("preview", "How Nomi runs the project in the browser, and what can't run there", include_str!("../guides/preview.md")),
     ("sandbox", "How it differs when the project runs in a sandbox on Nomi's servers", include_str!("../guides/sandbox.md")),
     ("react", "React 19 + Vite single-page apps", include_str!("../guides/react.md")),
@@ -126,6 +129,21 @@ mod tests {
         assert!(wins < guide.find("(never do these)").unwrap(), "said before the list: {guide}");
         let checklist = &guide[guide.find("## Before you call complete_task").unwrap()..];
         assert!(checklist.contains("approved design"), "the checklist doesn't undo it: {checklist}");
+    }
+
+    #[test]
+    fn a_shop_finds_how_to_get_paid_who_may_do_what_and_what_to_do_with_its_own_list() {
+        let tool = read_guide_tool_definition();
+        let wanted = [
+            ("payments-id", ["MIDTRANS_SANDBOX_KEY", "never comes", "wa.me", "You never switch it on yourself"]),
+            ("staff-roles", ["staff_role()", "security_invoker", "never let the first", "`private` in `build_ready`"]),
+            ("own-data", ["Never guess", "belum\nterbaca", "200 rows", "no owner column"]),
+        ];
+        for (topic, sayings) in wanted {
+            assert!(tool.description.contains(topic), "{}", tool.description);
+            let guide = read_guide(&json!({ "topic": topic })).unwrap();
+            sayings.iter().for_each(|saying| assert!(guide.contains(saying), "{topic} says {saying}"));
+        }
     }
 
     #[test]

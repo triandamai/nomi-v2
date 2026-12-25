@@ -270,6 +270,49 @@ async fn only_an_admin_sees_the_check_and_an_older_project_isnt_held_back(pool: 
     assert_eq!(shop.publish(json!([])).await.0, StatusCode::ACCEPTED);
 }
 
+fn rules_in_the_guide(topic: &str) -> String {
+    let guide = nomi_agent_coding::guides::read_guide(&json!({ "topic": topic })).unwrap();
+    guide.split("```sql\n").skip(1).map(|rest| rest.split("```").next().unwrap()).collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_shop_built_by_the_guides_keeps_the_report_from_the_cashier_and_passes_the_check(pool: PgPool) {
+    let orders = "create table orders (id uuid primary key default gen_random_uuid(), total integer not null, status text not null default 'open', paid_at timestamptz); \
+        alter table orders enable row level security; create policy till on orders using (staff_role() is not null) with check (staff_role() is not null); \
+        create table category (id bigint generated always as identity primary key, name text not null, place integer not null); \
+        alter table category enable row level security; create policy see on category for select using (true); \
+        create table product (id bigint generated always as identity primary key, category_id bigint not null references category(id), name text not null, price integer not null); \
+        alter table product enable row level security; create policy see on product for select using (true);";
+    let shop = Shop::open(pool, &[rules_in_the_guide("staff-roles"), orders.to_string(), rules_in_the_guide("own-data"), rules_in_the_guide("payments-id")].concat()).await;
+    let (owner, cashier) = (json!({ "role": "authenticated", "email": "Sari@KopiSenja.example" }), json!({ "role": "authenticated", "email": "budi@kopisenja.example" }));
+    let (stranger, service) = (json!({ "role": "authenticated", "email": "orang@lain.example" }), json!({ "role": "service" }));
+    let ask = |who: &Value, sql: &'static str| shop.data.as_person(who.clone(), sql);
+
+    assert_eq!(ask(&owner, "insert into staff (email, name, role) values ('budi@kopisenja.example', 'Budi', 'cashier')").await, Ok(json!(1)));
+    assert!(ask(&cashier, "insert into staff (email, name, role) values ('teman@budi.example', 'Teman', 'owner')").await.is_err());
+    assert_eq!(ask(&cashier, "update staff set role = 'owner' where email = 'budi@kopisenja.example'").await, Ok(json!(0)));
+
+    assert_eq!(ask(&cashier, "insert into sale (total) values (18000)").await, Ok(json!(1)));
+    assert!(ask(&stranger, "insert into sale (total) values (1)").await.is_err());
+    shop.data.run("dev", "insert into sale (total, sold_at) values (50000, now() - interval '3 days');").await;
+    assert_eq!(ask(&owner, "select total from daily_report order by day").await, Ok(json!([{ "total": 50000 }, { "total": 18000 }])));
+    assert_eq!(ask(&cashier, "select total from daily_report").await, Ok(json!([])));
+    assert_eq!(ask(&cashier, "select total from sale").await, Ok(json!([{ "total": 18000 }])));
+    assert_eq!(ask(&stranger, "select email from staff").await, Ok(json!([])));
+
+    shop.data.run("dev", "insert into orders (id, total) values ('6f9619ff-8b86-d011-b42d-00c04fc964ff', 36000); insert into payment (id, order_id, amount, live) values ('7f9619ff-8b86-d011-b42d-00c04fc964ff', '6f9619ff-8b86-d011-b42d-00c04fc964ff', 36000, false);").await;
+    let paid = "select payment_done('7f9619ff-8b86-d011-b42d-00c04fc964ff', true) is null as done";
+    assert!(ask(&cashier, paid).await.unwrap_err().contains("only the payment functions"));
+    assert_eq!(ask(&cashier, "update payment_settings set live = true").await, Ok(json!(0)));
+    assert!(ask(&service, paid).await.is_ok());
+    assert_eq!(shop.data.all("select o.status, p.status as payment, o.paid_at is not null as at from dev.orders o join dev.payment p on p.order_id = o.id").await, json!([{ "status": "paid", "payment": "paid", "at": true }]));
+
+    let check = shop.check().await;
+    assert_eq!(check["ready"], true, "{check}");
+    let menu = check["data"]["tables"].as_array().unwrap().iter().find(|table| table["name"] == "product").unwrap();
+    assert_eq!((&menu["rows"], &menu["suggested"]), (&json!(3), &json!(true)), "{check}");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_private_page_that_cant_be_looked_at_is_said_so(pool: PgPool) {
     let shop = Shop::open(pool, LOCKED).await;

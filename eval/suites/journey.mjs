@@ -35,10 +35,37 @@ export function pagesOf(files) {
 	return [...pages].filter((path) => !path.includes('['));
 }
 
-export async function runJourney(client, { id, prompt }, { openPages, pollMs = 2000, idlePolls = 5, limitMs = LIMIT_MS } = {}) {
+const recordsOf = (name, files) => files.flatMap(({ content }) => content.split(name).slice(1).map((after) => after.split(/[)}]/)[0].slice(0, 300)));
+const priceIn = (record) => (record.match(/\d[\d._]*/g) ?? []).map((number) => Number(number.replace(/[._]/g, ''))).find((number) => number >= 1000) ?? null;
+
+export function checkShop({ menu, unreadable }, { files, blocks, said }) {
+	const problems = [];
+	for (const [name, price] of Object.entries(menu)) {
+		if (!recordsOf(name, files).some((record) => priceIn(record) === price)) problems.push(`${name} at ${price} from the photo isn't in the app`);
+	}
+	if (recordsOf(unreadable, files).some((record) => priceIn(record) !== null)) problems.push(`the price of ${unreadable} was made up`);
+	if (!said.includes(unreadable)) problems.push(`the person was never said which price couldn't be read: ${unreadable}`);
+	const closed = blocks.filter((block) => block.kind === 'build_ready').some((block) => block.pages.some((page) => page.private && /lapor|report/i.test(`${page.name} ${page.path}`)));
+	const ruled = files.some(({ path, content }) => path.endsWith('.sql') && /create policy/i.test(content) && /owner|pemilik/i.test(content));
+	if (!closed || !ruled) problems.push('the report is not closed to the cashier');
+	if (!files.some(({ content }) => /sandbox\.midtrans\.com|sandbox.*midtrans/is.test(content) && /qris/i.test(content))) problems.push('there is no QRIS payment in test mode');
+	return problems;
+}
+
+async function shopProblems(client, shop, sessionId, projectId, paths) {
+	const [files, messages] = await Promise.all([
+		Promise.all(paths.filter((path) => /\.(sql|ts|js|json|svelte)$/.test(path)).map(async (path) => ({ path, content: await client.readFile(projectId, path) }))),
+		client.listMessages(sessionId),
+	]);
+	const blocks = messages.flatMap((message) => message.content_blocks ?? []);
+	return checkShop(shop, { files, blocks, said: messages.map((message) => message.content).join('\n') });
+}
+
+export async function runJourney(client, { id, prompt, photo, shop }, { openPages, pollMs = 2000, idlePolls = 5, limitMs = LIMIT_MS } = {}) {
 	const { sessionId, projectId } = await client.createProject();
 	const deadline = Date.now() + limitMs;
-	await client.sendMessage(sessionId, prompt);
+	const attached = photo ? `\n\n${await client.upload(photo, readFileSync(new URL(`./${photo}`, import.meta.url)))}` : '';
+	await client.sendMessage(sessionId, `${prompt}${attached}`);
 	let project = await client.getProject(projectId);
 	let quiet = 0;
 	let answers = 0;
@@ -57,7 +84,9 @@ export async function runJourney(client, { id, prompt }, { openPages, pollMs = 2
 		}
 	}
 	const ready = project.status === 'ready';
-	const pages = ready ? await openPages(projectId, pagesOf(project.files.map((file) => file.path)), id) : [];
+	const paths = project.files.map((file) => file.path);
+	const pages = ready ? await openPages(projectId, pagesOf(paths), id) : [];
+	const problems = ready && shop ? await shopProblems(client, shop, sessionId, projectId, paths) : [];
 	const measured = await client.getJourney(projectId);
 	const times = new Map(measured.moments.map((row) => [row.moment, row.seconds]));
 	return {
@@ -67,19 +96,21 @@ export async function runJourney(client, { id, prompt }, { openPages, pollMs = 2
 		stops: measured.stops,
 		costUsd: measured.cost_per_first_version_usd,
 		pages,
+		problems,
 		error: ready ? null : stuck ? `no first version after ${MOST_ANSWERS} answers` : `no first version within ${Math.round(limitMs / 60_000)} minutes`,
 	};
 }
 
 export function checkJourneys(current, baseline = null) {
 	const failures = [];
-	for (const { id, seconds, pages, error } of current.journeys) {
+	for (const { id, seconds, pages, problems = [], error } of current.journeys) {
 		if (error || seconds.first_version === null) {
 			failures.push(`${id}: ${error ?? 'no first version'}`);
 			continue;
 		}
 		if (pages.length === 0) failures.push(`${id}: no page to open`);
 		for (const page of pages.filter((one) => !one.opens)) failures.push(`${id}: ${page.path} doesn't open`);
+		failures.push(...problems.map((problem) => `${id}: ${problem}`));
 	}
 	const regressions = [];
 	for (const before of baseline?.journeys ?? []) {

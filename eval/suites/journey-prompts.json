@@ -18,5 +18,24 @@
   {
     "id": "rotan",
     "prompt": "Katalog produk kerajinan rotan, bisa cari dan filter kategori"
+  },
+  {
+    "id": "kasir-qris",
+    "prompt": "Bikin web kasir buat warungku, menunya persis di foto ini. Pelanggan bayar pakai QRIS, dan kasir nggak boleh lihat laporan. Aku pemiliknya, emailku sari@kopisenja.example",
+    "photo": "menu-warung.jpg",
+    "shop": {
+      "menu": {
+        "Kopi Tubruk": 8000,
+        "Es Kopi Susu": 18000,
+        "Americano": 15000,
+        "Kopi Susu Pandan": 20000,
+        "Teh Tarik": 12000,
+        "Wedang Jahe": 10000,
+        "Es Gula Aren": 16000,
+        "Pisang Goreng Keju": 15000,
+        "Mie Goreng Telur": 18000
+      },
+      "unreadable": "Roti Bakar Cokelat"
+    }
   }
 ]

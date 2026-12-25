@@ -307,7 +307,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      1. Call list_files again only after files change outside your own writes.\n\
      2. Follow the stack's guide (read it with read_guide if your brief doesn't include it), read the design guide \
      and, in SvelteKit or React, the components guide before writing any UI, and the relay guide on a Relay project (the database guide before adding Drizzle to one \
-     that isn't). Follow their versions, config files and \
+     that isn't). For an app that takes money, that staff with different rights use, or that starts from a menu, price list \
+     or spreadsheet the person attached, also read the payments-id, staff-roles or own-data guide before its first migration. \
+     Follow their versions, config files and \
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
@@ -850,7 +852,8 @@ pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratc
 /// The project's secrets; `{names}` is their names, never their values.
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
-     in the preview they're missing, so handle that plainly.";
+     in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \
+     preview, as ctx.env.";
 
 /// Under Done when, when the plan has no open checklist items.
 pub const KODA_BRIEF_DONE_PLAN_BUILT: &str = "Everything the plan describes is built.";

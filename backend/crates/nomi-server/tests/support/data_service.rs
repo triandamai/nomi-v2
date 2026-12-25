@@ -26,9 +26,14 @@ pub struct DataService {
 }
 
 const NOMI: &str = "CREATE SCHEMA nomi; CREATE TABLE nomi.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT); \
-    CREATE FUNCTION nomi.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$; \
-    CREATE FUNCTION nomi.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'anon' $$; \
+    CREATE FUNCTION nomi.claims() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$; \
+    CREATE FUNCTION nomi.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(nomi.claims()->>'sub', '')::uuid $$; \
+    CREATE FUNCTION nomi.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT COALESCE(nomi.claims()->>'role', 'anon') $$; \
     CREATE SCHEMA dev; CREATE SCHEMA production;";
+
+const AN_APPS_VISITOR: &str = "DO $$ BEGIN CREATE ROLE an_apps_visitor NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$; \
+    GRANT USAGE ON SCHEMA nomi, dev TO an_apps_visitor; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA dev TO an_apps_visitor; \
+    SET LOCAL search_path = dev; SET LOCAL ROLE an_apps_visitor";
 
 const TABLES: &str = "SELECT c.relname::text AS name, c.relrowsecurity AS rls_enabled, \
     COALESCE((SELECT jsonb_agg(jsonb_build_object('name', a.attname, 'type', t.typname, 'nullable', NOT a.attnotnull, 'identity', a.attidentity <> '') ORDER BY a.attnum) \
@@ -83,6 +88,21 @@ impl DataService {
 
     pub async fn all(&self, sql: &str) -> Value {
         sqlx::query_scalar(&format!("SELECT COALESCE(jsonb_agg(to_jsonb(t)), '[]') FROM ({sql}) t")).fetch_one(&self.service.pool).await.unwrap()
+    }
+
+    pub async fn as_person(&self, claims: Value, sql: &str) -> Result<Value, String> {
+        let mut tx = self.service.pool.begin().await.unwrap();
+        (&mut *tx).execute(AN_APPS_VISITOR).await.unwrap();
+        sqlx::query("SELECT set_config('request.jwt.claims', $1, true)").bind(claims.to_string()).execute(&mut *tx).await.unwrap();
+        let asked = if sql.starts_with("select") {
+            sqlx::query_scalar(&format!("SELECT COALESCE(jsonb_agg(to_jsonb(t)), '[]') FROM ({sql}) t")).fetch_one(&mut *tx).await
+        } else {
+            sqlx::query(sql).execute(&mut *tx).await.map(|done| json!(done.rows_affected()))
+        };
+        if asked.is_ok() {
+            tx.commit().await.unwrap();
+        }
+        asked.map_err(|why| why.to_string())
     }
 
     pub fn keep(&self, env: &str, path: &str, kind: &str, bytes: &[u8]) {
