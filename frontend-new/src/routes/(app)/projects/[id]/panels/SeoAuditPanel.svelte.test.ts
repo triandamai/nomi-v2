@@ -75,12 +75,10 @@ const sampleOverview: ProjectSeoAuditOverview = {
 };
 
 describe('SeoAuditPanel', () => {
-	it('renders the 4 score rings, metadata row, and checks, and triggers Run audit and Ask Koda', async () => {
-		const onRunAudit = vi.fn();
+	it('renders the 4 score rings, metadata row, and checks, and asks Koda for a fix', async () => {
 		const onAskKoda = vi.fn();
 		render(SeoAuditPanel, {
 			overview: sampleOverview,
-			onRunAudit,
 			onAskKoda,
 		});
 
@@ -88,12 +86,17 @@ describe('SeoAuditPanel', () => {
 		await expect.element(page.getByText('84')).toBeVisible();
 		await expect.element(page.getByText('Sitemap')).toBeVisible();
 
-		await page.getByRole('button', { name: /run audit/i }).click();
-		expect(onRunAudit).toHaveBeenCalledTimes(1);
-
 		await page.getByRole('button', { name: /sitemap/i }).click();
 		await page.getByRole('button', { name: /ask koda to fix/i }).click();
 		expect(onAskKoda).toHaveBeenCalledWith(expect.objectContaining({ id: 'sitemap' }));
+	});
+
+	it('runs the first audit from the empty message', async () => {
+		const onRunAudit = vi.fn();
+		render(SeoAuditPanel, { overview: { ...sampleOverview, latest: null, history: [] }, onRunAudit });
+
+		await page.getByRole('button', { name: 'Run audit' }).click();
+		expect(onRunAudit).toHaveBeenCalledTimes(1);
 	});
 
 	it('switches between Audit history and Autopilot tabs and saves autopilot settings', async () => {

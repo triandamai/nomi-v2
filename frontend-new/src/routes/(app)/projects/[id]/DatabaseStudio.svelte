@@ -1122,6 +1122,10 @@
 		gap: 10px;
 	}
 
+	.ds-top:not(:has(> .ds-head-actions, > .ds-top-lead > :global(*))) {
+		display: none;
+	}
+
 	.ds-top-lead {
 		display: flex;
 		flex-wrap: wrap;
