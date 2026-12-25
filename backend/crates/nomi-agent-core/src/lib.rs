@@ -75,6 +75,7 @@ pub use nomi_tool::tools;
 pub use nomi_tool::views;
 pub use nomi_tools_voice as voice;
 pub use nomi_tools_web as web;
+pub mod work_notes;
 pub mod working_memory;
 pub mod worklog;
 

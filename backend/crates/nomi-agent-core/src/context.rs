@@ -105,7 +105,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
                         trimmed += 1;
                     }
                 }
-                ContentBlock::ToolUse { input, .. } => trimmed += trim_input(input),
+                ContentBlock::ToolUse { input, .. } => trimmed += shorten_input(input),
                 ContentBlock::Media { name, .. } => {
                     *block = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
                     trimmed += 1;
@@ -119,7 +119,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
 
 /// Replaces every long text inside a tool call's input (keeping its shape, so it's still a valid
 /// call): what the agent wrote is in the project, not lost. Returns how many were replaced.
-fn trim_input(value: &mut serde_json::Value) -> usize {
+pub(crate) fn shorten_input(value: &mut serde_json::Value) -> usize {
     match value {
         serde_json::Value::String(text) if text.chars().count() > TRIM_INPUT_OVER_CHARS && !text.starts_with(TRIMMED_MARK) => {
             let lines = text.lines().count();
@@ -129,8 +129,8 @@ fn trim_input(value: &mut serde_json::Value) -> usize {
             );
             1
         }
-        serde_json::Value::Array(items) => items.iter_mut().map(trim_input).sum(),
-        serde_json::Value::Object(fields) => fields.values_mut().map(trim_input).sum(),
+        serde_json::Value::Array(items) => items.iter_mut().map(shorten_input).sum(),
+        serde_json::Value::Object(fields) => fields.values_mut().map(shorten_input).sum(),
         _ => 0,
     }
 }
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn short_tool_inputs_are_left_alone() {
         let mut input = json!({ "path": "src/app.ts", "old_string": "a", "new_string": "b" });
-        assert_eq!(trim_input(&mut input), 0);
+        assert_eq!(shorten_input(&mut input), 0);
         assert_eq!(input["path"], "src/app.ts");
     }
 

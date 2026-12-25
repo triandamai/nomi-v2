@@ -978,6 +978,11 @@ pub const PLAN_MODE_NOTHING_DONE: &str = "## What Koda did here last\nNothing ye
 pub const STEER_NOTE: &str = "This came in while you were working. Fit it into what you are doing, change what you already built where it asks for \
      that, then carry on with the rest:";
 
+pub const WORK_NOTES: &str = "Your notes on your earlier work in this project. The steps themselves are no longer sent; what came after them follows in full:";
+pub const WORK_NOTES_SO_FAR: &str = "Notes so far:";
+pub const EARLIER_STEPS: &str = "(Your latest steps in this project follow. The request they started from is no longer in view.)";
+pub const STOPPED_BEFORE_AN_ANSWER: &str = "(This work was stopped before I answered.)";
+
 /// The ask_user schema's `recommended` property.
 pub const ASK_USER_RECOMMENDED_DESCRIPTION: &str = "true on the one option you suggest; at most one per question";
 

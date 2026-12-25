@@ -133,6 +133,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/reasoning-style", &[
         "64e3887ef84f82e3ec4864822ac925a79ba2b9af9c3a6c1194eea2f007f50fc0",
+        "c6a03956fe1d662c656ac4b32f05417134651aa0f990c2b33290a2fa300da512",
     ]),
     ("core/recent-activity", &[
         "4868d212f70f5fd033bbaea2e8d7f36a9b5802220b236c908f17359d386fa0da",
@@ -148,6 +149,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/support-widget", &[
         "b43ca07dbb7221b9b174deb90b0644c0c3f0908e501e60eb9b9a6d57af6e8753",
+    ]),
+    ("core/work-notes", &[
+        "66d0052620642b3a2e503758d2483f1f9dde3ec02242426ae0d9551a0c4b3e60",
     ]),
     ("sub-agents/personality", &[
         "7fda54d6a4dd324a4c159929bb284caa2fd56299760129744ba32edda7f33b9f",

@@ -283,7 +283,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation, lease: &q
 
     // The conversation so far, then the task: the specialist sees what the person said and
     // agreed (answers to questions, feedback on the plan), not just a one-line summary.
-    let mut messages = nomi_turn::fetch_recent_messages(&mut conn, claimed.session_id).await.unwrap_or_default();
+    let mut messages = nomi_turn::fetch_recent_messages(&mut conn, claimed.session_id, None).await.unwrap_or_default();
     let task = format!("(Handed to you to do now: {})", claimed.task);
     match messages.last_mut() {
         Some(last) if last.role == LlmRole::User => last.content.push(ContentBlock::Text { text: task }),

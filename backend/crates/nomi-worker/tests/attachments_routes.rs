@@ -322,7 +322,7 @@ async fn files_left_out_of_a_message_stay_on_it_and_the_crew_is_told(pool: PgPoo
     // The crew reads a line naming the file and why.
     let session_id: Uuid = session.parse().unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    let history = nomi_turn::fetch_recent_messages(&mut conn, session_id).await.unwrap();
+    let history = nomi_turn::fetch_recent_messages(&mut conn, session_id, None).await.unwrap();
     let text = format!("{:?}", history.last().unwrap().content);
     assert!(text.contains("struk-belanja-nov.jpg") && text.contains("deepseek-v3"), "{text}");
 

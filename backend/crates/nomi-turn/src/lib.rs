@@ -3,6 +3,7 @@ pub mod activity;
 pub mod approval;
 pub mod bootstrap;
 pub mod build_first;
+mod builder_history;
 pub mod ingest;
 pub mod lease;
 pub mod projects;
@@ -147,11 +148,11 @@ mod summary_history_tests {
     use super::*;
 
     fn row(from_person: bool, text: &str) -> HistoryRow {
-        (from_person.then(Uuid::new_v4), text.to_string(), Uuid::new_v4(), None, false)
+        HistoryRow { id: Uuid::new_v4(), from_person, content: text.to_string(), created_at: chrono::Utc::now(), left_out: None, is_summary: false, asked_now: false }
     }
 
     fn summary_row(text: &str) -> HistoryRow {
-        (None, text.to_string(), Uuid::new_v4(), None, true)
+        HistoryRow { is_summary: true, ..row(false, text) }
     }
 
     fn text_of(message: &LlmMessage) -> String {
@@ -635,6 +636,7 @@ pub(crate) async fn run_with_note(
     agent_session_id: Uuid,
     note: Option<String>,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
     tracing::info!(
         %session_id,
@@ -643,7 +645,7 @@ pub(crate) async fn run_with_note(
         display_name = %agent.display_name(),
         "running subagent turn"
     );
-    let mut messages = fetch_recent_messages(conn, session_id).await?;
+    let mut messages = builder_history::for_agent(conn, session_id, agent_session_id, turn_job_id).await?;
     nomi_agent_core::attachments::expand_messages(conn, ctx.user_id, &mut messages).await;
     if let Some(note) = note {
         append_note(&mut messages, note);
@@ -728,6 +730,7 @@ async fn follow_hand_offs(
     mut outcome: nomi_agent_core::LoopOutcome,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     let mut hand_offs = 0;
+    let turn_job_id = db.turn_job_id();
     while let nomi_agent_core::LoopOutcome::HandOff { target_agent, task } = outcome.clone() {
         let conn = db.conn().await?;
         tracing::info!(%session_id, from_agent = %agent.agent_type(), to_agent = %target_agent, %task, "following agent handoff");
@@ -754,7 +757,7 @@ async fn follow_hand_offs(
             build_first::session_for(conn, mqtt, session_id, ctx.sender_channel_identity_id, target.as_ref()).await?
         };
 
-        let mut messages = fetch_recent_messages(conn, session_id).await?;
+        let mut messages = builder_history::for_agent(conn, session_id, agent_session_id, turn_job_id).await?;
         nomi_agent_core::attachments::expand_messages(conn, ctx.user_id, &mut messages).await;
         add_hand_off_note(&mut messages, agent.display_name().as_ref(), &task);
         outcome = nomi_agent_core::run_agent_turn(
@@ -1204,60 +1207,94 @@ async fn link_results_to_cards(conn: &mut PoolConnection<Postgres>, session_id: 
 pub async fn fetch_recent_messages(
     conn: &mut PoolConnection<Postgres>,
     session_id: Uuid,
+    turn_job_id: Option<Uuid>,
 ) -> Result<Vec<LlmMessage>, TurnError> {
     let project_chat = nomi_agent_core::working_memory::is_project_chat(&mut **conn, session_id).await?;
+    let rows = said_in_chat(conn, session_id, turn_job_id, nomi_agent_core::working_memory::recent_window(project_chat), None).await?;
+    Ok(history_messages(rows, project_chat))
+}
+
+async fn said_in_chat(
+    conn: &mut PoolConnection<Postgres>,
+    session_id: Uuid,
+    turn_job_id: Option<Uuid>,
+    window: i64,
+    since: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Vec<HistoryRow>, sqlx::Error> {
     // Only what was actually said: shown thinking (🧠) and progress notes (💭) are a window
     // into the work, not replies, and fed back as replies they confuse the next agent. What a
     // summary replaced (`summarized_by`) isn't sent: the summary message stands in for it.
-    let rows: Vec<HistoryRow> = sqlx::query_as(&format!(
-        "SELECT sender_channel_identity_id, content, id, left_out, is_summary FROM ( \
-             SELECT id, sender_channel_identity_id, content, created_at, left_out, \
-                    COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary FROM messages \
-             WHERE session_id = $1 AND summarized_by IS NULL AND {} \
-               AND NOT EXISTS (SELECT 1 FROM turn_jobs j WHERE j.message_id = messages.id AND j.status = 'pending' AND j.delivery = 'after') \
-             ORDER BY created_at DESC, id DESC LIMIT $2 \
-         ) recent ORDER BY created_at ASC, id ASC",
+    let said = format!(
+        "FROM messages WHERE session_id = $1 AND summarized_by IS NULL AND {} \
+         AND NOT EXISTS (SELECT 1 FROM turn_jobs j WHERE j.message_id = messages.id AND j.status = 'pending' AND j.delivery = 'after')",
         nomi_agent_core::working_memory::SAID_IN_CHAT
+    );
+    sqlx::query_as(&format!(
+        "WITH asked AS (SELECT message_id FROM turn_jobs WHERE id = $3 AND message_id IS NOT NULL) \
+         SELECT id, sender_channel_identity_id IS NOT NULL AS from_person, content, created_at, left_out, \
+                COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary, id IN (SELECT message_id FROM asked) AS asked_now \
+         FROM messages WHERE id = ANY( \
+             ARRAY(SELECT id {said} ORDER BY created_at DESC, id DESC LIMIT GREATEST($2, (SELECT count(*) {said} AND created_at >= $4))) \
+             || ARRAY(SELECT message_id FROM asked)) \
+         ORDER BY asked_now, created_at, id"
     ))
     .bind(session_id)
-    .bind(nomi_agent_core::working_memory::recent_window(project_chat))
+    .bind(window)
+    .bind(turn_job_id)
+    .bind(since)
     .fetch_all(&mut **conn)
-    .await?;
-    Ok(history_messages(rows, project_chat))
+    .await
 }
 
 /// One said message as read from the chat: who sent it, its text, id, the files it went without
 /// and whether it is a summary of earlier messages.
-type HistoryRow = (Option<Uuid>, String, Uuid, Option<serde_json::Value>, bool);
+#[derive(sqlx::FromRow)]
+struct HistoryRow {
+    id: Uuid,
+    from_person: bool,
+    content: String,
+    created_at: chrono::DateTime<chrono::Utc>,
+    left_out: Option<serde_json::Value>,
+    is_summary: bool,
+    asked_now: bool,
+}
+
+struct Lengths {
+    whole_recent: usize,
+    older_chars: usize,
+    budget: usize,
+}
+
+impl Lengths {
+    const PROJECT: Lengths = Lengths { whole_recent: PROJECT_WHOLE_RECENT_MESSAGES, older_chars: PROJECT_OLDER_MESSAGE_CHARS, budget: PROJECT_HISTORY_CHAR_BUDGET };
+    const CHAT: Lengths = Lengths { whole_recent: WHOLE_RECENT_MESSAGES, older_chars: OLDER_MESSAGE_CHARS, budget: HISTORY_CHAR_BUDGET };
+}
 
 /// The model's view of the chat's latest messages (oldest first): the newest few whole, older
 /// long ones clipped, all within a character budget. A summary stands in for the messages it
 /// replaced: it is never clipped, is introduced as a summary, and reads as context from the
 /// person's side so turns still alternate.
 fn history_messages(rows: Vec<HistoryRow>, project_chat: bool) -> Vec<LlmMessage> {
-    // The newest few go in whole; long ones before them are clipped (a pasted file or a long
-    // build report is still there in the chat, and the crew can be asked about it).
-    let (whole_recent, older_chars, budget) = if project_chat {
-        (PROJECT_WHOLE_RECENT_MESSAGES, PROJECT_OLDER_MESSAGE_CHARS, PROJECT_HISTORY_CHAR_BUDGET)
-    } else {
-        (WHOLE_RECENT_MESSAGES, OLDER_MESSAGE_CHARS, HISTORY_CHAR_BUDGET)
-    };
-    let whole_from = rows.len().saturating_sub(whole_recent);
-    let said: Vec<(bool, String)> = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, (sender, content, _id, left_out, is_summary))| {
-            if is_summary {
-                return (true, nomi_agent_core::chat_summary::history_text(&content, true));
-            }
-            let content = with_left_out_notes(content, left_out.as_ref());
-            (sender.is_some(), if i < whole_from { nomi_agent_core::context::clip_older_message(content, older_chars) } else { content })
-        })
-        .collect();
-    merge_turns(within_budget(said, budget).into_iter().map(|(from_person, text)| LlmMessage {
+    let lengths = if project_chat { Lengths::PROJECT } else { Lengths::CHAT };
+    let budget = lengths.budget;
+    merge_turns(within_budget(clipped(rows, lengths), budget).into_iter().map(|(from_person, text)| LlmMessage {
         role: if from_person { LlmRole::User } else { LlmRole::Assistant },
         content: vec![ContentBlock::Text { text }],
     }))
+}
+
+fn clipped(rows: Vec<HistoryRow>, lengths: Lengths) -> Vec<(bool, String)> {
+    let whole_from = rows.len().saturating_sub(lengths.whole_recent);
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, row)| {
+            if row.is_summary {
+                return (true, nomi_agent_core::chat_summary::history_text(&row.content, true));
+            }
+            let content = with_left_out_notes(row.content, row.left_out.as_ref());
+            (row.from_person, if i < whole_from { nomi_agent_core::context::clip_older_message(content, lengths.older_chars) } else { content })
+        })
+        .collect()
 }
 
 /// A person's message followed by a line for each file they sent it without, so the crew can say
@@ -1276,6 +1313,11 @@ fn with_left_out_notes(mut content: String, left_out: Option<&serde_json::Value>
 /// The newest messages that fit in `budget` characters, oldest dropped first. The newest one
 /// always stays, however long: it's what the turn answers.
 fn within_budget(messages: Vec<(bool, String)>, budget: usize) -> Vec<(bool, String)> {
+    let keep_from = first_within(&messages, budget);
+    messages.into_iter().skip(keep_from).collect()
+}
+
+fn first_within(messages: &[(bool, String)], budget: usize) -> usize {
     let mut used = 0;
     let mut keep_from = messages.len();
     for (i, (_, text)) in messages.iter().enumerate().rev() {
@@ -1286,7 +1328,7 @@ fn within_budget(messages: Vec<(bool, String)>, budget: usize) -> Vec<(bool, Str
         used += size;
         keep_from = i;
     }
-    messages.into_iter().skip(keep_from).collect()
+    keep_from
 }
 
 /// Runs of messages from the same side become one turn. Turns must alternate for some providers

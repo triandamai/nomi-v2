@@ -275,3 +275,119 @@ async fn stop_leaves_waiting_messages_in_the_line(pool: PgPool) {
     assert_eq!(ran.steps.len(), 1);
     assert_eq!(chat.waiting().await, ["tombolnya lebih besar"]);
 }
+
+fn paths_of(messages: &[LlmMessage]) -> Vec<String> {
+    let calls = messages.iter().flat_map(|m| &m.content);
+    calls.filter_map(|block| if let ContentBlock::ToolUse { input, .. } = block { input["path"].as_str().map(str::to_string) } else { None }).collect()
+}
+
+fn reads_in_order(messages: &[LlmMessage]) {
+    assert_eq!(messages[0].role, LlmRole::User);
+    for (before, after) in messages.iter().zip(&messages[1..]) {
+        assert_ne!(before.role, after.role, "{before:?}\n{after:?}");
+        let asked: HashSet<&str> = before.content.iter().filter_map(|b| if let ContentBlock::ToolUse { id, .. } = b { Some(id.as_str()) } else { None }).collect();
+        let answered: HashSet<&str> = after.content.iter().filter_map(|b| if let ContentBlock::ToolResult { tool_use_id, .. } = b { Some(tool_use_id.as_str()) } else { None }).collect();
+        assert_eq!(asked, answered);
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_knows_what_he_wrote_yesterday(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    chat.next_turn(vec![uses("work", json!({ "path": "/kasir" })), uses("work", json!({ "path": "/laporan" })), reply("Sudah jadi.")]).await;
+    chat.says("budi", "warnanya hijau").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    let heard = &ran.steps[0];
+    assert_eq!(paths_of(heard), ["/kasir", "/laporan"]);
+    reads_in_order(heard);
+    let place = |text: &str| heard.iter().position(|m| format!("{:?}", m.content).contains(text)).unwrap_or_else(|| panic!("{text}: {heard:?}"));
+    assert!(place("Bikin web kasir") < place("/kasir") && place("/laporan") < place("Sudah jadi.") && place("Sudah jadi.") < place("warnanya hijau"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn what_he_heard_while_working_is_not_told_again(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    let meanwhile = json!({ "meanwhile": [{ "who": "budi", "text": "tombolnya lebih besar" }] });
+    chat.next_turn(vec![uses("work", meanwhile), uses("work", json!({ "path": "/kasir" })), reply("Sudah jadi.")]).await;
+    chat.says("budi", "warnanya hijau").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    assert_eq!(ran.times_heard(0, "tombolnya lebih besar"), 1);
+    reads_in_order(&ran.steps[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn work_from_before_the_latest_messages_is_still_there(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    for n in 0..8 {
+        chat.says("budi", &format!("permintaan {n}")).await;
+        chat.next_turn(vec![uses("work", json!({ "path": format!("/halaman-{n}") })), reply("Beres.")]).await;
+    }
+    chat.says("budi", "warnanya hijau").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    assert_eq!(paths_of(&ran.steps[0]), (0..8).map(|n| format!("/halaman-{n}")).collect::<Vec<_>>());
+    assert_eq!(ran.times_heard(0, "permintaan 0"), 1);
+    reads_in_order(&ran.steps[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_long_history_becomes_a_summary_and_keeps_the_last_ten_steps(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    let long = |n: usize| uses("work", json!({ "path": format!("/halaman-{n}"), "content": "x".repeat(8_000) }));
+    chat.next_turn((0..14).map(long).chain([reply("Sudah jadi.")]).collect()).await;
+    let seat: Uuid = sqlx::query_scalar("SELECT builder_agent_session_id FROM projects WHERE session_id = $1").bind(chat.session).fetch_one(&pool).await.unwrap();
+    let long_ones = nomi_agent_core::work_notes::grown_long(&pool, 5).await.unwrap();
+    assert_eq!(long_ones.iter().map(|one| one.agent_session_id).collect::<Vec<_>>(), [seat]);
+
+    let unusable = FakeLlmProvider::sequence(vec![reply("Tentu, ini ringkasannya!")]);
+    assert!(!nomi_agent_core::work_notes::shorten(&pool, &unusable, &long_ones[0]).await.unwrap(), "an answer without the four parts is not kept");
+
+    let note = "DECIDED: bayar tunai dan QRIS\nFILES: /halaman-0 kasir\nOPEN: none\nDISLIKES: warna ungu";
+    let provider = FakeLlmProvider::sequence(vec![reply(note)]);
+    assert!(nomi_agent_core::work_notes::shorten(&pool, &provider, &long_ones[0]).await.unwrap());
+    let read = format!("{:?}", provider.received_requests.lock().unwrap()[0].messages);
+    assert!(read.contains("Bikin web kasir") && read.contains("/halaman-3") && !read.contains("/halaman-4"), "{read}");
+    assert!(nomi_agent_core::work_notes::grown_long(&pool, 5).await.unwrap().is_empty(), "nothing is left to shorten");
+
+    chat.says("budi", "warnanya hijau").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    assert_eq!(paths_of(&ran.steps[0]), (4..14).map(|n| format!("/halaman-{n}")).collect::<Vec<_>>());
+    assert_eq!(ran.times_heard(0, "warna ungu"), 1);
+    reads_in_order(&ran.steps[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn rena_plans_without_kodas_steps(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    chat.next_turn(vec![uses("work", json!({ "path": "/kasir" })), reply("Sudah jadi.")]).await;
+    say(&pool, &chat.chat, "budi", "tambah stok bahan", Sent { mode: Some(Mode::Plan), ..Sent::default() }).await;
+    let ran = chat.next_turn(vec![reply("Ini rencananya.")]).await;
+    assert!(paths_of(&ran.steps[0]).is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_message_kept_for_after_is_the_last_thing_he_hears(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    let meanwhile = json!({ "path": "/kasir", "meanwhile": [{ "who": "budi", "text": "tambah halaman laporan", "when": "after" }] });
+    chat.next_turn(vec![uses("work", meanwhile), reply("Sudah jadi.")]).await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    assert_eq!(ran.steps[0].last().unwrap().role, LlmRole::User);
+    assert!(ran.heard_at(0).contains("tambah halaman laporan"), "{}", ran.heard_at(0));
+    reads_in_order(&ran.steps[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn after_a_stop_he_still_knows_how_far_he_got(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    chat.next_turn(vec![uses("work", json!({ "path": "/kasir", "stopped": true }))]).await;
+    chat.says("budi", "lanjutkan").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    assert_eq!(paths_of(&ran.steps[0]), ["/kasir"]);
+    assert!(ran.heard_at(0).contains("lanjutkan"), "{}", ran.heard_at(0));
+    reads_in_order(&ran.steps[0]);
+}
