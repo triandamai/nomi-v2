@@ -1,0 +1,229 @@
+use std::collections::{HashSet, VecDeque};
+use std::path::Path;
+use std::time::Duration;
+
+use reqwest::Url;
+use serde::Deserialize;
+
+use crate::cdp::{CdpNetworkPolicy, CdpPage, UrlGuard};
+use crate::RenderError;
+
+const PAGE_OPENS_WITHIN: Duration = Duration::from_secs(25);
+
+#[derive(Debug, Clone)]
+pub struct AppVisit {
+    pub address: String,
+    pub paths: Vec<String>,
+    pub viewport: (u32, u32),
+    pub linked_pages: usize,
+    pub pictures: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PageLink {
+    pub to: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PageLook {
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub asked_for: bool,
+    #[serde(skip)]
+    pub failed: Option<String>,
+    #[serde(skip)]
+    pub left_the_app: bool,
+    #[serde(skip)]
+    pub picture: Option<Vec<u8>>,
+    pub status: Option<u16>,
+    pub title: String,
+    pub heading: String,
+    pub text: String,
+    pub things_to_see: u32,
+    pub errors: Vec<String>,
+    pub wider_by: f64,
+    pub sticks_out: Vec<String>,
+    pub links: Vec<PageLink>,
+}
+
+const LISTEN_JS: &str = r#"(() => {
+    const heard = [];
+    const add = (text) => {
+        const line = String(text || '').split('\n')[0].trim().slice(0, 300);
+        if (line && heard.length < 8 && !heard.includes(line)) heard.push(line);
+    };
+    Object.defineProperty(window, '__heard', { value: heard });
+    window.addEventListener('error', (event) => {
+        if (!event.message) return;
+        const file = (event.filename || '').split('?')[0].split('/').slice(3).join('/');
+        add(file ? `${event.message} (${file}:${event.lineno})` : event.message);
+    });
+    window.addEventListener('unhandledrejection', (event) => add(event.reason && event.reason.message ? event.reason.message : event.reason));
+    window.alert = () => {};
+    window.confirm = () => false;
+    window.prompt = () => null;
+})();"#;
+
+const LOOK_JS: &str = r#"(async () => {
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const read = () => (document.body ? document.body.innerText : '').trim();
+    let before = null;
+    for (let at = 0; at < 20; at++) {
+        const now = read();
+        if (now && now === before) break;
+        before = now;
+        await wait(200);
+    }
+    const heard = [...(window.__heard || [])];
+    const overlay = document.querySelector('vite-error-overlay');
+    if (overlay && overlay.shadowRoot) {
+        const part = (name) => (overlay.shadowRoot.querySelector(name)?.textContent || '').trim();
+        heard.unshift(`${part('.message-body')} ${part('.file')}`.trim().split('\n')[0].slice(0, 300));
+    }
+    const room = document.documentElement.clientWidth;
+    const wide = document.documentElement.scrollWidth - room;
+    const shown = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+    const out = wide > 1 ? [...document.body.querySelectorAll('*')].filter((el) => shown(el) && el.getBoundingClientRect().right > room + 1) : [];
+    const deepest = out.filter((el) => !out.some((other) => other !== el && el.contains(other)));
+    const name = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''} "${(el.innerText || el.getAttribute('alt') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
+    const links = new Map();
+    for (const link of document.querySelectorAll('a[href]')) {
+        const url = new URL(link.href, location.href);
+        if (url.origin !== location.origin || link.hasAttribute('download')) continue;
+        const to = url.pathname + url.search;
+        if (!links.has(to)) links.set(to, (link.innerText || link.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40));
+    }
+    const opened = performance.getEntriesByType('navigation')[0];
+    return {
+        status: opened && opened.responseStatus ? opened.responseStatus : null,
+        title: document.title.slice(0, 120),
+        heading: (document.querySelector('h1')?.innerText || '').trim().slice(0, 120),
+        text: read().slice(0, 6000),
+        things_to_see: [...document.querySelectorAll('img, svg, canvas, video, input, button, iframe')].filter(shown).length,
+        errors: heard.filter(Boolean),
+        wider_by: Math.max(0, wide),
+        sticks_out: deepest.slice(0, 3).map(name),
+        links: [...links].slice(0, 40).map(([to, label]) => ({ to, label })),
+    };
+})()"#;
+
+pub(crate) async fn visit_app(chromium: &Path, work_dir: &Path, visit: &AppVisit, guard: UrlGuard) -> Result<Vec<PageLook>, RenderError> {
+    let address = Url::parse(&visit.address).map_err(|e| RenderError::InvalidInput(format!("not an address: {e}")))?;
+    let (width, height) = visit.viewport;
+    let mut page = CdpPage::launch_with_policy(chromium, work_dir, width, height, true, CdpNetworkPolicy::PublicOnly, Some(guard)).await?;
+    let looked = visit_each(&mut page, &address, visit).await;
+    page.close().await;
+    looked
+}
+
+async fn visit_each(page: &mut CdpPage, address: &Url, visit: &AppVisit) -> Result<Vec<PageLook>, RenderError> {
+    page.run_before_every_page(LISTEN_JS).await?;
+    let mut ahead: VecDeque<(String, bool)> = visit.paths.iter().map(|path| (path.clone(), true)).collect();
+    let mut known: HashSet<String> = visit.paths.iter().map(|path| without_query(path)).collect();
+    let mut linked = 0;
+    let mut looks = Vec::new();
+    while let Some((path, asked_for)) = ahead.pop_front() {
+        let look = look_at(page, address, &path, asked_for, looks.len() < visit.pictures, visit.viewport).await?;
+        for link in &look.links {
+            if linked < visit.linked_pages && known.insert(without_query(&link.to)) {
+                linked += 1;
+                ahead.push_back((link.to.clone(), false));
+            }
+        }
+        looks.push(look);
+    }
+    Ok(looks)
+}
+
+fn without_query(path: &str) -> String {
+    let path = path.split(['?', '#']).next().unwrap_or(path).trim_end_matches('/');
+    if path.is_empty() { "/".to_string() } else { path.to_string() }
+}
+
+async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool, picture: bool, (width, height): (u32, u32)) -> Result<PageLook, RenderError> {
+    let here = PageLook { path: path.to_string(), asked_for, ..PageLook::default() };
+    let target = address.join(path).ok().filter(|url| url.origin() == address.origin());
+    let Some(target) = target else { return Ok(PageLook { left_the_app: true, ..here }) };
+    if let Err(e) = page.navigate_with_timeout(target.as_str(), PAGE_OPENS_WITHIN).await {
+        return Ok(PageLook { failed: Some(e.to_string()), ..here });
+    }
+    let landed = page.eval_json("location.origin").await?;
+    if landed.as_str() != Some(address.origin().ascii_serialization().as_str()) {
+        return Ok(PageLook { left_the_app: true, ..here });
+    }
+    let seen = match page.eval_json(LOOK_JS).await {
+        Ok(seen) => seen,
+        Err(e) => return Ok(PageLook { failed: Some(e.to_string()), ..here }),
+    };
+    let look: PageLook = serde_json::from_value(seen).map_err(|e| RenderError::Failed(format!("the page couldn't be read: {e}")))?;
+    let picture = if picture { page.screenshot_png_scaled(width, height, 1.0).await.ok() } else { None };
+    Ok(PageLook { path: here.path, asked_for, picture, ..look })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cdp::find_chromium;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn app(pages: &[(&str, u16, &str)]) -> MockServer {
+        let server = MockServer::start().await;
+        for (at, status, body) in pages {
+            let html = format!("<!doctype html><html><head><title>Kasir</title></head><body>{body}</body></html>");
+            Mock::given(path(*at)).respond_with(ResponseTemplate::new(*status).set_body_raw(html, "text/html")).mount(&server).await;
+        }
+        server
+    }
+
+    async fn visit(server: &MockServer, paths: &[&str], linked_pages: usize) -> Option<Vec<PageLook>> {
+        let chromium = find_chromium(None)?;
+        let dir = tempfile::tempdir().unwrap();
+        let visit = AppVisit { address: server.uri(), paths: paths.iter().map(|p| p.to_string()).collect(), viewport: (390, 844), linked_pages, pictures: 1 };
+        Some(visit_app(&chromium, dir.path(), &visit, std::sync::Arc::new(|_| Box::pin(async { Ok(()) }))).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_page_says_what_is_on_it_and_what_goes_wrong() {
+        let server = app(&[
+            ("/", 200, "<h1>Kasir Warung Budi</h1><a href='/menu'>Menu</a><a href='/laporan'>Laporan</a><a href='https://example.com/'>Lain</a>"),
+            ("/menu", 200, "<h1>Menu</h1><table class='daftar'><tr><td><div class='lebar' style='width:700px'>Es kopi susu</div></td></tr></table>"),
+            ("/laporan", 500, "Internal error"),
+            ("/kosong", 200, "<script>alert('halo'); setTimeout(() => { throw new Error('total is not defined') }, 10); Promise.reject(new Error('rusak'))</script>"),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/", "/kosong"], 5).await else { return };
+        let by = |at: &str| looks.iter().find(|look| look.path == at).unwrap_or_else(|| panic!("{at}: {looks:?}"));
+
+        assert_eq!(looks.iter().map(|look| (look.path.as_str(), look.asked_for)).collect::<Vec<_>>(), [("/", true), ("/kosong", true), ("/menu", false), ("/laporan", false)]);
+        assert_eq!((by("/").status, by("/").heading.as_str(), by("/").title.as_str()), (Some(200), "Kasir Warung Budi", "Kasir"));
+        assert!(by("/").picture.as_ref().is_some_and(|png| png.starts_with(b"\x89PNG")) && by("/kosong").picture.is_none());
+        assert!(by("/").errors.is_empty() && by("/").wider_by == 0.0);
+
+        assert_eq!((by("/kosong").text.as_str(), by("/kosong").things_to_see), ("", 0));
+        let errors = by("/kosong").errors.join("|");
+        assert!(errors.contains("total is not defined") && errors.contains("rusak"), "{errors}");
+
+        assert!(by("/menu").wider_by > 300.0, "{:?}", by("/menu"));
+        assert!(by("/menu").sticks_out[0].contains("div.lebar") && by("/menu").sticks_out[0].contains("Es kopi susu"), "{:?}", by("/menu").sticks_out);
+        assert_eq!(by("/laporan").status, Some(500));
+    }
+
+    #[tokio::test]
+    async fn only_this_app_is_opened() {
+        let elsewhere = app(&[("/", 200, "<h1>Bukan aplikasi ini</h1>")]).await;
+        let server = app(&[("/", 200, "<h1>Kasir</h1>"), ("/keluar", 200, &format!("<script>location.href = '{}/'</script>", elsewhere.uri()))]).await;
+        let outside = format!("{}/", elsewhere.uri());
+        let Some(looks) = visit(&server, &[&outside, "//example.com/x", "/keluar"], 0).await else { return };
+        assert_eq!(looks.len(), 3);
+        for look in &looks {
+            assert!(!look.text.contains("Bukan aplikasi ini"), "{look:?}");
+        }
+        assert!(looks[0].left_the_app && looks[1].left_the_app);
+        assert_eq!(elsewhere.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/x").count(), 0);
+    }
+}

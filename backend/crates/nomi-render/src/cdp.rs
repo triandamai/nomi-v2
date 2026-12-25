@@ -273,6 +273,10 @@ impl CdpPage {
         Ok(res.pointer("/result/value").cloned().unwrap_or(Value::Null))
     }
 
+    pub async fn run_before_every_page(&mut self, script: &str) -> Result<(), RenderError> {
+        self.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": script })).await.map(|_| ())
+    }
+
     /// Emulates a CSS media type (e.g. `"print"` or `"screen"`).
     pub async fn emulate_media(&mut self, media: &str) -> Result<(), RenderError> {
         self.send("Emulation.setEmulatedMedia", json!({ "media": media })).await?;

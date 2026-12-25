@@ -1,5 +1,6 @@
 pub mod approved_lessons;
 pub mod agent_permissions;
+pub mod app_check;
 pub mod attachments;
 pub mod brand_kit;
 pub use nomi_tools_background as background;

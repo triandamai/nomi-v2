@@ -7019,5 +7019,6 @@
 	"work_preparing_data": "Preparing the app’s data",
 	"work_preparing_service": "Preparing the app’s services",
 	"ws_ask_koda": "Ask Koda...",
-	"ws_ask_koda_long": "Ask Koda to add a feature, fix a bug, or adjust layout…"
+	"ws_ask_koda_long": "Ask Koda to add a feature, fix a bug, or adjust layout…",
+	"work_looking_at_page": "Looking at a page"
 }

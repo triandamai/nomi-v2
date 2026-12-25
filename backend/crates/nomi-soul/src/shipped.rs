@@ -46,6 +46,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("agents/inspector", &[
         "0a38cbf4b381b45dc65149a92b50d2b8eba93c42c78fd89b94eb7960be063777",
+        "f1f5a2622e2e18de26ae07979ee51bedc87f370156a02ab543b02b3c3d75bdd1",
     ]),
     ("agents/money", &[
         "5bb5d853374155b0bc1846369cd1807a327e8f2ef212d5d948040e49df183927",
@@ -88,6 +89,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/build-first", &[
         "fd1473a6a0105d9a6970c0fa51508a8a4ee43bb5dc091f942744ccfa8101e3e4",
+        "b569b19f969ad1689398a1ed534f2275be5756c4021097ca12f41473c2a625fd",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -140,6 +142,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/remixed-member-wrapper", &[
         "bae623909ef96ff877b6e2fdf78e5993d89255db002615d1565165872332dcb9",
+    ]),
+    ("core/second-look", &[
+        "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

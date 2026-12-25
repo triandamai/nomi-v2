@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
 use nomi_agent_core::content_block::ContentBlock;
 use nomi_agent_core::project_ops::{DataSource, ProjectOps, QueryRows, TableInfo};
 use nomi_agent_core::{Locale, SubAgent, ToolOutcome};
@@ -182,4 +183,17 @@ fn iris_asks_before_seeing_and_says_why() {
     );
     assert_eq!(agent.describe_action("request_access", &json!({"permission": "read_logs", "reason": ""}), Locale::En).as_deref(), Some("Let Iris read what the app's logs say in this project"));
     assert_eq!(agent.describe_action("read_logs", &json!({}), Locale::En), None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_can_open_a_page_of_an_app_koda_builds_alone(pool: PgPool) {
+    let w = world(pool).await;
+    let iris = InspectorAgent::new().with_code_interactor(Arc::new(InMemoryCodeInteractor::new(CodeEnvironmentKind::BoatSandbox)));
+    let mut conn = w.pool.acquire().await.unwrap();
+    let session: Uuid = sqlx::query_scalar("SELECT session_id FROM projects WHERE id = $1").bind(w.project).fetch_one(&w.pool).await.unwrap();
+    assert!(iris.chat_tools(&mut conn, session, w.owner, &[]).await.is_empty());
+    sqlx::query("UPDATE projects SET build_order = 'build_first' WHERE id = $1").bind(w.project).execute(&w.pool).await.unwrap();
+    let offered: Vec<String> = iris.chat_tools(&mut conn, session, w.owner, &[]).await.into_iter().map(|tool| tool.name).collect();
+    assert_eq!(offered, ["open_app_page"]);
+    assert!(!iris.tool_needs_approval("open_app_page"));
 }

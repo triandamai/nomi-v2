@@ -320,7 +320,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
     let own_tools = always_on_own_tools(agent);
     let mut tool_results = Vec::new();
     let (agent_type, agent_name) = (agent.agent_type(), agent.display_name());
-    let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills(), embedder: embedding };
+    let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills(), embedder: embedding, provider };
     for block in tool_use_blocks {
         if let ContentBlock::ToolUse { id, name, input, .. } = block {
             let conn = db.conn().await?;

@@ -1,6 +1,7 @@
 //! What a tool call runs in, and what a tool is told when it is offered.
 
 use nomi_embedding::EmbeddingProvider;
+use nomi_llm::LlmProvider;
 use nomi_realtime::MqttPublisher;
 use uuid::Uuid;
 
@@ -20,6 +21,7 @@ pub struct ToolContext<'a> {
     /// The skills compiled into the calling agent (`SubAgent::builtin_skills`).
     pub builtin_skills: &'a [nomi_skills::BuiltinSkill],
     pub embedder: Option<&'a dyn EmbeddingProvider>,
+    pub provider: Option<&'a dyn LlmProvider>,
 }
 
 /// What a tool may need to know to describe itself for this turn.
@@ -60,6 +62,6 @@ pub enum AutoOffer {
 impl<'a> ToolContext<'a> {
     /// A call with no live chat to publish to.
     pub fn new(session_id: Uuid, agent_session_id: Uuid, user_id: Uuid, agent_type: &'a str, agent_name: &'a str) -> Self {
-        Self { session_id, agent_session_id, user_id, agent_type, agent_name, mqtt: None, builtin_skills: &[], embedder: None }
+        Self { session_id, agent_session_id, user_id, agent_type, agent_name, mqtt: None, builtin_skills: &[], embedder: None, provider: None }
     }
 }

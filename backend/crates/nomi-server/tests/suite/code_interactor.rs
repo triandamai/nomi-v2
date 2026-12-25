@@ -2,12 +2,16 @@
 //! `WebContainerInteractor`, `BoatCodeInteractor`, and `NirvanaCodeInteractor`) preserves
 //! files, dev mode, and preview URLs across environment switches.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use nomi_agent_core::app_check::{PageProblem, Viewport};
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, CodeContext, CodeEnvironmentKind, DevModeState, FileEditRequest,
     ReadFileResult,
 };
+use nomi_render::pages::{AppVisit, PageLook};
+use nomi_server::app_check::PageOpener;
 use nomi_server::code_interactor::{
     BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
     WebContainerInteractor,
@@ -182,4 +186,42 @@ async fn checkpoint_tools_verify_project_access_before_queueing_provider_actions
         queued, 0,
         "authorization fails before an operation is queued"
     );
+}
+
+#[derive(Default)]
+struct Opened(Mutex<Vec<AppVisit>>);
+
+#[async_trait::async_trait]
+impl PageOpener for Opened {
+    async fn open(&self, visit: AppVisit) -> Result<Vec<PageLook>, String> {
+        let looks = visit.paths.iter().map(|path| PageLook { path: path.clone(), asked_for: true, status: Some(if path == "/stok" { 500 } else { 200 }), text: "Kasir".into(), ..PageLook::default() }).collect();
+        self.0.lock().unwrap().push(visit);
+        Ok(looks)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_check_only_opens_this_projects_app(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let (owner, stranger) = (app.person("pages-owner@test.local").await, app.person("pages-stranger@test.local").await);
+    let (mine, theirs) = (app.project(&owner, "kasir").await.0, app.project(&stranger, "toko").await.0);
+    for (project, address, state) in [(mine, "https://mine.preview.test", "running"), (theirs, "https://theirs.preview.test", "running")] {
+        sqlx::query("INSERT INTO project_sandboxes (project_id, provider, desired, state, preview_url) VALUES ($1, 'boat', 'running', $3, $2)").bind(project).bind(address).bind(state).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO project_publishes (project_id, environment, status, manifest, files_version, created_by, url) SELECT id, 'production', 'succeeded', '{}', 1, user_id, 'https://live.example.test' FROM projects WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    }
+    let opened = Arc::new(Opened::default());
+    let router = RoutingCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage()).with_page_opener(opened.clone());
+    let me = CodeContext::new(mine, owner.id);
+
+    let check = router.check_app(me, &["/".into(), "stok".into()]).await.unwrap();
+    assert_eq!(check.pages.iter().map(|page| (page.path.as_str(), page.ok())).collect::<Vec<_>>(), [("/", true), ("/stok", false)]);
+    assert!(matches!(&check.pages[1].problems[..], [PageProblem::DoesNotOpen { .. }]));
+    assert!(router.open_page(me, "/", Viewport::Desktop).await.unwrap().ok());
+    assert!(router.check_app(CodeContext::new(theirs, owner.id), &["/".into()]).await.unwrap_err().contains("not found"));
+
+    sqlx::query("UPDATE project_sandboxes SET state = 'stopped' WHERE project_id = $1").bind(mine).execute(&pool).await.unwrap();
+    assert!(router.check_app(me, &["/".into()]).await.unwrap_err().contains("isn't running"), "the published app is not the one to check");
+
+    let visits = opened.0.lock().unwrap();
+    assert_eq!(visits.iter().map(|visit| (visit.address.as_str(), visit.viewport)).collect::<Vec<_>>(), [("https://mine.preview.test", (390, 844)), ("https://mine.preview.test", (1280, 800))]);
 }

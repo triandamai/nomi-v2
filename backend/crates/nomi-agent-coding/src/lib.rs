@@ -3,6 +3,7 @@
 //! commands in the project's live preview in the user's browser.
 
 pub mod brief;
+pub mod change_size;
 pub mod files;
 pub mod guides;
 pub mod hand_edits;
@@ -13,6 +14,7 @@ pub mod report;
 pub mod runtime;
 pub mod scaffolds;
 pub mod seat;
+pub mod second_look;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -34,7 +36,8 @@ use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
-use ready::{build_ready_tool_definition, BUILD_READY_TOOL_NAME};
+use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, NOT_OPENED_HERE, OPEN_APP_PAGE_TOOL_NAME};
+use ready::{build_ready_tool_definition, Gate, BUILD_READY_TOOL_NAME};
 use seat::Writer;
 
 pub use files::{
@@ -50,7 +53,7 @@ pub use interactor::{
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
-const OWN_PROJECT_TOOL_NAMES: [&str; 2] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME];
+const OWN_PROJECT_TOOL_NAMES: [&str; 3] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME];
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
 pub const TOOL_NAMES: &[&str] = &[
@@ -252,6 +255,17 @@ impl SubAgent for CodingAgent {
             db.rest();
             return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
         }
+        if name == BUILD_READY_TOOL_NAME {
+            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage };
+            return Some(ready::build_ready(&gate, db, ctx, input).await);
+        }
+        if name == OPEN_APP_PAGE_TOOL_NAME {
+            db.rest();
+            return Some(match &self.code_interactor {
+                Some(interactor) => open_app_page(interactor.as_ref(), ctx.user_id, input).await,
+                None => Err(NOT_OPENED_HERE.to_string()),
+            });
+        }
         if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
             return None;
         }
@@ -289,13 +303,9 @@ impl SubAgent for CodingAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
-        match name {
-            BUILD_READY_TOOL_NAME => return ready::build_ready(&mut **conn, self.sandbox_ops.as_ref(), session_id, user_id, &input).await,
-            RENAME_PROJECT_TOOL_NAME => {
-                let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?;
-                return renamed.map(ToolOutcome::text).ok_or_else(|| "this chat has no project to rename".to_string());
-            }
-            _ => {}
+        if name == RENAME_PROJECT_TOOL_NAME {
+            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?;
+            return renamed.map(ToolOutcome::text).ok_or_else(|| "this chat has no project to rename".to_string());
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
@@ -324,7 +334,7 @@ impl SubAgent for CodingAgent {
     ) -> Vec<ToolDefinition> {
         let mut tools = relay::chat_tools(conn, session_id, user_id, messages).await;
         if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
-            tools.extend([rename_project_tool_definition(), build_ready_tool_definition()]);
+            tools.extend([rename_project_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
         }
         tools
     }

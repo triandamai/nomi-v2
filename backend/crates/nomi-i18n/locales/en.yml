@@ -305,6 +305,13 @@ plan:
   existing_data: "The data you already have"
   left_out: "%{page}: not built yet. %{why}"
   build_it: "Build it as planned"
+app_check:
+  script_error: "Something breaks on %{page}"
+  does_not_open: "%{page} doesn't open yet"
+  empty: "%{page} is still empty"
+  dead_link: "The link \"%{link}\" on %{page} doesn't open anything yet"
+  dead_link_without_words: "A link on %{page} doesn't open anything yet"
+  wider_than_screen: "%{page} is wider than a phone screen"
 build:
   verified: "✓ Checked on the final files"
   failing: "✗ Not working yet"
