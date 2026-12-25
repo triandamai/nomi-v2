@@ -60,6 +60,7 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
+import { goBackTo, loadVersions } from '$lib/projects/versions';
 import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
@@ -72,6 +73,7 @@ import type { CanvasTool } from '$lib/canvas/modes';
 import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
 import { pagePath } from '$lib/canvas/words';
 import type { BuildContext } from '$lib/chat/build/context';
+import type { Restored } from '$lib/chat/build/undo';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -1459,11 +1461,19 @@ export class Workspace {
 		toasts.show({ kind: 'success', title: m.canvas_saved(), ...(before !== null && { action: { label: m.canvas_restore(), onclick: () => void this.restoreBefore(before) } }) });
 	};
 	restoreBefore = async (before: number) => {
-		const response = await fetch(`/projects/${this.projectId}/versions/${before}/restore`, { method: 'POST' }).catch(() => null);
-		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.canvas_restore_failed() });
+		const answer = await this.goBack(before);
+		if (answer === 'building') toasts.show({ kind: 'info', title: m.undo_busy() });
+		else if (answer !== 'done') toasts.show({ kind: 'error', title: answer === 'no_files' ? m.undo_no_files() : m.canvas_restore_failed() });
+	};
+	goBack = async (version: number): Promise<Restored> => {
+		const answer = await goBackTo(this.projectId, version);
+		if (answer !== 'done') return answer;
 		await invalidate('app:workspace-project');
 		toasts.show({ kind: 'success', title: m.canvas_restored() });
+		return answer;
 	};
+	versionsOpen = $state(false);
+	loadVersions = (before?: number) => loadVersions(this.projectId, before);
 	comments = $state<PreviewComment[]>([]);
 	commentsLoading = $state(false);
 	commentsError = $state<string | null>(null);
@@ -1643,6 +1653,8 @@ export class Workspace {
 					place: this.#closest !== null && this.#closest > 1 ? this.#closest : null,
 					fixing: this.fixing,
 					project: this.project.name,
+					restore: this.viewer ? undefined : this.goBack,
+					history: () => (this.versionsOpen = true),
 				}
 			: null,
 	);

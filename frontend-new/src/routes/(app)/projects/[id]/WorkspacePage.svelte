@@ -53,6 +53,7 @@
 	import { beforeNavigate, goto, invalidate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/toasts';
 	import { fromChat } from '$lib/projects/fromChat';
@@ -110,6 +111,7 @@
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
+	import VersionHistory from './components/VersionHistory.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
 		failedPublish,
@@ -4485,6 +4487,17 @@
 			</div>
 		</AppShell>
 	{/if}
+
+	<VersionHistory
+		bind:open={ws.versionsOpen}
+		load={ws.loadVersions}
+		busy={ws.asks.some((ask) => ask.state === 'running')}
+		canChange={!ws.viewer}
+		language={getLocale()}
+		timeZone={ws.time.timeZone}
+		onrestore={ws.goBack}
+		onclose={() => (ws.versionsOpen = false)}
+	/>
 
 	<PublishShareExportDialogs
 		projectId={ws.project.id}

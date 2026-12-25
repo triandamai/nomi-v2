@@ -61,6 +61,15 @@ describe('threadEntries', () => {
 		expect(handEditLine({ by: 'u1', name: 'Rani', page: '/', count: 1, version: 13, before: 12 }, 'u2')).toBe('Rani changed 1 thing on the home page');
 	});
 
+	it('says where someone took the app back to on a line of its own', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const back = msg({ content: 'Rani took the app back to version 10', content_blocks: [{ kind: 'went_back', user_id: 'u1', name: 'Rani', version: 13, restored_from: 10, before: 12 }] as RenderedMessage['content_blocks'] });
+		const entries = threadEntries([user, msg({ content: 'Done.' }), back], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply', 'went_back']);
+		expect(entries[1]).toMatchObject({ latest: true });
+		expect(entries[3]).toMatchObject({ went: { by: 'u1', name: 'Rani', version: 13, restoredFrom: 10, before: 12 } });
+	});
+
 	it('reads an error bubble as a failure, and a quota card too', () => {
 		const user = msg({ sender: 'user', agent_display_name: null });
 		const failed = msg({ content: 'DeepSeek is having trouble right now. Try again in a moment.', content_blocks: [{ kind: 'run_failed', retry: { target: 'last_message' } }] });

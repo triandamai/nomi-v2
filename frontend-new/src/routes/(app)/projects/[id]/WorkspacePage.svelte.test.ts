@@ -1753,6 +1753,80 @@ describe('the first version is ready, in a project Koda builds alone', () => {
 	});
 });
 
+describe('going back, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, extra: Record<string, unknown> = {}) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: null,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+		...extra,
+	});
+	const wentBack = { kind: 'went_back', user_id: 'u-ana', name: 'Ana', version: 13, restored_from: 11, before: 12, made_for: null, database: [] };
+	let restored: string[] = [];
+
+	async function open({ messages, version = 12, order = 'build_first' }: { messages: unknown[]; version?: number; order?: string }) {
+		await page.viewport(1280, 800);
+		restored = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/restore')) {
+				restored.push(path);
+				return new Response(null, { status: 204 });
+			}
+			if (/\/versions(\?|$)/.test(path)) return new Response(JSON.stringify({ current: version, has_more: false, versions: [{ version: 12, by: { name: null, agent: 'Koda' }, at, summary: 'Tambah laporan', files: 20, restorable: true, restored_from: null, current: true }, { version: 11, by: { name: null, agent: 'Koda' }, at, summary: 'Buat kasir', files: 18, restorable: true, restored_from: null, current: false }] }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, project: { ...data.project, version, build_order: order, chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+	}
+
+	const back = () => page.getByRole('button', { name: 'Back to before this' });
+
+	it('goes back to before this change, not to it', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'Go back', exact: true }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+	});
+
+	it('a message that changed nothing has no button', async () => {
+		await open({ messages: [said('u1', 'user', 'Jam bukanya?'), said('r1', 'agent', 'Jam delapan.')] });
+		await expect.element(page.getByText('Jam delapan.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+
+	it('going back can be undone', async () => {
+		await open({ version: 13, messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 }), said('n1', 'agent', 'Ana took the app back to version 11', { agent_display_name: null, content_blocks: [wentBack] })] });
+		await expect.element(page.getByText('Ana took the app back to version 11')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Use version 12 again' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/12/restore']));
+	});
+
+	it('an older version is picked from the list', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'All versions' }).click();
+		await page.getByRole('button', { name: 'Use this version: Buat kasir' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+		await expect.element(page.getByRole('dialog', { name: 'All versions' })).not.toBeInTheDocument();
+	});
+
+	it('stays as it was in a project that still works the old way', async () => {
+		await open({ order: 'relay', messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await expect.element(page.getByText('Laporannya sudah ada.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+});
+
 describe('when something isn’t right, in a project Koda builds alone', () => {
 	const at = '2026-12-18T10:00:00Z';
 	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({

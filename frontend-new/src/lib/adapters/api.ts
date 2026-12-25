@@ -141,6 +141,7 @@ export type MessageItem = {
 	versions?: number;
 	saved_memories?: MessageMemory[];
 	used_memories?: MessageMemory[];
+	project_version?: number;
 };
 
 /** A message with its markdown rendered (and sanitised) on the server. */

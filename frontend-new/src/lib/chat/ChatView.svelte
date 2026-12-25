@@ -70,6 +70,8 @@
 	import type { SendWhen, Taken } from '$lib/adapters/build';
 	import type { BuildContext } from '$lib/chat/build/context';
 	import LineNote from '$lib/chat/build/LineNote.svelte';
+	import { versionBefore, wentBackLine } from '$lib/chat/build/undo';
+	import UndoLine from '$lib/chat/build/UndoLine.svelte';
 	import WaitingNote from '$lib/chat/build/WaitingNote.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
@@ -371,6 +373,7 @@
 	const newestWith = (kind: string) => messages.findLast((message) => message.content_blocks?.some((block) => block.kind === kind))?.id;
 	const newestPlanId = $derived(newestWith('plan'));
 	const newestReadyId = $derived(newestWith('build_ready'));
+	const lastWentBack = $derived(entries.findLast((entry) => entry.type === 'went_back')?.went ?? null);
 	const canShowLooks = $derived(data.crew.rows.some((row) => row.name === 'Sora'));
 	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
@@ -2347,6 +2350,16 @@
 							{/if}
 						</div>
 					</div>
+				{:else if entry.type === 'went_back'}
+					<div class="cv-v4-by-hand">
+						<Icon icon={Undo2} size={14} />
+						<div>
+							<p>{wentBackLine(entry.went, me)}</p>
+							{#if onrestore && entry.went.version === version}
+								<V4Button size="sm" variant="ghost" onclick={() => onrestore(entry.went.before)}>{m.undo_use_again({ version: String(entry.went.before) })}</V4Button>
+							{/if}
+						</div>
+					</div>
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
@@ -2625,6 +2638,12 @@
 								opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 								onOpenSourceFile={openSourceFile}
 							/>
+							{@const undoTo = build?.restore ? versionBefore(message.project_version, version, lastWentBack) : null}
+							{#if build?.restore && undoTo !== null}
+								{#key undoTo}
+									<UndoLine to={undoTo} busy={working} onrestore={build.restore} onhistory={build.history} />
+								{/key}
+							{/if}
 							{#if continued && message.created_at > continued.after}
 								{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
 							{/if}
