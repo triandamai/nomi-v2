@@ -97,6 +97,7 @@ describe('ShareDialog', () => {
 		const { target } = await draw({ touch: true });
 		await expect.element(field()).toBeVisible();
 		await vi.waitFor(() => expect(sent).toHaveBeenCalledExactlyOnceWith({ title: 'Kasir Kopi Senja', url: link().url }));
+		await expect.element(page.getByRole('button', { name: 'Send link' })).toHaveAttribute('data-variant', 'primary');
 		await page.getByRole('button', { name: 'Send link' }).click();
 		expect(sent).toHaveBeenCalledTimes(2);
 		expect(target.querySelector('svg[data-qr]')).toBeNull();

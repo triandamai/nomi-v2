@@ -160,7 +160,7 @@
 			{:else if step === 'unknown'}
 				<Button onclick={() => void look()}>{m.publish_check_again()}</Button>
 			{:else}
-				<Button disabled={step === 'checking'} loading={sending} onclick={() => void send()}>{check && !check.ready ? m.publish_fix() : m.ws_publish()}</Button>
+				<Button variant="primary" disabled={step === 'checking'} loading={sending} onclick={() => void send()}>{check && !check.ready ? m.publish_fix() : m.ws_publish()}</Button>
 			{/if}
 		</div>
 	{/snippet}
