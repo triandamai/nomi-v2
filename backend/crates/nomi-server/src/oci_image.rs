@@ -1,8 +1,6 @@
 //! Deterministic OCI image layout primitives for production build handoff.
 //!
-//! This module deliberately does not push to a registry: registry credentials and deployment
-//! ownership belong to the future Cloud Run provider adapter. It provides the immutable config
-//! and digest contract that adapter will consume.
+//! The names, labels and manifest push of a publish's image. `oci_build` makes the image itself.
 
 use sha2::{Digest, Sha256};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, WWW_AUTHENTICATE};
@@ -37,6 +35,14 @@ pub enum OciImageError {
     RepositoryInvalid,
     #[error("OCI image entrypoint is empty")]
     EntrypointEmpty,
+    #[error("the base image can't be used")]
+    BaseImage,
+    #[error("the build can't be packed as an image layer")]
+    Layer,
+    #[error("the image wasn't pushed because {path} holds a credential")]
+    CredentialFound { path: String },
+    #[error("the registry holds something other than what was sent")]
+    DigestMismatch,
 }
 
 pub fn plan(
@@ -154,12 +160,18 @@ pub async fn push_manifest(
     Err(OciImageError::RegistryRejected(status.as_u16()))
 }
 
-fn token_url_from_challenge(challenge: &str, registry: &str, repository: &str) -> Result<reqwest::Url, OciImageError> {
+/// Where a registry's `WWW-Authenticate` says to ask for a token. Commas inside quotes are part of
+/// the value: `scope="repository:a/b:pull,push"`.
+pub(crate) fn token_url_from_challenge(challenge: &str, registry: &str, repository: &str) -> Result<reqwest::Url, OciImageError> {
     let rest = challenge.strip_prefix("Bearer ").ok_or(OciImageError::Authentication)?;
     let mut realm = None;
     let mut service = None;
     let mut scope = None;
-    for field in rest.split(',') {
+    let mut quoted = false;
+    for field in rest.split(|c| {
+        quoted ^= c == '"';
+        c == ',' && !quoted
+    }) {
         let (key, value) = field.trim().split_once('=').ok_or(OciImageError::Authentication)?;
         let value = value.trim_matches('"');
         match key.trim() {
@@ -248,6 +260,12 @@ mod tests {
             .await;
         let got = push_manifest(&reqwest::Client::new(), &server.uri(), "acme/demo/web", "source-abc", "ship_secret", b"{}".to_vec(), "application/vnd.oci.image.manifest.v1+json").await.unwrap();
         assert_eq!(got, digest);
+    }
+
+    #[test]
+    fn a_challenge_may_ask_for_several_actions_at_once() {
+        let url = token_url_from_challenge("Bearer realm=\"https://ship.test/auth/registry/token\",service=\"registry\",scope=\"repository:a/b:pull,push\"", "https://ship.test", "a/b").unwrap();
+        assert!(url.query_pairs().any(|(name, value)| name == "scope" && value == "repository:a/b:pull,push"), "{url}");
     }
 
     #[test]
