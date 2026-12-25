@@ -76,6 +76,9 @@ const LISTEN_JS: &str = r#"(() => {
         if (line && heard.length < 8 && !heard.includes(line)) heard.push(line);
     };
     Object.defineProperty(window, '__heard', { value: heard });
+    const withoutOurBadge = new CSSStyleSheet();
+    withoutOurBadge.replaceSync('a[href="https://nomi.build"][style*="2147483640"] { display: none !important }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, withoutOurBadge];
     window.addEventListener('error', (event) => {
         if (!event.message) return;
         const file = (event.filename || '').split('?')[0].split('/').slice(3).join('/');
@@ -257,6 +260,15 @@ mod tests {
         assert!(by("/menu").wider_by > 300.0, "{:?}", by("/menu"));
         assert!(by("/menu").sticks_out[0].contains("div.lebar") && by("/menu").sticks_out[0].contains("Es kopi susu"), "{:?}", by("/menu").sticks_out);
         assert_eq!(by("/laporan").status, Some(500));
+    }
+
+    #[tokio::test]
+    async fn nomis_own_badge_is_not_part_of_the_app() {
+        let badge = "<a href='https://nomi.build' style='position:fixed;right:12px;bottom:12px;z-index:2147483640'><span style='background:#22c55e'>o</span>Built with Nomi</a>";
+        let server = app(&[("/", 200, badge), ("/tentang", 200, "<h1>Tentang</h1><a href='https://nomi.build'>Dibuat dengan Nomi</a>")]).await;
+        let Some(looks) = visit(&server, &["/", "/tentang"], 0).await else { return };
+        assert_eq!((looks[0].text.as_str(), looks[0].things_to_see), ("", 0), "an app with only the badge shows nothing");
+        assert!(looks[1].text.contains("Dibuat dengan Nomi"), "what the person wrote about Nomi stays");
     }
 
     #[tokio::test]

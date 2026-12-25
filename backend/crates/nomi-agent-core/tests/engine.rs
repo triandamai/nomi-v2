@@ -4,7 +4,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
-use nomi_llm::{ContentBlock, LlmResponse, StopReason, ToolDefinition};
+use nomi_llm::{ContentBlock, LlmRequest, LlmResponse, StopReason, ToolDefinition};
 use nomi_agent_core::{run_agent_turn, LoopOutcome, SubAgent, ToolOutcome, COMPLETE_TASK_TOOL_NAME};
 use nomi_agent_core::AgentRegistry;
 use nomi_agent_core::TurnError;
@@ -2869,6 +2869,7 @@ async fn selected_gen_ui_source_is_injected_into_agent_system_prompt(pool: PgPoo
 
 struct FilesTestAgent {
     room: usize,
+    thinks_every_step: bool,
 }
 
 const LOOKING: nomi_agent_core::only_looking::OnlyLooking = nomi_agent_core::only_looking::OnlyLooking { moves: &["write_file"], after_steps: 2, reminder: "Go to the final check." };
@@ -2895,8 +2896,14 @@ impl SubAgent for FilesTestAgent {
         _agent_session_id: Uuid,
         _user_id: Uuid,
         name: &str,
-        _input: serde_json::Value,
+        input: serde_json::Value,
     ) -> Result<ToolOutcome, String> {
+        if input["path"] == "missing" {
+            return Err("No such file".to_string());
+        }
+        if input["path"] == "failing check" {
+            return Ok(ToolOutcome::text("1 error".to_string()));
+        }
         Ok(ToolOutcome::text(if name == "read_file" { menu_page() } else { "Wrote it".to_string() }))
     }
     fn intent_label(&self) -> Cow<'static, str> {
@@ -2914,13 +2921,24 @@ impl SubAgent for FilesTestAgent {
     fn working_room_chars(&self) -> usize {
         self.room
     }
+    fn thinks_on_every_step(&self) -> bool {
+        self.thinks_every_step
+    }
+    fn tool_output_is_failure(&self, _tool_name: &str, output: &str) -> bool {
+        output == "1 error"
+    }
     fn when_only_looking(&self) -> Option<nomi_agent_core::only_looking::OnlyLooking> {
         Some(LOOKING)
     }
 }
 
 async fn what_the_model_was_sent(pool: &PgPool, agent: FilesTestAgent, calls: &[(&str, &str)]) -> Vec<Vec<nomi_llm::LlmMessage>> {
+    requests_of_a_run(pool, agent, "medium", calls).await.into_iter().map(|request| request.messages).collect()
+}
+
+async fn requests_of_a_run(pool: &PgPool, agent: FilesTestAgent, thinking_level: &str, calls: &[(&str, &str)]) -> Vec<LlmRequest> {
     let session_id = seed_session(pool).await;
+    sqlx::query("UPDATE sessions SET thinking_level = $1 WHERE id = $2").bind(thinking_level).bind(session_id).execute(pool).await.unwrap();
     let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
     let mut answers: Vec<LlmResponse> = calls.iter().enumerate().map(|(i, (name, path))| tool_use_response(&format!("t{i}"), name, serde_json::json!({ "path": path, "content": "" }))).collect();
     answers.push(LlmResponse { content: vec![ContentBlock::Text { text: "Beres.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 1, output_tokens: 1 });
@@ -2928,8 +2946,8 @@ async fn what_the_model_was_sent(pool: &PgPool, agent: FilesTestAgent, calls: &[
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
     run_agent_turn(&mut nomi_agent_core::Db::new(pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
-    let requests = provider.received_requests.lock().unwrap();
-    requests.iter().map(|request| request.messages.clone()).collect()
+    let requests = provider.received_requests.lock().unwrap().clone();
+    requests
 }
 
 fn told(message: &nomi_llm::LlmMessage) -> String {
@@ -2947,7 +2965,7 @@ fn told(message: &nomi_llm::LlmMessage) -> String {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_file_read_twice_without_a_change_reaches_the_model_once(pool: PgPool) {
-    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000 }, &[("read_file", "src/menu.svelte"), ("read_file", "src/menu.svelte")]).await;
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000, thinks_every_step: true }, &[("read_file", "src/menu.svelte"), ("read_file", "src/menu.svelte")]).await;
     let last = sent.last().unwrap();
     assert_eq!(told(&last[1]), menu_page());
     assert!(told(&last[3]).contains("hasn't changed"), "{}", told(&last[3]));
@@ -2956,7 +2974,7 @@ async fn a_file_read_twice_without_a_change_reaches_the_model_once(pool: PgPool)
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_agent_that_only_looks_after_its_last_change_is_sent_to_the_final_check(pool: PgPool) {
     let calls = [("read_file", "a"), ("read_file", "b"), ("write_file", "c"), ("read_file", "d"), ("read_file", "e"), ("read_file", "f")];
-    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000 }, &calls).await;
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000, thinks_every_step: true }, &calls).await;
     let reminded: Vec<usize> = sent.iter().enumerate().filter(|(_, messages)| messages.last().is_some_and(|last| told(last).ends_with(LOOKING.reminder))).map(|(at, _)| at).collect();
     assert_eq!(reminded, [5], "once, right after the second look since the change");
 }
@@ -2964,7 +2982,7 @@ async fn an_agent_that_only_looks_after_its_last_change_is_sent_to_the_final_che
 async fn trimmed_after_eight_pages(pool: &PgPool, pages_that_fit: usize) -> usize {
     let paths: Vec<String> = (0..8).map(|i| format!("src/{i}.svelte")).collect();
     let calls: Vec<(&str, &str)> = paths.iter().map(|path| ("read_file", path.as_str())).collect();
-    let sent = what_the_model_was_sent(pool, FilesTestAgent { room: pages_that_fit * menu_page().len() }, &calls).await;
+    let sent = what_the_model_was_sent(pool, FilesTestAgent { room: pages_that_fit * menu_page().len(), thinks_every_step: true }, &calls).await;
     sent.last().unwrap().iter().filter(|message| told(message).contains("Trimmed to save room")).count()
 }
 
@@ -2976,4 +2994,32 @@ async fn an_agent_with_room_for_its_work_keeps_all_of_it_in_sight(pool: PgPool) 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_agent_with_less_room_keeps_its_last_steps(pool: PgPool) {
     assert_eq!(trimmed_after_eight_pages(&pool, 5).await, 4);
+}
+
+const A_BUILD: [(&str, &str); 7] =
+    [("read_file", "a"), ("write_file", "b"), ("read_file", "missing"), ("write_file", "c"), ("write_file", "failing check"), ("write_file", "d"), ("read_file", "e")];
+
+async fn steps_with_thinking(pool: &PgPool, thinks_every_step: bool, level: &str) -> Vec<usize> {
+    let agent = FilesTestAgent { room: 1_000_000, thinks_every_step };
+    requests_of_a_run(pool, agent, level, &A_BUILD).await.iter().enumerate().filter(|(_, request)| request.enable_reasoning).map(|(at, _)| at).collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_that_builds_thinks_at_the_start_and_after_a_failure(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "medium").await, [0, 3, 5]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_person_who_asks_for_more_thinking_gets_it_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "high").await.len(), A_BUILD.len() + 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_person_who_asks_for_the_most_thinking_gets_it_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "max").await.len(), A_BUILD.len() + 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_other_agent_thinks_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, true, "medium").await.len(), A_BUILD.len() + 1);
 }

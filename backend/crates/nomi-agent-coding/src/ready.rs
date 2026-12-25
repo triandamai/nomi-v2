@@ -18,6 +18,7 @@ use crate::change_size::{latest_change, ChangeSize};
 use crate::designs;
 use crate::runtime::tail;
 use crate::second_look;
+use crate::wide_parts;
 
 pub const BUILD_READY_TOOL_NAME: &str = "build_ready";
 const MOST_PAGES: usize = 24;
@@ -136,7 +137,7 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum LookedBy {
+pub(crate) enum LookedBy {
     Browser,
     Inspector,
 }
@@ -150,7 +151,7 @@ impl LookedBy {
     }
 }
 
-struct Rounds {
+pub(crate) struct Rounds {
     project_id: Uuid,
     turn_job_id: Option<Uuid>,
     sent_back: usize,
@@ -158,7 +159,7 @@ struct Rounds {
 }
 
 impl Rounds {
-    async fn of(conn: &mut PgConnection, project_id: Uuid, turn_job_id: Option<Uuid>) -> Result<Self, sqlx::Error> {
+    pub(crate) async fn of(conn: &mut PgConnection, project_id: Uuid, turn_job_id: Option<Uuid>) -> Result<Self, sqlx::Error> {
         let (sent_back, inspector_looked): (i64, bool) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE sent_back), COALESCE(bool_or(looked_by = 'inspector'), false) FROM app_checks WHERE project_id = $1 AND turn_job_id IS NOT DISTINCT FROM $2",
         )
@@ -173,7 +174,7 @@ impl Rounds {
         self.sent_back < MOST_ROUNDS
     }
 
-    async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
+    pub(crate) async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO app_checks (project_id, turn_job_id, looked_by, problems, sent_back) VALUES ($1, $2, $3, $4, $5)")
             .bind(self.project_id)
             .bind(self.turn_job_id)
@@ -221,7 +222,8 @@ impl Gate<'_> {
         let rounds = Rounds::of(conn, standing.id, turn_job_id).await.map_err(|e| e.to_string())?;
         let (layout, broken): (Vec<_>, Vec<_>) = app.problems().partition(|(_, problem)| problem.is_layout());
         let works = broken.is_empty();
-        let found: Vec<String> = broken.into_iter().chain(layout).map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect();
+        let once_in_use = wide_parts::in_app(conn, self.storage, standing.id).await.map_err(|e| e.to_string())?;
+        let found: Vec<String> = broken.into_iter().chain(layout).map(|(path, problem)| problem.for_builder(path)).chain(once_in_use).take(MOST_LINES).collect();
         let sent_back = !found.is_empty() && if works { rounds.sent_back == 0 } else { rounds.may_send_back() };
         rounds.note(conn, LookedBy::Browser, &found, sent_back).await.map_err(|e| e.to_string())?;
         if sent_back {
@@ -241,7 +243,7 @@ impl Gate<'_> {
         if !worth_a_look || !personal_crew::is_enabled(conn, ctx.user_id, INSPECTOR_AGENT_TYPE).await {
             return Ok(Vec::new());
         }
-        let asked = second_look::what_was_asked(conn, ctx.session_id).await?;
+        let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
         db.rest();
         let missing = second_look::look(provider, &asked, left_out, app).await;
         rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &missing, !missing.is_empty()).await?;

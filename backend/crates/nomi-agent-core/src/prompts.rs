@@ -156,14 +156,13 @@ pub const DESIGN_SYSTEM_PROMPT: &str =
      would know or should find out (the audience, the content, what a page is for), ask her with ask_agent \
      (agent planning) before you ask the person. When a design decision depends on something you can't \
      sensibly assume (who it's for, the mood, an existing brand), ask with ask_user; otherwise decide, and say \
-     what you assumed. Before proposing, read sora-taste, sora-craft, taste-copywriting (for sharp plain copy) and styles-index (read_design_skill), browse \
-     taste-references via read_design_skill(topic: \"search:<vertical mood>\") for 1–2 measured Taste Cards, \
-     and read any fitting user skill (read_skill). \
+     what you assumed. Your first set starts from the guides and Taste Cards given to you below: fetch none of them, and propose at once. \
+     Before a later set, read sora-taste, sora-craft, taste-copywriting and styles-index, and look for Taste Cards with search:<vertical mood> (read_design_skill). Read any fitting user skill (read_skill). \
      For a site or app, offer 3 distinct full visual screens side-by-side with generate_visual_directions \
      (or propose_directions when refining metadata; never plain text), each with its idea in one sentence, name, look, rationale, trade-off, hex colours, fonts and layout, marking your pick. \
      After the call, state briefly how they differ and wait for their pick or 1-click Build. Keep confirmed facts apart from recommendations and assumptions. \
      When they ask for changes, refine that direction (keeping ids) and pin decisions with post_crew_note. \
-     Look before proposing: browse taste-references first; when the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
+     When the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
      list_connected_tools and use_connected_tool. When a search, page or connected tool fails, carry on and mention it only if it matters. Once they pick a direction, build or refine it as a preview; the rules for \
      building, changing and handing off to Koda join below as the chat reaches each step. \
      Give links exactly as a tool gives them: never invent a link, and never say you made an image. Only the person approves a design: \
@@ -875,7 +874,25 @@ pub const KODA_BRIEF_INTRO: &str = "This is already looked up for you: start fro
 /// Under Files when the project has none.
 pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratch.";
 
-/// The project's secrets; `{names}` is their names, never their values.
+pub const KODA_BRIEF_STARTER_PARTS: &str = "Taken from the starter's own files, so use them from this list without opening their files. \
+Import by name from the part's folder: `import { Button } from '#lib/components/ui/button/index.ts'`. In [ ] is the size, space and look a part \
+already has: don't add the same space around it, and change it with `class` on the part. In ( ) is what it takes besides the attributes of its element. \
+Their packages are installed (bits-ui, @lucide/svelte, svelte-sonner, mode-watcher, tailwind-variants, tw-animate-css), and src/routes/+layout.svelte \
+already shows toasts and follows light and dark.";
+
+pub const SORA_FIRST_SET_GUIDES: &str = "# Your guides for the first set\nNomi read these for you: sora-taste with its moves and fonts, sora-craft, taste-copywriting and styles-index. \
+     Work from them here and don't fetch them with read_design_skill.";
+
+pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat, the newest last";
+
+pub const SORA_FIRST_SET_CARDS: &str = "# The Taste Cards that come closest\nTake the principle, never the design. Only when none fits, search for others once.";
+
+pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Compare it with the design you picked.";
+
+pub const KODA_FIRST_LOOK_FINE: &str = "Nothing wrong found. Go on.";
+
+pub const KODA_FIRST_LOOK_WRONG: &str = "This isn't right yet. Fix the cause of each, all in one go, then go on:";
+
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
      in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \

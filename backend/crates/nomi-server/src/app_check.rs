@@ -1,12 +1,17 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use regex::Regex;
 use sqlx::PgPool;
+use tokio::time::Instant;
+use uuid::Uuid;
 
 use nomi_agent_coding::files::verify_project_access;
+use nomi_agent_coding::runtime::{queue_and_wait_run, APP_LOG_COMMAND};
 use nomi_agent_core::app_check::{page_path, AppCheck, LayoutFault, PageCheck, PageProblem, Viewport, NOT_OPENED_HERE};
-use nomi_agent_core::code_interactor::CodeContext;
+use nomi_agent_core::code_interactor::{CodeContext, CommandStatus};
 use nomi_agent_design::reference_browser::{public_request_guard, validate_public_url};
 use nomi_render::pages::{AppVisit, Layout, PageLook};
 
@@ -16,6 +21,11 @@ const PICTURES: usize = 3;
 const LOW_LAPTOP: (u32, u32) = (1280, 640);
 const A_FEW_PIXELS: f64 = 4.0;
 const SHORT_PAGE: usize = 300;
+const FOR_THE_NEWEST_FILES: Duration = Duration::from_secs(12);
+const FOR_THE_LOG: Duration = Duration::from_secs(10);
+const LOOK_AGAIN: Duration = Duration::from_millis(150);
+const LINES_WITH_AN_ERROR: usize = 3;
+const ERROR_SHOWN: usize = 600;
 const NOT_THERE: [&str; 5] = ["404", "not found", "tidak ditemukan", "tidak ada halaman", "doesn't exist"];
 const NOT_FROM_THE_APP: [&str; 3] = ["ResizeObserver loop", "WebSocket closed without opened", "Script error."];
 
@@ -52,13 +62,13 @@ impl AppPages {
 
     pub async fn open(&self, ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
         let visit = AppVisit { address: self.address(ctx).await?, paths: vec![page_path(path)], viewport: viewport.size(), second_viewport: None, linked_pages: 0, pictures: 1 };
-        self.visit(visit, viewport).await?.pages.pop().ok_or_else(|| NOT_RUNNING.to_string())
+        self.visit(ctx.project_id, visit, viewport).await?.pages.pop().ok_or_else(|| NOT_RUNNING.to_string())
     }
 
     pub async fn check(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
         let paths = paths.iter().map(|path| page_path(path)).collect();
         let visit = AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: Some(LOW_LAPTOP), linked_pages: LINKED_PAGES, pictures: PICTURES };
-        self.visit(visit, Viewport::Phone).await
+        self.visit(ctx.project_id, visit, Viewport::Phone).await
     }
 
     pub async fn as_a_stranger(&self, ctx: CodeContext, paths: &[String]) -> Result<Vec<PageLook>, String> {
@@ -78,11 +88,49 @@ impl AppPages {
             .fetch_optional(&mut *conn)
             .await
             .map_err(|e| e.to_string())?;
-        address.ok_or(NOT_OPENED_HERE)?.ok_or_else(|| NOT_RUNNING.to_string())
+        let address = address.ok_or(NOT_OPENED_HERE)?.ok_or_else(|| NOT_RUNNING.to_string())?;
+        drop(conn);
+        self.wait_for_the_newest_files(ctx.project_id).await.map_err(|e| e.to_string())?;
+        Ok(address)
     }
 
-    async fn visit(&self, visit: AppVisit, seen_on: Viewport) -> Result<AppCheck, String> {
-        let looks = self.opener.open(visit).await?;
+    async fn wait_for_the_newest_files(&self, project_id: Uuid) -> Result<(), sqlx::Error> {
+        let started = Instant::now();
+        loop {
+            let there: bool = sqlx::query_scalar("SELECT s.synced_version >= p.files_version FROM project_sandboxes s JOIN projects p ON p.id = s.project_id WHERE s.project_id = $1")
+                .bind(project_id)
+                .fetch_one(&self.pool)
+                .await?;
+            if there || started.elapsed() >= FOR_THE_NEWEST_FILES {
+                return Ok(());
+            }
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    }
+
+    async fn what_went_wrong(&self, project_id: Uuid) -> Option<String> {
+        let started: Option<bool> = sqlx::query_scalar("SELECT devserver_process IS NOT NULL FROM project_sandboxes WHERE project_id = $1").bind(project_id).fetch_optional(&self.pool).await.ok()?;
+        if started != Some(true) {
+            return None;
+        }
+        match queue_and_wait_run(&self.pool, project_id, &[APP_LOG_COMMAND.to_string()], FOR_THE_LOG, true).await {
+            Ok(CommandStatus::Completed { exit_code: Some(0), output, .. }) => last_error(&output),
+            other => {
+                tracing::info!(%project_id, ?other, "an app's log wasn't read");
+                None
+            }
+        }
+    }
+
+    async fn visit(&self, project_id: Uuid, visit: AppVisit, seen_on: Viewport) -> Result<AppCheck, String> {
+        let mut looks = self.opener.open(visit).await?;
+        if looks.iter().any(broke) {
+            if let Some(printed) = self.what_went_wrong(project_id).await {
+                for look in looks.iter_mut().filter(|look| broke(look)) {
+                    look.failed = why_not_open(look).map(|why| format!("{why}. The app printed: {printed}"));
+                }
+            }
+        }
         if !looks.is_empty() && looks.iter().all(|look| asks_who_you_are(look)) {
             return Err(NOT_OPENED_HERE.to_string());
         }
@@ -92,6 +140,21 @@ impl AppPages {
 
 fn asks_who_you_are(look: &PageLook) -> bool {
     matches!(look.status, Some(401 | 403))
+}
+
+fn broke(look: &PageLook) -> bool {
+    look.failed.is_none() && look.status.is_some_and(|status| status >= 500)
+}
+
+fn last_error(printed: &str) -> Option<String> {
+    static COLOURS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*m").expect("a valid pattern"));
+    static NAMES_AN_ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\S.*?error\b.*?:|^\w*(Error|Exception)\b").expect("a valid pattern"));
+    let plain = COLOURS.replace_all(printed, "");
+    let lines: Vec<&str> = plain.lines().collect();
+    let at = lines.iter().rposition(|line| NAMES_AN_ERROR.is_match(line))?;
+    let where_it_is = lines[at + 1..].iter().take_while(|line| line.starts_with([' ', '\t'])).map(|line| line.trim()).filter(|line| line.contains("src/") && !line.contains("node_modules"));
+    let told: Vec<&str> = std::iter::once(lines[at].trim()).chain(where_it_is).take(LINES_WITH_AN_ERROR).collect();
+    Some(told.join(", ").chars().take(ERROR_SHOWN).collect())
 }
 
 fn why_not_open(look: &PageLook) -> Option<String> {
@@ -209,6 +272,20 @@ mod tests {
         assert_eq!(only(PageLook { errors: vec!["total is not defined".into()], text: String::new(), ..page("/") }), [PageProblem::ScriptError { error: "total is not defined".into() }]);
         assert_eq!(only(PageLook { text: String::new(), ..page("/") }), [PageProblem::Empty]);
         assert_eq!(only(PageLook { wider_by: 120.0, sticks_out: vec!["table".into()], ..page("/") }), [PageProblem::WiderThanScreen { sticks_out: vec!["table".into()] }]);
+    }
+
+    #[test]
+    fn the_last_error_the_app_printed_is_told_with_its_own_files() {
+        let printed = "VITE ready\nError: an old one\n    at old (src/old.ts:1:1)\n500 GET /\n\
+            \u{1b}[31m[500] GET /laporan\u{1b}[39m\n\u{1b}[31mTypeError: Cannot read properties of undefined (reading 'total')\u{1b}[39m\n\
+            \u{20}   at Array.map (<anonymous>)\n    at load (/home/me/project/src/routes/laporan/+page.server.ts:12:9)\n\
+            \u{20}   at load_data (/home/me/project/node_modules/@sveltejs/kit/src/runtime/server/page/load_data.js:9:1)\n9:21:24 PM [vite] (ssr) page reload src/env.ts\n";
+        assert_eq!(last_error(printed).as_deref(), Some("TypeError: Cannot read properties of undefined (reading 'total'), at load (/home/me/project/src/routes/laporan/+page.server.ts:12:9)"));
+        assert_eq!(
+            last_error("9:21 PM [vite] Internal server error: Failed to resolve import \"$lib/Cart.svelte\" from \"src/routes/+page.svelte\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: /home/me/project/src/routes/+page.svelte:3:18\n").as_deref(),
+            Some("9:21 PM [vite] Internal server error: Failed to resolve import \"$lib/Cart.svelte\" from \"src/routes/+page.svelte\". Does the file exist?, File: /home/me/project/src/routes/+page.svelte:3:18")
+        );
+        assert_eq!(last_error("VITE ready\n500 GET /\n"), None);
     }
 
     #[test]

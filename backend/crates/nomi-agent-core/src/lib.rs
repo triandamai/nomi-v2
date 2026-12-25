@@ -49,6 +49,8 @@ pub mod memory_settings;
 pub mod mention;
 pub mod notification;
 pub mod only_looking;
+pub mod what_was_asked;
+mod when_to_think;
 pub mod permissions;
 pub mod personal_crew;
 pub use nomi_tools_personality::store as personality;

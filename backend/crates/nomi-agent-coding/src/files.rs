@@ -19,6 +19,7 @@ use nomi_agent_core::{ContentBlock, FileWriteEntry, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
+use crate::badge;
 use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
 
 /// Largest text file Koda or the editor may save (source files).
@@ -561,6 +562,16 @@ async fn note_first_page(conn: &mut PgConnection, project_id: Uuid, paths: &[&st
     }
 }
 
+async fn with_the_badge(storage: &ProjectStore, project_id: Uuid, path: &str, content: String) -> Result<String, String> {
+    if !path.ends_with(".html") {
+        return Ok(content);
+    }
+    match read_body(storage, project_id, path).await? {
+        Some(FileBody::Text(before)) => Ok(badge::kept(&before, content)),
+        _ => Ok(content),
+    }
+}
+
 pub async fn write_file_typed(
     conn: &mut PgConnection,
     storage: &ProjectStore,
@@ -572,7 +583,8 @@ pub async fn write_file_typed(
     let mut held = hold_files(conn, ctx.project_id).await?;
     refuse_unseen(&mut held, ctx.project_id, &[path]).await?;
     refuse_rewrite(storage, ctx.project_id, path, content).await?;
-    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, content).await {
+    let content = with_the_badge(storage, ctx.project_id, path, content.to_string()).await?;
+    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, &content).await {
         Ok(prev) => prev,
         Err(e) => {
             tracing::error!(project_id = %ctx.project_id, %path, error = %e, "write_file failed");
@@ -584,7 +596,7 @@ pub async fn write_file_typed(
     note_first_page(conn, ctx.project_id, &[path]).await;
     Ok(FileWriteResult {
         path: path.to_string(),
-        content: content.to_string(),
+        content,
         previous_content,
     })
 }
@@ -712,8 +724,9 @@ pub async fn write_files_typed(
             return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
         }
     }
-    for (path, content) in batch.iter().filter(|(path, _)| existing.contains(path)) {
+    for (path, content) in batch.iter_mut().filter(|(path, _)| existing.contains(path)) {
         refuse_rewrite(storage, project_id, path, content).await?;
+        *content = with_the_badge(storage, project_id, path, std::mem::take(content)).await?;
     }
     for (path, content) in &batch {
         match nomi_usage::entitlements::check_file_write(&mut *held, project_id, path, content.len() as i64).await {
@@ -864,6 +877,7 @@ pub async fn edit_file_typed(
         (1, _) | (_, true) => current.replace(&req.old_string, &req.new_string),
         (n, false) => return Err(format!("old_string is in {} {n} times. Add surrounding lines to make it unique, or set replace_all.", req.path)),
     };
+    let updated = badge::kept(&current, updated);
     save_file(&mut held, storage, ctx.project_id, &req.path, &updated).await?;
     bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
     held.commit().await.map_err(|e| e.to_string())?;

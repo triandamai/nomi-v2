@@ -12,6 +12,7 @@ pub mod file_notes;
 pub mod redact;
 mod crew;
 mod user_message;
+mod thinking_words;
 
 pub use types::*;
 pub use crew::{asked_by, current_crew_member};

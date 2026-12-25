@@ -562,9 +562,11 @@ async fn run_agent_turn_in_reply(
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
         }
+        let mut heard_the_person = false;
         if building {
             let run = crate::steer::Run { session_id, job_id: turn_job_id, first_step: turn_idx == 0 };
             if crate::steer::into_this_step(conn, &run, &mut messages, worklog.as_deref_mut()).await? {
+                heard_the_person = true;
                 if let Some((publisher, _)) = mqtt {
                     let _ = publisher.publish(session_id, &StreamEnvelope::QueueChanged).await;
                 }
@@ -587,12 +589,13 @@ async fn run_agent_turn_in_reply(
             tracing::debug!(%session_id, trimmed, "trimmed older tool results to keep the request small");
         }
 
+        let step = crate::when_to_think::Step { agent, part, effort: reasoning_effort, first: turn_idx == 0, heard_the_person, messages: &messages };
         let request = LlmRequest {
             system: Some(system_prompt.clone()),
             messages: messages.clone(),
             tools: tools.clone(),
             max_tokens,
-            enable_reasoning: true,
+            enable_reasoning: step.needs_thinking(),
             reasoning_effort,
         };
 

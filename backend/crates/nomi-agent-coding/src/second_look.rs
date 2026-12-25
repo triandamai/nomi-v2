@@ -1,18 +1,11 @@
 use std::time::Duration;
 
-use sqlx::PgConnection;
-use uuid::Uuid;
-
 use nomi_agent_core::app_check::AppCheck;
 use nomi_agent_core::crew::INSPECTOR_AGENT_TYPE;
-use nomi_agent_core::locale::Locale;
-use nomi_agent_core::{nomi_soul, plan_parts};
+use nomi_agent_core::nomi_soul;
 use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole, UNREQUESTED_THINKING_ALLOWANCE};
 
 const LOOKS_AT_MOST: Duration = Duration::from_secs(60);
-const LATEST_ASKS: i64 = 6;
-const ASK_SHOWN: usize = 2_000;
-const PLAN_SHOWN: usize = 6_000;
 const PAGE_SHOWN: usize = 1_500;
 const PAGES_SHOWN: usize = 14;
 const MOST_FINDINGS: usize = 5;
@@ -20,20 +13,6 @@ const FINDINGS_MAX_TOKENS: u32 = 500;
 
 fn first(text: &str, chars: usize) -> String {
     text.trim().chars().take(chars).collect()
-}
-
-pub async fn what_was_asked(conn: &mut PgConnection, session_id: Uuid) -> Result<String, sqlx::Error> {
-    let mut asked: Vec<String> = sqlx::query_scalar("SELECT content FROM messages WHERE session_id = $1 AND sender_channel_identity_id IS NOT NULL AND NOT is_notice ORDER BY created_at DESC LIMIT $2")
-        .bind(session_id)
-        .bind(LATEST_ASKS)
-        .fetch_all(&mut *conn)
-        .await?;
-    asked.reverse();
-    let mut text = asked.iter().map(|ask| format!("- {}", first(ask, ASK_SHOWN))).collect::<Vec<_>>().join("\n");
-    if let Some(plan) = plan_parts::current(conn, session_id).await? {
-        text.push_str(&format!("\n\nThe plan they agreed to:\n{}", first(&plan_parts::as_text(&plan.title, &plan.parts, Locale::En), PLAN_SHOWN)));
-    }
-    Ok(text)
 }
 
 pub async fn look(provider: &dyn LlmProvider, asked: &str, left_out: &[String], app: &AppCheck) -> Vec<String> {

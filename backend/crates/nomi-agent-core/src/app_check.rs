@@ -31,7 +31,7 @@ impl Viewport {
         }
     }
 
-    fn named(self) -> &'static str {
+    pub fn named(self) -> &'static str {
         match self {
             Viewport::Phone => "on a phone",
             Viewport::Desktop => "on a computer",
@@ -110,6 +110,10 @@ pub struct PageCheck {
 impl PageCheck {
     pub fn ok(&self) -> bool {
         self.problems.is_empty()
+    }
+
+    pub fn does_not_open(&self) -> bool {
+        self.problems.iter().any(|problem| matches!(problem, PageProblem::DoesNotOpen { .. }))
     }
 
     pub fn as_media(&self) -> Option<ToolMedia> {
