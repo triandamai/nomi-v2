@@ -599,7 +599,7 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (!body) {
+		if (!body || !('twitter_card' in body)) {
 			this.brandingFailed = true;
 			return;
 		}
@@ -634,7 +634,7 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (body) this.takeBranding(body);
+		if (body && 'twitter_card' in body) this.takeBranding(body);
 		toasts.show({ kind: 'success', title: m.branding_saved() });
 		await invalidate('app:workspace-project');
 	};

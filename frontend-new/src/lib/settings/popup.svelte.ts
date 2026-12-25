@@ -29,7 +29,12 @@ export const settingsPage = {
 };
 
 async function refreshed(app: Promise<void>) {
-	await app;
+	try {
+		await app;
+	} catch (error) {
+		if (error instanceof Error && error.message === 'navigation aborted') return;
+		throw error;
+	}
 	settingsPopup.unsaved = false;
 	await settingsPopup.reload?.();
 }
@@ -39,6 +44,12 @@ export const invalidateAll = () => refreshed(invalidateAppAll());
 
 export async function refreshInBackground(dependency: string) {
 	if (navigating.to) return;
-	await invalidateApp(dependency);
+	try {
+		await invalidateApp(dependency);
+	} catch (error) {
+		if (error instanceof Error && error.message === 'navigation aborted') return;
+		throw error;
+	}
+	if (navigating.to) return;
 	await settingsPopup.reload?.();
 }

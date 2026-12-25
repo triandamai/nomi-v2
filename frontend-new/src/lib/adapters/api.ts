@@ -658,6 +658,8 @@ export type SandboxStatus = {
 	state: string;
 	phase: 'idle' | 'waking' | 'running' | 'stopping' | 'stopped' | 'error';
 	preview_url: string | null;
+	/** Opens a private preview on its own host; the server turns it into the address and keeps it. */
+	preview_grant?: string | null;
 	error: string | null;
 	/** False while the crew hasn't finished a first build: nothing is started until it has. */
 	preview_ready?: boolean;
