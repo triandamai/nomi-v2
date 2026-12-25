@@ -7,6 +7,7 @@
 	import type { Article, SupportKey } from '$lib/admin/api';
 	import { helpKind } from '$lib/settings/help';
 	import { dateTime, full } from '$lib/admin/format';
+	import { reasonLabel, reportedApps } from '$lib/admin/reports';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import FilterBar from '$lib/ds/admin/FilterBar.svelte';
@@ -26,6 +27,8 @@
 	const language = getLocale();
 	const canWrite = $derived(can(data.access, 'support', 'write'));
 	const canManage = $derived(can(data.access, 'support', 'manage'));
+
+	const reported = $derived(data.reports.ok ? reportedApps(data.reports.data.reports ?? []) : []);
 
 	const articleColumns: TableColumn<Article>[] = [
 		{ key: 'title', label: m.admin_col_title(), sort: (row) => row.title },
@@ -79,6 +82,36 @@
 		{/each}
 	{:else}
 		<LoadFailed title={m.help_load_failed()} problem={data.messages.problem} />
+	{/if}
+</section>
+
+<section aria-label={m.admin_reported_apps()} class="flex flex-col gap-3">
+	<SectionLabel label={m.admin_reported_apps()} count={data.reports.ok ? reported.filter((app) => app.open).length : undefined} />
+	<Outcome {form} action="closeApp" done={m.admin_reported_done()} failed={m.admin_reported_close_failed()} />
+	{#if !data.reports.ok}
+		<LoadFailed title={m.admin_reported_failed()} problem={data.reports.problem} />
+	{:else if reported.length === 0}
+		<p class="text-ui text-text-3">{m.admin_reported_empty()}</p>
+	{:else}
+		<ul class="flex flex-col rounded-md outline -outline-offset-1 outline-border">
+			{#each reported as app (app.share)}
+				<li class={['flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-3 last:border-b-0', !app.open && 'opacity-60']}>
+					<span class="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+						<a href="/admin/projects/{app.projectId}" class="rounded-xs text-ui font-medium text-text outline-offset-2 hover:underline">{app.project}</a>
+						<span class="text-ui text-text-2">{app.reasons.map(reasonLabel).join(', ')}</span>
+						<span class="text-label text-text-3">{m.admin_reported_times({ count: full(app.count, language), when: dateTime(app.last, language) })}</span>
+					</span>
+					{#if !app.open}
+						<Tag kind="neutral" label={m.admin_reported_closed()} />
+					{:else if canManage}
+						<form method="POST" action="?/closeApp" use:enhance>
+							<input type="hidden" name="id" value={app.share} />
+							<Button label={m.admin_reported_close()} variant="ghost-danger" type="submit" aria-label={m.admin_reported_close_named({ name: app.project })} />
+						</form>
+					{/if}
+				</li>
+			{/each}
+		</ul>
 	{/if}
 </section>
 

@@ -7066,5 +7066,19 @@
 	"share_try_reported": "Link sebelumnya ditutup karena ada yang melaporkannya.",
 	"share_try_staff": "Tim Nomi menutup linkmu. Hubungi kami kalau ini keliru.",
 	"share_try_not_yet": "Aplikasi ini belum bisa dibagikan.",
-	"admin_cfg_hosting_share_domain": "Domain untuk pratinjau yang dibagikan (terpisah dari domain Nomi)"
+	"admin_cfg_hosting_share_domain": "Domain untuk pratinjau yang dibagikan (terpisah dari domain Nomi)",
+	"admin_reported_apps": "Aplikasi yang dilaporkan",
+	"admin_reported_empty": "Belum ada aplikasi yang dilaporkan.",
+	"admin_reported_failed": "Laporan tidak bisa dimuat",
+	"admin_reported_times": "{count} laporan, terakhir {when}",
+	"admin_reported_close": "Tutup link",
+	"admin_reported_close_named": "Tutup link ke {name}",
+	"admin_reported_closed": "Sudah ditutup",
+	"admin_reported_done": "Link sudah ditutup. Link baru belum bisa dibuat untuk sementara.",
+	"admin_reported_close_failed": "Link tidak bisa ditutup",
+	"admin_reported_spam": "Spam atau penipuan",
+	"admin_reported_abuse": "Kasar atau melecehkan",
+	"admin_reported_personal_info": "Data pribadi",
+	"admin_reported_illegal": "Melanggar hukum",
+	"admin_reported_other": "Alasan lain"
 }

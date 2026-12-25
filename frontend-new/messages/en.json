@@ -7066,5 +7066,19 @@
 	"share_try_reported": "Your last link was closed because people reported it.",
 	"share_try_staff": "The Nomi team closed your link. Contact us if that isn’t right.",
 	"share_try_not_yet": "This app can’t be shared yet.",
-	"admin_cfg_hosting_share_domain": "Domain for shared previews (apart from Nomi’s own)"
+	"admin_cfg_hosting_share_domain": "Domain for shared previews (apart from Nomi’s own)",
+	"admin_reported_apps": "Reported apps",
+	"admin_reported_empty": "Nobody has reported a shared app.",
+	"admin_reported_failed": "The reports couldn’t be loaded",
+	"admin_reported_times": "{count} reports, last on {when}",
+	"admin_reported_close": "Close link",
+	"admin_reported_close_named": "Close the link to {name}",
+	"admin_reported_closed": "Closed",
+	"admin_reported_done": "The link is closed. A new one can’t be made for it for now.",
+	"admin_reported_close_failed": "The link couldn’t be closed",
+	"admin_reported_spam": "Spam or a scam",
+	"admin_reported_abuse": "Abusive or harassing",
+	"admin_reported_personal_info": "Personal data",
+	"admin_reported_illegal": "Against the law",
+	"admin_reported_other": "Other"
 }
