@@ -69,10 +69,7 @@ async fn main() {
         database_url,
         project_storage,
     }));
-    let ended = tokio::select! {
-        ended = running => ended,
-        _ = shutdown::asked_to_stop() => return shutdown::wind_down(std::future::ready(())).await,
-    };
+    let Some(ended) = shutdown::run_until_asked_to_stop(running).await else { return };
     tracing::error!(worker_loop = ended, "worker: a loop stopped; exiting so the worker restarts");
     std::process::exit(1);
 }
