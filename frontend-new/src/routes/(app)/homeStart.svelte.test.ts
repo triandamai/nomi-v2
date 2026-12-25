@@ -4,6 +4,9 @@ import { render } from 'vitest-browser-svelte';
 import HomeMain from './HomeMain.svelte';
 import { MemberStore, type MemberData } from './memberStore.svelte';
 
+const pictures = vi.hoisted((): Record<string, string> => ({}));
+vi.mock('$lib/home/pictures', () => ({ examplePicture: (key: string) => pictures[key] }));
+
 const data: MemberData = {
 	person: { name: 'Budi Santoso', firstName: 'Budi' },
 	usage: null,
@@ -47,5 +50,17 @@ describe('Home, the first time', () => {
 			await page.getByRole('button', { name: label }).click();
 			expect((box().element() as HTMLTextAreaElement).value.startsWith(start)).toBe(true);
 		}
+	});
+
+	it('an example with a picture shows what came out first, and fills the box when chosen', async () => {
+		pictures.till = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+		await render(HomeMain, { store: new MemberStore(data) });
+		await page.getByRole('button', { name: 'Coffee shop checkout' }).click();
+		await expect.element(page.getByRole('img', { name: 'Coffee shop checkout, made by Koda' })).toBeVisible();
+		expect((box().element() as HTMLTextAreaElement).value).toBe('');
+		await page.getByRole('button', { name: 'Start from this' }).click();
+		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+		expect((box().element() as HTMLTextAreaElement).value.startsWith('Build a checkout app')).toBe(true);
+		delete pictures.till;
 	});
 });

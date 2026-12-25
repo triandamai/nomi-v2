@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { JOURNEY_PROMPTS, MOMENTS, checkJourneys, checkShop, formatJourneys, pagesOf, runJourney } from './journey.mjs';
+import { EXAMPLES, JOURNEY_PROMPTS, MOMENTS, checkJourneys, checkShop, formatJourneys, makeExamples, pagesOf, runJourney } from './journey.mjs';
 
 const seconds = { first_word: 4, opened: 6, preview_running: 90, first_page: 200, first_version: 600, first_link: null };
 const journey = (changes = {}) => ({ id: 'kasir', prompt: 'Bikin web kasir', seconds, stops: 2, costUsd: 0.4, pages: [{ path: '/', opens: true }], error: null, ...changes });
@@ -10,6 +10,19 @@ describe('the journey from prompt to first version', () => {
 	it('runs the six prompts', () => {
 		assert.equal(JOURNEY_PROMPTS.length, 6);
 		assert.equal(JOURNEY_PROMPTS[0].prompt, 'Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian');
+	});
+
+	it('the_examples_on_home_are_built_from_the_sentences_home_shows', () => {
+		assert.deepEqual(EXAMPLES.map(({ id }) => id), ['till', 'booking', 'invoice', 'catalogue']);
+		assert.match(EXAMPLES[0].prompt, /^Buat aplikasi kasir untuk warung kopi/);
+	});
+
+	it('only_an_example_that_works_gets_its_picture_on_home', async () => {
+		const drawn = [];
+		const run = async ({ id }) => journey({ id, projectId: `p-${id}`, pages: [{ path: '/', opens: id !== 'invoice' }] });
+		const journeys = await makeExamples({ run, draw: async (projectId, id) => drawn.push([projectId, id]) });
+		assert.equal(journeys.length, 4);
+		assert.deepEqual(drawn, [['p-till', 'till'], ['p-booking', 'booking'], ['p-catalogue', 'catalogue']]);
 	});
 
 	it('a_slower_run_fails_against_the_baseline', () => {

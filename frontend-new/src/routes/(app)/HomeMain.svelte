@@ -17,7 +17,8 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
-	import { appExamples } from '$lib/home/examples';
+	import { appExamples, type AppExample } from '$lib/home/examples';
+	import ExamplePeek from './ExamplePeek.svelte';
 	import HomeRecentDrawer from './HomeRecentDrawer.svelte';
 	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
@@ -264,9 +265,18 @@
 		event.currentTarget.value = '';
 	}
 
+	let looking = $state.raw<AppExample | null>(null);
+
 	function pickStarter(item: StarterChipItem) {
-		track('home.starter_click', { starter_key: examples.find((one) => one.label === item.label)?.key ?? 'starter', agent: item.agent, mode: 'app' });
-		draft = item.prompt;
+		const example = examples.find((one) => one.label === item.label);
+		track('home.starter_click', { starter_key: example?.key ?? 'starter', agent: item.agent, mode: 'app' });
+		if (example?.picture) looking = example;
+		else startFrom(item.prompt);
+	}
+
+	function startFrom(prompt: string) {
+		looking = null;
+		draft = prompt;
 		composerMode = 'web';
 		store.submitError = null;
 		composerEl?.focus();
@@ -656,6 +666,10 @@
 			<div class="hm-starters">
 				<StarterChips items={starters} ariaLabel={m.home_starters_aria()} onpick={pickStarter} />
 			</div>
+			{#if looking}
+				{@const example = looking}
+				<ExamplePeek {example} onuse={() => startFrom(example.prompt)} onclose={() => (looking = null)} />
+			{/if}
 
 			{#if mentionMatches.length > 0}
 				<div class="hm-mention-list" role="listbox" aria-label="Crew mentions">

@@ -4,6 +4,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const JOURNEY_PROMPTS = JSON.parse(readFileSync(new URL('./journey-prompts.json', import.meta.url), 'utf8'));
+const HOME_WORDS = JSON.parse(readFileSync(new URL('../../frontend-new/messages/id.json', import.meta.url), 'utf8'));
+const HOME_PICTURES = fileURLToPath(new URL('../../frontend-new/src/lib/home/pictures/', import.meta.url));
+export const EXAMPLES = ['till', 'booking', 'invoice', 'catalogue'].map((id) => ({ id, prompt: HOME_WORDS[`home_example_${id}_prompt`] }));
 export const MOMENTS = ['first_word', 'opened', 'preview_running', 'first_page', 'first_version', 'first_link'];
 
 const SLOWER = 1.2;
@@ -91,6 +94,7 @@ export async function runJourney(client, { id, prompt, photo, shop }, { openPage
 	const times = new Map(measured.moments.map((row) => [row.moment, row.seconds]));
 	return {
 		id,
+		projectId,
 		prompt,
 		seconds: Object.fromEntries(MOMENTS.map((moment) => [moment, times.get(moment) ?? null])),
 		stops: measured.stops,
@@ -151,14 +155,24 @@ export async function pageOpener(client, picturesDir) {
 	const browser = await chromium.launch();
 	const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 	await context.route(`${client.baseUrl}/**`, (route) => route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${client.token}` } }));
-	const openPages = async (projectId, paths, id) => {
+	const addressOf = async (projectId, path) => {
 		const base = await client.previewBase(projectId);
+		return `${base}${path === '/' && base.endsWith('/preview') ? '/index.html' : path}`;
+	};
+	const draw = async (projectId, id) => {
+		const tab = await context.newPage();
+		await tab.goto(await addressOf(projectId, '/'), { waitUntil: 'networkidle', timeout: 30_000 });
+		mkdirSync(HOME_PICTURES, { recursive: true });
+		await tab.screenshot({ path: join(HOME_PICTURES, `${id}.jpg`), type: 'jpeg', quality: 82 });
+		await tab.close();
+	};
+	const openPages = async (projectId, paths, id) => {
 		const pages = [];
 		for (const path of paths) {
 			const tab = await context.newPage();
 			let crashed = false;
 			tab.on('pageerror', () => (crashed = true));
-			const answer = await tab.goto(`${base}${path === '/' && base.endsWith('/preview') ? '/index.html' : path}`, { waitUntil: 'load', timeout: 30_000 }).catch(() => null);
+			const answer = await tab.goto(await addressOf(projectId, path), { waitUntil: 'load', timeout: 30_000 }).catch(() => null);
 			await tab.waitForTimeout(1500);
 			const words = await tab.evaluate(() => document.body?.innerText.trim().length ?? 0).catch(() => 0);
 			const picture = join(picturesDir, id, `${path.replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'home'}.png`);
@@ -169,7 +183,31 @@ export async function pageOpener(client, picturesDir) {
 		}
 		return pages;
 	};
-	return { openPages, close: () => browser.close() };
+	return { openPages, draw, close: () => browser.close() };
+}
+
+export async function makeExamples({ run, draw }) {
+	const journeys = [];
+	for (const example of EXAMPLES) {
+		const journey = await run(example);
+		if (checkJourneys({ journeys: [journey] }).failures.length === 0) await draw(journey.projectId, example.id);
+		journeys.push(journey);
+	}
+	return journeys;
+}
+
+export async function runExamplesSuite(client, opts, account) {
+	await becomeAdmin(client, account);
+	const opener = await pageOpener(client, join(opts.outDir, 'examples'));
+	try {
+		const journeys = await makeExamples({ run: (example) => runJourney(client, example, { openPages: opener.openPages }), draw: opener.draw });
+		const { failures } = checkJourneys({ journeys });
+		console.log(`\n${formatJourneys({ journeys })}\nPictures for Home: ${HOME_PICTURES}`);
+		for (const line of failures) console.error(line);
+		return failures.length === 0;
+	} finally {
+		await opener.close();
+	}
 }
 
 export async function runJourneySuite(client, opts, account) {

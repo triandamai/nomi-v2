@@ -7075,5 +7075,8 @@
 	"away_asked": "While you were away, Koda stopped to ask you something.",
 	"help_about_project": "About {project}",
 	"help_about_project_off": "Leave the project out",
-	"note_help_stopped": "In {project}, Koda stopped three times in a row before it was done."
+	"note_help_stopped": "In {project}, Koda stopped three times in a row before it was done.",
+	"home_example_made": "{label}, made by Koda",
+	"home_example_from": "Koda made this from one message:",
+	"home_example_use": "Start from this"
 }

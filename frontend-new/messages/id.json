@@ -7075,5 +7075,8 @@
 	"away_asked": "Selama kamu pergi, Koda berhenti untuk bertanya padamu.",
 	"help_about_project": "Tentang {project}",
 	"help_about_project_off": "Lepas proyeknya",
-	"note_help_stopped": "Di proyek {project}, Koda tiga kali berturut-turut berhenti sebelum selesai."
+	"note_help_stopped": "Di proyek {project}, Koda tiga kali berturut-turut berhenti sebelum selesai.",
+	"home_example_made": "{label}, buatan Koda",
+	"home_example_from": "Koda membuat ini dari satu pesan:",
+	"home_example_use": "Mulai dari ini"
 }
