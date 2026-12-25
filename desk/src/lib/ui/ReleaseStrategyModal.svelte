@@ -129,7 +129,7 @@
 							<text x="198" y="40" font-size="13" font-weight="600" fill="var(--nm-accent)">Nomi (platform)</text>
 							<text x="198" y="58" font-size="12" class="mono" fill="var(--nm-text)">vX.Y.Z* (.patchN / .hotfixN)</text>
 							<text x="466" y="40" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">staging.yml / release.yml</text>
-							<text x="466" y="58" font-size="12" fill="var(--nm-text-2)">backend, frontend-new (+ gallery, refs in production)</text>
+							<text x="466" y="58" font-size="12" fill="var(--nm-text-2)">backend, web app (+ gallery, refs)</text>
 
 							<rect x="184" y="82" width="564" height="54" rx="8" fill="var(--crew-tara-bg)" stroke="var(--crew-tara-ink)" />
 							<text x="198" y="104" font-size="13" font-weight="600" fill="var(--crew-tara-ink)">Desk (desk)</text>
