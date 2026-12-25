@@ -388,7 +388,8 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob, lease: &queue::
                 )
                 .await;
             nomi_server::ask_built::announce(&turns.pool, &turns.mqtt, claimed.id, claimed.session_id).await;
-            if let Some(message_id) = outcome.message_id {
+            let own_fix = queue::is_own_fix(&turns.pool, claimed.id).await.unwrap_or(false);
+            if let (Some(message_id), false) = (outcome.message_id, own_fix) {
                 nomi_server::user_events::announce_chat_reply(&turns.pool, &turns.mqtt, user_id, claimed.session_id, message_id, &outcome.reply);
             }
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, claimed.session_id, user_id, nomi_turn::activity::Ended::Completed).await;

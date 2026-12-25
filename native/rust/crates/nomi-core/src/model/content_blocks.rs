@@ -98,6 +98,13 @@ pub enum ContentBlock {
     Notice {
         text: Option<String>,
     },
+    BuildReady {
+        version: i64,
+        first: bool,
+        pages: Vec<String>,
+        left_out: Vec<String>,
+        problems: Vec<String>,
+    },
     RunFailed,
     Unknown {
         raw_kind: String,
@@ -181,6 +188,7 @@ fn parse_single_block(block: &Map<String, Value>) -> Vec<ContentBlock> {
         "questions" => {
             parse_questions(block).map(|payload| vec![ContentBlock::Questions { payload }])
         }
+        "build_ready" => parse_build_ready(block).map(|b| vec![b]),
         "run_failed" => Some(vec![ContentBlock::RunFailed]),
         "summary" => Some(vec![ContentBlock::Notice { text: None }]),
         "project_event" => Some(vec![ContentBlock::Notice {
@@ -265,6 +273,33 @@ fn parse_file_writes(block: &Map<String, Value>) -> Option<Vec<ContentBlock>> {
         }
     }
     Some(parsed)
+}
+
+fn parse_build_ready(block: &Map<String, Value>) -> Option<ContentBlock> {
+    let pages = block
+        .get("pages")?
+        .as_array()?
+        .iter()
+        .filter_map(|page| str_field(page.as_object()?, "name").map(str::to_owned))
+        .collect();
+    Some(ContentBlock::BuildReady {
+        version: block.get("version").and_then(Value::as_i64)?,
+        first: block.get("first").and_then(Value::as_bool).unwrap_or(false),
+        pages,
+        left_out: lines(block, "left_out"),
+        problems: lines(block, "problems"),
+    })
+}
+
+fn lines(block: &Map<String, Value>, key: &str) -> Vec<String> {
+    block
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn parse_questions(block: &Map<String, Value>) -> Option<Value> {
@@ -514,6 +549,7 @@ pub fn phase_activity(phase: &str, detail: Option<&str>) -> String {
             .map(|d| format!("running {d}"))
             .unwrap_or_else(|| "running a command".to_owned()),
         "retrying" => "trying again".to_owned(),
+        "slow" => "still working on it".to_owned(),
         _ => "working".to_owned(),
     }
 }
@@ -533,6 +569,52 @@ fn capitalize(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NEW_CARDS: [&str; 3] = [
+        include_str!("../../../../../../backend/contracts/build/questions.json"),
+        include_str!("../../../../../../backend/contracts/build/plan.json"),
+        include_str!("../../../../../../backend/contracts/build/build-ready.json"),
+    ];
+
+    #[test]
+    fn draws_every_card_of_a_build() {
+        let blocks = parse_content_blocks(Some(&format!("[{}]", NEW_CARDS.join(","))));
+        assert_eq!(blocks.len(), 3);
+        let ContentBlock::Questions { payload } = &blocks[0] else {
+            panic!("{:?}", blocks[0]);
+        };
+        assert_eq!(
+            payload["questions"][0]["options"][0]["label"],
+            "Tunai + QRIS"
+        );
+        assert!(
+            matches!(&blocks[1], ContentBlock::Plan { title, .. } if title == "Kasir Warung Kopi")
+        );
+        assert_eq!(
+            blocks[2],
+            ContentBlock::BuildReady {
+                version: 12,
+                first: true,
+                pages: vec!["Menu".into()],
+                left_out: vec!["Stok bahan".into()],
+                problems: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_older_app_shows_text_for_every_new_card() {
+        for card in NEW_CARDS {
+            let mut newer: Value = serde_json::from_str(card).unwrap();
+            newer["kind"] = "from_a_newer_nomi".into();
+            assert_eq!(
+                parse_content_blocks(Some(&format!("[{newer}]"))),
+                [ContentBlock::Unknown {
+                    raw_kind: "from_a_newer_nomi".into()
+                }]
+            );
+        }
+    }
 
     #[test]
     fn parses_file_writes_and_reasoning_blocks() {

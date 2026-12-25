@@ -45,6 +45,14 @@ sealed interface ContentBlock {
     /** Questions to answer by tapping options (`questions`). */
     data class Questions(val block: ai.nomi.feature.chat.views.Questions) : ContentBlock
 
+    data class BuildReady(
+        val version: Int,
+        val first: Boolean,
+        val pages: List<String>,
+        val leftOut: List<String>,
+        val problems: List<String>,
+    ) : ContentBlock
+
     /** A plain status/summary block whose full text is already in the message (no web-only widget). */
     data class Notice(val text: String?) : ContentBlock
 
@@ -82,6 +90,7 @@ private const val KIND_VIEW = "view"
 private const val KIND_TABLE = "table"
 private const val KIND_SUGGESTIONS = "suggestions"
 private const val KIND_QUESTIONS = "questions"
+private const val KIND_BUILD_READY = "build_ready"
 private const val KIND_RUN_FAILED = "run_failed"
 private const val KIND_SUMMARY = "summary"
 private const val KIND_PROJECT_EVENT = "project_event"
@@ -116,6 +125,7 @@ private fun parseBlock(block: JsonObject): List<ContentBlock> {
         // Follow-up suggestions draw with the native FollowUps view rather than falling back to a web-only card.
         KIND_SUGGESTIONS -> ai.nomi.feature.chat.views.parseView(JsonObject(block + ("view" to JsonPrimitive(KIND_SUGGESTIONS))))?.let { listOf(ContentBlock.View(it)) }
         KIND_QUESTIONS -> block.questions()?.let { listOf(ContentBlock.Questions(it)) }
+        KIND_BUILD_READY -> block.buildReady()?.let(::listOf)
         KIND_RUN_FAILED -> listOf(ContentBlock.RunFailed)
         KIND_SUMMARY -> listOf(ContentBlock.Notice(null))
         KIND_PROJECT_EVENT -> listOf(ContentBlock.Notice(block.string("text")))
@@ -165,6 +175,20 @@ private fun JsonObject.fileWrites(): List<ContentBlock>? {
     val files = this["files"] as? JsonArray ?: return null
     return files.mapNotNull { (it as? JsonObject)?.fileWrite() }
 }
+
+private fun JsonObject.buildReady(): ContentBlock.BuildReady? {
+    val pages = this["pages"] as? JsonArray ?: return null
+    return ContentBlock.BuildReady(
+        version = (this["version"] as? JsonPrimitive)?.intOrNull ?: return null,
+        first = (this["first"] as? JsonPrimitive)?.booleanOrNull == true,
+        pages = pages.mapNotNull { (it as? JsonObject)?.string("name") },
+        leftOut = strings("left_out"),
+        problems = strings("problems"),
+    )
+}
+
+private fun JsonObject.strings(key: String): List<String> =
+    (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { line -> line.isString }?.contentOrNull }
 
 private fun JsonObject.questions(): ai.nomi.feature.chat.views.Questions? {
     val questions = (this["questions"] as? JsonArray)?.mapNotNull { element ->

@@ -234,6 +234,11 @@ pub async fn claim_next(pool: &PgPool, lane: Lane) -> Result<Option<ClaimedJob>,
     }))
 }
 
+pub async fn is_own_fix(pool: &PgPool, job: Uuid) -> Result<bool, sqlx::Error> {
+    let origin: Option<Origin> = sqlx::query_scalar("SELECT origin FROM turn_jobs WHERE id = $1").bind(job).fetch_optional(pool).await?;
+    Ok(origin == Some(Origin::SelfFix))
+}
+
 pub async fn lane_of(pool: &PgPool, job_id: Uuid) -> Result<Lane, sqlx::Error> {
     let lane: Option<Lane> = sqlx::query_scalar("SELECT lane FROM turn_jobs WHERE id = $1").bind(job_id).fetch_optional(pool).await?;
     Ok(lane.unwrap_or(Lane::Chat))
