@@ -87,3 +87,13 @@ Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:
 - [METRICS.md](./METRICS.md) — How per-agent metrics are determined, parameters measured per turn, 3-layer accuracy verification, exact scoring formulas, regression thresholds, and the 12-agent canonical prompt set.
 - [baselines/baseline.md](./baselines/baseline.md) & [baselines/baseline.json](./baselines/baseline.json) — Recorded 12-agent baseline scores used for before/after `--baseline` comparison.
 
+## The load test
+`npm run load` starts one web server and three crew servers, lets everyone ask for an app within 8 seconds, kills one crew server after 20 seconds, and lets the AI provider refuse every call for 20 seconds halfway. The model is a stand-in that writes at the speed of a real one, so a run costs nothing. It passes when every build finishes, every agent worked at the same time and pages open in under a second.
+
+```bash
+(cd ../backend && cargo build -p nomi-app)
+createdb nomi_load
+LOAD_DATABASE_URL=postgres://nomi:nomi@localhost:5432/nomi_load npm run load -- --agents 75
+```
+
+Use a new, empty database for every run. A broker has to listen on `MQTT_BROKER_HOST` and `MQTT_BROKER_PORT`, and `EVAL_PSQL` opens the database when `psql` isn't installed here.

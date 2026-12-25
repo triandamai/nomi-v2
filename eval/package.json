@@ -8,8 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test eval.test.mjs suites/journey.test.mjs",
-    "test:all": "node --test eval.test.mjs suites/journey.test.mjs agy-llm.test.mjs sora-lab/evolution.test.mjs sora-lab/expert-votes.test.mjs sora-lab/tournament.test.mjs sora-lab/server.test.mjs sora-lab/integration.test.mjs sora-lab/sync.test.mjs ../scripts/taste_extract.test.mjs ../scripts/taste_verify.test.mjs",
+    "test": "node --test eval.test.mjs suites/journey.test.mjs load/load.test.mjs",
+    "test:all": "node --test eval.test.mjs suites/journey.test.mjs load/load.test.mjs agy-llm.test.mjs sora-lab/evolution.test.mjs sora-lab/expert-votes.test.mjs sora-lab/tournament.test.mjs sora-lab/server.test.mjs sora-lab/integration.test.mjs sora-lab/sync.test.mjs ../scripts/taste_extract.test.mjs ../scripts/taste_verify.test.mjs",
     "agy-llm": "node agy-llm.mjs",
     "agy-llm:check": "node agy-llm.mjs --check-auth",
     "sora-lab": "node sora-lab/cli.mjs",
@@ -23,6 +23,7 @@
     "bench:sora": "node cli.mjs --suite sora-fast --mode live --replicates 3 --judge",
     "bench:sora:full": "node cli.mjs --suite sora-full --mode live --replicates 3 --judge",
     "journey:live": "node cli.mjs --suite journey --mode live",
+    "load": "node load/run.mjs",
     "examples:live": "node cli.mjs --suite examples --mode live",
     "stack:up": "docker compose -f docker-compose.yml up -d --wait",
     "stack:up:mock": "docker compose -f docker-compose.yml --profile mock up -d --wait",
