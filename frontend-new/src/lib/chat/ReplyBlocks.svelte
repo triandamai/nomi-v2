@@ -24,6 +24,9 @@
 	import { clock } from './dates';
 	import { callJson } from './client';
 	import PlanBlock from './PlanBlock.svelte';
+	import type { BuildContext } from './build/context';
+	import PlanReview from './build/PlanReview.svelte';
+	import ReadyCard from './build/ReadyCard.svelte';
 	import type { PhoneFlows } from './phoneFlows.svelte';
 
 	type Props = {
@@ -45,6 +48,10 @@
 		sentAt?: string;
 		fresh?: boolean;
 		opening?: { seconds: number; onstay: () => void };
+		build?: BuildContext | null;
+		newestPlan?: boolean;
+		newestReady?: boolean;
+		looks?: boolean;
 		onOpenSourceFile?: (source: MediaSource) => void;
 	};
 	let {
@@ -66,6 +73,10 @@
 		sentAt = '',
 		fresh = false,
 		opening,
+		build = null,
+		newestPlan = true,
+		newestReady = true,
+		looks = false,
 		onOpenSourceFile,
 	}: Props = $props();
 
@@ -179,6 +190,19 @@
 					onApprove={status === 'pending' ? () => void decide(block, 'approve') : undefined}
 					onDeny={status === 'pending' ? () => void decide(block, 'deny') : undefined}
 				/>
+			{:else if block.kind === 'plan' && block.parts && build}
+				<PlanReview
+					{api}
+					title={block.title}
+					version={block.version}
+					parts={block.parts}
+					started={block.started}
+					newest={newestPlan}
+					canChange={build.canChange}
+					{phone}
+					onreload={() => onreload?.()}
+					onbuilt={() => build?.setMode('build')}
+				/>
 			{:else if block.kind === 'plan'}
 				<PlanBlock
 					{api}
@@ -193,6 +217,18 @@
 					{phone}
 					{flows}
 					{messageId}
+				/>
+			{:else if block.kind === 'ready'}
+				<ReadyCard
+					pages={block.pages}
+					leftOut={block.leftOut}
+					problems={block.problems}
+					first={block.first}
+					newest={newestReady}
+					onopen={(path) => build?.openPage(path)}
+					onPublish={build?.publish}
+					onLooks={looks && build?.canChange ? () => onsend(m.ready_looks_ask()) : undefined}
+					onRetry={build?.canChange ? () => onsend(m.ready_retry_ask({ problems: block.problems.join('; ') })) : undefined}
 				/>
 			{:else if block.kind === 'todo'}
 				<ProgressBlock kind="todo" title={m.todo_subject()} agent={block.agent} todoItems={block.items} />

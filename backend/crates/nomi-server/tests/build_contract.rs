@@ -97,7 +97,7 @@ fn every_contract_example_is_what_the_server_really_sends() {
         started_at: None,
     };
     same("queue", &Queue { asks: vec![ask(1, "next", Delivery::Next), ask(2, "queued", Delivery::After)], ahead: Some(2) });
-    same("plan", &ContentBlock::Plan { plan_id: id(3), agent_session_id: id(4), title: "Kasir Warung Kopi".into(), version: 1, parts: Some(parts()) });
+    same("plan", &ContentBlock::Plan { plan_id: id(3), agent_session_id: id(4), title: "Kasir Warung Kopi".into(), version: 1, parts: Some(parts()), started: false });
     same("plan-build-answer", &RunPlanResponse { user_message_id: id(5), turn_job_id: id(6) });
     same(
         "sandbox",

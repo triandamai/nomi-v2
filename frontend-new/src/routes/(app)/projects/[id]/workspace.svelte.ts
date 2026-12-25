@@ -1617,8 +1617,21 @@ export class Workspace {
 		this.waiting = others;
 		return this.removeAsk(this.asks.find((ask) => ask.message_id === messageId));
 	};
-	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { mode: this.chatMode, setMode: this.#setMode, openPage: this.openPage, waiting: this.waiting, mine: this.#mine, takeBack: this.#takeBack } : null);
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
+	readonly build = $derived<BuildContext | null>(
+		this.modes.build_order === 'build_first'
+			? {
+					mode: this.chatMode,
+					setMode: this.#setMode,
+					openPage: this.openPage,
+					waiting: this.waiting,
+					mine: this.#mine,
+					takeBack: this.#takeBack,
+					canChange: !this.viewer,
+					publish: this.deploy?.role === 'admin' && this.button.state === 'ready' ? () => (this.confirming = true) : undefined,
+				}
+			: null,
+	);
 	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
 	readonly shownAsks = $derived(this.build ? this.asks.filter((ask) => ask.state !== 'running' && ask.when === 'after').map((ask) => ({ ...ask, state: 'queued' as const })) : this.asks);
 	readonly line = $derived(askLine(this.shownAsks));

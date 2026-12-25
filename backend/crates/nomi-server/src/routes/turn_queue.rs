@@ -184,10 +184,14 @@ pub async fn remove(
         Some(message_id) => Some(super::message_delete::remove_only(&mut tx, message_id).await?),
         None => None,
     };
+    let plan_card = nomi_agent_core::plan_parts::yes_taken_back(&mut tx, session_id, job_id).await.map_err(failed)?;
     tx.commit().await.map_err(failed)?;
     if let Some(blobs) = blobs {
         super::message_delete::drop_blobs(blobs).await;
         crate::chat_events::messages_deleted(claims.sub, session_id, taken_back.into_iter().collect());
+    }
+    if let Some(card) = plan_card {
+        crate::chat_events::message_updated(claims.sub, session_id, card);
     }
     if let Some(publisher) = crate::project_events::publisher() {
         let _ = publisher.try_publish_to(&format!("chat/{session_id}/stream"), &nomi_realtime::StreamEnvelope::QueueChanged);

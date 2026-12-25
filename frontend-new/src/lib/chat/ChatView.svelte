@@ -366,6 +366,10 @@
 	const asking = $derived.by(() => (askingKey ? untrack(() => new Asking(questions?.questions ?? [])) : null));
 	const answering = $derived(asking && !asking.parked ? asking : null);
 	const answersSoFar = $derived(asking && questions ? answersText(questions.asked.map((question) => ({ question })), asking.answers) : '');
+	const newestWith = (kind: string) => messages.findLast((message) => message.content_blocks?.some((block) => block.kind === kind))?.id;
+	const newestPlanId = $derived(newestWith('plan'));
+	const newestReadyId = $derived(newestWith('build_ready'));
+	const canShowLooks = $derived(data.crew.rows.some((row) => row.name === 'Sora'));
 	const canBuildNow = $derived(offersBuild({ buildable, working: working || pending.length > 0, crew: data.crew.rows.map((row) => row.name), messages }));
 	const models = $derived(modelMenu(data.models, modelKey));
 	const modelLabel = $derived(models.flatMap((group) => group.models).find((option) => option.chosen)?.label ?? data.model?.label ?? data.models.current?.label);
@@ -1881,6 +1885,10 @@
 		onreload={() => fetchMessage(card.id)}
 		{chatId}
 		onanswer={() => field?.focus()}
+		{build}
+		newestPlan={card.id === newestPlanId}
+		newestReady={card.id === newestReadyId}
+		looks={canShowLooks}
 		onOpenSourceFile={openSourceFile}
 	/>
 {/snippet}
@@ -2601,6 +2609,10 @@
 								onanswer={() => field?.focus()}
 								sentAt={message.created_at}
 								fresh={!loadedAtStart.has(message.id)}
+								{build}
+								newestPlan={message.id === newestPlanId}
+								newestReady={message.id === newestReadyId}
+								looks={canShowLooks}
 								opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 								onOpenSourceFile={openSourceFile}
 							/>

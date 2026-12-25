@@ -8,4 +8,6 @@ export type BuildContext = {
 	waiting: WaitingMessages;
 	mine: (messageId: string) => boolean;
 	takeBack: (messageId: string) => Promise<boolean>;
+	canChange: boolean;
+	publish?: () => void;
 };

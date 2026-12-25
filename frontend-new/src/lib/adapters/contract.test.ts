@@ -41,7 +41,8 @@ const READ: Record<string, () => void> = {
 	},
 	plan: () => {
 		const plan = example<{ kind: string; plan_id: string; agent_session_id: string; title: string; version: number; parts: PlanParts }>('plan');
-		expect(drawn(plan)).toEqual([{ kind: 'plan', key: 'm1-0', planId: plan.plan_id, agentSessionId: plan.agent_session_id, title: plan.title, version: 1, parts: plan.parts }]);
+		expect(drawn(plan)).toEqual([{ kind: 'plan', key: 'm1-0', planId: plan.plan_id, agentSessionId: plan.agent_session_id, title: plan.title, version: 1, parts: plan.parts, started: false }]);
+		expect(drawn({ ...plan, started: true })).toMatchObject([{ started: true }]);
 	},
 	'preview-ready': () => expect(previewReady(example('preview-ready'))).toEqual({ version: 12, ok: true }),
 	'project-modes': () => expect(projectModes(example('project-modes'))).toEqual({ build_order: 'build_first', chat_mode: 'build' }),

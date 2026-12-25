@@ -109,6 +109,19 @@ async fn yes_goes_straight_to_koda_without_a_design_step(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_page_says_it_was_started_until_the_yes_is_taken_back(pool: PgPool) {
+    let planned = Planned::open(&pool).await;
+    let started = || async { sqlx::query_scalar::<_, Option<bool>>("SELECT (content_blocks->0->>'started')::bool FROM messages WHERE session_id = $1 AND content_blocks->0->>'kind' = 'plan'").bind(planned.session).fetch_one(&pool).await.unwrap() };
+    let (_, yes) = planned.build(1).await;
+    assert_eq!(started().await, Some(true), "so nobody presses it a second time");
+    let path = format!("/api/sessions/{}/queue/{}", planned.session, yes["turn_job_id"].as_str().unwrap());
+    assert_eq!(planned.app.send("DELETE", &path, &planned.budi, Value::Null).await.0, StatusCode::OK);
+    assert_eq!(started().await, None);
+    assert_eq!(planned.build(1).await.0, StatusCode::ACCEPTED);
+    assert_eq!(planned.jobs().await.len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn an_app_that_exists_keeps_its_name(pool: PgPool) {
     let planned = Planned::open(&pool).await;
     sqlx::query("UPDATE projects SET name = 'Kopi Teduh', version = 3 WHERE id = $1").bind(planned.project).execute(&pool).await.unwrap();

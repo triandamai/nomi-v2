@@ -1630,6 +1630,129 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 	});
 });
 
+describe('a plan in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const parts = {
+		purpose: 'Mencatat pesanan',
+		pages: [{ id: 'p1', name: 'Menu', detail: null, status: 'todo', why: null }],
+		data: 'Hanya kamu yang bisa melihat',
+		look: null,
+		not_included: [],
+		assumed: [],
+		technical: '',
+		existing: null,
+	};
+	const plan = (id: string, version: number, withParts = true) => ({
+		id,
+		sender: 'agent',
+		content: 'Rencana',
+		content_html: '',
+		content_blocks: [{ kind: 'plan', plan_id: `plan-${version}`, agent_session_id: 'a1', title: 'Kasir Teduh', version, ...(withParts && { parts }) }],
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: 'Rena',
+		memory_count: 0,
+	});
+	const asked = { ...plan('u1', 0), sender: 'user', content: 'Buat kasir', content_blocks: null, agent_display_name: null };
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	async function planned(cards: ReturnType<typeof plan>[], role = 'admin') {
+		await page.viewport(1280, 800);
+		calls = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/plan/build')) return new Response(JSON.stringify({ turn_job_id: 'j1', user_message_id: 'm9' }), { status: 202 });
+			if (path.includes('/agent-plans/')) return new Response(JSON.stringify({ plans: [{ id: 'plan-1', title: 'Kasir Teduh', version: 1, content: '- [ ] Halaman menu', state: 'proposed' }], build: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		const deploy = data.deploy ? { ...data.deploy, role } : { role };
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, deploy, project: { ...data.project, build_order: 'build_first', chat_mode: 'plan' }, messages: [asked, ...cards] } as unknown as WorkspaceData } });
+	}
+
+	it('after the yes it says Build again', async () => {
+		await planned([plan('r1', 1)]);
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await page.getByRole('button', { name: 'Build it now' }).click();
+		await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { version: 1 } }));
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+	});
+
+	it('only the newest plan can be built', async () => {
+		await planned([plan('r1', 1), plan('r2', 2)]);
+		await expect.element(page.getByText('Earlier plan, version 1')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(1);
+	});
+
+	it('someone who may only look sees the plan and no button', async () => {
+		await planned([plan('r1', 1)], 'viewer');
+		await expect.element(page.getByText('Mencatat pesanan')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(0);
+	});
+
+	it('an old plan without parts still shows its old card', async () => {
+		await planned([plan('r1', 1, false)]);
+		await expect.element(page.getByText('Halaman menu')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).toBeVisible();
+	});
+});
+
+describe('the first version is ready, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const ready = (problems: string[] = []) => ({ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: ['Stok bahan'], problems });
+	let sent: Record<string, unknown>[] = [];
+
+	async function open(block: Record<string, unknown>) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said('m8', 'user', body.text), reply: null, stopped: false, taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const project = { ...data.project, build_order: 'build_first', chat_mode: 'build' };
+		const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba: Kasir.', [block]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, crew: { ...data.crew, rows: [{ id: 'sora', name: 'Sora', role: 'Designer' }] }, project, messages } as unknown as WorkspaceData } });
+	}
+
+	it('one card, then his closing words, and other looks are asked in the chat', async () => {
+		await open(ready());
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		await expect.element(page.getByText('Siap dicoba: Kasir.')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'See other looks' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: '@Sora show me three other looks for this app' }));
+	});
+
+	it('something that doesn’t work is tried again with its name', async () => {
+		await open(ready(['Laporan belum menghitung kembalian']));
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: 'Try again to fix what doesn’t work yet: Laporan belum menghitung kembalian' }));
+	});
+});
+
 describe('writing while Koda works, in a project Koda builds alone', () => {
 	type Ask = { id: string; message_id: string; text: string; who: string; mine: boolean; state: string; when: string; created_at: string };
 	const at = '2026-12-18T10:00:00Z';

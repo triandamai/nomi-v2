@@ -188,7 +188,7 @@ pub(super) async fn write_agent_plan(
         .map_err(|e| e.to_string())?
     };
 
-    let block = crate::content_block::ContentBlock::Plan { plan_id, agent_session_id, title: title.clone(), version, parts: None };
+    let block = crate::content_block::ContentBlock::Plan { plan_id, agent_session_id, title: title.clone(), version, parts: None, started: false };
     let content_blocks = serde_json::json!([block]);
     let message_text = format!("📋 {title}\n\n{content}");
 

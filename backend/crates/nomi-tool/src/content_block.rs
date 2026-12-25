@@ -169,6 +169,8 @@ pub enum ContentBlock {
         version: i32,
         #[serde(default)]
         parts: Option<PlanParts>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        started: bool,
     },
     BuildReady {
         version: i64,
@@ -480,6 +482,7 @@ mod tests {
             title: "Build the login page".to_string(),
             version: 2,
             parts: None,
+            started: false,
         };
         let json = serde_json::to_value(&block).unwrap();
         assert_eq!(json["kind"], "plan");

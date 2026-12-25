@@ -99,10 +99,13 @@ pub async fn build(
     sqlx::query("UPDATE projects SET chat_mode = 'build' WHERE id = $1").bind(project_id).execute(&mut *tx).await.map_err(failed)?;
     let ask = Ask { mode: Some(Mode::Build), delivery: Delivery::After, origin: Origin::Person, message_id: Some(user_message_id) };
     let turn_job_id = enqueue_ask(&mut tx, session_id, sender, &words, Some(claims.active_org_id), ask).await.map_err(failed)?;
-    sqlx::query("UPDATE agent_plans SET build_job_id = $2 WHERE id = $1").bind(plan.id).bind(turn_job_id).execute(&mut *tx).await.map_err(failed)?;
+    let card = plan_parts::started_by(&mut tx, session_id, plan, Some(turn_job_id)).await.map_err(failed)?;
     tx.commit().await.map_err(failed)?;
     let title: Option<String> = sqlx::query_scalar("SELECT title FROM sessions WHERE id = $1").bind(session_id).fetch_one(&state.pool).await.map_err(failed)?;
     announce_sent(&state.pool, claims.sub, session_id, title, [user_message_id]).await;
+    if let Some(card) = card {
+        crate::chat_events::message_updated(claims.sub, session_id, card);
+    }
     Ok((StatusCode::ACCEPTED, Json(RunPlanResponse { user_message_id, turn_job_id })))
 }
 

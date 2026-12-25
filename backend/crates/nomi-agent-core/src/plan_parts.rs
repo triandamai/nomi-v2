@@ -232,7 +232,8 @@ pub struct CurrentPlan {
 
 impl CurrentPlan {
     fn card(&self) -> ContentBlock {
-        ContentBlock::Plan { plan_id: self.id, agent_session_id: self.agent_session_id, title: self.title.clone(), version: self.version, parts: Some(self.parts.clone()) }
+        let started = self.build_job_id.is_some();
+        ContentBlock::Plan { plan_id: self.id, agent_session_id: self.agent_session_id, title: self.title.clone(), version: self.version, parts: Some(self.parts.clone()), started }
     }
 
     pub fn as_json(&self) -> String {
@@ -383,6 +384,27 @@ async fn redraw(conn: &mut PgConnection, session_id: Uuid, shown: Uuid, plan: &C
     .bind(Json([plan.card()]))
     .fetch_optional(conn)
     .await
+}
+
+pub async fn started_by(conn: &mut PgConnection, session_id: Uuid, mut plan: CurrentPlan, job_id: Option<Uuid>) -> Result<Option<Uuid>, sqlx::Error> {
+    plan.build_job_id = job_id;
+    sqlx::query("UPDATE agent_plans SET build_job_id = $2 WHERE id = $1").bind(plan.id).bind(job_id).execute(&mut *conn).await?;
+    sqlx::query_scalar(
+        "UPDATE messages SET content_blocks = $3 \
+         WHERE session_id = $1 AND content_blocks->0->>'kind' = 'plan' AND content_blocks->0->>'plan_id' = $2 RETURNING id",
+    )
+    .bind(session_id)
+    .bind(plan.id.to_string())
+    .bind(Json([plan.card()]))
+    .fetch_optional(conn)
+    .await
+}
+
+pub async fn yes_taken_back(conn: &mut PgConnection, session_id: Uuid, job_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    match hold(conn, session_id).await? {
+        Some(plan) if plan.build_job_id == Some(job_id) => started_by(conn, session_id, plan, None).await,
+        _ => Ok(None),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

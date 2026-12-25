@@ -25,7 +25,7 @@ export type SourceSpanItem = { page: number; rects: [number, number, number, num
 export type ReplyBlock =
 	| { kind: 'clarify'; key: string; messageId: string; agent: CrewId; title: string; blocking: boolean; questions: ClarifyQuestion[]; asked: string[]; ids: string[]; answers: (string[] | null)[] }
 	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string; resultUrl?: string; remembered?: boolean }
-	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string; version: number; parts: PlanParts | null }
+	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string; version: number; parts: PlanParts | null; started: boolean }
 	| ({ kind: 'ready'; key: string } & BuildReady)
 	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting'; path?: string }[] }
 	| { kind: 'list'; key: string; title: string; style: 'bullet' | 'numbered' | 'check'; items: { title: string; detail?: string; meta?: string; done?: boolean; href?: string }[] }
@@ -519,6 +519,7 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 					title: String(block.title ?? ''),
 					version: typeof block.version === 'number' ? block.version : 1,
 					parts: planParts(block.parts),
+					started: block.started === true,
 				});
 				break;
 			case 'build_ready':
