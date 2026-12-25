@@ -172,6 +172,61 @@ pub async fn ensure_fly_app_name(
     ))
 }
 
+/// What an app on Relay reads to reach its production backend: the values its build may show
+/// anyone, and the ones only the server gets.
+pub(crate) async fn relay_env(
+    state: &impl ShipyardAccess,
+    project_id: Uuid,
+    relay: Option<&nomi_relay_client::RelayConfig>,
+    user_id: Uuid,
+) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let mut public_env = Vec::new();
+    let mut app_secrets = Vec::new();
+    if crate::relay_ops::on_relay(state.pool(), project_id)
+        .await
+        .unwrap_or(false)
+    {
+        if let Some(relay_cfg) = relay {
+            if let Ok(found) = nomi_relay_client::Relay::new(state.http_client(), relay_cfg)
+                .backend(project_id)
+                .await
+            {
+                if let Some(prod) = found.environment(DEFAULT_ENV) {
+                    public_env.push(("PUBLIC_NOMI_URL".to_string(), prod.url.clone()));
+                    public_env.push(("PUBLIC_NOMI_KEY".to_string(), prod.anon_key.clone()));
+                    app_secrets.push(("PUBLIC_NOMI_URL".to_string(), prod.url.clone()));
+                    app_secrets.push(("PUBLIC_NOMI_KEY".to_string(), prod.anon_key.clone()));
+                    app_secrets.push((crate::relay_ops::SECRET_URL.to_string(), prod.url.clone()));
+                    app_secrets.push((
+                        crate::relay_ops::SECRET_ANON_KEY.to_string(),
+                        prod.anon_key.clone(),
+                    ));
+                    app_secrets.push((
+                        crate::relay_ops::SECRET_SERVICE_KEY.to_string(),
+                        prod.service_key.clone(),
+                    ));
+                    for name in [
+                        crate::relay_ops::SECRET_URL,
+                        crate::relay_ops::SECRET_ANON_KEY,
+                        crate::relay_ops::SECRET_SERVICE_KEY,
+                    ] {
+                        let _ = sqlx::query(
+                            "INSERT INTO project_secrets (project_id, name, updated_by) VALUES ($1, $2, $3) \
+                             ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, updated_at = now()",
+                        )
+                        .bind(project_id)
+                        .bind(name)
+                        .bind(user_id)
+                        .execute(state.pool())
+                        .await;
+                    }
+                }
+            }
+        }
+    }
+    (public_env, app_secrets)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn start_fly_publish(
     state: &impl ShipyardAccess,
@@ -207,50 +262,7 @@ pub(crate) async fn start_fly_publish(
         return Err(refused);
     }
 
-    let mut public_env = Vec::new();
-    let mut app_secrets = Vec::new();
-    if crate::relay_ops::on_relay(state.pool(), target.id)
-        .await
-        .unwrap_or(false)
-    {
-        if let Some(ref relay_cfg) = relay {
-            if let Ok(found) = nomi_relay_client::Relay::new(state.http_client(), relay_cfg)
-                .backend(target.id)
-                .await
-            {
-                if let Some(prod) = found.environment(DEFAULT_ENV) {
-                    public_env.push(("PUBLIC_NOMI_URL".to_string(), prod.url.clone()));
-                    public_env.push(("PUBLIC_NOMI_KEY".to_string(), prod.anon_key.clone()));
-                    app_secrets.push(("PUBLIC_NOMI_URL".to_string(), prod.url.clone()));
-                    app_secrets.push(("PUBLIC_NOMI_KEY".to_string(), prod.anon_key.clone()));
-                    app_secrets.push((crate::relay_ops::SECRET_URL.to_string(), prod.url.clone()));
-                    app_secrets.push((
-                        crate::relay_ops::SECRET_ANON_KEY.to_string(),
-                        prod.anon_key.clone(),
-                    ));
-                    app_secrets.push((
-                        crate::relay_ops::SECRET_SERVICE_KEY.to_string(),
-                        prod.service_key.clone(),
-                    ));
-                    for name in [
-                        crate::relay_ops::SECRET_URL,
-                        crate::relay_ops::SECRET_ANON_KEY,
-                        crate::relay_ops::SECRET_SERVICE_KEY,
-                    ] {
-                        let _ = sqlx::query(
-                            "INSERT INTO project_secrets (project_id, name, updated_by) VALUES ($1, $2, $3) \
-                             ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, updated_at = now()",
-                        )
-                        .bind(target.id)
-                        .bind(name)
-                        .bind(user_id)
-                        .execute(state.pool())
-                        .await;
-                    }
-                }
-            }
-        }
-    }
+    let (public_env, app_secrets) = relay_env(state, target.id, relay.as_ref(), user_id).await;
 
     let base_app_name = ensure_fly_app_name(state.pool(), target, &fly_cfg.app_prefix).await?;
     let app_name = app_name_for_env(&base_app_name, environment);
@@ -418,36 +430,7 @@ pub async fn execute_publish_job(job: FlyPublishJob) {
             }
         }
         Err(err) => {
-            let (why, failure) = match err {
-                BuildError::CompileFailed {
-                    runner,
-                    message,
-                    log_tail,
-                } => (
-                    message.clone(),
-                    PublishFailure {
-                        service: "web".to_string(),
-                        deployment_id: job.publish_id.to_string(),
-                        step: format!("build ({runner})"),
-                        phase: "build".to_string(),
-                        message,
-                        tail: log_tail,
-                        runtime_logs: Vec::new(),
-                    },
-                ),
-                BuildError::Unavailable(reason) => (
-                    reason.clone(),
-                    PublishFailure {
-                        service: "web".to_string(),
-                        deployment_id: job.publish_id.to_string(),
-                        step: "build_runner".to_string(),
-                        phase: "build".to_string(),
-                        message: reason,
-                        tail: Vec::new(),
-                        runtime_logs: Vec::new(),
-                    },
-                ),
-            };
+            let (why, failure) = build_failure(job.publish_id, err);
             record_failure(&job.pool, job.publish_id, job.project_id, &job.environment, &why, &failure).await;
             return;
         }
@@ -722,7 +705,25 @@ async fn record_image(job: &FlyPublishJob, settings: &crate::configuration::Buil
     }
 }
 
-fn deploy_failure(publish_id: Uuid, step: &str, why: &str) -> PublishFailure {
+/// Why a build failed, for the publish and for its details.
+pub(crate) fn build_failure(publish_id: Uuid, error: BuildError) -> (String, PublishFailure) {
+    let (step, message, tail) = match error {
+        BuildError::CompileFailed { runner, message, log_tail } => (format!("build ({runner})"), message, log_tail),
+        BuildError::Unavailable(reason) => ("build_runner".to_string(), reason, Vec::new()),
+    };
+    let failure = PublishFailure {
+        service: "web".to_string(),
+        deployment_id: publish_id.to_string(),
+        step,
+        phase: "build".to_string(),
+        message: message.clone(),
+        tail,
+        runtime_logs: Vec::new(),
+    };
+    (message, failure)
+}
+
+pub(crate) fn deploy_failure(publish_id: Uuid, step: &str, why: &str) -> PublishFailure {
     PublishFailure {
         service: "web".to_string(),
         deployment_id: publish_id.to_string(),
@@ -734,7 +735,7 @@ fn deploy_failure(publish_id: Uuid, step: &str, why: &str) -> PublishFailure {
     }
 }
 
-async fn record_failure(
+pub(crate) async fn record_failure(
     pool: &PgPool,
     publish_id: Uuid,
     project_id: Uuid,
@@ -807,6 +808,36 @@ pub async fn serve_fly_artifact(
     ))
 }
 
+/// A Relay project's functions go back with the code, from that publish's source.
+pub(crate) async fn functions_back(
+    state: &impl ShipyardAccess,
+    project_id: Uuid,
+    environment: &str,
+    source_key: Option<&str>,
+) -> Result<(), ApiError> {
+    if let Some(src_key) = source_key {
+        if let Ok(Some(source_zip)) = state.project_storage().get_bytes(src_key).await {
+            let relay = crate::project_relays::for_request(
+                state.pool(),
+                state.settings_key().as_ref(),
+                project_id,
+                DEFAULT_ENV,
+            )
+            .await?;
+            crate::relay_ops::functions_on_rollback(
+                state.pool(),
+                state.http_client(),
+                relay.as_ref(),
+                project_id,
+                environment,
+                &source_zip,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn rollback_fly_publish(
     state: &impl ShipyardAccess,
     target: &ProjectTarget,
@@ -839,26 +870,7 @@ pub(crate) async fn rollback_fly_publish(
     let artifact = nomi_fly::FlyBuildArtifact::from_tar_gz(&target.stack, packed)
         .map_err(internal("failed to inspect Fly.io bundle"))?;
 
-    if let Some(src_key) = source_key {
-        if let Ok(Some(source_zip)) = state.project_storage().get_bytes(src_key).await {
-            let relay = crate::project_relays::for_request(
-                state.pool(),
-                state.settings_key().as_ref(),
-                target.id,
-                DEFAULT_ENV,
-            )
-            .await?;
-            crate::relay_ops::functions_on_rollback(
-                state.pool(),
-                state.http_client(),
-                relay.as_ref(),
-                target.id,
-                environment,
-                &source_zip,
-            )
-            .await?;
-        }
-    }
+    functions_back(state, target.id, environment, source_key).await?;
 
     let base_app_name = ensure_fly_app_name(state.pool(), target, &fly_cfg.app_prefix).await?;
     let app_name = app_name_for_env(&base_app_name, environment);
