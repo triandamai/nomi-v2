@@ -1,14 +1,9 @@
 name: Deploy gallery
 
-# The design-system gallery's Worker. Called by staging.yml and release.yml with the rest of Nomi,
-# and by gallery-release.yml when the gallery is released on its own.
+# The design-system gallery's Worker. Called by release.yml with the rest of Nomi, and by
+# gallery-release.yml when the gallery is released on its own. It has no staging site.
 on:
   workflow_call:
-    inputs:
-      environment:
-        description: staging or production
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -18,7 +13,7 @@ jobs:
     name: Build and deploy
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ inputs.environment == 'staging' && 'deploy-gallery-staging' || 'deploy-gallery' }}
+      group: deploy-gallery
       cancel-in-progress: false
     defaults:
       run:
@@ -41,18 +36,17 @@ jobs:
       - name: Build static gallery
         env:
           APP_VERSION: ${{ github.ref_name }}
-          FLOWS_ENV: ${{ inputs.environment }}
+          FLOWS_ENV: production
           FLOWS_BRANCH: ${{ github.ref_name }}
           FLOWS_SHA: ${{ github.sha }}
         run: |
-          export FLOWS_DEPLOYS_JSON="$(node ../scripts/generate-flows-deploys.mjs "$FLOWS_ENV")"
+          export FLOWS_DEPLOYS_JSON="$(node ../scripts/generate-flows-deploys.mjs)"
           npm run build:gallery
 
-      - name: Deploy gallery Worker (${{ inputs.environment }})
+      - name: Deploy gallery Worker (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DEPLOY_ENV: ${{ inputs.environment }}
           FLOWS_GITHUB_TOKEN: ${{ secrets.FLOWS_GITHUB_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -61,9 +55,9 @@ jobs:
           fi
           npx --yes wrangler@4.151.1 deploy \
             -c wrangler.gallery.jsonc \
-            --env "$DEPLOY_ENV"
+            --env production
           if [ -n "$FLOWS_GITHUB_TOKEN" ]; then
             printf '%s' "$FLOWS_GITHUB_TOKEN" | npx --yes wrangler@4.151.1 secret put GITHUB_TOKEN \
               -c wrangler.gallery.jsonc \
-              --env "$DEPLOY_ENV"
+              --env production
           fi

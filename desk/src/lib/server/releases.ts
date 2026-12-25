@@ -226,7 +226,7 @@ export async function nativeVersionOptions(gh: GitHub, environment: Environment)
 async function createAppDraft(gh: GitHub, app: SingleApp, branch: string, followUp: ReleaseFollowUp | undefined, user: User): Promise<Release> {
 	const parsed = parseBranch(branch);
 	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
-	if (parsed.kind === 'staging' && !hasStagingSite(app)) throw new ReleaseRefused(`${categoryLabel(app)} has no staging site. Pick a release/ branch.`);
+	if (parsed.kind === 'staging') throw new ReleaseRefused(`${categoryLabel(app)} has no staging site. Pick a release/ branch.`);
 	const [unfinished] = await sql()`SELECT id, tag FROM releases WHERE category = ${app} AND branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
 	if (unfinished) {
 		const existingKind = parseAppTag(app, unfinished.tag)?.followUp?.kind;
@@ -340,6 +340,7 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 	try {
 		published = await withLockedRelease(id, async (tx, release) => {
 			if (release.status === 'published') throw new ReleaseRefused(`${release.tag} was just released by ${release.publishedByName}.`);
+			if (release.environment === 'staging' && !hasStagingSite(release.category)) throw new ReleaseRefused(`${categoryLabel(release.category)} has no staging site. Delete this draft and release from a release/ branch.`);
 			const editable = { ...release, status: editableStatus(release.status) };
 			const tagRef = `refs/tags/${release.tag}`;
 			const taggedSha = await gh.refSha(tagRef);

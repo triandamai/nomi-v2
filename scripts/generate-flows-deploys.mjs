@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 
-const currentEnv = process.argv[2] === 'production' ? 'production' : 'staging';
+const currentEnv = 'production';
 const currentRef = process.env.GITHUB_REF_NAME || currentEnv;
 const currentSha = (process.env.GITHUB_SHA || '').slice(0, 7);
 const runId = process.env.GITHUB_RUN_ID || '';
 const repo = process.env.GITHUB_REPOSITORY || 'triandamai/nomi-v2';
 const repoUrl = `https://github.com/${repo}`;
-const stagingUrl = process.env.PUBLIC_FLOWS_STAGING_URL || 'https://nomi-gallery-staging.nomi.workers.dev/flows';
 const prodUrl = process.env.PUBLIC_FLOWS_PROD_URL || 'https://nomi-gallery.nomi.workers.dev/flows';
 
 function git(args) {
@@ -30,7 +29,7 @@ for (let i = 0; i < lines.length; i++) {
 	if (i > 0 && Number.isFinite(ts) && ts < cutoffMs) continue;
 	const prMatch = subject?.match(/#(\d+)/);
 	const isProdTag = /\btag:\s*(?:gallery-)?v\d+\.\d+\.\d+(?!-staging)/.test(refs ?? '');
-	const isStagingTag = /\btag:\s*(?:gallery-)?v\d+\.\d+\.\d+-staging/.test(refs ?? '');
+	const isStagingTag = /\btag:\s*v\d+\.\d+\.\d+-staging/.test(refs ?? '');
 	const env = i === 0 ? currentEnv : isProdTag ? 'production' : isStagingTag ? 'staging' : 'branch';
 	const branch = i === 0 ? currentRef : isProdTag ? 'main' : isStagingTag ? 'staging' : currentRef;
 	entries.push({
@@ -44,7 +43,7 @@ for (let i = 0; i < lines.length; i++) {
 		prNumber: prMatch ? Number(prMatch[1]) : undefined,
 		commitUrl: fullSha ? `${repoUrl}/commit/${fullSha}` : undefined,
 		runUrl: i === 0 && runId ? `${repoUrl}/actions/runs/${runId}` : `${repoUrl}/actions`,
-		url: env === 'production' ? prodUrl : stagingUrl,
+		url: prodUrl,
 		deployedBy: 'github-actions[bot]',
 		current: i === 0,
 	});

@@ -555,22 +555,14 @@ suite('releases', () => {
 		expect(state.branches.get('staging/1.0.1')).toBeUndefined();
 	});
 
-	it('drafts and publishes desk staging, production, and .patchN releases without marking latest', async () => {
+	it('drafts and publishes desk production and .patchN releases without marking latest', async () => {
 		const { gh, state, published, calls } = fakeGitHub();
-		state.branches.set('staging/0.1.37', STAGING_SHA);
 		state.branches.set('release/0.1.37', STAGING_SHA);
-
-		const staging1 = await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian);
-		expect(staging1).toMatchObject({ category: 'desk', environment: 'staging', tag: 'desk-v0.1.37-staging1', previousTag: null });
-		expect((await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian)).id).toBe(staging1.id);
-		expect(calls.generateNotes).toBe(1);
-		await releases.publish(gh, staging1.id, trian);
-
-		const staging2 = await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian);
-		expect(staging2).toMatchObject({ category: 'desk', environment: 'staging', tag: 'desk-v0.1.37-staging2', previousTag: 'desk-v0.1.37-staging1' });
 
 		const prod = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
 		expect(prod).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37', previousTag: null });
+		expect((await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian)).id).toBe(prod.id);
+		expect(calls.generateNotes).toBe(1);
 		await releases.publish(gh, prod.id, trian);
 
 		const patch1 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
@@ -581,7 +573,6 @@ suite('releases', () => {
 		expect(patch2).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37.patch2', previousTag: 'desk-v0.1.37.patch1' });
 
 		expect(published).toEqual([
-			{ tag: 'desk-v0.1.37-staging1', environment: 'staging', category: 'desk', makeLatest: 'false' },
 			{ tag: 'desk-v0.1.37', environment: 'production', category: 'desk', makeLatest: 'false' },
 			{ tag: 'desk-v0.1.37.patch1', environment: 'production', category: 'desk', makeLatest: 'false' },
 		]);
@@ -643,31 +634,41 @@ suite('releases', () => {
 		]);
 	});
 
-	it('drafts and publishes gallery releases on their own tags, never latest and with no next staging branch', async () => {
+	it('publishes gallery releases on their own tags, never latest and with no next staging branch', async () => {
 		const { gh, state, published } = fakeGitHub();
-		state.branches.set('staging/0.1.46', STAGING_SHA);
 		state.branches.set('release/0.1.46', STAGING_SHA);
 
-		const staging = await releases.createDraft(gh, { category: 'gallery', branch: 'staging/0.1.46' }, trian);
-		expect(staging).toMatchObject({ category: 'gallery', environment: 'staging', tag: 'gallery-v0.1.46-staging1', previousTag: null });
-		await releases.publish(gh, staging.id, trian);
 		const prod = await releases.createDraft(gh, { category: 'gallery', branch: 'release/0.1.46' }, trian);
 		expect(prod).toMatchObject({ category: 'gallery', environment: 'production', tag: 'gallery-v0.1.46' });
 		await releases.publish(gh, prod.id, trian);
 
-		expect(published).toEqual([
-			{ tag: 'gallery-v0.1.46-staging1', environment: 'staging', category: 'gallery', makeLatest: 'false' },
-			{ tag: 'gallery-v0.1.46', environment: 'production', category: 'gallery', makeLatest: 'false' },
-		]);
+		expect(published).toEqual([{ tag: 'gallery-v0.1.46', environment: 'production', category: 'gallery', makeLatest: 'false' }]);
 		expect(state.branches.get('staging/0.1.47')).toBeUndefined();
 	});
 
-	it('releases refs to production only, beside a draft of another app on the same branch', async () => {
-		const { gh, state } = fakeGitHub();
+	it.each([
+		['desk', 'Desk'],
+		['refs', 'Refs'],
+		['gallery', 'Gallery'],
+	] as const)('refuses to draft %s from a staging branch', async (category, name) => {
+		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.1.46', STAGING_SHA);
-		state.branches.set('release/0.1.46', STAGING_SHA);
+		await expect(releases.createDraft(gh, { category, branch: 'staging/0.1.46' }, trian)).rejects.toThrow(`${name} has no staging site. Pick a release/ branch.`);
+		expect(calls.generateNotes).toBe(0);
+	});
 
-		await expect(releases.createDraft(gh, { category: 'refs', branch: 'staging/0.1.46' }, trian)).rejects.toThrow('Refs has no staging site. Pick a release/ branch.');
+	it('refuses to publish a desk staging draft made before staging was removed', async () => {
+		const { gh, calls } = fakeGitHub();
+		const [old] = await db.sql()`
+			INSERT INTO releases (category, environment, branch, version, tag, commit_sha, created_by)
+			VALUES ('desk', 'staging', 'staging/0.1.45', '0.1.45', 'desk-v0.1.45-staging1', ${STAGING_SHA}, ${trian.id}) RETURNING id`;
+		await expect(releases.publish(gh, old.id, trian)).rejects.toThrow('Desk has no staging site. Delete this draft and release from a release/ branch.');
+		expect(calls.createRef).toBe(0);
+	});
+
+	it('keeps drafts of two apps on the same branch apart', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.1.46', STAGING_SHA);
 
 		const gallery = await releases.createDraft(gh, { category: 'gallery', branch: 'release/0.1.46' }, trian);
 		const refs = await releases.createDraft(gh, { category: 'refs', branch: 'release/0.1.46' }, trian);

@@ -189,7 +189,7 @@ All platform and native app releases are governed directly in [Branches](/branch
 
 ## Releasing one app on its own
 
-A Nomi production release also updates the reference library and the design gallery. To update only one of them, pick **Refs** or **Gallery** on [Releases](/releases). Refs has no staging site, so it goes straight to production and needs the same approvals.
+A Nomi production release also updates the reference library and the design gallery. To update only one of them, pick **Refs** or **Gallery** on [Releases](/releases). Desk, Refs, and Gallery have no staging site, so they go straight to production and need the same approvals.
 
 ## Native app releases
 

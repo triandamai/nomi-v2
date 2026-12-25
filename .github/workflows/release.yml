@@ -155,11 +155,8 @@ jobs:
     name: Deploy Design System Gallery to Cloudflare
     needs: frontend-new
     uses: ./.github/workflows/deploy-gallery.yml
-    with:
-      environment: production
     secrets: inherit
 
-  # The Sora references library has one environment, so only production tags deploy it.
   deploy-refs:
     name: Deploy Refs to Cloudflare
     needs: refs

@@ -1,8 +1,8 @@
 name: Staging
 
 # Staging Deploy: only staging version tags trigger a build+push+deploy.
-# Push a tag like v1.2.3-staging to deploy the backend to Shipyard and frontend-new + gallery
-# to Cloudflare Workers (staging). Release (release.yml) takes every other v*.*.* tag, so each
+# Push a tag like v1.2.3-staging to deploy the backend to Shipyard and frontend-new to
+# Cloudflare Workers (staging). The gallery, refs and Desk exist only in production. Release (release.yml) takes every other v*.*.* tag, so each
 # tag starts exactly one of the two. Desk deploys separately from desk-v* tags via desk-release.yml.
 on:
   push:
@@ -139,11 +139,3 @@ jobs:
           npx --yes wrangler@4.151.1 deploy \
             --env staging \
             --var "APP_VERSION:$APP_VERSION"
-
-  deploy-gallery:
-    name: Deploy Design System Gallery to Cloudflare
-    needs: frontend-new
-    uses: ./.github/workflows/deploy-gallery.yml
-    with:
-      environment: staging
-    secrets: inherit

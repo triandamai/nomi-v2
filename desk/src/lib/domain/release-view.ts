@@ -23,7 +23,7 @@ export const asCategory = (value: string): ReleaseCategory => CATEGORY_OPTIONS.f
 
 export const isSingleApp = (category: ReleaseCategory): category is SingleApp => category !== 'platform' && category !== 'native';
 
-export const hasStagingSite = (category: ReleaseCategory): boolean => category !== 'refs';
+export const hasStagingSite = (category: ReleaseCategory): boolean => !isSingleApp(category);
 
 export const FOLLOW_UP_OPTIONS: { value: ReleaseFollowUp; label: string }[] = [
 	{ value: 'patch', label: 'Patch' },

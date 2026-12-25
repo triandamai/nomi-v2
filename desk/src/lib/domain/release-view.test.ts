@@ -143,20 +143,19 @@ describe('noNativeVersionsCopy', () => {
 });
 
 describe('hasStagingSite', () => {
-	it('is true for every app but refs', () => {
-		for (const category of ['platform', 'desk', 'native', 'gallery'] as const) expect(hasStagingSite(category)).toBe(true);
-		expect(hasStagingSite('refs')).toBe(false);
+	it('is true only for Nomi and the native apps', () => {
+		for (const category of ['platform', 'native'] as const) expect(hasStagingSite(category)).toBe(true);
+		for (const category of ['desk', 'refs', 'gallery'] as const) expect(hasStagingSite(category)).toBe(false);
 	});
 });
 
 describe('refs and gallery tag previews', () => {
 	it('counts each app on its own', () => {
-		const tags = ['v0.1.46', 'desk-v0.1.46', 'gallery-v0.1.46-staging1', 'refs-v0.1.45'];
+		const tags = ['v0.1.46', 'desk-v0.1.46', 'gallery-v0.1.45', 'refs-v0.1.45'];
 		expect(appTagPreview('refs', 'release', '0.1.46', tags)).toBe('refs-v0.1.46');
 		expect(appPreviousTagPreview('refs', 'release', '0.1.46', tags)).toBe('refs-v0.1.45');
-		expect(appTagPreview('gallery', 'staging', '0.1.46', tags)).toBe('gallery-v0.1.46-staging2');
-		expect(appPreviousTagPreview('gallery', 'staging', '0.1.46', tags)).toBe('gallery-v0.1.46-staging1');
 		expect(appTagPreview('gallery', 'release', '0.1.46', tags)).toBe('gallery-v0.1.46');
+		expect(appPreviousTagPreview('gallery', 'release', '0.1.46', tags)).toBe('gallery-v0.1.45');
 	});
 	it('asks for patch or hotfix once the app itself is in production', () => {
 		expect(needsFollowUpSelection('refs', 'release', '0.1.46', ['refs-v0.1.46'])).toBe(true);
