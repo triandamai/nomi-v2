@@ -642,4 +642,40 @@ suite('releases', () => {
 			{ tag: 'desk-v0.1.37.hotfix1', environment: 'production', category: 'desk', makeLatest: 'false' },
 		]);
 	});
+
+	it('drafts and publishes gallery releases on their own tags, never latest and with no next staging branch', async () => {
+		const { gh, state, published } = fakeGitHub();
+		state.branches.set('staging/0.1.46', STAGING_SHA);
+		state.branches.set('release/0.1.46', STAGING_SHA);
+
+		const staging = await releases.createDraft(gh, { category: 'gallery', branch: 'staging/0.1.46' }, trian);
+		expect(staging).toMatchObject({ category: 'gallery', environment: 'staging', tag: 'gallery-v0.1.46-staging1', previousTag: null });
+		await releases.publish(gh, staging.id, trian);
+		const prod = await releases.createDraft(gh, { category: 'gallery', branch: 'release/0.1.46' }, trian);
+		expect(prod).toMatchObject({ category: 'gallery', environment: 'production', tag: 'gallery-v0.1.46' });
+		await releases.publish(gh, prod.id, trian);
+
+		expect(published).toEqual([
+			{ tag: 'gallery-v0.1.46-staging1', environment: 'staging', category: 'gallery', makeLatest: 'false' },
+			{ tag: 'gallery-v0.1.46', environment: 'production', category: 'gallery', makeLatest: 'false' },
+		]);
+		expect(state.branches.get('staging/0.1.47')).toBeUndefined();
+	});
+
+	it('releases refs to production only, beside a draft of another app on the same branch', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.46', STAGING_SHA);
+		state.branches.set('release/0.1.46', STAGING_SHA);
+
+		await expect(releases.createDraft(gh, { category: 'refs', branch: 'staging/0.1.46' }, trian)).rejects.toThrow('Refs has no staging site. Pick a release/ branch.');
+
+		const gallery = await releases.createDraft(gh, { category: 'gallery', branch: 'release/0.1.46' }, trian);
+		const refs = await releases.createDraft(gh, { category: 'refs', branch: 'release/0.1.46' }, trian);
+		expect(refs.id).not.toBe(gallery.id);
+		expect(refs).toMatchObject({ category: 'refs', environment: 'production', tag: 'refs-v0.1.46', previousTag: null });
+		await releases.publish(gh, refs.id, trian);
+
+		const hotfix = await releases.createDraft(gh, { category: 'refs', branch: 'release/0.1.46', followUp: 'hotfix' }, trian);
+		expect(hotfix).toMatchObject({ tag: 'refs-v0.1.46.hotfix1', previousTag: 'refs-v0.1.46' });
+	});
 });

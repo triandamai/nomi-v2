@@ -56,7 +56,7 @@ and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 default), and suggests the next version. Cutting a branch deploys nothing. Work reaches these
 branches by pull request, and CI runs on them.
 
-**Releases** lets you choose the app (`Nomi`, `Desk`, or `Native app`), pick `Staging` or `Release`,
+**Releases** lets you choose the app (`Nomi`, `Desk`, `Native app`, `Refs`, or `Gallery`), pick `Staging` or `Release`,
 then pick the branch. Desk drafts the notes since the previous tag of the same app and environment,
 you edit them, then publish creates the tag and the GitHub release:
 
@@ -69,6 +69,11 @@ you edit them, then publish creates the tag and the GitHub release:
   `desk-vX.Y.Z` (or `desk-vX.Y.Z.patchN` / `desk-vX.Y.Z.hotfixN` when choosing Patch or Hotfix after
   a production Desk release already exists). Those tags trigger `desk-release.yml`, deploying Desk
   on its own without rebuilding the rest of the stack.
+- **Refs:** the Sora references library (`refs/`). A `release/*` branch gets `refs-vX.Y.Z` (or
+  `.patchN` / `.hotfixN`), which runs `refs-release.yml`. It has no staging site, so staging branches
+  can't be picked. A Nomi production release deploys it too.
+- **Gallery:** the design-system gallery. Tags follow Desk's with a `gallery-v` prefix and run
+  `gallery-release.yml`. A Nomi staging or production release deploys it too.
 - **Native app:** picks a `staging/*` or `release/*` branch, a build type (`Release` or `Debug`), and
   a version (`X.Y.Z`, minor and patch up to 99). Publishing tags `native-vX.Y.Z-stagingN[-debug]`
   (staging) or `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`, which builds

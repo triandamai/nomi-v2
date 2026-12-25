@@ -58,6 +58,8 @@ describe('release drafts', () => {
 		expect(parseDraftInput({ category: 'desk', branch: 'release/0.1.37' })).toEqual({ ok: true, value: { category: 'desk', branch: 'release/0.1.37' } });
 		expect(parseDraftInput({ category: 'platform', branch: 'release/0.1.37', followUp: 'patch' })).toEqual({ ok: true, value: { category: 'platform', branch: 'release/0.1.37', followUp: 'patch' } });
 		expect(parseDraftInput({ category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' })).toEqual({ ok: true, value: { category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' } });
+		expect(parseDraftInput({ category: 'refs', branch: 'release/0.1.46' })).toEqual({ ok: true, value: { category: 'refs', branch: 'release/0.1.46' } });
+		expect(parseDraftInput({ category: 'gallery', branch: 'release/0.1.46', followUp: 'patch' })).toEqual({ ok: true, value: { category: 'gallery', branch: 'release/0.1.46', followUp: 'patch' } });
 		const badFollowUp = parseDraftInput({ category: 'platform', branch: 'release/0.1.37', followUp: 'minor' });
 		expect(!badFollowUp.ok && badFollowUp.errors.followUp).toBe('Pick patch or hotfix.');
 	});

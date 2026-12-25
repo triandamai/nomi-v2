@@ -187,6 +187,10 @@ All platform and native app releases are governed directly in [Branches](/branch
 - **Founder or CTO direct publish:** The Founder or CTO can publish any production release directly without waiting for extra approvals.
 - **Moved commit safety:** If new commits land on the branch after approvals were collected, publishing stays locked until someone clicks **Use latest commit**, which clears stale approvals so everyone signs off on the exact code shipping.
 
+## Releasing one app on its own
+
+A Nomi production release also updates the reference library and the design gallery. To update only one of them, pick **Refs** or **Gallery** on [Releases](/releases). Refs has no staging site, so it goes straight to production and needs the same approvals.
+
 ## Native app releases
 
 Switching the toggle on [Releases](/releases) to **Native app** creates \`native-vX.Y.Z-stagingN\` or \`native-vX.Y.Z\` tags. You can choose **Release** or **Debug** build types to generate Android (\`.apk\` and \`.aab\`), iOS (\`.ipa\`), macOS (\`.dmg\`), Linux (\`.deb\`), and Windows (\`.msi\`) artifacts attached directly to the release.`,
@@ -336,7 +340,7 @@ Run before every UI push: \`cd frontend-new && npx vitest run --project unit src
 		position: 1,
 		body: `# System Architecture Deep Dive
 
-Nomi runs as a modular monorepo with five core workspaces: backend services and Relay deploy onto **Shipyard**, web frontends (\`frontend-new/\`, \`desk/\`, and the design-system \`gallery\`) deploy exclusively onto **Cloudflare Workers + Static Assets** via \`staging.yml\`, \`release.yml\`, and \`desk-release.yml\`, native binaries ship via GitHub Releases, and the Relay SDK/CLI ships to npm. Legacy \`frontend/\` is retired from CI and deployment.
+Nomi runs as a modular monorepo with five core workspaces: backend services and Relay deploy onto **Shipyard**, web frontends (\`frontend-new/\`, \`desk/\`, and the design-system \`gallery\`) deploy exclusively onto **Cloudflare Workers + Static Assets** via \`staging.yml\`, \`release.yml\`, and \`desk-release.yml\` (\`refs/\` and the \`gallery\` can also ship alone via \`refs-release.yml\` and \`gallery-release.yml\`), native binaries ship via GitHub Releases, and the Relay SDK/CLI ships to npm. Legacy \`frontend/\` is retired from CI and deployment.
 
 ## Workspace breakdown
 

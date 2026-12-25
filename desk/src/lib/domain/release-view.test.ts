@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	appPreviousTagPreview,
+	appTagPreview,
 	buildTypeLabel,
 	categoryLabel,
 	deskPreviousTagPreview,
@@ -8,6 +10,7 @@ import {
 	environmentOf,
 	followUpLabel,
 	formatBytes,
+	hasStagingSite,
 	nativeTagPreview,
 	nativeVersionsUrl,
 	needsFollowUpSelection,
@@ -21,6 +24,10 @@ import {
 describe('categoryLabel', () => {
 	it('names native releases', () => expect(categoryLabel('native')).toBe('Native app'));
 	it('names desk releases', () => expect(categoryLabel('desk')).toBe('Desk'));
+	it('names refs and gallery releases', () => {
+		expect(categoryLabel('refs')).toBe('Refs');
+		expect(categoryLabel('gallery')).toBe('Gallery');
+	});
 	it('names platform releases', () => expect(categoryLabel('platform')).toBe('Nomi'));
 });
 
@@ -39,6 +46,10 @@ describe('buildTypeLabel', () => {
 describe('emptyCopy', () => {
 	it('native', () => expect(emptyCopy('native')).toBe('No native releases yet.'));
 	it('desk', () => expect(emptyCopy('desk')).toBe('No desk releases yet.'));
+	it('refs and gallery', () => {
+		expect(emptyCopy('refs')).toBe('No refs releases yet.');
+		expect(emptyCopy('gallery')).toBe('No gallery releases yet.');
+	});
 	it('platform', () => expect(emptyCopy('platform')).toBe('No Nomi releases yet.'));
 });
 
@@ -54,6 +65,10 @@ describe('waitingCopy', () => {
 describe('pipelineTitle', () => {
 	it('native', () => expect(pipelineTitle({ category: 'native', environment: 'production' })).toBe('Native Release pipeline'));
 	it('desk', () => expect(pipelineTitle({ category: 'desk', environment: 'staging' })).toBe('Desk Release pipeline'));
+	it('refs and gallery', () => {
+		expect(pipelineTitle({ category: 'refs', environment: 'production' })).toBe('Refs Release pipeline');
+		expect(pipelineTitle({ category: 'gallery', environment: 'staging' })).toBe('Gallery Release pipeline');
+	});
 	it('platform', () => expect(pipelineTitle({ category: 'platform', environment: 'staging' })).toBe('Staging pipeline'));
 });
 
@@ -125,4 +140,28 @@ describe('noNativeVersionsCopy', () => {
 	it('explains an empty production list', () => expect(noNativeVersionsCopy('production', [])).toBe('No native version is on staging yet. Release one to staging first.'));
 	it('stays quiet when production has versions', () => expect(noNativeVersionsCopy('production', ['1.0.1'])).toBeNull());
 	it('stays quiet on staging', () => expect(noNativeVersionsCopy('staging', [])).toBeNull());
+});
+
+describe('hasStagingSite', () => {
+	it('is true for every app but refs', () => {
+		for (const category of ['platform', 'desk', 'native', 'gallery'] as const) expect(hasStagingSite(category)).toBe(true);
+		expect(hasStagingSite('refs')).toBe(false);
+	});
+});
+
+describe('refs and gallery tag previews', () => {
+	it('counts each app on its own', () => {
+		const tags = ['v0.1.46', 'desk-v0.1.46', 'gallery-v0.1.46-staging1', 'refs-v0.1.45'];
+		expect(appTagPreview('refs', 'release', '0.1.46', tags)).toBe('refs-v0.1.46');
+		expect(appPreviousTagPreview('refs', 'release', '0.1.46', tags)).toBe('refs-v0.1.45');
+		expect(appTagPreview('gallery', 'staging', '0.1.46', tags)).toBe('gallery-v0.1.46-staging2');
+		expect(appPreviousTagPreview('gallery', 'staging', '0.1.46', tags)).toBe('gallery-v0.1.46-staging1');
+		expect(appTagPreview('gallery', 'release', '0.1.46', tags)).toBe('gallery-v0.1.46');
+	});
+	it('asks for patch or hotfix once the app itself is in production', () => {
+		expect(needsFollowUpSelection('refs', 'release', '0.1.46', ['refs-v0.1.46'])).toBe(true);
+		expect(needsFollowUpSelection('refs', 'release', '0.1.46', ['v0.1.46', 'gallery-v0.1.46'])).toBe(false);
+		expect(needsFollowUpSelection('gallery', 'release', '0.1.46', ['gallery-v0.1.46'])).toBe(true);
+		expect(appTagPreview('refs', 'release', '0.1.46', ['refs-v0.1.46'], 'hotfix')).toBe('refs-v0.1.46.hotfix1');
+	});
 });

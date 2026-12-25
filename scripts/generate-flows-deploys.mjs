@@ -29,8 +29,8 @@ for (let i = 0; i < lines.length; i++) {
 	const ts = Date.parse(iso);
 	if (i > 0 && Number.isFinite(ts) && ts < cutoffMs) continue;
 	const prMatch = subject?.match(/#(\d+)/);
-	const isProdTag = /\btag:\s*v\d+\.\d+\.\d+(?!-staging)/.test(refs ?? '');
-	const isStagingTag = /\btag:\s*v\d+\.\d+\.\d+-staging/.test(refs ?? '');
+	const isProdTag = /\btag:\s*(?:gallery-)?v\d+\.\d+\.\d+(?!-staging)/.test(refs ?? '');
+	const isStagingTag = /\btag:\s*(?:gallery-)?v\d+\.\d+\.\d+-staging/.test(refs ?? '');
 	const env = i === 0 ? currentEnv : isProdTag ? 'production' : isStagingTag ? 'staging' : 'branch';
 	const branch = i === 0 ? currentRef : isProdTag ? 'main' : isStagingTag ? 'staging' : currentRef;
 	entries.push({

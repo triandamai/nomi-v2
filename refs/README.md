@@ -87,7 +87,7 @@ The site runs on a Cloudflare Worker, with Postgres on our own servers and the p
 3. Make a private bucket and a key that can read and write it.
 4. Set each secret with `npx wrangler secret put <name>`: `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `REFS_PORTAL_KEY`. Set `S3_REGION` in `wrangler.jsonc` if the bucket needs one.
 5. Give Portal the same key as `DESK_SIGN_IN_KEY`.
-6. Run `npm run deploy`.
+6. Release it from Portal → Releases: pick **Refs**, or make a Nomi production release, which deploys it too. The release stops before deploying if a secret from step 4 is missing. Without Hyperdrive, set `DATABASE_URL` as a secret too. GitHub's `CLOUDFLARE_API_TOKEN` needs Workers Scripts and Workers Routes edit rights, and DNS edit rights on `nomi.build` for the address. To deploy from a computer instead, run `npm run deploy`.
 7. Fill the library from a computer: put the same database and `S3_*` settings in `.env`, leave `REFS_PICTURES_DIR` empty, and run the import.
 
 The Worker needs the paid Workers plan, because drawing a search sheet takes about a third of a second of computing. New pictures are made smaller by Cloudflare Images: two changes for each design an agent adds, and one a month for each larger design an agent opens. Searches and moodboards use none.

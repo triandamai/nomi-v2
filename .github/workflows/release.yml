@@ -3,8 +3,9 @@ name: Release
 # Deploy: only production version tags trigger a build+push+deploy — PRs and merges to main only
 # run Backend and Frontend (new) checks (backend.yml, frontend-new.yml).
 # Publish a release (or push a tag) like v1.2.3 to roll out the backend on Shipyard first (it runs
-# database migrations) and then deploy frontend-new + gallery to Cloudflare Workers.
-# Desk deploys separately from desk-v* tags via desk-release.yml.
+# database migrations) and then deploy frontend-new + gallery + refs to Cloudflare Workers.
+# Desk deploys separately from desk-v* tags via desk-release.yml. Refs and the gallery can also be
+# released on their own: refs-v* (refs-release.yml) and gallery-v* (gallery-release.yml).
 #
 # Staging tags (v1.2.3-staging, v1.2.3-staging4) match v*.*.* too, so they're excluded here:
 # they belong to staging.yml alone and must never deploy to production.
@@ -22,6 +23,10 @@ jobs:
   frontend-new:
     name: Frontend (new)
     uses: ./.github/workflows/frontend-new.yml
+
+  refs:
+    name: Refs
+    uses: ./.github/workflows/refs.yml
 
   # The tag's GitHub release (made with generated notes when it has none: release-notes.sh), and
   # the production release notes frontend-new carries so What's new needs no call to GitHub.
@@ -148,54 +153,15 @@ jobs:
 
   deploy-gallery:
     name: Deploy Design System Gallery to Cloudflare
-    runs-on: ubuntu-latest
     needs: frontend-new
-    concurrency:
-      group: deploy-gallery
-      cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: frontend-new
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 20
+    uses: ./.github/workflows/deploy-gallery.yml
+    with:
+      environment: production
+    secrets: inherit
 
-      - name: Install Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend-new/package-lock.json
-
-      - name: npm ci
-        run: npm ci
-
-      - name: Build static gallery
-        env:
-          APP_VERSION: ${{ github.ref_name }}
-          FLOWS_ENV: production
-          FLOWS_BRANCH: ${{ github.ref_name }}
-          FLOWS_SHA: ${{ github.sha }}
-        run: |
-          export FLOWS_DEPLOYS_JSON="$(node ../scripts/generate-flows-deploys.mjs production)"
-          npm run build:gallery
-
-      - name: Deploy gallery Worker (production)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          FLOWS_GITHUB_TOKEN: ${{ secrets.FLOWS_GITHUB_TOKEN }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required repository secrets."
-            exit 1
-          fi
-          npx --yes wrangler@4.151.1 deploy \
-            -c wrangler.gallery.jsonc \
-            --env production
-          if [ -n "$FLOWS_GITHUB_TOKEN" ]; then
-            printf '%s' "$FLOWS_GITHUB_TOKEN" | npx --yes wrangler@4.151.1 secret put GITHUB_TOKEN \
-              -c wrangler.gallery.jsonc \
-              --env production
-          fi
+  # The Sora references library has one environment, so only production tags deploy it.
+  deploy-refs:
+    name: Deploy Refs to Cloudflare
+    needs: refs
+    uses: ./.github/workflows/deploy-refs.yml
+    secrets: inherit
