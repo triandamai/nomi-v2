@@ -637,6 +637,15 @@ mod tests {
         assert!(timed_out.output.contains("timed out"));
     }
 
+    #[tokio::test]
+    async fn a_command_killed_by_a_signal_fails_without_an_exit_code() {
+        let killed = execute_shell_command("echo started; kill -9 $$", Duration::from_secs(5)).await;
+        assert_eq!(killed.status, "failed");
+        assert_eq!(killed.exit_code, None);
+        assert_eq!(killed.output, "started\n");
+        assert_eq!(killed.error.as_deref(), Some("command exited with code ?"));
+    }
+
     #[test]
     fn formats_background_board_lines_for_crew_awareness() {
         let id = Uuid::new_v4();
