@@ -68,6 +68,10 @@ impl fmt::Debug for FlySpritesProvider {
     }
 }
 
+fn is_loopback(url: &reqwest::Url) -> bool {
+    url.host_str() == Some("127.0.0.1")
+}
+
 impl FlySpritesProvider {
     pub fn new(config: FlySpritesConfig, client: reqwest::Client) -> Self {
         let trimmed_base = config.base_url.trim().trim_end_matches('/');
@@ -102,10 +106,14 @@ impl FlySpritesProvider {
             .map_err(|_| SandboxError::Refused("Sprites preview authorization is invalid".to_string()))
     }
 
-    /// Verify the Sprite's saved private preview URL before any server-side use.
-    pub fn validate_preview_url(preview_url: &str) -> Result<(), SandboxError> {
+    /// Verify the Sprite's saved private preview URL before any server-side use. A provider whose
+    /// own API is on this machine (a local fake) may also serve previews from this machine.
+    pub fn validate_preview_url(&self, preview_url: &str) -> Result<(), SandboxError> {
         let base = reqwest::Url::parse(preview_url)
             .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
+        if is_loopback(&base) && reqwest::Url::parse(&self.config.base_url).is_ok_and(|api| is_loopback(&api)) {
+            return Ok(());
+        }
         let host = base.host_str().unwrap_or_default();
         if base.scheme() != "https"
             || !host.ends_with(".sprites.app")
@@ -131,17 +139,16 @@ impl FlySpritesProvider {
         headers: reqwest::header::HeaderMap,
         body: reqwest::Body,
     ) -> Result<RequestBuilder, SandboxError> {
-        Self::validate_preview_url(preview_url)?;
+        self.validate_preview_url(preview_url)?;
         let base = reqwest::Url::parse(preview_url)
             .map_err(|_| SandboxError::Refused("Sprites preview address is invalid".to_string()))?;
-        let host = base.host_str().unwrap_or_default();
         if !path_and_query.starts_with('/') || path_and_query.starts_with("//") {
             return Err(SandboxError::Refused("Sprites preview path is invalid".to_string()));
         }
         let target = base
             .join(path_and_query)
             .map_err(|_| SandboxError::Refused("Sprites preview path is invalid".to_string()))?;
-        if target.host_str() != Some(host) || target.scheme() != "https" {
+        if target.origin() != base.origin() {
             return Err(SandboxError::Refused("Sprites preview target is invalid".to_string()));
         }
         Ok(self

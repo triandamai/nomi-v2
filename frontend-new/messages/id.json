@@ -2472,6 +2472,7 @@
 	"workspace_reload": "Muat ulang",
 	"workspace_open_tab": "Buka di tab baru",
 	"workspace_close_preview": "Tutup pratinjau",
+	"workspace_preview_no_address": "Pratinjau belum punya alamat. Minta admin Nomi menyelesaikan pengaturannya.",
 	"workspace_live": "live",
 	"workspace_no_files_title": "Belum ada file",
 	"workspace_no_files_body": "Koda menulis file proyek saat membangunnya. Minta di chat untuk memulai.",

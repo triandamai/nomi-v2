@@ -4,6 +4,9 @@
 //! live secret sync, immutable `.fly.dev` domain check/409 rename, zero-rebuild rollback, ACME
 //! custom domain removal, take offline, project deletion, and compile-failure recording.
 
+#[path = "support/registry.rs"]
+mod registry;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -755,4 +758,81 @@ async fn records_compile_failure_cleanly_on_fly_publish(pool: PgPool) {
     }
     assert_eq!(failed["status"], "failed", "{failed}");
     assert_eq!(failed["error"], "vite build failed");
+}
+
+/// A Fly that accepts everything.
+async fn agreeable_fly() -> MockServer {
+    let fly = MockServer::start().await;
+    let machine = json!({ "id": "m-1", "name": "web", "state": "started", "region": "sin", "instance_id": "i-1" });
+    for (verb, at, answer) in [
+        ("POST", r"^/v1/apps$", json!({ "id": "app" })),
+        ("GET", r"/ip_assignments$", json!({ "ips": [] })),
+        ("POST", r"/ip_assignments$", json!({ "ip": "66.241.125.1" })),
+        ("GET", r"/machines$", json!([])),
+        ("POST", r"/machines(/m-1)?$", machine.clone()),
+        ("GET", r"/machines/m-1/wait$", json!({ "ok": true })),
+    ] {
+        Mock::given(method(verb)).and(path_regex(at)).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&fly).await;
+    }
+    fly
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_records_the_image_the_registry_holds(pool: PgPool) {
+    std::env::set_var("FLY_ARTIFACT_BASE_URL", "https://api.nomi.test");
+    let (registry, fly, builder) = (registry::Fake::start().await, agreeable_fly().await, MockServer::start().await);
+    // The saved host takes no port or scheme; this one is the environment's.
+    std::env::set_var("SHIPYARD_REGISTRY_URL", &registry.url);
+    let state = test_state(pool.clone());
+    let router = build_router(state.clone());
+    let (token, user_id) = login_admin(router.clone(), &pool, "image@nomi.test").await;
+    let hosting = json!({ "provider": "fly", "fly_api_token": "fm2_test_token_value", "fly_org_slug": "acme", "fly_api_base": fly.uri(), "fly_runtime_image": format!("{}/library/node:22-alpine", registry.host()) });
+    let runner = json!({ "primary": "shipyard", "boat_enabled": "off", "nirvana_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on", "shipyard_builder_url": builder.uri(), "shipyard_builder_key": "k", "shipyard_registry_key": registry::KEY, "shipyard_registry_repository": registry::REPOSITORY });
+    for (section, values) in [("hosting", hosting), ("build_runner", runner)] {
+        let (st, saved) = request(router.clone(), "PUT", &format!("/api/admin/configuration/{section}"), &token, Some(json!({ "values": values }))).await;
+        assert_eq!(st, StatusCode::OK, "{saved}");
+    }
+    let project = seed_sveltekit_project(&state, user_id, "Imaged").await;
+
+    let publish = |entry: &'static str| {
+        let (builder, router, token, pool) = (&builder, router.clone(), token.clone(), pool.clone());
+        async move {
+            builder.reset().await;
+            let tar = build_archive(&[("build/index.js".to_string(), entry.as_bytes().to_vec()), ("package.json".to_string(), b"{}".to_vec())]).unwrap();
+            Mock::given(method("POST")).and(path("/build")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true, "artifact_tar_b64": base64::engine::general_purpose::STANDARD.encode(&tar), "log_tail": [] }))).mount(builder).await;
+            let (st, started) = request(router, "POST", &format!("/api/projects/{project}/deploy/publish"), &token, Some(json!({}))).await;
+            assert_eq!(st, StatusCode::ACCEPTED, "{started}");
+            let id: Uuid = started["id"].as_str().unwrap().parse().unwrap();
+            for _ in 0..400 {
+                let (status, image): (String, Option<Value>) = sqlx::query_as("SELECT status, manifest->'oci_image' FROM project_publishes WHERE id = $1").bind(id).fetch_one(&pool).await.unwrap();
+                if let Some(image) = image {
+                    assert_eq!(status, "succeeded");
+                    return (id, image);
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            panic!("no image was recorded");
+        }
+    };
+
+    let (id, image) = publish("export default {};").await;
+    let digest = image["digest"].as_str().unwrap_or_else(|| panic!("{image}"));
+    assert_eq!(image["status"], "pushed");
+    assert_eq!(image["reference"], format!("{}/{}@{digest}", registry.host(), registry::REPOSITORY));
+    let held = registry.pushed(digest).expect("the registry holds what was recorded");
+    let config: Value = serde_json::from_slice(&registry.blob(&held["config"]["digest"])).unwrap();
+    assert_eq!(config["config"]["Labels"]["io.nomi.publish"], id.to_string());
+    assert!(image["base_digest"].as_str().unwrap().starts_with("sha256:"));
+
+    let (st, back) = request(router.clone(), "POST", &format!("/api/projects/{project}/deploy/publishes/{id}/rollback"), &token, None).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{back}");
+    let again: Value = sqlx::query_scalar("SELECT manifest->'oci_image' FROM project_publishes WHERE id = $1").bind(back["id"].as_str().unwrap().parse::<Uuid>().unwrap()).fetch_one(&pool).await.unwrap();
+    assert_eq!(again, image, "a rollback runs the image it goes back to");
+
+    let uploads = registry.held.lock().unwrap().uploads;
+    let (_, refused) = publish("const token = 'fm2_test_token_value';").await;
+    assert_eq!(refused["status"], "failed");
+    assert!(refused["reason"].as_str().unwrap().contains("build/index.js"), "{refused}");
+    assert!(refused.get("digest").is_none() && !refused.to_string().contains("fm2_test_token_value"));
+    assert_eq!(registry.held.lock().unwrap().uploads, uploads, "nothing left Nomi");
 }
