@@ -7081,5 +7081,17 @@
 	"about_offer": "{count} pertanyaan singkat, supaya kru lebih pas membantu kamu.",
 	"about_offer_one": "Satu pertanyaan singkat, supaya kru lebih pas membantu kamu.",
 	"about_answer": "Jawab",
-	"admin_cfg_agent_loop_requests_per_provider": "Permintaan sekaligus per penyedia AI"
+	"admin_cfg_agent_loop_requests_per_provider": "Permintaan sekaligus per penyedia AI",
+	"admin_now": "Sekarang",
+	"admin_now_first_word": "Kata pertama",
+	"admin_now_first_word_note": "separuh proyek baru, 15 menit terakhir",
+	"admin_now_seconds": "{count} dtk",
+	"admin_now_nothing": "Belum ada",
+	"admin_now_waiting": "Menunggu kru",
+	"admin_now_waiting_note": "paling lama: {count} dtk",
+	"admin_now_waiting_none": "tidak ada yang menunggu",
+	"admin_now_refused": "Ditolak penyedia AI",
+	"admin_now_refused_note": "5 menit terakhir",
+	"admin_now_connections": "Koneksi database",
+	"admin_now_connections_note": "dari paling banyak {count}"
 }

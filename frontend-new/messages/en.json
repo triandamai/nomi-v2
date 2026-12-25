@@ -7081,5 +7081,17 @@
 	"about_offer": "{count} short questions, so the crew can help you better.",
 	"about_offer_one": "One short question, so the crew can help you better.",
 	"about_answer": "Answer",
-	"admin_cfg_agent_loop_requests_per_provider": "Requests at once per AI provider"
+	"admin_cfg_agent_loop_requests_per_provider": "Requests at once per AI provider",
+	"admin_now": "Right now",
+	"admin_now_first_word": "First word",
+	"admin_now_first_word_note": "half of new projects, last 15 minutes",
+	"admin_now_seconds": "{count} s",
+	"admin_now_nothing": "None yet",
+	"admin_now_waiting": "Waiting for the crew",
+	"admin_now_waiting_note": "longest: {count} s",
+	"admin_now_waiting_none": "nobody is waiting",
+	"admin_now_refused": "Refused by AI providers",
+	"admin_now_refused_note": "last 5 minutes",
+	"admin_now_connections": "Database connections",
+	"admin_now_connections_note": "of {count} at most"
 }

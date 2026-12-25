@@ -15,6 +15,14 @@ export type Dashboard = {
 	sandbox: { running: number; starting: number; error: number; minutes_this_month: number };
 };
 
+export type HowBusy = {
+	first_word_seconds: { half: number | null; slowest: number | null };
+	waiting: { lane: string; people: number; longest_seconds: number }[];
+	refused: { provider: string; refused: number }[];
+	sandboxes: { free: number; in_use: number; waiting: number };
+	connections: { in_use: number; most: number };
+};
+
 export type AdminUsage = {
 	month: string;
 	current_month: string;
