@@ -245,6 +245,11 @@ function setupFetch(overrides?: {
 	issues?: { columns: unknown[] };
 	fileText?: string;
 	idle?: boolean;
+	branding?: Record<string, unknown>;
+	seoAudit?: Record<string, unknown>;
+	media?: Record<string, unknown>;
+	skills?: unknown[];
+	down?: boolean;
 }) {
 	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -252,6 +257,16 @@ function setupFetch(overrides?: {
 		if (overrides?.idle && url.endsWith('/messages') && init?.method === 'POST') {
 			const message = { id: 'm3', sender: 'user', content: JSON.parse(String(init.body)).text, content_blocks: null, created_at: '2026-12-18T10:00:00Z', my_feedback: null, agent_display_name: null, memory_count: 0 };
 			return new Response(JSON.stringify({ message, reply: null, stopped: false }), { status: 200 });
+		}
+		if (overrides?.down) return new Response('', { status: 503 });
+		if (url.endsWith('/branding') && overrides?.branding) {
+			return new Response(JSON.stringify(overrides.branding), { status: 200 });
+		}
+		if (url.endsWith('/seo/audit') && overrides?.seoAudit) {
+			return new Response(JSON.stringify(overrides.seoAudit), { status: 200 });
+		}
+		if (url.includes('/media') && overrides?.media) {
+			return new Response(JSON.stringify(overrides.media), { status: 200 });
 		}
 		if (url.includes('/queue')) {
 			return new Response(JSON.stringify({ asks: overrides?.queue ?? [] }), { status: 200 });
@@ -300,7 +315,7 @@ function setupFetch(overrides?: {
 			return new Response(JSON.stringify({ files: 2, bytes: 2048, database: 'none', env: ['QRIS_KEY'] }), { status: 200 });
 		}
 		if (url.includes('/skills')) {
-			return new Response(JSON.stringify({ skills: [] }), { status: 200 });
+			return new Response(JSON.stringify({ skills: overrides?.skills ?? [] }), { status: 200 });
 		}
 		if (url.includes('/personalize')) {
 			return new Response(
@@ -748,8 +763,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await secretsBtn.click();
 		await expect.element(secretsBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
-		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
-		await tick();
+		await secretsBtn.click();
 		expect(container.querySelector('.ws-inline-panel')).toBeNull();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
@@ -757,8 +771,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await teamBtn.click();
 		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
-		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
-		await tick();
+		await tools.getByRole('button', { name: 'Preview' }).click();
 		expect(container.querySelector('.ws-inline-panel')).toBeNull();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
@@ -973,7 +986,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await tools.getByRole('button', { name: /^Secrets/ }).click();
 		const inlineTitle = container.querySelector('.ws-inline-title') as HTMLElement;
 		expect(inlineTitle.textContent?.trim()).toBe('Secrets');
-		expect(getComputedStyle(inlineTitle).fontSize).toBe('17px');
+		expect(getComputedStyle(inlineTitle).fontSize).toBe('24px');
 		expect(getComputedStyle(inlineTitle).fontWeight).toBe('500');
 		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 
@@ -1012,7 +1025,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			await userEvent.click(issuesNavBtn);
 			await tick();
 			expect(container.querySelector('.ws-topbar')).toBeNull();
-			await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+			await userEvent.click(issuesNavBtn);
 			await tick();
 		}
 
@@ -1313,10 +1326,6 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(container.querySelector('.ws-topbar')).toBeNull();
 		const inlineHead = container.querySelector('.ws-inline-head') as HTMLElement | null;
 		expect(inlineHead).not.toBeNull();
-		expect(Math.abs(inlineHead!.getBoundingClientRect().top - stage.getBoundingClientRect().top)).toBeLessThanOrEqual(
-			0.5,
-		);
-		expect(Math.round(inlineHead!.getBoundingClientRect().height)).toBe(52);
 		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 		const skillsHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
 			(h) => h.textContent?.trim() === 'Skills',
@@ -1337,8 +1346,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(personalizeHeadings).toHaveLength(1);
 		expect(container.querySelector('.pz-sub')).toBeNull();
 
-		const closePanelBtn = container.querySelector('.ws-inline-close') as HTMLButtonElement;
-		await userEvent.click(closePanelBtn);
+		await userEvent.click(personalizeNavBtn);
 		await tick();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 	});
@@ -2052,5 +2060,92 @@ describe('on a phone and a tablet, in a project Koda builds alone', () => {
 	it('narrower than that keeps one at a time', async () => {
 		await open(800, 1100);
 		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).toBeVisible();
+	});
+});
+
+describe('Build pages', () => {
+	const open = async (width: number, name: string | RegExp, overrides?: Parameters<typeof setupFetch>[0]) => {
+		await page.viewport(width, 900);
+		setupFetch(overrides);
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ theme: 'dark' }) } });
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		await tools.getByRole('button', { name }).click();
+		return { container, tools };
+	};
+	const box = (el: Element | null) => (el as HTMLElement).getBoundingClientRect();
+	const audited = { latest: { id: 'run-1', audit_type: 'quick', created_at: '2026-12-18T10:00:00Z', code_version: 1, published_version: null, performance_score: 90, accessibility_score: 90, best_practices_score: 90, seo_score: 90, checks_passed: 1, checks_total: 1, checks: [] }, history: [], autopilot: { audit_frequency: 'off', auto_fix_mode: 'off' } };
+
+	it('have no header bar: a large title over one centred column', async () => {
+		const { container } = await open(1920, /^Issues/);
+		const head = container.querySelector('.ws-inline-head') as HTMLElement;
+		const body = container.querySelector('.ws-inline-body') as HTMLElement;
+		const panel = box(container.querySelector('.ws-inline-panel'));
+		expect(getComputedStyle(head).borderBottomWidth).toBe('0px');
+		expect(getComputedStyle(container.querySelector('.ws-inline-title')!).fontSize).toBe('24px');
+		expect(container.querySelector('.ws-inline-title')!.parentElement!.querySelector(':scope > span')).toBeNull();
+		const content = box(body.firstElementChild);
+		expect(Math.round(content.width)).toBe(1080);
+		expect(Math.abs(content.left - panel.left - (panel.right - content.right))).toBeLessThanOrEqual(1);
+		expect(Math.round(box(container.querySelector('.ws-inline-title')).left)).toBe(Math.round(content.left));
+		expect(getComputedStyle(container.querySelector('.ws-inline-close')!).display).toBe('none');
+	});
+
+	it('are titled as the menu names them', async () => {
+		const { container, tools } = await open(1440, /^Issues/, { down: true });
+		const names = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).map((row) => row.querySelector('span')!.textContent!.trim());
+		const pages = names.filter((name) => !['Preview', 'Code', 'Design', 'Console', 'Issues'].includes(name));
+		expect(pages).toEqual(expect.arrayContaining(['Team & Access', 'App Settings', 'Showcase']));
+		for (const name of pages) {
+			await tools.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+			await expect.element(page.getByRole('region', { name, exact: true }).getByRole('heading', { level: 2, name, exact: true }).first()).toBeVisible();
+		}
+	});
+
+	it('keep a way back and to the menu on a tablet', async () => {
+		await page.viewport(900, 900);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ theme: 'dark' }) } });
+		await page.getByRole('button', { name: 'Workspace tools' }).click();
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: /^Issues/ }).click();
+		await expect.element(page.getByRole('region', { name: 'Issues' }).getByRole('button', { name: 'Workspace tools' })).toBeVisible();
+		await page.getByRole('region', { name: 'Issues' }).getByRole('button', { name: 'Close' }).click();
+		await expect.poll(() => container.querySelector('.ws-inline-panel')).toBeNull();
+	});
+
+	it('Branding shows what is saved', async () => {
+		await open(1440, 'Branding', {
+			branding: { title: 'Warung Kopi Bu Siti', description: null, og_title: null, og_description: null, og_image_url: null, twitter_card: 'summary', favicon_url: null, branding_theme: 'dark', branding_accent: '#16a34a', show_nomi_badge: true, can_hide_badge: false, plan_slug: 'free', plan_name: 'Free' },
+		});
+		await expect.element(page.getByRole('textbox', { name: /tab title/i })).toHaveValue('Warung Kopi Bu Siti');
+	});
+
+	it('SEO has Run audit beside its title once there is an audit, and only in the empty message before that', async () => {
+		const { container } = await open(1440, 'SEO', { seoAudit: { ...audited, latest: null } });
+		await expect.element(page.getByText('No audits run yet')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Run audit' }).all()).toHaveLength(1);
+		expect(container.querySelector('.ws-inline-head')!.textContent).not.toContain('Run audit');
+	});
+
+	it('SEO runs an audit from beside its title', async () => {
+		const { container } = await open(1440, 'SEO', { seoAudit: audited });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Run audit');
+		await page.getByRole('button', { name: 'Run audit' }).click();
+		await expect.poll(() => fetchSpy.mock.calls.some(([url]: unknown[]) => String(url).includes('/seo/audit/run'))).toBe(true);
+	});
+
+	it('Skills adds one from beside its title', async () => {
+		const skill = { id: 's1', name: 'QRIS Checkout Guard', description: 'Checks QRIS', target_agent: 'koda', instructions: 'Check', enabled: true, updated_at: '2026-12-18T10:00:00Z' };
+		const { container } = await open(1440, 'Skills', { skills: [skill] });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Add skill');
+		await page.getByRole('button', { name: 'Add skill' }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Skill name' })).toBeVisible();
+	});
+
+	it('Files & Media makes a folder from beside its title, and offers Upload there once there are files', async () => {
+		const item = { id: 'f1', name: 'kopi-hero.png', folder: '', is_folder: false, category: 'image', content_type: 'image/png', size_bytes: 2048, public_url: null, created_at: '2026-12-18T10:00:00Z' };
+		const { container } = await open(1440, 'Files & Media', { media: { folder: '', items: [item], total_bytes: 2048, count: 1 } });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Upload');
+		await page.getByRole('button', { name: 'New folder' }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Folder name' })).toBeVisible();
 	});
 });

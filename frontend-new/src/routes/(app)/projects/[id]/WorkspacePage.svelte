@@ -21,13 +21,13 @@
 		FileText,
 		Folder,
 		FolderKanban,
+		FolderPlus,
 		Globe,
 		History,
 		Hourglass,
 		Image,
 		KeyRound,
 		LayoutGrid,
-		Link,
 		ListChecks,
 		Mail,
 		MessageSquare,
@@ -35,6 +35,7 @@
 		PanelLeftClose,
 		PanelLeftOpen,
 		PenLine,
+		Play,
 		Plus,
 		Presentation,
 		Rocket,
@@ -46,6 +47,7 @@
 		SquareKanban,
 		SquareTerminal,
 		Trash2,
+		Upload,
 		Users,
 		Wand2,
 		X,
@@ -107,6 +109,8 @@
 		type TurnQueueAsk,
 	} from './components/TurnQueueTray.svelte';
 	import type { RunningPublishInfo } from './panels/DeploymentsPanel.svelte';
+	import type FilesMediaPanel from './panels/FilesMediaPanel.svelte';
+	import type SkillsPanel from './panels/SkillsPanel.svelte';
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
@@ -657,53 +661,73 @@
 	const peopleCount = $derived(
 		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
 	);
+	const toolNames = $derived<Record<ToolSheet, string>>({
+		branding: m.workspace_branding(),
+		seo: m.workspace_seo(),
+		media: m.tool_media(),
+		email: m.tool_email(),
+		domain: m.workspace_domain(),
+		showcase: m.tool_showcase(),
+		analytics: m.tool_analytics(),
+		roadmap: m.ws_tool_roadmap(),
+		personalize: m.ws_tool_personalize(),
+		skills: m.ws_tool_skills(),
+		memory: m.ws_tool_memory(),
+		database: m.workspace_database(),
+		deployments: m.workspace_deployments(),
+		issues: m.workspace_issues(),
+		environment: 'Secrets',
+		people: 'Team & Access',
+		usage: m.workspace_usage(),
+		settings: `App ${m.project_settings()}`,
+	});
 	const railAppTools = $derived([
-		{ id: 'branding' as ToolSheet, label: m.workspace_branding(), icon: Sparkles, count: 0 },
-		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
-		{ id: 'media' as ToolSheet, label: m.tool_media(), icon: Image, count: 0 },
-		{ id: 'email' as ToolSheet, label: m.tool_email(), icon: Mail, count: 0 },
+		{ id: 'branding' as ToolSheet, label: toolNames.branding, icon: Sparkles, count: 0 },
+		{ id: 'seo' as ToolSheet, label: toolNames.seo, icon: Search, count: 0 },
+		{ id: 'media' as ToolSheet, label: toolNames.media, icon: Image, count: 0 },
+		{ id: 'email' as ToolSheet, label: toolNames.email, icon: Mail, count: 0 },
 		...(data.address
-			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
+			? [{ id: 'domain' as ToolSheet, label: toolNames.domain, icon: Globe, count: 0 }]
 			: []),
-		{ id: 'showcase' as ToolSheet, label: m.tool_showcase(), icon: Presentation, count: 0 },
-		{ id: 'analytics' as ToolSheet, label: m.tool_analytics(), icon: BarChart3, count: 0 },
+		{ id: 'showcase' as ToolSheet, label: toolNames.showcase, icon: Presentation, count: 0 },
+		{ id: 'analytics' as ToolSheet, label: toolNames.analytics, icon: BarChart3, count: 0 },
 	]);
 	const railCrewTools = $derived([
-		{ id: 'roadmap' as ToolSheet, label: m.ws_tool_roadmap(), icon: ListChecks, count: 0 },
-		{ id: 'personalize' as ToolSheet, label: m.ws_tool_personalize(), icon: SlidersHorizontal, count: 0 },
-		{ id: 'skills' as ToolSheet, label: m.ws_tool_skills(), icon: Wand2, count: 0 },
-		{ id: 'memory' as ToolSheet, label: m.ws_tool_memory(), icon: Brain, count: 0 },
+		{ id: 'roadmap' as ToolSheet, label: toolNames.roadmap, icon: ListChecks, count: 0 },
+		{ id: 'personalize' as ToolSheet, label: toolNames.personalize, icon: SlidersHorizontal, count: 0 },
+		{ id: 'skills' as ToolSheet, label: toolNames.skills, icon: Wand2, count: 0 },
+		{ id: 'memory' as ToolSheet, label: toolNames.memory, icon: Brain, count: 0 },
 	]);
 	const railAdvancedTools = $derived([
 		...(data.database
-			? [{ id: 'database' as ToolSheet, label: m.workspace_database(), icon: Database, count: 0 }]
+			? [{ id: 'database' as ToolSheet, label: toolNames.database, icon: Database, count: 0 }]
 			: []),
 		...(ws.deploy
 			? [
 					{
 						id: 'deployments' as ToolSheet,
-						label: m.workspace_deployments(),
+						label: toolNames.deployments,
 						icon: History,
 						count: ws.rows.length,
 					},
 				]
 			: []),
-		{ id: 'issues' as ToolSheet, label: m.workspace_issues(), icon: SquareKanban, count: 0 },
+		{ id: 'issues' as ToolSheet, label: toolNames.issues, icon: SquareKanban, count: 0 },
 		...(ws.secrets
 			? [
 					{
 						id: 'environment' as ToolSheet,
-						label: 'Secrets',
+						label: toolNames.environment,
 						icon: KeyRound,
 						count: ws.secrets.secrets.length,
 					},
 				]
 			: []),
 		...(ws.people
-			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
+			? [{ id: 'people' as ToolSheet, label: toolNames.people, icon: Users, count: peopleCount }]
 			: []),
-		{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins, count: 0 },
-		{ id: 'settings' as ToolSheet, label: `App ${m.project_settings()}`, icon: Settings, count: 0 },
+		{ id: 'usage' as ToolSheet, label: toolNames.usage, icon: Coins, count: 0 },
+		{ id: 'settings' as ToolSheet, label: toolNames.settings, icon: Settings, count: 0 },
 	]);
 
 	const railBuildViews = $derived([
@@ -896,101 +920,12 @@
 			: '',
 	);
 
-	const activeSheetMeta = $derived.by<{ title: string; icon: typeof Settings } | null>(() => {
-		if (!ws.sheet) return null;
-		switch (ws.sheet) {
-			case 'deployments':
-				return {
-					title: m.workspace_deployments(),
-					icon: History,
-				};
-			case 'issues':
-				return {
-					title: m.workspace_issues(),
-					icon: SquareKanban,
-				};
-			case 'domain':
-				return {
-					title: m.workspace_domain(),
-					icon: Link,
-				};
-			case 'branding':
-				return {
-					title: m.workspace_branding(),
-					icon: Sparkles,
-				};
-			case 'seo':
-				return {
-					title: m.seo_audit_title(),
-					icon: Search,
-				};
-			case 'media':
-				return {
-					title: m.media_title(),
-					icon: Image,
-				};
-			case 'email':
-				return {
-					title: m.email_title(),
-					icon: Mail,
-				};
-			case 'showcase':
-				return {
-					title: m.showcase_title(),
-					icon: Presentation,
-				};
-			case 'analytics':
-				return {
-					title: m.analytics_title(),
-					icon: BarChart3,
-				};
-			case 'roadmap':
-				return {
-					title: m.roadmap_title(),
-					icon: ListChecks,
-				};
-			case 'personalize':
-				return {
-					title: m.personalize_title(),
-					icon: SlidersHorizontal,
-				};
-			case 'skills':
-				return {
-					title: m.skills_title(),
-					icon: Wand2,
-				};
-			case 'memory':
-				return {
-					title: m.memory_title(),
-					icon: Brain,
-				};
-			case 'usage':
-				return {
-					title: m.workspace_usage(),
-					icon: Coins,
-				};
-			case 'database':
-				return {
-					title: m.workspace_database(),
-					icon: Database,
-				};
-			case 'people':
-				return {
-					title: m.people_title(),
-					icon: Users,
-				};
-			case 'environment':
-				return {
-					title: 'Secrets',
-					icon: KeyRound,
-				};
-			case 'settings':
-				return {
-					title: m.project_settings(),
-					icon: Settings,
-				};
-		}
-	});
+	const FILLS_THE_PAGE = new Set<ToolSheet>(['database', 'memory', 'roadmap']);
+	let mediaPanel = $state<FilesMediaPanel>();
+	let skillsPanel = $state<SkillsPanel>();
+	const audited = $derived(Boolean(ws.seoAudit?.latest) || ws.seoAuditRunning);
+	const hasMedia = $derived(Boolean(ws.mediaList?.items.length) || ws.mediaUploading);
+	const hasSkills = $derived(Boolean(ws.skillsData?.skills.length));
 
 	const mobileTab = $derived<'chat' | 'preview'>(ws.workspaceView === 'chat' ? 'chat' : 'preview');
 	const mobileKind = $derived(ws.site ? m.pb_kind_site() : m.pb_kind_app());
@@ -1273,6 +1208,33 @@
 		else tabletPane = 'trailing';
 	}
 </script>
+
+{#snippet pageActs(sheet: ToolSheet)}
+	{#if ws.canEditSeo}
+		{#if sheet === 'seo' && audited}
+			<Button variant="primary" size="sm" loading={ws.seoAuditRunning} onclick={() => void ws.runSeoAudit()}>
+				<Icon icon={Play} size={14} />
+				{ws.seoAuditRunning ? m.seo_audit_running() : m.seo_audit_run()}
+			</Button>
+		{:else if sheet === 'media'}
+			<Button variant="secondary" size="sm" onclick={() => mediaPanel?.newFolder()}>
+				<Icon icon={FolderPlus} size={14} />
+				{m.media_new_folder()}
+			</Button>
+			{#if hasMedia}
+				<Button variant="primary" size="sm" loading={ws.mediaUploading} onclick={() => mediaPanel?.pickFiles()}>
+					<Icon icon={Upload} size={14} />
+					{ws.mediaUploading ? m.media_uploading() : m.media_upload()}
+				</Button>
+			{/if}
+		{:else if sheet === 'skills' && hasSkills}
+			<Button variant="primary" size="sm" onclick={() => skillsPanel?.openCreate()}>
+				<Icon icon={Plus} size={14} />
+				{m.skills_add()}
+			</Button>
+		{/if}
+	{/if}
+{/snippet}
 
 <svelte:window onkeydown={handleWindowKeyDown} onbeforeunload={(event) => ws.canvas.edit.count > 0 && event.preventDefault()} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
@@ -2226,6 +2188,7 @@
 
 		<Dialog
 			open={mobileSheet === 'deployments'}
+			plain
 			title={m.workspace_deployments()}
 			subtitle={ws.rows.length === 1
 				? m.deploy_count_one({ name: ws.project.name })
@@ -2295,6 +2258,7 @@
 
 		<Dialog
 			open={mobileSheet === 'domain'}
+			plain
 			title={m.workspace_domain()}
 			subtitle={ownDomain ? ownDomain.hostname : m.pb_domain_sub()}
 			onclose={() => closeMobileSheet('domain')}
@@ -2343,6 +2307,7 @@
 
 		<Dialog
 			open={mobileSheet === 'branding'}
+			plain
 			title={m.workspace_branding()}
 			onclose={() => closeMobileSheet('branding')}
 		>
@@ -2383,16 +2348,17 @@
 
 		<Dialog
 			open={mobileSheet === 'seo'}
+			plain
 			title={m.seo_audit_title()}
 			onclose={() => closeMobileSheet('seo')}
 		>
+			{#snippet acts()}{@render pageActs('seo')}{/snippet}
 			<LazyPanel name="seo">
 				{#snippet children(SeoAuditPanel)}
 					<SeoAuditPanel
 						overview={ws.seoAudit}
 						loading={ws.seoAuditLoading}
 						failed={ws.seoAuditFailed}
-						running={ws.seoAuditRunning}
 						canEdit={ws.canEditSeo}
 						onRetry={() => void ws.loadSeoAudit()}
 						onRunAudit={() => void ws.runSeoAudit()}
@@ -2407,16 +2373,18 @@
 
 		<Dialog
 			open={mobileSheet === 'media'}
+			plain
 			title={m.media_title()}
 			onclose={() => closeMobileSheet('media')}
 		>
+			{#snippet acts()}{@render pageActs('media')}{/snippet}
 			<LazyPanel name="media">
 				{#snippet children(FilesMediaPanel)}
 					<FilesMediaPanel
+						bind:this={mediaPanel}
 						media={ws.mediaList}
 						loading={ws.mediaLoading}
 						failed={ws.mediaFailed}
-						uploading={ws.mediaUploading}
 						canEdit={ws.canEditSeo}
 						onRetry={() => void ws.loadMedia(ws.mediaFolder)}
 						onOpenFolder={(folder) => void ws.loadMedia(folder)}
@@ -2430,6 +2398,7 @@
 
 		<Dialog
 			open={mobileSheet === 'email'}
+			plain
 			title={m.email_title()}
 			onclose={() => closeMobileSheet('email')}
 		>
@@ -2458,7 +2427,8 @@
 
 		<Dialog
 			open={mobileSheet === 'showcase'}
-			title={m.showcase_title()}
+			plain
+			title={toolNames.showcase}
 			onclose={() => closeMobileSheet('showcase')}
 		>
 			<LazyPanel name="showcase">
@@ -2481,6 +2451,7 @@
 
 		<Dialog
 			open={mobileSheet === 'analytics'}
+			plain
 			title={m.analytics_title()}
 			onclose={() => closeMobileSheet('analytics')}
 		>
@@ -2500,6 +2471,7 @@
 
 		<Dialog
 			open={mobileSheet === 'roadmap'}
+			plain
 			title={m.roadmap_title()}
 			onclose={() => closeMobileSheet('roadmap')}
 		>
@@ -2529,6 +2501,7 @@
 
 		<Dialog
 			open={mobileSheet === 'personalize'}
+			plain
 			title={m.personalize_title()}
 			onclose={() => closeMobileSheet('personalize')}
 		>
@@ -2549,12 +2522,15 @@
 
 		<Dialog
 			open={mobileSheet === 'skills'}
+			plain
 			title={m.skills_title()}
 			onclose={() => closeMobileSheet('skills')}
 		>
+			{#snippet acts()}{@render pageActs('skills')}{/snippet}
 			<LazyPanel name="skills">
 				{#snippet children(SkillsPanel)}
 					<SkillsPanel
+						bind:this={skillsPanel}
 						data={ws.skillsData}
 						loading={ws.skillsLoading}
 						failed={ws.skillsFailed}
@@ -2571,6 +2547,7 @@
 
 		<Dialog
 			open={mobileSheet === 'memory'}
+			plain
 			title={m.memory_title()}
 			onclose={() => closeMobileSheet('memory')}
 		>
@@ -2597,6 +2574,7 @@
 
 		<Dialog
 			open={mobileSheet === 'usage'}
+			plain
 			title={m.workspace_usage()}
 			onclose={() => closeMobileSheet('usage')}
 		>
@@ -2616,6 +2594,7 @@
 
 		<Dialog
 			open={mobileSheet === 'issues'}
+			plain
 			title={m.workspace_issues()}
 			onclose={() => closeMobileSheet('issues')}
 		>
@@ -2637,6 +2616,7 @@
 
 		<Dialog
 			open={mobileSheet === 'database'}
+			plain
 			title={m.workspace_database()}
 			subtitle={ws.database && !('error' in ws.database)
 				? m.pb_tables({ count: ws.database.tables.length })
@@ -2687,6 +2667,7 @@
 
 		<Dialog
 			open={mobileSheet === 'settings'}
+			plain
 			title={m.project_settings()}
 			onclose={() => closeMobileSheet('settings')}
 		>
@@ -2791,7 +2772,8 @@
 
 		<Dialog
 			open={mobileSheet === 'people' && Boolean(ws.people)}
-			title={m.people_title()}
+			plain
+			title={toolNames.people}
 			subtitle={m.pb_people_sub({ name: ws.project.name, count: peopleCount })}
 			onclose={() => closeMobileSheet('people')}
 		>
@@ -3101,7 +3083,8 @@
 
 		<Dialog
 			open={mobileSheet === 'environment' && Boolean(ws.secrets)}
-			title={m.env_title()}
+			plain
+			title={toolNames.environment}
 			subtitle={m.pb_env_sub({ count: ws.secrets?.secrets.length ?? 0 })}
 			onclose={() => closeMobileSheet('environment')}
 		>
@@ -3848,12 +3831,13 @@
 
 					{#snippet trailing()}
 						<div class="ws-stage-col">
-							{#if ws.sheet && activeSheetMeta}
+							{#if ws.sheet}
 								<section
 									bind:this={inlinePanelEl}
 									class="ws-inline-panel"
-									aria-label={activeSheetMeta.title}
+									aria-label={toolNames[ws.sheet]}
 									tabindex="-1"
+									data-nv-scroll
 								>
 									<div class="ws-inline-head">
 										<div class="ws-inline-title-wrap">
@@ -3867,11 +3851,9 @@
 											>
 												<Icon icon={LayoutGrid} size={15} />
 											</button>
-											<span class="ws-inline-ic" aria-hidden="true">
-												<Icon icon={activeSheetMeta.icon} size={16} />
-											</span>
-											<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
+											<h2 class="ws-inline-title">{toolNames[ws.sheet]}</h2>
 										</div>
+										<div class="ws-inline-acts">{@render pageActs(ws.sheet)}</div>
 										<button
 											type="button"
 											class="ws-inline-close"
@@ -3882,7 +3864,7 @@
 										</button>
 									</div>
 
-									<div class="ws-inline-body" data-nv-scroll>
+									<div class="ws-inline-body" data-fills={FILLS_THE_PAGE.has(ws.sheet) ? '' : undefined}>
 										{#if ws.sheet === 'deployments' && ws.deploy}
 											<LazyPanel name="deployments">
 												{#snippet children(DeploymentsPanel)}
@@ -4012,7 +3994,6 @@
 														overview={ws.seoAudit}
 														loading={ws.seoAuditLoading}
 														failed={ws.seoAuditFailed}
-														running={ws.seoAuditRunning}
 														canEdit={ws.canEditSeo}
 														onRetry={() => void ws.loadSeoAudit()}
 														onRunAudit={() => void ws.runSeoAudit()}
@@ -4027,10 +4008,10 @@
 											<LazyPanel name="media">
 												{#snippet children(FilesMediaPanel)}
 													<FilesMediaPanel
+														bind:this={mediaPanel}
 														media={ws.mediaList}
 														loading={ws.mediaLoading}
 														failed={ws.mediaFailed}
-														uploading={ws.mediaUploading}
 														canEdit={ws.canEditSeo}
 														onRetry={() => void ws.loadMedia(ws.mediaFolder)}
 														onOpenFolder={(folder) => void ws.loadMedia(folder)}
@@ -4133,6 +4114,7 @@
 											<LazyPanel name="skills">
 												{#snippet children(SkillsPanel)}
 													<SkillsPanel
+														bind:this={skillsPanel}
 														data={ws.skillsData}
 														loading={ws.skillsLoading}
 														failed={ws.skillsFailed}
@@ -5213,55 +5195,65 @@
 	}
 
 	.ws-inline-panel {
+		--page-gutter: 32px;
+		--page-width: 1080px;
 		display: flex;
 		min-height: 0;
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		overflow: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-gutter: stable both-edges;
 		background: var(--nv-bg);
 		outline: none;
 	}
 
-	.ws-inline-head {
+	.ws-inline-head,
+	.ws-inline-body {
 		box-sizing: border-box;
+		width: 100%;
+		max-width: calc(var(--page-width) + 2 * var(--page-gutter));
+		margin-inline: auto;
+	}
+
+	.ws-inline-head {
 		display: flex;
-		height: var(--nv-topbar-h);
-		min-height: 52px;
 		flex-shrink: 0;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 0 20px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		padding: 40px var(--page-gutter) 0;
 	}
 
 	.ws-inline-title-wrap {
 		display: flex;
 		min-width: 0;
+		min-height: 36px;
 		flex: 1;
 		align-items: center;
-		gap: 8px;
-	}
-
-	.ws-inline-ic {
-		display: inline-flex;
-		flex-shrink: 0;
-		color: var(--nv-text-2);
+		gap: 12px;
 	}
 
 	.ws-inline-title {
 		margin: 0;
-		font-size: 17px;
+		font-size: 24px;
 		font-weight: var(--nv-weight-medium, 500);
-		line-height: 1.25;
-		letter-spacing: -0.015em;
+		line-height: 32px;
+		letter-spacing: -0.02em;
 		color: var(--nv-text);
 	}
 
+	.ws-inline-acts {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+	}
+
 	.ws-inline-close {
-		display: inline-flex;
+		display: none;
 		width: 32px;
 		height: 32px;
 		flex-shrink: 0;
@@ -5287,13 +5279,15 @@
 
 	.ws-inline-body {
 		display: flex;
-		min-height: 0;
-		flex: 1;
+		flex: 1 0 auto;
 		flex-direction: column;
 		gap: 16px;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		padding: 16px 20px 24px;
+		padding: 24px var(--page-gutter) 40px;
+	}
+
+	.ws-inline-body[data-fills] {
+		min-height: 480px;
+		flex: 1 1 0;
 	}
 
 	.ws-chat-body :global(.overflow-y-auto),
@@ -6602,8 +6596,18 @@
 	}
 
 	@media (max-width: 1023px) {
-		.ws-tools-trigger {
+		.ws-tools-trigger,
+		.ws-inline-close {
 			display: inline-flex;
+		}
+
+		.ws-inline-panel {
+			--page-gutter: 20px;
+			scrollbar-gutter: auto;
+		}
+
+		.ws-inline-head {
+			padding-top: 20px;
 		}
 
 		.ws-title-btn {

@@ -687,20 +687,22 @@ export class Workspace {
 			this.brandingFailed = true;
 			return;
 		}
-		const b = body;
-		this.seoTitle = b.title ?? '';
-		this.seoDescription = b.description ?? '';
-		this.seoOgTitle = b.og_title ?? '';
-		this.seoOgDescription = b.og_description ?? '';
-		this.seoOgImageUrl = b.og_image_url ?? '';
-		this.seoTwitterCard = b.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
-		this.brandingFaviconUrl = b.favicon_url ?? '';
-		this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
-		this.brandingAccent = b.branding_accent ?? '#10b981';
-		this.brandingShowBadge = b.show_nomi_badge ?? true;
-		this.brandingCanHideBadge = body.can_hide_badge;
-		this.brandingPlanName = body.plan_name || 'Free';
+		this.takeBranding(body);
 	};
+	takeBranding(saved: import('$lib/adapters/api').ProjectBrandingResponse) {
+		this.seoTitle = saved.title ?? '';
+		this.seoDescription = saved.description ?? '';
+		this.seoOgTitle = saved.og_title ?? '';
+		this.seoOgDescription = saved.og_description ?? '';
+		this.seoOgImageUrl = saved.og_image_url ?? '';
+		this.seoTwitterCard = saved.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = saved.favicon_url ?? '';
+		this.brandingTheme = saved.branding_theme === 'light' || saved.branding_theme === 'dark' ? saved.branding_theme : 'system';
+		this.brandingAccent = saved.branding_accent ?? '#10b981';
+		this.brandingShowBadge = saved.show_nomi_badge ?? true;
+		this.brandingCanHideBadge = saved.can_hide_badge;
+		this.brandingPlanName = saved.plan_name || 'Free';
+	}
 	saveBranding = async (input: import('$lib/adapters/api').ProjectSeoInput) => {
 		if (this.brandingSaving) return;
 		this.brandingSaving = true;
@@ -716,20 +718,7 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (body && 'twitter_card' in body) {
-			const b = body;
-			this.seoTitle = b.title ?? '';
-			this.seoDescription = b.description ?? '';
-			this.seoOgTitle = b.og_title ?? '';
-			this.seoOgDescription = b.og_description ?? '';
-			this.seoOgImageUrl = b.og_image_url ?? '';
-			this.brandingFaviconUrl = b.favicon_url ?? '';
-			this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
-			this.brandingAccent = b.branding_accent ?? '#10b981';
-			this.brandingShowBadge = b.show_nomi_badge ?? true;
-			this.brandingCanHideBadge = body.can_hide_badge;
-			this.brandingPlanName = body.plan_name || this.brandingPlanName;
-		}
+		if (body && 'twitter_card' in body) this.takeBranding(body);
 		toasts.show({ kind: 'success', title: m.branding_saved() });
 		await invalidate('app:workspace-project');
 	};
