@@ -215,3 +215,272 @@ async fn a_running_sandbox_whose_preview_failed_shows_why_and_can_retry(pool: Pg
     let error: Option<String> = sqlx::query_scalar("SELECT last_error FROM project_sandboxes WHERE project_id = $1").bind(project).fetch_one(&pool).await.unwrap();
     assert_eq!(error, None, "retrying clears the failure, so the worker tries the preview again");
 }
+
+/// The live preview of a project in a Fly workspace, through Nomi's proxy. The provider is a
+/// server on this machine: its API base is loopback, which is the only time a loopback preview
+/// address is accepted.
+mod preview {
+    use std::time::Duration;
+
+    use axum::body::Body;
+    use axum::http::{header, Request, Response};
+    use futures_util::{SinkExt, StreamExt};
+    use http_body_util::BodyExt;
+    use tokio_tungstenite::tungstenite;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tower::ServiceExt;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    const GRANT: &str = "x-nomi-preview-grant";
+    const STATE: &str = "x-nomi-preview-state";
+    const FLY_TOKEN: &str = "sprites-org-token";
+
+    async fn fly(pool: &PgPool, owner: Uuid, api_base: &str) {
+        std::env::set_var("SETTINGS_ENCRYPTION_KEY", hex::encode(nomi_test_support::TEST_SETTINGS_KEY));
+        nomi_settings::config::install(pool.clone());
+        let values: BTreeMap<String, String> = [
+            ("enabled", "on"),
+            ("rollout", "all"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", FLY_TOKEN),
+            ("fly_api_base", api_base),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        nomi_settings::config::save(pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::SANDBOX, &values, owner).await.unwrap();
+        nomi_settings::config::forget();
+    }
+
+    async fn running(pool: &PgPool, project: Uuid, url: &str) {
+        let mut conn = pool.acquire().await.unwrap();
+        store::want_running(&mut conn, project, "fly").await.unwrap();
+        store::set_state(&mut conn, project, State::Running, None).await.unwrap();
+        sqlx::query("UPDATE project_sandboxes SET preview_url = $2 WHERE project_id = $1").bind(project).bind(url).execute(&mut *conn).await.unwrap();
+    }
+
+    async fn grant(app: &App, project: Uuid, who: &Person) -> String {
+        let (_, body) = app.get(&format!("/api/projects/{project}/sandbox"), who).await;
+        body["preview_grant"].as_str().unwrap_or_else(|| panic!("no grant: {body}")).to_string()
+    }
+
+    async fn open(app: &App, project: Uuid, at: &str, grant: Option<&str>) -> Response<Body> {
+        let mut request = Request::get(format!("/api/projects/{project}/sandbox/preview{at}")).header("accept", "text/html");
+        if let Some(grant) = grant {
+            request = request.header(GRANT, grant);
+        }
+        app.router.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap()
+    }
+
+    async fn text(response: Response<Body>) -> String {
+        String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn serves_the_root_and_keeps_the_provider_credential_server_side(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/")).and(query_param("q", "a b"))
+            .and(wiremock::matchers::header("authorization", format!("Bearer {FLY_TOKEN}")))
+            .and(wiremock::matchers::header("cookie", "app=1"))
+            .and(wiremock::matchers::header("x-sveltekit-action", "true"))
+            .and(wiremock::matchers::header("origin", upstream.uri()))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("<h1>hi</h1>", "text/html").insert_header("set-cookie", "s=1; Path=/; Domain=sprites.app; HttpOnly"))
+            .expect(1).mount(&upstream).await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, &upstream.uri()).await;
+        running(&pool, project, &upstream.uri()).await;
+        let grant = grant(&app, project, &owner).await;
+
+        let request = Request::get(format!("/api/projects/{project}/sandbox/preview/?q=a%20b"))
+            .header(GRANT, &grant).header("cookie", "app=1").header("x-sveltekit-action", "true").header("origin", "https://preview.nomi.test")
+            .body(Body::empty()).unwrap();
+        let response = app.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::SET_COOKIE], "s=1; Path=/; HttpOnly");
+        assert!(!format!("{:?}", response.headers()).contains(FLY_TOKEN));
+        assert_eq!(text(response).await, "<h1>hi</h1>");
+        let seen = upstream.received_requests().await.unwrap();
+        assert!(seen[0].headers.get(GRANT).is_none(), "the grant never reaches the app");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn redirects_stay_on_the_preview_and_are_not_followed(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/old")).respond_with(ResponseTemplate::new(302).insert_header("location", format!("{}/new?x=1", upstream.uri()))).mount(&upstream).await;
+        Mock::given(method("GET")).and(path("/new")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&upstream).await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, &upstream.uri()).await;
+        running(&pool, project, &upstream.uri()).await;
+        let grant = grant(&app, project, &owner).await;
+        let response = open(&app, project, "/old", Some(&grant)).await;
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(response.headers()[header::LOCATION], "/new?x=1");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn every_request_needs_a_grant_for_this_project_and_current_access(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET")).respond_with(ResponseTemplate::new(200)).expect(1).mount(&upstream).await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let stranger = app.person("stranger@other.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        let other = sandbox_project(&app, &stranger, "sandbox").await;
+        fly(&pool, owner.id, &upstream.uri()).await;
+        running(&pool, project, &upstream.uri()).await;
+        running(&pool, other, &upstream.uri()).await;
+        let mine = grant(&app, project, &owner).await;
+        let theirs = grant(&app, other, &stranger).await;
+        assert_eq!(mine, grant(&app, project, &owner).await, "asking again must not reload the frame");
+
+        let refused = open(&app, project, "/", None).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(refused.headers()[STATE], "expired", "told apart from the app's own answers");
+        assert_eq!(open(&app, project, "/", Some("junk")).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(open(&app, project, "/", Some(&theirs)).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(open(&app, project, "/", Some(&mine)).await.status(), StatusCode::OK);
+
+        sqlx::query("UPDATE projects SET user_id = $2, org_id = (SELECT org_id FROM projects WHERE id = $3) WHERE id = $1").bind(project).bind(stranger.id).bind(other).execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2").bind(project).bind(owner.id).execute(&pool).await.unwrap();
+        let ended = open(&app, project, "/", Some(&mine)).await;
+        assert_eq!(ended.status(), StatusCode::NOT_FOUND, "losing access ends the preview while the grant is still good");
+        assert_eq!(ended.headers()[STATE], "closed");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn opening_a_stopped_workspace_wakes_it_through_the_reconciler(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, "http://127.0.0.1:9").await;
+        running(&pool, project, "http://127.0.0.1:9").await;
+        let grant = grant(&app, project, &owner).await;
+        let mut conn = pool.acquire().await.unwrap();
+        store::set_state(&mut conn, project, State::Stopped, None).await.unwrap();
+        store::want_stopped(&mut conn, project).await.unwrap();
+
+        let response = open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[STATE], "waking");
+        assert_eq!(response.headers()[header::RETRY_AFTER], "3");
+        let due = store::claim_due(&mut conn, 10).await.unwrap();
+        assert_eq!(due.iter().map(|row| row.project_id).collect::<Vec<_>>(), vec![project], "the reconciler picks it up");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn a_workspace_that_keeps_failing_is_not_woken_again(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, "http://127.0.0.1:9").await;
+        running(&pool, project, "http://127.0.0.1:9").await;
+        let grant = grant(&app, project, &owner).await;
+        let mut conn = pool.acquire().await.unwrap();
+        store::enter_cooldown(&mut conn, project, chrono::Utc::now() + chrono::Duration::minutes(5), "HTTP 500 from provider").await.unwrap();
+        store::want_stopped(&mut conn, project).await.unwrap();
+        sqlx::query("UPDATE project_sandboxes SET retry_at = now() + interval '5 minutes' WHERE project_id = $1").bind(project).execute(&mut *conn).await.unwrap();
+
+        let response = open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[STATE], "failed");
+        assert!(response.headers().get(header::RETRY_AFTER).is_none());
+        assert!(!text(response).await.contains("500"), "no provider detail");
+        assert_eq!(store::get(&mut conn, project).await.unwrap().unwrap().desired, Desired::Stopped);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn an_unreachable_or_foreign_upstream_is_a_plain_bad_gateway(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, "http://127.0.0.1:9").await;
+        running(&pool, project, "http://127.0.0.1:9").await;
+        let grant = grant(&app, project, &owner).await;
+        let response = tokio::time::timeout(Duration::from_secs(20), open(&app, project, "/", Some(&grant))).await.expect("bounded");
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(response.headers()[STATE], "unanswered");
+        assert!(!text(response).await.contains("127.0.0.1"), "no provider address");
+
+        running(&pool, project, "https://attacker.example").await;
+        assert_eq!(open(&app, project, "/", Some(&grant)).await.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn relays_a_websocket_both_ways_with_its_protocol(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = format!("http://{}", listener.local_addr().unwrap());
+        let dev_server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut asked = (String::new(), String::new());
+            #[allow(clippy::result_large_err)]
+            let mut ws = tokio_tungstenite::accept_hdr_async(stream, |request: &tungstenite::handshake::server::Request, mut response: tungstenite::handshake::server::Response| {
+                asked = (request.uri().to_string(), request.headers()["authorization"].to_str().unwrap().to_string());
+                response.headers_mut().insert("sec-websocket-protocol", "vite-hmr".parse().unwrap());
+                Ok(response)
+            })
+            .await
+            .unwrap();
+            ws.send(tungstenite::Message::Text("connected".into())).await.unwrap();
+            let got = ws.next().await.unwrap().unwrap();
+            ws.send(got).await.unwrap();
+            ws.close(None).await.unwrap();
+            asked
+        });
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, &upstream).await;
+        running(&pool, project, &upstream).await;
+        let grant = grant(&app, project, &owner).await;
+        let nomi = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = nomi.local_addr().unwrap();
+        let router = app.router.clone();
+        tokio::spawn(async move { axum::serve(nomi, router).await.unwrap() });
+        let dial = |grant: Option<String>| {
+            let mut request = format!("ws://{at}/api/projects/{project}/sandbox/preview/?token=abc").into_client_request().unwrap();
+            request.headers_mut().insert("sec-websocket-protocol", "vite-hmr".parse().unwrap());
+            if let Some(grant) = grant {
+                request.headers_mut().insert(GRANT, grant.parse().unwrap());
+            }
+            tokio_tungstenite::connect_async(request)
+        };
+        assert!(matches!(dial(None).await, Err(tungstenite::Error::Http(r)) if r.status() == 401));
+
+        let (mut ws, response) = dial(Some(grant)).await.unwrap();
+        assert_eq!(response.headers()["sec-websocket-protocol"], "vite-hmr");
+        assert_eq!(ws.next().await.unwrap().unwrap(), tungstenite::Message::Text("connected".into()));
+        ws.send(tungstenite::Message::Binary(vec![1, 2, 3])).await.unwrap();
+        assert_eq!(ws.next().await.unwrap().unwrap(), tungstenite::Message::Binary(vec![1, 2, 3]));
+        assert!(matches!(ws.next().await, Some(Ok(tungstenite::Message::Close(_)))));
+        let (uri, auth) = dev_server.await.unwrap();
+        assert_eq!((uri.as_str(), auth), ("/?token=abc", format!("Bearer {FLY_TOKEN}")));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn a_provider_with_its_own_preview_address_gets_no_grant(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        switch(&pool, owner.id, true, "all").await;
+        set_state(&pool, project, State::Running).await;
+        let (_, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
+        assert_eq!((body["preview_url"].as_str(), &body["preview_grant"]), (Some(PREVIEW), &json!(null)));
+    }
+}
