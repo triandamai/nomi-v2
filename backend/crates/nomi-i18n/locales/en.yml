@@ -252,6 +252,8 @@ deploy:
   backend_setup_failed_title: "%{name}'s backend couldn't be set up"
   backend_setup_failed_body: "%{detail} Open the project's Relay sheet and choose Try again."
   backend_failed_body: "Relay refused the database changes: %{detail}. The version that was live keeps running; ask Koda to fix it."
+  secrets_left_behind_title: "%{name} needs its keys once more"
+  secrets_left_behind_body: "The live version of your app can't use these keys yet: %{detail}. Save them again in Advanced > Secrets and it can."
   crashed_title: "%{name} crashed"
   crashed_body: "The published app stopped unexpectedly (exit code %{detail}). The hosting restarts it; the runtime log shows why."
   resource_title: "%{name} is running hot"

@@ -344,6 +344,46 @@ async fn the_production_backend_gives_the_published_app_its_keys(pool: PgPool) {
     assert!(!String::from_utf8_lossy(&publish.body).contains("\"name\":\"functions\""));
 }
 
+async fn saved(pool: &PgPool, project: Uuid, names: &[&str]) {
+    for name in names {
+        sqlx::query("INSERT INTO project_secrets (project_id, name) VALUES ($1, $2)").bind(project).bind(name).execute(pool).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_key_saved_before_the_first_publish_reaches_the_live_functions(pool: PgPool) {
+    set_images(&pool).await;
+    let project = seed_project(&pool).await;
+    saved(&pool, project, &["MIDTRANS_SERVER_KEY", "NOMI_URL"]).await;
+    let relay = relay(project).await;
+    Mock::given(method("PUT")).and(path_regex(r"^/control/projects/[^/]+/secrets/[A-Z_]+$")).respond_with(envelope(json!({}))).mount(&relay).await;
+    let shipyard = shipyard_with_secrets(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] }), &["MIDTRANS_SERVER_KEY", "NOMI_URL"]).await;
+    Mock::given(method("POST")).and(path("/secrets/sec/reveal")).respond_with(envelope(json!({ "value": "Mid-server-abc" }))).mount(&shipyard).await;
+    let config = ShipyardConfig { reveal_key: Some("ship_int_reveal".into()), ..config(&shipyard) };
+
+    run(&deps(&pool, &reqwest::Client::new(), &config), project, "production", true).await;
+
+    assert_eq!(calls(&relay, "PUT", "/secrets/MIDTRANS_SERVER_KEY").await, vec![json!({ "value": "Mid-server-abc" })]);
+    assert!(calls(&relay, "PUT", "/secrets/NOMI_URL").await.is_empty());
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications").fetch_one(&pool).await.unwrap();
+    assert_eq!(told, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_key_that_cant_be_read_back_is_asked_for_again(pool: PgPool) {
+    set_images(&pool).await;
+    let project = seed_project(&pool).await;
+    saved(&pool, project, &["MIDTRANS_SERVER_KEY"]).await;
+    let relay = relay(project).await;
+    let shipyard = shipyard_with_secrets(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] }), &["MIDTRANS_SERVER_KEY"]).await;
+
+    run(&deps(&pool, &reqwest::Client::new(), &config(&shipyard)), project, "production", true).await;
+
+    assert_eq!(project_relays::stack(&pool, project, "production").await.unwrap().unwrap().state, READY);
+    let body: String = sqlx::query_scalar("SELECT body FROM notifications").fetch_one(&pool).await.unwrap();
+    assert!(body.contains("MIDTRANS_SERVER_KEY") && body.contains("Secrets"), "{body}");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn without_the_images_location_the_backend_says_where_to_set_it(pool: PgPool) {
     let project = seed_project(&pool).await;
