@@ -203,7 +203,7 @@ describe('PromptComposer', () => {
 		await page.viewport(1280, 720);
 		const host = inRoot();
 		host.style.width = '718px';
-		await render(PromptComposer, { target: host, props: { plans: true, mode: 'web', labels: { attach: 'Lampirkan', app: 'Aplikasi', buildApp: 'Buat aplikasi' }, models: [{ id: 'a', name: 'Claude Sonnet 5.6', provider: 'nomi' }] as never, selectedModel: 'a', selectedThinking: 'medium' } });
+		await render(PromptComposer, { target: host, props: { plans: true, mode: 'web', labels: { attach: 'Lampirkan', app: 'Aplikasi', buildApp: 'Buat aplikasi' }, models: [{ id: 'a', name: 'Claude Sonnet 5.6', provider: 'nomi' }] as never, selectedModel: 'a', selectedThinking: 'Medium' } });
 		const trigger = host.querySelector('.mp-trigger')!;
 		const edge = trigger.getBoundingClientRect();
 		for (const part of [...trigger.children].map((one) => one.getBoundingClientRect())) expect(part.right).toBeLessThanOrEqual(edge.right);

@@ -13,7 +13,7 @@
 </script>
 
 <div class="wn-root">
-	<span class="wn-text" role="status">{WORDS[waiting]()}</span>
+	<span role="status">{WORDS[waiting]()}</span>
 	{#if onback && waiting !== 'taken'}
 		<button type="button" class="wn-back" onclick={onback}>{m.waiting_back()}</button>
 	{/if}
