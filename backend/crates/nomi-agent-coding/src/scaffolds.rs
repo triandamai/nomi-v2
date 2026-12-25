@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::files::{project_file_key, save_bytes, validate_path};
+use crate::files::{project_file_key, save_bytes, save_together, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
 pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
@@ -1042,17 +1042,14 @@ async fn save_starter(
 ) -> Result<bool, String> {
     let Some(starter) = load_scaffold(conn, template).await.map_err(|e| e.to_string())? else { return Ok(false) };
     let sdk = relay_sdk.filter(|_| template == SVELTEKIT_RELAY_STACK);
-    for file in &starter.files {
-        let rendered = render_file_content(&file.path, &file.content, name, sdk);
-        save_bytes(conn, storage, project_id, &file.path, rendered.as_bytes()).await?;
-    }
+    let mut files: Vec<(String, Vec<u8>)> =
+        starter.files.iter().map(|file| (file.path.clone(), render_file_content(&file.path, &file.content, name, sdk).into_bytes())).collect();
     if include_admin && ["sveltekit", SVELTEKIT_RELAY_STACK].contains(&template) {
         if let Some(admin) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE).await.map_err(|e| e.to_string())? {
-            for file in &admin.files {
-                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
-            }
+            files.extend(admin.files.into_iter().map(|file| (file.path, file.content.into_bytes())));
         }
     }
+    save_together(conn, storage, project_id, files).await?;
     Ok(true)
 }
 

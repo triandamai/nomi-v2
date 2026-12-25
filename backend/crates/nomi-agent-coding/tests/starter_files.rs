@@ -1,9 +1,12 @@
 use nomi_agent_coding::{project_file_key, scaffolds::{ensure_seeded, seed_project_with_options}, CodingAgent};
 use nomi_agent_core::SubAgent;
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
+use nomi_storage::ProjectStore;
 use nomi_test_support::test_project_storage;
 use sqlx::PgPool;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
+use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
 struct Seeded {
     user_id: Uuid,
@@ -125,4 +128,47 @@ async fn a_new_app_starts_with_ready_components_under_its_own_name(pool: PgPool)
     }
     let kept: (i64, Option<String>, bool) = sqlx::query_as("SELECT version, template, include_admin FROM projects WHERE id = $1").bind(seeded.project_id).fetch_one(&pool).await.unwrap();
     assert_eq!(kept, (0, Some("sveltekit".to_string()), true));
+}
+
+async fn storage_that_takes(per_file: Duration) -> (MockServer, ProjectStore) {
+    let bucket = MockServer::start().await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(200).set_delay(per_file)).mount(&bucket).await;
+    let endpoint = bucket.uri();
+    let s3 = nomi_storage::build_from(|field| match field {
+        "bucket" => Some("nomi".to_string()),
+        "access_key_id" | "secret_access_key" => Some("test".to_string()),
+        "endpoint_url" => Some(endpoint.clone()),
+        _ => None,
+    })
+    .await;
+    (bucket, nomi_storage::build_project_store(s3))
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_project_is_ready_in_seconds_when_the_storage_is_far_away(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let (bucket, storage) = storage_that_takes(Duration::from_millis(100)).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let asked = Instant::now();
+    seed_project_with_options(&mut conn, &storage, seeded.project_id, "sveltekit", true).await.unwrap();
+    let waited = asked.elapsed();
+
+    let files = paths(&pool, seeded.project_id).await.len();
+    let uploads = bucket.received_requests().await.unwrap().len();
+    assert!(files > 80 && uploads >= files, "{files} files, {uploads} uploads");
+    assert!(waited < Duration::from_secs(5), "{files} files took {waited:?}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_starter_the_plan_has_no_room_for_leaves_nothing_behind(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    sqlx::query("UPDATE plans SET max_storage_mb = 0").execute(&pool).await.unwrap();
+    let storage = test_project_storage();
+    let mut conn = pool.acquire().await.unwrap();
+
+    assert!(seed_project_with_options(&mut conn, &storage, seeded.project_id, "sveltekit", false).await.is_err());
+
+    assert!(paths(&pool, seeded.project_id).await.is_empty());
+    assert_eq!(storage.get_bytes(&project_file_key(seeded.project_id, "package.json")).await.unwrap(), None);
 }
