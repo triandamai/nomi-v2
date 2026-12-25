@@ -8,6 +8,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
         "62f279f3147e83da1253cdf51a0d7be02792d49d2b79bfb4a320073eb3bc6cdb",
         "248a2aaefce7e331d247048a40c0f0817648e537cb889e38a45cc38ed704e4e3",
+        "e172593432a00e5b1a092e2ab52f37ce96574a2638b43eb7db9f28750d77baca",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",

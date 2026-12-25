@@ -2866,3 +2866,114 @@ async fn selected_gen_ui_source_is_injected_into_agent_system_prompt(pool: PgPoo
     assert!(system.contains("Acme UI"));
     assert!(system.contains("SuperButton"));
 }
+
+struct FilesTestAgent {
+    room: usize,
+}
+
+const LOOKING: nomi_agent_core::only_looking::OnlyLooking = nomi_agent_core::only_looking::OnlyLooking { moves: &["write_file"], after_steps: 2, reminder: "Go to the final check." };
+
+fn menu_page() -> String {
+    "<li>Kopi susu gula aren Rp 18.000</li>\n".repeat(60)
+}
+
+#[async_trait::async_trait]
+impl SubAgent for FilesTestAgent {
+    fn agent_type(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test prompt")
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        ["read_file", "write_file"].map(|name| ToolDefinition { name: name.to_string(), description: String::new(), input_schema: serde_json::json!({"type": "object"}) }).to_vec()
+    }
+    async fn execute_tool(
+        &self,
+        _conn: &mut PoolConnection<Postgres>,
+        _session_id: Uuid,
+        _agent_session_id: Uuid,
+        _user_id: Uuid,
+        name: &str,
+        _input: serde_json::Value,
+    ) -> Result<ToolOutcome, String> {
+        Ok(ToolOutcome::text(if name == "read_file" { menu_page() } else { "Wrote it".to_string() }))
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test agent")
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+    fn tool_needs_approval(&self, _tool_name: &str) -> bool {
+        false
+    }
+    fn working_room_chars(&self) -> usize {
+        self.room
+    }
+    fn when_only_looking(&self) -> Option<nomi_agent_core::only_looking::OnlyLooking> {
+        Some(LOOKING)
+    }
+}
+
+async fn what_the_model_was_sent(pool: &PgPool, agent: FilesTestAgent, calls: &[(&str, &str)]) -> Vec<Vec<nomi_llm::LlmMessage>> {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    let mut answers: Vec<LlmResponse> = calls.iter().enumerate().map(|(i, (name, path))| tool_use_response(&format!("t{i}"), name, serde_json::json!({ "path": path, "content": "" }))).collect();
+    answers.push(LlmResponse { content: vec![ContentBlock::Text { text: "Beres.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 1, output_tokens: 1 });
+    let provider = FakeLlmProvider::sequence(answers);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    run_agent_turn(&mut nomi_agent_core::Db::new(pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
+    let requests = provider.received_requests.lock().unwrap();
+    requests.iter().map(|request| request.messages.clone()).collect()
+}
+
+fn told(message: &nomi_llm::LlmMessage) -> String {
+    message
+        .content
+        .iter()
+        .map(|block| match block {
+            ContentBlock::Text { text } => text.clone(),
+            ContentBlock::ToolResult { content, .. } => content.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_file_read_twice_without_a_change_reaches_the_model_once(pool: PgPool) {
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000 }, &[("read_file", "src/menu.svelte"), ("read_file", "src/menu.svelte")]).await;
+    let last = sent.last().unwrap();
+    assert_eq!(told(&last[1]), menu_page());
+    assert!(told(&last[3]).contains("hasn't changed"), "{}", told(&last[3]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_that_only_looks_after_its_last_change_is_sent_to_the_final_check(pool: PgPool) {
+    let calls = [("read_file", "a"), ("read_file", "b"), ("write_file", "c"), ("read_file", "d"), ("read_file", "e"), ("read_file", "f")];
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000 }, &calls).await;
+    let reminded: Vec<usize> = sent.iter().enumerate().filter(|(_, messages)| messages.last().is_some_and(|last| told(last).ends_with(LOOKING.reminder))).map(|(at, _)| at).collect();
+    assert_eq!(reminded, [5], "once, right after the second look since the change");
+}
+
+async fn trimmed_after_eight_pages(pool: &PgPool, pages_that_fit: usize) -> usize {
+    let paths: Vec<String> = (0..8).map(|i| format!("src/{i}.svelte")).collect();
+    let calls: Vec<(&str, &str)> = paths.iter().map(|path| ("read_file", path.as_str())).collect();
+    let sent = what_the_model_was_sent(pool, FilesTestAgent { room: pages_that_fit * menu_page().len() }, &calls).await;
+    sent.last().unwrap().iter().filter(|message| told(message).contains("Trimmed to save room")).count()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_room_for_its_work_keeps_all_of_it_in_sight(pool: PgPool) {
+    assert_eq!(trimmed_after_eight_pages(&pool, 10).await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_less_room_keeps_its_last_steps(pool: PgPool) {
+    assert_eq!(trimmed_after_eight_pages(&pool, 5).await, 4);
+}

@@ -546,6 +546,7 @@ async fn run_agent_turn_in_reply(
     let mut progressing = false;
     let mut last_calls: Vec<String> = Vec::new();
     let budget = agent.max_tool_turns();
+    let run_starts_at = messages.len();
     // How often each tool call has failed which way, for repeated_failure_limit.
     let mut failures: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
 
@@ -581,7 +582,7 @@ async fn run_agent_turn_in_reply(
         );
 
         // A long tool loop resends every earlier result: past the budget, older ones are trimmed.
-        let trimmed = crate::context::compact_tool_results(&mut messages, crate::context::TURN_BUDGET_CHARS, crate::context::KEEP_RECENT_ROUNDS);
+        let trimmed = crate::context::compact_tool_results(&mut messages, agent.working_room_chars(), crate::context::KEEP_RECENT_ROUNDS);
         if trimmed > 0 {
             tracing::debug!(%session_id, trimmed, "trimmed older tool results to keep the request small");
         }
@@ -896,7 +897,7 @@ async fn run_agent_turn_in_reply(
                 tracing::info!(%session_id, %agent_session_id, to_agent = %target_agent, %task, "agent handed off task");
                 return Ok(LoopOutcome::HandOff { target_agent, task });
             }
-            ToolBatchOutcome::Resolved(tool_results) => {
+            ToolBatchOutcome::Resolved(mut tool_results) => {
                 if let Some(stuck) = repeated_failure(agent, &pending_tool_use_blocks, &tool_results, &mut failures) {
                     update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
                     return Err(stuck);
@@ -912,6 +913,10 @@ async fn run_agent_turn_in_reply(
                 let failed = tool_results.iter().any(|r| matches!(r, ContentBlock::ToolResult { is_error: true, .. }));
                 progressing = !failed && calls != last_calls;
                 last_calls = calls;
+                crate::file_copies::leave_out_unchanged(&messages, &mut tool_results);
+                if let Some(looking) = agent.when_only_looking().filter(|looking| looking.due(&messages[run_starts_at..])) {
+                    tool_results.push(ContentBlock::Text { text: looking.reminder.to_string() });
+                }
                 messages.push(LlmMessage { role: LlmRole::User, content: tool_results });
             }
         }

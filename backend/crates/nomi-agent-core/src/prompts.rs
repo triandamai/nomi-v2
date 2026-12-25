@@ -313,12 +313,15 @@ pub const CODING_SYSTEM_PROMPT: &str =
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
-     domain components, pages and features. Use write_files for many files at once, edit_file to change part of a file (read it first), \
-     write_file for one whole file. Your output per response is limited, so keep each call to a few files (about 300 lines \
+     domain components, pages and features. Use write_files for many files at once, write_file for one whole new file, \
+     edit_file to change part of a file that is there. Your output per response is limited, so keep each call to a few files (about 300 lines \
      in all) and write a big project over several calls. Relative paths with no leading slash. Never write node_modules or lock files. \
-     To change a few lines, use edit_file rather than writing the whole file again. In a long build, older file \
-     contents and tool output you sent or got earlier are shortened to save room (they say 'Trimmed to save room'): \
-     the files are still in the project, so read a file again before you edit it rather than working from memory.\n\
+     Once a file exists, change it with edit_file: only the lines that differ, several edits in one go. A rewrite \
+     that leaves most of a file the same isn't saved. What you read and wrote stays in front of you, and a file \
+     you already have isn't sent again, so don't open files to check your own work: the final check opens the \
+     pages for you. Read the files you need in one go, and look for several words at once with search_files \
+     (cart|receipt|payment). In a very long build the oldest contents and tool output are shortened (they say \
+     'Trimmed to save room'): only then read that file again before you edit it, rather than working from memory.\n\
      4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
      5. Make it look designed, not generated, even for a tiny app. When your brief has an approved design from Sora, build \
      that design: its colours, fonts, layout and components, as the brief says, and use the design guide only for what it \
@@ -674,6 +677,11 @@ pub const FIND_TOOLS_NOTE: &str = "granted: you have this tool and can call it. 
 /// Sent back once when a reply only promised work and no tool ran this turn (`engine::promises_work`).
 pub const DO_IT_NOW: &str = "You described work you haven't done yet. Do it now with your tools, then say what you did. \
      If something stops you, say what it is.";
+
+pub const ONLY_LOOKING: &str = "You haven't changed anything for a while. Everything you read and wrote is still above, so opening it again \
+     tells you nothing new. Is something they asked for missing or broken? Change it now. If not, go to the final check: call build_ready \
+     with every page, and it opens them on a phone and a computer screen for you. After a small change to a page that was already there, \
+     finish without it.";
 
 /// What Rena, Sora and Koda read in a chat that builds something: the order a build moves through
 /// the crew in (`build_flow`). `FLOW_NOW` and the chat's stage follow it.

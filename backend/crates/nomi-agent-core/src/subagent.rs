@@ -144,6 +144,14 @@ pub trait SubAgent: Send + Sync {
         None
     }
 
+    fn working_room_chars(&self) -> usize {
+        crate::context::TURN_BUDGET_CHARS
+    }
+
+    fn when_only_looking(&self) -> Option<crate::only_looking::OnlyLooking> {
+        None
+    }
+
     /// Whether a tool result that isn't an error still reports a failure (a command that ran and
     /// exited non-zero), for `repeated_failure_limit`.
     fn tool_output_is_failure(&self, _tool_name: &str, _output: &str) -> bool {

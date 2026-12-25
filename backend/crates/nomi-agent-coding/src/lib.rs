@@ -27,10 +27,12 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
+use nomi_agent_core::context::TURN_BUDGET_CHARS;
 use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
+use nomi_agent_core::only_looking::OnlyLooking;
 use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
-use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
+use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, APPLY_MIGRATIONS_TOOL_NAME, DEPLOY_FUNCTIONS_TOOL_NAME, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
 #[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
@@ -56,6 +58,23 @@ pub use interactor::{
 
 pub const CODING_AGENT_TYPE: &str = "coding";
 const OWN_PROJECT_TOOL_NAMES: [&str; 3] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME];
+
+const ROOM_FOR_AN_APP_CHARS: usize = 3 * TURN_BUDGET_CHARS;
+const ONLY_LOOKING: OnlyLooking = OnlyLooking {
+    moves: &[
+        "write_files",
+        "write_file",
+        "edit_file",
+        "delete_file",
+        "add_attachment",
+        APPLY_MIGRATIONS_TOOL_NAME,
+        DEPLOY_FUNCTIONS_TOOL_NAME,
+        RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME,
+        BUILD_READY_TOOL_NAME,
+    ],
+    after_steps: 6,
+    reminder: nomi_agent_core::prompts::ONLY_LOOKING,
+};
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
 pub const TOOL_NAMES: &[&str] = &[
@@ -458,6 +477,14 @@ impl SubAgent for CodingAgent {
         Some(3)
     }
 
+    fn working_room_chars(&self) -> usize {
+        ROOM_FOR_AN_APP_CHARS
+    }
+
+    fn when_only_looking(&self) -> Option<OnlyLooking> {
+        Some(ONLY_LOOKING)
+    }
+
     /// run_command reports a command that ran and failed as output ("exit code 1"), not an error.
     fn tool_output_is_failure(&self, tool_name: &str, output: &str) -> bool {
         tool_name == "run_command"
@@ -502,6 +529,25 @@ mod tests {
         assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
         assert!(!step.contains("Either way"), "{step}");
         assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
+    }
+
+    #[test]
+    fn koda_is_reminded_of_the_final_check_by_tools_he_really_has() {
+        let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
+        let looking = koda.when_only_looking().unwrap();
+        for tool in looking.moves {
+            assert!(TOOL_NAMES.contains(tool) || RELAY_TOOL_NAMES.contains(tool) || OWN_PROJECT_TOOL_NAMES.contains(tool), "{tool}");
+        }
+        for looks in ["read_file", "search_files", "list_files", "run_command"] {
+            assert!(!looking.moves.contains(&looks), "{looks} changes nothing");
+        }
+        assert!(looking.reminder.contains(BUILD_READY_TOOL_NAME), "{}", looking.reminder);
+    }
+
+    #[test]
+    fn a_whole_app_fits_in_what_koda_keeps_in_sight() {
+        let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
+        assert!(koda.working_room_chars() >= 300_000, "the recorded kasir builds needed 210,000 to 310,000");
     }
 
     #[test]
