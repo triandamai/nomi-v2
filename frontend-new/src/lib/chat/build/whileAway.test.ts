@@ -16,9 +16,9 @@ describe('awayLine', () => {
 	});
 
 	it('says what Koda finished since, and that the newest version is open', () => {
-		expect(awayLine([said(7, 'user'), said(9, 'agent', ready({ first: true, version: 1 }))], LEFT)).toBe('While you were away, your app got its first version. It is open now.');
-		expect(awayLine([said(6, 'agent', ready()), said(9, 'agent', ready())], LEFT)).toBe('While you were away, Koda finished one change. The newest version is open.');
-		expect(awayLine([said(9, 'agent', ready()), said(10, 'user'), said(11, 'agent', ready())], LEFT)).toBe('While you were away, Koda finished 2 changes. The newest version is open.');
+		expect(awayLine([said(7, 'user'), said(9, 'agent', ready({ first: true, version: 1 }))], LEFT)).toBe('While you were away, your app got its first version.');
+		expect(awayLine([said(6, 'agent', ready()), said(9, 'agent', ready())], LEFT)).toBe('While you were away, Koda finished one change.');
+		expect(awayLine([said(9, 'agent', ready()), said(10, 'user'), said(11, 'agent', ready())], LEFT)).toBe('While you were away, Koda finished 2 changes.');
 	});
 
 	it('is honest when the last thing did not work out', () => {

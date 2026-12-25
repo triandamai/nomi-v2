@@ -2002,13 +2002,14 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	});
 
 	it('asks who the person is only when Koda rests, and keeps their place when he starts again', async () => {
-		const role = page.getByRole('heading', { name: 'What do you do?' });
+		const role = page.getByRole('button', { name: 'Answer', exact: true });
 		await open({ askLater: { role: null, businessType: null, heardFrom: null }, queue: { asks: [mine] } });
 		await vi.waitFor(() => expect(looked).toBeGreaterThan(0));
 		await expect.element(role).not.toBeInTheDocument();
 		line = { ...line, asks: [] };
 		changed();
 		await expect.element(role).toBeVisible();
+		await role.click();
 		await page.getByRole('button', { name: 'Freelancer' }).click();
 		const business = page.getByRole('heading', { name: 'What kind of business is it?' });
 		await expect.element(business).toBeVisible();
@@ -2023,7 +2024,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	it('a build that ended while away shows its ready card, with one line that steps aside when work starts', async () => {
 		const done = said('a1', 'agent', 'Kasirmu siap.', [{ kind: 'build_ready', version: 1, first: true, pages: [{ name: 'Kasir', path: '/' }], left_out: [], problems: [] }]);
 		await open({ messages: [said('u1', 'user', 'Buat kasir'), done], awaySince: '2020-01-01T00:00:00Z' });
-		const news = page.getByText('While you were away, your app got its first version. It is open now.');
+		const news = page.getByText('While you were away, your app got its first version.');
 		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
 		await expect.element(news).toBeVisible();
 		line = { ...line, asks: [mine] };

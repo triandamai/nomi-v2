@@ -15,10 +15,15 @@ async function show(props: { known?: Record<string, string | null>; saved?: Abou
 	return { save, onclose, view };
 }
 
+const begin = () => pick('Answer');
+
 describe('the short questions after the first version', () => {
 	it('asks one at a time, keeps the answers, then shows the plan', async () => {
 		const { save, onclose } = await show();
 
+		await expect.element(page.getByText('3 short questions, so the crew can help you better.')).toBeVisible();
+		await expect.element(page.getByRole('heading', { name: 'What do you do?' })).not.toBeInTheDocument();
+		await begin();
 		await expect.element(page.getByRole('heading', { name: 'What do you do?' })).toBeVisible();
 		await pick('Business owner');
 		await expect.element(page.getByText('2 of 3')).toBeVisible();
@@ -35,6 +40,8 @@ describe('the short questions after the first version', () => {
 	it('asks only what we do not know yet', async () => {
 		const { save } = await show({ known: { role: 'freelancer', heardFrom: 'google' } });
 
+		await expect.element(page.getByText('One short question, so the crew can help you better.')).toBeVisible();
+		await begin();
 		await expect.element(page.getByRole('heading', { name: 'What kind of business is it?' })).toBeVisible();
 		await expect.element(page.getByText('1 of 1')).not.toBeInTheDocument();
 		await pick('Services');
@@ -45,6 +52,7 @@ describe('the short questions after the first version', () => {
 	it('always lets you say later, and keeps what you already answered', async () => {
 		const { save } = await show();
 
+		await begin();
 		await pick('Student');
 		await pick('Later');
 
@@ -73,6 +81,7 @@ describe('the short questions after the first version', () => {
 	it('goes back to the answer before', async () => {
 		await show();
 
+		await begin();
 		await pick('Student');
 		await page.getByRole('button', { name: 'Previous question' }).click();
 

@@ -7059,7 +7059,6 @@
 	"about_role": "What do you do?",
 	"about_type": "What kind of business is it?",
 	"about_heard": "Where did you hear about Nomi?",
-	"about_why": "So the crew can help you better.",
 	"about_later": "Later",
 	"about_failed": "Not saved yet.",
 	"about_plan": "{plan} plan: {left} builds left this month.",
@@ -7067,9 +7066,9 @@
 	"about_plans_open": "See plans",
 	"waitlist_crew_iris_role": "Checks",
 	"waitlist_crew_iris_does": "Opens every page before you do",
-	"away_first": "While you were away, your app got its first version. It is open now.",
-	"away_one": "While you were away, Koda finished one change. The newest version is open.",
-	"away_many": "While you were away, Koda finished {count} changes. The newest version is open.",
+	"away_first": "While you were away, your app got its first version.",
+	"away_one": "While you were away, Koda finished one change.",
+	"away_many": "While you were away, Koda finished {count} changes.",
 	"away_broken": "While you were away, Koda worked on it, but not everything runs yet.",
 	"away_stopped": "While you were away, Koda stopped before it was done.",
 	"away_asked": "While you were away, Koda stopped to ask you something.",
@@ -7078,5 +7077,8 @@
 	"note_help_stopped": "In {project}, Koda stopped three times in a row before it was done.",
 	"home_example_made": "{label}, made by Koda",
 	"home_example_from": "Koda made this from one message:",
-	"home_example_use": "Start from this"
+	"home_example_use": "Start from this",
+	"about_offer": "{count} short questions, so the crew can help you better.",
+	"about_offer_one": "One short question, so the crew can help you better.",
+	"about_answer": "Answer"
 }

@@ -7059,7 +7059,6 @@
 	"about_role": "Kamu sehari-hari sebagai apa?",
 	"about_type": "Usahanya di bidang apa?",
 	"about_heard": "Tahu Nomi dari mana?",
-	"about_why": "Supaya kru lebih pas membantu kamu.",
 	"about_later": "Nanti",
 	"about_failed": "Belum tersimpan.",
 	"about_plan": "Paket {plan}: sisa {left} build bulan ini.",
@@ -7067,9 +7066,9 @@
 	"about_plans_open": "Lihat paket",
 	"waitlist_crew_iris_role": "Pemeriksa",
 	"waitlist_crew_iris_does": "Buka tiap halaman duluan sebelum kamu",
-	"away_first": "Selama kamu pergi, versi pertama aplikasimu jadi. Sekarang sudah terbuka.",
-	"away_one": "Selama kamu pergi, Koda menyelesaikan satu perubahan. Versi terbarunya sudah terbuka.",
-	"away_many": "Selama kamu pergi, Koda menyelesaikan {count} perubahan. Versi terbarunya sudah terbuka.",
+	"away_first": "Selama kamu pergi, versi pertama aplikasimu jadi.",
+	"away_one": "Selama kamu pergi, Koda menyelesaikan satu perubahan.",
+	"away_many": "Selama kamu pergi, Koda menyelesaikan {count} perubahan.",
 	"away_broken": "Selama kamu pergi, Koda mengerjakannya, tapi belum semuanya jalan.",
 	"away_stopped": "Selama kamu pergi, Koda berhenti sebelum selesai.",
 	"away_asked": "Selama kamu pergi, Koda berhenti untuk bertanya padamu.",
@@ -7078,5 +7077,8 @@
 	"note_help_stopped": "Di proyek {project}, Koda tiga kali berturut-turut berhenti sebelum selesai.",
 	"home_example_made": "{label}, buatan Koda",
 	"home_example_from": "Koda membuat ini dari satu pesan:",
-	"home_example_use": "Mulai dari ini"
+	"home_example_use": "Mulai dari ini",
+	"about_offer": "{count} pertanyaan singkat, supaya kru lebih pas membantu kamu.",
+	"about_offer_one": "Satu pertanyaan singkat, supaya kru lebih pas membantu kamu.",
+	"about_answer": "Jawab"
 }

@@ -18,7 +18,7 @@
 	const questions = untrack(() => aboutQuestions(known));
 	let step = $state(0);
 	let answers = $state<Partial<Record<AboutKey, string>>>({});
-	let phase = $state<'asking' | 'saving' | 'failed' | 'plan'>('asking');
+	let phase = $state<'offer' | 'asking' | 'saving' | 'failed' | 'plan'>('offer');
 	let plan = $state<PlanLeft | null>(null);
 	const question = $derived(questions[step]);
 	const picked = $derived(question.options.filter((option) => option.value === answers[question.key]).map((option) => option.title));
@@ -41,7 +41,15 @@
 	}
 </script>
 
-{#if phase === 'plan' && plan}
+{#if phase === 'offer'}
+	<div class="ay-line">
+		<span>{questions.length === 1 ? m.about_offer_one() : m.about_offer({ count: questions.length })}</span>
+		<span class="ay-acts">
+			<Button variant="secondary" size="sm" onclick={() => (phase = 'asking')}>{m.about_answer()}</Button>
+			<Button variant="ghost" size="sm" onclick={() => void keep()}>{m.about_later()}</Button>
+		</span>
+	</div>
+{:else if phase === 'plan' && plan}
 	<div class="ay-line" role="status">
 		<span>{plan.left === null ? m.about_plan_only({ plan: plan.name }) : m.about_plan({ plan: plan.name, left: String(plan.left) })}</span>
 		<span class="ay-acts">
@@ -57,7 +65,7 @@
 {:else}
 	<div class="ay-card" aria-busy={phase === 'saving'}>
 		<QuestionPanel
-			question={{ title: question.title, helper: step === 0 ? m.about_why() : undefined, options: question.options }}
+			question={{ title: question.title, options: question.options }}
 			{step}
 			total={questions.length}
 			{picked}
