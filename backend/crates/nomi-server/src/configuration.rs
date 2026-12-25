@@ -390,6 +390,9 @@ pub struct BuildRunnerSettings {
     pub timeout_secs: u64,
     pub shipyard_builder_url: Option<String>,
     pub shipyard_builder_key: Option<String>,
+    pub shipyard_registry_url: Option<String>,
+    pub shipyard_registry_key: Option<String>,
+    pub shipyard_registry_repository: Option<String>,
 }
 
 pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
@@ -398,6 +401,9 @@ pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettin
         timeout_secs: section.number("timeout_secs").unwrap_or(DEFAULT_BUILD_TIMEOUT_SECS),
         shipyard_builder_url: section.get("shipyard_builder_url").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         shipyard_builder_key: section.get("shipyard_builder_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_url: section.get("shipyard_registry_url").map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_key: section.get("shipyard_registry_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_repository: section.get("shipyard_registry_repository").map(|s| s.trim().trim_matches('/').to_string()).filter(|s| !s.is_empty()),
     }
 }
 

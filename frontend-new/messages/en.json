@@ -2472,6 +2472,7 @@
 	"workspace_reload": "Reload",
 	"workspace_open_tab": "Open in a new tab",
 	"workspace_close_preview": "Close the preview",
+	"workspace_preview_no_address": "The preview has no address yet. Ask your Nomi admin to finish setting it up.",
 	"workspace_live": "live",
 	"workspace_no_files_title": "No files yet",
 	"workspace_no_files_body": "Koda writes the project’s files as it builds. Ask in the chat to get it started.",

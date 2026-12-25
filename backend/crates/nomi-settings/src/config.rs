@@ -337,6 +337,9 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
         field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
         field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
         field("shipyard_builder_key", "SHIPYARD_BUILD_RUNNER_KEY", Kind::Secret),
+        field("shipyard_registry_url", "SHIPYARD_REGISTRY_URL", Kind::Domain),
+        field("shipyard_registry_key", "SHIPYARD_REGISTRY_KEY", Kind::Secret),
+        saved_only("shipyard_registry_repository", Kind::Text),
     ],
 };
 
@@ -1183,6 +1186,18 @@ mod tests {
         let user = Uuid::new_v4();
         let rollout_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key"), ("rollout", "off")]);
         assert_eq!(runtime_for_section(&rollout_off, user), RUNTIME_BROWSER);
+    }
+
+    #[test]
+    fn build_runner_registry_fields_are_secret_scoped_and_saved() {
+        let section = section_named("build_runner").expect("build runner config is registered");
+        let host = section.fields.iter().find(|field| field.name == "shipyard_registry_url").unwrap();
+        let key = section.fields.iter().find(|field| field.name == "shipyard_registry_key").unwrap();
+        let repo = section.fields.iter().find(|field| field.name == "shipyard_registry_repository").unwrap();
+        assert_eq!(host.env, Some("SHIPYARD_REGISTRY_URL"));
+        assert_eq!(key.env, Some("SHIPYARD_REGISTRY_KEY"));
+        assert_eq!(key.kind, Kind::Secret);
+        assert_eq!(repo.env, None);
     }
 
     #[test]
