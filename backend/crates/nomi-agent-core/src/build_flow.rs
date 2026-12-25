@@ -178,6 +178,14 @@ pub fn media_context(facts: &Facts) -> String {
 }
 
 /// What the chat has saved so far.
+pub async fn app_exists(conn: &mut PgConnection, project_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT version > 0 OR (template IS NULL AND EXISTS (SELECT 1 FROM project_files WHERE project_id = $1)) FROM projects WHERE id = $1")
+        .bind(project_id)
+        .fetch_optional(conn)
+        .await
+        .map(Option::unwrap_or_default)
+}
+
 pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, sqlx::Error> {
     #[allow(clippy::type_complexity)]
     let row: (

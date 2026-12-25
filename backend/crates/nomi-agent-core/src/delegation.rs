@@ -1,8 +1,20 @@
 use sqlx::pool::PoolConnection;
-use sqlx::Postgres;
+use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
+
+pub async fn task_in_hand(conn: &mut PgConnection, session_id: Uuid, agent_type: &str) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT task FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 \
+         AND status IN ('pending', 'claimed', 'processing') AND created_at > now() - interval '30 minutes' \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(session_id)
+    .bind(agent_type)
+    .fetch_optional(conn)
+    .await
+}
 
 pub async fn create_delegation(
     conn: &mut PoolConnection<Postgres>,
@@ -13,18 +25,7 @@ pub async fn create_delegation(
     task: &str,
     user_id: Uuid,
 ) -> Result<String, String> {
-    // The same agent already has this chat's work queued or in hand: two runs racing on one
-    // task (and talking over each other in the chat) helps nobody.
-    let busy: Option<String> = sqlx::query_scalar(
-        "SELECT task FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 \
-         AND status IN ('pending', 'claimed', 'processing') AND created_at > now() - interval '30 minutes' \
-         ORDER BY created_at DESC LIMIT 1",
-    )
-    .bind(session_id)
-    .bind(target_agent_type)
-    .fetch_optional(&mut **conn)
-    .await
-    .map_err(|e| format!("failed to check delegations: {e}"))?;
+    let busy = task_in_hand(conn, session_id, target_agent_type).await.map_err(|e| format!("failed to check delegations: {e}"))?;
     if let Some(task_in_hand) = busy {
         return Ok(format!(
             "{target_agent_type} is already working on \"{task_in_hand}\" in this chat. Don't delegate again: tell the user \

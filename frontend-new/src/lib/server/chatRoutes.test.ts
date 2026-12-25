@@ -181,12 +181,13 @@ describe('the chat page’s own endpoints', () => {
 				return json({ approval: { version: 2, note: 'Selected Design 1', created_at: '2026-11-18T10:00:00Z' }, handoff_version: 1, direction_id: 'editorial', delegated_to: 'coding', project_id: 'p1' }, 201);
 			if (call.url.endsWith('/design/swap-palette'))
 				return json({ version: 3, palette_id: 'obsidian-craft', palette_name: 'Obsidian Craft', updated_tokens: 4 }, 201);
+			if (call.url.endsWith('/design/edit')) return json({ version: 4 }, 201);
 			if (call.url.endsWith('/design/publish')) return json({ version: 2, published_url: 'https://preview.example/v2', publish_error: null });
 			return json({ user_message: { id: 'u1' } }, 202);
 		});
 		const loaded = await chatRequest(event, 's1', ['design'], request('GET'));
 		expect(loaded.status).toBe(200);
-		expect(await loaded.json()).toEqual({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null });
+		expect(await loaded.json()).toEqual({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null, app_exists: false });
 
 		const fb = await chatRequest(event, 's1', ['design', 'feedback'], request('POST', { version: 2, level: 'section', page: 'index.html', element_id: 'hero', body: 'Shorter' }));
 		expect(fb.status).toBe(201);
@@ -210,6 +211,11 @@ describe('the chat page’s own endpoints', () => {
 		);
 		expect(swapped.status).toBe(201);
 
+		const edits = [{ screen: 'home', part: 'title', text: 'Kopi Dago' }];
+		const edited = await chatRequest(event, 's1', ['design', 'edit'], request('POST', { version: 3, edits }));
+		expect([edited.status, await edited.json()]).toEqual([201, { version: 4 }]);
+		expect((await chatRequest(event, 's1', ['design', 'edit'], request('POST', { version: 3 }))).status).toBe(400);
+
 		const published = await chatRequest(event, 's1', ['design', 'publish'], request('POST', { version: 2 }));
 		expect(published.status).toBe(200);
 
@@ -222,6 +228,7 @@ describe('the chat page’s own endpoints', () => {
 			'POST /design/approval',
 			'POST /design/select-and-build',
 			'POST /design/swap-palette',
+			'POST /design/edit',
 			'POST /design/publish',
 			'POST /messages',
 		]);

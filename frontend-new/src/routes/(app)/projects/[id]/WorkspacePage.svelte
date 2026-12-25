@@ -34,6 +34,7 @@
 		Palette,
 		PanelLeftClose,
 		PanelLeftOpen,
+		PenLine,
 		Play,
 		Plus,
 		Presentation,
@@ -51,7 +52,7 @@
 		Wand2,
 		X,
 	} from '@lucide/svelte';
-	import { goto, invalidate, replaceState } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
@@ -81,9 +82,17 @@
 		type PresenceMember,
 		type PresenceTone,
 	} from '$lib/ui/blocks/PresenceStrip.svelte';
+	import CanvasPanel from '$lib/ui/blocks/CanvasPanel.svelte';
+	import CanvasSaveBar from '$lib/ui/blocks/CanvasSaveBar.svelte';
+	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
+	import ConfirmDialog from '$lib/ui/blocks/ConfirmDialog.svelte';
+	import type { CommentThread } from '$lib/canvas/comments';
 	import PreviewBar, { type PreviewVersion, type PreviewViewTab } from '$lib/ui/blocks/PreviewBar.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
 	import SplitPane from './components/SplitPane.svelte';
+	import PreviewComments from './components/PreviewComments.svelte';
+	import PreviewSketch from './components/PreviewSketch.svelte';
 	import PreviewStage, {
 		type PreviewFollowSync,
 		type PreviewStageCursor,
@@ -988,6 +997,62 @@
 		ws.reloads += 1;
 	}
 
+	let mobileToolsOpen = $state(false);
+
+	$effect(() => {
+		const commenting = ws.canvas.mode === 'comment';
+		untrack(commenting ? ws.openComments : ws.closeComments);
+	});
+
+	$effect(() => {
+		if (ws.view !== 'preview' || ws.sheet || !ws.frame) untrack(() => ws.canvas.use('browse'));
+	});
+
+	const pickedLine = $derived.by(() => {
+		const count = ws.canvas.about.length;
+		return count === 0 ? m.canvas_select_hint() : count === 1 ? m.canvas_picked_one() : m.canvas_picked_many({ count });
+	});
+
+	function askAboutPicked() {
+		ws.canvas.use('browse');
+		backToChat();
+	}
+
+	function askAboutChosen() {
+		ws.canvas.discuss();
+		backToChat();
+	}
+
+	let leaving = $state<URL | null>(null);
+	let isLeaving = false;
+
+	beforeNavigate((navigation) => {
+		if (isLeaving || ws.canvas.edit.count === 0 || navigation.to?.url.pathname === page.url.pathname) return;
+		navigation.cancel();
+		if (!navigation.willUnload) leaving = navigation.to?.url ?? null;
+	});
+
+	function leave() {
+		if (!leaving) return;
+		isLeaving = true;
+		void goto(leaving);
+	}
+
+	function backToChat() {
+		mobileToolsOpen = false;
+		if (phone.current) void toMobileChat(true);
+	}
+
+	function sendDrawing(file: File) {
+		ws.sendDrawingToKoda(file);
+		backToChat();
+	}
+
+	function askAboutComment(thread: CommentThread) {
+		ws.sendCommentToKoda(thread);
+		backToChat();
+	}
+
 	function handlePreviewPointerTrack(coords: { rx: number; ry: number }) {
 		if (ws.view === 'preview' && ws.device === 'phone') return;
 		ws.live?.point(ws.view, coords.rx, coords.ry);
@@ -1144,11 +1209,55 @@
 	{/if}
 {/snippet}
 
-<svelte:window
-	onmessage={(event) => ws.reportPreviewMessage(event.data)}
-	onkeydown={handleWindowKeyDown}
-/>
+<svelte:window onkeydown={handleWindowKeyDown} onbeforeunload={(event) => ws.canvas.edit.count > 0 && event.preventDefault()} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
+
+{#snippet onTheApp()}
+	{#if ws.canvas.mode === 'draw'}
+		<PreviewSketch projectId={ws.project.id} page={ws.currentPreviewPath} viewport={ws.device === 'phone' ? 'mobile' : 'desktop'} onsend={sendDrawing} />
+	{:else if ws.canvas.mode === 'comment'}
+		<PreviewComments
+			comments={ws.comments}
+			page={ws.currentPreviewPath}
+			placing
+			catchClicks={ws.canvas.pointing !== 'ready'}
+			loading={ws.commentsLoading}
+			error={ws.commentsError}
+			pin={ws.pin}
+			selected={ws.selectedCommentId}
+			onselect={(id) => (ws.selectedCommentId = id)}
+			onpin={ws.placePin}
+			oncreate={ws.createComment}
+			onstatus={ws.updateCommentStatus}
+			ondelete={ws.deleteComment}
+			onask={askAboutComment}
+			onretry={() => void ws.loadComments()}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet editPanel()}
+	<CanvasPanel editing={ws.canvas.edit} phone={phone.current} onask={askAboutChosen} onclose={() => ws.canvas.use('browse')} />
+{/snippet}
+
+{#snippet canvasBar()}
+	{#if ws.canvas.edit.count > 0}
+		<CanvasSaveBar editing={ws.canvas.edit} onsave={() => void ws.canvas.edit.save()} />
+	{:else}
+		<CanvasToolbar mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} />
+	{/if}
+{/snippet}
+
+<ConfirmDialog
+	open={leaving !== null}
+	title={m.canvas_leave_title()}
+	body={ws.canvas.edit.count === 1 ? m.canvas_leave_one() : m.canvas_leave_many({ count: ws.canvas.edit.count })}
+	confirm={m.canvas_leave()}
+	cancel={m.canvas_stay()}
+	danger
+	onconfirm={leave}
+	onclose={() => (leaving = null)}
+/>
 
 {#snippet together()}
 	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > 1}
@@ -1478,7 +1587,7 @@
 					<h1 class="ws-m-title">{m.workspace_design()}</h1>
 					<p class="ws-m-status">
 						<Mascot agent="sora" size={16} live={false} />
-						<span>{m.pb_read_only()}</span>
+						<span>Sora</span>
 					</p>
 				</div>
 			</header>
@@ -1491,6 +1600,7 @@
 							previews={data.design?.previews ?? []}
 							feedback={data.design?.feedback ?? []}
 							approval={data.design?.approval ?? null}
+							appExists={data.design?.app_exists ?? false}
 							soraActivity={ws.soraActivity}
 							followFocus={ws.followedDesignFocus}
 							onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}
@@ -1671,7 +1781,7 @@
 				</div>
 			</header>
 
-			{#if ws.peers.length > 0}
+			{#if ws.peers.length > 0 && ws.canvas.mode !== 'edit'}
 				<div class="ws-m-presence-strip">
 					<button
 						type="button"
@@ -1695,6 +1805,14 @@
 					placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
+					about={ws.canvas.about}
+					onaboutremove={ws.canvas.unpick}
+					onaboutsent={ws.canvas.sent}
+					version={ws.project.version ?? null}
+					me={ws.data.people?.me}
+					onrestore={ws.viewer ? undefined : ws.restoreBefore}
+					pendingAttachments={ws.pendingAttachments}
+					onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 					onactivity={() => void ws.loadQueue()}
 					onresumed={ws.handleChatResumed}
 					onevent={ws.handleChatEvent}
@@ -1721,7 +1839,7 @@
 						error={ws.runtime?.error ?? null}
 						bind:device={ws.device}
 						mobileLayout={true}
-						showAddressBar={Boolean(ws.frame)}
+						showAddressBar={Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
 						showDeviceSwitch={Boolean(ws.frame)}
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
@@ -1736,7 +1854,11 @@
 							void toMobileChat(true);
 						}}
 						onUseDevice={ws.useDevice}
-						onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
+						bind:frame={ws.previewFrame}
+						onFrameLoading={ws.frameLoading}
+						onFrameLoaded={ws.canvas.loaded}
+						onPreviewMessage={ws.reportPreviewMessage}
+						overlay={onTheApp}
 					/>
 					{#if consoleOpen}
 						<div class="ws-m-console-dock">
@@ -1756,11 +1878,33 @@
 							/>
 						</div>
 					{/if}
-					<div class="ws-m-ask-wrap">
-						<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
-							<Mascot agent="koda" size={20} live={false} />
-							<span>{m.pb_ask_bar()}</span>
-						</button>
+					{#if ws.canvas.mode === 'edit'}<div class="ws-m-edit">{@render editPanel()}</div>{/if}
+					<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
+						{#if (mobileToolsOpen || ws.canvas.edit.count > 0) && ws.frame}
+							{#if ws.canvas.mode === 'select'}
+								<div class="ws-m-picked" role="status">
+									<span>{pickedLine}</span>
+									{#if ws.canvas.about.length > 0}
+										<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
+									{/if}
+								</div>
+							{/if}
+							{#if ws.canvas.edit.count > 0}
+								<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
+							{:else if ws.canvas.mode !== 'edit'}
+								<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
+							{/if}
+						{:else}
+							<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
+								<Mascot agent="koda" size={20} live={false} />
+								<span>{m.pb_ask_bar()}</span>
+							</button>
+							{#if ws.frame}
+								<button type="button" class="ws-m-tools-btn" aria-label={m.canvas_tools()} onclick={() => (mobileToolsOpen = true)}>
+									<Icon icon={PenLine} size={18} />
+								</button>
+							{/if}
+						{/if}
 					</div>
 				</div>
 			{/if}
@@ -3618,6 +3762,14 @@
 								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : 'Ask Koda to add a feature, fix a bug, or adjust layout…'}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
+								about={ws.canvas.about}
+								onaboutremove={ws.canvas.unpick}
+								onaboutsent={ws.canvas.sent}
+								version={ws.project.version ?? null}
+								me={ws.data.people?.me}
+								onrestore={ws.viewer ? undefined : ws.restoreBefore}
+								pendingAttachments={ws.pendingAttachments}
+								onAttachmentsHandled={() => (ws.pendingAttachments = null)}
 								onactivity={() => void ws.loadQueue()}
 								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
@@ -4131,6 +4283,7 @@
 													previews={data.design?.previews ?? []}
 													feedback={data.design?.feedback ?? []}
 													approval={data.design?.approval ?? null}
+							appExists={data.design?.app_exists ?? false}
 													soraActivity={ws.soraActivity}
 													followFocus={ws.followedDesignFocus}
 													onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}
@@ -4207,38 +4360,44 @@
 											/>
 										</div>
 									{:else}
-										<PreviewStage
-											title={ws.project.name}
-											frameUrl={ws.frame}
-											shownUrl={ws.sandboxOn
-												? ws.onDevice
-													? m.device_preview_shown()
-													: m.workspace_preview_sandbox()
-												: ws.shownUrl}
-											openUrl={ws.sandboxOn ? null : ws.liveUrl}
-											liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-											sandboxOn={ws.sandboxOn}
-											sandboxPhase={ws.sandboxPhase}
-											sandboxLog={ws.runtime?.log ?? ''}
-											error={ws.runtime?.error ?? null}
-											bind:device={ws.device}
-											mobileLayout={false}
-											showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
-											showDeviceSwitch={false}
-											reloadKey={ws.reloads}
-											deviceLink={ws.deviceLink}
-											cursors={stageCursors}
-											followSync={previewFollowSync}
-											emptyDetail={ws.project.status === 'building'
-												? m.workspace_nothing_building()
-												: m.workspace_nothing_body()}
-											onReload={() => void reloadPreview()}
-											onRetry={() => void ws.runtime?.retry()}
-											onAskToFix={ws.askToFix}
-											onUseDevice={ws.useDevice}
-											onPointerTrack={handlePreviewPointerTrack}
-											onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
-										/>
+										<CanvasStage panel={ws.canvas.mode === 'edit' ? editPanel : undefined} bar={ws.frame ? canvasBar : undefined}>
+											<PreviewStage
+												title={ws.project.name}
+												frameUrl={ws.frame}
+												shownUrl={ws.sandboxOn
+													? ws.onDevice
+														? m.device_preview_shown()
+														: m.workspace_preview_sandbox()
+													: ws.shownUrl}
+												openUrl={ws.sandboxOn ? null : ws.liveUrl}
+												liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
+												sandboxOn={ws.sandboxOn}
+												sandboxPhase={ws.sandboxPhase}
+												sandboxLog={ws.runtime?.log ?? ''}
+												error={ws.runtime?.error ?? null}
+												bind:device={ws.device}
+												mobileLayout={false}
+												showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
+												showDeviceSwitch={false}
+												reloadKey={ws.reloads}
+												deviceLink={ws.deviceLink}
+												cursors={stageCursors}
+												followSync={previewFollowSync}
+												emptyDetail={ws.project.status === 'building'
+													? m.workspace_nothing_building()
+													: m.workspace_nothing_body()}
+												onReload={() => void reloadPreview()}
+												onRetry={() => void ws.runtime?.retry()}
+												onAskToFix={ws.askToFix}
+												onUseDevice={ws.useDevice}
+												onPointerTrack={handlePreviewPointerTrack}
+												bind:frame={ws.previewFrame}
+												onFrameLoading={ws.frameLoading}
+												onFrameLoaded={ws.canvas.loaded}
+												onPreviewMessage={ws.reportPreviewMessage}
+												overlay={onTheApp}
+											/>
+										</CanvasStage>
 									{/if}
 								</div>
 
@@ -5569,16 +5728,67 @@
 		overflow: hidden;
 	}
 
-	.ws-m-ask-wrap {
+	.ws-m-picked {
+		display: flex;
+		min-height: 44px;
+		flex: 1 0 100%;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-control);
+	}
+
+	.ws-m-picked :global(.nv-btn) {
+		min-height: 44px;
+	}
+
+	.ws-m-tools-btn {
+		display: grid;
+		width: 46px;
+		height: 46px;
 		flex-shrink: 0;
+		place-items: center;
+		padding: 0;
+		border: 1px solid var(--nv-border-strong);
+		border-radius: var(--nv-r-xl);
+		background: var(--nv-elevated);
+		color: var(--nv-text-2);
+		touch-action: manipulation;
+	}
+
+	.ws-m-tools-btn:active {
+		transform: scale(0.97);
+	}
+
+	.ws-m-ask-wrap {
+		display: flex;
+		flex-shrink: 0;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 		padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}
 
+	.ws-m-ask-wrap[data-empty] {
+		padding: 0 0 env(safe-area-inset-bottom, 0px);
+		border-top: 0;
+	}
+
+	.ws-m-edit {
+		display: flex;
+		min-height: 0;
+		max-height: 46%;
+		flex-shrink: 0;
+		border-top: 1px solid var(--nv-border);
+	}
+
 	.ws-m-ask-btn {
 		display: flex;
-		width: 100%;
+		min-width: 0;
+		flex: 1;
 		min-height: 46px;
 		align-items: center;
 		gap: 12px;

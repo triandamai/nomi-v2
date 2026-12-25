@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RenderedMessage } from '$lib/adapters/api';
+import { handEditLine } from './handEdit';
 import { repeatsCard, threadEntries, turnDuration, withLiveWork } from './thread';
 
 let clock = 0;
@@ -46,6 +47,18 @@ describe('threadEntries', () => {
 		const entries = threadEntries([user, a, b], { ...options, newFromId: a.id });
 		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'new', 'reply', 'reply']);
 		expect(entries[2]).toEqual({ type: 'new', count: 2 });
+	});
+
+	it('says what a person changed by hand on a line of its own, without starting a new turn', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const reply = msg({ content: 'Done.' });
+		const changed = msg({ content: 'Rani changed 3 things on /menu', content_blocks: [{ kind: 'hand_edit', user_id: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 }] as RenderedMessage['content_blocks'] });
+		const entries = threadEntries([user, reply, changed], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply', 'edit']);
+		expect(entries[1]).toMatchObject({ latest: true });
+		expect(entries[3]).toMatchObject({ edit: { by: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 } });
+		expect(handEditLine({ by: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 }, 'u1')).toBe('You changed 3 things on /menu');
+		expect(handEditLine({ by: 'u1', name: 'Rani', page: '/', count: 1, version: 13, before: 12 }, 'u2')).toBe('Rani changed 1 thing on the home page');
 	});
 
 	it('reads an error bubble as a failure, and a quota card too', () => {

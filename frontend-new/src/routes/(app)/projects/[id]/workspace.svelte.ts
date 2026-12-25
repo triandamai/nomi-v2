@@ -60,19 +60,11 @@ import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
-import {
-	formatCommentPrompt,
-	formatElementContext,
-	formatTextEditPrompt,
-	normalizeRoutePath,
-	parseCommentPin,
-	parseElementSelected,
-	parseTextEdited,
-	type CommentPinPayload,
-	type CommentThread,
-	type PreviewComment,
-	type ToolbarMode,
-} from './previewToolbar';
+import { editingApi } from '$lib/canvas/api';
+import { Canvas, type PeerOnPart } from '$lib/canvas/canvas.svelte';
+import type { CanvasTool } from '$lib/canvas/modes';
+import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
+import { pagePath } from '$lib/canvas/words';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -101,6 +93,7 @@ export type ToolSheet =
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
+const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
 /** What a new person's invite gave back (People, G10): the link to copy and when it runs out. */
@@ -145,6 +138,15 @@ export class Workspace {
 		});
 		$effect(() => {
 			this.syncSeoFromProject();
+		});
+		$effect(() => {
+			const peers = this.peersOnParts;
+			untrack(() => this.canvas.showPeers(peers));
+		});
+		$effect(() => {
+			void this.canvas.mine;
+			void this.peers.length;
+			untrack(() => this.view === 'preview' && this.publishFocus(true));
 		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
@@ -1289,6 +1291,7 @@ export class Workspace {
 						preview_path: this.previewFocus.path,
 						rx: this.previewFocus.rx,
 						ry: this.previewFocus.ry,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
@@ -1300,12 +1303,20 @@ export class Workspace {
 						scroll_x: this.previewFocus.scrollX,
 						scroll_y: this.previewFocus.scrollY,
 						preview_path: this.previewFocus.path,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
 			}
 		}
 	};
+	readonly peersOnParts = $derived.by<PeerOnPart[]>(() =>
+		this.peers.flatMap(({ user_id, name, peer }) => {
+			const focus = this.live?.focuses[user_id];
+			if (focus?.view !== 'preview' || !focus.part || pagePath(focus.preview_path ?? '/') !== this.currentPreviewPath) return [];
+			return [{ id: user_id, name, tone: PEER_TONES[peer], ...$state.snapshot(focus.part) }];
+		}),
+	);
 	reportDesignFocus = (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => {
 		this.designFocus = focus;
 		if (this.view === 'design') this.publishFocus(false);
@@ -1317,9 +1328,11 @@ export class Workspace {
 	};
 	reportPreviewMessage = (raw: unknown) => {
 		if (!raw || typeof raw !== 'object') return;
-		if (this.handleToolbarMessage(raw)) return;
+		if (this.canvas.hear(raw)) return;
+		const pin = readPin(raw);
+		if (pin) return this.placePin(pin);
 		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
-		if (msg.type !== 'nomi:preview-state') return;
+		if (msg.type !== 'nomi:preview-state' || this.#backToPlace(msg.path)) return;
 		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
 		const scrollY = typeof msg.scrollY === 'number' && Number.isFinite(msg.scrollY) ? Math.max(0, msg.scrollY) : this.previewFocus.scrollY;
 		const path = typeof msg.path === 'string' && msg.path ? msg.path.slice(0, 300) : this.previewFocus.path;
@@ -1334,63 +1347,59 @@ export class Workspace {
 		}
 	};
 
-	// ── Live preview toolbar (T / S / D / C) ──────────────────────────────────────────────────
-	toolbarMode = $state<ToolbarMode>('browse');
+	previewFrame = $state.raw<HTMLIFrameElement | null>(null);
+	readonly canvas = new Canvas(
+		(message) => this.previewFrame?.contentWindow?.postMessage(message, '*'),
+		() => this.canvasTools,
+		{ ...editingApi(() => this.projectId), saved: (saved) => this.#onEditsSaved(saved) },
+	);
+	#returnTo: { scrollX: number; scrollY: number; path: string; tries: number } | null = null;
+	frameLoading = () => {
+		if (this.canvas.mode === 'edit') this.#returnTo ??= { ...this.previewFocus, tries: 3 };
+		this.canvas.loading();
+	};
+	#backToPlace(path: unknown): boolean {
+		const back = this.#returnTo;
+		if (!back) return false;
+		back.tries -= 1;
+		if (path === back.path || back.tries === 0) this.#returnTo = null;
+		this.previewFrame?.contentWindow?.postMessage({ type: 'nomi:preview-sync', scrollX: back.scrollX, scrollY: back.scrollY, path: back.path }, '*');
+		return true;
+	}
+	#onEditsSaved = ({ version, before }: { version: number | null; before: number | null }) => {
+		if (version !== null) void invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_saved(), ...(before !== null && { action: { label: m.canvas_restore(), onclick: () => void this.restoreBefore(before) } }) });
+	};
+	restoreBefore = async (before: number) => {
+		const response = await fetch(`/projects/${this.projectId}/versions/${before}/restore`, { method: 'POST' }).catch(() => null);
+		if (!response?.ok) return void toasts.show({ kind: 'error', title: m.canvas_restore_failed() });
+		await invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_restored() });
+	};
 	comments = $state<PreviewComment[]>([]);
 	commentsLoading = $state(false);
 	commentsError = $state<string | null>(null);
 	commentsLoaded = $state(false);
-	pendingPin = $state<CommentPinPayload | null>(null);
+	pin = $state.raw<CommentPin | null>(null);
 	selectedCommentId = $state<string | null>(null);
 	pendingAttachments = $state<{ id: string; files: File[]; text?: string } | null>(null);
 	#attachmentSeq = 0;
 
-	readonly currentPreviewPath = $derived(normalizeRoutePath(this.previewFocus.path));
+	readonly currentPreviewPath = $derived(pagePath(this.previewFocus.path));
 	readonly openCommentsCount = $derived(this.comments.filter((c) => !c.parent_id && c.status === 'open').length);
 
-	setToolbarMode = (mode: ToolbarMode) => {
-		this.toolbarMode = mode;
-		if (mode !== 'comment') {
-			this.pendingPin = null;
-			this.selectedCommentId = null;
-		} else if (!this.commentsLoaded && !this.commentsLoading) {
-			void this.loadComments();
-		}
+	openComments = () => {
+		if (!this.commentsLoaded && !this.commentsLoading) void this.loadComments();
 	};
 
-	handleToolbarMessage = (raw: unknown): boolean => {
-		const selected = parseElementSelected(raw);
-		if (selected) {
-			this.quote = {
-				file: selected.designId ?? selected.tag,
-				range: selected.selector,
-				snippet: selected.textSnippet,
-				text: formatElementContext(selected),
-			};
-			this.workspaceView = 'chat';
-			this.toolbarMode = 'browse';
-			return true;
-		}
-		const edited = parseTextEdited(raw);
-		if (edited) {
-			this.quote = {
-				file: edited.designId ?? 'text',
-				range: edited.selector,
-				snippet: `${edited.before} → ${edited.after}`,
-				text: formatTextEditPrompt(edited),
-			};
-			this.workspaceView = 'chat';
-			this.toolbarMode = 'browse';
-			return true;
-		}
-		const pin = parseCommentPin(raw);
-		if (pin) {
-			this.selectedCommentId = null;
-			this.pendingPin = pin;
-			if (!this.commentsLoaded && !this.commentsLoading) void this.loadComments();
-			return true;
-		}
-		return false;
+	closeComments = () => {
+		this.pin = null;
+		this.selectedCommentId = null;
+	};
+
+	placePin = (pin: CommentPin | null) => {
+		if (pin) this.selectedCommentId = null;
+		this.pin = pin;
 	};
 
 	loadComments = async () => {
@@ -1400,7 +1409,7 @@ export class Workspace {
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`).catch(() => null);
 		this.commentsLoading = false;
 		if (!response?.ok) {
-			this.commentsError = 'Could not load comments. Please try again.';
+			this.commentsError = m.canvas_comment_load_failed();
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as { comments?: PreviewComment[] } | null;
@@ -1408,22 +1417,14 @@ export class Workspace {
 		this.commentsLoaded = true;
 	};
 
-	createComment = async (input: {
-		parent_id?: string;
-		route_path: string;
-		selector?: string;
-		design_id?: string;
-		x_pct?: number;
-		y_pct?: number;
-		body: string;
-	}): Promise<boolean> => {
+	createComment = async (input: NewComment): Promise<boolean> => {
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify(input),
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not save comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_save_failed() });
 			return false;
 		}
 		const created = (await response.json().catch(() => null)) as PreviewComment | null;
@@ -1444,7 +1445,7 @@ export class Workspace {
 			body: JSON.stringify({ status }),
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not update comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_update_failed() });
 			return;
 		}
 		const updated = (await response.json().catch(() => null)) as PreviewComment | null;
@@ -1456,7 +1457,7 @@ export class Workspace {
 			method: 'DELETE',
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not delete comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_delete_failed() });
 			return;
 		}
 		this.comments = this.comments.filter((c) => c.id !== commentId && c.parent_id !== commentId);
@@ -1465,26 +1466,14 @@ export class Workspace {
 
 	sendDrawingToKoda = (file: File) => {
 		this.#attachmentSeq += 1;
-		this.pendingAttachments = {
-			id: `draw-${this.#attachmentSeq}-${Date.now()}`,
-			files: [file],
-			text: `Please update the preview (${this.currentPreviewPath}) based on the attached annotated screenshot.`,
-		};
-		this.workspaceView = 'chat';
-		this.toolbarMode = 'browse';
+		this.pendingAttachments = { id: `draw-${this.#attachmentSeq}`, files: [file], text: m.canvas_draw_message({ page: this.currentPreviewPath }) };
+		this.canvas.use('browse');
 	};
 
 	sendCommentToKoda = (thread: CommentThread) => {
-		const route = normalizeRoutePath(thread.root.route_path);
-		this.quote = {
-			file: `Comment #${thread.number}`,
-			range: route,
-			snippet: thread.root.body,
-			text: formatCommentPrompt(thread),
-		};
-		this.workspaceView = 'chat';
-		this.selectedCommentId = null;
-		this.toolbarMode = 'browse';
+		const text = aboutComment(thread);
+		this.quote = { file: m.canvas_comment_pin({ number: thread.number }), range: '', snippet: thread.root.body, text };
+		this.canvas.use('browse');
 	};
 	pointerClock = $state(Date.now());
 	readonly pointers = $derived.by(() => {
@@ -1534,6 +1523,7 @@ export class Workspace {
 		return this.#readingQueue;
 	}
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
+	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
 	readonly line = $derived(askLine(this.asks));
 	readonly movable = $derived(this.viewer ? -1 : movableAsk(this.asks));
 	async letFirst(index: number) {

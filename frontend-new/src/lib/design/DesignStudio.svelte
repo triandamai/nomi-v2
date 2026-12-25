@@ -17,6 +17,7 @@
 		Moon,
 		Palette,
 		PanelRight,
+		Pencil,
 		RefreshCw,
 		Smartphone,
 		Sun,
@@ -24,6 +25,7 @@
 		ZoomIn,
 		ZoomOut,
 	} from '@lucide/svelte';
+	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -83,6 +85,10 @@
 		type StudioSelectAndBuildOutcome,
 		type StudioSwapPaletteOutcome,
 	} from '$lib/design/designStudio';
+	import CanvasSaveBar from '$lib/ui/blocks/CanvasSaveBar.svelte';
+	import CanvasStage from '$lib/canvas/CanvasStage.svelte';
+	import { boardEditing } from '$lib/design/boardEditing.svelte';
+	import BoardPanel from '$lib/design/BoardPanel.svelte';
 
 	export type DesignStudioFocus = {
 		panX?: number;
@@ -98,6 +104,7 @@
 		previews: StudioPreview[];
 		feedback: StudioFeedback[];
 		approval: StudioApproval | null;
+		appExists?: boolean;
 		wanted?: string | null;
 		embedded?: boolean;
 		initialCompact?: boolean;
@@ -116,6 +123,7 @@
 		previews,
 		feedback: given,
 		approval: approvedBefore,
+		appExists = false,
 		wanted = null,
 		embedded = false,
 		initialCompact = false,
@@ -265,8 +273,10 @@
 	});
 
 	let pickedVersion = $state<number | null>(null);
-	const current = $derived(pickVersion(previews, pickedVersion !== null ? String(pickedVersion) : wanted));
 	const versions = $derived(versionsNewestFirst(previews));
+	const changedVersion = $derived(versions.find(({ version }) => boardEditing(sessionId, version).count > 0)?.version ?? null);
+	const openVersionNow = $derived(pickedVersion ?? changedVersion);
+	const current = $derived(pickVersion(previews, openVersionNow !== null ? String(openVersionNow) : wanted));
 	const newest = $derived(versions[0]?.version ?? null);
 	const directionList = $derived(directions?.directions ?? []);
 	const activeDirection = $derived(activeDirectionForPreview(directions, current));
@@ -419,13 +429,15 @@
 	}
 	let themeOverride = $state<string | null>(null);
 	let pen = $state<{ token: string; canvas: string | null; load: PenLoad } | null>(null);
+	let justSaved: { version: number; json: string } | null = null;
 
 	$effect(() => {
 		const preview = current;
 		if (!preview || canvasEngine !== 'openpencil' || pen?.token === preview.preview_token) return;
 		const token = preview.preview_token;
 		const canvas = canvasKey;
-		const drawnSoFar = pen?.canvas === canvas && pen.load.state === 'ready' ? pen.load : null;
+		const drawnSoFar: PenLoad | null =
+			justSaved?.version === preview.version ? { state: 'ready', json: justSaved.json } : pen?.canvas === canvas && pen.load.state === 'ready' ? pen.load : null;
 		if (!drawnSoFar) themeOverride = null;
 		pen = { token, canvas, load: drawnSoFar ?? { state: 'loading' } };
 		void loadPenDocument(preview).then((load) => {
@@ -444,6 +456,11 @@
 	);
 	const savedPen = $derived(penLoad?.state === 'ready' ? penLoad.json : null);
 	const penJson = $derived(withLiveArtboards(savedPen, soraActivity?.drawing ?? null, current?.version ?? null, undrawn));
+	const board = $derived(current && isPenPreview(current) ? boardEditing(sessionId, current.version) : null);
+	$effect(() => {
+		const [now, json, isNewest] = [board, savedPen, current?.version === newest];
+		if (now && json) untrack(() => now.show(json, isNewest));
+	});
 	let fontsLoaded = $state(0);
 	const openPencilModel = $derived.by(() => {
 		void fontsLoaded;
@@ -452,7 +469,7 @@
 			preview: current,
 			activeDirection,
 			device,
-			rawPenJson: penJson,
+			rawPenJson: board && board.count > 0 ? board.json : penJson,
 			themeOverride,
 		});
 	});
@@ -501,9 +518,12 @@
 		if (roomW <= 0) return;
 		const isNarrowMobile = roomW <= 380;
 		const modeTag = isNarrowMobile ? `n${Math.round(roomW)}` : isSingleArtboard ? 's' : isTablet ? 't' : 'w';
-		const key = `${canvasKey ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
+		const shape = `:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
+		const key = `${canvasKey ?? 'directions'}${shape}`;
 		if (fittedFor === key) return;
+		const isSameBoard = justSaved !== null && justSaved.version === current?.version && Boolean(fittedFor?.endsWith(shape));
 		fittedFor = key;
+		if (isSameBoard) return;
 		if (isSingleArtboard && openPencilModel.frames.length > 1) {
 			focusDirectionFrame(activeOpenPencilIndex);
 			return;
@@ -635,6 +655,10 @@
 			if (dir) useDirection(dir);
 			return;
 		}
+		if (tool === 'edit') {
+			board?.choose(hit.target.nodeId);
+			return;
+		}
 		if (hit.target.elementId) {
 			const kind: StudioElementKind =
 				hit.target.kind === 'page' || hit.target.kind === 'direction-cta' ? 'section' : hit.target.kind;
@@ -653,9 +677,56 @@
 		}
 	}
 
+	const canEdit = $derived(Boolean(board && savedPen && undrawn.length === 0 && !hasCanvasError));
+	const isEditing = $derived(tool === 'edit' && canEdit);
+	const hasChanges = $derived((board?.count ?? 0) > 0);
+
 	function pickTool(next: CanvasTool) {
+		if (next === 'edit' && !canEdit) return;
 		tool = next;
+		board?.choose(null);
 		if (next !== 'comment') pinPopoverOpen = false;
+		if (next === 'edit') selection = null;
+	}
+
+	function askAboutPart() {
+		const part = board?.part;
+		const target = part && openPencilModel.nodeTargets.get(part.id);
+		pickTool('comment');
+		if (!target?.elementId) return;
+		selection = { id: target.elementId, kind: 'element', label: target.label, page: target.pagePath ?? shownPage, tag: 'section', text: target.label, point: { x: 0.5, y: 0.5 } };
+		openComment(null);
+	}
+
+	async function saveBoard(): Promise<number | null> {
+		if (!current) return null;
+		if (!board || board.count === 0) return current.version;
+		const isSameBoard = board.targetFor(newest ?? 0) === current.version;
+		const chosen = board.part?.id ?? null;
+		const version = await board.save(newest ?? 0);
+		if (version === null) {
+			confirming = false;
+			return null;
+		}
+		if (pen) pen = { ...pen, load: { state: 'ready', json: board.json } };
+		justSaved = isSameBoard ? { version, json: board.json } : null;
+		boardEditing(sessionId, version).choose(chosen);
+		pushToast(m.studio_edit_saved({ version: String(version) }), 'ok');
+		await refresh();
+		if (wanted !== null) pickedVersion = version;
+		return version;
+	}
+
+	function pressWhileEditing(event: KeyboardEvent): boolean {
+		if (!isEditing || !board) return false;
+		const command = event.metaKey || event.ctrlKey;
+		const key = event.key.toLowerCase();
+		if (command && key === 'z' && !event.shiftKey) return board.undo(), true;
+		if (command && key === 's') return void saveBoard(), true;
+		if (key !== 'escape') return false;
+		if (board.part) board.choose(null);
+		else pickTool('select');
+		return true;
 	}
 
 	function canvasFocusable(node: HTMLElement) {
@@ -664,6 +735,10 @@
 	}
 
 	function keydown(event: KeyboardEvent) {
+		if (pressWhileEditing(event)) {
+			event.preventDefault();
+			return;
+		}
 		if (event.key === 'Escape') {
 			clearSelection();
 			return;
@@ -1026,10 +1101,12 @@
 		approving = true;
 		approveError = '';
 		try {
+			const version = await saveBoard();
+			if (version === null) return;
 			const response = await fetch(`${apiBase}/approval`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ version: current.version }),
+				body: JSON.stringify({ version }),
 			});
 			if (!response.ok) {
 				approveError = m.studio_approve_failed();
@@ -1071,6 +1148,9 @@
 	const unifiedEmbeddedDock = $derived(
 		embedded && showDirectionPicker && Boolean(selectedDirection) && !isCompact && !hasCanvasError,
 	);
+	const hasDock = $derived(embedded && showDirectionPicker && Boolean(selectedDirection) && !(isCompact && isEditing));
+	let dockHeight = $state(0);
+	const isToolbarOnStage = $derived(!hasCanvasError && !unifiedEmbeddedDock && !(isCompact && isEditing));
 	const showDirectionSkeleton = $derived(Boolean(!current && directionList.length === 0 && soraActivity?.active));
 
 	const directionSlots = $derived<CanvasDirectionSlot[]>(
@@ -1208,32 +1288,45 @@
 		stripRadioButtons[nextDir.id]?.focus();
 	}
 
+	const KODA_BUSY = 423;
+	const sentToKoda = (slot: number) => (appExists ? m.studio_look_sent() : m.studio_sent_to_koda({ number: String(slot) }));
+
+	function askToUse() {
+		buildDirectionError = '';
+		approveError = '';
+		if (appExists || !showDirectionPicker) confirming = true;
+		else void buildSelectedDirection();
+	}
+
 	async function buildSelectedDirection() {
-		if (!current || !selectedDirection || selectedUndrawn || buildingDirection || hasCanvasError) return;
+		const slotNumber = showDirectionPicker ? selectedDirectionIndex + 1 : null;
+		const directionId = slotNumber === null ? current?.direction_id : selectedDirection?.id;
+		if (!current || !directionId || (slotNumber !== null && selectedUndrawn) || buildingDirection || hasCanvasError) return;
 		buildingDirection = true;
 		buildDirectionError = '';
-		const slotNumber = selectedDirectionIndex + 1;
 		try {
+			const version = await saveBoard();
+			if (version === null) return;
 			const response = await fetch(`${apiBase}/select-and-build`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					version: current.version,
-					direction_id: selectedDirection.id,
-					screen_id: `design-${slotNumber}`,
+					version,
+					direction_id: directionId,
+					...(slotNumber !== null && { screen_id: `design-${slotNumber}` }),
 				}),
 			});
 			if (!response.ok) {
 				const refused = (await response.json().catch(() => null)) as { message?: string } | null;
-				buildDirectionError = plainError(refused?.message, m.studio_approve_failed());
+				buildDirectionError = response.status === KODA_BUSY ? m.studio_koda_busy() : plainError(refused?.message, m.studio_approve_failed());
 				return;
 			}
 			const outcome = (await response.json()) as StudioSelectAndBuildOutcome;
 			approvedHere = outcome.approval;
-			sentToKodaSlot = slotNumber;
+			sentToKodaSlot = slotNumber ?? 1;
 			guidedStep = 3;
 			confirming = false;
-			pushToast(m.studio_sent_to_koda({ number: String(slotNumber) }), 'ok');
+			pushToast(sentToKoda(sentToKodaSlot), 'ok');
 		} catch {
 			buildDirectionError = m.studio_approve_failed();
 		} finally {
@@ -1258,11 +1351,13 @@
 		paletteAppliedName = '';
 		const screenId = showDirectionPicker ? `design-${selectedDirectionIndex + 1}` : null;
 		try {
+			const version = await saveBoard();
+			if (version === null) return;
 			const response = await fetch(`${apiBase}/swap-palette`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					version: current.version,
+					version,
 					palette_id: paletteId,
 					...(screenId ? { screen_id: screenId } : {}),
 				}),
@@ -1383,7 +1478,7 @@
 	}
 </script>
 
-<svelte:window onmessage={heard} onkeydown={keydown} />
+<svelte:window onmessage={heard} onkeydown={keydown} onbeforeunload={(event) => changedVersion !== null && event.preventDefault()} />
 
 {#snippet versionAndExportControls()}
 	{#if current}
@@ -1578,12 +1673,9 @@
 							variant="primary"
 							size="sm"
 							disabled={hasCanvasError}
-							onclick={() => {
-								approveError = '';
-								confirming = true;
-							}}
+							onclick={askToUse}
 						>
-							<span>{isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
+							<span>{appExists ? m.studio_use_look() : isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
 						</Button>
 					{/if}
 				{/if}
@@ -1646,12 +1738,9 @@
 							variant="primary"
 							size="sm"
 							disabled={hasCanvasError}
-							onclick={() => {
-								approveError = '';
-								confirming = true;
-							}}
+							onclick={askToUse}
 						>
-							<span>{isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
+							<span>{appExists ? m.studio_use_look() : isCompact ? m.studio_phone_approve() : m.studio_approve()}</span>
 						</Button>
 					{/if}
 				{/if}
@@ -1697,6 +1786,22 @@
 
 		<span class="ds-tool-sep" aria-hidden="true"></span>
 
+		{#if canvasEngine === 'openpencil'}
+			<button
+				type="button"
+				class="ds-fit-pill"
+				data-active={isEditing ? 'true' : undefined}
+				aria-pressed={isEditing}
+				aria-label={`${m.studio_tool_edit()} (E)`}
+				title={`${m.studio_tool_edit()} (E)`}
+				disabled={!canEdit}
+				onclick={() => pickTool(isEditing ? 'select' : 'edit')}
+			>
+				<Icon icon={Pencil} size={14} />
+				<span class="ds-fit-text">{m.studio_tool_edit()}</span>
+			</button>
+		{/if}
+
 		<button
 			type="button"
 			class="ds-tool-btn"
@@ -1738,6 +1843,16 @@
 			</button>
 		{/if}
 	</div>
+{/snippet}
+
+{#snippet editPanel()}
+	{#if board}
+		<BoardPanel {board} variables={openPencilModel.variables} touch={isCompact} onask={askAboutPart} onclose={() => pickTool('select')} />
+	{/if}
+{/snippet}
+
+{#snippet saveBar()}
+	{#if board}<CanvasSaveBar editing={board} onsave={() => void saveBoard()} />{/if}
 {/snippet}
 
 {#snippet drawingStatus()}
@@ -1921,7 +2036,7 @@
 				<div class="ds-handoff-card" role="status" data-testid="sent-to-koda-banner">
 					<div class="ds-handoff-copy">
 						<Mascot agent="koda" size={20} live mood="happy" />
-						<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
+						<span>{sentToKoda(sentToKodaSlot)}</span>
 					</div>
 					{#if !embedded}
 						<Button variant="secondary" size="sm" href={resolvedBackHref}>
@@ -2060,14 +2175,16 @@
 						data-testid="build-with-direction-cta"
 						disabled={buildingDirection || swappingPalette || selectedUndrawn || hasCanvasError}
 						aria-busy={buildingDirection ? 'true' : undefined}
-						onclick={() => void buildSelectedDirection()}
+						onclick={askToUse}
 					>
 						<span>
 							{buildingDirection
 								? m.studio_building_with_design()
 								: selectedUndrawn
 									? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })
-									: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
+									: appExists
+										? m.studio_use_look()
+										: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 						</span>
 					</button>
 				</div>
@@ -2077,12 +2194,9 @@
 					size="lg"
 					width="full"
 					disabled={hasCanvasError}
-					onclick={() => {
-						approveError = '';
-						confirming = true;
-					}}
+					onclick={askToUse}
 				>
-					<span>{m.studio_approve()}</span>
+					<span>{appExists ? m.studio_use_look() : m.studio_approve()}</span>
 				</Button>
 			{/if}
 
@@ -2208,7 +2322,7 @@
 			<div class="ds-handoff-strip" role="status" data-testid="sent-to-koda-banner">
 				<div class="ds-handoff-copy">
 					<Mascot agent="koda" size={20} live mood="happy" />
-					<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
+					<span>{sentToKoda(sentToKodaSlot)}</span>
 				</div>
 			</div>
 		{/if}
@@ -2283,219 +2397,223 @@
 						</div>
 					{/if}
 
-					<div class="ds-stage" bind:this={stageEl}>
-						{#if canvasEngine === 'openpencil'}
-							<OpenPencilViewer
-								onfontsready={() => (fontsLoaded += 1)}
-								model={openPencilModel}
-								{sessionId}
-								{tool}
-								bind:zoom
-								bind:panX
-								bind:panY
-								bind:inspectorOpen
-								soraActivity={canvasActivity}
-								{themeOverride}
-								onThemeOverride={(next) => (themeOverride = next)}
-								{directionSlots}
-								selectedDirectionId={effectiveDirectionId}
-								showInlineRadios={showCanvasInlineRadios}
-								onSelectDirection={pickDirectionSlot}
-								singleArtboard={isSingleArtboard}
-								activeFrameIndex={activeOpenPencilIndex}
-								pins={canvasPins}
-								selectedNodeId={selection?.id ?? null}
-								loading={penNotice?.kind === 'loading'}
-								errorTitle={penNotice?.kind === 'failed' ? m.studio_pen_failed_title() : undefined}
-								errorDetail={penNotice?.kind === 'failed'
-									? penNotice.reason === 'unreachable'
-										? m.studio_pen_unreachable()
-										: m.studio_pen_unreadable()
-									: undefined}
-								onretry={retryPen}
-								onhit={handleOpenPencilHit}
-								onemptyclick={clearSelection}
-								onpinclick={(pin) => {
-									const item = feedback.find((f) => f.number === pin.number);
-									if (item) showFeedback(item);
-								}}
-								onpickDirection={(dirId) => {
-									const dir = directionList.find((d) => d.id === dirId);
-									if (dir) useDirection(dir);
-								}}
-							/>
-						{:else if current}
-							<div
-								bind:this={viewportEl}
-								use:canvasFocusable
-								class="ds-frames-viewport"
-								role="region"
-								aria-label={m.studio_title()}
-								data-nv-dot-canvas
-								data-panning={tool === 'move' ? 'true' : undefined}
-								data-testid="spatial-canvas-viewport"
-							>
-								<div
-									class="ds-frames-plane"
-									data-single-artboard={isSingleArtboard ? 'true' : undefined}
-									data-compare={showFramesDirectionComparison ? 'true' : undefined}
-									style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
-									data-testid="spatial-canvas-plane"
-								>
-									{#if showFramesDirectionComparison}
+					<div class="ds-stage-frame" data-tools={isToolbarOnStage ? '' : undefined}>
+						<CanvasStage panel={isEditing ? editPanel : undefined} bar={hasChanges ? saveBar : undefined}>
+							<div class="ds-stage" bind:this={stageEl}>
+								{#if canvasEngine === 'openpencil'}
+									<OpenPencilViewer
+										onfontsready={() => (fontsLoaded += 1)}
+										model={openPencilModel}
+										{sessionId}
+										{tool}
+										bind:zoom
+										bind:panX
+										bind:panY
+										bind:inspectorOpen
+										soraActivity={canvasActivity}
+										{themeOverride}
+										onThemeOverride={(next) => (themeOverride = next)}
+										{directionSlots}
+										selectedDirectionId={effectiveDirectionId}
+										showInlineRadios={showCanvasInlineRadios}
+										onSelectDirection={pickDirectionSlot}
+										singleArtboard={isSingleArtboard}
+										activeFrameIndex={activeOpenPencilIndex}
+										pins={canvasPins}
+										selectedNodeId={isEditing ? (board?.part?.id ?? null) : (selection?.id ?? null)}
+										loading={penNotice?.kind === 'loading'}
+										errorTitle={penNotice?.kind === 'failed' ? m.studio_pen_failed_title() : undefined}
+										errorDetail={penNotice?.kind === 'failed'
+											? penNotice.reason === 'unreachable'
+												? m.studio_pen_unreachable()
+												: m.studio_pen_unreadable()
+											: undefined}
+										onretry={retryPen}
+										onhit={handleOpenPencilHit}
+										onemptyclick={() => (isEditing ? board?.choose(null) : clearSelection())}
+										onpinclick={(pin) => {
+											const item = feedback.find((f) => f.number === pin.number);
+											if (item) showFeedback(item);
+										}}
+										onpickDirection={(dirId) => {
+											const dir = directionList.find((d) => d.id === dirId);
+											if (dir) useDirection(dir);
+										}}
+									/>
+								{:else if current}
+									<div
+										bind:this={viewportEl}
+										use:canvasFocusable
+										class="ds-frames-viewport"
+										role="region"
+										aria-label={m.studio_title()}
+										data-nv-dot-canvas
+										data-panning={tool === 'move' ? 'true' : undefined}
+										data-testid="spatial-canvas-viewport"
+									>
 										<div
-											class="ds-compare-row"
-											role="radiogroup"
-											aria-label={m.studio_direction_picker_label()}
+											class="ds-frames-plane"
+											data-single-artboard={isSingleArtboard ? 'true' : undefined}
+											data-compare={showFramesDirectionComparison ? 'true' : undefined}
+											style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
+											data-testid="spatial-canvas-plane"
 										>
-											{#each directionList as dir, idx (dir.id)}
-												{@const chosen = dir.id === effectiveDirectionId}
-												{@const srcInfo = directionFrameSource(dir, idx)}
-												{#if srcInfo}
+											{#if showFramesDirectionComparison}
+												<div
+													class="ds-compare-row"
+													role="radiogroup"
+													aria-label={m.studio_direction_picker_label()}
+												>
+													{#each directionList as dir, idx (dir.id)}
+														{@const chosen = dir.id === effectiveDirectionId}
+														{@const srcInfo = directionFrameSource(dir, idx)}
+														{#if srcInfo}
+															<article
+																class="ds-artboard"
+																data-chosen={chosen ? 'true' : undefined}
+																data-selectable={tool === 'select' ? 'true' : undefined}
+																data-artboard-page={srcInfo.pagePath}
+																style:width={`${compareCardW}px`}
+															>
+																<button
+																	bind:this={stripRadioButtons[dir.id]}
+																	type="button"
+																	role="radio"
+																	aria-checked={chosen}
+																	tabindex={chosen ? 0 : -1}
+																	data-testid={`direction-card-${idx + 1}`}
+																	data-chosen={chosen ? 'true' : undefined}
+																	class="ds-inline-radio"
+																	onclick={() => pickDirectionSlot(dir.id)}
+																	onkeydown={(event) => handleStripRadioKeydown(event, idx)}
+																>
+																	<span class="ds-radio-dot" data-chosen={chosen ? 'true' : undefined} aria-hidden="true"></span>
+																	<span class="ds-inline-radio-slot">{m.studio_direction_slot({ number: String(idx + 1) })}</span>
+																	<span class="ds-inline-radio-name">{dir.name}</span>
+																</button>
+																<div
+																	class="ds-artboard-frame-box"
+																	data-chosen={chosen ? 'true' : undefined}
+																	style:width={`${compareCardW}px`}
+																	style:height={`${compareCardH}px`}
+																>
+																	{#key `${srcInfo.preview.preview_token}/${srcInfo.pagePath}/${dir.id}`}
+																		<iframe
+																			bind:this={canvasFrames[`${dir.id}:${srcInfo.pagePath}`]}
+																			class="ds-artboard-frame-scaled"
+																			data-inert={tool !== 'comment' ? 'true' : undefined}
+																			style:width={`${compareFrameLogicalW}px`}
+																			style:height={`${Math.ceil(compareCardH / compareFrameScale)}px`}
+																			style:transform={`scale(${compareFrameScale})`}
+																			src={previewUrl(srcInfo.preview, srcInfo.pagePath)}
+																			sandbox="allow-scripts"
+																			referrerpolicy="no-referrer"
+																			title={m.studio_frame_title({ title: chosen ? srcInfo.pageTitle : dir.name })}
+																		></iframe>
+																	{/key}
+																	{#if tool === 'select'}
+																		<button
+																			type="button"
+																			class="ds-artboard-hit"
+																			tabindex="-1"
+																			aria-label={`${m.studio_direction_slot({ number: String(idx + 1) })} ${dir.name}`}
+																			onclick={() => pickDirectionSlot(dir.id)}
+																		></button>
+																	{/if}
+																</div>
+															</article>
+														{/if}
+													{/each}
+												</div>
+											{:else}
+												{#each renderedFramePages as pageItem (pageItem.path)}
 													<article
 														class="ds-artboard"
-														data-chosen={chosen ? 'true' : undefined}
-														data-selectable={tool === 'select' ? 'true' : undefined}
-														data-artboard-page={srcInfo.pagePath}
-														style:width={`${compareCardW}px`}
-													>
-														<button
-															bind:this={stripRadioButtons[dir.id]}
-															type="button"
-															role="radio"
-															aria-checked={chosen}
-															tabindex={chosen ? 0 : -1}
-															data-testid={`direction-card-${idx + 1}`}
-															data-chosen={chosen ? 'true' : undefined}
-															class="ds-inline-radio"
-															onclick={() => pickDirectionSlot(dir.id)}
-															onkeydown={(event) => handleStripRadioKeydown(event, idx)}
-														>
-															<span class="ds-radio-dot" data-chosen={chosen ? 'true' : undefined} aria-hidden="true"></span>
-															<span class="ds-inline-radio-slot">{m.studio_direction_slot({ number: String(idx + 1) })}</span>
-															<span class="ds-inline-radio-name">{dir.name}</span>
-														</button>
-														<div
-															class="ds-artboard-frame-box"
-															data-chosen={chosen ? 'true' : undefined}
-															style:width={`${compareCardW}px`}
-															style:height={`${compareCardH}px`}
-														>
-															{#key `${srcInfo.preview.preview_token}/${srcInfo.pagePath}/${dir.id}`}
-																<iframe
-																	bind:this={canvasFrames[`${dir.id}:${srcInfo.pagePath}`]}
-																	class="ds-artboard-frame-scaled"
-																	data-inert={tool !== 'comment' ? 'true' : undefined}
-																	style:width={`${compareFrameLogicalW}px`}
-																	style:height={`${Math.ceil(compareCardH / compareFrameScale)}px`}
-																	style:transform={`scale(${compareFrameScale})`}
-																	src={previewUrl(srcInfo.preview, srcInfo.pagePath)}
-																	sandbox="allow-scripts"
-																	referrerpolicy="no-referrer"
-																	title={m.studio_frame_title({ title: chosen ? srcInfo.pageTitle : dir.name })}
-																></iframe>
-															{/key}
-															{#if tool === 'select'}
-																<button
-																	type="button"
-																	class="ds-artboard-hit"
-																	tabindex="-1"
-																	aria-label={`${m.studio_direction_slot({ number: String(idx + 1) })} ${dir.name}`}
-																	onclick={() => pickDirectionSlot(dir.id)}
-																></button>
-															{/if}
-														</div>
-													</article>
-												{/if}
-											{/each}
-										</div>
-									{:else}
-										{#each renderedFramePages as pageItem (pageItem.path)}
-											<article
-												class="ds-artboard"
-												data-artboard-page={pageItem.path}
-												style:width={isSingleArtboard
-													? stageWidth > 0
-														? `${Math.max(260, stageWidth - 24)}px`
-														: '100%'
-													: `${canvasBoardWidth}px`}
-											>
-												<span class="ds-artboard-label">{pageItem.title}</span>
-												{#key `${current.preview_token}/${pageItem.path}`}
-													<iframe
-														bind:this={canvasFrames[pageItem.path]}
-														class="ds-artboard-frame"
-														data-inert={tool === 'move' ? 'true' : undefined}
+														data-artboard-page={pageItem.path}
 														style:width={isSingleArtboard
 															? stageWidth > 0
 																? `${Math.max(260, stageWidth - 24)}px`
 																: '100%'
 															: `${canvasBoardWidth}px`}
-														src={previewUrl(current, pageItem.path)}
-														sandbox="allow-scripts"
-														referrerpolicy="no-referrer"
-														title={m.studio_frame_title({ title: pageItem.title })}
-													></iframe>
-												{/key}
-											</article>
-										{/each}
-									{/if}
-								</div>
-							</div>
-						{/if}
-
-						{#if pinPopoverOpen && selection && current && !isCompact}
-							<aside
-								data-part="pin-popover"
-								data-testid="direct-pin-popover"
-								aria-label={m.studio_feedback_label()}
-								class="ds-pin-popover"
-								style:left={pinAt
-									? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.x + POPOVER_MARGIN, (stageEl?.clientWidth ?? 0) - POPOVER_WIDTH - POPOVER_MARGIN))}px`
-									: undefined}
-								style:top={pinAt
-									? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.y, (stageEl?.clientHeight ?? 0) - POPOVER_HEIGHT - POPOVER_MARGIN))}px`
-									: undefined}
-								style:right={pinAt ? 'auto' : undefined}
-							>
-								{@render pinForm()}
-							</aside>
-						{/if}
-
-						{#if waiting > 0 && !hasCanvasError}
-							<div
-								data-testid="revise-with-sora-bar"
-								class="ds-revise-bar"
-								role="region"
-								aria-label={m.studio_refine_title()}
-							>
-								<Mascot agent="sora" size={20} live mood={asking ? 'thinking' : 'idle'} />
-								<span class="ds-revise-count">{openNotesLabel(waiting)}</span>
-								{#if asked}
-									<span class="ds-revise-sent" role="status">{m.studio_refine_sent()}</span>
-									<Button variant="secondary" size="sm" onclick={() => void refresh()}>
-										<span>{m.studio_refine_refresh()}</span>
-									</Button>
-								{:else}
-									<Button variant="primary" size="sm" disabled={asking} loading={asking} onclick={() => void askSora()}>
-										<span>{m.studio_revise_cta()}</span>
-									</Button>
+													>
+														<span class="ds-artboard-label">{pageItem.title}</span>
+														{#key `${current.preview_token}/${pageItem.path}`}
+															<iframe
+																bind:this={canvasFrames[pageItem.path]}
+																class="ds-artboard-frame"
+																data-inert={tool === 'move' ? 'true' : undefined}
+																style:width={isSingleArtboard
+																	? stageWidth > 0
+																		? `${Math.max(260, stageWidth - 24)}px`
+																		: '100%'
+																	: `${canvasBoardWidth}px`}
+																src={previewUrl(current, pageItem.path)}
+																sandbox="allow-scripts"
+																referrerpolicy="no-referrer"
+																title={m.studio_frame_title({ title: pageItem.title })}
+															></iframe>
+														{/key}
+													</article>
+												{/each}
+											{/if}
+										</div>
+									</div>
 								{/if}
-								{#if askError}
-									<span class="ds-revise-err" role="alert">{askError}</span>
+
+								{#if pinPopoverOpen && selection && current && !isCompact}
+									<aside
+										data-part="pin-popover"
+										data-testid="direct-pin-popover"
+										aria-label={m.studio_feedback_label()}
+										class="ds-pin-popover"
+										style:left={pinAt
+											? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.x + POPOVER_MARGIN, (stageEl?.clientWidth ?? 0) - POPOVER_WIDTH - POPOVER_MARGIN))}px`
+											: undefined}
+										style:top={pinAt
+											? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.y, (stageEl?.clientHeight ?? 0) - POPOVER_HEIGHT - POPOVER_MARGIN))}px`
+											: undefined}
+										style:right={pinAt ? 'auto' : undefined}
+									>
+										{@render pinForm()}
+									</aside>
+								{/if}
+
+								{#if waiting > 0 && !hasCanvasError && !hasChanges}
+									<div
+										data-testid="revise-with-sora-bar"
+										class="ds-revise-bar"
+										role="region"
+										aria-label={m.studio_refine_title()}
+									>
+										<Mascot agent="sora" size={20} live mood={asking ? 'thinking' : 'idle'} />
+										<span class="ds-revise-count">{openNotesLabel(waiting)}</span>
+										{#if asked}
+											<span class="ds-revise-sent" role="status">{m.studio_refine_sent()}</span>
+											<Button variant="secondary" size="sm" onclick={() => void refresh()}>
+												<span>{m.studio_refine_refresh()}</span>
+											</Button>
+										{:else}
+											<Button variant="primary" size="sm" disabled={asking} loading={asking} onclick={() => void askSora()}>
+												<span>{m.studio_revise_cta()}</span>
+											</Button>
+										{/if}
+										{#if askError}
+											<span class="ds-revise-err" role="alert">{askError}</span>
+										{/if}
+									</div>
+								{/if}
+
+								{#if isToolbarOnStage}
+									<div class="ds-toolbar-wrap">
+										{@render canvasToolbar(false)}
+									</div>
 								{/if}
 							</div>
-						{/if}
-
-						{#if !hasCanvasError && !unifiedEmbeddedDock}
-							<div class="ds-toolbar-wrap">
-								{@render canvasToolbar(false)}
-							</div>
-						{/if}
+						</CanvasStage>
 					</div>
 
-					{#if embedded && showDirectionPicker && selectedDirection}
-						<div class="ds-embedded-bar" data-unified={unifiedEmbeddedDock ? 'true' : undefined} data-testid="direction-picker-bar">
+					{#if hasDock}
+						<div class="ds-embedded-bar" bind:clientHeight={dockHeight} data-unified={unifiedEmbeddedDock ? 'true' : undefined} data-testid="direction-picker-bar">
 							<div class="ds-embedded-row">
 								{#if unifiedEmbeddedDock}
 									{@render canvasToolbar(true)}
@@ -2581,14 +2699,16 @@
 									data-testid="build-with-direction-cta"
 									disabled={buildingDirection || swappingPalette || selectedUndrawn || hasCanvasError}
 									aria-busy={buildingDirection ? 'true' : undefined}
-									onclick={() => void buildSelectedDirection()}
+									onclick={askToUse}
 								>
 									<span>
 										{buildingDirection
 											? m.studio_building_with_design()
 											: selectedUndrawn
 												? m.studio_design_unfinished({ number: String(selectedDirectionIndex + 1) })
-												: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
+												: appExists
+													? m.studio_use_look()
+													: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
 									</span>
 								</button>
 								</div>
@@ -2624,33 +2744,39 @@
 	{#if current}
 		<Dialog
 			bind:open={confirming}
-			title={m.studio_approve_question({ version: current.version })}
+			title={appExists ? m.studio_use_look_question() : m.studio_approve_question({ version: current.version })}
 			size="sm"
 		>
 			<p class="ds-dialog-copy">
-				{m.studio_approve_explain()}
+				{appExists ? m.studio_use_look_explain() : m.studio_approve_explain()}
 				{#if waiting > 0}
 					{' '}
 					{m.studio_approve_waiting({ count: waiting })}
 				{/if}
 			</p>
-			{#if approveError}
-				<StateBanner kind="error" title={approveError} />
+			{#if approveError || buildDirectionError}
+				<StateBanner kind="error" title={approveError || buildDirectionError} />
 			{/if}
 			{#snippet footer()}
 				<div class="ds-dialog-foot">
 					<Button variant="secondary" size="md" onclick={() => (confirming = false)}>
 						<span>{m.studio_approve_cancel()}</span>
 					</Button>
-					<Button variant="primary" size="md" disabled={approving} loading={approving} onclick={() => void approve()}>
-						<span>{m.studio_approve_confirm({ version: current.version })}</span>
-					</Button>
+					{#if appExists}
+						<Button variant="primary" size="md" disabled={buildingDirection} loading={buildingDirection} onclick={() => void buildSelectedDirection()}>
+							<span>{m.studio_use_look()}</span>
+						</Button>
+					{:else}
+						<Button variant="primary" size="md" disabled={approving} loading={approving} onclick={() => void approve()}>
+							<span>{m.studio_approve_confirm({ version: current.version })}</span>
+						</Button>
+					{/if}
 				</div>
 			{/snippet}
 		</Dialog>
 	{/if}
 
-	<Toast items={toastItems} />
+	<div style:--nv-toast-bottom={hasDock ? `${dockHeight + 18}px` : undefined}><Toast items={toastItems} /></div>
 </div>
 
 <style>
@@ -3863,6 +3989,42 @@
 		}
 	}
 
+	@container (min-width: 711px) and (max-width: 840px) {
+		.ds-embedded-row .ds-fit-text {
+			display: none;
+		}
+	}
+
+	@container (max-width: 710px) {
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-row {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+		}
+
+		.ds-embedded-row .ds-toolbar[data-inline='true'] {
+			align-self: center;
+		}
+
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-actions[data-count] {
+			display: flex;
+		}
+
+		.ds-embedded-bar[data-unified='true'] .ds-palette-wrap,
+		.ds-embedded-bar[data-unified='true'] .ds-palette-wrap :global(.nv-pop-wrap),
+		.ds-embedded-bar[data-unified='true'] .ds-embedded-actions .ds-action-btn {
+			display: flex;
+			width: auto;
+			flex: 1 1 auto;
+		}
+	}
+
+	@container (max-width: 480px) {
+		.ds-embedded-bar[data-unified='true'] .ds-action-secondary :global(svg) {
+			display: none;
+		}
+	}
+
 	@container (max-width: 340px) {
 		.ds-embedded-actions .ds-action-btn {
 			padding-inline: 8px;
@@ -4256,6 +4418,16 @@
 		color: var(--nv-danger);
 	}
 
+	.ds-stage-frame {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+	}
+
+	.ds-stage-frame[data-tools] {
+		--cst-bar-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+	}
+
 	.ds-toolbar-wrap {
 		position: absolute;
 		bottom: max(14px, env(safe-area-inset-bottom, 0px));
@@ -4322,6 +4494,12 @@
 		transform: scale(0.96);
 	}
 
+	.ds-fit-pill:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	.ds-fit-pill[data-active='true'],
 	.ds-tool-btn[data-active='true'] {
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
@@ -4335,7 +4513,7 @@
 
 	@media (hover: hover) and (pointer: fine) {
 		.ds-tool-btn:hover:not([data-active='true']),
-		.ds-fit-pill:hover {
+		.ds-fit-pill:hover:not(:disabled, [data-active='true']) {
 			background: var(--nv-surface-hover);
 			color: var(--nv-text);
 		}
@@ -4667,7 +4845,11 @@
 		}
 
 		.ds-zoom-label {
-			min-width: 34px;
+			display: none;
+		}
+
+		.ds-tool-sep {
+			margin-inline: 2px;
 		}
 	}
 </style>

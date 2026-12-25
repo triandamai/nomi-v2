@@ -339,6 +339,10 @@ pub async fn task_brief_with_interactor(
         brief.push('\n');
     }
 
+    if let Some(section) = crate::hand_edits::brief_section(conn, project_id).await {
+        brief.push_str(&section);
+    }
+
     // Names only: the values stay with Shipyard.
     let secrets: Vec<String> = sqlx::query_scalar("SELECT name FROM project_secrets WHERE project_id = $1 ORDER BY name")
         .bind(project_id)

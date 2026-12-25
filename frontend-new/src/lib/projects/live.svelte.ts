@@ -1,4 +1,5 @@
 import { createLiveLink, type LinkSocket, type LiveLink } from '$lib/live/link';
+import type { SharedPart } from '$lib/canvas/canvas.svelte';
 import type { PresentPerson } from '$lib/server/workspace';
 import type { PeerPointer } from './peers';
 
@@ -24,6 +25,7 @@ export type FocusState = {
 	preview_path?: string;
 	rx?: number;
 	ry?: number;
+	part?: SharedPart;
 };
 
 export type PeerFocus = FocusState & { name: string; at: number };

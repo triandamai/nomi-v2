@@ -2,7 +2,7 @@ import { isRedirect, json } from '@sveltejs/kit';
 import { apiFetch, type ApiEvent } from './api';
 import * as chat from './chat';
 import { forgetMemory } from './memory';
-import { addStudioFeedback, approveStudioVersion, loadStudio, publishStudioVersion, selectAndBuildStudioDirection, swapStudioPalette } from './designStudio';
+import { addStudioFeedback, approveStudioVersion, editStudioBoard, loadStudio, publishStudioVersion, selectAndBuildStudioDirection, swapStudioPalette } from './designStudio';
 
 // The chat page's own JSON endpoints (/chat/[id]/api/…, and POST /chat to start one): the page
 // calls them with fetch, they call the backend as the person through `chat`. A sign-in that can't
@@ -95,6 +95,12 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 					screen_id: text(body.screen_id) ? body.screen_id : null,
 					palette: body.palette && typeof body.palette === 'object' ? (body.palette as Record<string, unknown>) : null,
 				});
+				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
+			}
+			if (method === 'POST' && path.length === 2 && path[1] === 'edit') {
+				const body = await read(request);
+				if (typeof body.version !== 'number' || !Array.isArray(body.edits)) return bad();
+				const outcome = await editStudioBoard(event, sessionId, body.version, body.edits);
 				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
 			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'publish') {

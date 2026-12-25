@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import '$lib/ui/scrim.css';
 	import { page } from '$app/state';
 	import {
@@ -50,7 +51,12 @@
 	import { Asking } from '$lib/chat/asking.svelte';
 	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
 	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
+	import CanvasPanel from '$lib/ui/blocks/CanvasPanel.svelte';
+	import CanvasSaveBar from '$lib/ui/blocks/CanvasSaveBar.svelte';
+	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
 	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
+	import type { CanvasMode } from '$lib/canvas/modes';
+	import { demoEditing, demoPart } from '$lib/canvas/panel/demo';
 	import MediaBlock from '$lib/ui/blocks/MediaBlock.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
@@ -113,6 +119,12 @@
 	let demoPopoverOpen = $state(false);
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
+	let demoCanvasMode = $state<CanvasMode>('select');
+	const demoEdits = demoEditing();
+	demoEdits.hear(demoPart());
+	$effect(() => {
+		if (demoEdits.look) untrack(() => demoEdits.setText('Pesan kopi sekarang'));
+	});
 	let demoReminderDone = $state(false);
 	let demoMemoryUndone = $state(false);
 	let demoClarifySheet = $state(false);
@@ -1187,6 +1199,36 @@
 						</SpecimenCard>
 
 						<SpecimenCard
+							title="Canvas Toolbar"
+							responsive
+							align="stretch"
+							code={`<CanvasToolbar mode={canvas.mode} pointing={canvas.pointing} comments={2} onmode={canvas.use} />\n<CanvasToolbar phone mode="select" onmode={canvas.use} onclose={backToChat} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<CanvasToolbar mode={demoCanvasMode} comments={2} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar phone mode={demoCanvasMode} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar mode={demoCanvasMode} pointing="none" enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Canvas Panel & Save Bar"
+							responsive
+							align="stretch"
+							code={`<CanvasPanel editing={canvas.edit} onask={askAboutPart} onclose={() => canvas.use('browse')} />\n<CanvasSaveBar editing={canvas.edit} onsave={() => canvas.edit.save()} />\n<CanvasSaveBar editing={canvas.edit} phone onsave={() => canvas.edit.save()} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="demo-canvas-panel">
+									<CanvasPanel editing={demoEdits} enabled={false} onask={() => {}} onclose={() => {}} />
+								</div>
+								<CanvasSaveBar editing={demoEdits} onsave={() => void demoEdits.save()} />
+								<CanvasSaveBar editing={demoEdits} phone onsave={() => void demoEdits.save()} />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
 							title="Reminders, Connections, Sources & Helpful Notices"
 							responsive
 							align="stretch"
@@ -1968,6 +2010,15 @@
 	}
 
 	.col-stack,
+
+	.demo-canvas-panel {
+		display: flex;
+		width: min(100%, 320px);
+		height: 480px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-lg);
+		overflow: hidden;
+	}
 
 	.block-stack {
 		display: flex;

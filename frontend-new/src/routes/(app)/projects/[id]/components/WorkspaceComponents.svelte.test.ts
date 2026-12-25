@@ -201,11 +201,10 @@ describe('PreviewStage', () => {
 		expect(host.querySelector('[data-peer-cursor]')).not.toBeNull();
 		expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 
-		window.dispatchEvent(
-			new MessageEvent('message', {
-				data: { type: 'nomi:preview-state', scrollX: 0, scrollY: 120, path: '/menu', rx: 0.4, ry: 0.3 },
-			}),
-		);
+		const state = { type: 'nomi:preview-state', scrollX: 0, scrollY: 120, path: '/menu', rx: 0.4, ry: 0.3 };
+		window.dispatchEvent(new MessageEvent('message', { data: state, source: window }));
+		expect(onPreviewMessage).not.toHaveBeenCalled();
+		window.dispatchEvent(new MessageEvent('message', { data: state, source: host.querySelector('iframe')!.contentWindow }));
 		expect(onPreviewMessage).toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'nomi:preview-state', scrollY: 120, path: '/menu' }),
 		);

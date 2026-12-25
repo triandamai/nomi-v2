@@ -645,6 +645,7 @@ async fn save_project_file(
     crate::routes::deploy::require_builder(&state.pool, project_id, claims.sub).await.map_err(|(code, why)| (code, why))?;
 
     let mut conn = state.pool.acquire().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut held = nomi_agent_coding::hand_edits::hold_files(&mut conn, project_id).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let storage_refusal = |hit: nomi_usage::entitlements::LimitHit| (StatusCode::PAYMENT_REQUIRED, hit.message());
     let storage_error = |e: sqlx::Error| {
         tracing::error!(error = %e, "failed to check storage");
@@ -652,30 +653,33 @@ async fn save_project_file(
     };
     match req.encoding.as_deref() {
         None => {
-            nomi_usage::entitlements::check_file_write(&mut conn, project_id, &path, req.content.len() as i64)
+            nomi_usage::entitlements::check_file_write(&mut held, project_id, &path, req.content.len() as i64)
                 .await
                 .map_err(storage_error)?
                 .map_err(storage_refusal)?;
-            nomi_agent_coding::files::save_file(&mut conn, &state.project_storage, project_id, &path, &req.content).await
+            nomi_agent_coding::files::save_file(&mut held, &state.project_storage, project_id, &path, &req.content).await
         }
         Some(BASE64_ENCODING) => {
             use base64::Engine as _;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(req.content.as_bytes())
                 .map_err(|_| (StatusCode::BAD_REQUEST, "content isn't valid base64".to_string()))?;
-            nomi_usage::entitlements::check_file_write(&mut conn, project_id, &path, bytes.len() as i64)
+            nomi_usage::entitlements::check_file_write(&mut held, project_id, &path, bytes.len() as i64)
                 .await
                 .map_err(storage_error)?
                 .map_err(storage_refusal)?;
-            nomi_agent_coding::files::save_bytes(&mut conn, &state.project_storage, project_id, &path, &bytes).await
+            nomi_agent_coding::files::save_bytes(&mut held, &state.project_storage, project_id, &path, &bytes).await
         }
         Some(other) => return Err((StatusCode::BAD_REQUEST, format!("unknown encoding {other}"))),
     }
     .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    nomi_agent_coding::files::bump_files_version_by(&mut conn, project_id, claims.sub).await.map_err(|e| {
+    let unsaved = |e: sqlx::Error| {
         tracing::error!(error = %e, "failed to bump project files version");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to save file".to_string())
-    })?;
+    };
+    let version = nomi_agent_coding::files::bump_files_version_by(&mut held, project_id, claims.sub).await.map_err(unsaved)?;
+    nomi_agent_coding::hand_edits::note(&mut held, project_id, version, claims.sub, &path, &[]).await.map_err(unsaved)?;
+    held.commit().await.map_err(unsaved)?;
 
     Ok(StatusCode::OK)
 }

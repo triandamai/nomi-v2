@@ -774,6 +774,16 @@ pub const DESIGN_APPROVED_TASK: &str = "The person approved version {version} of
      is the go-ahead to build it: write its handoff with create_handoff and hand it to Koda, then tell the person \
      Koda is building it.";
 
+pub const DESIGN_BUILD_TASK: &str = "Project {project}: Build the approved design (version {version}, direction {direction}, handoff \
+     v{handoff}) matching the design-system tokens and visual layout faithfully.";
+
+pub const DESIGN_APPLY_TASK: &str = "Project {project}: The person picked a new look for the app they already have (design version \
+     {version}, direction {direction}, handoff v{handoff}). Apply it to that app in this order. First the theme: colours, fonts, \
+     corners and spacing, in the app's own theme file, so every page changes at once; save and make sure the app still runs. Then the \
+     layout of the screens the design shows, one page at a time. Keep every page, link, form, feature and all data as they are, and keep \
+     the person's own words and pictures. When the design has something the app doesn't, or the app has a page the design doesn't show, \
+     use the new theme there and leave what it does alone. Say at the end what changed and what you left as it was.";
+
 // What Sora is told around the chat's design records (nomi-agent-design's domain_context).
 
 /// Before the chat's design brief.

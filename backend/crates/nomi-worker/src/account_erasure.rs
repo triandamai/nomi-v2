@@ -191,6 +191,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("project_issues", "queued_by", WHO_DID_IT),
     keep("project_publishes", "created_by", WHO_DID_IT),
     keep("project_versions", "user_id", WHO_DID_IT),
+    keep("project_hand_edits", "user_id", WHO_DID_IT),
     keep("project_secrets", "updated_by", WHO_DID_IT),
     keep("project_domains", "created_by", WHO_DID_IT),
     keep("project_databases", "created_by", WHO_DID_IT),
