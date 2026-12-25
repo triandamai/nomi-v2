@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import { previewSocket, requestedProject } from './preview-host.js';
 
 // Not the 'cookie' npm package: a bare 'cookie' dependency here collides with
 // @sveltejs/kit's own nested cookie@0.6.0 once Kit's SSR bundle externalizes its own
@@ -91,6 +92,7 @@ const DEFAULT_MAX_TOTAL_RETRY_MS = 60000;
  * @property {number} [initialRetryDelayMs]
  * @property {number} [maxRetryDelayMs]
  * @property {number} [maxTotalRetryMs]
+ * @property {string} [previewHostSuffix] Hosts whose sockets go to a workspace; defaults to PREVIEW_HOST_SUFFIX.
  * @property {string} [clientVersion] Sent upstream as X-Client-Version; defaults to APP_VERSION.
  */
 
@@ -244,6 +246,11 @@ export function attachWsProxy(server, options = {}) {
 	const wss = new WebSocketServer({ noServer: true });
 
 	server.on('upgrade', (request, socket, head) => {
+		const project = requestedProject(request, options);
+		if (project !== undefined) {
+			relayPreview(request, socket, head, project, options);
+			return;
+		}
 		const url = new URL(request.url ?? '', 'http://internal');
 		const route = matchRoute(url.pathname);
 		if (!route) return; // not ours; let it fall through untouched
@@ -262,6 +269,51 @@ export function attachWsProxy(server, options = {}) {
 			} else {
 				acceptThenClose(request, socket, head, wss, opened.code ?? 1011);
 			}
+		});
+	});
+}
+
+/**
+ * A workspace's own socket (its dev server's live reload). It isn't retried: the dev server's
+ * client does that itself, and reloads the page when it's back.
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:stream').Duplex} socket
+ * @param {Buffer} head
+ * @param {string | null} project
+ * @param {ProxyOptions} options
+ */
+function relayPreview(request, socket, head, project, options) {
+	const refuse = (/** @type {string} */ status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+	const asked = project ? previewSocket(request, project) : null;
+	if (!asked) {
+		refuse(project ? '403 Forbidden' : '404 Not Found');
+		return;
+	}
+	socket.on('error', () => {});
+	const upstream = new WebSocket(toUpstreamUrl(asked.path, options), asked.protocols, { headers: asked.headers });
+	/** @type {[import('ws').RawData, boolean][]} */
+	const early = [];
+	const hold = (/** @type {import('ws').RawData} */ data, /** @type {boolean} */ isBinary) => early.push([data, isBinary]);
+	let accepted = false;
+	upstream.on('message', hold);
+	upstream.on('error', () => {
+		if (!accepted) refuse('502 Bad Gateway');
+	});
+	upstream.once('open', () => {
+		accepted = true;
+		const accepting = new WebSocketServer({ noServer: true, handleProtocols: () => upstream.protocol || false });
+		accepting.handleUpgrade(request, socket, head, (browser) => {
+			upstream.off('message', hold);
+			const pipe = (/** @type {WebSocket} */ from, /** @type {WebSocket} */ to) => {
+				from.on('message', (data, isBinary) => {
+					if (to.readyState === WebSocket.OPEN) to.send(data, { binary: isBinary });
+				});
+				from.on('error', () => {});
+				from.once('close', () => to.close());
+			};
+			for (const [data, isBinary] of early) browser.send(data, { binary: isBinary });
+			pipe(upstream, browser);
+			pipe(browser, upstream);
 		});
 	});
 }

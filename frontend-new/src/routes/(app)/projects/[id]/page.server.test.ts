@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBackend, fakeEvent, json, thrown } from '$lib/server/testing/fakeEvent';
 
-vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
+const env = vi.hoisted((): Record<string, string | undefined> => ({ API_URL: 'http://api.test' }));
+vi.mock('$env/dynamic/private', () => ({ env }));
 
 const { load, actions } = await import('./+page.server');
 const deploy = await import('./deploy/+server');
@@ -244,6 +245,24 @@ describe('a project’s workspace', () => {
 		const gone = at(() => new Response('', { status: 404 }), { id: 'p1', action: 'status' });
 		expect((await sandbox.GET(gone.event as never)).status).toBe(503);
 	});
+	it('gives a private preview an address of its own, and says so when none is set up', async () => {
+		const PROJECT = '11111111-2222-3333-4444-555555555555';
+		const read = async (over: Record<string, unknown>) => {
+			const status = at(() => json({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'https://w.sprites.app', preview_grant: null, error: null, ...over }), { id: PROJECT, action: 'status' });
+			return (await sandbox.GET(status.event as never)).json();
+		};
+		env.PREVIEW_HOST_SUFFIX = '-preview.nomi.test';
+		const own = await read({ preview_grant: 'g.1.x' });
+		expect(own).toMatchObject({ preview_url: 'https://11111111222233334444555555555555-preview.nomi.test/__nomi/open?grant=g.1.x', error: null });
+		expect(own).not.toHaveProperty('preview_grant');
+		expect(await read({}), 'a provider with its own address is framed directly').toMatchObject({ preview_url: 'https://w.sprites.app' });
+		delete env.PREVIEW_HOST_SUFFIX;
+		const unset = await read({ preview_grant: 'g.1.x' });
+		expect(unset.preview_url).toBeNull();
+		expect(unset.error).toBeTruthy();
+		expect(JSON.stringify(unset)).not.toMatch(/g\.1\.x|sprites\.app/);
+	});
+
 	it('passes on who else is here, for the page to show', async () => {
 		const here = at(() => json({ me: 'u-me', people: [] }), { id: 'p1' });
 		expect(await (await presence.GET(here.event as never)).json()).toEqual({ me: 'u-me', people: [] });

@@ -106,6 +106,19 @@ export type OpenRequest = { open: string; file: string | null };
 /** What a new person's invite gave back (People, G10): the link to copy and when it runs out. */
 export type InviteSent = { email: string; added: boolean; path: string | null; expiresAt: string | null };
 
+const seoFields = (seo: PageData['project']['seo']) => ({
+	seoTitle: seo?.title ?? '',
+	seoDescription: seo?.description ?? '',
+	seoOgTitle: seo?.og_title ?? '',
+	seoOgDescription: seo?.og_description ?? '',
+	seoOgImageUrl: seo?.og_image_url ?? '',
+	seoTwitterCard: seo?.twitter_card === 'summary' ? ('summary' as const) : ('summary_large_image' as const),
+	brandingFaviconUrl: seo?.favicon_url ?? '',
+	brandingTheme: seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : ('system' as const),
+	brandingAccent: seo?.branding_accent ?? '#10b981',
+	brandingShowBadge: seo?.show_nomi_badge ?? true,
+});
+
 /**
  * A project's workspace, shared by its two layouts (AGENTS.md §9 "A project's workspace"; Mobile
  * Build): the desktop's split and the phone's screen read the same state and call the same
@@ -176,7 +189,7 @@ export class Workspace {
 			if (this.sheet === 'database' && this.canRead) void this.loadDatabase(this.dbSource, this.dbTable);
 		});
 		$effect(() => {
-			if (this.sheet !== 'branding' || !this.project.id) return;
+			if (this.sheet !== 'branding' || !this.projectId) return;
 			untrack(() => void this.loadBranding());
 		});
 		$effect(() => {
@@ -571,22 +584,14 @@ export class Workspace {
 	brandingIconUploading = $state(false);
 	seoSaving = $state(false);
 	seoUploading = $state(false);
-	#seoSyncedFor = '';
+	#savedSeo: { projectId: string; fields: ReturnType<typeof seoFields> } | null = null;
 	syncSeoFromProject() {
-		const seo = this.project.seo;
-		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}:${seo?.favicon_url ?? ''}:${seo?.branding_theme ?? ''}:${seo?.branding_accent ?? ''}:${seo?.show_nomi_badge ?? ''}`;
-		if (key === this.#seoSyncedFor) return;
-		this.#seoSyncedFor = key;
-		this.seoTitle = seo?.title ?? '';
-		this.seoDescription = seo?.description ?? '';
-		this.seoOgTitle = seo?.og_title ?? '';
-		this.seoOgDescription = seo?.og_description ?? '';
-		this.seoOgImageUrl = seo?.og_image_url ?? '';
-		this.seoTwitterCard = seo?.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
-		this.brandingFaviconUrl = seo?.favicon_url ?? '';
-		this.brandingTheme = seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : 'system';
-		this.brandingAccent = seo?.branding_accent ?? '#10b981';
-		this.brandingShowBadge = seo?.show_nomi_badge ?? true;
+		const projectId = this.project.id;
+		const fields = seoFields(this.project.seo);
+		const before = this.#savedSeo?.projectId === projectId ? this.#savedSeo.fields : null;
+		this.#savedSeo = { projectId, fields };
+		const changed = Object.entries(fields).filter(([field, value]) => before?.[field as keyof typeof fields] !== value);
+		Object.assign(this, Object.fromEntries(changed));
 	}
 	loadBranding = async () => {
 		this.brandingLoading = true;
@@ -598,11 +603,11 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (!body?.branding) {
+		if (!body || !('twitter_card' in body)) {
 			this.brandingFailed = true;
 			return;
 		}
-		const b = body.branding;
+		const b = body;
 		this.seoTitle = b.title ?? '';
 		this.seoDescription = b.description ?? '';
 		this.seoOgTitle = b.og_title ?? '';
@@ -631,8 +636,8 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (body?.branding) {
-			const b = body.branding;
+		if (body && 'twitter_card' in body) {
+			const b = body;
 			this.seoTitle = b.title ?? '';
 			this.seoDescription = b.description ?? '';
 			this.seoOgTitle = b.og_title ?? '';

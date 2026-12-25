@@ -172,7 +172,7 @@ pub struct PublishRow {
 }
 
 const PUBLISH_COLUMNS: &str = "pp.id, pp.environment, pp.status, pp.url, pp.error, pp.files_version, COALESCE(pp.version, pp.files_version) AS version, pp.rollback_of, \
-     (CASE WHEN pp.deploy_provider IN ('cloudflare', 'fly') THEN pp.artifact_key IS NOT NULL ELSE pp.source_key IS NOT NULL END) AS can_roll_back, \
+     (CASE WHEN pp.deploy_provider = 'cloud_run' THEN pp.status = 'succeeded' WHEN pp.deploy_provider IN ('cloudflare', 'fly') THEN pp.artifact_key IS NOT NULL ELSE pp.source_key IS NOT NULL END) AS can_roll_back, \
      COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS created_by, \
      pp.created_at, pp.finished_at, pp.failure, COALESCE(rb.version, rb.files_version) AS rollback_of_version, pp.started_by_agent, \
      pp.deploy_provider, pp.build_runner \
@@ -313,8 +313,7 @@ pub async fn overview(
         .for_target(&target)
         .live_status(&ctx, &target, DEFAULT_ENV, publish_url.as_deref())
         .await;
-    let is_external = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-        || target.deploy_provider == crate::fly_deploy::PROVIDER_FLY;
+    let is_external = crate::deploy_interactor::nomi_deploys(&target.deploy_provider);
     let live_url = if is_external {
         None
     } else {
@@ -323,6 +322,7 @@ pub async fn overview(
     let url = live_url.or(publish_url);
     let available = router.any_available(&ctx).await;
     let app = match target.deploy_provider.as_str() {
+        crate::cloud_run_deploy::PROVIDER_CLOUD_RUN => target.cloud_run_service.clone(),
         crate::fly_deploy::PROVIDER_FLY => target
             .fly_app_name
             .clone()
@@ -563,6 +563,9 @@ pub(crate) async fn start_publish(
 
     let configured_hosting = crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await;
     match crate::deploy_interactor::choose_deploy_provider(configured_hosting, &target, database, on_relay) {
+        crate::deploy_interactor::DeployProviderKind::CloudRun => {
+            return crate::cloud_run_deploy::start_cloud_run_publish(state, &target, environment, files, relay, user_id, agent).await;
+        }
         crate::deploy_interactor::DeployProviderKind::Fly => {
             return crate::fly_deploy::start_fly_publish(
                 state,
@@ -779,8 +782,7 @@ pub async fn rollback(
         return Err((StatusCode::CONFLICT, "only a publish that succeeded can be rolled back to".to_string()));
     }
     let target = target(&state, project_id).await?;
-    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-        || deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    if crate::deploy_interactor::nomi_deploys(&deploy_provider)
     {
         let ctx = crate::deploy_interactor::DeployContext::from_access(&state);
         let row = crate::deploy_interactor::RoutingDeployInteractor::new()
@@ -886,8 +888,7 @@ pub async fn get_publish(
             .await
             .map_err(internal("failed to load publish"))?
             .ok_or((StatusCode::NOT_FOUND, "publish not found".to_string()))?;
-    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-        || deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    if crate::deploy_interactor::nomi_deploys(&deploy_provider)
     {
         let publish = publish_row(&state.pool, project_id, publish_id).await?;
         let deployments = vec![json!({
@@ -1028,8 +1029,7 @@ pub async fn get_deployment(
 ) -> Result<Json<Value>, ApiError> {
     project_role(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
-    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-        || target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+    if crate::deploy_interactor::nomi_deploys(&target.deploy_provider)
     {
         if let Ok(pub_id) = Uuid::parse_str(&deployment_id) {
             if let Ok(row) = publish_row(&state.pool, project_id, pub_id).await {
@@ -1040,6 +1040,8 @@ pub async fn get_deployment(
                 if row.status == "succeeded" {
                     let deploy_step = if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
                         "fly_machine_deploy"
+                    } else if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+                        "cloud_run_deploy"
                     } else {
                         "cloudflare_upload"
                     };
@@ -1163,6 +1165,18 @@ pub async fn metrics(
             "range": query.range.as_deref().unwrap_or("24h"),
             "series": [],
         })
+    } else if target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN {
+        let service = target.cloud_run_service.as_deref().ok_or((
+            StatusCode::NOT_FOUND,
+            "this project hasn't been published yet".to_string(),
+        ))?;
+        json!({
+            "provider": crate::cloud_run_deploy::PROVIDER_CLOUD_RUN,
+            "environment": env,
+            "app": crate::cloud_run_deploy::service_for_env(service, &env),
+            "range": query.range.as_deref().unwrap_or("24h"),
+            "series": [],
+        })
     } else {
         let app = published_app(&target)?;
         client(&state)?.metrics(&target.org_key(), app, &env, range, None).await.map_err(shipyard_error)?
@@ -1256,6 +1270,12 @@ pub async fn delete_project(
     {
         router
             .for_kind(crate::deploy_interactor::DeployProviderKind::Fly)
+            .delete_resources(&ctx, &target)
+            .await;
+    }
+    if target.cloud_run_service.is_some() {
+        router
+            .for_kind(crate::deploy_interactor::DeployProviderKind::CloudRun)
             .delete_resources(&ctx, &target)
             .await;
     }

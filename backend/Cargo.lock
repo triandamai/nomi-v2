@@ -3678,6 +3678,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomi-cloudrun"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "nomi-test-support",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
 name = "nomi-embedding"
 version = "0.1.0"
 dependencies = [
@@ -3865,16 +3881,19 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "chrono-tz",
  "flate2",
  "futures-util",
  "hex",
  "hickory-resolver",
+ "hmac 0.12.1",
  "http 1.4.2",
  "http-body-util",
  "image",
  "jsonwebtoken",
+ "memchr",
  "nomi-agent-chitchat",
  "nomi-agent-coding",
  "nomi-agent-core",
@@ -3891,6 +3910,7 @@ dependencies = [
  "nomi-attachments",
  "nomi-auth",
  "nomi-cloudflare",
+ "nomi-cloudrun",
  "nomi-embedding",
  "nomi-fly",
  "nomi-i18n",

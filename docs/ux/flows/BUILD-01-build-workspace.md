@@ -66,6 +66,7 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 
 ## Backend boundary
 - Preview lifecycle reads real `SandboxStatus.phase` (`idle | waking | running | stopping | stopped | error`) and `preview_ready` from `GET /api/projects/:id/sandbox`, keeps the sandbox awake via `GET /api/projects/:id/runtime?runtime=sandbox`, and restarts via `POST /api/projects/:id/sandbox/start|stop`.
+- A private workspace's preview is framed from a host of its own (`ws-proxy/preview-host.js`), live reload included. If the workspace stopped, that host says it is waking up and opens the app when it is ready; expired links, lost access and an app that doesn't answer each get a plain sentence and the next step.
 - Static projects render through signed `/projects/[id]/preview/~<grant>/` without starting a container sandbox.
 
 ## Verification

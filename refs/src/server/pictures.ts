@@ -35,9 +35,11 @@ function folderStore(folder: string): PictureStore {
 
 type Bucket = { endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string };
 
+const BUCKET_FOLDER = 'nomi-internal/refs';
+
 function bucketStore({ endpoint, bucket, region, accessKeyId, secretAccessKey }: Bucket): PictureStore {
 	const client = new AwsClient({ accessKeyId, secretAccessKey, region, service: 's3', retries: 3 });
-	const addressOf = (key: string) => `${endpoint.replace(/\/$/, '')}/${bucket}/${key}`;
+	const addressOf = (key: string) => `${endpoint.replace(/\/$/, '')}/${bucket}/${BUCKET_FOLDER}/${key}`;
 	return {
 		save: async (key, bytes) => {
 			const response = await client.fetch(addressOf(key), { method: 'PUT', body: bytes, headers: { 'content-type': 'image/webp' } });

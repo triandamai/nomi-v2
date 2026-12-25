@@ -48,7 +48,7 @@ describe('a bucket', () => {
 			request.on('data', (chunk) => chunks.push(chunk));
 			request.on('end', () => {
 				const path = request.url!;
-				if (path.startsWith('/refs/broken')) return response.writeHead(500).end();
+				if (path.startsWith('/refs/nomi-internal/refs/broken')) return response.writeHead(500).end();
 				if (request.method === 'PUT') objects.set(path, Buffer.concat(chunks));
 				const found = objects.get(path);
 				response.writeHead(found ? 200 : 404).end(request.method === 'GET' ? found : undefined);
@@ -62,6 +62,12 @@ describe('a bucket', () => {
 
 	const open = () => pictureStore({ S3_ENDPOINT: address, S3_BUCKET: 'refs', S3_REGION: 'auto', S3_ACCESS_KEY_ID: 'test-key', S3_SECRET_ACCESS_KEY: 'test-secret' });
 	behavesLikeAStore(open);
+
+	it('keeps every picture under nomi-internal/refs/', async () => {
+		await open().save('0277/large.webp', bytes);
+		expect(objects.has('/refs/nomi-internal/refs/0277/large.webp')).toBe(true);
+		expect([...objects.keys()].every((path) => path.startsWith('/refs/nomi-internal/refs/'))).toBe(true);
+	});
 
 	it('signs every request', () => expect(seen.every(({ signed }) => signed)).toBe(true));
 
