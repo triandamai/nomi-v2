@@ -37,6 +37,7 @@ pub mod dynamic_agent;
 pub mod engine;
 pub mod handover;
 pub mod gen_ui_sources;
+pub mod going_back;
 pub mod input_check;
 pub mod error;
 pub use nomi_tool::locale;

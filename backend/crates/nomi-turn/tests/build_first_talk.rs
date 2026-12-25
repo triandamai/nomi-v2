@@ -51,6 +51,11 @@ impl SubAgent for Member {
             let mode = if said["mode"] == "plan" { Mode::Plan } else { Mode::Build };
             say(&self.pool, &self.chat, said["who"].as_str().unwrap(), said["text"].as_str().unwrap(), Sent { when, mode: Some(mode), ..Sent::default() }).await;
         }
+        if input["writes"] == true {
+            let mut conn = self.pool.acquire().await.unwrap();
+            let project: Uuid = sqlx::query_scalar("SELECT chat_project($1)").bind(session_id).fetch_one(&mut *conn).await.unwrap();
+            nomi_agent_coding::files::bump_files_version(&mut conn, project).await.unwrap();
+        }
         if input["stopped"] == true {
             sqlx::query("INSERT INTO agent_stop_requests (user_id, session_id) VALUES ($1, $2)").bind(user_id).bind(session_id).execute(&self.pool).await.unwrap();
         }
@@ -390,4 +395,45 @@ async fn after_a_stop_he_still_knows_how_far_he_got(pool: PgPool) {
     assert_eq!(paths_of(&ran.steps[0]), ["/kasir"]);
     assert!(ran.heard_at(0).contains("lanjutkan"), "{}", ran.heard_at(0));
     reads_in_order(&ran.steps[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_reply_knows_its_version(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    let writes = || uses("work", json!({ "writes": true }));
+    chat.says("budi", "Bikin web kasir").await;
+    chat.next_turn(vec![writes(), writes(), reply("Sudah jadi.")]).await;
+    chat.says("budi", "jam berapa sekarang?").await;
+    chat.next_turn(vec![reply("Jam sepuluh.")]).await;
+    chat.says("budi", "tambah laporan").await;
+    chat.next_turn(vec![writes(), reply("Laporan siap.")]).await;
+    let made: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT v.version, m.content FROM project_versions v JOIN projects p ON p.id = v.project_id LEFT JOIN messages m ON m.id = v.message_id WHERE p.session_id = $1 ORDER BY v.version",
+    )
+    .bind(chat.session)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(made, [(1, Some("Sudah jadi.".to_string())), (2, Some("Laporan siap.".to_string()))]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_is_told_after_someone_goes_back(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    chat.next_turn(vec![uses("work", json!({ "path": "/kasir" })), reply("Sudah jadi.")]).await;
+    let went_back = json!([{
+        "kind": "went_back", "name": "Budi", "version": 3, "restored_from": 1, "before": 2,
+        "made_for": "Bikin web kasir", "database": ["nomi/migrations/0002_stok.sql"]
+    }]);
+    sqlx::query("INSERT INTO messages (session_id, content, content_blocks, is_notice) VALUES ($1, 'Budi kembali ke versi 1', $2, true)").bind(chat.session).bind(went_back).execute(&pool).await.unwrap();
+    chat.says("budi", "warnanya hijau").await;
+    let ran = chat.next_turn(vec![reply("Beres.")]).await;
+    let heard = &ran.steps[0];
+    reads_in_order(heard);
+    assert_eq!(ran.times_heard(0, "Budi put the app back to version 1"), 1, "{heard:?}");
+    assert_eq!(ran.times_heard(0, "nomi/migrations/0002_stok.sql"), 1);
+    let whole = format!("{heard:?}");
+    let place = |text: &str| whole.find(text).unwrap_or_else(|| panic!("{text}: {whole}"));
+    assert!(place("Sudah jadi.") < place("Budi put the app back") && place("Budi put the app back") < place("warnanya hijau"));
 }

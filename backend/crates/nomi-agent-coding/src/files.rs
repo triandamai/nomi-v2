@@ -193,7 +193,7 @@ async fn bump_files_version_in(conn: &mut PgConnection, project_id: Uuid, reply:
     .bind(reply)
     .fetch_one(&mut *conn)
     .await?;
-    record_version(conn, project_id, version, reply.map(|_| VERSION_AGENT), user_id).await?;
+    record_version(conn, project_id, version, reply, user_id).await?;
     let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
         .bind(project_id.to_string())
         .execute(&mut *conn)
@@ -207,18 +207,19 @@ pub(crate) async fn record_version(
     conn: &mut PgConnection,
     project_id: Uuid,
     version: i64,
-    agent: Option<&str>,
+    reply: Option<Uuid>,
     user_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO project_versions (project_id, version, agent, user_id) VALUES ($1, $2, $3, $4) \
+        "INSERT INTO project_versions (project_id, version, agent, user_id, reply_id) VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT (project_id, version) DO UPDATE SET updated_at = now(), \
          agent = COALESCE(project_versions.agent, EXCLUDED.agent), user_id = COALESCE(project_versions.user_id, EXCLUDED.user_id)",
     )
     .bind(project_id)
     .bind(version)
-    .bind(agent)
+    .bind(reply.map(|_| VERSION_AGENT))
     .bind(user_id)
+    .bind(reply)
     .execute(&mut *conn)
     .await?;
     sqlx::query("DELETE FROM project_version_files WHERE project_id = $1 AND version = $2")

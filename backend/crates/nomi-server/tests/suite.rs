@@ -69,6 +69,8 @@ mod extensions;
 mod free_fixes;
 #[path = "suite/hand_edits.rs"]
 mod hand_edits;
+#[path = "suite/going_back.rs"]
+mod going_back;
 #[path = "suite/identity.rs"]
 mod identity;
 #[path = "suite/inbox_requests_routes.rs"]

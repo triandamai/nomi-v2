@@ -24,6 +24,7 @@ pub mod notifications;
 pub mod picture_test;
 pub mod presence;
 pub mod project_events;
+pub mod project_line;
 pub mod problem;
 pub mod mcp_ops;
 pub mod project_ops;

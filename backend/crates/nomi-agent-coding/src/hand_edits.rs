@@ -115,7 +115,7 @@ async fn put_back(storage: &ProjectStore, project_id: Uuid, files: &[HandEdit], 
     }
 }
 
-async fn keep_current_version(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) -> Result<i64, String> {
+pub async fn keep_current_version(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) -> Result<i64, String> {
     let (version, kept): (i64, bool) = sqlx::query_as(
         "SELECT p.version, EXISTS (SELECT 1 FROM project_versions v WHERE v.project_id = p.id AND v.version = p.version) FROM projects p WHERE p.id = $1",
     )

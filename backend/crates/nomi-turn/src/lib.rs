@@ -76,7 +76,8 @@ pub async fn handle_inbound_message(
     }
     let mut db = Db::new(pool);
 
-    let turn = Box::pin(run_locked_turn(&mut db, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text));
+    let work = run_locked_turn(&mut db, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text);
+    let turn = Box::pin(nomi_agent_core::reply::within_reply(work));
     let result = lease.while_held(turn).await;
 
     match result {
@@ -148,7 +149,7 @@ mod summary_history_tests {
     use super::*;
 
     fn row(from_person: bool, text: &str) -> HistoryRow {
-        HistoryRow { id: Uuid::new_v4(), from_person, content: text.to_string(), created_at: chrono::Utc::now(), left_out: None, is_summary: false, asked_now: false }
+        HistoryRow { id: Uuid::new_v4(), from_person, content: text.to_string(), created_at: chrono::Utc::now(), left_out: None, is_summary: false, went_back: None, asked_now: false }
     }
 
     fn summary_row(text: &str) -> HistoryRow {
@@ -235,7 +236,7 @@ pub async fn process_turn(
     };
     let free: Option<bool> = sqlx::query_scalar("SELECT free FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(pool).await?;
     let mut db = Db::for_turn(pool, turn_job_id);
-    let turn = Box::pin(run_locked_turn(
+    let work = run_locked_turn(
         &mut db,
         Some((mqtt, turn_job_id)),
         s3,
@@ -247,7 +248,8 @@ pub async fn process_turn(
         sender_channel_identity_id,
         user_id,
         text,
-    ));
+    );
+    let turn = Box::pin(nomi_agent_core::reply::continuing_reply(Some(turn_job_id), work));
     let turn = Box::pin(async move {
         match free {
             Some(true) => nomi_usage::not_charged(turn).await,
@@ -1225,14 +1227,15 @@ async fn said_in_chat(
     // into the work, not replies, and fed back as replies they confuse the next agent. What a
     // summary replaced (`summarized_by`) isn't sent: the summary message stands in for it.
     let said = format!(
-        "FROM messages WHERE session_id = $1 AND summarized_by IS NULL AND {} \
+        "FROM messages WHERE session_id = $1 AND summarized_by IS NULL AND ({} OR content_blocks->0->>'kind' = 'went_back') \
          AND NOT EXISTS (SELECT 1 FROM turn_jobs j WHERE j.message_id = messages.id AND j.status = 'pending' AND j.delivery = 'after')",
         nomi_agent_core::working_memory::SAID_IN_CHAT
     );
     sqlx::query_as(&format!(
         "WITH asked AS (SELECT message_id FROM turn_jobs WHERE id = $3 AND message_id IS NOT NULL) \
          SELECT id, sender_channel_identity_id IS NOT NULL AS from_person, content, created_at, left_out, \
-                COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary, id IN (SELECT message_id FROM asked) AS asked_now \
+                COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary, \
+                CASE WHEN content_blocks->0->>'kind' = 'went_back' THEN content_blocks->0 END AS went_back, id IN (SELECT message_id FROM asked) AS asked_now \
          FROM messages WHERE id = ANY( \
              ARRAY(SELECT id {said} ORDER BY created_at DESC, id DESC LIMIT GREATEST($2, (SELECT count(*) {said} AND created_at >= $4))) \
              || ARRAY(SELECT message_id FROM asked)) \
@@ -1256,6 +1259,7 @@ struct HistoryRow {
     created_at: chrono::DateTime<chrono::Utc>,
     left_out: Option<serde_json::Value>,
     is_summary: bool,
+    went_back: Option<sqlx::types::Json<nomi_agent_core::going_back::WentBack>>,
     asked_now: bool,
 }
 
@@ -1290,6 +1294,9 @@ fn clipped(rows: Vec<HistoryRow>, lengths: Lengths) -> Vec<(bool, String)> {
         .map(|(i, row)| {
             if row.is_summary {
                 return (true, nomi_agent_core::chat_summary::history_text(&row.content, true));
+            }
+            if let Some(went_back) = row.went_back {
+                return (true, went_back.for_the_crew());
             }
             let content = with_left_out_notes(row.content, row.left_out.as_ref());
             (row.from_person, if i < whole_from { nomi_agent_core::context::clip_older_message(content, lengths.older_chars) } else { content })
@@ -1366,7 +1373,18 @@ async fn answered_already(pool: &PgPool, turn_job_id: Uuid) -> Result<Option<(Uu
         .await
 }
 
+async fn link_versions(conn: &mut PgConnection, message_id: Uuid) -> Result<(), sqlx::Error> {
+    let Some(reply) = nomi_agent_core::reply::current_reply() else { return Ok(()) };
+    sqlx::query("UPDATE project_versions SET message_id = $2 WHERE reply_id = $1 AND project_id = (SELECT chat_project(session_id) FROM messages WHERE id = $2)")
+        .bind(reply)
+        .bind(message_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 async fn mark_answered(conn: &mut PgConnection, turn: Option<Uuid>, message_id: Uuid) -> Result<(), TurnError> {
+    link_versions(conn, message_id).await?;
     let Some(turn_job_id) = turn else { return Ok(()) };
     let marked = sqlx::query("UPDATE turn_jobs SET reply_message_id = $2 WHERE id = $1 AND reply_message_id IS NULL")
         .bind(turn_job_id)
