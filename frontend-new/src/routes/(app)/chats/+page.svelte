@@ -21,7 +21,8 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { ThinkingLevel } from '$lib/adapters/api';
 	import { mentionOptions, modelMenu, starters } from '$lib/adapters/chat';
-	import { BUILDERS, CREW, type CrewId } from '$lib/ds/agents/crew';
+	import { BUILDERS } from '$lib/chat/builders';
+	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';

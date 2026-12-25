@@ -21,14 +21,14 @@ test('a visitor gets the landing page in their language, without errors', async 
 	expect(errors).toEqual([]);
 });
 
-test('what a visitor types goes to sign in, and on to a new chat with it in the field', async ({ page }) => {
+test('what a visitor types goes to sign in, and on to Home with it in the field', async ({ page }) => {
 	await page.goto('/welcome', { waitUntil: 'networkidle' });
 	// The hero's composer (the closing call has the same one, empty).
 	const hero = page.locator('section').first();
 	await hero.getByRole('button', { name: 'Prayer time reminders' }).click();
 	await expect(hero.getByRole('textbox', { name: 'Tell Nomi what you want' })).toHaveValue('Prayer time reminders');
 	await hero.getByRole('button', { name: 'Send (sign in first)' }).click();
-	await expect(page).toHaveURL(`/sign-in?redirect_to=${encodeURIComponent(`/chat/new?q=${encodeURIComponent('Prayer time reminders')}`)}`);
+	await expect(page).toHaveURL(`/sign-in?redirect_to=${encodeURIComponent(`/?q=${encodeURIComponent('Prayer time reminders')}`)}`);
 });
 
 test('someone signed in goes to Home', async ({ page, context }) => {
@@ -45,7 +45,7 @@ test('the FAQ opens one answer at a time, and “Ask Nomi yourself” starts tha
 	await expect(page.getByText('Buat workspace, undang orang lewat email', { exact: false })).toBeVisible();
 	await expect(page.getByText('Sama sekali nggak.', { exact: false })).toBeHidden();
 	await page.getByRole('button', { name: 'Mulai ngobrol' }).click();
-	await expect(page).toHaveURL(`/sign-in?redirect_to=${encodeURIComponent(`/chat/new?q=${encodeURIComponent('Nomi, bisa bikinin tracker tabungan buat liburan keluarga?')}`)}`);
+	await expect(page).toHaveURL(`/sign-in?redirect_to=${encodeURIComponent(`/?q=${encodeURIComponent('Nomi, bisa bikinin tracker tabungan buat liburan keluarga?')}`)}`);
 });
 
 test('the footer switches the page’s language', async ({ page, context }) => {

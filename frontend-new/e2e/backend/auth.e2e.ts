@@ -30,7 +30,7 @@ async function signInWithPassword(page: Page, account: Account, path = '/sign-in
 
 const firstStep = (page: Page) => page.getByRole('heading', { name: /^(Before you start|What should we call you\?)$/ });
 
-async function firstRun(page: Page, name: string, finish = 'Start building') {
+async function firstRun(page: Page, name: string) {
 	await expect(firstStep(page)).toBeVisible();
 	if (await page.getByRole('heading', { name: 'Before you start' }).isVisible()) {
 		await page.getByText('I’m 18 or older').click();
@@ -38,13 +38,7 @@ async function firstRun(page: Page, name: string, finish = 'Start building') {
 	}
 	await expect(page.getByRole('heading', { name: 'What should we call you?' })).toBeVisible();
 	await page.getByRole('textbox', { name: 'Name' }).fill(name);
-	await page.getByRole('button', { name: 'Continue', exact: true }).click();
-	for (const title of ['What do you do?', 'Tell us about your business or team', 'Where did you hear about Nomi?']) {
-		await expect(page.getByRole('heading', { name: title })).toBeVisible();
-		await page.getByRole('button', { name: 'Skip', exact: true }).click();
-	}
-	await expect(page.getByRole('heading', { name: `You're all set, ${name.split(' ')[0]}!` })).toBeVisible();
-	await page.getByRole('button', { name: finish }).click();
+	await page.getByRole('button', { name: 'Start', exact: true }).click();
 }
 
 /** Types the newest code of `subject` sent to `email` since `after`. */
@@ -339,7 +333,7 @@ test.describe('invites', () => {
 		await page.getByRole('button', { name: 'Create account' }).click();
 		await typeCode(page, email, /code|confirm/i, started);
 		await expect(page).toHaveURL(new RegExp(`/first-run\\?redirect_to=%2Finvite%2F${code}$`));
-		await firstRun(page, 'Sari Lestari', 'Open the invite');
+		await firstRun(page, 'Sari Lestari');
 
 		await expect(page).toHaveURL(new RegExp(`/invite/${code}$`));
 		await expect(page.getByRole('heading', { name: 'You’re already in Warung Bu Sari' })).toBeVisible();

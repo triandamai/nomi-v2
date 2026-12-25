@@ -28,7 +28,8 @@
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import type { Recent } from '$lib/adapters/shell';
-	import { BUILDERS, type CrewId } from '$lib/ds/agents/crew';
+	import { BUILDERS } from '$lib/chat/builders';
+	import type { CrewId } from '$lib/ds/agents/crew';
 	import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 	import { chatHeader } from '$lib/chat/header.svelte';
 	import {

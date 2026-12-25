@@ -79,7 +79,8 @@
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
-	import { BUILDERS, CREW, type CrewId } from '$lib/ds/agents/crew';
+	import { BUILDERS } from '$lib/chat/builders';
+	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
 	import MobileChatFlows from './MobileChatFlows.svelte';
