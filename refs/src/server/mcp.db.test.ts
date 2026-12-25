@@ -24,7 +24,7 @@ suite('the MCP', () => {
 		const long = 'Panjang sekali. '.repeat(18);
 		await db.add(
 			sampleRef('0001', { title: 'Kopi Kenangan poster', styles: ['stamp', 'one-colour'], topics: ['coffee'], subject: 'food', character: 'bold', take: 'One red field.', skip: 'The small logo.' }),
-			sampleRef('0002', { title: 'Wallet Rp 249.000', kind: 'app', styles: ['dark'], topics: ['wallet-and-bank-app'], subject: 'money' }),
+			sampleRef('0002', { title: 'Wallet Rp 249.000', kind: 'app', styles: ['dark'], topics: ['wallet-and-bank-app'], subject: 'money', uses: ['pay'], readable: 'yes', note: 'Layout: One card fills the top third.\nWorth learning: The balance is the largest number.' }),
 			sampleRef('0003', { title: 'Removed poster', topics: ['coffee'], state: 'hidden' }),
 			sampleRef('0004', { title: 'Mint and black recipe', kind: 'website', styles: ['dark'], width: null, height: null }),
 			...Array.from({ length: 30 }, (_, i) => sampleRef(`p${i}`, { title: `Packaging ${i}`, kind: 'packaging', take: long, skip: long, topics: ['tea', 'restaurant-and-food-stall'], moves: ['stamp-frame'] })),
@@ -135,6 +135,17 @@ suite('the MCP', () => {
 		const { isError, text } = await call('search_refs', args);
 		expect(isError).toBe(true);
 		expect(text).toContain(hint);
+	});
+
+	it('finds designs by what people do on the screen', async () => {
+		const { text } = await call('search_refs', { uses: 'pay' });
+		expect(text).toContain('1 designs fit');
+		expect(text).toContain('What people do: Pay');
+	});
+
+	it('gives the full note of a design you open', async () => {
+		const { text } = await call('open_ref', { id: '0002' });
+		expect(text).toContain('Layout: One card fills the top third.\nWorth learning: The balance is the largest number.');
 	});
 
 	it('opens one design with a large picture', async () => {

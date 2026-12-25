@@ -61,5 +61,6 @@ export function newRefArguments(args: Arguments): NewRef {
 		styles: needed(categoriesOf(args, 'styles'), 'styles'),
 		topics: categoriesOf(args, 'topics') ?? [],
 		moves: categoriesOf(args, 'moves') ?? [],
+		uses: categoriesOf(args, 'uses') ?? [],
 	};
 }

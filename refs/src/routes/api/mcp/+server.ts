@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { recordKeyUse } from '$server/agent-keys';
+import { agentFrom, NEEDS_KEY } from '$server/agent-keys';
 import { answerMcp, type RpcAnswer } from '$server/mcp';
 import type { RequestHandler } from './$types';
 
@@ -7,10 +7,9 @@ const problem = (code: number, message: string) => ({ jsonrpc: '2.0', id: null, 
 const onlyPost: RequestHandler = () => json(problem(-32000, 'This address answers POST only.'), { status: 405, headers: { Allow: 'POST' } });
 
 export const POST: RequestHandler = async ({ request, url }) => {
-	const [, key] = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i) ?? [];
-	const agent = key ? await recordKeyUse(key) : null;
+	const agent = await agentFrom(request);
 	if (!agent) {
-		return json(problem(-32001, 'Send a working key from the People page: Authorization: Bearer refs_…'), { status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="sora-refs"' } });
+		return json(problem(-32001, NEEDS_KEY), { status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="sora-refs"' } });
 	}
 	const caller = { ...agent, origin: url.origin };
 	let body: unknown;

@@ -115,6 +115,7 @@ async function open(args: Arguments): Promise<ToolAnswer> {
 		...labelLines(ref),
 		ref.take && `Take: ${ref.take}`,
 		ref.skip && `Skip: ${ref.skip}`,
+		ref.note,
 		ref.palette.length && `Colours: ${ref.palette.join(', ')}`,
 		ref.sourceUrl && `Source: ${ref.sourceUrl}`,
 		pictures.length > 1 && `The page is long, so it comes in ${pictures.length} pictures from top to bottom.${isCut ? ' The end is left out.' : ''}`,
