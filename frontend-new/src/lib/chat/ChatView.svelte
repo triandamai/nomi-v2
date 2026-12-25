@@ -77,7 +77,7 @@
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import ThinkingTimeline, { type ThinkingLabels, type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
-	import { CREW, type CrewId } from '$lib/ds/agents/crew';
+	import { BUILDERS, CREW, type CrewId } from '$lib/ds/agents/crew';
 	import { crewOf, formatTokens } from '$lib/adapters/shell';
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
 	import MobileChatFlows from './MobileChatFlows.svelte';
@@ -353,7 +353,7 @@
 	);
 	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId, build: build !== null }), liveNames));
 	const entries = $derived(thread.shown);
-	const crew = $derived(mentionOptions(data.crew.rows));
+	const crew = $derived(mentionOptions(build ? data.crew.rows.filter((row) => row.isOwn || (row.agent && BUILDERS.includes(row.agent))) : data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
 		crew.map((option) => {
 			if (option.kind !== 'crew') return option;

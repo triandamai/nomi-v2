@@ -1936,7 +1936,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 	let looked = 0;
 	let atWork = false;
 
-	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown } = {}) {
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null, crew }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown; crew?: unknown[] } = {}) {
 		await page.viewport(1280, 800);
 		chatFeeds.length = 0;
 		sent = [];
@@ -1961,7 +1961,7 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		});
 		const data = makeData();
 		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages, askLater } as unknown as WorkspaceData } });
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages, askLater, ...(crew && { crew: { ...data.crew, rows: crew } }) } as unknown as WorkspaceData } });
 		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
 		return target;
 	}
@@ -2017,6 +2017,14 @@ describe('when something isn’t right, in a project Koda builds alone', () => {
 		line = { ...line, asks: [] };
 		changed();
 		await expect.element(business).toBeVisible();
+	});
+
+	it('offers only the builders and your own agents after an @', async () => {
+		await open({ crew: ['nomi', 'koda', 'sora', 'iris', 'rena', 'dana'].map((agent) => ({ agent, name: agent[0].toUpperCase() + agent.slice(1), role: 'Helps' })).concat([{ look: 'tara', agentType: 'a1', isOwn: true, name: 'Oda', role: 'Writes' } as never, { look: 'tara', agentType: 'a2', name: 'Shared', role: 'Writes' } as never]) });
+		await page.getByRole('textbox').first().fill('@');
+		await expect.element(page.getByRole('option', { name: /Koda/ })).toBeVisible();
+		const names = page.getByRole('option').elements().map((option) => /Nomi|Koda|Sora|Iris|Rena|Dana|Oda|Shared/.exec(option.textContent ?? '')?.[0]);
+		expect(names).toEqual(['Nomi', 'Koda', 'Sora', 'Iris', 'Rena', 'Oda']);
 	});
 
 	it('used up never hides the app, and says the work is kept', async () => {

@@ -18,3 +18,5 @@ export const CREW = [
 ] as const;
 
 export type CrewId = (typeof CREW)[number]['id'];
+
+export const BUILDERS: readonly CrewId[] = ['nomi', 'koda', 'sora', 'iris', 'rena'];

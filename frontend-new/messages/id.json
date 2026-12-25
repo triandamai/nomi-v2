@@ -4670,7 +4670,7 @@
 	"waitlist_faq_3_q": "Apakah kode dan data aplikasi benar-benar jadi milik saya?",
 	"waitlist_faq_3_a": "Iya. Kamu bisa ekspor seluruh kode repositori dan mengunduh semua datamu kapan saja. Tidak ada yang dikunci di dalam Nomi.",
 	"waitlist_faq_4_q": "Bagaimana cara kerja Kru Nomi?",
-	"waitlist_faq_4_a": "Nomi membagi tugas ke spesialis yang tepat: Koda menulis dan menayangkan kode, Dana merapikan transaksi dan anggaran, Sora merancang tampilan, Kala menjaga jadwal, Maya membaca file, dan Rena melakukan riset.",
+	"waitlist_faq_4_a": "Koda membangun aplikasimu sampai tayang, Sora mengurus tampilannya, Iris memeriksa tiap halaman sebelum dibilang siap, dan Rena mencari info serta membantu menyusun rencana. Semuanya lewat satu obrolan.",
 	"waitlist_faq_5_q": "Kapan Nomi rilis dan apa yang terjadi setelah gabung daftar tunggu?",
 	"waitlist_faq_5_a": "Nomi rilis publik pada {date}. Kamu langsung dapat email konfirmasi dan undangan akses lebih awal secara bertahap — hanya kabar rilis, bisa berhenti langganan sekali klik.",
 	"legal_nav_all": "Hukum",
@@ -4863,9 +4863,7 @@
 	"waitlist_crew_koda_role": "Builder",
 	"waitlist_crew_koda_does": "Aplikasi, database, sampai deploy",
 	"waitlist_crew_dana_role": "Keuangan",
-	"waitlist_crew_dana_does": "Struk, invoice, sama arus kas",
 	"waitlist_crew_kala_role": "Jadwal",
-	"waitlist_crew_kala_does": "Pengingat sama tugas rutin",
 	"waitlist_crew_sora_role": "Desain",
 	"waitlist_crew_sora_does": "Tampilan, brand, sama slide",
 	"waitlist_crew_rena_role": "Riset",
@@ -7066,5 +7064,7 @@
 	"about_failed": "Belum tersimpan.",
 	"about_plan": "Paket {plan}: sisa {left} build bulan ini.",
 	"about_plan_only": "Kamu memakai paket {plan}.",
-	"about_plans_open": "Lihat paket"
+	"about_plans_open": "Lihat paket",
+	"waitlist_crew_iris_role": "Pemeriksa",
+	"waitlist_crew_iris_does": "Buka tiap halaman duluan sebelum kamu"
 }

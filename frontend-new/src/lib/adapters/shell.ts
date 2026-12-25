@@ -206,12 +206,13 @@ export type CrewRowProps = {
 	state?: string;
 };
 
+const isAwake = (member: CrewMember) => member.enabled !== false || isBusy(member);
 const isBusy = (member: CrewMember) => member.state === 'working' || member.state === 'waiting';
 
 /** The crew panel's rows: each member's mascot (none for one the design has no mascot for), what
  * they do, and what they're doing when it isn't nothing. */
 export function crewRows(members: CrewMember[]): CrewRowProps[] {
-	return members.map((member) => {
+	return members.filter(isAwake).map((member) => {
 		const agent = member.is_dynamic ? undefined : MASCOT[member.agent_type];
 		const state = member.state === 'working' ? m.crew_state_working() : member.state === 'waiting' ? m.crew_state_waiting() : undefined;
 		const shape = member.is_dynamic && isAgentShape(member.shape) ? member.shape : undefined;
@@ -232,7 +233,7 @@ export function crewRows(members: CrewMember[]): CrewRowProps[] {
 /** The crew panel's head: "10 idle", or "2 working · 8 idle" while some are at it. */
 export function crewSummary(members: CrewMember[]): { kind: 'idle' | 'live'; label: string } {
 	const busy = members.filter(isBusy).length;
-	const idle = members.length - busy;
+	const idle = members.filter(isAwake).length - busy;
 	return busy > 0 ? { kind: 'live', label: m.crew_summary_working({ working: busy, idle }) } : { kind: 'idle', label: m.crew_summary_idle({ idle }) };
 }
 

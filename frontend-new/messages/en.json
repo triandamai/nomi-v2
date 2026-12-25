@@ -4670,7 +4670,7 @@
 	"waitlist_faq_3_q": "Do I really own my app, code, and data?",
 	"waitlist_faq_3_a": "Yes. You can export your full repository and download all of your data at any time. Nothing is locked inside Nomi.",
 	"waitlist_faq_4_q": "How does the Nomi Crew work together?",
-	"waitlist_faq_4_a": "Nomi routes your request to the right specialist: Koda writes and deploys code, Dana handles transactions and budgets, Sora designs interfaces, Kala tracks schedules, Maya reads files, and Rena researches options.",
+	"waitlist_faq_4_a": "Koda builds your app and puts it online, Sora takes care of how it looks, Iris checks every page before it is called ready, and Rena looks things up and helps you plan. You talk to them in one chat.",
 	"waitlist_faq_5_q": "When does Nomi launch and what happens after I join the waitlist?",
 	"waitlist_faq_5_a": "Nomi launches publicly on {date}. You’ll get a confirmation email right away and early invite updates in waves — launch news only, with one-click unsubscribe anytime.",
 	"legal_nav_all": "Legal",
@@ -4863,9 +4863,7 @@
 	"waitlist_crew_koda_role": "Builder",
 	"waitlist_crew_koda_does": "Apps, databases and deploys",
 	"waitlist_crew_dana_role": "Finance",
-	"waitlist_crew_dana_does": "Receipts, invoices and cash flow",
 	"waitlist_crew_kala_role": "Schedules",
-	"waitlist_crew_kala_does": "Reminders and recurring tasks",
 	"waitlist_crew_sora_role": "Design",
 	"waitlist_crew_sora_does": "Screens, brand and slides",
 	"waitlist_crew_rena_role": "Research",
@@ -7066,5 +7064,7 @@
 	"about_failed": "Not saved yet.",
 	"about_plan": "{plan} plan: {left} builds left this month.",
 	"about_plan_only": "You are on the {plan} plan.",
-	"about_plans_open": "See plans"
+	"about_plans_open": "See plans",
+	"waitlist_crew_iris_role": "Checks",
+	"waitlist_crew_iris_does": "Opens every page before you do"
 }

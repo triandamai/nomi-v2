@@ -15,9 +15,8 @@
 	const layout = $derived(page.data.layout === 'split' ? 'editorial' : 'centered');
 	const crew: AuthShellMember[] = [
 		{ agent: 'koda', name: 'Koda', role: m.waitlist_crew_koda_role() },
-		{ agent: 'dana', name: 'Dana', role: m.waitlist_crew_dana_role() },
-		{ agent: 'kala', name: 'Kala', role: m.waitlist_crew_kala_role() },
 		{ agent: 'sora', name: 'Sora', role: m.waitlist_crew_sora_role() },
+		{ agent: 'iris', name: 'Iris', role: m.waitlist_crew_iris_role() },
 		{ agent: 'rena', name: 'Rena', role: m.waitlist_crew_rena_role() },
 	];
 
