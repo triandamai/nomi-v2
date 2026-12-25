@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Pencil, Plus, Sparkles, Trash2 } from '@lucide/svelte';
+	import { Pencil, Sparkles, Trash2 } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { ProjectSkillRecord, ProjectSkillsOverview, ProjectSkillTarget } from '$lib/adapters/api';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -96,7 +96,7 @@
 		return targetOptions.find((o) => o.value === target)?.label ?? target;
 	}
 
-	function openCreate(preset?: (typeof starterTemplates)[number]) {
+	export function openCreate(preset?: (typeof starterTemplates)[number]) {
 		editingId = null;
 		draftName = preset?.name ?? '';
 		draftDescription = preset?.description ?? '';
@@ -147,12 +147,6 @@
 				onchange={(v) => (targetFilter = v as ProjectSkillTarget)}
 			/>
 		</div>
-		{#if canEdit}
-			<Button variant="primary" size="sm" onclick={() => openCreate()}>
-				<Icon icon={Plus} size={14} />
-				{m.skills_add()}
-			</Button>
-		{/if}
 	</div>
 
 	{#if loading && !data}
@@ -174,8 +168,8 @@
 				kind="empty"
 				title={m.skills_empty_title()}
 				detail={m.skills_empty_detail()}
-				actionLabel={canEdit ? m.skills_add() : undefined}
-				onAction={canEdit ? () => openCreate() : undefined}
+				actionLabel={canEdit && skills.length === 0 ? m.skills_add() : undefined}
+				onAction={canEdit && skills.length === 0 ? () => openCreate() : undefined}
 			/>
 		{:else}
 			<div class="sk-list">

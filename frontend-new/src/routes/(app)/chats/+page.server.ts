@@ -1,6 +1,6 @@
 import { m } from '$lib/paraglide/messages';
 import * as chat from '$lib/server/chat';
-import { isWorking } from '$lib/chat/chatList';
+import { isWorking } from '$lib/adapters/shell';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {

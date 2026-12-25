@@ -6,12 +6,14 @@ import { loadProjectSummaries, loadShowcase, onceWorkspaceChosen, remixShowcase 
 import type { Actions, PageServerLoad } from './$types';
 
 export type HomeStream = {
+	plans: boolean;
 	projects: ProjectSummary[];
 	models: ModelOptions;
 	showcase: { items: ShowcaseApp[]; failed: boolean };
 };
 
 const EMPTY_STREAM: HomeStream = {
+	plans: false,
 	projects: [],
 	models: { groups: [], current: null },
 	showcase: { items: [], failed: false },
@@ -21,10 +23,10 @@ export const load: PageServerLoad = (event) => {
 	event.depends('app:projects');
 	const ready: Promise<HomeStream> = event.locals.accessToken
 		? Promise.all([onceWorkspaceChosen(event.parent, () => loadProjectSummaries(event)), modelOptions(event), loadShowcase(event)])
-				.then(([list, models, showcase]) => ({ projects: list?.projects ?? [], models, showcase }))
+				.then(([list, models, showcase]) => ({ plans: list?.new_build_order === 'build_first', projects: list?.projects ?? [], models, showcase }))
 				.catch(() => ({ ...EMPTY_STREAM, showcase: { items: [], failed: true } }))
 		: Promise.resolve(EMPTY_STREAM);
-	return { v4: true as const, ready };
+	return { v4: true as const, ready, prompt: (event.url.searchParams.get('q') ?? '').slice(0, 2000) };
 };
 
 export const actions: Actions = {

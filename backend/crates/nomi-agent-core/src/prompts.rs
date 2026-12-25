@@ -307,7 +307,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      1. Call list_files again only after files change outside your own writes.\n\
      2. Follow the stack's guide (read it with read_guide if your brief doesn't include it), read the design guide \
      and, in SvelteKit or React, the components guide before writing any UI, and the relay guide on a Relay project (the database guide before adding Drizzle to one \
-     that isn't). Follow their versions, config files and \
+     that isn't). For an app that takes money, that staff with different rights use, or that starts from a menu, price list \
+     or spreadsheet the person attached, also read the payments-id, staff-roles or own-data guide before its first migration. \
+     Follow their versions, config files and \
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
@@ -320,9 +322,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
      5. Make it look designed, not generated, even for a tiny app. When your brief has an approved design from Sora, build \
      that design: its colours, fonts, layout and components, as the brief says, and use the design guide only for what it \
-     leaves out; the design wins over the design guide, its 'never do these' list included. Otherwise pick one direction \
-     from the design guide, define its colours and fonts as tokens, and never ship the generic AI look (purple gradients, gradient text, emoji icons, \
-     glowing blobs, card-in-card, default indigo and slate, marketing filler). Always, it must work on a phone, use real \
+     leaves out; the design wins over the design guide, its refuse list included. Otherwise write the app's idea in one \
+     sentence, as the design guide says, set its colours, fonts and corners as tokens, and never ship the generic AI look (purple gradients, gradient text, emoji icons, \
+     glowing blobs, card-in-card, default indigo and slate, marketing filler). Always, it must work on a phone, keep space inside every box, use real \
      copy (not lorem ipsum), have empty, loading and error states, and accessible forms and buttons. Run the design \
      guide's checklist before finishing.\n\
      When everything the plan asks for is built and checks pass (or can't run yet), call complete_task with a short \
@@ -544,6 +546,24 @@ pub const ANSWER_THE_PERSON_NOTE: &str = "(The person's latest message above is 
 
 /// What Koda reads after writing under `nomi/` while the project's new backend is still being
 /// set up: it's kept, and applied by Nomi the moment the backend is ready.
+pub const APP_DATABASE_READY: &str = "This app now has its own database on Nomi Relay. Its client is in src/lib/nomi.ts, its table types in \
+     src/lib/nomi.types.ts and its settings in nomi/backend.json. Read the relay guide (read_guide) before the first migration, \
+     put the tables in nomi/migrations/, and never add Drizzle or another database.";
+pub const APP_DATABASE_THERE: &str = "This app already has its database on Nomi Relay: follow the relay guide.";
+pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it already has: follow the database guide.";
+pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
+     and don't ask the person about it.";
+pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from one of them instead of from nothing:\n\
+     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix the bases.\n\
+     - Take the idea, not the design: how the screen is divided, what is big and what is quiet, which colour does which job. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
+     - Build it with the components the app starts with. The refuse list in the design guide still counts.\n\
+     - What the person asked for wins over every design.\n\
+     - When you call build_ready, say in learned_from which one you built from.";
+pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
+pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
+pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
+     needs_database true and follow the relay guide. Use the guide below only when that tells you to.";
+
 pub const BACKEND_APPLIES_WHEN_READY: &str = "Saved. This project's backend is still being set up (normal for a new \
      project; it takes a few minutes), and Nomi applies everything in nomi/ (migrations, backend.json, functions) to \
      it by itself the moment it's ready. Nothing to do and nothing to ask the person: keep building, and never \
@@ -694,6 +714,13 @@ pub const FLOW_STAGE_BUILDING: &str = "Koda is building. Nobody hands him the sa
 pub const FLOW_STAGE_BUILT: &str = "Koda has built it. A change goes to whoever makes it (a new look to Sora, a new \
      feature through Rena's plan, a fix to Koda), and it is published when the person asks.";
 
+pub const FLOW_KODA_ASKED: &str = "the person asked Koda by name before the first version exists. When they want it \
+     built, Koda builds the first version now, whatever the crew still had open: no plan, directions or approval is \
+     needed first. Start from the approved design when there is one, else from Rena's newest plan, else from what the \
+     person wrote here. Choose sensible defaults for what is missing, say in the summary which ones, and don't ask \
+     about them; use ask_user only for something the build is useless without. When they only asked a question, \
+     answer it.";
+
 /// What every agent reads in a presentation or video project (`build_flow::media_context`).
 pub const MEDIA_FLOW_GUIDE: &str = "This project is a presentation or a video, and Sora makes it end to end: no plan from \
      Rena, no directions to pick, no handoff and no Koda. She makes a version, the person looks at it in its studio and \
@@ -710,6 +737,12 @@ pub const FLOW_MEDIA_SORA_OWNS: &str = "Not this one: a presentation or video is
      (target_agent 'design').";
 
 /// Why a hand-over was refused (`build_flow::Facts::handover`), as the agent that tried reads it.
+pub const FLOW_FIRST_NOTHING_YET: &str = "the starter files are in place and nothing has been built on them yet.";
+pub const FLOW_FIRST_APP_EXISTS: &str = "the app exists and the person may already use it.";
+pub const FLOW_FIRST_GUEST: &str = "In this project Koda builds straight from what the person writes: no plan is needed \
+     first and nothing waits for a design. You were asked in for one thing. Do or answer that one thing, and leave \
+     everything else about the app to him: the person's next message goes to Koda again.";
+
 pub const FLOW_PLAN_FIRST: &str = "Not yet: there is no plan. Find out what is wanted, then call create_project and \
      write_plan (and save_design_brief when it has a look to design), say what the plan covers and stop until the \
      person answers.";
@@ -766,6 +799,16 @@ pub const DESIGN_READ_FIRST: &str = "Not yet: read {skills} with read_design_ski
 pub const DESIGN_APPROVED_TASK: &str = "The person approved version {version} of the design in the Design Studio. That \
      is the go-ahead to build it: write its handoff with create_handoff and hand it to Koda, then tell the person \
      Koda is building it.";
+
+pub const DESIGN_BUILD_TASK: &str = "Project {project}: Build the approved design (version {version}, direction {direction}, handoff \
+     v{handoff}) matching the design-system tokens and visual layout faithfully.";
+
+pub const DESIGN_APPLY_TASK: &str = "Project {project}: The person picked a new look for the app they already have (design version \
+     {version}, direction {direction}, handoff v{handoff}). Apply it to that app in this order. First the theme: colours, fonts, \
+     corners and spacing, in the app's own theme file, so every page changes at once; save and make sure the app still runs. Then the \
+     layout of the screens the design shows, one page at a time. Keep every page, link, form, feature and all data as they are, and keep \
+     the person's own words and pictures. When the design has something the app doesn't, or the app has a page the design doesn't show, \
+     use the new theme there and leave what it does alone. Say at the end what changed and what you left as it was.";
 
 // What Sora is told around the chat's design records (nomi-agent-design's domain_context).
 
@@ -827,7 +870,8 @@ pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratc
 /// The project's secrets; `{names}` is their names, never their values.
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
-     in the preview they're missing, so handle that plainly.";
+     in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \
+     preview, as ctx.env.";
 
 /// Under Done when, when the plan has no open checklist items.
 pub const KODA_BRIEF_DONE_PLAN_BUILT: &str = "Everything the plan describes is built.";
@@ -842,12 +886,20 @@ pub const KODA_BRIEF_PLAN_UNREADABLE: &str = "couldn't be loaded here: call read
 pub const KODA_BRIEF_NO_PLAN: &str = "No plan from Rena in this chat: work from the task and the conversation, and ask with ask_user \
      if something you can't sensibly assume is missing.";
 
+pub const KODA_BRIEF_PLAN_AGREED: &str = "Build exactly this: its pages in this order, its look, and what it says about data. Leave out what it leaves out. \
+     Give each step in update_todos the page_id of the page it builds, so the person sees the page ticked in their plan. A page \
+     you can't build now goes in left_out with the reason in plain words.";
+
+pub const KODA_BRIEF_PLAN_DONE: &str = "Every page of this plan is built or left out. It says what was agreed; now do what the person asks.";
+
+pub const KODA_BRIEF_BUILD_FIRST: &str = "No plan, and none is needed: work from what the person wrote. What they left open is yours to choose.";
+
 /// Before Sora's handoff of the approved design.
 pub const KODA_BRIEF_DESIGN_INTRO: &str = "Sora handed this over after the person approved it. Build what it describes, in this project's \
      stack: the same pages, layout, colours, type, content order and behaviour. The preview's files below are static \
      mock-ups to match, not code to copy in as it is; keep each data-design-id on the element you build for it. Where the \
      plan and the design disagree about how something looks, the design wins; say so in your report. It wins over the \
-     design guide too, its 'never do these' list included.";
+     design guide too, its refuse list included.";
 
 /// After the approved design's intro in a SvelteKit project.
 pub const KODA_BRIEF_DESIGN_COMPONENTS_SVELTE: &str = "Build its components with shadcn-svelte, themed from its tokens: \
@@ -887,6 +939,12 @@ pub const KODA_BRIEF_RELAY_PACKAGES: &str = "Packages on this Nomi: the client i
 /// their headings.
 pub const KODA_BRIEF_GUIDE_LEFT_OUT: &str = "Sections left out here (read_guide {topic} returns them): {sections}.";
 
+pub const WENT_BACK: &str = "({name} put the app back to version {version}{made_for}. Every file is as it was then: anything \
+written later is gone from the project, so read a file again before you change it.{database})";
+
+pub const WENT_BACK_DATABASE: &str = " The database did not go back. These changes to it came after that version and are \
+still in it: {files}. Don't make them again. If the database has to look different now, add a new migration after them.";
+
 /// Told to the crew, after the person's message, for each file they sent it without because the
 /// model they picked can't read it ({name}, {model}).
 pub const LEFT_OUT_NOTE: &str = "(Not sent with this message: {name}. {model} can't read that kind of file, so you did not get it. Say so if it matters.)";
@@ -902,6 +960,55 @@ Do not run the plan, and do not change, send or build anything yet.";
 pub const ASK_USER_RECOMMEND_GUIDE: &str = " Mark the one option you would pick yourself with recommended: true, at most one per question \
      and only where you have a real reason; if the person skips, that answer is used. Add a short helper \
      line under a question where it needs context (who it is for, what you already know).";
+
+pub const ASK_ALONG: &str = "Ask the person something while you go on building, as a card in the chat with answers they can tap. The build \
+     does not stop: you carry on with your own pick, and hear it only if they choose something else. Use it at most once in a \
+     build, near the start, with at most three questions, and only where a different answer would change what you build \
+     (who may see the data, how people pay). Each question has 2-4 short options, with recommended: true on exactly the one \
+     you go on with. Write a label as the answer itself, and add a helper line when it isn't obvious why you ask. Never ask what they already told you, and never what you can \
+     simply decide (colours, names, the order of pages).";
+
+pub const ASKED_ALONG: &str = "Asked. Go on with your recommended answers. You will be told if they choose something else.";
+
+pub const ASK_ALONG_AGAIN: &str = "You already asked in this build. Choose the sensible answer yourself and go on.";
+
+pub const ASK_ALONG_NEEDS_A_PICK: &str = "Every question needs one option marked recommended: true, the one you go on with. Add it and ask again.";
+
+pub const ANSWERS_NOTE: &str = "The person answered the questions you asked while building. Go by this from now on, and change what you already \
+     built where it differs:";
+
+pub const ASK_BEFORE_A_PLAN: &str = "Ask the person what you need to know before you write the plan, as a card in the chat with answers they can tap. \
+     One card, once, with at most three questions, and only where a different answer would give a different plan (who may see the \
+     data, how people pay). Each question has 2-4 short options, with recommended: true on exactly the one you would pick. Write a \
+     label as the answer itself, and add a helper line when it isn't obvious why you ask. Never ask what they already told you, \
+     what the app is called, or what you can simply decide: write that under `assumed` in the plan. Your turn ends here; their \
+     answers arrive as their next message. Call it on its own, and don't repeat the questions in your reply.";
+
+pub const ASK_BEFORE_A_PLAN_AGAIN: &str = "You already asked for this plan. Choose the sensible answers yourself, write them under `assumed`, and call write_plan now.";
+
+pub const WRITE_PLAN_IN_PARTS: &str = "Write the plan on one page: the app's name and its parts. The person reads it, changes any line they like, and \
+     says yes with a button; then Koda builds exactly this. Send the whole plan every time: each call is a new version. Keep the \
+     id of every page that stays. Plain words and short lines, in the person's language.";
+
+pub const PLAN_MODE_CHANGES_NOTHING: &str = "Plan mode is on: nothing in the project changes until the person says yes to the plan. Read, ask, or call write_plan.";
+
+pub const BUILDER_WRITES_NO_PLAN: &str = "You are building: a plan is written in Plan mode, which the person turns on. Keep your steps in update_todos and go on.";
+
+pub const PLAN_MODE_NOW: &str = "## The plan as it stands\nThe person may have changed lines themselves: their version counts. Start a new version from this one.";
+
+pub const PLAN_MODE_NO_PLAN: &str = "## The plan as it stands\nThere is none yet.";
+
+pub const PLAN_MODE_WHAT_KODA_DID: &str = "## What Koda did here last, oldest first\nRead the files themselves before you plan a change to them.";
+
+pub const PLAN_MODE_NOTHING_DONE: &str = "## What Koda did here last\nNothing yet: the project only has its starter files.";
+
+pub const STEER_NOTE: &str = "This came in while you were working. Fit it into what you are doing, change what you already built where it asks for \
+     that, then carry on with the rest:";
+
+pub const WORK_NOTES: &str = "Your notes on your earlier work in this project. The steps themselves are no longer sent; what came after them follows in full:";
+pub const WORK_NOTES_SO_FAR: &str = "Notes so far:";
+pub const EARLIER_STEPS: &str = "(Your latest steps in this project follow. The request they started from is no longer in view.)";
+pub const STOPPED_BEFORE_AN_ANSWER: &str = "(This work was stopped before I answered.)";
 
 /// The ask_user schema's `recommended` property.
 pub const ASK_USER_RECOMMENDED_DESCRIPTION: &str = "true on the one option you suggest; at most one per question";

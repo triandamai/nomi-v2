@@ -1,4 +1,5 @@
 import type { SandboxStatus } from '$lib/adapters/api';
+import type { PreviewReadyEvent } from '$lib/adapters/build';
 
 // A project's sandbox (the backend's runtime for an app with a dev server): whether this project
 // runs there, and what its preview is doing. The preview address carries a secret token: it only
@@ -32,6 +33,9 @@ export function sandboxView(status: SandboxStatus): { phase: SandboxPhase; previ
 	if (status.preview_ready === false) return { phase: 'building', previewUrl: null, error: null };
 	return { phase: 'waking', previewUrl: null, error: null };
 }
+
+export const lastAnswer = (status: SandboxStatus): PreviewReadyEvent | null =>
+	typeof status.preview_version === 'number' && typeof status.preview_ok === 'boolean' ? { version: status.preview_version, ok: status.preview_ok } : null;
 
 // Colour and cursor codes a dev server prints, which mean nothing as text.
 // eslint-disable-next-line no-control-regex

@@ -12,6 +12,7 @@ import {
 	parseViewport,
 	shortDay,
 	sortCrewRows,
+	waitTime,
 } from './analytics';
 import type { AdminAnalyticsChat, AdminAnalyticsHome, AdminAnalyticsOverview } from './api';
 
@@ -28,6 +29,14 @@ describe('admin analytics helpers', () => {
 		expect(parseSection('home')).toBe('home');
 		expect(parseSection('chat')).toBe('chat');
 		expect(parseSection(null)).toBe('overview');
+	});
+
+	it('says a wait the short way', () => {
+		expect(waitTime(4.2, 'en')).toBe('4 sec');
+		expect(waitTime(780, 'en')).toBe('13 min');
+		expect(waitTime(9000, 'en')).toBe('2.5 hr');
+		expect(waitTime(780, 'id')).toBe('13 mnt');
+		expect(waitTime(null, 'en')).toBe('—');
 	});
 
 	it('builds canonical analytics and CSV export links', () => {

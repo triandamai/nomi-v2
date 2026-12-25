@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use nomi_server::configuration::ReaperMode;
 use nomi_server::sandbox_manager::{PROJECT_LABEL, RETRY_BASE, RETRY_CAP};
+use nomi_server::warm_sandboxes::WARM_LABEL;
 
 /// Most outbox rows worked in one pass.
 const DELETION_BATCH: i64 = 20;
@@ -82,8 +83,8 @@ pub async fn reap_orphans(pool: &PgPool, provider: &dyn SandboxProvider, mode: R
     };
     // Read after the listing, so a sandbox created while we listed is already recorded.
     let known = async {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT sandbox_id FROM project_sandboxes WHERE sandbox_id IS NOT NULL UNION SELECT sandbox_id FROM sandbox_deletions").fetch_all(pool).await?;
-        let creating: Vec<Uuid> = sqlx::query_scalar("SELECT project_id FROM project_sandboxes WHERE sandbox_id IS NULL").fetch_all(pool).await?;
+        let ids: Vec<String> = sqlx::query_scalar("SELECT sandbox_id FROM project_sandboxes WHERE sandbox_id IS NOT NULL UNION SELECT sandbox_id FROM sandbox_deletions UNION SELECT sandbox_id FROM warm_sandboxes WHERE sandbox_id IS NOT NULL").fetch_all(pool).await?;
+        let creating: Vec<Uuid> = sqlx::query_scalar("SELECT project_id FROM project_sandboxes WHERE sandbox_id IS NULL UNION SELECT id FROM warm_sandboxes WHERE sandbox_id IS NULL").fetch_all(pool).await?;
         Ok::<_, sqlx::Error>((ids.into_iter().collect::<HashSet<_>>(), creating.into_iter().collect::<HashSet<_>>()))
     }
     .await;
@@ -96,7 +97,7 @@ pub async fn reap_orphans(pool: &PgPool, provider: &dyn SandboxProvider, mode: R
     };
     let mut handled = 0;
     for sandbox in listed {
-        let Some(label) = sandbox.labels.get(PROJECT_LABEL) else { continue };
+        let Some(label) = sandbox.labels.get(PROJECT_LABEL).or_else(|| sandbox.labels.get(WARM_LABEL)) else { continue };
         let Ok(project_id) = label.parse::<Uuid>() else { continue };
         if known.contains(&sandbox.id.0) || creating.contains(&project_id) {
             continue;

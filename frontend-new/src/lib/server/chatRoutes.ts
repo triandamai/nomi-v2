@@ -2,7 +2,7 @@ import { isRedirect, json } from '@sveltejs/kit';
 import { apiFetch, type ApiEvent } from './api';
 import * as chat from './chat';
 import { forgetMemory } from './memory';
-import { addStudioFeedback, approveStudioVersion, loadStudio, publishStudioVersion, selectAndBuildStudioDirection, swapStudioPalette } from './designStudio';
+import { addStudioFeedback, approveStudioVersion, editStudioBoard, loadStudio, publishStudioVersion, selectAndBuildStudioDirection, swapStudioPalette } from './designStudio';
 
 // The chat page's own JSON endpoints (/chat/[id]/api/…, and POST /chat to start one): the page
 // calls them with fetch, they call the backend as the person through `chat`. A sign-in that can't
@@ -34,6 +34,18 @@ async function signedIn(run: () => Promise<Response>): Promise<Response> {
 }
 
 const text = (value: unknown): value is string => typeof value === 'string';
+
+function sendHow(body: Body): chat.SendHow {
+	return {
+		...((body.mode === 'build' || body.mode === 'plan') && { mode: body.mode }),
+		...((body.when === 'next' || body.when === 'after') && { when: body.when }),
+	};
+}
+
+const isAnswer = (value: unknown): value is chat.QuestionAnswer => {
+	const one = value as { question_id?: unknown; values?: unknown } | null;
+	return text(one?.question_id) && Array.isArray(one?.values) && one.values.every(text);
+};
 
 const EXPORT_FORMATS = new Set(['pdf', 'pptx', 'mp4', 'png']);
 
@@ -95,6 +107,12 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 					screen_id: text(body.screen_id) ? body.screen_id : null,
 					palette: body.palette && typeof body.palette === 'object' ? (body.palette as Record<string, unknown>) : null,
 				});
+				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
+			}
+			if (method === 'POST' && path.length === 2 && path[1] === 'edit') {
+				const body = await read(request);
+				if (typeof body.version !== 'number' || !Array.isArray(body.edits)) return bad();
+				const outcome = await editStudioBoard(event, sessionId, body.version, body.edits);
 				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
 			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'publish') {
@@ -163,6 +181,19 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			}
 			return json({ error: 'not_found' }, { status: 404 });
 		}
+		if (path[0] === 'plan' && path.length <= 2) {
+			const body = await read(request);
+			if (typeof body.version !== 'number') return bad();
+			if (method === 'PATCH' && path.length === 1) {
+				if (!text(body.title) || !body.parts || typeof body.parts !== 'object') return bad();
+				return answer(await chat.editPlan(event, sessionId, { version: body.version, title: body.title, parts: body.parts }));
+			}
+			if (method === 'POST' && path[1] === 'build') {
+				const built = await chat.buildPlan(event, sessionId, body.version);
+				return built.ok ? json(built.data, { status: 202 }) : answer(built);
+			}
+			return json({ error: 'not_found' }, { status: 404 });
+		}
 		// A crew member's plans: agent-plans/:agentSession, running one: …/run, and a step: …/:plan/items/:index.
 		if (path[0] === 'agent-plans' && path[1]) {
 			if (method === 'GET' && path.length === 2) return answer(await chat.agentPlans(event, sessionId, path[1]));
@@ -189,7 +220,12 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			}
 			case 'POST messages': {
 				const body = await read(request);
-				return text(body.text) ? answer(await chat.sendMessage(event, sessionId, body.text)) : bad();
+				return text(body.text) ? answer(await chat.sendMessage(event, sessionId, body.text, sendHow(body))) : bad();
+			}
+			case 'POST messages/:id/answers': {
+				const { answers } = await read(request);
+				if (!Array.isArray(answers) || answers.length === 0 || !answers.every(isAnswer)) return bad();
+				return answer(await chat.answerQuestions(event, sessionId, messageId, answers));
 			}
 			case 'GET agent-status':
 				return answer(await chat.agentStatus(event, sessionId));

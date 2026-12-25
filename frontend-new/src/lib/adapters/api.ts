@@ -1,3 +1,5 @@
+import type { BuildMode, BuildOrder, Taken } from './build';
+
 // The backend's own shapes, as the app shell reads them (backend/crates/nomi-server/src/routes).
 // Only the fields v2 uses; the adapters next to this file turn them into the design system's props.
 
@@ -139,6 +141,7 @@ export type MessageItem = {
 	versions?: number;
 	saved_memories?: MessageMemory[];
 	used_memories?: MessageMemory[];
+	project_version?: number;
 };
 
 /** A message with its markdown rendered (and sanitised) on the server. */
@@ -146,7 +149,7 @@ export type RenderedMessage = MessageItem & { content_html: string };
 
 /** `POST /api/sessions/:id/messages`: the person's message, and the supervisor's answer when it
  * was a stop (nothing is queued then). */
-export type SendResult = { user_message: MessageItem; supervisor_reply?: MessageItem };
+export type SendResult = { user_message: MessageItem; supervisor_reply?: MessageItem; taken?: Taken };
 
 /** `POST …/regenerate` and `PATCH …/messages/:id`: the latest turn running again. */
 export type RerunResult = { message_id: string; version: number; total: number; edited_at: string | null };
@@ -213,7 +216,7 @@ export type ProjectSummary = {
 	live_status?: 'up' | 'down' | null;
 };
 /** `org_id` is the workspace shown, null until one is chosen; `base_domain` where apps go live. */
-export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null };
+export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null; new_build_order?: BuildOrder };
 
 /** `GET /api/home`: what Home's Today strip sums up (each list holds at most four). */
 export type HomeSummary = {
@@ -607,6 +610,9 @@ export type ProjectDetail = {
 	open_issues: number;
 	backend: string;
 	seo?: ProjectSeo;
+	build_order?: BuildOrder;
+	chat_mode?: BuildMode;
+	away_since?: string | null;
 };
 
 /** One publish of a project (`GET /api/projects/:id/deploy`), newest first. */
@@ -663,6 +669,9 @@ export type SandboxStatus = {
 	error: string | null;
 	/** False while the crew hasn't finished a first build: nothing is started until it has. */
 	preview_ready?: boolean;
+	starter?: boolean;
+	preview_version?: number | null;
+	preview_ok?: boolean | null;
 };
 /** `GET /api/projects/:id/sandbox/logs?offset=`: the dev server's output from `offset` on. */
 export type SandboxLogs = { text: string; next_offset: number };

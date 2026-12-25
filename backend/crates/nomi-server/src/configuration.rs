@@ -103,6 +103,8 @@ pub const MIN_AUTO_STOP_SECS: u64 = 60 * 60;
 const DEFAULT_STARTS_PER_MINUTE: u32 = 10;
 /// Sandbox starts allowed per hour, under boat.dev's own limit of 60.
 const DEFAULT_STARTS_PER_HOUR: u32 = 50;
+pub const DEFAULT_LANES: u32 = 32;
+const DEFAULT_WARM_MIN: u32 = 3;
 /// Sandbox minutes a user may use per month.
 const DEFAULT_MONTHLY_MINUTES_PER_USER: u32 = 600;
 
@@ -154,6 +156,8 @@ pub struct SandboxConfig {
     pub starts_per_hour: u32,
     pub monthly_minutes_per_user: u32,
     pub reaper_mode: ReaperMode,
+    pub lanes: u32,
+    pub warm_min: u32,
 }
 
 // The key never reaches a log.
@@ -161,6 +165,10 @@ impl std::fmt::Debug for SandboxConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SandboxConfig").field("backend", &self.backend).field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
     }
+}
+
+pub async fn new_people_a_day() -> Option<i64> {
+    sandbox_config().await.map(|sandboxes| i64::from(sandboxes.starts_per_hour))
 }
 
 /// The sandbox settings, or `None` (use WebContainer) unless the switch is on, the active
@@ -247,6 +255,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         starts_per_hour: count("starts_per_hour", DEFAULT_STARTS_PER_HOUR),
         monthly_minutes_per_user: count("monthly_minutes_per_user", DEFAULT_MONTHLY_MINUTES_PER_USER),
         reaper_mode: if section.get("reaper_mode").as_deref() == Some("delete") { ReaperMode::Delete } else { ReaperMode::DryRun },
+        lanes: count("lanes", DEFAULT_LANES),
+        warm_min: count("warm_min", DEFAULT_WARM_MIN),
     })
 }
 
@@ -372,6 +382,59 @@ pub async fn fly_hosting_config() -> Option<nomi_fly::FlyAppsConfig> {
 pub async fn fly_credentials() -> Option<nomi_fly::FlyAppsConfig> {
     let section = config::current(&config::HOSTING).await;
     fly_from_section(&section, false)
+}
+
+/// Cloud Run as Admin → Configuration → Hosting has it, whichever hosting new apps get: an app
+/// already there is still managed there. `None` until its key and image repository are set.
+pub fn cloud_run_from_section(section: &config::Section) -> Option<nomi_cloudrun::CloudRunConfig> {
+    let text = |field: &str| section.get(field).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let key = nomi_cloudrun::ServiceAccountKey::parse(&text("gcp_service_account_key")?).ok()?;
+    let region = text("gcp_region").unwrap_or_else(|| nomi_cloudrun::DEFAULT_REGION.to_string());
+    let mut cfg = nomi_cloudrun::CloudRunConfig::new(key, &region, &text("gcp_image_repository")?);
+    if let Some(memory) = section.number("gcp_memory_mb").filter(|mb| *mb >= nomi_cloudrun::DEFAULT_MEMORY_MB) {
+        cfg.memory_mb = memory;
+    }
+    if let Some(most) = section.number("gcp_max_instances").filter(|n| *n >= 1) {
+        cfg.max_instances = most;
+    }
+    if let Some(image) = text("gcp_runtime_image") {
+        cfg.runtime_image = image;
+    }
+    if let Some(base) = text("gcp_api_base") {
+        cfg = cfg.with_api_base(base);
+    }
+    Some(cfg)
+}
+
+pub async fn cloud_run_for(pool: &sqlx::PgPool, settings_key: Option<&[u8; 32]>) -> Option<nomi_cloudrun::CloudRunConfig> {
+    match config::load(pool, settings_key, &config::HOSTING).await {
+        Ok(saved) => cloud_run_from_section(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(_) => None,
+    }
+}
+
+/// How much publishing to Cloud Run an operator allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct CloudRunLimits {
+    pub max_apps: i64,
+    /// By one project, in any 24 hours.
+    pub publishes_per_day: i64,
+}
+
+/// Google gives a project 100 service accounts and each app takes one; the rest are the operator's.
+const DEFAULT_MAX_APPS: u64 = 90;
+const DEFAULT_PUBLISHES_PER_DAY: u64 = 50;
+
+pub fn cloud_run_limits_from_section(section: &config::Section) -> CloudRunLimits {
+    let limit = |field: &str, default: u64| section.number(field).filter(|n| *n >= 1).unwrap_or(default).try_into().unwrap_or(i64::MAX);
+    CloudRunLimits { max_apps: limit("gcp_max_apps", DEFAULT_MAX_APPS), publishes_per_day: limit("gcp_publishes_per_day", DEFAULT_PUBLISHES_PER_DAY) }
+}
+
+pub async fn cloud_run_limits_for(pool: &sqlx::PgPool, settings_key: Option<&[u8; 32]>) -> CloudRunLimits {
+    match config::load(pool, settings_key, &config::HOSTING).await {
+        Ok(saved) => cloud_run_limits_from_section(&saved.with_env(|_| None)),
+        Err(_) => CloudRunLimits { max_apps: DEFAULT_MAX_APPS as i64, publishes_per_day: DEFAULT_PUBLISHES_PER_DAY as i64 },
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -268,6 +268,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/:id/design/swap-palette",
             post(crate::routes::design_studio::swap_palette),
         )
+        .route("/api/sessions/:id/design/edit", post(crate::routes::design_studio::edit))
         .route(
             "/api/sessions/:id/design/publish",
             post(crate::routes::design_studio::publish),
@@ -343,6 +344,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/sessions/:id/messages/:message_id/approval",
             put(sessions_routes::resolve_approval),
         )
+        .route("/api/sessions/:id/plan", patch(crate::routes::plan::edit))
+        .route("/api/sessions/:id/plan/build", post(crate::routes::plan::build))
         .route(
             "/api/sessions/:id/agent-plans/:agent_session_id/run",
             post(crate::routes::plan_run::run_plan),
@@ -707,6 +710,8 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/analytics/chat",
             get(crate::routes::product_analytics::get_chat),
         )
+        .route("/api/admin/journeys", get(crate::routes::admin_journeys::get_journeys))
+        .route("/api/admin/metrics", get(crate::routes::metrics::get))
         .route(
             "/api/admin/analytics/export",
             get(crate::routes::product_analytics::export_csv),
@@ -1045,6 +1050,20 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::admin_projects::issues),
         )
         .route(
+            "/api/admin/databases",
+            get(crate::routes::admin_databases::list),
+        )
+        .route("/api/admin/app-operations", get(crate::routes::admin_app_operations::show))
+        .route(
+            "/api/admin/app-operations/databases/:project_id",
+            axum::routing::delete(crate::routes::admin_app_operations::databases_deleted),
+        )
+        .route(
+            "/api/admin/projects/:id/databases/:environment",
+            axum::routing::put(crate::routes::admin_databases::register)
+                .delete(crate::routes::admin_databases::forget),
+        )
+        .route(
             "/api/admin/sandboxes",
             get(crate::routes::admin_projects::sandboxes),
         )
@@ -1270,6 +1289,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/onboarding/complete",
             post(crate::routes::onboarding::complete),
         )
+        .route("/api/onboarding/later", post(crate::routes::onboarding::answer_later))
         .route(
             "/api/public/profile/:username",
             get(profile_routes::get_public_profile),
@@ -1549,6 +1569,10 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::showcase::get).put(crate::routes::showcase::put),
         )
         .route(
+            "/api/projects/:id/deploy/check",
+            get(crate::publish_check::get),
+        )
+        .route(
             "/api/projects/:id/deploy/publish",
             post(crate::routes::deploy::publish),
         )
@@ -1682,6 +1706,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/projects/:id/cursor",
             post(crate::routes::project_presence::cursor),
+        )
+        .route(
+            "/api/sessions/:id/messages/:message_id/answers",
+            post(crate::routes::answers::answer),
         )
         .route(
             "/api/sessions/:id/queue",
@@ -1970,6 +1998,11 @@ pub fn build_router(state: AppState) -> Router {
             patch(crate::routes::project_issues::update_column)
                 .delete(crate::routes::project_issues::delete_column),
         )
+        .route("/api/projects/:id/edits", post(crate::routes::hand_edits::save))
+        .route("/api/projects/:id/preview-shares", get(crate::routes::preview_shares::list).post(crate::routes::preview_shares::create))
+        .route("/api/projects/:id/preview-shares/:share_id", axum::routing::delete(crate::routes::preview_shares::close))
+        .route("/api/admin/preview-share-reports", get(crate::routes::preview_shares::admin_reports))
+        .route("/api/admin/preview-shares/:share_id", axum::routing::delete(crate::routes::preview_shares::admin_close))
         .route(
             "/api/projects/:id/files/*path",
             get(projects_routes::get_project_file)
@@ -2068,6 +2101,7 @@ pub fn build_router(state: AppState) -> Router {
             MakeRequestUuid,
         ))
         .layer(axum::middleware::from_fn(crate::problem::problem_details))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::share_door::at_the_door))
         .with_state(state)
 }
 

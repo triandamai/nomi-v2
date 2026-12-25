@@ -21,11 +21,13 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { ThinkingLevel } from '$lib/adapters/api';
 	import { mentionOptions, modelMenu, starters } from '$lib/adapters/chat';
+	import { BUILDERS } from '$lib/chat/builders';
 	import { CREW, type CrewId } from '$lib/ds/agents/crew';
 	import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import { chatList, isWorking, type ChatListRow as Row } from '$lib/chat/chatList';
+	import { isWorking } from '$lib/adapters/shell';
+	import { chatList, type ChatListRow as Row } from '$lib/chat/chatList';
 	import { clock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
 	import { chatHeader } from '$lib/chat/header.svelte';
@@ -62,7 +64,7 @@
 
 	const LETTERS = ['A', 'B', 'C', 'D'] as const;
 	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
-	const CORE_CREW_ORDER: CrewId[] = ['nomi', 'koda', 'dana', 'sora', 'kala'];
+	const CORE_CREW_ORDER: CrewId[] = [...BUILDERS, 'dana', 'kala'];
 
 	type CrewHubItem = {
 		key: string;
@@ -272,7 +274,7 @@
 		});
 
 		if (items.length === 0) {
-			for (const cid of ['nomi', 'koda', 'dana'] as const) {
+			for (const cid of ['nomi', 'koda', 'sora'] as const) {
 				const def = CREW.find((c) => c.id === cid);
 				items.push({
 					key: cid,
@@ -743,7 +745,7 @@
 									<Mascot agent="nomi" size={16} live={false} />
 									<Mascot agent="koda" size={16} live={false} />
 									<Mascot agent="sora" size={16} live={false} />
-									<Mascot agent="dana" size={16} live={false} />
+									<Mascot agent="iris" size={16} live={false} />
 								</span>
 							{:else if look}
 								<Mascot

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ChatHandlers } from '$lib/chat/events';
+import inside from '$lib/canvas/app/inside.js?raw';
 import '$lib/ui/tokens.css';
 
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
@@ -56,11 +57,16 @@ vi.mock('$lib/projects/live.svelte', () => {
 		onFollowSyncRequest() {
 			return () => {};
 		}
+		onPreviewReady() {
+			return () => {};
+		}
 	}
 	return { ProjectLive };
 });
 
 import { toasts } from '$lib/toasts';
+import { initViewport } from '$lib/viewport';
+import { helpDraft } from '$lib/settings/helpDraft.svelte';
 import WorkspacePage from './WorkspacePage.svelte';
 import type { PageData } from './$types';
 
@@ -242,9 +248,30 @@ function setupFetch(overrides?: {
 	requests?: unknown[];
 	issues?: { columns: unknown[] };
 	fileText?: string;
+	idle?: boolean;
+	branding?: Record<string, unknown>;
+	seoAudit?: Record<string, unknown>;
+	media?: Record<string, unknown>;
+	skills?: unknown[];
+	down?: boolean;
 }) {
 	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+		if (overrides?.idle && url.endsWith('/agent-status')) return new Response('null', { status: 200 });
+		if (overrides?.idle && url.endsWith('/messages') && init?.method === 'POST') {
+			const message = { id: 'm3', sender: 'user', content: JSON.parse(String(init.body)).text, content_blocks: null, created_at: '2026-12-18T10:00:00Z', my_feedback: null, agent_display_name: null, memory_count: 0 };
+			return new Response(JSON.stringify({ message, reply: null, stopped: false }), { status: 200 });
+		}
+		if (overrides?.down) return new Response('', { status: 503 });
+		if (url.endsWith('/branding') && overrides?.branding) {
+			return new Response(JSON.stringify(overrides.branding), { status: 200 });
+		}
+		if (url.endsWith('/seo/audit') && overrides?.seoAudit) {
+			return new Response(JSON.stringify(overrides.seoAudit), { status: 200 });
+		}
+		if (url.includes('/media') && overrides?.media) {
+			return new Response(JSON.stringify(overrides.media), { status: 200 });
+		}
 		if (url.includes('/queue')) {
 			return new Response(JSON.stringify({ asks: overrides?.queue ?? [] }), { status: 200 });
 		}
@@ -253,6 +280,9 @@ function setupFetch(overrides?: {
 		}
 		if (url.includes('/deploy') && init?.method === 'DELETE') {
 			return new Response(JSON.stringify({ ok: true }), { status: 200 });
+		}
+		if (url.endsWith('/deploy/check')) {
+			return new Response(JSON.stringify({ ready: true, items: [], data: { first_publish: false, tables: [] } }), { status: 200 });
 		}
 		if (url.includes('/deploy')) {
 			return new Response(
@@ -292,7 +322,7 @@ function setupFetch(overrides?: {
 			return new Response(JSON.stringify({ files: 2, bytes: 2048, database: 'none', env: ['QRIS_KEY'] }), { status: 200 });
 		}
 		if (url.includes('/skills')) {
-			return new Response(JSON.stringify({ skills: [] }), { status: 200 });
+			return new Response(JSON.stringify({ skills: overrides?.skills ?? [] }), { status: 200 });
 		}
 		if (url.includes('/personalize')) {
 			return new Response(
@@ -465,7 +495,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(beforeWidth);
 
 		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
-		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
+		const stopBtn = page.getByRole('button', { name: 'Stop', exact: true });
 		await expect.element(stopBtn).toBeVisible();
 		await stopBtn.click();
 		expect(fetchSpy).toHaveBeenCalledWith(
@@ -740,8 +770,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await secretsBtn.click();
 		await expect.element(secretsBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
-		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
-		await tick();
+		await secretsBtn.click();
 		expect(container.querySelector('.ws-inline-panel')).toBeNull();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
@@ -749,8 +778,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await teamBtn.click();
 		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
-		await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
-		await tick();
+		await tools.getByRole('button', { name: 'Preview' }).click();
 		expect(container.querySelector('.ws-inline-panel')).toBeNull();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
 		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
@@ -965,7 +993,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await tools.getByRole('button', { name: /^Secrets/ }).click();
 		const inlineTitle = container.querySelector('.ws-inline-title') as HTMLElement;
 		expect(inlineTitle.textContent?.trim()).toBe('Secrets');
-		expect(getComputedStyle(inlineTitle).fontSize).toBe('17px');
+		expect(getComputedStyle(inlineTitle).fontSize).toBe('24px');
 		expect(getComputedStyle(inlineTitle).fontWeight).toBe('500');
 		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 
@@ -1004,7 +1032,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			await userEvent.click(issuesNavBtn);
 			await tick();
 			expect(container.querySelector('.ws-topbar')).toBeNull();
-			await userEvent.click(container.querySelector('.ws-inline-close') as HTMLButtonElement);
+			await userEvent.click(issuesNavBtn);
 			await tick();
 		}
 
@@ -1042,6 +1070,18 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		chatFeeds[0].opened(false);
 		expect(invalidated).not.toContain('app:workspace-project');
 		chatFeeds[0].opened(true);
+		expect(invalidated).toContain('app:workspace-project');
+	});
+
+	it('looks at the project again once the crew finishes, so a new build can be previewed', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		chatFeeds.length = 0;
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({}) } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+
+		invalidated.length = 0;
+		chatFeeds[0].event({ kind: 'ChatSettled', outcome: 'done', waiting: null, agent: 'Koda' });
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
@@ -1293,10 +1333,6 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(container.querySelector('.ws-topbar')).toBeNull();
 		const inlineHead = container.querySelector('.ws-inline-head') as HTMLElement | null;
 		expect(inlineHead).not.toBeNull();
-		expect(Math.abs(inlineHead!.getBoundingClientRect().top - stage.getBoundingClientRect().top)).toBeLessThanOrEqual(
-			0.5,
-		);
-		expect(Math.round(inlineHead!.getBoundingClientRect().height)).toBe(52);
 		expect(container.querySelector('.ws-inline-sub')).toBeNull();
 		const skillsHeadings = Array.from(container.querySelectorAll('.ws-inline-panel h2')).filter(
 			(h) => h.textContent?.trim() === 'Skills',
@@ -1317,9 +1353,1018 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(personalizeHeadings).toHaveLength(1);
 		expect(container.querySelector('.pz-sub')).toBeNull();
 
-		const closePanelBtn = container.querySelector('.ws-inline-close') as HTMLButtonElement;
-		await userEvent.click(closePanelBtn);
+		await userEvent.click(personalizeNavBtn);
 		await tick();
 		expect(container.querySelector('.ws-topbar')).not.toBeNull();
+	});
+
+	const kasir = (status: 'planning' | 'ready') => {
+		const data = makeData({ theme: 'light' });
+		const at = '2026-12-18T09:59:00Z';
+		return {
+			...data,
+			project: { ...data.project, status },
+			messages: [
+				{ id: 'm1', sender: 'user', content: 'Bikin web kasir buat warung kopi', content_blocks: null, content_html: '', created_at: at, my_feedback: null, agent_display_name: null, memory_count: 0 },
+				{ id: 'm2', sender: 'assistant', content: 'Siap, ada menu dan keranjang.', content_blocks: null, content_html: '<p>Siap, ada menu dan keranjang.</p>', created_at: at, my_feedback: null, agent_display_name: 'Rena', memory_count: 0 },
+			],
+		} as unknown as WorkspaceData;
+	};
+
+	it.each([
+		[1280, 800, false],
+		[390, 844, true],
+	])('starts the build with one press before the first version, at %i wide', async (width, height, phone) => {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...kasir('planning'), phone } as WorkspaceData } });
+		const build = page.getByRole('button', { name: 'Build now' });
+		await expect.element(build).toBeVisible();
+		await build.click();
+		await vi.waitFor(() => {
+			const sent = (fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][]).filter(([url, init]) => String(url).endsWith('/messages') && init?.method === 'POST');
+			expect(sent).toHaveLength(1);
+			expect(JSON.parse(String(sent[0][1]?.body)).text).toMatch(/^@Koda /);
+		});
+		await expect.element(build).not.toBeInTheDocument();
+	});
+
+	it('has no build button once the app has a first version', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({ idle: true });
+		await render(WorkspacePage, { target: mountTarget(), props: { data: kasir('ready') } });
+		await expect.element(page.getByText('Siap, ada menu dan keranjang.')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Build now' })).not.toBeInTheDocument();
+	});
+
+	const asking = () => {
+		const data = kasir('planning');
+		const messages = data.messages.map((message, index) =>
+			index === 1
+				? {
+						...message,
+						content_blocks: [
+							{
+								kind: 'questions',
+								questions: [
+									{ question: 'Siapa yang pakai kasirnya?', helper: 'Ini menentukan perlu akun atau tidak.', options: [{ label: 'Pemilik saja' }, { label: 'Beberapa kasir' }] },
+									{ question: 'Bayarnya pakai apa?', options: [{ label: 'Tunai' }, { label: 'QRIS' }], multiple: true },
+								],
+							},
+						],
+					}
+				: message,
+		);
+		return { ...data, messages } as unknown as WorkspaceData;
+	};
+	const sentTexts = () =>
+		(fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][])
+			.filter(([url, init]) => String(url).endsWith('/messages') && init?.method === 'POST')
+			.map(([, init]) => JSON.parse(String(init?.body)).text as string);
+
+	const screens = [
+		['desktop', 1280, 800, false],
+		['small phone', 320, 568, true],
+	] as const;
+
+	const modelsOf = (label: string) => ({ groups: [{ source: 'nomi', label: 'Nomi', models: [{ key: 'sonnet', label, enabled: true }] }], current: { key: 'sonnet', label } });
+
+	async function ask(width: number, height: number, phone: boolean, { model }: { model?: string } = {}) {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...asking(), phone, ...(model && { models: modelsOf(model) }) } as WorkspaceData } });
+		await expect.element(page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' })).toBeVisible();
+		return target;
+	}
+
+	it.each(screens)('asks inside the message box on a %s and sends the answers together', async (_, width, height, phone) => {
+		await ask(width, height, phone);
+		const box = page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest('[data-composer]')!;
+		expect(box.querySelectorAll('textarea')).toHaveLength(1);
+		await expect.element(page.getByText('Waiting for your answers')).toBeVisible();
+		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		await page.getByRole('button', { name: 'Tunai' }).click();
+		await page.getByRole('button', { name: 'QRIS' }).click();
+		await page.getByRole('button', { name: 'Send answers' }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['Siapa yang pakai kasirnya? Beberapa kasir\nBayarnya pakai apa? Tunai, QRIS']));
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+	});
+
+	it.each([...screens, ['tablet', 820, 1180, false]] as const)('keeps every control of the message box inside it, the model picker too, on a %s', async (_, width, height, phone) => {
+		await ask(width, height, phone, { model: 'Claude Sonnet 5.6 dengan nama panjang' });
+		const box = page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest('[data-nv-composer-inner]')!;
+		await expect.element(page.getByRole('button', { name: /Claude Sonnet 5.6/ })).toBeInTheDocument();
+		const edge = box.getBoundingClientRect();
+		const controls = [...box.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+		for (const control of controls) {
+			expect(control.left).toBeGreaterThanOrEqual(edge.left + 8);
+			expect(control.right).toBeLessThanOrEqual(edge.right - 8);
+		}
+		const bar = box.querySelector('.ac-stacked-bar')!;
+		const inBar = [...bar.querySelectorAll('button')].map((button) => button.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+		inBar.slice(1).forEach((button, index) => expect(button.left).toBeGreaterThanOrEqual(inBar[index].right));
+	});
+
+	const inner = () => page.getByRole('region', { name: 'Siapa yang pakai kasirnya?' }).element().closest<HTMLElement>('[data-nv-composer-inner]')!;
+
+	it('fits a phone held sideways, answers still in reach', async () => {
+		onTestFinished(initViewport());
+		await ask(844, 390, false);
+		await vi.waitFor(() => expect(inner().getBoundingClientRect().bottom).toBeLessThanOrEqual(390));
+		expect(inner().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+		expect(page.getByRole('button', { name: 'Pemilik saja' }).element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	});
+
+	it('makes way for the keyboard on a small phone: the question and the field stay, the answers come back after', async () => {
+		onTestFinished(initViewport());
+		await ask(320, 568, true);
+		const field = page.getByRole('textbox', { name: 'Your answer' });
+		(field.element() as HTMLElement).focus();
+		await page.viewport(320, 280);
+		await vi.waitFor(() => {
+			const box = inner().getBoundingClientRect();
+			expect(box.bottom).toBeLessThanOrEqual(280);
+			expect(inner().querySelector('h3')!.getBoundingClientRect().top).toBeGreaterThan(box.top);
+		});
+		await page.viewport(320, 568);
+		(field.element() as HTMLElement).blur();
+		await vi.waitFor(() => expect(inner().querySelector('.qp-scroll')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(88));
+	});
+
+	it('has nothing to copy or rate under a reply that only asks', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({ idle: true });
+		const data = asking();
+		const messages = data.messages.map((message, index) => (index === 1 ? { ...message, content: 'Siapa yang pakai kasirnya?\n- Pemilik saja\n- Beberapa kasir\n\nBayarnya pakai apa?\n- Tunai\n- QRIS' } : message));
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, messages } as WorkspaceData } });
+		await expect.element(page.getByText('Waiting for your answers')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Good reply' })).not.toBeInTheDocument();
+	});
+
+	it('builds straight from the questions, with what was answered so far', async () => {
+		await ask(1280, 800, false);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		expect(page.getByRole('button', { name: 'Build now' }).elements()).toHaveLength(1);
+		await page.getByRole('button', { name: 'Build now' }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['@Koda build it now\nSiapa yang pakai kasirnya? Beberapa kasir']));
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+	});
+
+	it('takes a typed answer in the same field and keeps the cursor there', async () => {
+		await ask(1280, 800, false);
+		const field = page.getByRole('textbox', { name: 'Your answer' });
+		await userEvent.fill(field, 'Aku dan adikku');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		await expect.element(field).toHaveFocus();
+		await userEvent.keyboard('Kasbon{Enter}');
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['Siapa yang pakai kasirnya? Aku dan adikku\nBayarnya pakai apa? Kasbon']));
+	});
+
+	it('hands a message for someone in the crew over as it is, not as an answer', async () => {
+		await ask(1280, 800, false);
+		await userEvent.fill(page.getByRole('textbox', { name: 'Your answer' }), '@Koda bikin aja dulu');
+		await page.getByRole('button', { name: 'Next', exact: true }).click();
+		await vi.waitFor(() => expect(sentTexts()).toEqual(['@Koda bikin aja dulu']));
+	});
+
+	it('sets the questions aside for a normal message, and brings them back', async () => {
+		await ask(1280, 800, false);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await page.getByRole('button', { name: 'Answer later' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).not.toBeInTheDocument();
+		await expect.element(page.getByText('1 question waiting')).toBeVisible();
+		await page.getByRole('button', { name: 'Answer', exact: true }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+	});
+
+	it('never opens the keyboard by itself on a phone', async () => {
+		await ask(390, 844, true);
+		await page.getByRole('button', { name: 'Beberapa kasir' }).click();
+		await expect.element(page.getByRole('region', { name: 'Bayarnya pakai apa?' })).toBeVisible();
+		expect(document.activeElement?.tagName).not.toBe('TEXTAREA');
+	});
+
+	const APP = '<main style="font: 16px sans-serif; padding: 24px"><h1>Kopi Teduh</h1><p>Buka sampai malam</p><button>Bayar</button></main>';
+
+	async function openApp(width: number, height: number, phone: boolean, { clickable = true, role }: { clickable?: boolean; role?: 'viewer' } = {}) {
+		await page.viewport(width, height);
+		setupFetch({ idle: true });
+		const url = URL.createObjectURL(new Blob([`<!doctype html><body>${APP}${clickable ? `<script>${inside}</script>` : ''}</body>`], { type: 'text/html' }));
+		onTestFinished(() => URL.revokeObjectURL(url));
+		const target = mountTarget();
+		const data = { ...kasir('ready'), phone, preview: url } as WorkspaceData;
+		if (role) data.deploy = { ...data.deploy!, role };
+		await render(WorkspacePage, { target, props: { data } });
+		if (phone) {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+			await page.getByRole('button', { name: 'Preview tools' }).click();
+		} else if (width < 841) {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+		}
+		const frame = await vi.waitFor(() => {
+			const found = target.querySelector('iframe')!;
+			expect(found.contentDocument?.querySelector('button')).toBeTruthy();
+			return found;
+		});
+		return { target, inApp: (selector: string) => frame.contentDocument!.querySelector<HTMLElement>(selector)! };
+	}
+
+	const appSizes = [
+		['desktop', 1280, 800, false],
+		['phone', 390, 844, true],
+		['small phone', 320, 568, true],
+	] as const;
+
+	it.each(appSizes)('the toolbar is on the page: on a %s', async (_, width, height, phone) => {
+		const { target } = await openApp(width, height, phone);
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		await expect.element(toolbar).toBeVisible();
+		for (const name of ['Select', 'Draw', 'Comment']) await expect.element(toolbar.getByRole('button', { name })).toBeVisible();
+		expect(target.scrollWidth).toBeLessThanOrEqual(width);
+	});
+
+	it('an element can be taken off again, and what stays goes along with the message', async () => {
+		const { inApp } = await openApp(1280, 800, false);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Select' }).click();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('default'));
+		inApp('button').click();
+		inApp('h1').click();
+		await expect.element(page.getByText('Button “Bayar”')).toBeVisible();
+		await page.getByRole('button', { name: 'Remove Heading “Kopi Teduh”' }).click();
+		await expect.element(page.getByText('Heading “Kopi Teduh”')).not.toBeInTheDocument();
+		await page.getByRole('textbox', { name: 'Message' }).fill('Bikin lebih besar');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sentTexts()).toEqual([expect.stringMatching(/^About Button “Bayar” on \S+:\n\nBikin lebih besar$/)]));
+		await expect.element(page.getByText('Button “Bayar”', { exact: true })).not.toBeInTheDocument();
+	});
+
+	it('it works on a phone: tap a part, then ask Koda', async () => {
+		const { inApp } = await openApp(390, 844, true);
+		await page.getByRole('button', { name: 'Select' }).click();
+		await expect.element(page.getByText('Click the parts you want to ask about')).toBeVisible();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('default'));
+		inApp('button').click();
+		await expect.element(page.getByText('1 part selected')).toBeVisible();
+		await page.getByRole('button', { name: 'Ask Koda', exact: true }).click();
+		await expect.element(page.getByText('Button “Bayar”')).toBeVisible();
+		const remove = page.getByRole('button', { name: 'Remove Button “Bayar”' }).element().getBoundingClientRect();
+		expect(Math.min(remove.width, remove.height)).toBeGreaterThanOrEqual(44);
+	});
+
+	it('a message from another window is ignored', async () => {
+		await openApp(1280, 800, false);
+		const message = { type: 'nomi:element-selected', key: '9', tag: 'button', kind: 'button', name: 'Palsu', path: '/' };
+		window.dispatchEvent(new MessageEvent('message', { data: message, source: window }));
+		window.dispatchEvent(new MessageEvent('message', { data: message }));
+		await tick();
+		await expect.element(page.getByText('Button “Palsu”')).not.toBeInTheDocument();
+	});
+
+	it('leaves a comment where the person clicks', async () => {
+		const { inApp } = await openApp(1280, 800, false);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Comment' }).click();
+		await vi.waitFor(() => expect(inApp('html').style.cursor).toBe('crosshair'));
+		inApp('button').click();
+		await page.getByRole('textbox', { name: 'Your comment' }).fill('Warnanya kurang jelas');
+		await page.getByRole('button', { name: 'Send', exact: true }).last().click();
+		await vi.waitFor(() => {
+			const saved = (fetchSpy.mock.calls as [RequestInfo | URL, RequestInit?][]).find(([url, init]) => String(url).endsWith('/comments') && init?.method === 'POST');
+			expect(JSON.parse(String(saved?.[1]?.body))).toMatchObject({ body: 'Warnanya kurang jelas', selector: 'main > button' });
+		});
+	});
+
+	it('gives someone who may only look nothing but comments', async () => {
+		await openApp(1280, 800, false, { role: 'viewer' });
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		await expect.element(toolbar.getByRole('button', { name: 'Comment' })).toBeVisible();
+		expect(toolbar.getByRole('button').elements()).toHaveLength(1);
+	});
+});
+
+describe('a plan in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const parts = {
+		purpose: 'Mencatat pesanan',
+		pages: [{ id: 'p1', name: 'Menu', detail: null, status: 'todo', why: null }],
+		data: 'Hanya kamu yang bisa melihat',
+		look: null,
+		not_included: [],
+		assumed: [],
+		technical: '',
+		existing: null,
+	};
+	const plan = (id: string, version: number, withParts = true) => ({
+		id,
+		sender: 'agent',
+		content: 'Rencana',
+		content_html: '',
+		content_blocks: [{ kind: 'plan', plan_id: `plan-${version}`, agent_session_id: 'a1', title: 'Kasir Teduh', version, ...(withParts && { parts }) }],
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: 'Rena',
+		memory_count: 0,
+	});
+	const asked = { ...plan('u1', 0), sender: 'user', content: 'Buat kasir', content_blocks: null, agent_display_name: null };
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	async function planned(cards: ReturnType<typeof plan>[], role = 'admin') {
+		await page.viewport(1280, 800);
+		calls = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/plan/build')) return new Response(JSON.stringify({ turn_job_id: 'j1', user_message_id: 'm9' }), { status: 202 });
+			if (path.includes('/agent-plans/')) return new Response(JSON.stringify({ plans: [{ id: 'plan-1', title: 'Kasir Teduh', version: 1, content: '- [ ] Halaman menu', state: 'proposed' }], build: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		const deploy = data.deploy ? { ...data.deploy, role } : { role };
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, deploy, project: { ...data.project, build_order: 'build_first', chat_mode: 'plan' }, messages: [asked, ...cards] } as unknown as WorkspaceData } });
+	}
+
+	it('after the yes it says Build again', async () => {
+		await planned([plan('r1', 1)]);
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await page.getByRole('button', { name: 'Build it now' }).click();
+		await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { version: 1 } }));
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+	});
+
+	it('only the newest plan can be built', async () => {
+		await planned([plan('r1', 1), plan('r2', 2)]);
+		await expect.element(page.getByText('Earlier plan, version 1')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(1);
+	});
+
+	it('someone who may only look sees the plan and no button', async () => {
+		await planned([plan('r1', 1)], 'viewer');
+		await expect.element(page.getByText('Mencatat pesanan')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Build it now' }).elements()).toHaveLength(0);
+	});
+
+	it('an old plan without parts still shows its old card', async () => {
+		await planned([plan('r1', 1, false)]);
+		await expect.element(page.getByText('Halaman menu')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).toBeVisible();
+	});
+});
+
+describe('the first version is ready, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const ready = (problems: string[] = []) => ({ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: ['Stok bahan'], problems });
+	let sent: Record<string, unknown>[] = [];
+
+	async function open(block: Record<string, unknown>) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said('m8', 'user', body.text), reply: null, stopped: false, taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const project = { ...data.project, build_order: 'build_first', chat_mode: 'build' };
+		const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba: Kasir.', [block]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, crew: { ...data.crew, rows: [{ id: 'sora', name: 'Sora', role: 'Designer' }] }, project, messages } as unknown as WorkspaceData } });
+	}
+
+	it('one card, then his closing words, and other looks are asked in the chat', async () => {
+		await open(ready());
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		await expect.element(page.getByText('Siap dicoba: Kasir.')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'See other looks' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: '@Sora show me three other looks for this app' }));
+	});
+
+	it('something that doesn’t work is tried again with its name', async () => {
+		await open(ready(['Laporan belum menghitung kembalian']));
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: 'Try again to fix what doesn’t work yet: Laporan belum menghitung kembalian' }));
+	});
+});
+
+describe('sharing an app to try', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({ id, sender, content, content_html: `<p>${content}</p>`, content_blocks: blocks, created_at: at, my_feedback: null, agent_display_name: sender === 'agent' ? 'Koda' : null, memory_count: 0 });
+	const link = { id: 's1', url: 'https://ab12.cobain.app/', created_at: at, expires_at: '2027-01-01T10:00:00Z' };
+	const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba.', [{ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: [], problems: [] }]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+	let asked: string[] = [];
+
+	async function open({ role = 'admin', available = true } = {}) {
+		await page.viewport(1280, 800);
+		asked = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (!path.endsWith('/preview-shares')) return base(input, init);
+			asked.push(init?.method ?? 'GET');
+			return new Response(JSON.stringify(init?.method === 'POST' ? link : { available, shares: [], closed_by: null }), { status: 200 });
+		});
+		vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+		const data = makeData({ liveUrl: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, sandbox: true, deploy: { ...data.deploy, role }, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		return () => [...target.querySelectorAll<HTMLElement>('[data-card] [data-actions] button, .pb-share-btn')].filter((one) => one.textContent?.trim() === 'Share' || one.ariaLabel === 'Share');
+	}
+
+	it('the ready card shares it with one click', async () => {
+		const ways = await open();
+		await vi.waitFor(() => expect(ways()).toHaveLength(2));
+		ways()[0].click();
+		await expect.element(page.getByRole('textbox', { name: 'Link to your app' })).toHaveValue(link.url);
+		expect(asked).toEqual(['GET', 'POST']);
+	});
+
+	it('a viewer doesn’t get the button', async () => {
+		const ways = await open({ role: 'viewer' });
+		expect(ways()).toEqual([]);
+		expect(asked).toEqual([]);
+	});
+
+	it('nothing to share, no button', async () => {
+		const ways = await open({ available: false });
+		await vi.waitFor(() => expect(asked).toEqual(['GET']));
+		expect(ways()).toEqual([]);
+	});
+});
+
+describe('publishing on one screen', () => {
+	const check = { ready: true, items: [{ id: 'tables_locked', ok: true, detail: null }], data: { first_publish: true, tables: [{ name: 'menu', rows: 24, suggested: true, cannot: null, needs: [] }] } };
+	let sent: unknown[] = [];
+
+	async function open(answer: { status: number; body: unknown }) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/deploy/check')) return new Response(JSON.stringify(check), { status: 200 });
+			if (!path.endsWith('/deploy') || init?.method !== 'POST') return base(input, init);
+			sent.push(JSON.parse(String(init.body)));
+			return new Response(JSON.stringify(answer.body), { status: answer.status });
+		});
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ unpublishedChanges: 2 }) } });
+		await page.getByRole('banner').getByRole('button', { name: /^Publish/ }).click();
+		const dialog = page.getByRole('dialog', { name: 'Publish warung-kopi-menu' });
+		await expect.element(dialog.getByRole('checkbox', { name: 'menu' })).toBeChecked();
+		await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+		return dialog;
+	}
+
+	it('checks, brings the ticked data along and closes when it has started', async () => {
+		const dialog = await open({ status: 202, body: { id: 'x', status: 'running' } });
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(sent).toEqual([{ data_tables: ['menu'] }]);
+	});
+
+	it('stays open when it isn’t safe', async () => {
+		const unsafe = { ...check, ready: false, items: [{ id: 'tables_locked', ok: false, detail: 'Anyone can read the orders table' }] };
+		const dialog = await open({ status: 409, body: { error: 'check_failed', check: unsafe, fixing: true } });
+		await expect.element(dialog.getByText(/Koda is fixing it/)).toBeVisible();
+	});
+});
+
+describe('going back, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, extra: Record<string, unknown> = {}) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: null,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+		...extra,
+	});
+	const wentBack = { kind: 'went_back', user_id: 'u-ana', name: 'Ana', version: 13, restored_from: 11, before: 12, made_for: null, database: [] };
+	let restored: string[] = [];
+
+	async function open({ messages, version = 12, order = 'build_first' }: { messages: unknown[]; version?: number; order?: string }) {
+		await page.viewport(1280, 800);
+		restored = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/restore')) {
+				restored.push(path);
+				return new Response(null, { status: 204 });
+			}
+			if (/\/versions(\?|$)/.test(path)) return new Response(JSON.stringify({ current: version, has_more: false, versions: [{ version: 12, by: { name: null, agent: 'Koda' }, at, summary: 'Tambah laporan', files: 20, restorable: true, restored_from: null, current: true }, { version: 11, by: { name: null, agent: 'Koda' }, at, summary: 'Buat kasir', files: 18, restorable: true, restored_from: null, current: false }] }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, project: { ...data.project, version, build_order: order, chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+	}
+
+	const back = () => page.getByRole('button', { name: 'Back to before this' });
+
+	it('goes back to before this change, not to it', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'Go back', exact: true }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+	});
+
+	it('a message that changed nothing has no button', async () => {
+		await open({ messages: [said('u1', 'user', 'Jam bukanya?'), said('r1', 'agent', 'Jam delapan.')] });
+		await expect.element(page.getByText('Jam delapan.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+
+	it('going back can be undone', async () => {
+		await open({ version: 13, messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 }), said('n1', 'agent', 'Ana took the app back to version 11', { agent_display_name: null, content_blocks: [wentBack] })] });
+		await expect.element(page.getByText('Ana took the app back to version 11')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+		await page.getByRole('button', { name: 'Use version 12 again' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/12/restore']));
+	});
+
+	it('an older version is picked from the list', async () => {
+		await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await back().click();
+		await page.getByRole('button', { name: 'All versions' }).click();
+		await page.getByRole('button', { name: 'Use this version: Buat kasir' }).click();
+		await vi.waitFor(() => expect(restored).toEqual(['/projects/p1/versions/11/restore']));
+		await expect.element(page.getByRole('dialog', { name: 'All versions' })).not.toBeInTheDocument();
+	});
+
+	it('stays as it was in a project that still works the old way', async () => {
+		await open({ order: 'relay', messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'Laporannya sudah ada.', { project_version: 12 })] });
+		await expect.element(page.getByText('Laporannya sudah ada.')).toBeVisible();
+		await expect.element(back()).not.toBeInTheDocument();
+	});
+});
+
+describe('when something isn’t right, in a project Koda builds alone', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({
+		id,
+		sender,
+		content,
+		content_html: `<p>${content}</p>`,
+		content_blocks: blocks,
+		created_at: at,
+		my_feedback: null,
+		agent_display_name: sender === 'agent' ? 'Koda' : null,
+		memory_count: 0,
+	});
+	const mine = { id: 'job-u1', message_id: 'u1', text: 'Buat kasir', who: 'Mario Prasetyo', mine: true, state: 'next', when: 'after', created_at: at };
+	let line: Record<string, unknown> = {};
+	let sent: Record<string, unknown>[] = [];
+	let looked = 0;
+	let atWork = false;
+
+	async function open({ messages = [said('u1', 'user', 'Buat kasir')], queue = {}, working = false, askLater = null, crew, awaySince = null }: { messages?: unknown[]; queue?: Record<string, unknown>; working?: boolean; askLater?: unknown; crew?: unknown[]; awaySince?: string | null } = {}) {
+		await page.viewport(1280, 800);
+		chatFeeds.length = 0;
+		sent = [];
+		looked = 0;
+		atWork = working;
+		line = { asks: [], ahead: null, fixing: null, ...queue };
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && atWork) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/queue')) {
+				looked += 1;
+				return new Response(JSON.stringify(line), { status: 200 });
+			}
+			if (path.endsWith('/messages') && init?.method === 'POST') {
+				const body = JSON.parse(String(init.body));
+				sent.push(body);
+				return new Response(JSON.stringify({ message: said(`s${sent.length}`, 'user', body.text), reply: null, stopped: body.text === 'stop', taken: 'now' }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData();
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: 'build_first', chat_mode: 'build', away_since: awaySince }, messages, askLater, ...(crew && { crew: { ...data.crew, rows: crew } }) } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		return target;
+	}
+
+	const changed = () => chatFeeds.at(-1)!.event({ kind: 'QueueChanged' } as never);
+
+	it('his own mistake is one line, without the error and without using the allowance', async () => {
+		await open({ queue: { fixing: { free: true } } });
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).toBeVisible();
+		await expect.element(page.getByText('This doesn’t use your allowance')).toBeVisible();
+		line = { ...line, fixing: { free: false } };
+		changed();
+		await expect.element(page.getByText('This doesn’t use your allowance')).not.toBeInTheDocument();
+		line = { ...line, fixing: null };
+		changed();
+		await expect.element(page.getByText('Something isn’t right yet, Koda is fixing it')).not.toBeInTheDocument();
+	});
+
+	it('the number in line only goes down or away', async () => {
+		await open({ queue: { asks: [mine], ahead: 2 } });
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 5 };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(page.getByText('You’re number 3 in line')).toBeVisible();
+		line = { ...line, ahead: 1 };
+		changed();
+		await expect.element(page.getByText('You’re number 2 in line')).toBeVisible();
+		line = { ...line, ahead: 0 };
+		changed();
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+		line = { ...line, ahead: 3 };
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before + 3));
+		await expect.element(page.getByText(/number \d in line/)).not.toBeInTheDocument();
+	});
+
+	it('asks who the person is only when Koda rests, and keeps their place when he starts again', async () => {
+		const role = page.getByRole('button', { name: 'Answer', exact: true });
+		await open({ askLater: { role: null, businessType: null, heardFrom: null }, queue: { asks: [mine] } });
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(0));
+		await expect.element(role).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(role).toBeVisible();
+		await role.click();
+		await page.getByRole('button', { name: 'Freelancer' }).click();
+		const business = page.getByRole('heading', { name: 'What kind of business is it?' });
+		await expect.element(business).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(business).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		changed();
+		await expect.element(business).toBeVisible();
+	});
+
+	it('a build that ended while away shows its ready card, with one line that steps aside when work starts', async () => {
+		const done = said('a1', 'agent', 'Kasirmu siap.', [{ kind: 'build_ready', version: 1, first: true, pages: [{ name: 'Kasir', path: '/' }], left_out: [], problems: [] }]);
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), done], awaySince: '2020-01-01T00:00:00Z' });
+		const news = page.getByText('While you were away, your app got its first version.');
+		await expect.element(page.getByRole('heading', { name: 'Ready to try' })).toBeVisible();
+		await expect.element(news).toBeVisible();
+		line = { ...line, asks: [mine] };
+		changed();
+		await expect.element(news).not.toBeInTheDocument();
+		line = { ...line, asks: [] };
+		const before = looked;
+		changed();
+		await vi.waitFor(() => expect(looked).toBeGreaterThan(before));
+		await expect.element(news).not.toBeInTheDocument();
+	});
+
+	it('after three failed tries the Nomi team is one click away, with the project along', async () => {
+		const stopped = (id: string) => said(id, 'agent', 'Koda stopped.', [{ kind: 'run_failed', reason: 'other', retry: { message_id: 'u1' } }]);
+		const help = page.getByRole('link', { name: 'Ask the Nomi team for help' });
+		await open({ messages: [said('u1', 'user', 'Buat kasir'), stopped('a1'), said('u2', 'user', 'Lagi'), stopped('a2'), said('u3', 'user', 'Lagi'), stopped('a3')] });
+		await expect.element(help).toHaveAttribute('href', '/settings/help');
+		(help.element() as HTMLElement).addEventListener('click', (event) => event.preventDefault());
+		await help.click();
+		expect(helpDraft.take().project).toEqual({ id: makeData().project.id, name: makeData().project.name });
+	});
+
+	it('offers only the builders and your own agents after an @', async () => {
+		await open({ crew: ['nomi', 'koda', 'sora', 'iris', 'rena', 'dana'].map((agent) => ({ agent, name: agent[0].toUpperCase() + agent.slice(1), role: 'Helps' })).concat([{ look: 'tara', agentType: 'a1', isOwn: true, name: 'Oda', role: 'Writes' } as never, { look: 'tara', agentType: 'a2', name: 'Shared', role: 'Writes' } as never]) });
+		await page.getByRole('textbox').first().fill('@');
+		await expect.element(page.getByRole('option', { name: /Koda/ })).toBeVisible();
+		const names = page.getByRole('option').elements().map((option) => /Nomi|Koda|Sora|Iris|Rena|Dana|Oda|Shared/.exec(option.textContent ?? '')?.[0]);
+		expect(names).toEqual(['Nomi', 'Koda', 'Sora', 'Iris', 'Rena', 'Oda']);
+	});
+
+	it('used up never hides the app, and says the work is kept', async () => {
+		const target = await open({ messages: [said('u1', 'user', 'Tambah laporan'), said('r1', 'agent', 'You’ve used this month’s allowance on Nomi’s models.', [{ kind: 'quota_notice' }])] });
+		await expect.element(page.getByText(/Your work is saved, and the app still opens as it is now/)).toBeVisible();
+		expect(target.querySelector('.pvs-root')).not.toBeNull();
+	});
+
+	it('stopped keeps what is finished, and goes on from there', async () => {
+		await open({ working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		await page.getByRole('button', { name: 'Stop reply' }).click();
+		atWork = false;
+		await expect.element(page.getByText('Stopped. What was finished stays.')).toBeVisible();
+		await page.getByRole('button', { name: 'Continue' }).click();
+		await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ text: 'Pick up where you left off' }));
+		await expect.element(page.getByText('Stopped. What was finished stays.')).not.toBeInTheDocument();
+	});
+});
+
+describe('writing while Koda works, in a project Koda builds alone', () => {
+	type Ask = { id: string; message_id: string; text: string; who: string; mine: boolean; state: string; when: string; created_at: string };
+	const at = '2026-12-18T10:00:00Z';
+	const message = (id: string, text: string) => ({ id, sender: 'user', content: text, content_html: '', content_blocks: null, created_at: at, my_feedback: null, agent_display_name: null, memory_count: 0 });
+	const ask = (id: string, text: string, state: string, when = 'next'): Ask => ({ id: `job-${id}`, message_id: id, text, who: 'Mario Prasetyo', mine: true, state, when, created_at: at });
+	let line: Ask[] = [];
+	let calls: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+
+	const tell = (event: Record<string, unknown>) => chatFeeds.at(-1)!.event(event as never);
+
+	async function building(phone = false, mode: 'build' | 'plan' = 'build') {
+		await page.viewport(phone ? 390 : 1280, phone ? 844 : 800);
+		chatFeeds.length = 0;
+		calls = [];
+		line = [ask('m1', 'Buat kasir', 'running')];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			const method = init?.method ?? 'GET';
+			if (method !== 'GET') calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
+			if (path.endsWith('/agent-status')) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			if (path.endsWith('/messages') && method === 'POST') {
+				const sent = JSON.parse(String(init?.body)) as { text: string; when?: string };
+				const id = `m${line.length + 1}`;
+				line = [...line, ask(id, sent.text, line.length === 1 ? 'next' : 'queued', sent.when)];
+				return new Response(JSON.stringify({ message: message(id, sent.text), reply: null, stopped: false, taken: sent.when }), { status: 200 });
+			}
+			if (path.includes('/queue')) {
+				const job = path.split('/queue/')[1];
+				if (method === 'DELETE') line = line.filter((one) => one.id !== job);
+				if (method === 'POST') line = line.map((one) => (one.id === job ? { ...one, when: 'next' } : one));
+				return new Response(JSON.stringify({ asks: line, ahead: null }), { status: 200 });
+			}
+			return base(input, init);
+		});
+		const data = makeData({ phone });
+		const project = { ...data.project, build_order: 'build_first', chat_mode: mode };
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project, messages: [message('m1', 'Buat kasir')] } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		tell({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-m1', phase: 'thinking', detail: null, subject: null });
+		tell({ kind: 'Delta', turn_job_id: 'job-m1', agent_session_id: 'a1', event: { ThinkingDelta: { index: 0, text: 'Halaman kasir dulu' } } });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+		return target;
+	}
+
+	const box = () => page.getByRole('textbox', { name: 'Message' });
+	const sent = () => calls.filter((call) => call.path.endsWith('/messages')).map((call) => call.body);
+
+	it.each([['desktop', false], ['phone', true]] as const)('waits for the next step and can be taken back, words and all, on a %s', async (_, phone) => {
+		await building(phone);
+		await box().fill('Tombolnya merah');
+		await page.getByRole('button', { name: 'Send', exact: true }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		expect(sent()).toEqual([{ text: 'Tombolnya merah', when: 'next', mode: 'build' }]);
+		await page.getByRole('button', { name: 'Take back' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).not.toBeInTheDocument();
+		await expect.element(box()).toHaveValue('Tombolnya merah');
+		expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/projects/p1/queue/job-m2' });
+		await expect.element(page.getByRole('button', { name: 'Stop reply' })).toBeVisible();
+	});
+
+	it('says once that Koda has it', async () => {
+		const target = await building();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		line = [line[0]];
+		tell({ kind: 'QueueChanged' });
+		await expect.element(page.getByText('Koda has this now')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Take back' })).not.toBeInTheDocument();
+		expect(target.textContent!.split('Koda has this now')).toHaveLength(2);
+	});
+
+	it('keeps one for later above the box, and lets it go sooner', async () => {
+		await building();
+		await box().fill('Tambah laporan');
+		await page.getByRole('button', { name: 'When Koda picks it up' }).click();
+		await page.getByRole('menuitem', { name: 'After this' }).click();
+		await expect.element(page.getByText('Waits until this work is finished')).toBeVisible();
+		await page.getByRole('button', { name: 'Do it now' }).click();
+		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Do it now' })).not.toBeInTheDocument();
+		expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/projects/p1/queue/job-m2' });
+	});
+
+	it('opens in its own way of working, sends it along, and goes back to Build after the yes', async () => {
+		await building(false, 'plan');
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await box().fill('Rencanakan stok');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent()).toEqual([{ text: 'Rencanakan stok', when: 'after', mode: 'plan' }]));
+		await page.getByRole('button', { name: 'How Koda works on it' }).click();
+		await page.getByRole('menuitemradio', { name: 'Build' }).click();
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent().at(-1)).toEqual({ text: 'Tombolnya merah', when: 'next', mode: 'build' }));
+	});
+});
+
+describe('on a phone and a tablet, in a project Koda builds alone', () => {
+	const live = 'https://kopi-teduh.apps.nomi.build';
+
+	async function open(width: number, height: number, { liveUrl = live, order = 'build_first', working = false }: { liveUrl?: string | null; order?: string; working?: boolean } = {}) {
+		await page.viewport(width, height);
+		chatFeeds.length = 0;
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/agent-status') && working) return new Response(JSON.stringify({ agent_session_id: 'a1', agent_type: 'coding', current_phase: 'thinking', current_phase_detail: null }), { status: 200 });
+			return base(input, init);
+		});
+		const data = makeData({ phone: width <= 768, liveUrl, preview: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, build_order: order, chat_mode: 'build' } } as unknown as WorkspaceData } });
+		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
+		if (width <= 768) await page.getByRole('radio', { name: 'Chat' }).click();
+		return target;
+	}
+
+	const rect = (element: Element) => element.getBoundingClientRect();
+
+	it('a small live picture of the app sits above the box, and opens without loading again', async () => {
+		const target = await open(390, 844);
+		const peek = page.getByRole('button', { name: 'See the app' });
+		await expect.element(peek).toBeVisible();
+		const app = target.querySelector('iframe')!;
+		app.dataset.kept = 'yes';
+		await vi.waitFor(() => expect(rect(app).width).toBeLessThan(120));
+		const box = target.querySelector('[data-composer]')!;
+		expect(rect(peek.element()).bottom).toBeLessThanOrEqual(rect(box).top + 1);
+		expect(rect(app).top).toBeGreaterThanOrEqual(rect(peek.element()).top);
+
+		await peek.click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+		await expect.element(peek).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(rect(target.querySelector('iframe')!).width).toBeGreaterThan(300));
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+
+		await page.getByRole('radio', { name: 'Chat' }).click();
+		await expect.element(peek).toBeVisible();
+		expect(target.querySelector('iframe')!.dataset.kept).toBe('yes');
+	});
+
+	it('nothing to look at yet means no picture', async () => {
+		await open(390, 844, { liveUrl: null });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+		expect(page.getByRole('button', { name: 'See the app' }).elements()).toHaveLength(0);
+	});
+
+	it.each([
+		['Android', async () => page.viewport(390, 420)],
+		['an iPhone', async () => {
+			vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(420);
+			window.visualViewport!.dispatchEvent(new Event('resize'));
+		}],
+	])('the keyboard never covers the box or Stop on %s', async (_, openKeyboard) => {
+		const target = await open(390, 844, { working: true });
+		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
+		const stop = page.getByRole('button', { name: 'Stop reply' });
+		await expect.element(stop).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Stop all' })).not.toBeInTheDocument();
+		const forget = initViewport();
+		try {
+			await openKeyboard();
+			await expect.element(page.getByRole('button', { name: 'See the app' })).not.toBeInTheDocument();
+			await vi.waitFor(() => expect(rect(target.querySelector('[data-composer]')!).bottom).toBeLessThanOrEqual(420));
+			expect(rect(stop.element()).bottom).toBeLessThanOrEqual(420);
+			expect(rect(stop.element()).top).toBeGreaterThanOrEqual(0);
+		} finally {
+			forget();
+			vi.restoreAllMocks();
+			document.documentElement.style.removeProperty('--viewport-height');
+		}
+	});
+
+	it('from 820 wide the chat and the app stand side by side, with a line that moves', async () => {
+		const target = await open(820, 1180);
+		const line = page.getByRole('separator', { name: 'Resize chat' });
+		await expect.element(line).toBeVisible();
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).not.toBeInTheDocument();
+		const app = target.querySelector('iframe')!;
+		expect(rect(app).width).toBeGreaterThan(300);
+		const before = rect(app).left;
+		(line.element() as HTMLElement).focus();
+		line.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+		await vi.waitFor(() => expect(rect(app).left).toBeGreaterThan(before));
+		const header = page.getByRole('banner').element();
+		for (const button of header.querySelectorAll('button')) if (rect(button).width > 0) expect(rect(button).right).toBeLessThanOrEqual(rect(header).right + 1);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('narrower than that keeps one at a time', async () => {
+		await open(800, 1100);
+		await expect.element(page.getByRole('radiogroup', { name: 'Workspace pane' })).toBeVisible();
+	});
+});
+
+describe('Build pages', () => {
+	const open = async (width: number, name: string | RegExp, overrides?: Parameters<typeof setupFetch>[0]) => {
+		await page.viewport(width, 900);
+		setupFetch(overrides);
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ theme: 'dark' }) } });
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		await tools.getByRole('button', { name }).click();
+		return { container, tools };
+	};
+	const box = (el: Element | null) => (el as HTMLElement).getBoundingClientRect();
+	const audited = { latest: { id: 'run-1', audit_type: 'quick', created_at: '2026-12-18T10:00:00Z', code_version: 1, published_version: null, performance_score: 90, accessibility_score: 90, best_practices_score: 90, seo_score: 90, checks_passed: 1, checks_total: 1, checks: [] }, history: [], autopilot: { audit_frequency: 'off', auto_fix_mode: 'off' } };
+
+	it('have no header bar: a large title over one centred column', async () => {
+		const { container } = await open(1920, /^Issues/);
+		const head = container.querySelector('.ws-inline-head') as HTMLElement;
+		const body = container.querySelector('.ws-inline-body') as HTMLElement;
+		const panel = box(container.querySelector('.ws-inline-panel'));
+		expect(getComputedStyle(head).borderBottomWidth).toBe('0px');
+		expect(getComputedStyle(container.querySelector('.ws-inline-title')!).fontSize).toBe('24px');
+		expect(container.querySelector('.ws-inline-title')!.parentElement!.querySelector(':scope > span')).toBeNull();
+		const content = box(body.firstElementChild);
+		expect(Math.round(content.width)).toBe(1080);
+		expect(Math.abs(content.left - panel.left - (panel.right - content.right))).toBeLessThanOrEqual(1);
+		expect(Math.round(box(container.querySelector('.ws-inline-title')).left)).toBe(Math.round(content.left));
+		expect(getComputedStyle(container.querySelector('.ws-inline-close')!).display).toBe('none');
+	});
+
+	it('are titled as the menu names them', async () => {
+		const { container, tools } = await open(1440, /^Issues/, { down: true });
+		const names = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).map((row) => row.querySelector('span')!.textContent!.trim());
+		const pages = names.filter((name) => !['Preview', 'Code', 'Design', 'Console', 'Issues'].includes(name));
+		expect(pages).toEqual(expect.arrayContaining(['Team & Access', 'App Settings', 'Showcase']));
+		for (const name of pages) {
+			await tools.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+			await expect.element(page.getByRole('region', { name, exact: true }).getByRole('heading', { level: 2, name, exact: true }).first()).toBeVisible();
+		}
+	});
+
+	it('keep a way back and to the menu on a tablet', async () => {
+		await page.viewport(900, 900);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ theme: 'dark' }) } });
+		await page.getByRole('button', { name: 'Workspace tools' }).click();
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: /^Issues/ }).click();
+		await expect.element(page.getByRole('region', { name: 'Issues' }).getByRole('button', { name: 'Workspace tools' })).toBeVisible();
+		await page.getByRole('region', { name: 'Issues' }).getByRole('button', { name: 'Close' }).click();
+		await expect.poll(() => container.querySelector('.ws-inline-panel')).toBeNull();
+	});
+
+	it('Branding shows what is saved', async () => {
+		await open(1440, 'Branding', {
+			branding: { title: 'Warung Kopi Bu Siti', description: null, og_title: null, og_description: null, og_image_url: null, twitter_card: 'summary', favicon_url: null, branding_theme: 'dark', branding_accent: '#16a34a', show_nomi_badge: true, can_hide_badge: false, plan_slug: 'free', plan_name: 'Free' },
+		});
+		await expect.element(page.getByRole('textbox', { name: /tab title/i })).toHaveValue('Warung Kopi Bu Siti');
+	});
+
+	it('SEO has Run audit beside its title once there is an audit, and only in the empty message before that', async () => {
+		const { container } = await open(1440, 'SEO', { seoAudit: { ...audited, latest: null } });
+		await expect.element(page.getByText('No audits run yet')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Run audit' }).all()).toHaveLength(1);
+		expect(container.querySelector('.ws-inline-head')!.textContent).not.toContain('Run audit');
+	});
+
+	it('SEO runs an audit from beside its title', async () => {
+		const { container } = await open(1440, 'SEO', { seoAudit: audited });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Run audit');
+		await page.getByRole('button', { name: 'Run audit' }).click();
+		await expect.poll(() => fetchSpy.mock.calls.some(([url]: unknown[]) => String(url).includes('/seo/audit/run'))).toBe(true);
+	});
+
+	it('Skills adds one from beside its title', async () => {
+		const skill = { id: 's1', name: 'QRIS Checkout Guard', description: 'Checks QRIS', target_agent: 'koda', instructions: 'Check', enabled: true, updated_at: '2026-12-18T10:00:00Z' };
+		const { container } = await open(1440, 'Skills', { skills: [skill] });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Add skill');
+		await page.getByRole('button', { name: 'Add skill' }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Skill name' })).toBeVisible();
+	});
+
+	it('Files & Media makes a folder from beside its title, and offers Upload there once there are files', async () => {
+		const item = { id: 'f1', name: 'kopi-hero.png', folder: '', is_folder: false, category: 'image', content_type: 'image/png', size_bytes: 2048, public_url: null, created_at: '2026-12-18T10:00:00Z' };
+		const { container } = await open(1440, 'Files & Media', { media: { folder: '', items: [item], total_bytes: 2048, count: 1 } });
+		await expect.poll(() => container.querySelector('.ws-inline-head')!.textContent).toContain('Upload');
+		await page.getByRole('button', { name: 'New folder' }).click();
+		await expect.element(page.getByRole('textbox', { name: 'Folder name' })).toBeVisible();
 	});
 });

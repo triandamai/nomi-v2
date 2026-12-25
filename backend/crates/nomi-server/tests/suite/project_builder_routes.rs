@@ -964,7 +964,7 @@ async fn project_seo_audit_run_history_and_autopilot(pool: PgPool) {
     let (status, _) = app
         .send("POST", &format!("{base}/run"), &owner, json!({ "audit_type": "standard" }))
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::CONFLICT);
 
     let (status, ran) = app
         .send("POST", &format!("{base}/run"), &owner, json!({ "audit_type": "quick" }))
@@ -980,42 +980,53 @@ async fn project_seo_audit_run_history_and_autopilot(pool: PgPool) {
     let (status, _) = app
         .send("PUT", &format!("{base}/autopilot"), &owner, json!({ "standard_audit_enabled": true }))
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::CONFLICT);
     let (status, autopilot) = app
         .send(
             "PUT",
             &format!("{base}/autopilot"),
             &owner,
-            json!({ "quick_audit_enabled": false, "auto_fix_mode": "critical_high" }),
+            json!({ "quick_audit_enabled": false, "auto_fix_mode": "off" }),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(autopilot["quick_audit_enabled"], false);
-    assert_eq!(autopilot["auto_fix_mode"], "critical_high");
+    assert_eq!(autopilot["auto_fix_mode"], "off");
 
     let admin_base = format!("/api/projects/{admin_project}/seo/audit");
-    let (status, _) = app
-        .send("POST", &format!("{admin_base}/run"), &admin, json!({ "audit_type": "standard" }))
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, second) = app
-        .send("POST", &format!("{admin_base}/run"), &admin, json!({ "audit_type": "comprehensive" }))
-        .await;
-    assert_eq!(status, StatusCode::OK);
+    for _ in 0..2 {
+        let (status, _) = app.send("POST", &format!("{admin_base}/run"), &admin, json!({ "audit_type": "quick" })).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (_, second) = app.get(&admin_base, &admin).await;
     assert_eq!(second["history"].as_array().unwrap().len(), 2);
     assert_eq!(second["latest"]["changes_summary"], "No changes");
+}
 
-    let (status, admin_ap) = app
-        .send(
-            "PUT",
-            &format!("{admin_base}/autopilot"),
-            &admin,
-            json!({ "standard_audit_enabled": true, "comprehensive_audit_enabled": true, "auto_fix_mode": "all", "auto_publish_fixes": true }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(admin_ap["standard_audit_enabled"], true);
-    assert_eq!(admin_ap["auto_publish_fixes"], true);
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_promise_we_cannot_keep_is_refused(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("seo-promise@example.com").await;
+    let (project, _) = app.project(&admin, "Promises").await;
+    let base = format!("/api/projects/{project}/seo/audit");
+    for audit_type in ["standard", "comprehensive"] {
+        let (status, body) = app.send("POST", &format!("{base}/run"), &admin, json!({ "audit_type": audit_type })).await;
+        assert_eq!((status, body.to_string().contains("not_available")), (StatusCode::CONFLICT, true), "{audit_type}: {body}");
+    }
+    let promises = [
+        json!({ "quick_audit_enabled": true }),
+        json!({ "standard_audit_enabled": true }),
+        json!({ "comprehensive_audit_enabled": true }),
+        json!({ "auto_fix_mode": "all" }),
+        json!({ "auto_publish_fixes": true }),
+    ];
+    for promise in promises {
+        let (status, body) = app.send("PUT", &format!("{base}/autopilot"), &admin, promise.clone()).await;
+        assert_eq!((status, body.to_string().contains("not_available")), (StatusCode::CONFLICT, true), "{promise}: {body}");
+    }
+    let off = json!({ "quick_audit_enabled": false, "standard_audit_enabled": false, "comprehensive_audit_enabled": false, "auto_fix_mode": "off", "auto_publish_fixes": false });
+    let (status, settings) = app.send("PUT", &format!("{base}/autopilot"), &admin, off).await;
+    assert_eq!((status, &settings["standard_audit_enabled"]), (StatusCode::OK, &json!(false)), "turning it off always works");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchHit } from '$lib/search';
+import { opening } from '$lib/projects/opening.svelte';
 import { MemberStore, type MemberData } from './memberStore.svelte';
 
 const mocks = vi.hoisted(() => ({
@@ -126,5 +127,40 @@ describe('MemberStore actions', () => {
 		expect(ok).toBe(true);
 		expect(store.remixingId).toBeNull();
 		expect(mocks.goto).toHaveBeenCalledWith('/projects/p-new');
+	});
+
+	describe('starting an app', () => {
+		const ASKED = 'Bikinkan aplikasi kasir untuk Kopi Teduh';
+
+		it('the first message is on screen before the server has answered', async () => {
+			let answer!: (response: Response) => void;
+			vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+			mocks.deserialize.mockReturnValueOnce({ type: 'redirect', status: 303, location: '/projects/p-new' });
+			mocks.goto.mockImplementationOnce(async () => expect(opening.text, 'until the project is there').toBe(ASKED));
+			const started = new MemberStore(baseData).startNewApp('web', ASKED);
+			expect(opening.text).toBe(ASKED);
+			answer(new Response(''));
+			expect(await started).toBe(true);
+			expect(mocks.goto).toHaveBeenCalledWith('/projects/p-new');
+			expect(opening.text).toBeNull();
+		});
+
+		it('a refused start gives the text back in the box', async () => {
+			vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('')));
+			mocks.deserialize.mockReturnValueOnce({ type: 'failure', status: 409 });
+			const store = new MemberStore(baseData);
+			expect(await store.startNewApp('web', ASKED)).toBe(false);
+			expect([opening.text, store.submitError?.kind]).toEqual([null, 'error']);
+		});
+
+		it('sends the mode along only when it is Plan', async () => {
+			const sent: (FormDataEntryValue | null)[] = [];
+			vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: FormData }) => (sent.push(init.body.get('mode')), new Response(''))));
+			mocks.deserialize.mockReturnValue({ type: 'failure', status: 400 });
+			const store = new MemberStore(baseData);
+			await store.startNewApp('web', ASKED);
+			await store.startNewApp('web', ASKED, 'plan');
+			expect(sent).toEqual([null, 'plan']);
+		});
 	});
 });

@@ -75,12 +75,10 @@ const sampleOverview: ProjectSeoAuditOverview = {
 };
 
 describe('SeoAuditPanel', () => {
-	it('renders the 4 score rings, metadata row, and checks, and triggers Run audit and Ask Koda', async () => {
-		const onRunAudit = vi.fn();
+	it('renders the 4 score rings, metadata row, and checks, and asks Koda for a fix', async () => {
 		const onAskKoda = vi.fn();
 		render(SeoAuditPanel, {
 			overview: sampleOverview,
-			onRunAudit,
 			onAskKoda,
 		});
 
@@ -88,27 +86,50 @@ describe('SeoAuditPanel', () => {
 		await expect.element(page.getByText('84')).toBeVisible();
 		await expect.element(page.getByText('Sitemap')).toBeVisible();
 
-		await page.getByRole('button', { name: /run audit/i }).click();
-		expect(onRunAudit).toHaveBeenCalledTimes(1);
-
 		await page.getByRole('button', { name: /sitemap/i }).click();
 		await page.getByRole('button', { name: /ask koda to fix/i }).click();
 		expect(onAskKoda).toHaveBeenCalledWith(expect.objectContaining({ id: 'sitemap' }));
 	});
 
-	it('switches between Audit history and Autopilot tabs and saves autopilot settings', async () => {
-		const onSaveAutopilot = vi.fn();
-		render(SeoAuditPanel, {
-			overview: sampleOverview,
-			onSaveAutopilot,
-		});
+	it('runs the first audit from the empty message', async () => {
+		const onRunAudit = vi.fn();
+		render(SeoAuditPanel, { overview: { ...sampleOverview, latest: null, history: [] }, onRunAudit });
+
+		await page.getByRole('button', { name: 'Run audit' }).click();
+		expect(onRunAudit).toHaveBeenCalledTimes(1);
+	});
+
+	it('opens the audit history', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
 
 		await page.getByRole('tab', { name: /audit history/i }).click();
 		await expect.element(page.getByText('Initial audit')).toBeVisible();
+	});
+
+	it('has no switch that promises something nobody runs', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
 
 		await page.getByRole('tab', { name: /autopilot/i }).click();
-		await expect.element(page.getByText(/fix issues automatically/i)).toBeVisible();
-		await page.getByRole('radio', { name: /critical and high issues/i }).click();
-		expect(onSaveAutopilot).toHaveBeenCalledWith({ auto_fix_mode: 'critical_high' });
+		await expect.element(page.getByText('Coming soon')).toBeVisible();
+		expect(page.getByRole('switch').elements()).toHaveLength(0);
+		expect(page.getByRole('radio').elements()).toHaveLength(0);
+		expect(page.getByText(/wasn’t running yet/).elements()).toHaveLength(0);
+	});
+
+	it('tells a project that had autopilot on that it wasn’t running yet', async () => {
+		render(SeoAuditPanel, {
+			overview: { ...sampleOverview, autopilot: { ...sampleOverview.autopilot, auto_fix_mode: 'critical_high' } },
+		});
+
+		await page.getByRole('tab', { name: /autopilot/i }).click();
+		await expect.element(page.getByText(/wasn’t running yet/)).toBeVisible();
+	});
+
+	it('does not offer the paid checks', async () => {
+		render(SeoAuditPanel, { overview: sampleOverview });
+
+		await page.getByRole('tab', { name: /autopilot/i }).click();
+		expect(page.getByText(/standard audit|comprehensive audit/i).elements()).toHaveLength(0);
+		expect(page.getByRole('link', { name: /upgrade/i }).elements()).toHaveLength(0);
 	});
 });

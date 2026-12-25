@@ -8,7 +8,7 @@ const { load, actions } = await import('./+page.server');
 describe('Home page server load and remix action', () => {
 	it('streams projects, models, and community showcase apps in parallel', async () => {
 		const backend = fakeBackend((call) => {
-			if (call.url.endsWith('/api/projects')) return json({ org_id: 'org-1', projects: [{ id: 'p1', name: 'Kopi POS', status: 'ready', updated_at: '2026-12-10T00:00:00Z' }] });
+			if (call.url.endsWith('/api/projects')) return json({ org_id: 'org-1', new_build_order: 'build_first', projects: [{ id: 'p1', name: 'Kopi POS', status: 'ready', updated_at: '2026-12-10T00:00:00Z' }] });
 			if (call.url.endsWith('/api/orgs/org-1')) return json({ members: [] });
 			if (call.url.endsWith('/api/sessions')) return json({ sessions: [] });
 			if (call.url.endsWith('/api/llm/model-options')) return json({ groups: [], current: null });
@@ -25,10 +25,18 @@ describe('Home page server load and remix action', () => {
 		expect(result).toMatchObject({ v4: true });
 		const resolved = await (result as { ready: Promise<Record<string, unknown>> }).ready;
 		expect(resolved.projects).toHaveLength(1);
+		expect(resolved.plans).toBe(true);
 		expect(resolved.showcase).toEqual({
 			items: [{ id: 's1', name: 'Kopi Senja POS', blurb: 'Kasir QRIS', url: 'https://kopi.apps.nomi.build', stack: 'SvelteKit', team: 'Kopi Kita', showcased_at: '2026-12-12T00:00:00Z' }],
 			failed: false,
 		});
+	});
+
+	it('hands over what was typed on the website, at most 2,000 characters', async () => {
+		const event = (url: string) => ({ ...fakeEvent({ url }), parent: async () => ({}) }) as never;
+		expect(await load(event('http://localhost/?q=Kasir%20warung%20kopi%20%26%20QRIS'))).toMatchObject({ prompt: 'Kasir warung kopi & QRIS' });
+		expect(((await load(event(`http://localhost/?q=${'a'.repeat(3000)}`))) as { prompt: string }).prompt).toHaveLength(2000);
+		expect(await load(event('http://localhost/'))).toMatchObject({ prompt: '' });
 	});
 
 	it('marks showcase as failed without breaking projects or models when showcase returns 502', async () => {
@@ -44,6 +52,7 @@ describe('Home page server load and remix action', () => {
 		const result = await load({ ...event, parent: async () => ({}) } as never);
 		const resolved = await (result as { ready: Promise<Record<string, unknown>> }).ready;
 		expect(resolved.projects).toEqual([]);
+		expect(resolved.plans).toBe(false);
 		expect(resolved.showcase).toEqual({ items: [], failed: true });
 	});
 

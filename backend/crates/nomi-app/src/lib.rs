@@ -6,3 +6,7 @@
 pub fn worker_inline(setting: Option<&str>) -> bool {
     setting.map_or(true, |v| v != "false" && v != "0")
 }
+
+pub fn listen_address(setting: Option<&str>) -> &str {
+    setting.unwrap_or("0.0.0.0:8080")
+}

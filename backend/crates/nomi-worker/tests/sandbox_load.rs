@@ -62,6 +62,8 @@ fn config() -> SandboxConfig {
         starts_per_hour: GENEROUS_HOURLY,
         monthly_minutes_per_user: GENEROUS_MINUTES,
         reaper_mode: ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     }
 }
 

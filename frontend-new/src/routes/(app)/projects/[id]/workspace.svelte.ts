@@ -2,6 +2,8 @@ import { onMount, untrack } from 'svelte';
 import { m } from '$lib/paraglide/messages';
 import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
+import { loadCheck, publishWith } from '$lib/projects/publishCheck';
+import { sanitizeUiError } from './panels/plainError';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type {
 	AnalyticsRangeKey,
@@ -36,7 +38,6 @@ import type {
 	ProjectAnalyticsMode,
 	ProjectNotificationPrefs,
 	SeoAuditCheck,
-	SeoAutopilotSettings,
 } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
 import { toasts } from '$lib/toasts';
@@ -52,28 +53,30 @@ export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'commen
 export type CodeToken = { text: string; kind?: CodeKind };
 export type CodeLine = CodeToken[];
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
+import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
+import { previewFrame } from '$lib/projects/previewFrame';
+import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
+import { projectModes, type BuildMode } from '$lib/adapters/build';
+import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
-import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
+import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
+import { goBackTo, loadVersions } from '$lib/projects/versions';
+import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
+import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
-import {
-	formatCommentPrompt,
-	formatElementContext,
-	formatTextEditPrompt,
-	normalizeRoutePath,
-	parseCommentPin,
-	parseElementSelected,
-	parseTextEdited,
-	type CommentPinPayload,
-	type CommentThread,
-	type PreviewComment,
-	type ToolbarMode,
-} from './previewToolbar';
+import { editingApi } from '$lib/canvas/api';
+import { Canvas, type PeerOnPart } from '$lib/canvas/canvas.svelte';
+import type { CanvasTool } from '$lib/canvas/modes';
+import { aboutComment, readPin, type CommentPin, type CommentThread, type NewComment, type PreviewComment } from '$lib/canvas/comments';
+import { pagePath } from '$lib/canvas/words';
+import type { BuildContext } from '$lib/chat/build/context';
+import type { Restored } from '$lib/chat/build/undo';
 import type { PageData as RoutePageData } from './$types';
 
 /** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
@@ -102,10 +105,26 @@ export type ToolSheet =
 export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
+const LINE_EVERY_MS = 5_000;
+const PICTURE_AFTER_MS = 20_000;
+const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
 /** What a new person's invite gave back (People, G10): the link to copy and when it runs out. */
 export type InviteSent = { email: string; added: boolean; path: string | null; expiresAt: string | null };
+
+const seoFields = (seo: PageData['project']['seo']) => ({
+	seoTitle: seo?.title ?? '',
+	seoDescription: seo?.description ?? '',
+	seoOgTitle: seo?.og_title ?? '',
+	seoOgDescription: seo?.og_description ?? '',
+	seoOgImageUrl: seo?.og_image_url ?? '',
+	seoTwitterCard: seo?.twitter_card === 'summary' ? ('summary' as const) : ('summary_large_image' as const),
+	brandingFaviconUrl: seo?.favicon_url ?? '',
+	brandingTheme: seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : ('system' as const),
+	brandingAccent: seo?.branding_accent ?? '#10b981',
+	brandingShowBadge: seo?.show_nomi_badge ?? true,
+});
 
 /**
  * A project's workspace, shared by its two layouts (AGENTS.md §9 "A project's workspace"; Mobile
@@ -134,6 +153,15 @@ export class Workspace {
 		$effect(() => {
 			this.syncSeoFromProject();
 		});
+		$effect(() => {
+			const peers = this.peersOnParts;
+			untrack(() => this.canvas.showPeers(peers));
+		});
+		$effect(() => {
+			void this.canvas.mine;
+			void this.peers.length;
+			untrack(() => this.view === 'preview' && this.publishFocus(true));
+		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
 			if (!this.sandboxOn) return;
@@ -144,6 +172,50 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			if (!this.sandboxOn || this.onDevice || this.viewer) return;
+			const id = this.projectId;
+			void loadSharing(id).then((sharing) => {
+				if (id === this.projectId) this.tryLink = sharing;
+			});
+		});
+		$effect(() => {
+			if (!this.stacked) return;
+			const { runtime, sandboxPhase: phase } = this;
+			const base = runtime?.previewUrl ?? null;
+			const answered = runtime instanceof SandboxRuntime ? runtime.answered : null;
+			untrack(() => {
+				if (base) this.frames.serve(base, answered?.version ?? null);
+				else if (phase === 'stopped' || phase === 'failed') this.frames.clear();
+				if (answered) this.frames.answered(answered);
+			});
+		});
+		$effect(() => {
+			const link = this.live;
+			if (!link || !this.stacked) return;
+			return link.onPreviewReady(this.frames.answered);
+		});
+		$effect(() => {
+			if (!this.stacked) return;
+			const id = this.projectId;
+			let shown: string | null = null;
+			void lastPicture(id).then((picture) => {
+				if (!picture || id !== this.projectId) return;
+				shown = URL.createObjectURL(picture);
+				this.picture = shown;
+			});
+			return () => {
+				this.frames.clear();
+				this.picture = null;
+				if (shown) URL.revokeObjectURL(shown);
+			};
+		});
+		$effect(() => {
+			if (!this.stacked || !this.frames.front || this.frames.back || this.starter) return;
+			const [id, path] = [this.projectId, untrack(() => this.previewFocus.path)];
+			const quiet = setTimeout(() => void keepPicture(id, pagePath(path)), PICTURE_AFTER_MS);
+			return () => clearTimeout(quiet);
 		});
 		onMount(() => {
 			const tick = setInterval(() => {
@@ -177,7 +249,7 @@ export class Workspace {
 			if (this.sheet === 'database' && this.canRead) void this.loadDatabase(this.dbSource, this.dbTable);
 		});
 		$effect(() => {
-			if (this.sheet !== 'branding' || !this.project.id) return;
+			if (this.sheet !== 'branding' || !this.projectId) return;
 			untrack(() => void this.loadBranding());
 		});
 		$effect(() => {
@@ -272,6 +344,11 @@ export class Workspace {
 		$effect(() => {
 			if (!this.live || !Object.keys(this.live.pointers).length) return;
 			const timer = setInterval(() => (this.pointerClock = Date.now()), 1000);
+			return () => clearInterval(timer);
+		});
+		$effect(() => {
+			if (!this.inLine) return;
+			const timer = setInterval(() => void this.loadQueue(), LINE_EVERY_MS);
 			return () => clearInterval(timer);
 		});
 		onMount(() => {
@@ -369,23 +446,20 @@ export class Workspace {
 				...(previous && { action: { label: m.deploy_roll_back_to({ number: previous.version }), onclick: () => void this.rollBack(previous.id) } }),
 			});
 		} else if (done?.status === 'failed') {
-			toasts.show({ kind: 'error', title: m.deploy_failed({ number: done.version }), detail: done.error ?? m.deploy_failed_body() });
+			toasts.show({ kind: 'error', title: after.url ? m.publish_failed_online() : m.publish_failed_nothing(), detail: sanitizeUiError(done.error, m.deploy_failed_body()) });
 		}
 	}
 
 	confirming = $state(false);
-	sending = $state(false);
-	startPublish = async () => {
-		this.sending = true;
-		const result = await pageAction(`/projects/${this.project.id}`, 'publish');
-		this.sending = false;
-		this.confirming = false;
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.deploy_couldnt_start(), detail: result.message });
-			return;
+	checkBeforePublish = () => loadCheck(this.project.id);
+	startPublish = async (tables: string[]) => {
+		const answer = await publishWith(this.project.id, tables);
+		if ('started' in answer) {
+			await this.refresh();
+			this.confirming = false;
 		}
-		await this.refresh();
-	}
+		return answer;
+	};
 
 	rollingBack = $state<string>();
 	async rollBack(publishId: string) {
@@ -425,7 +499,34 @@ export class Workspace {
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
-	readonly frame = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	readonly modes = $derived(projectModes(this.project));
+	readonly #savedMode = $derived(this.modes.chat_mode);
+	chatMode = $derived(this.#savedMode);
+	#setMode = (mode: BuildMode) => void (this.chatMode = mode);
+	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.data.sandbox && !this.onDevice);
+	readonly frames = new PreviewFrames(() => this.previewFocus.path);
+	readonly starter = $derived(this.runtime instanceof SandboxRuntime && this.runtime.starter);
+	picture = $state<string | null>(null);
+	readonly #onScreen = $derived(previewFrame({ url: this.frames.front?.url ?? null, phase: this.sandboxPhase, starter: this.starter, nextLoading: this.frames.back !== null }));
+	readonly liveStage = $derived<PreviewLive | null>(
+		this.stacked
+			? {
+					frames: this.frames,
+					note: this.#onScreen.note,
+					picture: this.picture,
+					place: () => ({ scrollX: this.previewFocus.scrollX, scrollY: this.previewFocus.scrollY }),
+					onswap: () => this.frameSwapped(),
+				}
+			: null,
+	);
+	openPage = (path: string) => {
+		this.view = 'preview';
+		this.workspaceView = 'pane';
+		if (!this.stacked || pagePath(path) === this.currentPreviewPath) return;
+		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
+		this.frames.open(path);
+	};
+	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
@@ -446,6 +547,7 @@ export class Workspace {
 
 	// ── Domain ────────────────────────────────────────────────────────────────────────────────
 	readonly address = $derived(this.data.address);
+	readonly newAddress = $derived(this.address?.base_domain ? m.projects_deploy_new_url({ domain: this.address.base_domain }) : m.projects_deploy_new_url_plain());
 	renaming = $state(false);
 	name = $state('');
 	check = $state<SubdomainCheck>({ state: 'idle' });
@@ -572,22 +674,14 @@ export class Workspace {
 	brandingIconUploading = $state(false);
 	seoSaving = $state(false);
 	seoUploading = $state(false);
-	#seoSyncedFor = '';
+	#savedSeo: { projectId: string; fields: ReturnType<typeof seoFields> } | null = null;
 	syncSeoFromProject() {
-		const seo = this.project.seo;
-		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}:${seo?.favicon_url ?? ''}:${seo?.branding_theme ?? ''}:${seo?.branding_accent ?? ''}:${seo?.show_nomi_badge ?? ''}`;
-		if (key === this.#seoSyncedFor) return;
-		this.#seoSyncedFor = key;
-		this.seoTitle = seo?.title ?? '';
-		this.seoDescription = seo?.description ?? '';
-		this.seoOgTitle = seo?.og_title ?? '';
-		this.seoOgDescription = seo?.og_description ?? '';
-		this.seoOgImageUrl = seo?.og_image_url ?? '';
-		this.seoTwitterCard = seo?.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
-		this.brandingFaviconUrl = seo?.favicon_url ?? '';
-		this.brandingTheme = seo?.branding_theme === 'light' || seo?.branding_theme === 'dark' ? seo.branding_theme : 'system';
-		this.brandingAccent = seo?.branding_accent ?? '#10b981';
-		this.brandingShowBadge = seo?.show_nomi_badge ?? true;
+		const projectId = this.project.id;
+		const fields = seoFields(this.project.seo);
+		const before = this.#savedSeo?.projectId === projectId ? this.#savedSeo.fields : null;
+		this.#savedSeo = { projectId, fields };
+		const changed = Object.entries(fields).filter(([field, value]) => before?.[field as keyof typeof fields] !== value);
+		Object.assign(this, Object.fromEntries(changed));
 	}
 	loadBranding = async () => {
 		this.brandingLoading = true;
@@ -603,20 +697,22 @@ export class Workspace {
 			this.brandingFailed = true;
 			return;
 		}
-		const b = body;
-		this.seoTitle = b.title ?? '';
-		this.seoDescription = b.description ?? '';
-		this.seoOgTitle = b.og_title ?? '';
-		this.seoOgDescription = b.og_description ?? '';
-		this.seoOgImageUrl = b.og_image_url ?? '';
-		this.seoTwitterCard = b.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
-		this.brandingFaviconUrl = b.favicon_url ?? '';
-		this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
-		this.brandingAccent = b.branding_accent ?? '#10b981';
-		this.brandingShowBadge = b.show_nomi_badge ?? true;
-		this.brandingCanHideBadge = body.can_hide_badge;
-		this.brandingPlanName = body.plan_name || 'Free';
+		this.takeBranding(body);
 	};
+	takeBranding(saved: import('$lib/adapters/api').ProjectBrandingResponse) {
+		this.seoTitle = saved.title ?? '';
+		this.seoDescription = saved.description ?? '';
+		this.seoOgTitle = saved.og_title ?? '';
+		this.seoOgDescription = saved.og_description ?? '';
+		this.seoOgImageUrl = saved.og_image_url ?? '';
+		this.seoTwitterCard = saved.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+		this.brandingFaviconUrl = saved.favicon_url ?? '';
+		this.brandingTheme = saved.branding_theme === 'light' || saved.branding_theme === 'dark' ? saved.branding_theme : 'system';
+		this.brandingAccent = saved.branding_accent ?? '#10b981';
+		this.brandingShowBadge = saved.show_nomi_badge ?? true;
+		this.brandingCanHideBadge = saved.can_hide_badge;
+		this.brandingPlanName = saved.plan_name || 'Free';
+	}
 	saveBranding = async (input: import('$lib/adapters/api').ProjectSeoInput) => {
 		if (this.brandingSaving) return;
 		this.brandingSaving = true;
@@ -632,20 +728,7 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (body && 'twitter_card' in body) {
-			const b = body;
-			this.seoTitle = b.title ?? '';
-			this.seoDescription = b.description ?? '';
-			this.seoOgTitle = b.og_title ?? '';
-			this.seoOgDescription = b.og_description ?? '';
-			this.seoOgImageUrl = b.og_image_url ?? '';
-			this.brandingFaviconUrl = b.favicon_url ?? '';
-			this.brandingTheme = b.branding_theme === 'light' || b.branding_theme === 'dark' ? b.branding_theme : 'system';
-			this.brandingAccent = b.branding_accent ?? '#10b981';
-			this.brandingShowBadge = b.show_nomi_badge ?? true;
-			this.brandingCanHideBadge = body.can_hide_badge;
-			this.brandingPlanName = body.plan_name || this.brandingPlanName;
-		}
+		if (body && 'twitter_card' in body) this.takeBranding(body);
 		toasts.show({ kind: 'success', title: m.branding_saved() });
 		await invalidate('app:workspace-project');
 	};
@@ -1225,7 +1308,7 @@ export class Workspace {
 				this.view = 'design';
 			}
 			void invalidate('app:workspace-project');
-		}
+		} else if (event.kind === 'ChatSettled') void invalidate('app:workspace-project');
 	};
 	handleChatResumed = () => {
 		this.soraTracker = createSoraTracker();
@@ -1296,6 +1379,7 @@ export class Workspace {
 						preview_path: this.previewFocus.path,
 						rx: this.previewFocus.rx,
 						ry: this.previewFocus.ry,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
@@ -1307,12 +1391,20 @@ export class Workspace {
 						scroll_x: this.previewFocus.scrollX,
 						scroll_y: this.previewFocus.scrollY,
 						preview_path: this.previewFocus.path,
+						part: this.canvas.mine ?? undefined,
 					},
 					immediate,
 				);
 			}
 		}
 	};
+	readonly peersOnParts = $derived.by<PeerOnPart[]>(() =>
+		this.peers.flatMap(({ user_id, name, peer }) => {
+			const focus = this.live?.focuses[user_id];
+			if (focus?.view !== 'preview' || !focus.part || pagePath(focus.preview_path ?? '/') !== this.currentPreviewPath) return [];
+			return [{ id: user_id, name, tone: PEER_TONES[peer], ...$state.snapshot(focus.part) }];
+		}),
+	);
 	reportDesignFocus = (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => {
 		this.designFocus = focus;
 		if (this.view === 'design') this.publishFocus(false);
@@ -1324,9 +1416,11 @@ export class Workspace {
 	};
 	reportPreviewMessage = (raw: unknown) => {
 		if (!raw || typeof raw !== 'object') return;
-		if (this.handleToolbarMessage(raw)) return;
+		if (this.canvas.hear(raw)) return;
+		const pin = readPin(raw);
+		if (pin) return this.placePin(pin);
 		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
-		if (msg.type !== 'nomi:preview-state') return;
+		if (msg.type !== 'nomi:preview-state' || this.#backToPlace(msg.path)) return;
 		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
 		const scrollY = typeof msg.scrollY === 'number' && Number.isFinite(msg.scrollY) ? Math.max(0, msg.scrollY) : this.previewFocus.scrollY;
 		const path = typeof msg.path === 'string' && msg.path ? msg.path.slice(0, 300) : this.previewFocus.path;
@@ -1341,63 +1435,84 @@ export class Workspace {
 		}
 	};
 
-	// ── Live preview toolbar (T / S / D / C) ──────────────────────────────────────────────────
-	toolbarMode = $state<ToolbarMode>('browse');
+	previewFrame = $state.raw<HTMLIFrameElement | null>(null);
+	readonly canvas = new Canvas(
+		(message) => this.previewFrame?.contentWindow?.postMessage(message, '*'),
+		() => this.canvasTools,
+		{ ...editingApi(() => this.projectId), saved: (saved) => this.#onEditsSaved(saved) },
+	);
+	#returnTo: { scrollX: number; scrollY: number; path: string; tries: number } | null = null;
+	frameLoading = () => {
+		if (this.canvas.mode === 'edit') this.#returnTo ??= { ...this.previewFocus, tries: 3 };
+		this.canvas.loading();
+	};
+	frameSwapped = () => {
+		this.canvas.loading();
+		this.canvas.hear({ type: 'nomi:canvas-ready' });
+	};
+	#backToPlace(path: unknown): boolean {
+		const back = this.#returnTo;
+		if (!back) return false;
+		back.tries -= 1;
+		if (path === back.path || back.tries === 0) this.#returnTo = null;
+		this.previewFrame?.contentWindow?.postMessage({ type: 'nomi:preview-sync', scrollX: back.scrollX, scrollY: back.scrollY, path: back.path }, '*');
+		return true;
+	}
+	#onEditsSaved = ({ version, before }: { version: number | null; before: number | null }) => {
+		if (version !== null) void invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_saved(), ...(before !== null && { action: { label: m.canvas_restore(), onclick: () => void this.restoreBefore(before) } }) });
+	};
+	restoreBefore = async (before: number) => {
+		const answer = await this.goBack(before);
+		if (answer === 'building') toasts.show({ kind: 'info', title: m.undo_busy() });
+		else if (answer !== 'done') toasts.show({ kind: 'error', title: answer === 'no_files' ? m.undo_no_files() : m.canvas_restore_failed() });
+	};
+	goBack = async (version: number): Promise<Restored> => {
+		const answer = await goBackTo(this.projectId, version);
+		if (answer !== 'done') return answer;
+		await invalidate('app:workspace-project');
+		toasts.show({ kind: 'success', title: m.canvas_restored() });
+		return answer;
+	};
+	tryLink = $state.raw<Sharing | null>(null);
+	sharingToTry = $state(false);
+	readonly canShare = $derived(Boolean(this.liveUrl) || this.tryLink?.available === true);
+	share = () => {
+		if (this.liveUrl) this.sharing = true;
+		else if (this.canShare) this.sharingToTry = true;
+	};
+	makeTryLink = async () => {
+		const made = await makeLink(this.projectId);
+		if ('link' in made) this.tryLink = { available: true, shares: [made.link], closed_by: null };
+		return made;
+	};
+	closeTryLink = (id: string) => closeLink(this.projectId, id);
+	versionsOpen = $state(false);
+	loadVersions = (before?: number) => loadVersions(this.projectId, before);
 	comments = $state<PreviewComment[]>([]);
 	commentsLoading = $state(false);
 	commentsError = $state<string | null>(null);
 	commentsLoaded = $state(false);
-	pendingPin = $state<CommentPinPayload | null>(null);
+	pin = $state.raw<CommentPin | null>(null);
 	selectedCommentId = $state<string | null>(null);
 	pendingAttachments = $state<{ id: string; files: File[]; text?: string } | null>(null);
 	#attachmentSeq = 0;
 
-	readonly currentPreviewPath = $derived(normalizeRoutePath(this.previewFocus.path));
+	readonly currentPreviewPath = $derived(pagePath(this.previewFocus.path));
 	readonly openCommentsCount = $derived(this.comments.filter((c) => !c.parent_id && c.status === 'open').length);
 
-	setToolbarMode = (mode: ToolbarMode) => {
-		this.toolbarMode = mode;
-		if (mode !== 'comment') {
-			this.pendingPin = null;
-			this.selectedCommentId = null;
-		} else if (!this.commentsLoaded && !this.commentsLoading) {
-			void this.loadComments();
-		}
+	openComments = () => {
+		if (!this.commentsLoaded && !this.commentsLoading) void this.loadComments();
 	};
 
-	handleToolbarMessage = (raw: unknown): boolean => {
-		const selected = parseElementSelected(raw);
-		if (selected) {
-			this.quote = {
-				file: selected.designId ?? selected.tag,
-				range: selected.selector,
-				snippet: selected.textSnippet,
-				text: formatElementContext(selected),
-			};
-			this.workspaceView = 'chat';
-			this.toolbarMode = 'browse';
-			return true;
-		}
-		const edited = parseTextEdited(raw);
-		if (edited) {
-			this.quote = {
-				file: edited.designId ?? 'text',
-				range: edited.selector,
-				snippet: `${edited.before} → ${edited.after}`,
-				text: formatTextEditPrompt(edited),
-			};
-			this.workspaceView = 'chat';
-			this.toolbarMode = 'browse';
-			return true;
-		}
-		const pin = parseCommentPin(raw);
-		if (pin) {
-			this.selectedCommentId = null;
-			this.pendingPin = pin;
-			if (!this.commentsLoaded && !this.commentsLoading) void this.loadComments();
-			return true;
-		}
-		return false;
+	closeComments = () => {
+		this.pin = null;
+		this.selectedCommentId = null;
+	};
+
+	placePin = (pin: CommentPin | null) => {
+		if (pin) this.selectedCommentId = null;
+		this.pin = pin;
 	};
 
 	loadComments = async () => {
@@ -1407,7 +1522,7 @@ export class Workspace {
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`).catch(() => null);
 		this.commentsLoading = false;
 		if (!response?.ok) {
-			this.commentsError = 'Could not load comments. Please try again.';
+			this.commentsError = m.canvas_comment_load_failed();
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as { comments?: PreviewComment[] } | null;
@@ -1415,22 +1530,14 @@ export class Workspace {
 		this.commentsLoaded = true;
 	};
 
-	createComment = async (input: {
-		parent_id?: string;
-		route_path: string;
-		selector?: string;
-		design_id?: string;
-		x_pct?: number;
-		y_pct?: number;
-		body: string;
-	}): Promise<boolean> => {
+	createComment = async (input: NewComment): Promise<boolean> => {
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/comments`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify(input),
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not save comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_save_failed() });
 			return false;
 		}
 		const created = (await response.json().catch(() => null)) as PreviewComment | null;
@@ -1451,7 +1558,7 @@ export class Workspace {
 			body: JSON.stringify({ status }),
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not update comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_update_failed() });
 			return;
 		}
 		const updated = (await response.json().catch(() => null)) as PreviewComment | null;
@@ -1463,7 +1570,7 @@ export class Workspace {
 			method: 'DELETE',
 		}).catch(() => null);
 		if (!response?.ok) {
-			toasts.show({ kind: 'error', title: 'Could not delete comment. Please try again.' });
+			toasts.show({ kind: 'error', title: m.canvas_comment_delete_failed() });
 			return;
 		}
 		this.comments = this.comments.filter((c) => c.id !== commentId && c.parent_id !== commentId);
@@ -1472,26 +1579,14 @@ export class Workspace {
 
 	sendDrawingToKoda = (file: File) => {
 		this.#attachmentSeq += 1;
-		this.pendingAttachments = {
-			id: `draw-${this.#attachmentSeq}-${Date.now()}`,
-			files: [file],
-			text: `Please update the preview (${this.currentPreviewPath}) based on the attached annotated screenshot.`,
-		};
-		this.workspaceView = 'chat';
-		this.toolbarMode = 'browse';
+		this.pendingAttachments = { id: `draw-${this.#attachmentSeq}`, files: [file], text: m.canvas_draw_message({ page: this.currentPreviewPath }) };
+		this.canvas.use('browse');
 	};
 
 	sendCommentToKoda = (thread: CommentThread) => {
-		const route = normalizeRoutePath(thread.root.route_path);
-		this.quote = {
-			file: `Comment #${thread.number}`,
-			range: route,
-			snippet: thread.root.body,
-			text: formatCommentPrompt(thread),
-		};
-		this.workspaceView = 'chat';
-		this.selectedCommentId = null;
-		this.toolbarMode = 'browse';
+		const text = aboutComment(thread);
+		this.quote = { file: m.canvas_comment_pin({ number: thread.number }), range: '', snippet: thread.root.body, text };
+		this.canvas.use('browse');
 	};
 	pointerClock = $state(Date.now());
 	readonly pointers = $derived.by(() => {
@@ -1522,6 +1617,11 @@ export class Workspace {
 
 	// ── Asks in line ──────────────────────────────────────────────────────────────────────────
 	asks = $state<QueuedAsk[]>([]);
+	ahead = $state<number | null>(null);
+	waiting = $state<WaitingMessages>({});
+	fixing = $state<OwnFix | null>(null);
+	#closest = $state<number | null>(null);
+	readonly inLine = $derived(this.modes.build_order === 'build_first' && this.ahead !== null);
 	#readingQueue: Promise<void> | null = null;
 	#queueAgain = false;
 	loadQueue(): Promise<void> {
@@ -1534,32 +1634,70 @@ export class Workspace {
 				this.#queueAgain = false;
 				const response = await fetch(`/projects/${this.project.id}/queue`).catch(() => null);
 				// The line is a nicety: when it can't be read, the last one stays until the chat moves on.
-				if (response?.ok) this.asks = ((await response.json()) as { asks: QueuedAsk[] }).asks;
+				if (response?.ok) this.#lineIs((await response.json()) as AskQueue);
 			} while (this.#queueAgain);
 			this.#readingQueue = null;
 		})();
 		return this.#readingQueue;
 	}
+	#lineIs({ asks, ahead = this.ahead, fixing = this.fixing }: AskQueue) {
+		this.asks = asks;
+		this.ahead = ahead;
+		this.fixing = fixing;
+		this.#closest = closestPlace(this.#closest, ahead);
+		if (this.modes.build_order === 'build_first') this.waiting = follow(this.waiting, { asks, ahead });
+	}
+	#mine = (messageId: string) => !this.viewer && this.asks.some((ask) => ask.message_id === messageId && ask.mine);
+	#takeBack = async (messageId: string) => {
+		const { [messageId]: _, ...others } = this.waiting;
+		this.waiting = others;
+		return this.removeAsk(this.asks.find((ask) => ask.message_id === messageId));
+	};
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
-	readonly line = $derived(askLine(this.asks));
-	readonly movable = $derived(this.viewer ? -1 : movableAsk(this.asks));
+	readonly build = $derived<BuildContext | null>(
+		this.modes.build_order === 'build_first'
+			? {
+					mode: this.chatMode,
+					setMode: this.#setMode,
+					openPage: this.openPage,
+					waiting: this.waiting,
+					mine: this.#mine,
+					takeBack: this.#takeBack,
+					canChange: !this.viewer,
+					publish: this.deploy?.role === 'admin' && this.button.state === 'ready' ? () => (this.confirming = true) : undefined,
+					place: this.#closest !== null && this.#closest > 1 ? this.#closest : null,
+					fixing: this.fixing,
+					project: { id: this.project.id, name: this.project.name },
+					restore: this.viewer ? undefined : this.goBack,
+					history: () => (this.versionsOpen = true),
+					share: this.tryLink?.available ? () => (this.sharingToTry = true) : undefined,
+				}
+			: null,
+	);
+	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
+	readonly shownAsks = $derived(this.build ? this.asks.filter((ask) => ask.state !== 'running' && ask.when === 'after').map((ask) => ({ ...ask, state: 'queued' as const })) : this.asks);
+	readonly line = $derived(askLine(this.shownAsks));
+	readonly movable = $derived(this.viewer || this.build ? -1 : movableAsk(this.asks));
 	async letFirst(index: number) {
-		const ask = this.asks[index];
+		const ask = this.shownAsks[index];
 		if (!ask) return;
 		const response = await fetch(`/projects/${this.project.id}/queue/${encodeURIComponent(ask.id)}`, { method: 'POST' }).catch(() => null);
-		const body = response ? ((await response.json().catch(() => null)) as { asks?: QueuedAsk[]; message?: string } | null) : null;
-		if (response?.ok && body?.asks) return void (this.asks = body.asks);
+		const body = response ? ((await response.json().catch(() => null)) as (Partial<AskQueue> & { message?: string }) | null) : null;
+		if (response?.ok && body?.asks) return this.#lineIs({ asks: body.asks, ahead: body.ahead });
 		toasts.show({ kind: 'error', title: m.queue_move_failed(), detail: body?.message || undefined });
 		void this.loadQueue();
 	}
-	async removeAsk(index: number) {
-		const ask = this.asks[index];
-		if (!ask || ask.state === 'running' || this.viewer) return;
+	async removeAsk(ask: QueuedAsk | undefined): Promise<boolean> {
+		if (!ask || ask.state === 'running' || this.viewer) return false;
 		const response = await fetch(`/projects/${this.project.id}/queue/${encodeURIComponent(ask.id)}`, { method: 'DELETE' }).catch(() => null);
-		const body = response ? ((await response.json().catch(() => null)) as { asks?: QueuedAsk[]; message?: string } | null) : null;
-		if (response?.ok && body?.asks) return void (this.asks = body.asks);
+		const body = response ? ((await response.json().catch(() => null)) as (Partial<AskQueue> & { message?: string }) | null) : null;
+		if (response?.ok && body?.asks) {
+			this.#lineIs({ asks: body.asks, ahead: body.ahead });
+			return true;
+		}
 		toasts.show({ kind: 'error', title: m.queue_remove_failed(), detail: body?.message || undefined });
 		void this.loadQueue();
+		return false;
 	}
 
 	// ── Requests to publish ───────────────────────────────────────────────────────────────────
@@ -1622,7 +1760,6 @@ export class Workspace {
 	seoAuditLoading = $state(false);
 	seoAuditFailed = $state(false);
 	seoAuditRunning = $state(false);
-	seoAutopilotSaving = $state(false);
 	async loadSeoAudit() {
 		this.seoAuditLoading = true;
 		this.seoAuditFailed = false;
@@ -1639,13 +1776,13 @@ export class Workspace {
 		}
 		this.seoAudit = body;
 	}
-	async runSeoAudit(auditType: 'quick' | 'standard' | 'comprehensive' = 'quick') {
+	async runSeoAudit() {
 		if (this.seoAuditRunning) return;
 		this.seoAuditRunning = true;
 		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/run`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ audit_type: auditType }),
+			body: JSON.stringify({ audit_type: 'quick' }),
 		}).catch(() => null);
 		this.seoAuditRunning = false;
 		if (!response?.ok) {
@@ -1656,24 +1793,6 @@ export class Workspace {
 		const body = (await response.json().catch(() => null)) as ProjectSeoAuditOverview | null;
 		if (body) this.seoAudit = body;
 		toasts.show({ kind: 'success', title: m.seo_audit_run_done() });
-	}
-	async saveSeoAutopilot(patch: Partial<SeoAutopilotSettings>) {
-		if (this.seoAutopilotSaving) return;
-		this.seoAutopilotSaving = true;
-		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/seo/audit/autopilot`, {
-			method: 'PUT',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(patch),
-		}).catch(() => null);
-		this.seoAutopilotSaving = false;
-		if (!response?.ok) {
-			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
-			toasts.show({ kind: 'error', title: m.seo_audit_autopilot_failed(), ...(err?.error ? { detail: err.error } : {}) });
-			return;
-		}
-		const next = (await response.json().catch(() => null)) as SeoAutopilotSettings | null;
-		if (next && this.seoAudit) this.seoAudit = { ...this.seoAudit, autopilot: next };
-		toasts.show({ kind: 'success', title: m.seo_audit_autopilot_saved() });
 	}
 	askKodaToFixSeoCheck = (check: SeoAuditCheck) => {
 		const prompt = check.fix_prompt || `Fix the SEO audit issue "${check.title}": ${check.summary}`;

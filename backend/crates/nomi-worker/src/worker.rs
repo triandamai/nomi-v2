@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 use nomi_server::bootstrap::build_embedding_provider_from_settings_or_env;
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
-use nomi_turn::queue;
+use nomi_agent_core::{handover, TurnError};
+use nomi_turn::queue::{self, Jobs, Lane};
 
 const NOTIFY_CHANNEL: &str = "turn_jobs_channel";
 const APPROVAL_NOTIFY_CHANNEL: &str = "approval_resumes_channel";
@@ -18,8 +19,6 @@ const POLL_FALLBACK_INTERVAL: Duration = Duration::from_secs(5);
 /// `RUN_WORKER_INLINE` isn't set to `false`, from the server binary (both in `nomi-app`) — see
 /// `nomi-orchestrator.rs` for why embedding it there is opt-out rather than a
 /// separate always-required process for local/single-instance use.
-/// Past the turn time limit, how long a 'processing' job may sit before it's counted as abandoned.
-const ABANDONED_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
 
 pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3Config>, settings_key: [u8; 32], http_client: reqwest::Client, database_url: String, project_storage: nomi_storage::ProjectStore) {
     let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
@@ -58,7 +57,7 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
         registry: turn_registry,
         catalog,
     });
-    let slots = Slots::default();
+    let (chats, builds) = (Slots::default(), Slots::default());
     let finished = std::sync::Arc::new(tokio::sync::Notify::new());
 
     loop {
@@ -71,93 +70,117 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
             _ = finished.notified() => {}
         }
 
-        // A turn can't legitimately run past its time limit, so anything still 'processing'
-        // well after it was orphaned by a crash or restart.
-        match queue::fail_abandoned(&pool, nomi_turn::turn_time_limit().await + ABANDONED_GRACE).await {
-            Ok(0) => {}
-            Ok(n) => tracing::warn!(count = n, "worker: failed turn jobs that no worker finished"),
-            Err(e) => tracing::error!(error = %e, "worker: failed to clear abandoned turn jobs"),
+        match queue::reclaim_lost(&pool, Jobs::Turns).await {
+            Ok(lost) => {
+                if lost.again > 0 {
+                    tracing::warn!(count = lost.again, "worker: carrying on turns whose server stopped");
+                }
+                for job in lost.gave_up {
+                    tracing::error!(job_id = %job.id, "worker: gave up a turn its servers never finished");
+                    nomi_turn::give_up_turn(&pool, &turns.mqtt, job.id, job.session_id).await;
+                }
+            }
+            Err(e) => tracing::error!(error = %e, "worker: failed to take back lost turn jobs"),
+        }
+        match nomi_turn::approval::reclaim_lost(&pool).await {
+            Ok(lost) => {
+                if lost.again > 0 {
+                    tracing::warn!(count = lost.again, "worker: carrying on approved actions whose server stopped");
+                }
+                for approval in lost.gave_up {
+                    tracing::error!(message_id = %approval.message_id, "worker: gave up an approved action its server never finished");
+                    nomi_turn::give_up_approval(&pool, &turns.mqtt, approval.session_id, approval.message_id).await;
+                }
+            }
+            Err(e) => tracing::error!(error = %e, "worker: failed to take back lost approved actions"),
         }
 
         // Turns from different chats run side by side, so one slow model call never holds up
         // everyone else's; claim_next never hands out a chat's next message while one of its
         // turns is still running, so each chat stays in order.
-        loop {
-            // Read each time, so a change in Admin → Configuration applies to the next claim.
-            let Some(slot) = slots.try_take(turn_concurrency().await) else {
-                break; // every slot busy: a finishing turn wakes the loop again
-            };
-            let claimed = match queue::claim_next(&pool).await {
-                Ok(Some(job)) => job,
-                Ok(None) => break,
-                Err(e) => {
-                    tracing::error!(error = %e, "worker: failed to claim next turn job");
-                    break;
-                }
-            };
-            let turns = turns.clone();
-            let finished = finished.clone();
-            let claimed_id = claimed.id;
-            let session_id = claimed.session_id;
-            tokio::spawn(async move {
-                let _slot = slot;
-                let task = std::panic::AssertUnwindSafe(run_turn_job(&turns, claimed));
-                if let Err(panic_err) = task.catch_unwind().await {
-                    let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
-                        (*s).to_string()
-                    } else if let Some(s) = panic_err.downcast_ref::<String>() {
-                        s.clone()
-                    } else {
-                        "An unexpected error occurred while processing your message".to_string()
-                    };
-                    tracing::error!(job_id = %claimed_id, panic = %msg, "worker: turn job panicked");
-                    let _ = queue::mark_failed(&turns.pool, claimed_id, &msg).await;
-
-                    let error_msg = format!("Turn error: {}", msg);
-                    let inserted: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
-                        "INSERT INTO messages (session_id, sender_channel_identity_id, content, is_notice) VALUES ($1, NULL, $2, true) RETURNING id"
-                    )
-                    .bind(session_id)
-                    .bind(&error_msg)
-                    .fetch_one(&turns.pool)
-                    .await;
-                    if let Ok(message_id) = inserted {
-                        let _ = turns.mqtt.publish(session_id, &StreamEnvelope::MessageCreated { message_id }).await;
-                    }
-                    let _ = turns.mqtt.publish(session_id, &StreamEnvelope::TurnFailed {
-                        turn_job_id: claimed_id,
-                        error: error_msg,
-                    }).await;
-                }
-                finished.notify_one();
-            });
-        }
-
-        loop {
-            let Some(slot) = slots.try_take(turn_concurrency().await) else {
-                break; // every slot busy: a finishing turn or resume wakes the loop again
-            };
-            let claimed = match nomi_turn::approval::claim_next(&pool).await {
-                Ok(Some(job)) => job,
-                Ok(None) => break,
-                Err(e) => {
-                    tracing::error!(error = %e, "worker: failed to claim next approval resume");
-                    break;
-                }
-            };
-
-            let turns = turns.clone();
-            let finished = finished.clone();
-            tokio::spawn(async move {
-                let _slot = slot;
-                run_approval_resume(&turns, claimed).await;
-                finished.notify_one();
-            });
+        for (lane, slots) in [(Lane::Chat, &chats), (Lane::Build, &builds)] {
+            start_waiting(&turns, lane, slots, &finished).await;
         }
     }
 }
 
+async fn start_waiting(turns: &std::sync::Arc<Turns>, lane: Lane, slots: &Slots, finished: &std::sync::Arc<tokio::sync::Notify>) {
+    loop {
+        let Some(slot) = slots.try_take(nomi_turn::concurrency(lane).await) else {
+            break;
+        };
+        let claimed = match queue::claim_next(&turns.pool, lane).await {
+            Ok(Some(job)) => job,
+            Ok(None) => break,
+            Err(e) => {
+                tracing::error!(error = %e, "worker: failed to claim next turn job");
+                break;
+            }
+        };
+        let turns = turns.clone();
+        let finished = finished.clone();
+        let (claimed_id, attempt) = (claimed.id, claimed.attempt);
+        let session_id = claimed.session_id;
+        tokio::spawn(async move {
+            let _slot = slot;
+            let lease = queue::keep_lease(&turns.pool, Jobs::Turns, claimed_id, attempt);
+            let task = std::panic::AssertUnwindSafe(run_turn_job(&turns, claimed, &lease));
+            if let Err(panic_err) = task.catch_unwind().await {
+                let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
+                    (*s).to_string()
+                } else if let Some(s) = panic_err.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "An unexpected error occurred while processing your message".to_string()
+                };
+                tracing::error!(job_id = %claimed_id, panic = %msg, "worker: turn job panicked");
+                let _ = queue::mark_failed(&turns.pool, claimed_id, attempt, &msg).await;
+
+                let error_msg = format!("Turn error: {}", msg);
+                let inserted: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
+                    "INSERT INTO messages (session_id, sender_channel_identity_id, content, is_notice) VALUES ($1, NULL, $2, true) RETURNING id"
+                )
+                .bind(session_id)
+                .bind(&error_msg)
+                .fetch_one(&turns.pool)
+                .await;
+                if let Ok(message_id) = inserted {
+                    let _ = turns.mqtt.publish(session_id, &StreamEnvelope::MessageCreated { message_id }).await;
+                }
+                let _ = turns.mqtt.publish(session_id, &StreamEnvelope::TurnFailed {
+                    turn_job_id: claimed_id,
+                    error: error_msg,
+                }).await;
+            }
+            finished.notify_one();
+        });
+    }
+
+    loop {
+        let Some(slot) = slots.try_take(nomi_turn::concurrency(lane).await) else {
+            break;
+        };
+        let claimed = match nomi_turn::approval::claim_next(&turns.pool, lane).await {
+            Ok(Some(job)) => job,
+            Ok(None) => break,
+            Err(e) => {
+                tracing::error!(error = %e, "worker: failed to claim next approval resume");
+                break;
+            }
+        };
+
+        let turns = turns.clone();
+        let finished = finished.clone();
+        tokio::spawn(async move {
+            let _slot = slot;
+            run_approval_resume(&turns, claimed).await;
+            finished.notify_one();
+        });
+    }
+}
+
 async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::ClaimedApprovalResume) {
+    let lease = queue::keep_lease(&turns.pool, Jobs::Approvals, claimed.id, claimed.attempt);
     let session_id: Result<Uuid, sqlx::Error> = sqlx::query_scalar("SELECT session_id FROM messages WHERE id = $1")
         .bind(claimed.message_id)
         .fetch_one(&turns.pool)
@@ -166,7 +189,7 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
         Ok(id) => id,
         Err(e) => {
             tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve session_id for approval resume");
-            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, claimed.attempt, &e.to_string()).await;
             return;
         }
     };
@@ -181,12 +204,12 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
         Ok(id) => id,
         Err(e) => {
             tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve user_id for approval resume");
-            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, claimed.attempt, &e.to_string()).await;
             return;
         }
     };
 
-    let handle = std::panic::AssertUnwindSafe(async {
+    let handle = std::panic::AssertUnwindSafe(Box::pin(async {
         let (provider, embedding_provider) = tokio::join!(
             nomi_server::bootstrap::build_llm_provider_for_turn(
                 &turns.pool,
@@ -212,11 +235,12 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
             &claimed.extras,
         )
         .await
-    });
+    }));
 
-    match handle.catch_unwind().await {
+    let Some(ended) = lease.while_held(Box::pin(handle.catch_unwind())).await else { return };
+    match ended {
         Ok(Ok(outcome)) => {
-            let _ = nomi_turn::approval::mark_completed(&turns.pool, claimed.id).await;
+            let _ = nomi_turn::approval::mark_completed(&turns.pool, claimed.id, claimed.attempt).await;
             let _ = turns
                 .mqtt
                 .publish(
@@ -227,11 +251,12 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
             if let Some(message_id) = outcome.message_id {
                 nomi_server::user_events::announce_chat_reply(&turns.pool, &turns.mqtt, user_id, outcome.session_id, message_id, &outcome.reply);
             }
+            finish_build_in_chat(&turns.pool, outcome.session_id).await;
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, outcome.session_id, user_id, nomi_turn::activity::Ended::Completed).await;
             tracing::info!(resume_id = %claimed.id, "worker: approval resume completed");
         }
         Ok(Err(e)) => {
-            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, claimed.attempt, &e.to_string()).await;
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
             let _ = turns
                 .mqtt
@@ -251,7 +276,7 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
                 "Internal error in approval resume".to_string()
             };
             tracing::error!(resume_id = %claimed.id, panic = %msg, "worker: approval resume panicked");
-            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &msg).await;
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, claimed.attempt, &msg).await;
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
             let _ = turns
                 .mqtt
@@ -275,39 +300,33 @@ struct Turns {
     catalog: std::sync::Arc<nomi_agent_core::ToolCatalog>,
 }
 
-/// Turns that may run at once unless Admin → Configuration (or `TURN_CONCURRENCY`) says.
-const DEFAULT_TURN_CONCURRENCY: u64 = 4;
-
-/// How many turns may run at once.
-async fn turn_concurrency() -> usize {
-    let agent_loop = nomi_settings::config::current(&nomi_settings::config::AGENT_LOOP).await;
-    agent_loop.number("turn_concurrency").unwrap_or(DEFAULT_TURN_CONCURRENCY) as usize
-}
-
 /// The turns running now, against a limit that can change between claims (a semaphore's can't
 /// shrink while its permits are out).
 #[derive(Clone, Default)]
 struct Slots(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 /// One running turn's place; dropping it frees the place.
-struct Slot(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+struct Slot {
+    running: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    _working: handover::Working,
+}
 
 impl Slots {
     fn try_take(&self, limit: usize) -> Option<Slot> {
         use std::sync::atomic::Ordering;
         self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |running| (running < limit).then_some(running + 1)).ok()?;
-        Some(Slot(self.0.clone()))
+        Some(Slot { running: self.0.clone(), _working: handover::working() })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        self.running.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
     }
 }
 
 /// Runs one claimed turn and records how it ended.
-async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
+async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob, lease: &queue::KeptLease) {
     let user_id: Result<Uuid, sqlx::Error> =
         sqlx::query_scalar("SELECT user_id FROM channel_identities WHERE id = $1")
             .bind(claimed.sender_channel_identity_id)
@@ -317,7 +336,7 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
         Ok(id) => id,
         Err(e) => {
             tracing::error!(error = %e, job_id = %claimed.id, "worker: failed to resolve user_id for claimed job");
-            let _ = queue::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            let _ = queue::mark_failed(&turns.pool, claimed.id, claimed.attempt, &e.to_string()).await;
             let _ = turns.mqtt.publish(claimed.session_id, &StreamEnvelope::TurnFailed {
                 turn_job_id: claimed.id,
                 error: format!("Failed to resolve sender identity: {}", e),
@@ -340,7 +359,7 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
         build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)),
     );
 
-    let result = nomi_turn::process_turn(
+    let turn = Box::pin(nomi_turn::process_turn(
         &turns.pool,
         &turns.mqtt,
         turns.s3.as_ref(),
@@ -353,12 +372,15 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
         claimed.sender_channel_identity_id,
         user_id,
         &claimed.text,
-    )
-    .await;
+    ));
+    let Some(result) = lease.while_held(turn).await else { return };
 
     match result {
         Ok(outcome) => {
-            let _ = queue::mark_completed(&turns.pool, claimed.id).await;
+            if matches!(queue::mark_completed(&turns.pool, claimed.id, claimed.attempt).await, Ok(false)) {
+                return;
+            }
+            finish_build_in_chat(&turns.pool, claimed.session_id).await;
             let _ = turns.mqtt
                 .publish(
                     claimed.session_id,
@@ -366,19 +388,39 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob) {
                 )
                 .await;
             nomi_server::ask_built::announce(&turns.pool, &turns.mqtt, claimed.id, claimed.session_id).await;
-            if let Some(message_id) = outcome.message_id {
+            let own_fix = queue::is_own_fix(&turns.pool, claimed.id).await.unwrap_or(false);
+            if let (Some(message_id), false) = (outcome.message_id, own_fix) {
                 nomi_server::user_events::announce_chat_reply(&turns.pool, &turns.mqtt, user_id, claimed.session_id, message_id, &outcome.reply);
             }
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, claimed.session_id, user_id, nomi_turn::activity::Ended::Completed).await;
             tracing::info!(job_id = %claimed.id, reply_len = outcome.reply.len(), "worker: turn job completed");
         }
+        Err(TurnError::HandedOver) => {
+            if let Err(e) = queue::give_back(&turns.pool, Jobs::Turns, claimed.id, claimed.attempt).await {
+                tracing::warn!(job_id = %claimed.id, error = %e, "worker: couldn't hand the turn over; its lease will");
+            }
+        }
         Err(e) => {
             // process_turn already published TurnFailed and recorded the agent_events row
             // internally (see turn::process_turn) — this only updates the job's own status.
-            let _ = queue::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            let _ = queue::mark_failed(&turns.pool, claimed.id, claimed.attempt, &e.to_string()).await;
             nomi_turn::activity::announce(&turns.pool, &turns.mqtt, claimed.session_id, user_id, nomi_turn::activity::Ended::Failed).await;
             tracing::warn!(job_id = %claimed.id, error = %e, "worker: turn job failed");
         }
+    }
+}
+
+async fn finish_build_in_chat(pool: &PgPool, session_id: Uuid) {
+    let settled = nomi_turn::activity::chat_activity(pool, session_id, nomi_turn::activity::Ended::Completed).await;
+    if !matches!(settled, Ok(Some(nomi_realtime::UserEnvelope::ChatActivity { waiting: None, .. }))) {
+        return;
+    }
+    let finished = match pool.acquire().await {
+        Ok(mut conn) => nomi_agent_coding::report::finish_chat_build(&mut conn, session_id).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = finished {
+        tracing::warn!(%session_id, error = %e, "worker: couldn't tell whether the build in this chat is done");
     }
 }
 

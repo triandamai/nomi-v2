@@ -12,6 +12,7 @@
 	let { data, form } = $props();
 
 	const LISTS = [
+		{ group: 'uses', hint: 'Pick one or two: what a person does on this screen.' },
 		{ group: 'styles', hint: 'Pick every one that is clearly true.' },
 		{ group: 'topics', hint: 'Pick only what it is really about.' },
 		{ group: 'moves', hint: 'Leave empty when none fits.' },
@@ -21,6 +22,13 @@
 	const start = $derived(form?.edit ?? ref);
 	let saving = $state(false);
 	let scroller = $state<HTMLDivElement>();
+
+	const READABLE_CHOICES = [
+		{ value: '', label: 'Not checked' },
+		{ value: 'yes', label: 'Yes' },
+		{ value: 'partly', label: 'Partly' },
+		{ value: 'no', label: 'No screen in it' },
+	];
 
 	const choices = (group: GroupKey) => GROUPS[group].options.map(({ key, label }) => ({ value: key, label }));
 </script>
@@ -58,10 +66,12 @@
 					<Input name="title" label="Title" value={start.title} maxlength={80} required />
 					<Textarea name="take" label="Take" value={start.take} rows={2} maxlength={300} />
 					<Textarea name="skip" label="Skip" value={start.skip} rows={2} maxlength={300} />
+					<Textarea name="note" label="How it is built" value={start.note} rows={8} maxlength={3000} />
 					<div class="selects">
 						<Select name="kind" label={GROUPS.kind.label} options={choices('kind')} value={start.kind} />
 						<Select name="subject" label={GROUPS.subject.label} options={choices('subject')} value={start.subject} />
 						<Select name="character" label={GROUPS.character.label} options={choices('character')} value={start.character} />
+						<Select name="readable" label="Can the screen be read?" options={READABLE_CHOICES} value={start.readable} />
 					</div>
 				</div>
 			</div>
@@ -125,7 +135,7 @@
 
 	.selects {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 12px;
 	}
 

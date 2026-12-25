@@ -47,7 +47,7 @@ test('a reply’s table, chart, decision, code, boundary and an unknown view are
 	await expect(thread.getByText(REPLY)).toHaveCount(2);
 });
 
-test('clarifying questions are answered in the card, and the answers go as the next message', async ({ page, context }) => {
+test('a clarifying question is answered in the message box, and the answer goes as the next message', async ({ page, context }) => {
 	const { account, sessionId } = await chatAfter('Bikin anggaran bulanan');
 	await seedReply(sessionId, {
 		content: '',
@@ -58,11 +58,9 @@ test('clarifying questions are answered in the card, and the answers go as the n
 	await page.goto(`/chat/${sessionId}`, { waitUntil: 'networkidle' });
 
 	const thread = page.getByRole('main');
-	await expect(thread.getByText('Two things first')).toBeVisible();
-	await thread.getByRole('radio', { name: /October/ }).click();
-	await thread.getByRole('button', { name: /Next|Review|Make the plan|Send/ }).first().click();
+	await page.getByRole('region', { name: 'Which month?' }).getByRole('button', { name: 'October' }).click();
 	await expect(thread.getByRole('paragraph').filter({ hasText: /^Which month\? October$/ })).toBeVisible();
-	await expect(thread.getByRole('button', { name: /Answered 1 question/ })).toBeVisible();
+	await expect(thread.getByRole('button', { name: /Asked 1 question/ })).toBeVisible();
 	await expect(thread.getByText(REPLY)).toHaveCount(2);
 	const messages = (await (await api(account, `/api/sessions/${sessionId}/messages`)).json()) as { messages: { sender: string; content: string }[] };
 	expect(messages.messages.some((message) => message.sender === 'user' && message.content === 'Which month? October')).toBe(true);

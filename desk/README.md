@@ -56,7 +56,7 @@ and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 default), and suggests the next version. Cutting a branch deploys nothing. Work reaches these
 branches by pull request, and CI runs on them.
 
-**Releases** lets you choose the app (`Nomi`, `Desk`, or `Native app`), pick `Staging` or `Release`,
+**Releases** lets you choose the app (`Nomi`, `Desk`, `Native app`, `Refs`, or `Gallery`), pick `Staging` or `Release`,
 then pick the branch. Desk drafts the notes since the previous tag of the same app and environment,
 you edit them, then publish creates the tag and the GitHub release:
 
@@ -65,10 +65,15 @@ you edit them, then publish creates the tag and the GitHub release:
   Hotfix after a production release already exists) and deploys production (`release.yml`). Initial
   production releases automatically cut the next `staging/X.Y.(Z+1)` release candidate branch (for
   example `0.1.37` creates `staging/0.1.38`).
-- **Desk:** a `staging/*` branch gets `desk-vX.Y.Z-stagingN`, and a `release/*` branch gets
+- **Desk:** production only. A `release/*` branch gets
   `desk-vX.Y.Z` (or `desk-vX.Y.Z.patchN` / `desk-vX.Y.Z.hotfixN` when choosing Patch or Hotfix after
   a production Desk release already exists). Those tags trigger `desk-release.yml`, deploying Desk
   on its own without rebuilding the rest of the stack.
+- **Refs:** the Sora references library (`refs/`). A `release/*` branch gets `refs-vX.Y.Z` (or
+  `.patchN` / `.hotfixN`), which runs `refs-release.yml`. It has no staging site, so staging branches
+  can't be picked. A Nomi production release deploys it too.
+- **Gallery:** the design-system gallery. Tags follow Desk's with a `gallery-v` prefix and run
+  `gallery-release.yml`. Production only; a Nomi production release deploys it too.
 - **Native app:** picks a `staging/*` or `release/*` branch, a build type (`Release` or `Debug`), and
   a version (`X.Y.Z`, minor and patch up to 99). Publishing tags `native-vX.Y.Z-stagingN[-debug]`
   (staging) or `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`, which builds
@@ -136,6 +141,6 @@ DESK_TEST_DATABASE_URL=postgres://desk:desk@localhost:5433/desk_test npm test   
 
 ## Deploy (Shipyard)
 
-`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, `npm run build`, and Docker image build verification (`desk/Dockerfile`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which builds and pushes the `desk` Docker image to the Shipyard registry (`desk:staging` for `-staging*` tags, `desk:latest` for production tags) and triggers the Shipyard deploy webhook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` / `SHIPYARD_DESK_DEPLOY_HOOK`).
+`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, `npm run build`, and Docker image build verification (`desk/Dockerfile`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which builds and pushes the `desk` Docker image to the Shipyard registry (`desk:latest`) and triggers the Shipyard deploy webhook (`SHIPYARD_DESK_DEPLOY_HOOK`). Desk has no staging site.
 
 Health check: `GET /health`.

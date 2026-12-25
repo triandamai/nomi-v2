@@ -148,6 +148,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("message_feedback", "user_id", "ratings they gave"),
     erase("background_tasks", "user_id", "work the crew did for them"),
     erase("chat_shares", "created_by", "links they shared"),
+    erase("preview_shares", "created_by", "links they shared"),
     erase("attachments", "user_id", "their files and voice notes (and the stored files)"),
     erase("attachment_uploads", "user_id", "uploads in progress"),
     erase("design_briefs", "user_id", PERSONAL),
@@ -191,8 +192,10 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("project_issues", "queued_by", WHO_DID_IT),
     keep("project_publishes", "created_by", WHO_DID_IT),
     keep("project_versions", "user_id", WHO_DID_IT),
+    keep("project_hand_edits", "user_id", WHO_DID_IT),
     keep("project_secrets", "updated_by", WHO_DID_IT),
     keep("project_domains", "created_by", WHO_DID_IT),
+    keep("project_databases", "created_by", WHO_DID_IT),
     keep("agent_permissions", "decided_by", WHO_DID_IT),
     keep("publish_requests", "requested_by", "a living workspace's project history (the erased projects' go with them)"),
     keep("publish_requests", "decided_by", WHO_DID_IT),
@@ -303,7 +306,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step(
         "erasure_cleanups",
         "INSERT INTO erasure_cleanups (kind, target) SELECT 'project_prefix', v.prefix FROM erase_projects e, \
-         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
+         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('artifacts/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
     ),
     step(
         "erasure_cleanups",
@@ -371,6 +374,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("design_reviews", "DELETE FROM design_reviews t WHERE t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id)"),
     step("design_memory_lessons", "DELETE FROM design_memory_lessons WHERE user_id = $1"),
     step("chat_shares", "DELETE FROM chat_shares WHERE created_by = $1"),
+    step("preview_shares", "DELETE FROM preview_shares WHERE created_by = $1"),
     step("message_feedback", "DELETE FROM message_feedback WHERE user_id = $1"),
     step("attachment_uploads", "DELETE FROM attachment_uploads WHERE user_id = $1"),
     step("memory_items", "DELETE FROM memory_items WHERE user_id = $1"),
@@ -693,6 +697,9 @@ mod tests {
     fn project_files_are_queued_under_the_prefixes_projects_use() {
         let queued = ERASE_STEPS.iter().find(|s| s.sql.contains("'project_prefix'")).unwrap();
         assert!(queued.sql.contains(&format!("'{}/' || e.id::text", nomi_agent_coding::files::VERSION_BLOBS_PREFIX)));
+        for prefix in ["publishes", "artifacts"] {
+            assert!(queued.sql.contains(&format!("'{prefix}/' || e.id::text")), "{prefix}");
+        }
     }
 
     #[test]

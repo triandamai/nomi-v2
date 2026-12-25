@@ -53,6 +53,8 @@ fn config(mode: ReaperMode) -> SandboxConfig {
         starts_per_hour: GENEROUS_LIMIT,
         monthly_minutes_per_user: GENEROUS_LIMIT,
         reaper_mode: mode,
+        lanes: 4,
+        warm_min: 1,
     }
 }
 

@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::pool::PoolConnection;
-use sqlx::{PgConnection, Postgres};
+use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::CommandStatus;
 use nomi_agent_core::prompts::{RUN_COMMAND_DESCRIPTION, SANDBOX_FAILED, SANDBOX_STARTING};
-use nomi_agent_core::sandbox_ops::{NoSandboxOps, SandboxOps, WakeOutcome};
+use nomi_agent_core::sandbox_ops::{SandboxOps, WakeOutcome};
+use nomi_agent_core::Db;
 use nomi_llm::ToolDefinition;
 
 use crate::files::owned_project_id;
@@ -141,103 +142,136 @@ pub fn tail(output: &str, max: usize) -> &str {
     &output[start..]
 }
 
-pub async fn run_command(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: Value) -> Result<String, String> {
-    run_command_with(conn, &NoSandboxOps, user_id, input).await
+struct WaitingRun {
+    id: Uuid,
+    in_sandbox: bool,
+    timeout: Duration,
+    started: Instant,
+    looks: u32,
 }
 
-/// Queues a validated command in `project_runs` and waits until the active runtime (either the
-/// browser WebContainer or a remote sandbox worker) finishes it or goes offline.
-pub async fn queue_and_wait_run(
-    conn: &mut PgConnection,
-    project_id: Uuid,
-    words: &[String],
-    timeout: Duration,
-    in_sandbox: bool,
-) -> Result<CommandStatus, String> {
-    let run_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO project_runs (project_id, command, args, files_version) \
-         SELECT $1, $2, $3, files_version FROM projects WHERE id = $1 RETURNING id",
-    )
-    .bind(project_id)
-    .bind(&words[0])
-    .bind(json!(&words[1..]))
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
-
-    if in_sandbox {
-        let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
-            .bind(project_id.to_string())
-            .execute(&mut *conn)
-            .await;
+impl WaitingRun {
+    async fn queue(conn: &mut PgConnection, project_id: Uuid, words: &[String], timeout: Duration, in_sandbox: bool) -> Result<Self, String> {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO project_runs (project_id, command, args, files_version) \
+             SELECT $1, $2, $3, files_version FROM projects WHERE id = $1 RETURNING id",
+        )
+        .bind(project_id)
+        .bind(&words[0])
+        .bind(json!(&words[1..]))
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+        if in_sandbox {
+            let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)").bind(project_id.to_string()).execute(&mut *conn).await;
+        }
+        let timeout = Duration::from_secs(timeout.as_secs().clamp(10, MAX_TIMEOUT_SECS));
+        Ok(Self { id, in_sandbox, timeout, started: Instant::now(), looks: 0 })
     }
 
-    let timeout_secs = timeout.as_secs().clamp(10, MAX_TIMEOUT_SECS);
-    let timeout = Duration::from_secs(timeout_secs);
-    let started = Instant::now();
-    let mut attempt: u32 = 0;
-    loop {
-        tokio::time::sleep(poll_delay(attempt)).await;
-        attempt = attempt.saturating_add(1);
+    async fn pause(&mut self) {
+        tokio::time::sleep(poll_delay(self.looks)).await;
+        self.looks = self.looks.saturating_add(1);
+    }
+
+    async fn look(&self, conn: &mut PgConnection) -> Result<Option<CommandStatus>, String> {
         let (status, exit_code, output, online): (String, Option<i32>, Option<String>, bool) = sqlx::query_as(
             "SELECT r.status, r.exit_code, r.output, \
                  CASE WHEN $3 THEN COALESCE((SELECT s.state = 'running' FROM project_sandboxes s WHERE s.project_id = p.id), false) \
                  ELSE COALESCE(p.runner_seen_at > now() - make_interval(secs => $2), false) END \
              FROM project_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = $1",
         )
-        .bind(run_id)
+        .bind(self.id)
         .bind((RUNNER_FRESH_SECS + 15) as f64)
-        .bind(in_sandbox)
+        .bind(self.in_sandbox)
         .fetch_one(&mut *conn)
         .await
         .map_err(|e| e.to_string())?;
-        match status.as_str() {
-            "done" | "failed" => {
-                let output = output.unwrap_or_default();
-                let shown = tail(&output, OUTPUT_SHOWN);
-                let output_truncated = shown.len() < output.len();
-                return Ok(CommandStatus::Completed {
-                    exit_code,
-                    output: shown.to_string(),
-                    output_truncated,
-                });
-            }
-            _ if !online || started.elapsed() > timeout => {
-                sqlx::query("UPDATE project_runs SET status = 'timed_out', finished_at = now() WHERE id = $1 AND status IN ('pending', 'running')")
-                    .bind(run_id)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                return Ok(if online {
-                    CommandStatus::TimedOut { timeout_secs }
-                } else {
-                    CommandStatus::StoppedMidRun { remote_sandbox: in_sandbox }
-                });
-            }
-            _ => {}
+        if matches!(status.as_str(), "done" | "failed") {
+            let output = output.unwrap_or_default();
+            let shown = tail(&output, OUTPUT_SHOWN);
+            return Ok(Some(CommandStatus::Completed { exit_code, output: shown.to_string(), output_truncated: shown.len() < output.len() }));
+        }
+        if online && self.started.elapsed() <= self.timeout {
+            return Ok(None);
+        }
+        sqlx::query("UPDATE project_runs SET status = 'timed_out', finished_at = now() WHERE id = $1 AND status IN ('pending', 'running')")
+            .bind(self.id)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(Some(match online {
+            true => CommandStatus::TimedOut { timeout_secs: self.timeout.as_secs() },
+            false => CommandStatus::StoppedMidRun { remote_sandbox: self.in_sandbox },
+        }))
+    }
+}
+
+struct AskedCommand {
+    project_id: Uuid,
+    line: String,
+    words: Vec<String>,
+    timeout: Duration,
+}
+
+impl AskedCommand {
+    async fn read(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: &Value) -> Result<Self, String> {
+        let project_id = owned_project_id(conn, user_id, input).await?;
+        let line = input.get("command").and_then(|v| v.as_str()).ok_or("command is required")?;
+        let timeout = input.get("timeout_seconds").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(10, MAX_TIMEOUT_SECS);
+        Ok(Self { project_id, line: line.to_string(), words: parse_command(line)?, timeout: Duration::from_secs(timeout) })
+    }
+}
+
+pub async fn run_command(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: Value) -> Result<String, String> {
+    let asked = AskedCommand::read(conn, user_id, &input).await?;
+    if !runner_online(conn, asked.project_id).await.map_err(|e| e.to_string())? {
+        return Ok(NOT_OPEN.to_string());
+    }
+    let mut run = WaitingRun::queue(conn, asked.project_id, &asked.words, asked.timeout, false).await?;
+    loop {
+        run.pause().await;
+        if let Some(status) = run.look(conn).await? {
+            return Ok(status.format_for_agent(&asked.line));
+        }
+    }
+}
+
+pub async fn queue_and_wait_run(pool: &PgPool, project_id: Uuid, words: &[String], timeout: Duration, in_sandbox: bool) -> Result<CommandStatus, String> {
+    let mut run = {
+        let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+        WaitingRun::queue(&mut conn, project_id, words, timeout, in_sandbox).await?
+    };
+    loop {
+        run.pause().await;
+        let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+        if let Some(status) = run.look(&mut conn).await? {
+            return Ok(status);
         }
     }
 }
 
 /// `run_command`, where a project that runs in a sandbox wakes it and waits for it instead of
 /// needing its page open in the browser; the run is queued and waited for the same way.
-pub async fn run_command_with(conn: &mut PoolConnection<Postgres>, sandbox: &dyn SandboxOps, user_id: Uuid, input: Value) -> Result<String, String> {
-    let project_id = owned_project_id(conn, user_id, &input).await?;
-    let line = input.get("command").and_then(|v| v.as_str()).ok_or("command is required")?;
-    let words = parse_command(line)?;
-    let timeout = input.get("timeout_seconds").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(10, MAX_TIMEOUT_SECS);
-    let in_sandbox = sandbox.uses_sandbox(project_id).await;
+pub async fn run_command_with(db: &mut Db, sandbox: &dyn SandboxOps, user_id: Uuid, input: Value) -> Result<String, String> {
+    let asked = AskedCommand::read(db.conn().await.map_err(|e| e.to_string())?, user_id, &input).await?;
+    db.rest();
+    let in_sandbox = sandbox.uses_sandbox(asked.project_id).await;
     if in_sandbox {
-        match sandbox.wake_and_wait(project_id, SANDBOX_START_WAIT).await {
+        match sandbox.wake_and_wait(asked.project_id, SANDBOX_START_WAIT).await {
             WakeOutcome::Running => {}
             WakeOutcome::Starting => return Ok(SANDBOX_STARTING.to_string()),
             WakeOutcome::Failed(why) => return Ok(SANDBOX_FAILED.replace("{why}", &why)),
         }
-    } else if !runner_online(conn, project_id).await.map_err(|e| e.to_string())? {
-        return Ok(NOT_OPEN.to_string());
+    } else {
+        let open = runner_online(db.conn().await.map_err(|e| e.to_string())?, asked.project_id).await.map_err(|e| e.to_string())?;
+        db.rest();
+        if !open {
+            return Ok(NOT_OPEN.to_string());
+        }
     }
-    let status = queue_and_wait_run(&mut **conn, project_id, &words, Duration::from_secs(timeout), in_sandbox).await?;
-    Ok(status.format_for_agent(line))
+    let status = queue_and_wait_run(db.pool(), asked.project_id, &asked.words, asked.timeout, in_sandbox).await?;
+    Ok(status.format_for_agent(&asked.line))
 }
 
 #[derive(Debug, Serialize)]
@@ -336,6 +370,7 @@ pub struct BuildState {
     pub planned: bool,
     /// Work of Koda's in its chat has ended before (finished, failed or stopped).
     pub build_ended: bool,
+    pub build_first: bool,
 }
 
 impl BuildState {
@@ -344,17 +379,19 @@ impl BuildState {
     /// while it is still being planned, designed or first built. A project brought in from
     /// elsewhere previews as it always did.
     pub fn ready_to_preview(self) -> bool {
-        !self.planned || self.build_ended
+        self.build_first || !self.planned || self.build_ended
     }
 }
 
 /// `BuildState` for a project as things are saved now.
 pub async fn build_state(conn: &mut PgConnection, project_id: Uuid) -> Result<BuildState, sqlx::Error> {
-    let (planned, build_ended): (bool, bool) = sqlx::query_as(
+    let (planned, build_ended, build_first): (bool, bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS(SELECT 1 FROM agent_plans a WHERE a.session_id = p.session_id) \
              OR EXISTS(SELECT 1 FROM agent_sessions s WHERE s.session_id = p.session_id AND s.agent_type = $3), \
            EXISTS(SELECT 1 FROM agent_delegations d WHERE d.session_id = p.session_id AND d.target_agent_type = $2 AND d.status NOT IN ('pending', 'claimed', 'processing')) \
+             OR p.status = 'ready', \
+           p.build_order = 'build_first' \
          FROM projects p WHERE p.id = $1",
     )
     .bind(project_id)
@@ -362,7 +399,7 @@ pub async fn build_state(conn: &mut PgConnection, project_id: Uuid) -> Result<Bu
     .bind(nomi_agent_core::crew::PLANNING_AGENT_TYPE)
     .fetch_one(conn)
     .await?;
-    Ok(BuildState { planned, build_ended })
+    Ok(BuildState { planned, build_ended, build_first })
 }
 
 /// What to hand Koda after a failed check: the chat it belongs to and the task.
@@ -398,10 +435,13 @@ pub async fn record_check(conn: &mut PgConnection, project_id: Uuid, files_versi
         return Ok(None);
     }
     let busy: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'processing'))",
+        "SELECT EXISTS(SELECT 1 FROM agent_delegations WHERE session_id = $1 AND target_agent_type = $2 AND status IN ('pending', 'processing')) \
+         OR EXISTS(SELECT 1 FROM turn_jobs j JOIN projects p ON p.session_id = j.session_id \
+                   WHERE p.id = $3 AND p.build_order = 'build_first' AND j.mode = 'build' AND j.status IN ('pending', 'processing'))",
     )
     .bind(session_id)
     .bind(CODING_AGENT_TYPE)
+    .bind(project_id)
     .fetch_one(&mut *conn)
     .await?;
     if busy {
@@ -424,14 +464,19 @@ mod tests {
 
     #[test]
     fn a_project_the_crew_is_building_previews_only_after_kodas_first_build() {
-        assert!(!BuildState { planned: true, build_ended: false }.ready_to_preview(), "still planned, designed or first built");
-        assert!(BuildState { planned: true, build_ended: true }.ready_to_preview(), "his first build ended; later changes keep it");
+        assert!(!BuildState { planned: true, build_ended: false, build_first: false }.ready_to_preview(), "still planned, designed or first built");
+        assert!(BuildState { planned: true, build_ended: true, build_first: false }.ready_to_preview(), "his first build ended; later changes keep it");
+    }
+
+    #[test]
+    fn a_project_koda_builds_first_previews_from_the_start() {
+        assert!(BuildState { planned: true, build_ended: false, build_first: true }.ready_to_preview());
     }
 
     #[test]
     fn a_project_brought_in_from_elsewhere_previews_as_it_always_did() {
-        assert!(BuildState { planned: false, build_ended: false }.ready_to_preview());
-        assert!(BuildState { planned: false, build_ended: true }.ready_to_preview());
+        assert!(BuildState { planned: false, build_ended: false, build_first: false }.ready_to_preview());
+        assert!(BuildState { planned: false, build_ended: true, build_first: false }.ready_to_preview());
     }
 
     #[test]
@@ -529,8 +574,7 @@ mod tests {
             }
         });
         let ops = FakeSandbox::new(true, WakeOutcome::Running);
-        let mut conn = pool.acquire().await.unwrap();
-        let out = run_command_with(&mut conn, &ops, user_id, input(project_id)).await.unwrap();
+        let out = run_command_with(&mut Db::new(&pool), &ops, user_id, input(project_id)).await.unwrap();
         worker.await.unwrap();
         assert_eq!(out, "$ npm run check\nexit code 0\nok");
         assert_eq!(*ops.woken.lock().unwrap(), [SANDBOX_START_WAIT]);
@@ -539,11 +583,10 @@ mod tests {
     #[sqlx::test(migrations = "../../migrations")]
     async fn start_wait_expiry_returns_the_starting_message_not_not_open(pool: sqlx::PgPool) {
         let (user_id, project_id) = seed(&pool).await;
-        let mut conn = pool.acquire().await.unwrap();
-        let out = run_command_with(&mut conn, &FakeSandbox::new(true, WakeOutcome::Starting), user_id, input(project_id)).await.unwrap();
+        let out = run_command_with(&mut Db::new(&pool), &FakeSandbox::new(true, WakeOutcome::Starting), user_id, input(project_id)).await.unwrap();
         assert_eq!(out, SANDBOX_STARTING);
         assert_ne!(out, NOT_OPEN);
-        let failed = run_command_with(&mut conn, &FakeSandbox::new(true, WakeOutcome::Failed("no capacity".into())), user_id, input(project_id)).await.unwrap();
+        let failed = run_command_with(&mut Db::new(&pool), &FakeSandbox::new(true, WakeOutcome::Failed("no capacity".into())), user_id, input(project_id)).await.unwrap();
         assert!(failed.contains("no capacity") && failed != NOT_OPEN, "{failed}");
         let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_runs").fetch_one(&pool).await.unwrap();
         assert_eq!(queued, 0, "nothing was queued for a sandbox that isn't up");
@@ -555,7 +598,7 @@ mod tests {
         sqlx::query("UPDATE projects SET runtime = 'browser' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
         let ops = FakeSandbox::new(false, WakeOutcome::Running);
         let mut conn = pool.acquire().await.unwrap();
-        let out = run_command_with(&mut conn, &ops, user_id, input(project_id)).await.unwrap();
+        let out = run_command_with(&mut Db::new(&pool), &ops, user_id, input(project_id)).await.unwrap();
         assert_eq!(out, NOT_OPEN);
         assert!(ops.woken.lock().unwrap().is_empty(), "a browser project never wakes a sandbox");
         assert_eq!(run_command(&mut conn, user_id, input(project_id)).await.unwrap(), NOT_OPEN);

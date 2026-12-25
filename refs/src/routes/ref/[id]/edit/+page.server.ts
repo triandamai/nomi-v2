@@ -13,6 +13,9 @@ const editFrom = (form: FormReader): RefEdit => ({
 	styles: form.list('styles'),
 	topics: form.list('topics'),
 	moves: form.list('moves'),
+	uses: form.list('uses'),
+	readable: form.text('readable'),
+	note: form.text('note'),
 });
 
 export const load: PageServerLoad = async ({ params }) => {

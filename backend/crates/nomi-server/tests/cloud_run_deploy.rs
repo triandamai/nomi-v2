@@ -1,0 +1,633 @@
+//! Publishing to Google Cloud Run: image, migrations, a new revision tried before visitors get it,
+//! the Cloudflare address, rollback, going offline and deletion. Google, Cloudflare, the registry
+//! and the build runner are stand-ins; the app's database is each test's own.
+
+#[path = "support/registry.rs"]
+mod registry;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use base64::Engine;
+use http_body_util::BodyExt;
+use nomi_agent_coding::project_file_key;
+use nomi_sandbox::plan::build_archive;
+use nomi_server::app::{build_router, AppState};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+use wiremock::matchers::{any, method, path_regex};
+use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
+
+const JWT_SECRET: &str = "test-secret-do-not-use-in-prod";
+const IMAGES: &str = "asia-southeast2-docker.pkg.dev/nomi-prod/shipyard";
+const ACCESS_TOKEN: &str = "ya29.google-access-token";
+
+#[derive(Default)]
+struct Cloud {
+    url: String,
+    /// Each PATCH of a Cloud Run service, in order: service and body.
+    patches: Vec<(String, Value)>,
+    services: BTreeMap<String, Value>,
+    /// Secret → its versions' values.
+    secrets: BTreeMap<String, Vec<String>>,
+    annotations: BTreeMap<String, Value>,
+    readers: BTreeMap<String, Value>,
+    identities: Vec<String>,
+    deleted: Vec<String>,
+    /// What the app answers at its live and at its check address.
+    live: u16,
+    check: u16,
+    refuses_to_start: bool,
+    /// Google answers nothing but errors.
+    down: bool,
+}
+
+#[derive(Clone)]
+struct Google(Arc<Mutex<Cloud>>);
+
+impl Respond for Google {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let mut cloud = self.0.lock().unwrap();
+        let path = request.url.path().to_string();
+        let verb = request.method.as_str().to_string();
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+        let missing = || ResponseTemplate::new(404).set_body_json(json!({ "error": { "message": "not found" } }));
+        if path == "/token" {
+            return ok(json!({ "access_token": ACCESS_TOKEN, "expires_in": 3600 }));
+        }
+        if cloud.down {
+            return ResponseTemplate::new(503).set_body_json(json!({ "error": { "message": "unavailable" } }));
+        }
+        if let Some(app) = path.strip_prefix("/fly/v1/apps/") {
+            cloud.deleted.push(format!("fly:{app}"));
+            return ResponseTemplate::new(202);
+        }
+        if path.starts_with("/live") {
+            return ResponseTemplate::new(cloud.live);
+        }
+        if path.starts_with("/check") {
+            return ResponseTemplate::new(cloud.check);
+        }
+        if let Some((_, account)) = path.split_once("/serviceAccounts") {
+            if verb == "DELETE" {
+                cloud.deleted.push(account.trim_start_matches('/').to_string());
+                return ok(json!({}));
+            }
+            let id = body["accountId"].as_str().unwrap().to_string();
+            if cloud.identities.contains(&id) {
+                return ResponseTemplate::new(409).set_body_json(json!({ "error": { "message": "exists" } }));
+            }
+            cloud.identities.push(id);
+            return ok(json!({}));
+        }
+        if let Some((_, rest)) = path.split_once("/secrets") {
+            let rest = rest.trim_start_matches('/');
+            if rest.is_empty() {
+                let id = request.url.query_pairs().find(|(k, _)| k == "secretId").unwrap().1.to_string();
+                cloud.secrets.entry(id).or_default();
+                return ok(json!({}));
+            }
+            if let Some(id) = rest.strip_suffix(":setIamPolicy") {
+                cloud.readers.insert(id.to_string(), body["policy"].clone());
+                return ok(json!({}));
+            }
+            if let Some(id) = rest.strip_suffix(":addVersion") {
+                let value = base64::engine::general_purpose::STANDARD.decode(body["payload"]["data"].as_str().unwrap()).unwrap();
+                let versions = cloud.secrets.get_mut(id).unwrap();
+                versions.push(String::from_utf8(value).unwrap());
+                return ok(json!({ "name": format!("projects/1/secrets/{id}/versions/{}", versions.len()) }));
+            }
+            if let Some(id) = rest.strip_suffix("/versions/latest") {
+                return match cloud.secrets.get(id).filter(|v| !v.is_empty()) {
+                    Some(versions) => ok(json!({ "name": format!("projects/1/secrets/{id}/versions/{}", versions.len()) })),
+                    None => missing(),
+                };
+            }
+            if !cloud.secrets.contains_key(rest) {
+                return missing();
+            }
+            return match verb.as_str() {
+                "DELETE" => {
+                    cloud.secrets.remove(rest);
+                    cloud.deleted.push(rest.to_string());
+                    ok(json!({}))
+                }
+                "PATCH" => {
+                    cloud.annotations.insert(rest.to_string(), body["annotations"].clone());
+                    ok(json!({}))
+                }
+                _ => ok(json!({ "annotations": cloud.annotations.get(rest) })),
+            };
+        }
+        let Some((_, service)) = path.split_once("/services/") else { return missing() };
+        let service = service.to_string();
+        match verb.as_str() {
+            "GET" => cloud.services.get(&service).cloned().map_or_else(missing, ok),
+            "DELETE" => {
+                cloud.services.remove(&service);
+                cloud.deleted.push(service);
+                ok(json!({ "name": "operations/1", "done": true, "response": {} }))
+            }
+            _ => {
+                cloud.patches.push((service.clone(), body.clone()));
+                if body.get("template").is_some() && cloud.refuses_to_start {
+                    let why = "Revision is not ready. Logs: https://console.cloud.google.com/logs?project=nomi-prod";
+                    return ok(json!({ "name": "operations/1", "done": true, "error": { "code": 9, "message": why } }));
+                }
+                let url = cloud.url.clone();
+                let mut now = cloud.services.get(&service).cloned().unwrap_or_else(|| json!({ "uri": format!("{url}/live") }));
+                for (field, value) in body.as_object().unwrap() {
+                    now[field] = value.clone();
+                }
+                if let Some(revision) = body["template"]["revision"].as_str() {
+                    now["latestReadyRevision"] = json!(format!("projects/p/locations/l/services/{service}/revisions/{revision}"));
+                }
+                let mut statuses = now["traffic"].clone();
+                for target in statuses.as_array_mut().into_iter().flatten().filter(|t| t.get("tag").is_some()) {
+                    target["uri"] = json!(format!("{url}/check"));
+                }
+                now["trafficStatuses"] = statuses;
+                cloud.services.insert(service, now.clone());
+                ok(json!({ "name": "operations/1", "done": true, "response": now }))
+            }
+        }
+    }
+}
+
+struct World {
+    router: axum::Router,
+    state: AppState,
+    pool: PgPool,
+    token: String,
+    user: Uuid,
+    cloud: Arc<Mutex<Cloud>>,
+    cloudflare: MockServer,
+    _servers: (MockServer, MockServer, registry::Fake),
+}
+
+impl World {
+    async fn new(pool: PgPool) -> Self {
+        let (google, builder, cloudflare, registry) =
+            (MockServer::start().await, MockServer::start().await, MockServer::start().await, registry::Fake::start().await);
+        let cloud = Arc::new(Mutex::new(Cloud { url: google.uri(), live: 200, check: 200, ..Cloud::default() }));
+        Mock::given(any()).respond_with(Google(cloud.clone())).mount(&google).await;
+        Mock::given(any()).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "success": true }))).mount(&cloudflare).await;
+        let tar = build_archive(&[("build/index.js".to_string(), b"export default {};".to_vec()), ("package.json".to_string(), b"{}".to_vec())]).unwrap();
+        let built = json!({ "ok": true, "artifact_tar_b64": base64::engine::general_purpose::STANDARD.encode(&tar), "log_tail": [] });
+        Mock::given(method("POST")).and(path_regex("^/build$")).respond_with(ResponseTemplate::new(200).set_body_json(built)).mount(&builder).await;
+
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: JWT_SECRET.to_string(),
+            http_client: reqwest::Client::new(),
+            settings_key: nomi_test_support::TEST_SETTINGS_KEY,
+            mqtt_broker_host: nomi_test_support::TEST_MQTT_BROKER_HOST.to_string(),
+            mqtt_broker_port: nomi_test_support::TEST_MQTT_BROKER_PORT,
+            s3: None,
+            project_storage: nomi_test_support::test_project_storage(),
+            tool_catalog: Arc::new(nomi_agent_core::ToolCatalog::empty()),
+            email_codes: nomi_server::sign_in_codes::EmailCodes::Off,
+            push: Arc::new(nomi_server::push::NoopPush),
+            shipyard: None,
+        };
+        let router = build_router(state.clone());
+        let account = json!({ "email": "cloud@nomi.test", "password": "correct-password", "org": { "mode": "create", "name": "Kopi" } });
+        send(&router, "POST", "/api/auth/register", "", Some(account)).await;
+        let user = sqlx::query_scalar("UPDATE users SET is_platform_admin = true RETURNING id").fetch_one(&pool).await.unwrap();
+        let (_, session) = send(&router, "POST", "/api/auth/login", "", Some(json!({ "email": "cloud@nomi.test", "password": "correct-password" }))).await;
+        let token = session["access_token"].as_str().unwrap().to_string();
+
+        let key = json!({
+            "type": "service_account",
+            "project_id": "nomi-prod",
+            "private_key": nomi_test_support::rsa_private_key_pem(),
+            "client_email": "deployer@nomi-prod.iam.gserviceaccount.com",
+            "token_uri": format!("{}/token", google.uri()),
+        });
+        let hosting = json!({
+            "provider": "cloud_run",
+            "gcp_service_account_key": key.to_string(),
+            "gcp_region": "asia-southeast2",
+            "gcp_image_repository": IMAGES,
+            "gcp_runtime_image": format!("{}/library/node:22-alpine", registry.host()),
+            "gcp_api_base": google.uri(),
+            "fly_api_token": "fly-token-value", "fly_org_slug": "nomi", "fly_api_base": format!("{}/fly", google.uri()),
+            "cf_account_id": "acc", "cf_api_token": "cf-token-value", "cf_kv_namespace_id": "kv", "cf_api_base": cloudflare.uri(),
+        });
+        let runner = json!({
+            "primary": "shipyard", "boat_enabled": "off", "nirvana_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on",
+            "shipyard_builder_url": builder.uri(), "shipyard_builder_key": "builder-key-value",
+            "shipyard_registry_key": registry::KEY, "shipyard_registry_repository": registry::REPOSITORY,
+        });
+        for (section, values) in [("hosting", hosting), ("build_runner", runner), ("domains", json!({ "apps_base_domain": "apps.nomi.test" }))] {
+            let (status, saved) = send(&router, "PUT", &format!("/api/admin/configuration/{section}"), &token, Some(json!({ "values": values }))).await;
+            assert_eq!(status, StatusCode::OK, "{section}: {saved}");
+        }
+        // Kept the way the Admin page keeps it, for a registry on this computer.
+        sqlx::query(
+            "INSERT INTO app_config (section, field, value) VALUES ('build_runner', 'shipyard_registry_url', $1) \
+             ON CONFLICT (section, field) DO UPDATE SET value = $1",
+        )
+        .bind(&registry.url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        Self { router, state, pool, token, user, cloud, cloudflare, _servers: (google, builder, registry) }
+    }
+
+    async fn call(&self, verb: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        send(&self.router, verb, uri, &self.token, body).await
+    }
+
+    async fn project(&self, name: &str, files: &[(&str, &str)]) -> Uuid {
+        let project: Uuid = sqlx::query_scalar(
+            "WITH s AS (INSERT INTO sessions (org_id, user_id, channel, chat_id) \
+                        SELECT org_id, user_id, 'web', gen_random_uuid()::text FROM memberships WHERE user_id = $1 LIMIT 1 RETURNING id, org_id) \
+             INSERT INTO projects (user_id, org_id, session_id, name, stack, files_version, version) SELECT $1, org_id, id, $2, 'sveltekit', 1, 1 FROM s RETURNING id",
+        )
+        .bind(self.user)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        for (path, content) in files {
+            self.write(project, path, content).await;
+        }
+        project
+    }
+
+    async fn write(&self, project: Uuid, path: &str, content: &str) {
+        self.state.project_storage.put_bytes(&project_file_key(project, path), content.as_bytes().to_vec(), "text/plain").await.unwrap();
+        sqlx::query("INSERT INTO project_files (project_id, path, size_bytes) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(project)
+            .bind(path)
+            .bind(content.len() as i32)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn register_database(&self, project: Uuid) -> String {
+        let name: String = sqlx::query_scalar("SELECT current_database()").fetch_one(&self.pool).await.unwrap();
+        let mut url = reqwest::Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
+        url.set_path(&name);
+        let body = json!({ "resource": "db-1", "pooler_url": format!("{url}?application_name=pooler"), "direct_url": format!("{url}?application_name=direct") });
+        let (status, said) = self.call("PUT", &format!("/api/admin/projects/{project}/databases/production"), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+        format!("{url}?application_name=pooler")
+    }
+
+    /// Publishes and waits: status, address, error and manifest.
+    async fn publish(&self, project: Uuid) -> (Uuid, String, Option<String>, Option<String>, Value) {
+        let (status, started) = self.call("POST", &format!("/api/projects/{project}/deploy/publish"), Some(json!({}))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        let id: Uuid = started["id"].as_str().unwrap().parse().unwrap();
+        for _ in 0..800 {
+            let (status, url, error, manifest): (String, Option<String>, Option<String>, Value) =
+                sqlx::query_as("SELECT status, url, error, manifest FROM project_publishes WHERE id = $1").bind(id).fetch_one(&self.pool).await.unwrap();
+            if status != "running" {
+                return (id, status, url, error, manifest);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the publish never finished");
+    }
+
+    async fn routed(&self) -> Vec<(String, String, Value)> {
+        let seen = self.cloudflare.received_requests().await.unwrap();
+        seen.iter()
+            .filter_map(|r| {
+                let (_, key) = r.url.path().split_once("/values/")?;
+                Some((r.method.to_string(), key.replace("%3A", ":"), serde_json::from_slice(&r.body).unwrap_or(Value::Null)))
+            })
+            .collect()
+    }
+}
+
+async fn send(router: &axum::Router, verb: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let request = Request::builder().method(verb).uri(uri).header("authorization", format!("Bearer {token}")).header("content-type", "application/json");
+    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    let answer = router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+    let status = answer.status();
+    let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes))))
+}
+
+const PACKAGE: (&str, &str) = ("package.json", r#"{"name":"kopi","scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"^3.0.1"}}"#);
+const DRIZZLE: (&str, &str) = ("drizzle.config.ts", "export default { dialect: 'postgresql' };");
+const JOURNAL: (&str, &str) = ("drizzle/meta/_journal.json", r#"{"entries":[{"idx":0,"when":1000,"tag":"0000_orders","breakpoints":true}]}"#);
+const ORDERS: (&str, &str) = ("drizzle/0000_orders.sql", "CREATE TABLE app_orders (id int);");
+
+fn serving(revision: &str) -> Value {
+    json!([{ "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION", "revision": revision, "percent": 100 }])
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_goes_live_moves_forward_only_when_healthy_and_goes_back(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let (status, tested) = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await;
+    assert_eq!((status, &tested["success"]), (StatusCode::OK, &json!(false)), "there are no services to list at this stand-in: {tested}");
+    let project = world.project("Kopi Senja", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    let pooler = world.register_database(project).await;
+    let (status, said) = world.call("PUT", &format!("/api/projects/{project}/secrets/STRIPE_KEY"), Some(json!({ "value": "sk_live_very_secret" }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+
+    let (first, status, url, error, manifest) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    let service = manifest["cloud_run"]["service"].as_str().unwrap().to_string();
+    let first_revision = manifest["cloud_run"]["revision"].as_str().unwrap().to_string();
+    assert_eq!(url.as_deref(), Some(format!("https://{service}.apps.nomi.test").as_str()));
+    assert_eq!(manifest["database"]["migrations_run"], 1);
+    sqlx::query("SELECT 1 FROM app_orders").fetch_optional(&pool).await.expect("the migration ran");
+    assert!(first_revision.starts_with(&service) && service.len() <= 49 && first_revision.len() <= 63);
+
+    {
+        let cloud = world.cloud.lock().unwrap();
+        let (_, sent) = &cloud.patches[0];
+        let container = &sent["template"]["containers"][0];
+        let digest = manifest["oci_image"]["digest"].as_str().unwrap();
+        assert_eq!(container["image"], format!("{IMAGES}/{}@{digest}", registry::REPOSITORY));
+        let env = container["env"].as_array().unwrap();
+        let secret = |name: &str| env.iter().find(|e| e["name"] == name).unwrap_or_else(|| panic!("{name}"))["valueSource"]["secretKeyRef"].clone();
+        let database = secret("DATABASE_URL");
+        assert_eq!(cloud.secrets[database["secret"].as_str().unwrap()], [pooler.clone()], "the app gets the pooler's address");
+        assert_eq!(database["version"], "1");
+        assert_eq!(cloud.secrets[secret("STRIPE_KEY")["secret"].as_str().unwrap()], ["sk_live_very_secret"]);
+        assert_eq!(cloud.identities.len(), 1);
+        let reader = format!("serviceAccount:{}@nomi-prod.iam.gserviceaccount.com", cloud.identities[0]);
+        assert_eq!(cloud.readers.len(), 2);
+        assert!(cloud.readers.values().all(|policy| policy["bindings"][0]["members"] == json!([reader])));
+        assert_eq!(sent["template"]["serviceAccount"], reader.trim_start_matches("serviceAccount:"));
+        assert_eq!(cloud.services[&service]["traffic"], serving(&first_revision), "pinned, so the next one doesn't take over by itself");
+        for value in [&sent.to_string(), &manifest.to_string()] {
+            assert!(!value.contains("application_name") && !value.contains("sk_live"), "no secret's value outside Secret Manager");
+        }
+    }
+    let origin = format!("{}/live", world.cloud.lock().unwrap().url);
+    assert!(world.routed().await.contains(&("PUT".into(), format!("app:{service}"), json!({ "origin": origin }))));
+
+    // A version that answers with errors never gets a visitor.
+    world.cloud.lock().unwrap().check = 500;
+    let (_, status, _, error, _) = world.publish(project).await;
+    assert_eq!(status, "failed");
+    let error = error.unwrap();
+    assert!(!error.contains("500") && error.contains("still live"), "{error}");
+    assert_eq!(world.cloud.lock().unwrap().services[&service]["traffic"], serving(&first_revision));
+
+    world.cloud.lock().unwrap().check = 200;
+    let (_, status, _, error, manifest) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    assert_eq!(manifest["database"]["migrations_run"], 0);
+    let newer = manifest["cloud_run"]["revision"].as_str().unwrap().to_string();
+    {
+        let cloud = world.cloud.lock().unwrap();
+        assert_eq!(cloud.services[&service]["traffic"], serving(&newer));
+        assert!(cloud.secrets.values().all(|versions| versions.len() == 1), "an unchanged secret isn't stored again");
+    }
+
+    let (status, back) = world.call("POST", &format!("/api/projects/{project}/deploy/publishes/{first}/rollback"), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{back}");
+    assert_eq!(back["rollback_of"], first.to_string());
+    {
+        let cloud = world.cloud.lock().unwrap();
+        assert_eq!(cloud.services[&service]["traffic"], serving(&first_revision));
+        assert!(cloud.patches.last().unwrap().1.get("template").is_none(), "going back starts nothing new");
+    }
+    let (status, overview) = world.call("GET", &format!("/api/projects/{project}/deploy"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(overview["app"], service);
+    assert_eq!(overview["url"], format!("https://{service}.apps.nomi.test"));
+    assert!(overview["publishes"][0]["can_roll_back"].as_bool().unwrap());
+    let (status, usage) = world.call("GET", &format!("/api/projects/{project}/deploy/usage"), None).await;
+    assert_eq!((status, &usage["services"][0]["status"]), (StatusCode::OK, &json!("running")));
+    let (status, domain) = world.call("GET", &format!("/api/projects/{project}/domain"), None).await;
+    assert_eq!((status, &domain["hostname"]), (StatusCode::OK, &json!(format!("{service}.apps.nomi.test"))));
+
+    let (status, said) = world.call("DELETE", &format!("/api/projects/{project}/deploy/environments/production"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+    assert_eq!(world.cloud.lock().unwrap().services[&service]["ingress"], "INGRESS_TRAFFIC_NONE");
+    assert!(world.routed().await.contains(&("PUT".into(), format!("app:{service}"), json!({ "origin": origin, "offline": true }))));
+
+    let (status, said) = world.call("DELETE", &format!("/api/projects/{project}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+    let cloud = world.cloud.lock().unwrap();
+    assert!(cloud.services.is_empty() && cloud.secrets.is_empty(), "{:?}", cloud.deleted);
+    assert!(cloud.deleted.iter().any(|gone| gone.starts_with(&cloud.identities[0])));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_that_keeps_data_waits_for_its_own_database(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Data", &[PACKAGE, DRIZZLE]).await;
+    let (status, why) = world.call("POST", &format!("/api/projects/{project}/deploy/publish"), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(why.to_string().contains("database"), "{why}");
+    let publishes: i64 = sqlx::query_scalar("SELECT count(*) FROM project_publishes").fetch_one(&pool).await.unwrap();
+    assert_eq!(publishes, 0);
+    assert!(world.cloud.lock().unwrap().patches.is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_failed_migration_or_a_missing_secret_stops_before_anything_is_deployed(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let broken = world.project("Broken", &[PACKAGE, DRIZZLE, JOURNAL, ("drizzle/0000_orders.sql", "ALTER TABLE nowhere ADD COLUMN x int;")]).await;
+    world.register_database(broken).await;
+    let (_, status, url, error, _) = world.publish(broken).await;
+    assert_eq!((status.as_str(), url), ("failed", None));
+    assert!(error.unwrap().contains("drizzle/0000_orders.sql"));
+
+    let moved = world.project("Moved", &[PACKAGE]).await;
+    sqlx::query("INSERT INTO project_secrets (project_id, name) VALUES ($1, 'STRIPE_KEY')").bind(moved).execute(&pool).await.unwrap();
+    let (_, status, _, error, _) = world.publish(moved).await;
+    assert_eq!(status, "failed");
+    assert!(error.unwrap().contains("STRIPE_KEY"), "it says which one to set again");
+    assert!(world.cloud.lock().unwrap().patches.is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_first_version_that_doesnt_work_isnt_left_online(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("First", &[PACKAGE]).await;
+    world.cloud.lock().unwrap().refuses_to_start = true;
+    let (_, status, url, error, _) = world.publish(project).await;
+    assert_eq!((status.as_str(), url), ("failed", None));
+    let error = error.unwrap();
+    assert!(!error.contains("console.cloud.google.com") && !error.contains("nomi-prod"), "{error}");
+
+    {
+        let mut cloud = world.cloud.lock().unwrap();
+        (cloud.refuses_to_start, cloud.live) = (false, 502);
+    }
+    let (_, status, url, _, manifest) = world.publish(project).await;
+    assert_eq!((status.as_str(), url), ("failed", None));
+    {
+        let mut cloud = world.cloud.lock().unwrap();
+        let service = manifest["cloud_run"]["service"].as_str().unwrap();
+        assert_eq!(cloud.services[service]["ingress"], "INGRESS_TRAFFIC_NONE");
+        cloud.live = 200;
+    }
+    assert!(world.routed().await.is_empty());
+    let (_, status, url, error, _) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    assert!(url.is_some());
+}
+
+async fn drain(world: &World) -> nomi_server::app_cleanup::Pass {
+    nomi_server::app_cleanup::drain(&world.pool, &world.state.http_client, &world.state.settings_key).await.unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_deleted_projects_app_comes_down_even_when_google_was_out_of_reach(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Kopi Senja", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    world.register_database(project).await;
+    let (_, status, _, error, manifest) = world.publish(project).await;
+    assert_eq!((status.as_str(), error), ("succeeded", None));
+    let service = manifest["cloud_run"]["service"].as_str().unwrap().to_string();
+    // Stored after the publish, so no publish ever read it.
+    world.call("PUT", &format!("/api/projects/{project}/secrets/LATER_KEY"), Some(json!({ "value": "later" }))).await;
+
+    // The way closing an account does it: the row goes, and nobody calls the provider.
+    sqlx::query("DELETE FROM projects WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    assert!(world.cloud.lock().unwrap().services.contains_key(&service));
+
+    world.cloud.lock().unwrap().down = true;
+    let pass = drain(&world).await;
+    assert_eq!((pass.done, pass.failed), (0, 1));
+    let (attempts, why): (i32, Option<String>) = sqlx::query_as("SELECT attempts, last_error FROM app_deletions WHERE project_id = $1").bind(project).fetch_one(&pool).await.unwrap();
+    assert_eq!(attempts, 1);
+    assert!(why.is_some());
+
+    world.cloud.lock().unwrap().down = false;
+    let pass = drain(&world).await;
+    assert_eq!((pass.done, pass.failed), (0, 0), "it waits before it tries again");
+    sqlx::query("UPDATE app_deletions SET retry_at = NULL").execute(&pool).await.unwrap();
+    assert_eq!(drain(&world).await.done, 1);
+    {
+        let cloud = world.cloud.lock().unwrap();
+        assert!(cloud.services.is_empty());
+        assert!(cloud.secrets.is_empty(), "left behind: {:?}", cloud.secrets.keys());
+        assert!(cloud.deleted.iter().any(|d| d.contains(&format!("nomi-{}", &project.simple().to_string()[..24]))), "{:?}", cloud.deleted);
+    }
+    assert!(world.routed().await.iter().any(|(verb, key, _)| verb == "DELETE" && *key == format!("app:{service}")));
+    assert_eq!(drain(&world).await.done, 0, "nothing is taken down twice");
+
+    // Nomi can't delete a database made by hand, so an operator is told until they say it's gone.
+    let (status, now) = world.call("GET", "/api/admin/app-operations", None).await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(now["databases_to_delete"][0]["resources"], json!(["db-1"]));
+    assert_eq!(now["cleanups"], json!([]));
+    let gone = format!("/api/admin/app-operations/databases/{project}");
+    assert_eq!(world.call("DELETE", &gone, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(world.call("DELETE", &gone, None).await.0, StatusCode::NOT_FOUND);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM app_deletions").fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn fly_and_cloudflare_apps_come_down_in_every_environment(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Lama", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET fly_app_name = 'nomi-lama', cf_script_name = 'lama' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO project_publishes (project_id, environment, status, manifest, deploy_provider) VALUES ($1, 'staging', 'succeeded', '{}', 'fly')")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, said) = world.call("DELETE", &format!("/api/admin/projects/{project}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+    assert_eq!(drain(&world).await.done, 1);
+    let deleted = world.cloud.lock().unwrap().deleted.clone();
+    assert!(deleted.contains(&"fly:nomi-lama".to_string()) && deleted.contains(&"fly:nomi-lama-staging".to_string()), "{deleted:?}");
+    let requests = world.cloudflare.received_requests().await.unwrap();
+    assert!(requests.iter().any(|r| r.method.as_str() == "DELETE" && r.url.path().ends_with("/scripts/lama")));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_project_that_was_never_published_leaves_nothing_to_clean(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Draf", &[PACKAGE]).await;
+    sqlx::query("DELETE FROM projects WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM app_deletions").fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_cut_off_by_a_restart_is_closed_so_the_next_can_start(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Kopi", &[PACKAGE]).await;
+    for (provider, age) in [("cloud_run", 31), ("fly", 5), ("shipyard", 90)] {
+        sqlx::query(
+            "INSERT INTO project_publishes (project_id, environment, status, manifest, deploy_provider, created_at) \
+             VALUES ($1, 'production', 'running', '{}', $2, now() - make_interval(mins => $3))",
+        )
+        .bind(project)
+        .bind(provider)
+        .bind(age)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert_eq!(nomi_server::app_cleanup::close_abandoned_publishes(&pool).await.unwrap(), 1);
+    assert_eq!(nomi_server::app_cleanup::close_abandoned_publishes(&pool).await.unwrap(), 0);
+    let rows: Vec<(String, String, bool, bool)> = sqlx::query_as(
+        "SELECT deploy_provider, status, failure IS NOT NULL, finished_at IS NOT NULL FROM project_publishes ORDER BY deploy_provider",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let row = |provider: &str, status: &str, closed: bool| (provider.to_string(), status.to_string(), closed, closed);
+    assert_eq!(rows, vec![row("cloud_run", "failed", true), row("fly", "running", false), row("shipyard", "running", false)]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cloud_run_publishing_stays_inside_the_operators_limits(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let limits = json!({ "values": { "gcp_max_apps": "1", "gcp_publishes_per_day": "2" } });
+    let (status, said) = world.call("PUT", "/api/admin/configuration/hosting", Some(limits)).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    let first = world.project("Satu", &[PACKAGE]).await;
+    let second = world.project("Dua", &[PACKAGE]).await;
+    assert_eq!(world.publish(first).await.1, "succeeded");
+
+    let publish = |project: Uuid| format!("/api/projects/{project}/deploy/publish");
+    let (status, said) = world.call("POST", &publish(second), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{said}");
+    assert!(said.to_string().contains("no room for another app"), "{said}");
+    let taken: Option<String> = sqlx::query_scalar("SELECT cloud_run_service FROM projects WHERE id = $1").bind(second).fetch_one(&pool).await.unwrap();
+    assert_eq!(taken, None);
+
+    assert_eq!(world.publish(first).await.1, "succeeded", "an app that is already there isn't a new one");
+    let (status, said) = world.call("POST", &publish(first), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{said}");
+
+    let (_, now) = world.call("GET", "/api/admin/app-operations", None).await;
+    assert_eq!(now["limits"], json!({ "max_apps": 1, "publishes_per_day": 2 }));
+    assert_eq!(now["cloud_run_apps"], json!(1));
+    assert_eq!(now["publishes"]["succeeded_today"], json!(2));
+    assert_eq!(now["publishes"]["failed_today"], json!(0));
+    assert_eq!(now["publishes"]["running"], json!(0));
+    assert!(now["publishes"]["minutes_this_month"].is_i64());
+    assert!(now["workspace_minutes_this_month"].is_i64());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn deleting_a_project_in_admin_queues_its_shipyard_app_and_files(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Lama", &[PACKAGE]).await;
+    let org: String = sqlx::query_scalar("UPDATE projects SET shipyard_app = 'lama' WHERE id = $1 RETURNING org_id::text").bind(project).fetch_one(&pool).await.unwrap();
+    let missing = Uuid::new_v4();
+    assert_eq!(world.call("DELETE", &format!("/api/admin/projects/{missing}"), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(world.call("DELETE", &format!("/api/admin/projects/{project}"), None).await.0, StatusCode::NO_CONTENT);
+    let queued: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT kind, target, org_key FROM erasure_cleanups ORDER BY kind, target").fetch_all(&pool).await.unwrap();
+    assert!(queued.contains(&("shipyard_app".to_string(), "lama".to_string(), Some(org))), "{queued:?}");
+    for prefix in [project.to_string(), format!("publishes/{project}"), format!("artifacts/{project}")] {
+        assert!(queued.iter().any(|(kind, target, _)| kind == "project_prefix" && target.trim_end_matches('/') == prefix), "{prefix} isn't in {queued:?}");
+    }
+}

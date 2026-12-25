@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn every_embedded_seed_parses_and_validates_against_catalog() {
-        assert_eq!(CATALOG.len(), 45);
+        assert_eq!(CATALOG.len(), 50);
         let mut seen = std::collections::HashSet::new();
         for spec in CATALOG {
             assert!(seen.insert(spec.id), "duplicate soul id {}", spec.id);

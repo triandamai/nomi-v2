@@ -600,6 +600,26 @@ mod tests {
     }
 
     #[test]
+    fn news_of_a_build_never_stops_an_app_that_does_not_know_it() {
+        let preview: Value = serde_json::from_str(include_str!(
+            "../../../../../../backend/contracts/build/preview-ready.json"
+        ))
+        .unwrap();
+        for topic in [CHAT, "project:p1"] {
+            assert!(
+                matches!(decode(topic, &preview), RealtimeEvent::Unknown { kind: Some(kind), .. } if kind == "PreviewReady")
+            );
+        }
+        let slow: Value = serde_json::from_str(include_str!(
+            "../../../../../../backend/contracts/build/agent-slow.json"
+        ))
+        .unwrap();
+        assert!(
+            matches!(decode(CHAT, &slow), RealtimeEvent::AgentPhaseChanged { phase, .. } if phase == "slow")
+        );
+    }
+
+    #[test]
     fn unknown_malformed_or_misplaced_payloads_are_unknown() {
         let unknown = json!({ "kind": "SomethingNew", "x": 1 });
         assert_eq!(

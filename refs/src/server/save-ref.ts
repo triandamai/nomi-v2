@@ -15,7 +15,7 @@ const SMALLEST_WIDTH = 400;
 const MOST_PIXELS = 50_000_000;
 const UPLOAD_HOURS = 1;
 
-export type NewRef = RefEdit & { maker: string; sourceUrl: string; pictureUrl?: string };
+export type NewRef = Omit<RefEdit, 'readable' | 'note'> & { maker: string; sourceUrl: string; pictureUrl?: string };
 export type SavedRef = { id: string; uploadToken: string | null };
 type KeptPicture = Awaited<ReturnType<typeof savePicture>>;
 

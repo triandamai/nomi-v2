@@ -3,7 +3,7 @@
 // settings.rs, tools.rs, dynamic_agents.rs, support.rs, deploy.rs). Dates are RFC 3339 strings.
 
 /** What went wrong with a call: the status, the backend's own words, its code when it gave one. */
-export type Problem = { status: number; message: string; code?: string; models?: string[] };
+export type Problem = { status: number; message: string; code?: string; room?: number; models?: string[] };
 
 // Overview, usage and live agents (admin_dashboard.rs, admin_usage.rs) ------------------------------
 
@@ -13,6 +13,14 @@ export type Dashboard = {
 	tokens_all_time: number;
 	running_agents: number;
 	sandbox: { running: number; starting: number; error: number; minutes_this_month: number };
+};
+
+export type HowBusy = {
+	first_word_seconds: { half: number | null; slowest: number | null };
+	waiting: { lane: string; people: number; longest_seconds: number }[];
+	refused: { provider: string; refused: number }[];
+	sandboxes: { free: number; in_use: number; waiting: number };
+	connections: { in_use: number; most: number };
 };
 
 export type AdminUsage = {
@@ -404,6 +412,9 @@ export type Draft = { id: string; question: string; title: string; body: string;
 
 export type SupportKey = { id: string; name: string; prefix: string; product_name: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
+export type ReportReason = 'spam' | 'abuse' | 'personal_info' | 'illegal' | 'other';
+export type AppReport = { id: string; share_id: string; project_id: string; project: string; reason: ReportReason; open: boolean; created_at: string };
+
 export type AskedQuestion = { id: string; question: string; answer: string; answered: boolean; customer: string | null; key_name: string | null; gen_ui_enabled?: boolean; created_at: string };
 
 // Configuration and payment (admin_configuration.rs, admin_payment.rs) ----------------------------
@@ -530,6 +541,28 @@ export type AdminProject = {
 	open_issues: number;
 	issues: number;
 };
+
+/** A published app's own database, as the backend lists it: never its addresses. */
+export type AppDatabase = {
+	project_id: string;
+	project_name: string;
+	environment: string;
+	resource: string;
+	created_at: string;
+	checked_at: string;
+};
+
+/** How publishing is doing (admin_app_operations.rs). */
+export type AppOperations = {
+	limits: { max_apps: number; publishes_per_day: number };
+	cloud_run_apps: number;
+	publishes: { running: number; succeeded_today: number; failed_today: number; minutes_this_month: number };
+	workspace_minutes_this_month: number;
+	cleanups: { project_id: string; apps: string[]; attempts: number; retry_at: string | null; created_at: string }[];
+	databases_to_delete: { project_id: string; resources: string[]; created_at: string }[];
+};
+
+export type DatabaseProject = { id: string; name: string; owner: string | null };
 
 export type AdminSandbox = {
 	id: string;
@@ -736,4 +769,13 @@ export type AdminAnalyticsChat = {
 		total_views: number;
 		open_reports: number;
 	};
+};
+
+export type JourneyMoment = 'first_word' | 'opened' | 'preview_running' | 'first_page' | 'first_version' | 'first_link';
+
+export type AdminJourneys = {
+	projects: number;
+	stops: number | null;
+	cost_per_first_version_usd: number | null;
+	moments: { moment: JourneyMoment; reached: number; seconds: number | null }[];
 };

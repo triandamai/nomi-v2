@@ -110,6 +110,8 @@ fn config(per_minute: u32) -> SandboxConfig {
         starts_per_hour: GENEROUS_LIMIT,
         monthly_minutes_per_user: GENEROUS_LIMIT,
         reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     }
 }
 
@@ -227,6 +229,11 @@ impl Fixture {
         let rows = store::claim_due(&mut tx, 10).await.unwrap();
         tx.rollback().await.unwrap();
         rows.into_iter().map(|r| r.project_id).collect()
+    }
+
+    async fn answered(&self) -> (Option<i64>, Option<bool>) {
+        let status = store::status(&mut self.pool.acquire().await.unwrap(), self.project).await.unwrap().unwrap();
+        (status.answered_version, status.answered_ok)
     }
 
     async fn set_files_version(&self, version: i64) {
@@ -729,7 +736,9 @@ async fn edits_after_running_are_synced_into_the_running_sandbox(pool: PgPool) {
     let row = f.row().await;
     assert_eq!((row.state, row.synced_version), (State::Running, SYNCED_VERSION + 1));
     assert_eq!(f.steps.count("sync"), 2, "the edit was copied in");
-    assert_eq!(f.steps.calls().last().map(String::as_str), Some(format!("deps {}", id.0).as_str()), "dependencies are checked after the sync");
+    let calls = f.steps.calls();
+    let last_two = &calls[calls.len() - 2..];
+    assert_eq!(last_two, [format!("deps {}", id.0), format!("probe {}", id.0)], "dependencies are checked after the sync, then whether the app works");
     assert_eq!(f.steps.count("preview"), 1, "the dev server keeps running (HMR picks the change up)");
     assert_eq!(f.calls_starting_with("create") + f.calls_starting_with("resume"), 1, "no restart");
     assert_eq!(f.open_sessions().await, 1);
@@ -1040,4 +1049,19 @@ async fn reinstall_in_a_running_sandbox_restarts_the_dev_server(pool: PgPool) {
     assert_eq!((row.state, row.synced_version), (State::Running, SYNCED_VERSION + 2));
     assert_eq!(row.preview_url.as_deref(), Some(format!("{PREVIEW}/after-install").as_str()), "the new address is saved");
     assert_eq!(row.last_error, None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_preview_says_not_ok_while_a_file_is_half_written(pool: PgPool) {
+    let f = fixture(pool, GENEROUS_LIMIT).await;
+    f.run().await;
+    assert_eq!(f.answered().await, (Some(SYNCED_VERSION), Some(true)));
+    for (version, broken) in [(SYNCED_VERSION + 1, true), (SYNCED_VERSION + 2, false)] {
+        *f.steps.dev_server_dead.lock().unwrap() = broken;
+        *f.steps.version.lock().unwrap() = Some(version);
+        f.set_files_version(version).await;
+        assert_eq!(f.due().await, [f.project]);
+        assert_eq!(f.reconcile().await, ReconcileOutcome::Settled);
+        assert_eq!(f.answered().await, (Some(version), Some(!broken)));
+    }
 }

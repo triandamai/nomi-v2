@@ -27,7 +27,7 @@ export type ConfigGroupKey = (typeof CONFIG_GROUP_KEYS)[number];
 export const CONFIG_GROUP_SECTIONS: Record<Exclude<ConfigGroupKey, 'other'>, readonly string[]> = {
 	core: ['attachments', 'storage', 'smtp'],
 	auth: ['auth_access', 'google', 'github'],
-	runtime: ['domains', 'hosting', 'build_runner', 'relay', 'sandbox'],
+	runtime: ['domains', 'hosting', 'sumopod', 'build_runner', 'relay', 'sandbox'],
 	features: ['agent_loop', 'playground', 'support_feature', 'community', 'open_connector'],
 	payments: ['payment', 'xendit', 'doku', 'billing'],
 };
@@ -135,7 +135,7 @@ export function computeBuildRunnerOrder(
 	return ordered.filter((kind) => enabled[kind]);
 }
 
-export const HOSTING_PROVIDERS = ['shipyard', 'cloudflare', 'fly'] as const;
+export const HOSTING_PROVIDERS = ['shipyard', 'cloudflare', 'fly', 'cloud_run'] as const;
 export type HostingProvider = (typeof HOSTING_PROVIDERS)[number];
 
 export const HOSTING_PROVIDER_SPECS: Record<HostingProvider, readonly string[]> = {
@@ -157,10 +157,21 @@ export const HOSTING_PROVIDER_SPECS: Record<HostingProvider, readonly string[]> 
 		'fly_memory_mb',
 		'fly_api_base',
 	],
+	cloud_run: [
+		'gcp_service_account_key',
+		'gcp_region',
+		'gcp_image_repository',
+		'gcp_memory_mb',
+		'gcp_max_instances',
+		'gcp_runtime_image',
+		'gcp_api_base',
+		'gcp_max_apps',
+		'gcp_publishes_per_day',
+	],
 };
 
 export function isHostingProvider(value: string | null | undefined): value is HostingProvider {
-	return value === 'shipyard' || value === 'cloudflare' || value === 'fly';
+	return (HOSTING_PROVIDERS as readonly (string | null | undefined)[]).includes(value);
 }
 
 export function hostingProviderLabel(provider: HostingProvider): string {
@@ -180,6 +191,7 @@ export function partitionHostingFields(fields: ConfigField[]): PartitionedHostin
 		shipyard: [],
 		cloudflare: [],
 		fly: [],
+		cloud_run: [],
 	};
 	for (const id of HOSTING_PROVIDERS) {
 		for (const name of HOSTING_PROVIDER_SPECS[id]) {

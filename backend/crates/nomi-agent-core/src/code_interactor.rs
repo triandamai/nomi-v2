@@ -7,7 +7,7 @@
 //! trait so switching sandboxes or moving between browser and server execution needs no
 //! prompt changes or workflow relearning.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use crate::app_check::{AppCheck, PageCheck, Viewport, NOT_OPENED_HERE};
 use crate::prompts::{KODA_NOT_OPEN, SANDBOX_FAILED, SANDBOX_STARTING, SANDBOX_STOPPED_MID_RUN};
 use crate::sandbox_ops::{SandboxOps, WakeOutcome};
 
@@ -437,6 +438,14 @@ pub trait AgentCodeInteractor: Send + Sync {
 
     /// Returns the live preview URL or browser-hosted preview readiness status.
     async fn get_preview_url(&self, ctx: CodeContext) -> Result<PreviewInfo, String>;
+
+    async fn open_page(&self, _ctx: CodeContext, _path: &str, _viewport: Viewport) -> Result<PageCheck, String> {
+        Err(NOT_OPENED_HERE.to_string())
+    }
+
+    async fn check_app(&self, _ctx: CodeContext, _paths: &[String]) -> Result<AppCheck, String> {
+        Err(NOT_OPENED_HERE.to_string())
+    }
 }
 
 pub type SharedCodeInteractor = Arc<dyn AgentCodeInteractor>;
@@ -490,6 +499,7 @@ struct InMemoryState {
     preview_url: Option<String>,
     executed_commands: Vec<String>,
     checkpoints: BTreeMap<String, BTreeMap<String, String>>,
+    app_checks: VecDeque<AppCheck>,
 }
 
 impl InMemoryCodeInteractor {
@@ -522,6 +532,7 @@ impl InMemoryCodeInteractor {
                 preview_url,
                 executed_commands: Vec::new(),
                 checkpoints: BTreeMap::new(),
+                app_checks: VecDeque::new(),
             }),
         }
     }
@@ -542,6 +553,14 @@ impl InMemoryCodeInteractor {
         let mut s = self.state.lock().unwrap();
         s.preview_url = status.preview_url.clone();
         s.dev_mode = status;
+    }
+
+    pub fn set_app_checks(&self, checks: impl IntoIterator<Item = AppCheck>) {
+        self.state.lock().unwrap().app_checks = checks.into_iter().collect();
+    }
+
+    pub fn app_checks_left(&self) -> usize {
+        self.state.lock().unwrap().app_checks.len()
     }
 
     pub fn executed_commands(&self) -> Vec<String> {
@@ -731,6 +750,10 @@ impl AgentCodeInteractor for InMemoryCodeInteractor {
             phase: s.dev_mode.phase.clone(),
             status_note: s.dev_mode.message.clone().unwrap_or_default(),
         })
+    }
+
+    async fn check_app(&self, _ctx: CodeContext, _paths: &[String]) -> Result<AppCheck, String> {
+        self.state.lock().unwrap().app_checks.pop_front().ok_or_else(|| NOT_OPENED_HERE.to_string())
     }
 }
 

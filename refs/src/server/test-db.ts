@@ -8,6 +8,9 @@ export type SampleRef = {
 	styles: string[];
 	topics: string[];
 	moves: string[];
+	uses: string[];
+	readable: string;
+	note: string;
 	subject: string;
 	character: string;
 	take: string;
@@ -26,6 +29,9 @@ export const sampleRef = (id: string, changes: Partial<Omit<SampleRef, 'id'>> = 
 	styles: ['type'],
 	topics: [],
 	moves: [],
+	uses: [],
+	readable: '',
+	note: '',
 	subject: 'other',
 	character: 'calm',
 	take: '',

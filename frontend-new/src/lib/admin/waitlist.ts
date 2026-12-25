@@ -120,6 +120,7 @@ export type Campaign = {
 	action_url: string;
 	sender?: CampaignSender;
 	audience: Audience;
+	opens_nomi: boolean;
 	status: 'draft' | 'sending' | 'sent';
 	created_at: string;
 	sent_at: string | null;

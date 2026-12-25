@@ -31,7 +31,7 @@ const TRIM_INPUT_OVER_CHARS: usize = 400;
 /// Tools whose results are instructions the agent keeps following (a stack's guide, the
 /// person's plan, Sora's design skills): never trimmed, so a long build doesn't drift from them
 /// or waste turns re-reading them.
-const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan", "read_design_skill"];
+const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan", "read_design_skill", crate::project_name::RENAME_PROJECT_TOOL_NAME];
 
 /// Roughly how much text/vision payload a conversation carries.
 pub fn conversation_chars(messages: &[LlmMessage]) -> usize {
@@ -105,7 +105,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
                         trimmed += 1;
                     }
                 }
-                ContentBlock::ToolUse { input, .. } => trimmed += trim_input(input),
+                ContentBlock::ToolUse { input, .. } => trimmed += shorten_input(input),
                 ContentBlock::Media { name, .. } => {
                     *block = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
                     trimmed += 1;
@@ -119,7 +119,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
 
 /// Replaces every long text inside a tool call's input (keeping its shape, so it's still a valid
 /// call): what the agent wrote is in the project, not lost. Returns how many were replaced.
-fn trim_input(value: &mut serde_json::Value) -> usize {
+pub(crate) fn shorten_input(value: &mut serde_json::Value) -> usize {
     match value {
         serde_json::Value::String(text) if text.chars().count() > TRIM_INPUT_OVER_CHARS && !text.starts_with(TRIMMED_MARK) => {
             let lines = text.lines().count();
@@ -129,8 +129,8 @@ fn trim_input(value: &mut serde_json::Value) -> usize {
             );
             1
         }
-        serde_json::Value::Array(items) => items.iter_mut().map(trim_input).sum(),
-        serde_json::Value::Object(fields) => fields.values_mut().map(trim_input).sum(),
+        serde_json::Value::Array(items) => items.iter_mut().map(shorten_input).sum(),
+        serde_json::Value::Object(fields) => fields.values_mut().map(shorten_input).sum(),
         _ => 0,
     }
 }
@@ -240,18 +240,19 @@ mod tests {
                 LlmMessage { role: LlmRole::User, content: vec![ContentBlock::ToolResult { tool_use_id: id.into(), content: "rule ".repeat(1_000), is_error: false }] },
             ]
         };
-        let mut messages: Vec<LlmMessage> = guide("g", "read_guide").into_iter().chain(guide("p", "read_plan")).chain(guide("f", "read_file")).collect();
+        let mut messages: Vec<LlmMessage> = guide("g", "read_guide").into_iter().chain(guide("p", "read_plan")).chain(guide("d", "rename_project")).chain(guide("f", "read_file")).collect();
         messages.extend((0..4).flat_map(|i| round(&i.to_string(), "ok")));
         assert_eq!(compact_tool_results(&mut messages, 1_000, 4), 1, "only the file read");
         assert_eq!(result_of(&messages[1]).len(), 5_000);
         assert_eq!(result_of(&messages[3]).len(), 5_000);
-        assert!(result_of(&messages[5]).contains(TRIMMED_MARK));
+        assert_eq!(result_of(&messages[5]).len(), 5_000, "the designs an app is built from stay in sight");
+        assert!(result_of(&messages[7]).contains(TRIMMED_MARK));
     }
 
     #[test]
     fn short_tool_inputs_are_left_alone() {
         let mut input = json!({ "path": "src/app.ts", "old_string": "a", "new_string": "b" });
-        assert_eq!(trim_input(&mut input), 0);
+        assert_eq!(shorten_input(&mut input), 0);
         assert_eq!(input["path"], "src/app.ts");
     }
 

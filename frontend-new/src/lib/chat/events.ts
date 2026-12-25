@@ -82,6 +82,7 @@ export interface ChatHandlers {
 	event(event: ChatEvent): void;
 	/** The server ended it for good: 4401 the sign-in is over, 4403/4404 the chat is gone. */
 	lost(code: number): void;
+	dropped?(): void;
 }
 
 type Options = { sessionId: string; handlers: ChatHandlers; openSocket?: (url: string) => LinkSocket };
@@ -97,6 +98,7 @@ export function connectChat({ sessionId, handlers, openSocket = (url) => new Web
 				if (event) handlers.event(event);
 			},
 			lost: (code) => handlers.lost(code),
+			dropped: () => handlers.dropped?.(),
 		},
 		() => openSocket(url),
 	);

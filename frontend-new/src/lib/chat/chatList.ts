@@ -1,6 +1,6 @@
 import { m } from '$lib/paraglide/messages';
 import type { ProjectKind, SessionSummary } from '$lib/adapters/api';
-import { chatHref, crewOf } from '$lib/adapters/shell';
+import { chatHref, crewOf, isWorking } from '$lib/adapters/shell';
 import { CREW, type CrewId } from '$lib/ds/agents/crew';
 import { clock, dayKey, dayLabel, elapsedLabel } from './dates';
 import { pinnedFirst, searchChats } from './sessionOrder';
@@ -25,7 +25,6 @@ export type ChatListOptions = { now: Date; timeZone?: string; language: string; 
 const DAY = 86_400_000;
 
 const isPinned = (session: SessionSummary) => Boolean(session.pinned || session.pinned_at);
-export const isWorking = (session: SessionSummary) => (session.working_agent !== undefined ? Boolean(session.working_agent) : Boolean(session.agent_active));
 const inProject = (session: SessionSummary) => Boolean(session.project_id || session.in_project_id);
 const nameOf = (crew: CrewId | undefined) => CREW.find((member) => member.id === crew)?.name;
 

@@ -6,9 +6,8 @@
 	const crew: { id: CrewId; name: string; role: string; does: string }[] = [
 		{ id: 'nomi', name: 'Nomi', role: m.waitlist_crew_nomi_role(), does: m.waitlist_crew_nomi_does() },
 		{ id: 'koda', name: 'Koda', role: m.waitlist_crew_koda_role(), does: m.waitlist_crew_koda_does() },
-		{ id: 'dana', name: 'Dana', role: m.waitlist_crew_dana_role(), does: m.waitlist_crew_dana_does() },
-		{ id: 'kala', name: 'Kala', role: m.waitlist_crew_kala_role(), does: m.waitlist_crew_kala_does() },
 		{ id: 'sora', name: 'Sora', role: m.waitlist_crew_sora_role(), does: m.waitlist_crew_sora_does() },
+		{ id: 'iris', name: 'Iris', role: m.waitlist_crew_iris_role(), does: m.waitlist_crew_iris_does() },
 		{ id: 'rena', name: 'Rena', role: m.waitlist_crew_rena_role(), does: m.waitlist_crew_rena_does() },
 	];
 </script>
@@ -27,7 +26,7 @@
 <style>
 	.cl {
 		display: grid;
-		grid-template-columns: repeat(6, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 40px 16px;
 		width: min(1000px, 100% - 2 * var(--ps-gutter));
 		margin: 0 auto;
@@ -69,13 +68,19 @@
 
 	@media (max-width: 900px) {
 		.cl {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+		}
+
+		.cl-member {
+			flex: 0 0 calc((100% - 32px) / 3);
 		}
 	}
 
 	@media (max-width: 359px) {
-		.cl {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+		.cl-member {
+			flex-basis: calc((100% - 16px) / 2);
 		}
 	}
 </style>

@@ -1794,6 +1794,32 @@ describe('DesignStudio (v4)', () => {
 		expect(bottomDock!.getBoundingClientRect().height).toBeLessThanOrEqual(60);
 	});
 
+	it.each([1250, 770, 650, 610, 430].flatMap((width) => [true, false].map((appExists) => [width, appExists] as const)))('keeps every tool and action in the bottom bar whole when the studio is %ipx wide (app exists: %s)', async (width, appExists) => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			const target = mountRoot('light');
+			target.style.width = `${width}px`;
+			render(DesignStudio, {
+				target,
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null, embedded: true, appExists },
+			});
+			const dock = await vi.waitFor(() => {
+				const found = document.querySelector<HTMLElement>('[data-testid="direction-picker-bar"]');
+				if (!found) throw new Error('no bar yet');
+				return found;
+			});
+			const right = dock.getBoundingClientRect().right;
+			for (const button of dock.querySelectorAll('button')) {
+				expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(right);
+				expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+			}
+			expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(112);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('makes the entire design preview card clickable and hoverable to switch directions while keeping comment mode unobstructed', async () => {
 		await page.viewport(1280, 800);
 		render(DesignStudio, {

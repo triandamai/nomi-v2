@@ -130,7 +130,7 @@
 							variant="secondary"
 							size="sm"
 							href={secondaryHref}
-							onclick={secondaryHref ? undefined : () => onSecondary?.()}
+							onclick={() => onSecondary?.()}
 						>
 							{secondaryLabel}
 						</Button>

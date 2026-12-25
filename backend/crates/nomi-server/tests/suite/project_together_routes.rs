@@ -154,7 +154,7 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
         .await
         .unwrap();
         let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, created_at, claimed_at) VALUES ($1, $2, $3, $4, now() - make_interval(mins => $5), CASE WHEN $4 = 'processing' THEN now() - interval '21 seconds' END) RETURNING id",
+            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, lane, created_at, claimed_at) VALUES ($1, $2, $3, $4, 'build', now() - make_interval(mins => $5), CASE WHEN $4 = 'processing' THEN now() - interval '21 seconds' END) RETURNING id",
         )
         .bind(session)
         .bind(identity)
@@ -182,10 +182,10 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(order(&moved)[1], ("Add opening hours".into(), "next".into()));
     // The worker answers it next.
-    let next = nomi_turn::queue::claim_next(&pool).await.unwrap();
+    let next = nomi_turn::queue::claim_next(&pool, nomi_turn::queue::Lane::Build).await.unwrap();
     assert!(next.is_none(), "the chat is still busy with its running ask");
     sqlx::query("UPDATE turn_jobs SET status = 'completed' WHERE id = $1").bind(ids[0]).execute(&pool).await.unwrap();
-    assert_eq!(nomi_turn::queue::claim_next(&pool).await.unwrap().unwrap().text, "Add opening hours");
+    assert_eq!(nomi_turn::queue::claim_next(&pool, nomi_turn::queue::Lane::Build).await.unwrap().unwrap().text, "Add opening hours");
 
     // The running one can't move or be removed.
     let (status, _) = request(t.router.clone(), "POST", &format!("/api/sessions/{session}/queue/{}/first", ids[0]), Some(&t.ben), None).await;

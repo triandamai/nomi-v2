@@ -14,11 +14,15 @@ use nomi_agent_core::relay_ops::{
 use nomi_llm::{LlmMessage, ToolDefinition};
 use nomi_storage::ProjectStore;
 
-use nomi_agent_core::prompts::BACKEND_APPLIES_WHEN_READY;
+use nomi_agent_core::build_flow::build_first_project;
+use nomi_agent_core::prompts::{
+    APP_DATABASE_BY_HAND, APP_DATABASE_FIRST, APP_DATABASE_ITS_OWN, APP_DATABASE_READY, APP_DATABASE_THERE, BACKEND_APPLIES_WHEN_READY,
+};
 use nomi_agent_core::ToolOutcome;
 
 use crate::brief::project_for;
 use crate::files::{owned_project_id, project_file_key, write_file};
+use crate::scaffolds::{add_relay_files, SVELTEKIT_RELAY_STACK};
 
 /// Where a project's migrations live, as plain SQL files named `0001_init.sql`, `0002_…`.
 pub const MIGRATIONS_DIR: &str = "nomi/migrations/";
@@ -31,6 +35,7 @@ const FUNCTION_SOURCE_EXTENSIONS: [&str; 5] = [".ts", ".js", ".mts", ".mjs", ".j
 /// Where the TypeScript for the project's tables goes, rewritten after every migration.
 pub const TYPES_PATH: &str = "src/lib/nomi.types.ts";
 pub(crate) const BACKEND_RELAY: &str = "relay";
+const SVELTEKIT: &str = "sveltekit";
 /// File tools whose writes can change a migration.
 const WRITING_TOOLS: [&str; 4] = ["write_file", "write_files", "edit_file", "delete_file"];
 
@@ -54,14 +59,95 @@ pub(crate) async fn backend_of(conn: &mut PoolConnection<Postgres>, project_id: 
 }
 
 /// The Relay tools, when the project this chat builds is on Relay.
-pub(crate) async fn chat_tools(conn: &mut PoolConnection<Postgres>, session_id: Uuid, user_id: Uuid, messages: &[LlmMessage]) -> Vec<ToolDefinition> {
+pub(crate) async fn chat_tools(
+    conn: &mut PoolConnection<Postgres>,
+    relay: &dyn RelayOps,
+    session_id: Uuid,
+    user_id: Uuid,
+    messages: &[LlmMessage],
+) -> Vec<ToolDefinition> {
     let Some(project_id) = project_for(conn, session_id, user_id, messages).await else {
         return Vec::new();
     };
-    if backend_of(conn, project_id).await.as_deref() != Some(BACKEND_RELAY) {
+    if backend_of(conn, project_id).await.as_deref() != Some(BACKEND_RELAY) && !can_have_a_database(conn, relay, session_id).await {
         return Vec::new();
     }
     vec![apply_migrations_tool_definition(), describe_backend_tool_definition(), deploy_functions_tool_definition()]
+}
+
+struct NewApp {
+    project_id: Uuid,
+    backend: String,
+    stack: String,
+    wrote_its_own: bool,
+}
+
+async fn new_app(conn: &mut PoolConnection<Postgres>, session_id: Uuid) -> Option<NewApp> {
+    let project_id = build_first_project(&mut **conn, session_id).await?;
+    let (backend, stack, wrote_its_own) = sqlx::query_as(
+        "SELECT backend, stack, EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id AND f.path LIKE 'drizzle.config.%') FROM projects p WHERE id = $1",
+    )
+    .bind(project_id)
+    .fetch_optional(&mut **conn)
+    .await
+    .ok()
+    .flatten()?;
+    Some(NewApp { project_id, backend, stack, wrote_its_own })
+}
+
+async fn can_have_a_database(conn: &mut PoolConnection<Postgres>, relay: &dyn RelayOps, session_id: Uuid) -> bool {
+    match new_app(conn, session_id).await {
+        Some(app) => app.backend != BACKEND_RELAY && app.stack == SVELTEKIT && !app.wrote_its_own && relay.is_available().await,
+        None => false,
+    }
+}
+
+pub(crate) async fn database_guide(conn: &mut PoolConnection<Postgres>, relay: &dyn RelayOps, session_id: Uuid, guide: String) -> String {
+    if can_have_a_database(conn, relay, session_id).await {
+        return format!("{APP_DATABASE_FIRST}\n\n{guide}");
+    }
+    guide
+}
+
+pub(crate) async fn give_a_database(
+    conn: &mut PoolConnection<Postgres>,
+    storage: &ProjectStore,
+    relay: &dyn RelayOps,
+    session_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<String>, String> {
+    let Some(app) = new_app(conn, session_id).await else { return Ok(None) };
+    if app.backend == BACKEND_RELAY {
+        return Ok(Some(APP_DATABASE_THERE.to_string()));
+    }
+    if app.wrote_its_own {
+        return Ok(Some(APP_DATABASE_ITS_OWN.to_string()));
+    }
+    if app.stack != SVELTEKIT || !relay.is_available().await {
+        return Ok(Some(APP_DATABASE_BY_HAND.to_string()));
+    }
+    if let Err(e) = relay.ensure_backend(user_id, app.project_id).await {
+        tracing::warn!(error = %e, project_id = %app.project_id, "a new app got no database");
+        return Ok(Some(APP_DATABASE_BY_HAND.to_string()));
+    }
+    let packages = relay.packages().await;
+    let left = add_relay_files(&mut **conn, storage, app.project_id, (&packages.sdk, &packages.sdk_version)).await?;
+    sqlx::query("UPDATE projects SET backend = $2, template = $3, files_version = files_version + 1, updated_at = now() WHERE id = $1")
+        .bind(app.project_id)
+        .bind(BACKEND_RELAY)
+        .bind(SVELTEKIT_RELAY_STACK)
+        .execute(&mut **conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    if left.is_empty() {
+        return Ok(Some(APP_DATABASE_READY.to_string()));
+    }
+    Ok(Some(format!(
+        "{APP_DATABASE_READY} You had already changed {}, so that was left as it is. Add what the database needs there yourself, as the relay guide shows: \
+         PUBLIC_NOMI_URL and PUBLIC_NOMI_KEY in src/env.ts, {} in package.json.",
+        left.join(", "),
+        packages.sdk
+    )))
 }
 
 /// The project's migration files, in the order they apply.

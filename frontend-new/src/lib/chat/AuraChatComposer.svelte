@@ -24,19 +24,24 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, ListChecks, Mic, Plus, Square } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { VoiceDictation } from '$lib/chat/voice.svelte';
+	import type { BuildMode, SendWhen } from '$lib/adapters/build';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
+	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import ModelPicker, { type ModelOption as PickerModelOption, type ThinkingLevel as PickerThinkingLevel } from '$lib/ui/blocks/ModelPicker.svelte';
 
 	type Props = {
 		value?: string;
 		placeholder?: string;
 		busy?: boolean;
+		whileBusy?: 'block' | 'choose';
+		mode?: { value: BuildMode; onchange: (mode: BuildMode) => void };
 		phone?: boolean;
 		layout?: 'pill' | 'stacked';
 		noticeText?: string;
@@ -49,7 +54,7 @@
 		enterSends?: boolean;
 		pickerAbove?: boolean;
 		field?: HTMLTextAreaElement;
-		onsend: (text: string) => void;
+		onsend: (text: string, when?: SendWhen) => void;
 		onstop?: () => void;
 		onattach?: () => void;
 		onrecord?: () => void;
@@ -64,12 +69,17 @@
 		attached?: boolean;
 		blocked?: string | true;
 		describedBy?: string;
+		top?: Snippet;
+		action?: Snippet;
+		answering?: { ready: boolean; label: string };
 	};
 
 	let {
 		value = $bindable(''),
 		placeholder,
 		busy = false,
+		whileBusy = 'block',
+		mode,
 		phone = false,
 		layout = 'pill',
 		noticeText,
@@ -97,10 +107,13 @@
 		attached = false,
 		blocked,
 		describedBy,
+		top,
+		action,
+		answering,
 	}: Props = $props();
 
 	const id = $props.id();
-	const canSend = $derived((value.trim().length > 0 || attached) && !blocked);
+	const canSend = $derived((answering ? answering.ready : value.trim().length > 0 || attached) && !blocked);
 	const hintId = $derived(typeof blocked === 'string' ? `${id}-blocked` : describedBy);
 
 	const HIDDEN_SUMMON = new Set<CrewId>(['personality', 'supervisor']);
@@ -261,16 +274,29 @@
 		});
 	}
 
+	const apple = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgent);
+	const nextKeys = $derived(enterSends ? 'Enter' : apple ? '⌘ Enter' : 'Ctrl Enter');
+	const afterKeys = apple ? '⌥ Enter' : 'Alt Enter';
 	const SETTLE_MS = 500;
 	let sentAt = -Infinity;
 
-	function send() {
+	const planning = $derived(mode?.value === 'plan');
+	const joining = $derived(busy && whileBusy === 'choose' && !answering);
+	const choosing = $derived(joining && !planning);
+
+	function send(when: SendWhen = 'next') {
 		if (!canSend) return;
 		voice.stop();
 		const raw = value.trim();
+		if (answering) {
+			mention = null;
+			closeMenus();
+			onsend(raw);
+			return;
+		}
 		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
 		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;
-		onsend(text);
+		onsend(text, choosing ? when : joining ? 'after' : undefined);
 		value = '';
 		mention = null;
 		closeMenus();
@@ -322,9 +348,9 @@
 			return;
 		}
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-		if (!enterSends && !event.metaKey && !event.ctrlKey) return;
+		if (!enterSends && !event.metaKey && !event.ctrlKey && !(choosing && event.altKey)) return;
 		event.preventDefault();
-		send();
+		send(event.altKey ? 'after' : 'next');
 	}
 
 	function grow(element: HTMLTextAreaElement) {
@@ -371,11 +397,11 @@
 		bind:this={field}
 		bind:value
 		placeholder={effectivePlaceholder}
-		aria-label={m.composer_field()}
+		aria-label={answering ? m.clarify_your_answer() : m.composer_field()}
 		aria-autocomplete="list"
 		aria-controls={picking ? `${id}-mentions` : undefined}
 		aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
-		rows={layout === 'stacked' ? 2 : 1}
+		rows={layout === 'stacked' && !answering ? 2 : 1}
 		enterkeyhint="send"
 		{onkeydown}
 		oninput={findMention}
@@ -388,6 +414,10 @@
 		use:grow
 		class="ac-input outline-none"
 	></textarea>
+{/snippet}
+
+{#snippet modeSlot()}
+	{#if mode && !answering}<BuildModePicker value={mode.value} onchange={mode.onchange} />{/if}
 {/snippet}
 
 {#snippet modelPickerSlot()}
@@ -487,7 +517,29 @@
 {/snippet}
 
 {#snippet sendOrStopBtn()}
-	{#if busy && onstop}
+	{#if joining}
+		{#if onstop}
+			<button type="button" class="ac-icon-btn ac-stop-next" aria-label={m.reply_stop()} title={m.reply_stop()} onclick={onstop}>
+				<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
+			</button>
+		{/if}
+		<span class="ac-send-group">
+			{#if choosing}<ChoiceMenu
+				ariaLabel={m.send_when()}
+				align="end"
+				compact
+				disabled={!canSend}
+				choices={[
+					{ value: 'next', title: m.queue_next(), detail: m.send_next_detail(), keys: nextKeys },
+					{ value: 'after', title: m.send_after(), detail: m.send_after_detail(), keys: afterKeys },
+				]}
+				onpick={(when) => send(when)}
+			>
+				{#snippet trigger()}<Icon icon={ChevronDown} size={13} />{/snippet}
+			</ChoiceMenu>{/if}
+			{@render sendBtn()}
+		</span>
+	{:else if busy && onstop}
 		<button
 			type="button"
 			class="ac-send-btn ac-stop-btn"
@@ -498,19 +550,23 @@
 			<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
 		</button>
 	{:else}
-		<button
-			type="button"
-			class="ac-send-btn"
-			data-ready={canSend ? 'true' : undefined}
-			aria-label={m.composer_send()}
-			aria-describedby={hintId}
-			aria-disabled={!canSend ? 'true' : undefined}
-			disabled={!canSend}
-			onclick={send}
-		>
-			<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
-		</button>
+		{@render sendBtn()}
 	{/if}
+{/snippet}
+
+{#snippet sendBtn()}
+	<button
+		type="button"
+		class="ac-send-btn"
+		data-ready={canSend ? 'true' : undefined}
+		aria-label={answering ? answering.label : m.composer_send()}
+		aria-describedby={hintId}
+		aria-disabled={!canSend ? 'true' : undefined}
+		disabled={!canSend}
+		onclick={() => send()}
+	>
+		<Icon icon={ArrowUp} size={layout === 'stacked' ? 14 : 16} />
+	</button>
 {/snippet}
 
 <div
@@ -520,9 +576,15 @@
 	data-phone={phone ? 'true' : undefined}
 	data-idle={phoneIdle ? 'true' : undefined}
 >
-	{#if files || notice || noticeText}
+	{#if files || notice || noticeText || (planning && !answering)}
 		<div class="ac-above">
 			{@render files?.()}
+			{#if planning && !answering}
+				<p class="ac-notice-line" data-said>
+					<Icon icon={ListChecks} size={12} />
+					<span>{m.mode_plan_note()}</span>
+				</p>
+			{/if}
 			{#if noticeText}
 				<p class="ac-notice-line">
 					<Icon icon={FilePenLine} size={12} />
@@ -541,15 +603,18 @@
 		data-multiline={multiline ? 'true' : undefined}
 	>
 		{#if layout === 'stacked'}
-			<div class="ac-stacked" data-nv-composer-inner>
+			<div class="ac-stacked" data-nv-composer-inner data-answering={answering ? 'true' : undefined}>
+				{@render top?.()}
 				{@render promptField()}
-				<div class="ac-stacked-bar">
+				<div class="ac-stacked-bar" data-action={action ? 'true' : undefined}>
 					<div class="ac-stacked-left">
 						{@render attachBtn()}
+						{@render modeSlot()}
 						{@render modelPickerSlot()}
 					</div>
 					<span class="ac-spacer"></span>
 					<div class="ac-stacked-right">
+						{#if action}<div class="ac-action">{@render action()}</div>{/if}
 						{@render micBtn()}
 						{@render sendOrStopBtn()}
 					</div>
@@ -560,6 +625,7 @@
 				{@render attachBtn()}
 				{@render promptField()}
 				<div class="ac-actions">
+					{@render modeSlot()}
 					{@render modelPickerSlot()}
 					{@render summonSlot()}
 					{@render micBtn()}
@@ -679,6 +745,27 @@
 		white-space: normal;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+	}
+
+	.ac-stacked[data-answering='true'] .ac-input {
+		min-height: 24px;
+	}
+
+	.ac-action {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	@media (pointer: coarse) {
+		.ac-action :global(.nv-btn) {
+			position: relative;
+		}
+
+		.ac-action :global(.nv-btn)::after {
+			position: absolute;
+			content: '';
+			inset: -6px 0;
+		}
 	}
 
 	.ac-stacked .ac-input::placeholder {
@@ -944,6 +1031,16 @@
 		cursor: pointer;
 	}
 
+	.ac-stop-next {
+		color: var(--nv-text);
+	}
+
+	.ac-send-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+	}
+
 	.ac-pop-anchor {
 		position: relative;
 	}
@@ -1135,6 +1232,11 @@
 		color: var(--nv-text-3);
 	}
 
+	.ac-notice-line[data-said] {
+		font-family: inherit;
+		font-size: 12px;
+	}
+
 	.ac-notice-line :global(svg) {
 		flex-shrink: 0;
 	}
@@ -1180,6 +1282,20 @@
 		.ac-pill .ac-picker-wrap :global(.mp-trigger) {
 			padding-inline: 8px;
 			gap: 2px;
+		}
+	}
+
+	@container (max-width: 400px) {
+		.ac-stacked-bar[data-action='true'] :global(:is(.mp-trigger-name, .mp-trigger-think, .ac-model-pill-name)) {
+			position: absolute;
+			overflow: hidden;
+			width: 1px;
+			height: 1px;
+			clip-path: inset(50%);
+		}
+
+		.ac-stacked-bar[data-action='true'] .ac-model-pill {
+			padding-inline: 8px;
 		}
 	}
 

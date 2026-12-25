@@ -17,7 +17,7 @@ use crate::crypto::{decrypt, encrypt, parse_key};
 
 /// How long a process trusts what it last read before reading again: how soon a save made in
 /// one process (the server) reaches another (the worker).
-const CACHE_SECONDS: u64 = 10;
+pub const CACHE_SECONDS: u64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -124,14 +124,21 @@ pub const SMTP: SectionDef = SectionDef {
     ],
 };
 
+pub const BUILD_ORDERS: &[&str] = &["relay", "build_first"];
+pub const LAUNCH_GROUPS: &[&str] = &["staff", "playground", "waitlist", "everyone"];
+
 pub const AGENT_LOOP: SectionDef = SectionDef {
     name: "agent_loop",
     fields: &[
         field("turn_concurrency", "TURN_CONCURRENCY", Kind::Number),
+        field("build_concurrency", "BUILD_CONCURRENCY", Kind::Number),
+        field("requests_per_provider", "MODEL_REQUESTS_AT_ONCE", Kind::Number),
         field("turn_time_limit_secs", "TURN_TIME_LIMIT_SECS", Kind::Number),
         field("delegation_time_limit_secs", "DELEGATION_TIME_LIMIT_SECS", Kind::Number),
         // How many of a project's issues the crew works at once (issue board → Ready to dev).
         saved_only("issues_per_project", Kind::Number),
+        field("build_order", "NEW_PROJECT_BUILD_ORDER", Kind::Choice(BUILD_ORDERS)),
+        field("build_first_for", "BUILD_FIRST_FOR", Kind::Choice(LAUNCH_GROUPS)),
     ],
 };
 
@@ -249,6 +256,8 @@ pub const SANDBOX: SectionDef = SectionDef {
         // What the hourly sweep does with provider sandboxes no project owns: only log them
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
+        saved_only("lanes", Kind::Number),
+        saved_only("warm_min", Kind::Number),
     ],
 };
 
@@ -288,7 +297,7 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
-pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly"];
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
 /// `fly` Machines). Relay + Postgres stay on Shipyard.
@@ -296,6 +305,7 @@ pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
         field("provider", "APP_HOSTING_PROVIDER", Kind::Choice(HOSTING_PROVIDERS)),
+        field("share_domain", "SHARE_DOMAIN", Kind::Domain),
         field("cf_account_id", "CF_APPS_ACCOUNT_ID", Kind::Text),
         field("cf_api_token", "CF_APPS_API_TOKEN", Kind::Secret),
         field("cf_dispatch_namespace", "CF_APPS_DISPATCH_NAMESPACE", Kind::Text),
@@ -309,6 +319,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("fly_runtime_image", "FLY_APPS_RUNTIME_IMAGE", Kind::Text),
         field("fly_memory_mb", "FLY_APPS_MEMORY_MB", Kind::Number),
         field("fly_api_base", "FLY_APPS_API_BASE", Kind::Text),
+        field("gcp_service_account_key", "GCP_APPS_SERVICE_ACCOUNT_KEY", Kind::Secret),
+        field("gcp_region", "GCP_APPS_REGION", Kind::Text),
+        field("gcp_image_repository", "GCP_APPS_IMAGE_REPOSITORY", Kind::Text),
+        field("gcp_memory_mb", "GCP_APPS_MEMORY_MB", Kind::Number),
+        field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
+        field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
+        field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        saved_only("gcp_max_apps", Kind::Number),
+        saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
@@ -448,9 +467,9 @@ pub fn settings_key() -> Option<[u8; 32]> {
 }
 
 /// What's saved for `def`. Without `key`, secrets are skipped (and the environment's used).
-pub async fn load(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
+pub async fn load(db: impl sqlx::PgExecutor<'_>, key: Option<&[u8; 32]>, def: &'static SectionDef) -> Result<Saved, sqlx::Error> {
     let rows: Vec<(String, Option<String>, Option<Vec<u8>>)> =
-        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(pool).await?;
+        sqlx::query_as("SELECT field, value, value_encrypted FROM app_config WHERE section = $1").bind(def.name).fetch_all(db).await?;
     let mut values = BTreeMap::new();
     for (name, value, sealed) in rows {
         let Some(field) = def.fields.iter().find(|f| f.name == name) else { continue };
@@ -657,21 +676,73 @@ pub fn forget() {
 }
 
 /// `def` as the code should use it now: saved values (when `install` was called), else the
-/// process environment. Never fails: a database that can't be read means the environment.
+/// process environment. Never fails: a database that can't be read means the values last read,
+/// else the environment.
 pub async fn current(def: &'static SectionDef) -> Section {
-    if let Some((at, section)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(def.name) {
-        if at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
-            return section.clone();
-        }
-    }
-    let pool = pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
+    current_through(installed(), def).await
+}
+
+/// `current` for code that has a pool of its own at hand, so it never leans on the installed one.
+pub async fn current_in(pool: &PgPool, def: &'static SectionDef) -> Section {
+    current_through(Some(pool.clone()), def).await
+}
+
+async fn current_through(pool: Option<PgPool>, def: &'static SectionDef) -> Section {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return section,
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
     let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
-    let section = saved.unwrap_or(Saved { def, values: BTreeMap::new() }).with_env(process_env);
+    remember(def, saved, last)
+}
+
+/// `current` for code that already holds a connection: reading through the pool there waits for a
+/// second one, and on a full pool nobody gets it.
+pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return Ok(section),
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
+    let saved = match installed() {
+        Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
+        None => None,
+    };
+    Ok(remember(def, saved, last))
+}
+
+fn installed() -> Option<PgPool> {
+    pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
+    let section = match (saved, last) {
+        (Some(saved), _) => saved.with_env(process_env),
+        (None, Some(last)) => last,
+        (None, None) => Saved { def, values: BTreeMap::new() }.with_env(process_env),
+    };
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(def.name, (Instant::now(), section.clone()));
     section
+}
+
+enum LastRead {
+    Trusted(Section),
+    MineToRefresh(Section),
+    Never,
+}
+
+fn last_read(name: &str) -> LastRead {
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let Some((read_at, section)) = cache.get_mut(name) else { return LastRead::Never };
+    if read_at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
+        return LastRead::Trusted(section.clone());
+    }
+    *read_at = Instant::now();
+    LastRead::MineToRefresh(section.clone())
 }
 
 /// The project runs in the user's browser (WebContainer).
@@ -858,6 +929,28 @@ pub fn sandbox_setup(section: &Section) -> SandboxSetup {
     }
 }
 
+pub async fn build_first_is_on() -> bool {
+    current(&AGENT_LOOP).await.get("build_order").as_deref() == Some("build_first")
+}
+
+pub async fn new_project_build_order(db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
+    build_order_from(&current(&AGENT_LOOP).await, db, user_id).await
+}
+
+/// The build order `section` (the `agent_loop` section) gives `user_id`'s new projects.
+pub async fn build_order_from(section: &Section, db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
+    if section.get("build_order").as_deref() != Some("build_first") {
+        return Ok("relay");
+    }
+    let included = match section.get("build_first_for").as_deref() {
+        Some(group @ ("staff" | "playground" | "waitlist")) => {
+            sqlx::query_scalar("SELECT nomi_in_launch_group($1, $2)").bind(user_id).bind(group).fetch_one(db).await?
+        }
+        _ => true,
+    };
+    Ok(if included { "build_first" } else { "relay" })
+}
+
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {
     runtime_for_section(&current(&SANDBOX).await, user_id)
 }
@@ -876,6 +969,7 @@ pub enum HostingProvider {
     Shipyard,
     Cloudflare,
     Fly,
+    CloudRun,
 }
 
 impl HostingProvider {
@@ -884,6 +978,7 @@ impl HostingProvider {
             "shipyard" => Some(Self::Shipyard),
             "cloudflare" => Some(Self::Cloudflare),
             "fly" => Some(Self::Fly),
+            "cloud_run" => Some(Self::CloudRun),
             _ => None,
         }
     }
@@ -893,6 +988,7 @@ impl HostingProvider {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => "cloudflare",
             Self::Fly => "fly",
+            Self::CloudRun => "cloud_run",
         }
     }
 }
@@ -1162,6 +1258,11 @@ mod tests {
         assert_eq!(hosting_provider(&fly_hosting), HostingProvider::Fly);
         assert_eq!(hosting_provider(&fly_hosting).name(), "fly");
         assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        let cloud_run = Section::from_pairs([("provider", "cloud_run")]);
+        assert_eq!(hosting_provider(&cloud_run), HostingProvider::CloudRun);
+        assert_eq!(HostingProvider::CloudRun.name(), "cloud_run");
+        let key = HOSTING.fields.iter().find(|f| f.name == "gcp_service_account_key").expect("Google's key is set in Admin");
+        assert_eq!(key.kind, Kind::Secret);
         assert_eq!(HostingProvider::from_name("unknown"), None);
 
         let default_runners = Section::default();

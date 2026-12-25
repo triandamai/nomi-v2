@@ -5,6 +5,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { crewOf } from '$lib/adapters/shell';
+	import { CREW } from '$lib/ds/agents/crew';
 	import type { MemoryItem } from '$lib/adapters/api';
 	import type { MemorySettingsChange, MemorySettingsValues } from '$lib/ds/settings/MemorySettings.svelte';
 	import { phoneView } from '$lib/phone.svelte';
@@ -49,7 +50,7 @@
 	function learner(type: string | null | undefined): string | undefined {
 		if (!type) return undefined;
 		const agent = crewOf(type);
-		return data.crew.rows.find((row) => agent && row.agent === agent)?.name ?? type.charAt(0).toUpperCase() + type.slice(1).replaceAll('_', ' ');
+		return CREW.find((one) => one.id === agent)?.name ?? type.charAt(0).toUpperCase() + type.slice(1).replaceAll('_', ' ');
 	}
 	function about(memory: MemoryItem): string {
 		if (memory.needs_check) return m.memory_check();

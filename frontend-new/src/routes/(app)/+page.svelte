@@ -18,7 +18,7 @@
 	const resolve = (theme: Theme): ThemeMode =>
 		theme === 'light' || theme === 'dark' ? theme : browser && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 
-	let streamed = $state<HomeStream>({ projects: [], models: { groups: [], current: null }, showcase: { items: [], failed: false } });
+	let streamed = $state<HomeStream>({ plans: false, projects: [], models: { groups: [], current: null }, showcase: { items: [], failed: false } });
 	let streamLoading = $state(true);
 	let drawerOpen = $state(false);
 
@@ -31,6 +31,7 @@
 		projectsWorkspace: from.projectsWorkspace,
 		threads: from.threads,
 		projects: extra.projects,
+		plans: extra.plans,
 		models: extra.models,
 		showcase: extra.showcase,
 		crew: from.crew.rows,
@@ -93,5 +94,5 @@
 	bind:drawerOpen
 	onNewChat={() => store.focusComposer()}
 >
-	<HomeMain {store} unread={data.unread} onOpenDrawer={() => (drawerOpen = true)} />
+	<HomeMain {store} unread={data.unread} prompt={data.prompt} onOpenDrawer={() => (drawerOpen = true)} />
 </ChatWorkspaceShell>

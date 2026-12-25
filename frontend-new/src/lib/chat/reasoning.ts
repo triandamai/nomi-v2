@@ -1,6 +1,7 @@
 // Folds an agent's reasoning messages into the reply they led to, so the thread shows one
 // reasoning rail on that reply instead of a separate message per thinking step.
 // Ported from the old app's reasoning (frontend/src/lib/reasoning.ts).
+import { m } from '$lib/paraglide/messages';
 import type { ContentBlock } from '$lib/adapters/api';
 import type { ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 
@@ -59,7 +60,7 @@ export function fileActivitySteps(message: Groupable): ThinkingStep[] | null {
 			const content = typeof raw.content === 'string' ? raw.content : '';
 			const counts = diffCounts(content, prev);
 			steps.push({
-				tool: prev ? 'Edited' : 'Created',
+				tool: prev ? m.work_edited() : m.work_created(),
 				target: raw.path,
 				kind: 'edit',
 				...counts,
@@ -72,7 +73,7 @@ export function fileActivitySteps(message: Groupable): ThinkingStep[] | null {
 				const content = typeof f.content === 'string' ? f.content : '';
 				const counts = diffCounts(content, prev);
 				steps.push({
-					tool: prev ? 'Edited' : 'Created',
+					tool: prev ? m.work_edited() : m.work_created(),
 					target: f.path,
 					kind: 'edit',
 					...counts,
@@ -82,7 +83,7 @@ export function fileActivitySteps(message: Groupable): ThinkingStep[] | null {
 			const prev = typeof raw.previous_content === 'string' ? raw.previous_content : null;
 			const removed = lineCount(prev);
 			steps.push({
-				tool: 'Deleted',
+				tool: m.work_deleted(),
 				target: raw.path,
 				kind: 'edit',
 				...(removed > 0 ? { removed } : {}),

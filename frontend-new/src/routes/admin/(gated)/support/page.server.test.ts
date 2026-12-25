@@ -18,11 +18,13 @@ describe('support', () => {
 		expect(await load(loading)).toMatchObject({
 			query: 'ongkir',
 			messages: { ok: true },
+			reports: { ok: true },
 			drafts: { ok: true },
 			keys: { ok: true },
 			articles: { ok: true },
 		});
 		expect(api.calls.map((call) => call.url).sort()).toEqual([
+			'http://api.test/api/admin/preview-share-reports',
 			'http://api.test/api/admin/support/articles?q=ongkir',
 			'http://api.test/api/admin/support/drafts?status=open',
 			'http://api.test/api/admin/support/keys',
@@ -39,6 +41,12 @@ describe('support', () => {
 		const closed = event({ form: { id: 't1' }, reply: () => json({ id: 't1' }) });
 		expect(await actions.closeMessage(closed.event)).toMatchObject({ action: 'closeMessage', ok: true });
 		expect(closed.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/admin/support/messages/t1/close' });
+	});
+
+	it('closes the link to a reported app with one click', async () => {
+		const closed = event({ form: { id: 's1' }, reply: () => new Response(null, { status: 204 }) });
+		expect(await actions.closeApp(closed.event)).toMatchObject({ action: 'closeApp', ok: true });
+		expect(closed.api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/admin/preview-shares/s1' });
 	});
 
 	it('publishes a draft with the edits made to it, or dismisses it', async () => {

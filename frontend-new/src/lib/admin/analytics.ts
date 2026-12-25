@@ -61,6 +61,12 @@ export function formatDecimal(value: number | null | undefined, language: string
 	return new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-US', { maximumFractionDigits: 1 }).format(value);
 }
 
+export function waitTime(seconds: number | null, language: string): string {
+	if (seconds === null || !Number.isFinite(seconds)) return '—';
+	const [value, unit] = seconds < 90 ? [seconds, 'second'] : seconds < 5400 ? [seconds / 60, 'minute'] : [seconds / 3600, 'hour'];
+	return new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-US', { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: unit === 'hour' ? 1 : 0 }).format(value);
+}
+
 export function shortDay(isoDate: string, language: string): string {
 	const [y, mo, d] = isoDate.split('-').map(Number);
 	if (!y || !mo || !d) return isoDate;

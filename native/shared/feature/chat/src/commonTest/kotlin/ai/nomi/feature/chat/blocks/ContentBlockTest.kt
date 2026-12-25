@@ -138,6 +138,21 @@ class ContentBlockTest {
         assertEquals(ai.nomi.feature.chat.views.Question("Which day?", listOf("Sat" to null, "Sun" to "rain"), multiple = true), block.block.questions.single())
     }
 
+    @Test fun aBuildThatCanBeTried() {
+        val block = parseContentBlocks(
+            """[{"kind":"build_ready","version":12,"first":true,"pages":[{"name":"Menu","path":"/menu"}],"left_out":["Stok bahan"],"problems":[]}]""",
+        ).single() as ContentBlock.BuildReady
+        assertEquals(ContentBlock.BuildReady(12, first = true, pages = listOf("Menu"), leftOut = listOf("Stok bahan"), problems = emptyList()), block)
+        assertEquals("Ready to try", readyTitle(block))
+        assertEquals(listOf("Pages: Menu", "Not included: Stok bahan"), readyLines(block))
+        assertEquals("Not everything works yet", readyTitle(block.copy(problems = listOf("The menu page doesn't open"))))
+    }
+
+    @Test fun anOlderAppShowsTextForEveryNewCard() {
+        assertEquals(ContentBlock.Unknown("from_a_newer_nomi"), parseContentBlocks("""[{"kind":"from_a_newer_nomi","pages":[]}]""").single())
+        assertEquals(ContentBlock.Unknown("build_ready"), parseContentBlocks("""[{"kind":"build_ready"}]""").single())
+    }
+
     @Test fun suggestionsAndPlainBlocksDoNotFallBackToWebOnly() {
         val blocks = parseContentBlocks(
             """[

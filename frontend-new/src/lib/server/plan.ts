@@ -90,42 +90,6 @@ export async function joinWaitlist(event: ApiEvent, planId: string): Promise<boo
 	return Boolean((await post(event, `/api/plans/${encodeURIComponent(planId)}/waitlist`))?.ok);
 }
 
-/**
- * The payment gateway's page to pay a month of a plan on, or the backend's reason it can't start
- * (`already_on_plan`, `not_for_sale`, `payments_not_configured`, `gateway_error`). The page is only
- * ever an https address: the person is sent straight to it.
- */
-export async function startCheckout(event: ApiEvent, planId: string): Promise<{ url: string } | { error: string; status: number }> {
-	const response = await post(event, `/api/plans/${encodeURIComponent(planId)}/checkout`);
-	if (!response) return { error: 'gateway_error', status: 503 };
-	const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-	if (!response.ok) return { error: body.error ?? 'gateway_error', status: response.status };
-	try {
-		if (body.url && new URL(body.url).protocol === 'https:') return { url: body.url };
-	} catch {
-		// Not an address: refused below.
-	}
-	return { error: 'gateway_error', status: 502 };
-}
-
-export async function startBillingCheckout(event: ApiEvent, planId: string, months: number): Promise<{ url: string } | { error: string; status: number }> {
-	let response: Response | null = null;
-	try {
-		response = await apiFetch(event, '/api/billing/checkout', { method: 'POST', body: JSON.stringify({ plan_id: planId, months }) });
-	} catch (error) {
-		if (isRedirect(error)) throw error;
-		return { error: 'gateway_error', status: 503 };
-	}
-	const body = (await response.json().catch(() => ({}))) as { invoice_url?: string | null; error?: string };
-	if (!response.ok) return { error: body.error ?? 'gateway_error', status: response.status };
-	try {
-		if (body.invoice_url && new URL(body.invoice_url).protocol === 'https:') return { url: body.invoice_url };
-	} catch {
-		// Not an address: refused below.
-	}
-	return { error: 'gateway_error', status: 502 };
-}
-
 /** A payment of the person's (the gateway sends them back with its id); null for any other. */
 export async function loadPayment(event: ApiEvent, id: string): Promise<PaymentResult | null> {
 	if (!/^[0-9a-zA-Z-]+$/.test(id)) return null;

@@ -4,7 +4,7 @@ export const HELP_KINDS = ['question', 'problem', 'abuse'] as const;
 export type HelpKind = (typeof HELP_KINDS)[number];
 export type HelpStatus = 'open' | 'answered' | 'closed';
 export type HelpMessage = { id: string; from_team: boolean; body: string; created_at: string };
-export type HelpThread = { id: string; kind: HelpKind; status: HelpStatus; created_at: string; updated_at: string; messages: HelpMessage[]; from?: { name: string | null; email: string | null } };
+export type HelpThread = { id: string; kind: HelpKind; status: HelpStatus; created_at: string; updated_at: string; messages: HelpMessage[]; project?: { id: string; name: string } | null; from?: { name: string | null; email: string | null } };
 
 export const HELP_MOST_CHARS = 4000;
 

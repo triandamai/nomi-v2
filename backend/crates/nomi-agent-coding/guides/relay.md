@@ -17,7 +17,7 @@ nomi/
   migrations/
     0001_init.sql      # plain SQL, numbered, applied in order, once
     0002_orders.sql
-src/lib/nomi.ts        # the client (you write it, once)
+src/lib/nomi.ts        # the client (already there in a project that started with a database)
 src/lib/nomi.types.ts  # written by Nomi after every migration: never edit it
 ```
 
@@ -31,8 +31,9 @@ otherwise write the next migration. `src/lib/nomi.types.ts` is rewritten after e
 - **Never edit a migration that was applied.** Relay refuses it. Write the next one instead
   (`alter table …`).
 - Every table gets row-level security and policies **in the same migration that creates it**.
-  A table that's really public (a list of countries) is marked `-- nomi: public` on the line
-  above `create table`.
+  A table everyone may read (a menu, a list of countries) is marked `-- nomi: public` on the line
+  above `create table`, and still gets row-level security with a `for select using (true)` policy:
+  without it anyone can also change and delete its rows.
 - Dropping a table or a column loses data: mark it `-- nomi: destructive` on the line above,
   and only when the plan says so.
 - Only define things in the project's own schema: no `nomi.` tables, no schemas, roles,
@@ -186,7 +187,7 @@ Load the list with a normal query first, then apply changes; on `resync`, load i
 
 ## Functions
 
-Trusted server code SQL can't express (charging a card, sending email, a webhook from another
+Trusted server code SQL can't express (taking a payment, sending email, a webhook from another
 service) goes in a hosted function: one file per function in `nomi/functions/`, helpers in
 `nomi/functions/_shared/`. It's the only server code a static or single-page app has. Writing a
 file there deploys every function to dev, checked first: a type error comes back with its file
@@ -212,7 +213,8 @@ export default defineFunction(async (req, ctx) => {
 
 - `ctx.user` is the caller, already checked; `ctx.nomi` acts as them (row-level security
   applies); `ctx.admin` uses the service key, only for a step that must bypass it; `ctx.env` has
-  the project's secrets by name (ask the person to add them in the project's Secrets).
+  the project's secrets by name, in the preview too (ask the person to add them in the project's
+  Secrets). The payments-id guide has QRIS worked out in full.
 - It runs on Deno: `fetch`, `Request`, `Response`, Web Crypto. Imports are `nomi-relay`,
   `npm:` packages (`import Stripe from 'npm:stripe@17'`) and files in `_shared/`. No file system,
   no subprocesses, no `Deno.env` (use `ctx.env`).
@@ -260,10 +262,20 @@ call can take a few seconds longer than usual.
 The first publish makes the app's own production database and Relay the same way, then deploys
 the app, so it takes a few minutes longer than later ones. `publish_project` then answers that
 publishing starts by itself: don't publish again and don't give a link; Nomi posts in the chat
-when the app is live or why it couldn't be. Development data never goes to production: production
-starts empty with the schema from the migrations.
+when the app is live or why it couldn't be. Production starts with the schema from the
+migrations. On the first publish only, what the owner filled in while trying (a menu, prices,
+opening hours) can come along: they tick the tables, or in the chat Nomi takes the ones that
+clearly hold the business's own data. Orders, customers and accounts from trying never come along
+by themselves, and a table whose rows must belong to an account can't come at all. So give what
+the business fills in once no owner column. After that, production's data is never touched.
 
 ## Publishing
+
+Before anything goes out, Nomi looks at three things and stops when one isn't safe: every table has
+row level security, and a table about people (orders, customers, anything with a phone number,
+address or email) says who may reach which row; no key or secret is in a file a browser receives;
+and a page you called private in `build_ready` shows nothing to someone who isn't signed in.
+`publish_project` then says what is open. Fix the cause and publish again.
 
 Publishing goes in this order: sign-in settings, buckets, then production's new migrations, live
 tables and functions, and only then the new code. If Relay refuses a migration, the publish stops

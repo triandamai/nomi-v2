@@ -5,7 +5,9 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::{AgentRegistry, DynamicAgent, SubAgent, TurnError};
+use nomi_agent_core::build_flow::Stage;
+use nomi_agent_core::crew::{CODING_AGENT_TYPE, PLANNING_AGENT_TYPE};
+use nomi_agent_core::{AgentRegistry, Db, DynamicAgent, SubAgent, TurnError};
 use nomi_agent_core::ToolCatalog;
 use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole};
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
@@ -38,13 +40,13 @@ async fn complete_router_with_timeout(
 /// dynamic agent (fetched fresh from the DB, no cache), returning the matching agent — built-in
 /// or dynamic — or the registry's default agent on no match, a parse failure, or an LLM error.
 pub async fn classify_intent(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     provider: &dyn LlmProvider,
     registry: &AgentRegistry,
     catalog: &Arc<ToolCatalog>,
     text: &str,
 ) -> Arc<dyn SubAgent> {
-    classify_intent_for(conn, provider, registry, catalog, None, text).await
+    classify_intent_for(db, provider, registry, catalog, None, text).await
 }
 
 /// Short casual greetings and acknowledgements that never need a specialist LLM router call.
@@ -74,16 +76,30 @@ pub(crate) fn is_casual_chitchat(text: &str) -> bool {
     )
 }
 
+pub fn project_default(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Built => CODING_AGENT_TYPE,
+        _ => PLANNING_AGENT_TYPE,
+    }
+}
+
 /// `classify_intent` for `user_id`'s own crew: their own members join the admins' ones, and the
 /// members they switched off are left out (a reply naming one anyway goes to the default agent).
 pub async fn classify_intent_for(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     provider: &dyn LlmProvider,
     registry: &AgentRegistry,
     catalog: &Arc<ToolCatalog>,
     user_id: Option<Uuid>,
     text: &str,
 ) -> Arc<dyn SubAgent> {
+    let conn = match db.conn().await {
+        Ok(conn) => conn,
+        Err(e) => {
+            tracing::warn!(error = %e, "no database for routing; the default agent answers");
+            return registry.default_agent();
+        }
+    };
     let (dynamic_rows, off) = match user_id {
         Some(user_id) => (
             nomi_agent_core::dynamic_agent::fetch_crew_dynamic_agents(conn, user_id).await.unwrap_or_default(),
@@ -104,6 +120,7 @@ pub async fn classify_intent_for(
         reasoning_effort: Default::default(),
     };
 
+    db.rest();
     let route_started = std::time::Instant::now();
     let Some(response) = complete_router_with_timeout(provider, request, ROUTER_TIMEOUT).await else {
         return registry.default_agent();
@@ -249,6 +266,19 @@ pub async fn spawn_agent_session(
         "spawned active agent session"
     );
 
+    announce_started(conn, mqtt, session_id, agent_session_id, sender_channel_identity_id, agent_type, agent_display_name).await;
+    Ok(agent_session_id)
+}
+
+pub(crate) async fn announce_started(
+    conn: &mut PoolConnection<Postgres>,
+    mqtt: Option<(&MqttPublisher, Uuid)>,
+    session_id: Uuid,
+    agent_session_id: Uuid,
+    sender_channel_identity_id: Uuid,
+    agent_type: &str,
+    agent_display_name: &str,
+) {
     if let Some((publisher, _)) = mqtt {
         // Best-effort, and only resolved when there's actually a publisher to send it to —
         // mirrors this codebase's existing "MQTT is optional infrastructure" convention.
@@ -277,8 +307,6 @@ pub async fn spawn_agent_session(
             let _ = publisher.publish(session_id, &envelope).await;
         }
     }
-
-    Ok(agent_session_id)
 }
 
 pub async fn complete_agent_session(

@@ -15,6 +15,7 @@ import type {
 	SessionSummary,
 	ThinkingLevel,
 } from '$lib/adapters/api';
+import type { BuildMode, SendWhen, Taken } from '$lib/adapters/build';
 import { apiFetch, type ApiEvent } from './api';
 import { readApiError } from './apiError';
 import { renderMarkdown } from './markdown';
@@ -119,14 +120,33 @@ export async function listSubSessions(event: ApiEvent, parentId: string): Promis
 	return (await response.json().catch(() => null)) as SubSessionsResponse | null;
 }
 
-export async function sendMessage(event: ApiEvent, sessionId: string, text: string): Promise<Outcome<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>> {
+export type SendHow = { mode?: BuildMode; when?: SendWhen };
+export type SentMessage = { message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken };
+
+export async function sendMessage(event: ApiEvent, sessionId: string, text: string, how: SendHow = {}): Promise<Outcome<SentMessage>> {
 	if (!text.trim()) return { ok: false, status: 400, message: 'text must not be empty' };
-	const response = await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: body({ text }) });
+	const response = await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: body({ text, ...how }) });
 	return outcome(response, async (sent) => {
 		const result = (await sent.json()) as SendResult;
 		// A stop is answered on the spot by the supervisor: no turn is coming.
-		return { message: result.user_message, reply: result.supervisor_reply ?? null, stopped: Boolean(result.supervisor_reply) };
+		return { message: result.user_message, reply: result.supervisor_reply ?? null, stopped: Boolean(result.supervisor_reply), ...(result.taken && { taken: result.taken }) };
 	});
+}
+
+export type QuestionAnswer = { question_id: string; values: string[] };
+
+export async function answerQuestions(event: ApiEvent, sessionId: string, messageId: string, answers: QuestionAnswer[]): Promise<Outcome<MessageItem>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}/answers`, { method: 'POST', body: body({ answers }) }), (response) => response.json());
+}
+
+export type PlanEdit = { version: number; title: string; parts: unknown };
+
+export async function editPlan(event: ApiEvent, sessionId: string, edit: PlanEdit): Promise<Outcome<MessageItem>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/plan`, { method: 'PATCH', body: body(edit) }), (response) => response.json());
+}
+
+export async function buildPlan(event: ApiEvent, sessionId: string, version: number): Promise<Outcome<{ user_message_id: string; turn_job_id: string }>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/plan/build`, { method: 'POST', body: body({ version }) }), (response) => response.json());
 }
 
 /**

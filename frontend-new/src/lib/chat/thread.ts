@@ -1,6 +1,9 @@
 import type { RenderedMessage } from '$lib/adapters/api';
+import { foldBuild, isBuildCard } from './build/foldBuild';
+import { wentBackOf, type WentBack } from './build/undo';
 import { dayKey, dayLabel } from './dates';
 import { failureOf, type Failure } from './failure';
+import { handEditOf, type HandEdit } from './handEdit';
 import { groupReasoning } from './reasoning';
 import type { ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
 import { workingFor } from './thinking';
@@ -14,9 +17,14 @@ export type ThreadEntry =
 	| { type: 'day'; key: string; label: string }
 	| { type: 'new'; count: number }
 	| { type: 'user'; message: RenderedMessage; latest: boolean }
+	| { type: 'edit'; message: RenderedMessage; edit: HandEdit }
+	| { type: 'went_back'; message: RenderedMessage; went: WentBack }
 	| {
 			type: 'reply';
+			key: string;
 			message: RenderedMessage;
+			lead: RenderedMessage[];
+			bare: boolean;
 			reasoning: string[];
 			activities: ThinkingStep[];
 			thinkingOnly: boolean;
@@ -32,7 +40,7 @@ export type ThreadEntry =
 			quiet: boolean;
 	  };
 
-type Options = { locale: string; now: Date; timeZone?: string; newFromId: string | null };
+type Options = { locale: string; now: Date; timeZone?: string; newFromId: string | null; build?: boolean };
 
 const suggestionsOf = (message: RenderedMessage): string[] | null => {
 	const blocks = message.content_blocks ?? [];
@@ -44,7 +52,7 @@ const suggestionsOf = (message: RenderedMessage): string[] | null => {
 };
 
 type Block = { kind: string; view?: unknown } & Record<string, unknown>;
-type Reply = Extract<ThreadEntry, { type: 'reply' }>;
+export type Reply = Extract<ThreadEntry, { type: 'reply' }>;
 
 // The cards that ask the person to do something: answer, pick, fill in, approve, connect.
 const ACTION_KINDS = new Set(['questions', 'approval_request', 'workspace_connect', 'connector_connect']);
@@ -57,7 +65,6 @@ const isAction = (block: Block) => ACTION_KINDS.has(block.kind) || (block.kind =
 const hasAction = (message: RenderedMessage) => blocksOf(message).some(isAction);
 // Images Sora made post one message each, a plain line ("An image (4:5)") under the picture.
 const isImageOnly = (message: RenderedMessage) => blocksOf(message).length > 0 && blocksOf(message).every((block) => block.kind === 'image');
-const hasTodo = (message: RenderedMessage) => blocksOf(message).some((block) => block.kind === 'todo_list' && Array.isArray(block.items) && block.items.length > 0);
 const names = (value: unknown, field: string): string[] =>
 	Array.isArray(value) ? value.map((item) => (item as Record<string, unknown>)?.[field]).filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
 
@@ -134,11 +141,11 @@ function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 	}
 	release();
 	// A to-do list's text is only its fallback ("📋 To-do list: [~] …"): the card shows it.
-	for (const entry of out) if (entry.type === 'reply') entry.quiet = hasTodo(entry.message) || isImageOnly(entry.message) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
+	for (const entry of out) if (entry.type === 'reply') entry.quiet = isBuildCard(entry.message) || isImageOnly(entry.message) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
 	return out;
 }
 
-export function threadEntries(messages: RenderedMessage[], { locale, now, timeZone, newFromId }: Options): ThreadEntry[] {
+export function threadEntries(messages: RenderedMessage[], { locale, now, timeZone, newFromId, build = false }: Options): ThreadEntry[] {
 	const items = groupReasoning(messages);
 	const lastUser = items.findLastIndex((item) => item.message.sender === 'user');
 	const newAt = newFromId === null ? -1 : items.findIndex((item) => item.message.id === newFromId);
@@ -160,15 +167,19 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 			entries.push({ type: 'user', message, latest });
 			return;
 		}
+		const edit = handEditOf(message);
+		if (edit) return void entries.push({ type: 'edit', message, edit });
+		const went = wentBackOf(message);
+		if (went) return void entries.push({ type: 'went_back', message, went });
 		const offered = suggestionsOf(message);
 		if (offered) {
 			const before = entries.findLast((entry) => entry.type === 'reply');
 			if (before?.type === 'reply') before.followUps = latest ? offered : [];
 			return;
 		}
-		entries.push({ type: 'reply', message, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
+		entries.push({ type: 'reply', key: message.id, message, lead: [], bare: false, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
 	});
-	return foldCards(entries);
+	return foldCards(build ? foldBuild(entries) : entries);
 }
 
 /** How long a reply took after the person asked: "9s", "2m 5s". */
@@ -176,3 +187,29 @@ export function turnDuration(askedAt: string | null, repliedAt: string): string 
 	if (!askedAt) return undefined;
 	return workingFor(Date.parse(repliedAt) - Date.parse(askedAt));
 }
+
+export type SavedWork = { reasoning: string[]; activities: ThinkingStep[] };
+
+export function withLiveWork(entries: ThreadEntry[], live: string[]): { shown: ThreadEntry[]; saved: Record<string, SavedWork> } {
+	const asked = entries.findLastIndex((entry) => entry.type === 'user');
+	const saved: Record<string, SavedWork> = {};
+	const shown = entries.filter((entry, index) => {
+		if (index <= asked || entry.type !== 'reply' || !entry.thinkingOnly) return true;
+		const agent = entry.message.agent_display_name ?? 'Nomi';
+		if (!live.includes(agent)) return true;
+		saved[agent] = { reasoning: entry.reasoning, activities: entry.activities };
+		return false;
+	});
+	const last = shown.at(-1);
+	const agent = last?.type === 'reply' && last.bare ? (last.message.agent_display_name ?? 'Nomi') : null;
+	if (last?.type === 'reply' && agent !== null && live.includes(agent)) {
+		saved[agent] = { reasoning: last.reasoning, activities: last.activities };
+		shown[shown.length - 1] = { ...last, reasoning: [], activities: [] };
+	}
+	return { shown, saved };
+}
+
+export const allSteps = (saved: ThinkingStep[], live: ThinkingStep[]): ThinkingStep[] => [
+	...saved.filter((step) => !live.some((now) => now.kind === step.kind && now.target === step.target)),
+	...live,
+];

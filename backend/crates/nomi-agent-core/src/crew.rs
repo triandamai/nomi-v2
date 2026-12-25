@@ -1,14 +1,14 @@
 //! The names people see for the built-in crew (see `nomi_tool::crew_names`), and the lookups
 //! that need the rest of core.
 
-pub use nomi_tool::crew_names::{crew_name, display_name_for, CODING_AGENT_TYPE, DESIGN_AGENT_TYPE, PLANNING_AGENT_TYPE};
+pub use nomi_tool::crew_names::{crew_name, display_name_for, CODING_AGENT_TYPE, DESIGN_AGENT_TYPE, INSPECTOR_AGENT_TYPE, PLANNING_AGENT_TYPE};
 
 /// The inverse of `display_name_for`: the `agent_type` a name in `messages.agent_display_name`
 /// stands for. A built-in crew name gives its type; any other name (the supervisor, a name no
 /// longer known) its lowercase form, which is how those types are spelt. A dynamic agent's
 /// name is resolved by the caller against `dynamic_agents`.
 pub fn agent_type_for_name(name: &str) -> String {
-    const BUILT_IN: [&str; 9] = ["chitchat", "money", "reminders", "files", PLANNING_AGENT_TYPE, CODING_AGENT_TYPE, "workspace", "health", "inspector"];
+    const BUILT_IN: [&str; 9] = ["chitchat", "money", "reminders", "files", PLANNING_AGENT_TYPE, CODING_AGENT_TYPE, "workspace", "health", INSPECTOR_AGENT_TYPE];
     BUILT_IN
         .iter()
         .chain(std::iter::once(&DESIGN_AGENT_TYPE))

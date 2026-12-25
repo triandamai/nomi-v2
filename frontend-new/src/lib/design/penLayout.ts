@@ -39,15 +39,15 @@ export const DEFAULT_LINE_HEIGHT = 1.35;
 const DEFAULT_SHAPE_SIZE = 24;
 const UNBOUNDED_FILL_SIZE = 100;
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function childrenOf(node: PenLayoutNode): PenLayoutNode[] {
+export function childrenOf(node: PenLayoutNode): PenLayoutNode[] {
 	return Array.isArray(node.children) ? node.children.filter(isObject) : [];
 }
 
-function componentUsedBy(node: PenLayoutNode): string | null {
+export function componentUsedBy(node: PenLayoutNode): string | null {
 	const type = typeof node.type === 'string' ? node.type.trim().toLowerCase() : '';
 	const used = node.ref ?? node.componentId;
 	if (type !== 'ref' && type !== 'instance' && (type || !used)) return null;
@@ -58,7 +58,7 @@ function isComponent(node: PenLayoutNode): boolean {
 	return node.reusable === true || node.isComponent === true || node.type === 'component';
 }
 
-function indexComponents(nodes: PenLayoutNode[], found: Map<string, PenLayoutNode>): void {
+export function indexComponents(nodes: PenLayoutNode[], found: Map<string, PenLayoutNode>): void {
 	for (const node of nodes) {
 		if (isComponent(node) && typeof node.id === 'string') found.set(node.id, node);
 		indexComponents(childrenOf(node), found);

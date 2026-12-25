@@ -1,5 +1,7 @@
 import { isRedirect } from '@sveltejs/kit';
 import type { DeployOverview, ExportSummary, OrgList, OrgMember, OrgRole, ProjectDetail, ProjectList, ProjectMembers, SessionSummary, ShowcaseApp } from '$lib/adapters/api';
+import type { BuildMode } from '$lib/adapters/build';
+import { isWorking } from '$lib/adapters/shell';
 import { apiFetch, type ApiEvent } from './api';
 
 // The Projects page's calls to the backend, as the person: the projects of the workspace they
@@ -46,7 +48,7 @@ export type LoadedProjects = {
 function chatsOf(sessions: SessionSummary[], ids: Set<string>): ProjectChatRow[] {
 	return sessions.flatMap((session) => {
 		const project = session.project_id && ids.has(session.project_id) ? session.project_id : session.in_project_id && ids.has(session.in_project_id) ? session.in_project_id : null;
-		return project ? [{ id: session.id, title: session.title, updated_at: session.updated_at, project, own: session.project_id === project, active: Boolean(session.agent_active) }] : [];
+		return project ? [{ id: session.id, title: session.title, updated_at: session.updated_at, project, own: session.project_id === project, active: isWorking(session) }] : [];
 	});
 }
 
@@ -83,6 +85,7 @@ export async function startProject(
 	kind: 'web' | 'presentation' | 'video' = 'web',
 	seo?: import('$lib/adapters/api').ProjectSeoInput | null,
 	includeAdmin = false,
+	mode?: BuildMode,
 ): Promise<Started> {
 	const hasSeo = seo && Object.values(seo).some((v) => typeof v === 'string' && v.trim().length > 0);
 	const body = {
@@ -98,7 +101,7 @@ export async function startProject(
 	}
 	const { session_id: sessionId, project_id: projectId } = (await made.json()) as { session_id: string; project_id: string };
 	const text = description.trim();
-	const sent = text ? (await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: JSON.stringify({ text }) })).ok : true;
+	const sent = text ? (await call(event, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: JSON.stringify({ text, mode }) })).ok : true;
 	return { ok: true, sessionId, projectId, sent };
 }
 

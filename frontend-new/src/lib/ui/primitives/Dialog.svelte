@@ -9,6 +9,8 @@
 		title: string;
 		subtitle?: string;
 		size?: 'sm' | 'md' | 'lg';
+		plain?: boolean;
+		acts?: Snippet;
 		onclose?: () => void;
 		children: Snippet;
 		footer?: Snippet;
@@ -19,6 +21,8 @@
 		title,
 		subtitle,
 		size = 'md',
+		plain = false,
+		acts,
 		onclose,
 		children,
 		footer,
@@ -281,13 +285,14 @@
 			<div class="nv-dlg-grab-wrap" aria-hidden="true">
 				<span class="nv-dlg-grab"></span>
 			</div>
-			<div class="nv-dlg-head">
+			<div class="nv-dlg-head" data-plain={plain ? '' : undefined}>
 				<div class="nv-dlg-head-copy">
 					<h2 id={titleId} class="nv-dlg-title">{title}</h2>
 					{#if subtitle}
 						<p class="nv-dlg-subtitle">{subtitle}</p>
 					{/if}
 				</div>
+				{#if acts}<div class="nv-dlg-acts">{@render acts()}</div>{/if}
 				<button type="button" class="nv-dlg-close" aria-label="Close dialog" onclick={close}>
 					<Icon icon={X} size={16} />
 				</button>
@@ -385,6 +390,18 @@
 		gap: 12px;
 		padding: 15px 20px;
 		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.nv-dlg-head[data-plain] {
+		padding-bottom: 4px;
+		border-bottom: 0;
+	}
+
+	.nv-dlg-acts {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
 	}
 
 	.nv-dlg-head-copy {
@@ -486,6 +503,10 @@
 		.nv-dlg-head {
 			padding: 10px 16px 14px;
 			touch-action: pan-x;
+		}
+
+		.nv-dlg-head[data-plain] {
+			padding-bottom: 0;
 		}
 
 		.nv-dlg-body {

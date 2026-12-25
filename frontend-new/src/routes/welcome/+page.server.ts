@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
+import { withRedirect } from '$lib/auth/redirects';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import { getPlatformStatus } from '$lib/server/platform';
@@ -24,15 +25,11 @@ export const load: PageServerLoad = async ({ locals, url, fetch }) => {
 };
 
 export const actions: Actions = {
-	/**
-	 * The hero's composer: what was typed opens a new chat with it in the field (unsent), by way of
-	 * sign in for someone who isn't signed in yet (sign in comes back to `redirect_to`).
-	 */
 	start: async ({ request, locals, url }) => {
 		const text = String((await request.formData()).get('text') ?? '')
 			.trim()
 			.slice(0, 2000);
-		const chat = text ? `/chat/new?q=${encodeURIComponent(text)}` : '/chat/new';
-		redirect(303, appHref(locals.accessToken ? chat : `/sign-in?redirect_to=${encodeURIComponent(chat)}`, url, domainsFrom(env)));
+		const home = text ? `/?q=${encodeURIComponent(text)}` : '/';
+		redirect(303, appHref(locals.accessToken ? home : withRedirect('/sign-in', home), url, domainsFrom(env)));
 	},
 };

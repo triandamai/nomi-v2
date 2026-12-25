@@ -8,6 +8,7 @@ pub mod cdp;
 pub mod deck;
 pub mod fonts;
 pub mod inspect;
+pub mod pages;
 pub mod pptx;
 pub mod video;
 
@@ -302,6 +303,23 @@ impl Renderer {
             .await
             .map_err(|_| RenderError::Timeout(format!("app inspect exceeded {timeout:?}")))?
     }
+}
+
+const APP_VISITS_AT_ONCE: usize = 3;
+const APP_VISIT_WAITS: Duration = Duration::from_secs(30);
+const APP_VISIT_TAKES: Duration = Duration::from_secs(120);
+
+pub async fn visit_app(visit: &pages::AppVisit, url_guard: UrlGuard) -> Result<Vec<pages::PageLook>, RenderError> {
+    static VISITS: Semaphore = Semaphore::const_new(APP_VISITS_AT_ONCE);
+    let chromium = cdp::find_chromium(None).ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+    let _permit = tokio::time::timeout(APP_VISIT_WAITS, VISITS.acquire())
+        .await
+        .map_err(|_| RenderError::Unavailable("every page check is taken".into()))?
+        .map_err(|_| RenderError::Internal("page check semaphore closed".into()))?;
+    let tmp = tempfile::Builder::new().prefix("nomi-app-visit-").tempdir().map_err(|e| RenderError::Internal(format!("failed to create a visit tempdir: {e}")))?;
+    tokio::time::timeout(APP_VISIT_TAKES, pages::visit_app(&chromium, tmp.path(), visit, url_guard))
+        .await
+        .map_err(|_| RenderError::Timeout(format!("the visit exceeded {APP_VISIT_TAKES:?}")))?
 }
 
 async fn stage_entry(root: &Path, path: &str, bytes: &[u8]) -> Result<(), RenderError> {

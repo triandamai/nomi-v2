@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+:root { color-scheme: light dark; --page: #fafafa; --ink: #18181b; --quiet: #63636b; --line: #e4e4e7; --mark: #059669; }
+@media (prefers-color-scheme: dark) { :root { --page: #111113; --ink: #f4f4f5; --quiet: #a1a1aa; --line: #2b2b30; --mark: #34d399; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--page); color: var(--ink); font: 400 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { width: 100%; max-width: 360px; }
+h1 { margin: 0 0 6px; font-size: 18px; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+p { margin: 0; color: var(--quiet); text-wrap: pretty; }
+form { display: grid; margin-top: 16px; }
+label { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer; }
+input { margin: 0; width: 16px; height: 16px; accent-color: var(--mark); }
+button { min-height: 44px; margin-top: 20px; border: 0; border-radius: 10px; background: var(--ink); color: var(--page); font: 500 14px/1 inherit; font-family: inherit; cursor: pointer; }
+a { display: grid; place-items: center; min-height: 44px; margin-top: 4px; color: var(--quiet); text-decoration: none; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.wait { display: block; width: 18px; height: 18px; margin-top: 20px; border: 2px solid var(--line); border-top-color: var(--mark); border-radius: 50%; animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wait { animation-duration: 3s; } }
+</style>
+</head>
+<body>
+<main>
+<h1>{title}</h1>
+<p>{text}</p>
+{more}
+</main>
+</body>
+</html>

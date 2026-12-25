@@ -154,25 +154,23 @@ test('Settings: People invites with a link to copy, Environment says the backend
 	// No Name row (D3).
 	await expect(settings.getByRole('button', { name: /^Name/ })).toHaveCount(0);
 
-	// People: the address, then what they may do, then the link to send in case the email is lost.
 	await settings.getByRole('button', { name: /^People/ }).click();
-	const people = page.getByRole('dialog', { name: 'People' });
+	const people = page.getByRole('dialog', { name: 'Team & Access' });
 	await people.getByRole('textbox', { name: 'Email address' }).fill('sari.w@kopi.id');
 	await people.getByRole('button', { name: 'Invite', exact: true }).click();
 	const inviting = page.getByRole('dialog', { name: 'Invite to warung-kopi-menu' });
 	await inviting.getByRole('button', { name: /^Can prompt/ }).click();
 	await expect(inviting.getByRole('button', { name: /^Can prompt/ })).toHaveAttribute('aria-pressed', 'true');
 	await inviting.getByRole('button', { name: 'Send invite' }).click();
-	const back = page.getByRole('dialog', { name: 'People' });
+	const back = page.getByRole('dialog', { name: 'Team & Access' });
 	await expect(back.getByText('Invite sent')).toBeVisible();
 	await expect(back.getByText('to sari.w@kopi.id · 7 days')).toBeVisible();
 	await back.getByRole('button', { name: 'Copy link' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/invite\/[\w-]+$/);
 
-	// Closing People goes back to Settings; Environment says why a variable can't be kept here.
 	await back.getByRole('button', { name: 'Close' }).click();
 	await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: /^Environment/ }).click();
-	const env = page.getByRole('dialog', { name: 'Environment' });
+	const env = page.getByRole('dialog', { name: 'Secrets' });
 	await env.getByRole('button', { name: 'Add variable' }).click();
 	await env.getByRole('textbox', { name: 'Name' }).fill('ADMIN_PIN');
 	await env.getByLabel('Value').fill('1234');

@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::build::{BuiltPage, PlanParts};
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoStatus {
@@ -16,6 +18,8 @@ pub struct TodoItem {
     pub id: String,
     pub text: String,
     pub status: TodoStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +60,8 @@ pub enum RetryTarget {
 /// One question an agent asks with `ask_user`, with ready answers to tap.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Question {
+    #[serde(default)]
+    pub id: Option<String>,
     pub question: String,
     #[serde(default)]
     pub options: Vec<QuestionOption>,
@@ -65,6 +71,8 @@ pub struct Question {
     /// A line under the question saying why it is asked ("You and Sari, from Jakarta.").
     #[serde(default)]
     pub helper: Option<String>,
+    #[serde(default)]
+    pub answer: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,6 +158,8 @@ pub enum ContentBlock {
     /// for the person's own answer. Their reply is an ordinary message.
     Questions {
         intro: Option<String>,
+        #[serde(default = "stops_the_crew")]
+        blocking: bool,
         questions: Vec<Question>,
     },
     Plan {
@@ -157,6 +167,17 @@ pub enum ContentBlock {
         agent_session_id: Uuid,
         title: String,
         version: i32,
+        #[serde(default)]
+        parts: Option<PlanParts>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        started: bool,
+    },
+    BuildReady {
+        version: i64,
+        first: bool,
+        pages: Vec<BuiltPage>,
+        left_out: Vec<String>,
+        problems: Vec<String>,
     },
     /// The model's own thinking before it acted or replied. The chat shows it collapsed, folded
     /// into the agent's next reply.
@@ -260,6 +281,10 @@ pub enum ContentBlock {
     /// A view (a list, a timeline, a chart, a form…; see `crate::views`), from the `show` tool or
     /// an agent's own tool. Stored flat: `{"kind": "view", "view": "timeline", "events": [...]}`.
     View(crate::views::View),
+}
+
+fn stops_the_crew() -> bool {
+    true
 }
 
 fn web_project() -> String {
@@ -456,6 +481,8 @@ mod tests {
             agent_session_id: uuid::Uuid::nil(),
             title: "Build the login page".to_string(),
             version: 2,
+            parts: None,
+            started: false,
         };
         let json = serde_json::to_value(&block).unwrap();
         assert_eq!(json["kind"], "plan");

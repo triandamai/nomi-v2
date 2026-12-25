@@ -1,3 +1,4 @@
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
@@ -146,5 +147,66 @@ describe('PromptComposer', () => {
 		});
 		expect(mobHost.scrollWidth).toBeLessThanOrEqual(mobHost.clientWidth);
 		mobHost.remove();
+	});
+
+	it('offers Build or Plan only for an app, and starts in Build', async () => {
+		await page.viewport(900, 720);
+		const onsubmit = vi.fn();
+		await render(PromptComposer, { target: inRoot(), props: { plans: true, labels: { planApp: 'Make a plan' }, onsubmit } });
+		const picker = page.getByRole('button', { name: 'How Koda works on it' });
+		await expect.element(picker).not.toBeInTheDocument();
+		await page.getByRole('radio', { name: 'App' }).click();
+		await expect.element(picker).toHaveTextContent('Build');
+		await picker.click();
+		await page.getByRole('menuitemradio', { name: 'Plan' }).click();
+		await expect.element(page.getByRole('button', { name: 'Make a plan' })).toBeVisible();
+		await page.getByRole('textbox', { name: 'Prompt' }).fill('Kasir kopi');
+		await page.getByRole('button', { name: 'Make a plan' }).click();
+		expect(onsubmit).toHaveBeenCalledExactlyOnceWith({ text: 'Kasir kopi', mode: 'web', buildMode: 'plan' });
+	});
+
+	it('has no Build or Plan where new apps are still made the old way', async () => {
+		await page.viewport(900, 720);
+		await render(PromptComposer, { target: inRoot(), props: { mode: 'web' } });
+		await expect.element(page.getByRole('button', { name: 'How Koda works on it' })).not.toBeInTheDocument();
+	});
+
+	it.each([320, 390])('keeps the picker inside the box at %i wide', async (width) => {
+		await page.viewport(width, 720);
+		const host = inRoot();
+		host.style.width = `${width - 32}px`;
+		await render(PromptComposer, { target: host, props: { plans: true, mode: 'web', buildMode: 'plan', models: [{ id: 'a', name: 'Claude Sonnet 5.6', provider: 'nomi' }] as never, selectedModel: 'a' } });
+		const inner = host.querySelector('[data-nv-composer-inner]')!.getBoundingClientRect();
+		for (const button of [...host.querySelectorAll('button')].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0)) {
+			expect(button.left).toBeGreaterThanOrEqual(inner.left);
+			expect(button.right).toBeLessThanOrEqual(inner.right);
+		}
+		const row = [...host.querySelectorAll('.pc-bar button')].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0);
+		for (const [index, button] of row.slice(1).entries()) expect(button.left).toBeGreaterThanOrEqual(row[index].right);
+		const trigger = host.querySelector('.mp-trigger')!;
+		for (const part of [...trigger.children].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 1)) expect(part.right).toBeLessThanOrEqual(trigger.getBoundingClientRect().right);
+	});
+
+	it('offers the crew only where someone other than Koda could answer', async () => {
+		await page.viewport(900, 720);
+		const actions = createRawSnippet(() => ({ render: () => '<button type="button">Mention crew</button>' }));
+		await render(PromptComposer, { target: inRoot(), props: { plans: true, labels: {}, actions } });
+		const crew = page.getByRole('button', { name: 'Mention crew' });
+		await expect.element(crew).toBeVisible();
+		await page.getByRole('radio', { name: 'App' }).click();
+		await expect.element(crew).not.toBeInTheDocument();
+		await page.getByRole('radio', { name: 'Chat' }).click();
+		await expect.element(crew).toBeVisible();
+	});
+
+	it('keeps the model’s name readable and inside its button beside Build or Plan', async () => {
+		await page.viewport(1280, 720);
+		const host = inRoot();
+		host.style.width = '718px';
+		await render(PromptComposer, { target: host, props: { plans: true, mode: 'web', labels: { attach: 'Lampirkan', app: 'Aplikasi', buildApp: 'Buat aplikasi' }, models: [{ id: 'a', name: 'Claude Sonnet 5.6', provider: 'nomi' }] as never, selectedModel: 'a', selectedThinking: 'Medium' } });
+		const trigger = host.querySelector('.mp-trigger')!;
+		const edge = trigger.getBoundingClientRect();
+		for (const part of [...trigger.children].map((one) => one.getBoundingClientRect())) expect(part.right).toBeLessThanOrEqual(edge.right);
+		expect(host.querySelector('.mp-trigger-name')!.getBoundingClientRect().width).toBeGreaterThan(36);
 	});
 });

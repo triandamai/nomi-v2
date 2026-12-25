@@ -976,17 +976,22 @@ pub fn to_csv(entries: &[Entry]) -> String {
     out
 }
 
+const NOT_YET_INVITED_SQL: &str = " AND invited_at IS NULL";
 const AUDIENCE_SQL: &str = "status NOT IN ('pending', 'unsubscribed') AND ($1::text IS NULL OR email ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%' OR business_name ILIKE '%' || $1 || '%') \
      AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR source = $3) AND ($4::text IS NULL OR business_type = $4)";
 
-pub async fn reach(pool: &PgPool, audience: &Filter) -> Result<i64, sqlx::Error> {
+fn audience_sql(opens_nomi: bool) -> String {
+    format!("{AUDIENCE_SQL}{}", if opens_nomi { NOT_YET_INVITED_SQL } else { "" })
+}
+
+pub async fn reach(db: impl sqlx::PgExecutor<'_>, audience: &Filter, opens_nomi: bool) -> Result<i64, sqlx::Error> {
     let f = audience.cleaned();
-    let matching: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM waitlist_entries WHERE {AUDIENCE_SQL}"))
+    let matching: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM waitlist_entries WHERE {}", audience_sql(opens_nomi)))
         .bind(&f.q)
         .bind(&f.status)
         .bind(&f.source)
         .bind(&f.business_type)
-        .fetch_one(pool)
+        .fetch_one(db)
         .await?;
     Ok(f.limit.map_or(matching, |n| n.min(matching)))
 }
@@ -1007,6 +1012,8 @@ pub struct Draft {
     pub sender: String,
     #[serde(default)]
     pub audience: Filter,
+    #[serde(default)]
+    pub opens_nomi: bool,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -1019,6 +1026,7 @@ pub struct Campaign {
     pub action_url: String,
     pub sender: String,
     pub audience: sqlx::types::Json<Filter>,
+    pub opens_nomi: bool,
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub sent_at: Option<DateTime<Utc>>,
@@ -1028,7 +1036,7 @@ pub struct Campaign {
     pub unsubscribed: i64,
 }
 
-const CAMPAIGN_SQL: &str = "SELECT c.id, c.wave, c.subject, c.body, c.action_label, c.action_url, c.sender, c.audience, c.status, c.created_at, c.sent_at, \
+const CAMPAIGN_SQL: &str = "SELECT c.id, c.wave, c.subject, c.body, c.action_label, c.action_url, c.sender, c.audience, c.opens_nomi, c.status, c.created_at, c.sent_at, \
      count(o.id) FILTER (WHERE o.status = 'queued' AND NOT o.is_test) AS queued, \
      count(o.id) FILTER (WHERE o.status = 'sent' AND NOT o.is_test) AS sent, \
      count(o.id) FILTER (WHERE o.status = 'failed' AND NOT o.is_test) AS failed, \
@@ -1067,8 +1075,8 @@ pub fn check_draft(draft: &Draft) -> Result<(), DraftProblem> {
 pub async fn create_campaign(pool: &PgPool, by: Uuid, draft: &Draft) -> Result<Campaign, sqlx::Error> {
     let sender = if draft.sender.trim() == "ceo" { "ceo" } else { "nomi" };
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO waitlist_campaigns (subject, body, action_label, action_url, sender, audience, wave, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(max(wave), 0) + 1 FROM waitlist_campaigns), $7) RETURNING id",
+        "INSERT INTO waitlist_campaigns (subject, body, action_label, action_url, sender, audience, wave, created_by, opens_nomi) \
+         VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(max(wave), 0) + 1 FROM waitlist_campaigns), $7, $8) RETURNING id",
     )
     .bind(clip(&draft.subject, 200))
     .bind(clip(&draft.body, 10_000))
@@ -1077,6 +1085,7 @@ pub async fn create_campaign(pool: &PgPool, by: Uuid, draft: &Draft) -> Result<C
     .bind(sender)
     .bind(sqlx::types::Json(draft.audience.cleaned()))
     .bind(by)
+    .bind(draft.opens_nomi)
     .fetch_one(pool)
     .await?;
     Ok(campaign(pool, id).await?.expect("the campaign was just made"))
@@ -1096,20 +1105,30 @@ pub enum Sent {
     Queued(i64),
     AlreadySent,
     Missing,
+    TooMany { people: i64, room: i64 },
 }
 
-pub async fn send_campaign(pool: &PgPool, id: Uuid) -> Result<Sent, sqlx::Error> {
+pub async fn send_campaign(pool: &PgPool, id: Uuid, invites_a_day: Option<i64>) -> Result<Sent, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let row: Option<(String, sqlx::types::Json<Filter>)> =
-        sqlx::query_as("SELECT status, audience FROM waitlist_campaigns WHERE id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
-    let Some((status, audience)) = row else { return Ok(Sent::Missing) };
+    let row: Option<(String, sqlx::types::Json<Filter>, bool)> =
+        sqlx::query_as("SELECT status, audience, opens_nomi FROM waitlist_campaigns WHERE id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let Some((status, audience, opens_nomi)) = row else { return Ok(Sent::Missing) };
     if status != "draft" {
         return Ok(Sent::AlreadySent);
     }
     let f = audience.0.cleaned();
+    if let (true, Some(most)) = (opens_nomi, invites_a_day) {
+        sqlx::query("SELECT 1 FROM waitlist_settings FOR UPDATE").execute(&mut *tx).await?;
+        let today: i64 = sqlx::query_scalar("SELECT count(*) FROM waitlist_entries WHERE invited_at > now() - interval '1 day'").fetch_one(&mut *tx).await?;
+        let (people, room) = (reach(&mut *tx, &f, true).await?, (most - today).max(0));
+        if people > room {
+            return Ok(Sent::TooMany { people, room });
+        }
+    }
     let queued = sqlx::query(&format!(
         "INSERT INTO waitlist_outbox (campaign_id, entry_id, to_email) \
-         SELECT $5, id, email FROM waitlist_entries WHERE {AUDIENCE_SQL} ORDER BY priority DESC, created_at LIMIT $6"
+         SELECT $5, id, email FROM waitlist_entries WHERE {} ORDER BY priority DESC, created_at LIMIT $6",
+        audience_sql(opens_nomi)
     ))
     .bind(&f.q)
     .bind(&f.status)
@@ -1121,10 +1140,12 @@ pub async fn send_campaign(pool: &PgPool, id: Uuid) -> Result<Sent, sqlx::Error>
     .await?
     .rows_affected() as i64;
     sqlx::query(
-        "UPDATE waitlist_entries SET status = CASE WHEN status = 'waiting' THEN 'emailed' ELSE status END \
+        "UPDATE waitlist_entries SET status = CASE WHEN status = 'waiting' THEN 'emailed' ELSE status END, \
+             invited_at = CASE WHEN $2 THEN COALESCE(invited_at, now()) ELSE invited_at END \
          WHERE id IN (SELECT entry_id FROM waitlist_outbox WHERE campaign_id = $1 AND NOT is_test)",
     )
     .bind(id)
+    .bind(opens_nomi)
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE waitlist_campaigns SET status = 'sending', sent_at = now() WHERE id = $1").bind(id).execute(&mut *tx).await?;
@@ -1536,6 +1557,7 @@ mod tests {
             action_url: url.into(),
             sender: "nomi".into(),
             audience: Filter::default(),
+            opens_nomi: false,
         };
         assert_eq!(check_draft(&draft("", "isi", "")), Err(DraftProblem::NoSubject));
         assert_eq!(check_draft(&draft("Kabar", " ", "")), Err(DraftProblem::NoBody));

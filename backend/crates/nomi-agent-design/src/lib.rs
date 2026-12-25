@@ -1,8 +1,10 @@
 //! Sora, the designer: turns the plan Rena agreed with the person into visual design.
 
 pub mod adherence;
+pub mod board_edits;
 pub mod directions_engine;
 pub mod fonts;
+pub mod for_code;
 pub mod handoff;
 pub mod icons;
 pub mod library;

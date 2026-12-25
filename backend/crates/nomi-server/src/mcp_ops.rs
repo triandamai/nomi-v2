@@ -51,7 +51,11 @@ impl ReferenceSite {
         Some(Self { url: format!("{}/api/mcp", address.trim_end_matches('/')), key, answers_within: REFERENCES_ANSWER_WITHIN })
     }
 
-    fn from_env() -> Option<Self> {
+    pub fn notes_url(&self) -> String {
+        self.url.replace("/api/mcp", "/api/notes")
+    }
+
+    pub(crate) fn from_env() -> Option<Self> {
         if builtin_mcp_is_off() {
             return None;
         }

@@ -14,6 +14,7 @@ use nomi_auth::extractor::AuthClaims;
 use nomi_shipyard::ShipyardError;
 
 use crate::app::AppState;
+use crate::publish_check::browser_code::{fingerprint, worth_guarding};
 use crate::routes::deploy::{client, ensure_error, internal, project_role, require_admin, shipyard_error, target, ApiError};
 
 const MAX_NAME: usize = 64;
@@ -150,7 +151,14 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
         || hosting_mode == nomi_settings::config::HostingProvider::Cloudflare;
     let on_fly_mode = target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
         || hosting_mode == nomi_settings::config::HostingProvider::Fly;
-    let external_mode = on_cf_mode || on_fly_mode;
+    let new_app = target.shipyard_app.is_none() && target.cf_script_name.is_none() && target.fly_app_name.is_none();
+    let on_cloud_run = target.deploy_provider == crate::cloud_run_deploy::PROVIDER_CLOUD_RUN
+        || (new_app && hosting_mode == nomi_settings::config::HostingProvider::CloudRun);
+    if on_cloud_run {
+        crate::cloud_run_deploy::store_secret(state, &target, name, value).await?;
+        stored_remotely = true;
+    }
+    let external_mode = on_cf_mode || on_fly_mode || on_cloud_run;
 
     if let Ok(client) = client(state) {
         if !external_mode || target.shipyard_app.is_some() {
@@ -177,12 +185,13 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
     }
 
     sqlx::query(
-        "INSERT INTO project_secrets (project_id, name, updated_by) VALUES ($1, $2, $3) \
-         ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, updated_at = now()",
+        "INSERT INTO project_secrets (project_id, name, updated_by, fingerprint) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, fingerprint = $4, updated_at = now()",
     )
     .bind(project_id)
     .bind(name)
     .bind(user_id)
+    .bind(settings_key.filter(|_| worth_guarding(name, value)).map(|key| fingerprint(&key, value)))
     .execute(state.pool())
     .await
     .map_err(internal("failed to save the secret"))?;

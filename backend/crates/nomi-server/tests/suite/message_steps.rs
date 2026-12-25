@@ -25,6 +25,7 @@ fn message(id: Uuid, sender: &str, minutes: i64) -> MessageItem {
         saved_memories: Vec::new(),
         used_memories: Vec::new(),
         left_out: Vec::new(),
+        project_version: None,
     }
 }
 

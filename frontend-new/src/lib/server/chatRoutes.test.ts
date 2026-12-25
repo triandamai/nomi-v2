@@ -105,6 +105,47 @@ describe('the chat page’s own endpoints', () => {
 		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/sessions/s1/messages', body: { text: 'hi' } });
 	});
 
+	it('says how a message is meant to be built, and when it was taken', async () => {
+		const { backend, event } = eventWith(() => json({ user_message: { id: 'u' }, taken: 'next' }, 202));
+		const response = await chatRequest(event, 's1', ['messages'], request('POST', { text: 'bigger', mode: 'plan', when: 'after' }));
+		expect(await response.json()).toMatchObject({ message: { id: 'u' }, taken: 'next' });
+		expect(backend.calls[0].body).toEqual({ text: 'bigger', mode: 'plan', when: 'after' });
+		await chatRequest(event, 's1', ['messages'], request('POST', { text: 'bigger', mode: 'fast', when: 'soon' }));
+		expect(backend.calls[1].body).toEqual({ text: 'bigger' });
+	});
+
+	it('keeps the answers to a card’s questions', async () => {
+		const { backend, event } = eventWith(() => json({ id: 'm1' }));
+		const answers = [{ question_id: 'q1', values: ['Tunai saja'] }];
+		const response = await chatRequest(event, 's1', ['messages', 'm1', 'answers'], request('POST', { answers }));
+		expect(await response.json()).toMatchObject({ id: 'm1' });
+		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/sessions/s1/messages/m1/answers', body: { answers } });
+		for (const wrong of [undefined, 'yes', [], [{ question_id: 'q1' }], [{ question_id: 'q1', values: [3] }]]) {
+			expect((await chatRequest(event, 's1', ['messages', 'm1', 'answers'], request('POST', { answers: wrong }))).status).toBe(400);
+		}
+		expect(backend.calls).toHaveLength(1);
+	});
+
+	it('changes the plan and starts building it, at the version the person sees', async () => {
+		const { backend, event } = eventWith((call) => (call.method === 'POST' ? json({ user_message_id: 'm9', turn_job_id: 't9' }, 202) : json({ id: 'm2' })));
+		const parts = { purpose: 'Mencatat pesanan' };
+		expect(await (await chatRequest(event, 's1', ['plan'], request('PATCH', { version: 1, title: 'Kasir', parts }))).json()).toMatchObject({ id: 'm2' });
+		const built = await chatRequest(event, 's1', ['plan', 'build'], request('POST', { version: 2 }));
+		expect(built.status).toBe(202);
+		expect(backend.calls.map((call) => [call.method, call.url, call.body])).toEqual([
+			['PATCH', 'http://api.test/api/sessions/s1/plan', { version: 1, title: 'Kasir', parts }],
+			['POST', 'http://api.test/api/sessions/s1/plan/build', { version: 2 }],
+		]);
+		expect((await chatRequest(event, 's1', ['plan'], request('PATCH', { title: 'Kasir', parts }))).status).toBe(400);
+		expect((await chatRequest(event, 's1', ['plan', 'build'], request('POST', {}))).status).toBe(400);
+	});
+
+	it('says a plan somebody else changed first is out of date', async () => {
+		const { event } = eventWith(() => new Response('the plan was changed; look at its newest version first', { status: 409 }));
+		expect((await chatRequest(event, 's1', ['plan'], request('PATCH', { version: 1, title: 'Kasir', parts: {} }))).status).toBe(409);
+		expect((await chatRequest(event, 's1', ['plan', 'build'], request('POST', { version: 1 }))).status).toBe(409);
+	});
+
 	it('loads an earlier page before a message', async () => {
 		const { backend, event } = eventWith(() => json({ messages: [], has_more: false }));
 		const response = await chatRequest(event, 's1', ['messages'], request('GET', undefined, 'http://localhost/chat/s1/api/messages?before=m5'));
@@ -181,12 +222,13 @@ describe('the chat page’s own endpoints', () => {
 				return json({ approval: { version: 2, note: 'Selected Design 1', created_at: '2026-11-18T10:00:00Z' }, handoff_version: 1, direction_id: 'editorial', delegated_to: 'coding', project_id: 'p1' }, 201);
 			if (call.url.endsWith('/design/swap-palette'))
 				return json({ version: 3, palette_id: 'obsidian-craft', palette_name: 'Obsidian Craft', updated_tokens: 4 }, 201);
+			if (call.url.endsWith('/design/edit')) return json({ version: 4 }, 201);
 			if (call.url.endsWith('/design/publish')) return json({ version: 2, published_url: 'https://preview.example/v2', publish_error: null });
 			return json({ user_message: { id: 'u1' } }, 202);
 		});
 		const loaded = await chatRequest(event, 's1', ['design'], request('GET'));
 		expect(loaded.status).toBe(200);
-		expect(await loaded.json()).toEqual({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null });
+		expect(await loaded.json()).toEqual({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null, app_exists: false });
 
 		const fb = await chatRequest(event, 's1', ['design', 'feedback'], request('POST', { version: 2, level: 'section', page: 'index.html', element_id: 'hero', body: 'Shorter' }));
 		expect(fb.status).toBe(201);
@@ -210,6 +252,11 @@ describe('the chat page’s own endpoints', () => {
 		);
 		expect(swapped.status).toBe(201);
 
+		const edits = [{ screen: 'home', part: 'title', text: 'Kopi Dago' }];
+		const edited = await chatRequest(event, 's1', ['design', 'edit'], request('POST', { version: 3, edits }));
+		expect([edited.status, await edited.json()]).toEqual([201, { version: 4 }]);
+		expect((await chatRequest(event, 's1', ['design', 'edit'], request('POST', { version: 3 }))).status).toBe(400);
+
 		const published = await chatRequest(event, 's1', ['design', 'publish'], request('POST', { version: 2 }));
 		expect(published.status).toBe(200);
 
@@ -222,6 +269,7 @@ describe('the chat page’s own endpoints', () => {
 			'POST /design/approval',
 			'POST /design/select-and-build',
 			'POST /design/swap-palette',
+			'POST /design/edit',
 			'POST /design/publish',
 			'POST /messages',
 		]);

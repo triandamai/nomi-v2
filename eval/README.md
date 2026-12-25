@@ -24,7 +24,14 @@ EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --sav
 EVAL_LLM_API_KEY=... npm run bench:sora -- --provider openai --model gpt-5 --baseline results/sora-baseline.json --fail-on-regression
 npm run stack:down
 
-# 4. Unit tests
+# 4. Prompt to first version: six prompts, one with a menu photo, with times, stops, cost and a picture of each page
+npm run stack:up
+EVAL_LLM_API_KEY=... npm run journey:live -- --provider openai --model gpt-5 --save results/journey.json
+# After a change, fail when a moment is 20% slower or a page doesn't open:
+EVAL_LLM_API_KEY=... npm run journey:live -- --provider openai --model gpt-5 --baseline results/journey.json --fail-on-regression
+npm run stack:down
+
+# 5. Unit tests
 npm test
 npm run test:all
 ```
@@ -63,6 +70,11 @@ Environment overrides for `agy-llm.mjs`:
 - `AGY_TIMEOUT_MS` (default `180000`)
 - `AGY_FAST_MODEL` / `AGY_MAIN_MODEL` / `AGY_FAST_EFFORT` / `AGY_MAIN_EFFORT`
 
+## The journey run
+`journey:live` needs `frontend-new` installed (it uses its Playwright). Without a sandbox configured in Admin only plain HTML projects can be opened, so for the other stacks point `--api-url` at a backend that has one. The times come from Admin, so the run makes its own account an admin in the stack's database; for another backend set `EVAL_PSQL` to a command that opens that database. Nothing is published, so the first link stays empty.
+
+`examples:live` builds the four examples Home shows, from the same sentences, and saves a picture of each one that works in `frontend-new/src/lib/home/pictures/`. An example without a picture there simply fills the message box.
+
 ## Triggering from Desk / GitHub Actions
 Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:
 - `suite`: `release-smoke` (all 12 agents) | `sora-fast` (6 prompts) | `sora-full` (18 prompts)
@@ -75,3 +87,23 @@ Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:
 - [METRICS.md](./METRICS.md) — How per-agent metrics are determined, parameters measured per turn, 3-layer accuracy verification, exact scoring formulas, regression thresholds, and the 12-agent canonical prompt set.
 - [baselines/baseline.md](./baselines/baseline.md) & [baselines/baseline.json](./baselines/baseline.json) — Recorded 12-agent baseline scores used for before/after `--baseline` comparison.
 
+## Before a release
+A release goes out only when `journey:gate` passes on it: every page of the six apps opens, and no moment is more than 20% slower than in `baselines/journey.json`. Without that file it stops before anything is built. Make it once, from a version that works well, on a backend with sandboxes:
+
+```bash
+EVAL_LLM_API_KEY=... npm run journey:live -- --api-url https://... --provider openai --model gpt-5 --save baselines/journey.json
+EVAL_LLM_API_KEY=... npm run journey:gate -- --api-url https://... --provider openai --model gpt-5
+```
+
+Before a group of people is let in, rehearse with twice as many: `npm run load -- --agents 100` for a group of 50.
+
+## The load test
+`npm run load` starts one web server and three crew servers, lets everyone ask for an app within 8 seconds, kills one crew server after 20 seconds, and lets the AI provider refuse every call for 20 seconds halfway. The model is a stand-in that writes at the speed of a real one, so a run costs nothing. It passes when every build finishes, every agent worked at the same time and pages open in under a second.
+
+```bash
+(cd ../backend && cargo build -p nomi-app)
+createdb nomi_load
+LOAD_DATABASE_URL=postgres://nomi:nomi@localhost:5432/nomi_load npm run load -- --agents 75
+```
+
+Use a new, empty database for every run. A broker has to listen on `MQTT_BROKER_HOST` and `MQTT_BROKER_PORT`, and `EVAL_PSQL` opens the database when `psql` isn't installed here.

@@ -4,6 +4,7 @@
 	import { browser } from '$app/environment';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { navigating } from '$app/state';
+	import { appExamples } from '$lib/home/examples';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { AnalyticsRange, AnalyticsSection, AnalyticsViewport } from '$lib/admin/api';
@@ -32,6 +33,7 @@
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import AnalyticsChartCard from './AnalyticsChartCard.svelte';
+	import BuildJourneyCard from './BuildJourneyCard.svelte';
 
 	let { data } = $props();
 
@@ -192,7 +194,7 @@
 		if (key === 'pos_qris') return m.home_starter_pos_label();
 		if (key === 'bca_recap') return m.home_starter_bca_label();
 		if (key === 'pitch_deck') return m.home_starter_deck_label();
-		return key.replace(/_/g, ' ');
+		return appExamples().find((example) => example.key === key)?.label ?? key.replace(/_/g, ' ');
 	}
 
 	const currentLoaded = $derived(
@@ -273,6 +275,9 @@
 		/>
 	{:else if activeSection === 'overview' && data.overview.ok}
 		{@const ov = data.overview.data}
+		{#if data.journeys.ok}
+			<BuildJourneyCard journeys={data.journeys.data} {language} />
+		{/if}
 		{#if overviewIsQuiet(ov)}
 			<StateBanner
 				kind="empty"

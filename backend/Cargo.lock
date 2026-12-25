@@ -3347,6 +3347,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "nomi-agent-core",
+ "nomi-agent-design",
  "nomi-llm",
  "nomi-settings",
  "nomi-storage",
@@ -3644,6 +3645,7 @@ dependencies = [
  "hex",
  "http-body-util",
  "jsonwebtoken",
+ "nomi-settings",
  "nomi-test-support",
  "rand 0.8.7",
  "reqwest",
@@ -3671,6 +3673,22 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "nomi-cloudrun"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "nomi-test-support",
+ "reqwest",
+ "serde",
+ "serde_json",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -3894,6 +3912,7 @@ dependencies = [
  "nomi-attachments",
  "nomi-auth",
  "nomi-cloudflare",
+ "nomi-cloudrun",
  "nomi-embedding",
  "nomi-fly",
  "nomi-i18n",
@@ -4284,8 +4303,10 @@ dependencies = [
 name = "nomi-turn"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "nomi-agent-chitchat",
+ "nomi-agent-coding",
  "nomi-agent-core",
  "nomi-agent-design",
  "nomi-agent-files",
@@ -4300,6 +4321,8 @@ dependencies = [
  "nomi-storage",
  "nomi-test-support",
  "nomi-usage",
+ "rumqttc",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

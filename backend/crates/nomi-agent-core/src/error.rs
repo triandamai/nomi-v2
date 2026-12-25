@@ -15,6 +15,10 @@ pub enum TurnError {
     /// The turn ran past its time limit (a stalled model or tool) and was stopped.
     #[error("the turn took longer than {0:?} and was stopped")]
     TimedOut(std::time::Duration),
+    #[error("the servers running this stopped before it was finished, too many times")]
+    Interrupted,
+    #[error("handed over to another server")]
+    HandedOver,
 }
 
 impl TurnError {
@@ -49,6 +53,7 @@ impl TurnError {
                 }
                 TurnError::ToolLoopExceeded => ("tool_loop", None, None, None),
                 TurnError::TimedOut(_) => ("timed_out", None, None, None),
+                TurnError::Interrupted | TurnError::HandedOver => ("interrupted", None, None, None),
                 TurnError::RepeatedFailure { .. } => ("repeated_failure", None, None, None),
                 TurnError::ApprovalNoLongerPending => ("approval_handled", None, None, None),
                 TurnError::Db(_) => ("internal", None, None, None),
@@ -77,6 +82,7 @@ impl TurnError {
             TurnError::LlmCallFailed(e) => e.user_message_in(locale),
             TurnError::ToolLoopExceeded => locale.t("error.tool_loop"),
             TurnError::TimedOut(_) => locale.t("error.timed_out"),
+            TurnError::Interrupted | TurnError::HandedOver => locale.t("error.interrupted"),
             TurnError::RepeatedFailure { tool, attempts, output } => {
                 let output = output.trim();
                 let clipped = match output.char_indices().nth(400) {

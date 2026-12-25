@@ -10,7 +10,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 
 use nomi_server::bootstrap::{build_embedding_provider_from_settings_or_env, build_llm_provider_for_user};
-use nomi_agent_core::{chat_files, memory, memory_settings, recent_activity, working_memory};
+use nomi_agent_core::{chat_files, memory, memory_settings, recent_activity, work_notes, working_memory};
 
 /// How often queued exchanges are checked: soon after a reply, without being on its path.
 const LEARN_INTERVAL: Duration = Duration::from_secs(5);
@@ -26,6 +26,7 @@ const SUMMARIES_PER_SWEEP: i64 = 5;
 const FILE_NOTES_PER_SWEEP: i64 = 10;
 /// Quiet chats noted into their person's "recently" note per sweep (one model call each).
 const NOTES_PER_SWEEP: i64 = 10;
+const WORK_NOTES_PER_SWEEP: i64 = 5;
 /// Profiles rewritten per sweep (one model call each, on the person's model).
 const PROFILES_PER_SWEEP: i64 = 5;
 /// People consolidated per sweep (no model calls).
@@ -162,6 +163,7 @@ pub async fn sweep(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest
         Err(e) => tracing::error!(error = %e, "memory worker: failed to find chats to summarize"),
     }
 
+    shorten_long_work(pool, settings_key, http_client).await;
     note_chat_files(pool, settings_key, http_client).await;
     note_recent_activity(pool, settings_key, http_client).await;
     refresh_profiles(pool, settings_key, http_client).await;
@@ -179,6 +181,25 @@ pub async fn sweep(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest
             }
         }
         Err(e) => tracing::error!(error = %e, "memory worker: failed to find memories to tidy"),
+    }
+}
+
+pub async fn shorten_long_work(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest::Client) {
+    let long = match work_notes::grown_long(pool, WORK_NOTES_PER_SWEEP).await {
+        Ok(long) => long,
+        Err(e) => {
+            tracing::error!(error = %e, "memory worker: failed to find long work to shorten");
+            return;
+        }
+    };
+    for work in long {
+        let provider = build_llm_provider_for_user(pool, work.user_id, settings_key, http_client.clone()).await;
+        match tokio::time::timeout(LEARNING_TIME_LIMIT, work_notes::shorten(pool, provider.as_ref(), &work)).await {
+            Ok(Ok(true)) => tracing::info!(session_id = %work.session_id, "memory worker: older steps turned into work notes"),
+            Ok(Ok(false)) => tracing::warn!(session_id = %work.session_id, "memory worker: the work notes couldn't be read; trying again next sweep"),
+            Ok(Err(e)) => tracing::warn!(error = %e, session_id = %work.session_id, "memory worker: writing work notes failed"),
+            Err(_) => tracing::warn!(session_id = %work.session_id, limit_secs = LEARNING_TIME_LIMIT.as_secs(), "memory worker: writing work notes timed out"),
+        }
     }
 }
 

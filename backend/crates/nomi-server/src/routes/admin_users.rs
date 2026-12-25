@@ -126,7 +126,7 @@ pub async fn list_users(
                 CASE WHEN s.quota_override IS NOT NULL AND (s.override_until IS NULL OR s.override_until > now()) \
                      THEN s.quota_override ELSE p.monthly_tokens END AS monthly_tokens, \
                 (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
-                  WHERE l.user_id = u.id AND l.source = 'nomi' AND l.created_at >= date_trunc('month', now())) AS tokens_used \
+                  WHERE l.user_id = u.id AND l.source = 'nomi' AND NOT l.not_charged AND l.created_at >= date_trunc('month', now())) AS tokens_used \
          FROM users u \
          JOIN web_credentials wc ON wc.user_id = u.id \
          LEFT JOIN user_subscriptions s ON s.user_id = u.id \
@@ -221,7 +221,7 @@ async fn load_user_detail(pool: &sqlx::PgPool, user_id: Uuid) -> Result<UserDeta
                 CASE WHEN s.quota_override IS NOT NULL AND (s.override_until IS NULL OR s.override_until > now()) \
                      THEN s.quota_override ELSE p.monthly_tokens END AS monthly_tokens, \
                 (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
-                  WHERE l.user_id = u.id AND l.source = 'nomi' AND l.created_at >= date_trunc('month', now())) AS tokens_used, \
+                  WHERE l.user_id = u.id AND l.source = 'nomi' AND NOT l.not_charged AND l.created_at >= date_trunc('month', now())) AS tokens_used, \
                 (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
                   WHERE l.user_id = u.id) AS tokens_all_time, \
                 (SELECT COUNT(*) FROM projects pr WHERE pr.user_id = u.id) AS project_count \

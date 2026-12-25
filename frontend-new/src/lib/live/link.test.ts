@@ -9,7 +9,7 @@ function setup(events: Partial<LinkEvents> = {}) {
 	const opened = vi.fn<(resumed: boolean) => void>();
 	const lost = vi.fn<(code: number) => void>();
 	const message = vi.fn<(data: unknown) => void>();
-	const link = createLiveLink({ opened: events.opened ?? opened, message: events.message ?? message, lost: events.lost ?? lost }, () => {
+	const link = createLiveLink({ opened: events.opened ?? opened, message: events.message ?? message, lost: events.lost ?? lost, dropped: events.dropped }, () => {
 		const socket = new FakeSocket();
 		sockets.push(socket);
 		return socket;
@@ -45,6 +45,20 @@ describe('createLiveLink', () => {
 		expect(sockets).toHaveLength(3);
 		sockets[2].fire('open');
 		expect(opened.mock.calls).toEqual([[false], [true]]);
+	});
+
+	it('says so once when it drops, not for every failed try', () => {
+		const dropped = vi.fn();
+		const { sockets } = setup({ dropped });
+		sockets[0].fire('open');
+		sockets[0].fire('close', { code: 1006 });
+		vi.advanceTimersByTime(1250);
+		sockets[1].fire('close', { code: 1006 });
+		expect(dropped).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(2250);
+		sockets[2].fire('open');
+		sockets[2].fire('close', { code: 1006 });
+		expect(dropped).toHaveBeenCalledTimes(2);
 	});
 
 	it('starts the backoff over once a connection holds', () => {

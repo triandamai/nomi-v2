@@ -1,19 +1,20 @@
 import { m } from '$lib/paraglide/messages';
 import type { HelpThread } from '$lib/settings/help';
-import type { Article, Draft, SupportKey } from '$lib/admin/api';
+import type { AppReport, Article, Draft, SupportKey } from '$lib/admin/api';
 import { articleFromForm } from '$lib/admin/support';
 import { act, field, getJson, mustLoad, refuse } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const query = (event.url.searchParams.get('q') ?? '').trim();
-	const [messages, drafts, keys, articles] = await Promise.all([
+	const [messages, reports, drafts, keys, articles] = await Promise.all([
 		getJson<HelpThread[]>(event, '/api/admin/support/messages?status=open'),
+		getJson<{ reports: AppReport[] }>(event, '/api/admin/preview-share-reports'),
 		getJson<Draft[]>(event, '/api/admin/support/drafts?status=open'),
 		getJson<SupportKey[]>(event, '/api/admin/support/keys'),
 		getJson<Article[]>(event, `/api/admin/support/articles${query ? `?q=${encodeURIComponent(query)}` : ''}`),
 	]);
-	return { query, messages, drafts: mustLoad(drafts), keys, articles };
+	return { query, messages, reports, drafts: mustLoad(drafts), keys, articles };
 };
 
 export const actions: Actions = {
@@ -28,6 +29,12 @@ export const actions: Actions = {
 		const id = field(await event.request.formData(), 'id');
 		if (!id) return refuse('closeMessage', m.help_error());
 		return act<HelpThread>(event, 'closeMessage', `/api/admin/support/messages/${encodeURIComponent(id)}/close`, 'POST');
+	},
+
+	closeApp: async (event) => {
+		const id = field(await event.request.formData(), 'id');
+		if (!id) return refuse('closeApp', m.admin_reported_close_failed());
+		return act(event, 'closeApp', `/api/admin/preview-shares/${encodeURIComponent(id)}`, 'DELETE');
 	},
 
 	publishDraft: async (event) => {

@@ -838,33 +838,10 @@ describe('TeamSettingsPanel', () => {
 });
 
 describe('PublishShareExportDialogs', () => {
-	it('renders Confirm Publish with real change count, Share links & showcase toggle, Export ZIP & GitHub Push validation', async () => {
+	it('renders Share links & showcase toggle, Export ZIP & GitHub Push validation', async () => {
 		await page.viewport(1280, 800);
-		const onConfirmPublish = vi.fn();
 		const onToggleShowcase = vi.fn();
 		const onPushGithub = vi.fn();
-
-		const pubHost = inRoot(720, 'dark');
-		await render(PublishShareExportDialogs, {
-			target: pubHost,
-			props: {
-				projectId: 'proj-kopi',
-				projectName: 'warung-kopi',
-				liveUrl: 'https://warungkopi.apps.nomi.build',
-				shownUrl: 'warungkopi.apps.nomi.build',
-				liveNumber: 2,
-				nextNumber: 3,
-				unpublishedChanges: 4,
-				publishStateKind: 'ready',
-				confirmPublishOpen: true,
-				onConfirmPublish,
-			},
-		});
-		expect(document.body.textContent).toContain('Publish 4 changes?');
-		expect(document.body.textContent).not.toContain('1 verified update');
-		await userEvent.click(page.getByRole('button', { name: 'Publish deploy #3' }));
-		expect(onConfirmPublish).toHaveBeenCalledTimes(1);
-		pubHost.remove();
 
 		const shareHost = inRoot(720, 'light');
 		await render(PublishShareExportDialogs, {
@@ -874,8 +851,6 @@ describe('PublishShareExportDialogs', () => {
 				projectName: 'warung-kopi',
 				liveUrl: 'https://warungkopi.apps.nomi.build',
 				shownUrl: 'warungkopi.apps.nomi.build',
-				nextNumber: 3,
-				unpublishedChanges: 0,
 				shareOpen: true,
 				sharePreview: { title: 'Warung Kopi', description: 'Menu kopi harian' },
 				showcased: false,
@@ -895,8 +870,6 @@ describe('PublishShareExportDialogs', () => {
 			props: {
 				projectId: 'proj-kopi',
 				projectName: 'warung-kopi',
-				nextNumber: 3,
-				unpublishedChanges: 0,
 				exportOpen: true,
 				exportSummary: SAMPLE_EXPORT,
 			},
@@ -910,8 +883,6 @@ describe('PublishShareExportDialogs', () => {
 			props: {
 				projectId: 'proj-kopi',
 				projectName: 'warung-kopi',
-				nextNumber: 3,
-				unpublishedChanges: 0,
 				githubPushOpen: true,
 				repo: 'not a repo',
 				onPushGithub,
@@ -921,24 +892,6 @@ describe('PublishShareExportDialogs', () => {
 		expect(document.body.textContent).toContain('Name the repository as owner/name.');
 		expect(onPushGithub).not.toHaveBeenCalled();
 		ghHost.remove();
-
-		const onStopPublish = vi.fn();
-		const progHost = inRoot(720, 'dark');
-		await render(PublishShareExportDialogs, {
-			target: progHost,
-			props: {
-				projectId: 'proj-kopi',
-				projectName: 'warung-kopi',
-				nextNumber: 3,
-				unpublishedChanges: 2,
-				confirmPublishOpen: true,
-				publishing: true,
-				publishProgress: { step: 'Preparing bundle', elapsed: '00:14', progress: 0.45 },
-				onStopPublish,
-			},
-		});
-		await userEvent.click(page.getByRole('button', { name: 'Stop publish' }));
-		expect(onStopPublish).toHaveBeenCalledTimes(1);
 	});
 
 	it('renders Share dialog as mobile bottom-sheet with unclipped WhatsApp/Telegram above sticky footer and stacked toggle at <=360px', async () => {
@@ -955,8 +908,6 @@ describe('PublishShareExportDialogs', () => {
 					projectName: 'warung-kopi',
 					liveUrl: 'https://warungkopi.apps.nomi.build',
 					shownUrl: 'warungkopi.apps.nomi.build',
-					nextNumber: 3,
-					unpublishedChanges: 0,
 					shareOpen: true,
 					sharePreview: { title: 'Warung Kopi', description: 'Menu kopi harian' },
 					showcased: false,
@@ -1012,8 +963,6 @@ describe('PublishShareExportDialogs', () => {
 					projectName: 'warung-kopi',
 					liveUrl: 'https://warungkopi.apps.nomi.build',
 					shownUrl: 'warungkopi.apps.nomi.build',
-					nextNumber: 3,
-					unpublishedChanges: 0,
 					shareOpen: true,
 					sharePreview: { title: 'Warung Kopi', description: 'Menu kopi harian' },
 					showcased: false,

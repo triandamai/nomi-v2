@@ -21,6 +21,7 @@ use nomi_agent_coding::runtime::{
     WORKSPACE_CHECKPOINT_COMMAND,
 };
 pub use nomi_agent_coding::{ProjectWorkspaceStore, WebContainerInteractor};
+use nomi_agent_core::app_check::{AppCheck, PageCheck, Viewport};
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, AttachmentAddRequest, AttachmentAddResult, CodeCapabilities, CodeContext,
     CodeEnvironmentKind, CommandRequest, CommandStatus, DevModeState, DevModeStatus,
@@ -30,6 +31,7 @@ use nomi_agent_core::code_interactor::{
 use nomi_agent_core::prompts::{SANDBOX_STARTING, SANDBOX_UNAVAILABLE_NOW};
 use nomi_storage::ProjectStore;
 
+use crate::app_check::{AppPages, PageOpener};
 use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
 use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State, PHASE_IDLE};
@@ -260,14 +262,8 @@ impl RemoteSandboxInteractor {
         if let Some(comment) = comment {
             words.push(comment.to_string());
         }
-        let mut conn = self
-            .workspace
-            .pool()
-            .acquire()
-            .await
-            .map_err(|e| e.to_string())?;
         let status = queue_and_wait_run(
-            &mut conn,
+            self.workspace.pool(),
             ctx.project_id,
             &words,
             Duration::from_secs(300),
@@ -352,8 +348,7 @@ impl AgentCodeInteractor for RemoteSandboxInteractor {
             }
         }
 
-        let mut conn = self.workspace.pool().acquire().await.map_err(|e| e.to_string())?;
-        queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, true).await
+        queue_and_wait_run(self.workspace.pool(), ctx.project_id, &words, req.timeout, true).await
     }
 
     async fn create_checkpoint(
@@ -703,6 +698,7 @@ pub struct RoutingCodeInteractor {
     boat: BoatCodeInteractor,
     nirvana: NirvanaCodeInteractor,
     fly: FlyCodeInteractor,
+    pages: AppPages,
     config_override: Option<SandboxConfig>,
 }
 
@@ -710,6 +706,7 @@ impl RoutingCodeInteractor {
     pub fn new(pool: PgPool, storage: ProjectStore) -> Self {
         let workspace = ProjectWorkspaceStore::new(pool.clone(), storage);
         Self {
+            pages: AppPages::new(pool.clone()),
             pool,
             webcontainer: WebContainerInteractor::from_workspace(workspace.clone()),
             boat: BoatCodeInteractor::from_workspace(workspace.clone()),
@@ -731,6 +728,11 @@ impl RoutingCodeInteractor {
         self
     }
 
+    pub fn with_page_opener(mut self, opener: Arc<dyn PageOpener>) -> Self {
+        self.pages = self.pages.with_opener(opener);
+        self
+    }
+
     pub fn for_tests(mut self, backend: SandboxBackend, poll: Duration, cap: Duration) -> Self {
         let config = SandboxConfig {
             backend,
@@ -745,6 +747,8 @@ impl RoutingCodeInteractor {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         };
         self.boat = self.boat.with_config(config.clone()).with_timing(poll, Some(cap));
         self.nirvana = self.nirvana.with_config(config.clone()).with_timing(poll, Some(cap));
@@ -888,6 +892,14 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).get_preview_url(ctx).await
     }
+
+    async fn open_page(&self, ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
+        self.pages.open(ctx, path, viewport).await
+    }
+
+    async fn check_app(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
+        self.pages.check(ctx, paths).await
+    }
 }
 
 #[cfg(test)]
@@ -909,6 +921,8 @@ mod tests {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         }
     }
 

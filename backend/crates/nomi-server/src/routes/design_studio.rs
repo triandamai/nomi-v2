@@ -11,14 +11,16 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, Utc};
-use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
+use nomi_agent_core::crew::{CODING_AGENT_TYPE, DESIGN_AGENT_TYPE};
 use nomi_agent_core::design_approval::{self, Approval};
 use nomi_agent_core::design_artifact::{self, Element, Kind, Page, ENTRY_PAGE, PREVIEW_TOKEN_CHARS};
 use nomi_agent_core::design_directions::{self, Direction};
 use nomi_agent_core::design_feedback::{self, Feedback, NewFeedback, MAX_OPEN_PER_CHAT};
 use nomi_agent_core::design_memory;
+use nomi_agent_design::board_edits::{self, BoardEdit, BoardRefusal};
 use nomi_auth::extractor::AuthClaims;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -74,6 +76,7 @@ pub struct StudioResponse {
     pub feedback: Vec<Feedback>,
     /// The approval that stands, when the person approved a version.
     pub approval: Option<Approval>,
+    pub app_exists: bool,
 }
 
 /// `GET /api/sessions/:id/design`: the chat's preview versions, oldest first.
@@ -98,7 +101,12 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
     let previews = design_artifact::list(&mut conn, session_id).await.map_err(failed)?;
     let feedback = design_feedback::list(&mut conn, session_id).await.map_err(failed)?;
     let approval = design_approval::current(&mut conn, session_id).await.map_err(failed)?;
+    let app_exists = match project_of(&mut conn, session_id).await.map_err(failed)? {
+        Some(project_id) => nomi_agent_core::build_flow::app_exists(&mut conn, project_id).await.map_err(failed)?,
+        None => false,
+    };
     Ok(Json(StudioResponse {
+        app_exists,
         directions,
         feedback,
         approval,
@@ -120,6 +128,10 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
             })
             .collect(),
     }))
+}
+
+async fn project_of(conn: &mut PgConnection, session_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM projects WHERE id = chat_project($1)").bind(session_id).fetch_optional(conn).await
 }
 
 type Refused = (StatusCode, String);
@@ -258,6 +270,10 @@ pub async fn select_and_build(
     if manifest.drawing.iter().any(|id| id.eq_ignore_ascii_case(wanted)) {
         return Err(not_finished());
     }
+    let project_id = project_of(&mut conn, session_id).await.map_err(unavailable)?;
+    if project_id.is_some() && nomi_agent_core::delegation::task_in_hand(&mut conn, session_id, CODING_AGENT_TYPE).await.map_err(unavailable)?.is_some() {
+        return Err(refused(StatusCode::LOCKED, "Koda is still working in this chat"));
+    }
     let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
     let directions_latest = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?;
     let chosen_direction_id = requested_direction
@@ -332,19 +348,17 @@ pub async fn select_and_build(
     .await
     .map_err(unavailable)?;
 
-    let project_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM projects WHERE id = chat_project($1)")
-        .bind(session_id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(unavailable)?;
-
     let (delegated_to, task) = match project_id {
-        Some(pid) => (
-            nomi_agent_core::crew::CODING_AGENT_TYPE,
-            format!(
-                "Project {pid}: Build the approved design (version {version}, direction {chosen_direction_id}, handoff v{handoff_version}) matching the design-system tokens and visual layout faithfully."
-            ),
-        ),
+        Some(pid) => {
+            let applies = nomi_agent_core::build_flow::app_exists(&mut conn, pid).await.map_err(unavailable)?;
+            let task = if applies { nomi_agent_core::prompts::DESIGN_APPLY_TASK } else { nomi_agent_core::prompts::DESIGN_BUILD_TASK };
+            let task = task
+                .replace("{project}", &pid.to_string())
+                .replace("{version}", &version.to_string())
+                .replace("{direction}", &chosen_direction_id)
+                .replace("{handoff}", &handoff_version.to_string());
+            (CODING_AGENT_TYPE, task)
+        }
         None => (
             DESIGN_AGENT_TYPE,
             nomi_agent_core::prompts::DESIGN_APPROVED_TASK.replace("{version}", &version.to_string()),
@@ -409,6 +423,68 @@ pub async fn select_and_build(
             project_id,
         }),
     ))
+}
+
+async fn save_changed(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    user_id: Uuid,
+    version: i32,
+    manifest: &design_artifact::Manifest,
+    files: Vec<design_artifact::ArtifactFile>,
+) -> Result<i32, Refused> {
+    let described = serde_json::json!({
+        "direction_id": manifest.direction_id,
+        "title": manifest.title,
+        "kind": manifest.kind.name(),
+    });
+    let mut artifact = design_artifact::DesignArtifact::from_files(&described, files).map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+    artifact.inherit_descriptions(manifest, &described);
+    let directions_version = design_directions::latest(conn, session_id).await.map_err(unavailable)?.map(|(v, _, _)| v);
+    let agent_session_id: Uuid = sqlx::query_scalar("SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1")
+        .bind(session_id)
+        .bind(version)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(unavailable)?
+        .unwrap_or_else(Uuid::nil);
+    design_artifact::save(conn, session_id, agent_session_id, user_id, directions_version, &artifact).await.map_err(unavailable)
+}
+
+#[derive(Deserialize)]
+pub struct EditRequest {
+    edits: Vec<BoardEdit>,
+}
+
+#[derive(Serialize)]
+pub struct EditOutcome {
+    pub version: i32,
+}
+
+pub async fn edit(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<EditOutcome>), Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let version = version_of(&input)?;
+    let EditRequest { edits } = serde_json::from_value(input).map_err(|_| refused(StatusCode::UNPROCESSABLE_ENTITY, "edits is required"))?;
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
+    }
+    let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
+    let changed = board_edits::apply(&files, &edits).map_err(|why| match why {
+        BoardRefusal::Gone(part) => refused(StatusCode::CONFLICT, &format!("{part} isn't on the board any more")),
+        BoardRefusal::Invalid(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, &why),
+    })?;
+    let version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, changed).await?;
+    Ok((StatusCode::CREATED, Json(EditOutcome { version })))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -519,36 +595,7 @@ pub async fn swap_palette(
         nomi_agent_design::palette_swap::swap_pen_palette(&files, &tokens, screen_id.as_deref())
             .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
 
-    let synth_input = serde_json::json!({
-        "direction_id": manifest.direction_id,
-        "title": manifest.title,
-        "kind": manifest.kind.name(),
-    });
-    let mut artifact = nomi_agent_core::design_artifact::DesignArtifact::from_files(&synth_input, swapped_files)
-        .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
-    artifact.inherit_descriptions(&manifest, &synth_input);
-
-    let directions_version = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?.map(|(v, _, _)| v);
-    let agent_session_id: Uuid = sqlx::query_scalar(
-        "SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1",
-    )
-    .bind(session_id)
-    .bind(version)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(unavailable)?
-    .unwrap_or_else(Uuid::nil);
-
-    let next_version = design_artifact::save(
-        &mut conn,
-        session_id,
-        agent_session_id,
-        claims.sub,
-        directions_version,
-        &artifact,
-    )
-    .await
-    .map_err(unavailable)?;
+    let next_version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, swapped_files).await?;
 
     Ok((
         StatusCode::CREATED,

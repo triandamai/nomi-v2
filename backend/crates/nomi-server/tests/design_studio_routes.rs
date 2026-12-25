@@ -434,6 +434,7 @@ async fn a_design_that_is_not_drawn_yet_cannot_be_approved_or_built(pool: PgPool
         ("select-and-build", json!({"version": 1, "direction_id": "swiss", "screen_id": "design-2"})),
         ("select-and-build", json!({"version": 1, "direction_id": "Swiss", "screen_id": "design-2"})),
         ("swap-palette", json!({"version": 1, "palette_id": "warm-editorial"})),
+        ("edit", json!({"version": 1, "edits": [{"screen": "design-1", "part": "title-1", "text": "Roti"}]})),
     ] {
         let (status, body) = app.send("POST", &format!("{studio}/{path}"), &ada, input.clone()).await;
         assert_eq!(status, StatusCode::CONFLICT, "{path} {input}: {body}");
@@ -464,5 +465,101 @@ async fn stopping_sora_from_the_studio_leaves_the_rest_of_the_crew_alone(pool: P
     assert_eq!(app.send("POST", &stop, &ada, json!({})).await.0, StatusCode::ACCEPTED);
 
     only_sora_is_stopped(&pool, session_id, ada.id).await;
+    design_on(&pool, admin.id, false).await;
+}
+
+fn drawn_canvas() -> DesignArtifact {
+    let board = json!({
+        "version": "1.0",
+        "variables": {"accent": {"type": "color", "value": "#B45309"}},
+        "children": [{"id": "home", "type": "frame", "name": "Beranda", "children": [{"id": "title", "type": "text", "content": "Kopi Senja", "fill": "#1C1917"}]}]
+    });
+    DesignArtifact::parse(&json!({
+        "direction_id": "editorial",
+        "title": "Kopi Senja",
+        "files": [{"path": "canvas.pen", "content": board.to_string()}],
+        "elements": [{"id": "title", "kind": "section", "label": "Judul"}]
+    }))
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_change_made_by_hand_on_the_board_is_the_next_version(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@acme.test").await;
+    let ada = app.person("ada@acme.test").await;
+    let stranger = app.person("bram@other.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    save(&pool, session_id, &ada, &drawn_canvas()).await;
+    design_on(&pool, admin.id, true).await;
+    let edit = format!("/api/sessions/{session_id}/design/edit");
+    let words = json!({"version": 1, "edits": [{"screen": "home", "part": "title", "text": "Kopi Senja Dago", "fill": "$accent"}]});
+
+    let (refused, _) = app.send("POST", &edit, &stranger, words.clone()).await;
+    assert!(refused.is_client_error(), "{refused}");
+    let (status, body) = app.send("POST", &edit, &ada, words).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body, json!({"version": 2}));
+
+    let mut conn = pool.acquire().await.unwrap();
+    let board = |files: Vec<design_artifact::ArtifactFile>| serde_json::from_str::<serde_json::Value>(&files[0].content).unwrap()["children"][0]["children"][0].clone();
+    assert_eq!(board(design_artifact::files(&mut conn, session_id, 1).await.unwrap())["content"], "Kopi Senja", "the version before is still there");
+    let after = board(design_artifact::files(&mut conn, session_id, 2).await.unwrap());
+    assert_eq!((after["content"].as_str(), after["fill"].as_str()), (Some("Kopi Senja Dago"), Some("$accent")));
+    let manifest = design_artifact::version(&mut conn, session_id, 2).await.unwrap().unwrap();
+    assert_eq!((manifest.title.as_str(), manifest.direction_id.as_str(), manifest.elements[0].label.as_str()), ("Kopi Senja", "editorial", "Judul"));
+
+    for (input, wanted) in [
+        (json!({"version": 2, "edits": [{"screen": "home", "part": "promo", "text": "Diskon"}]}), StatusCode::CONFLICT),
+        (json!({"version": 2, "edits": [{"screen": "home", "part": "title", "fill": "red"}]}), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({"version": 2, "edits": []}), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({"version": 2}), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({"version": 9, "edits": [{"screen": "home", "part": "title", "text": "Kopi"}]}), StatusCode::NOT_FOUND),
+    ] {
+        let (status, body) = app.send("POST", &edit, &ada, input.clone()).await;
+        assert_eq!(status, wanted, "{input}: {body}");
+    }
+    assert_eq!(design_artifact::list(&mut conn, session_id).await.unwrap().len(), 2, "a refused change saves nothing");
+    design_on(&pool, admin.id, false).await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_look_picked_for_an_app_that_exists_is_applied_to_it(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@acme.test").await;
+    let ada = app.person("ada@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    save(&pool, session_id, &ada, &drawn_canvas()).await;
+    design_on(&pool, admin.id, true).await;
+    let studio = format!("/api/sessions/{session_id}/design");
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (org_id, user_id, name, session_id) SELECT org_id, user_id, 'Kopi Senja', id FROM sessions WHERE id = $1 RETURNING id")
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let task = || async {
+        sqlx::query_scalar::<_, String>("SELECT task FROM agent_delegations WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1").bind(session_id).fetch_one(&pool).await.unwrap()
+    };
+    let pick = json!({"version": 1});
+
+    assert_eq!(app.get(&studio, &ada).await.1["app_exists"], json!(false));
+    assert_eq!(app.send("POST", &format!("{studio}/select-and-build"), &ada, pick.clone()).await.0, StatusCode::CREATED);
+    assert!(task().await.contains("Build the approved design"), "{}", task().await);
+
+    sqlx::query("INSERT INTO project_files (project_id, path, size_bytes) VALUES ($1, 'index.html', 10)").bind(project_id).execute(&pool).await.unwrap();
+    assert_eq!(app.get(&studio, &ada).await.1["app_exists"], json!(true));
+    let (status, body) = app.send("POST", &format!("{studio}/select-and-build"), &ada, pick.clone()).await;
+    assert_eq!(status, StatusCode::LOCKED, "Koda has work in hand, and a pick that goes nowhere is said to: {body}");
+    sqlx::query("UPDATE agent_delegations SET status = 'completed'").execute(&pool).await.unwrap();
+    assert_eq!(app.send("POST", &format!("{studio}/select-and-build"), &ada, pick).await.0, StatusCode::CREATED);
+    let said = task().await;
+    let theme = said.find("theme").expect("the theme is named");
+    let layout = said.find("layout").expect("the layout is named");
+    assert!(theme < layout, "theme first, then layout: {said}");
+    for kept in ["every page", "all data", &project_id.to_string()] {
+        assert!(said.contains(kept), "{kept}: {said}");
+    }
     design_on(&pool, admin.id, false).await;
 }

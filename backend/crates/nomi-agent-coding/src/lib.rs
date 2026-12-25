@@ -3,13 +3,19 @@
 //! commands in the project's live preview in the user's browser.
 
 pub mod brief;
+pub mod change_size;
+pub mod designs;
 pub mod files;
 pub mod guides;
+pub mod hand_edits;
 pub mod interactor;
+pub mod ready;
 pub mod relay;
 pub mod report;
 pub mod runtime;
 pub mod scaffolds;
+pub mod seat;
+pub mod second_look;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -21,14 +27,20 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
+use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
+use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
 #[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
-use nomi_agent_core::{SubAgent, Tool, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
+
+use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, NOT_OPENED_HERE, OPEN_APP_PAGE_TOOL_NAME};
+use ready::{build_ready_tool_definition, Gate, BUILD_READY_TOOL_NAME};
+use seat::Writer;
 
 pub use files::{
     add_attachment, add_attachment_tool_definition, delete_file, delete_file_tool_definition, edit_file, edit_file_tool_definition, guess_content_type, list_files,
@@ -43,6 +55,7 @@ pub use interactor::{
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
+const OWN_PROJECT_TOOL_NAMES: [&str; 3] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME];
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
 pub const TOOL_NAMES: &[&str] = &[
@@ -143,8 +156,9 @@ impl Tool for CodingTool {
         keywords_for(&self.definition.name)
     }
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
-        let (_session_id, _agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
-        execute(conn, &self.storage, user_id, &self.definition.name, input).await
+        let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
+        seat::may_use(&mut **conn, &writer, &self.definition.name, &input).await?;
+        execute(conn, &self.storage, ctx.user_id, &self.definition.name, input).await
     }
 }
 
@@ -177,6 +191,7 @@ pub struct CodingAgent {
     relay_ops: SharedRelayOps,
     sandbox_ops: SharedSandboxOps,
     code_interactor: Option<SharedCodeInteractor>,
+    design_library: SharedDesignLibrary,
 }
 
 impl CodingAgent {
@@ -187,6 +202,7 @@ impl CodingAgent {
             relay_ops: std::sync::Arc::new(NoRelayOps),
             sandbox_ops: std::sync::Arc::new(NoSandboxOps),
             code_interactor: None,
+            design_library: std::sync::Arc::new(NoDesignLibrary),
         }
     }
 
@@ -207,6 +223,11 @@ impl CodingAgent {
     pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
         self.sandbox_ops = std::sync::Arc::new(CodeInteractorSandboxOps::new(interactor.clone()));
         self.code_interactor = Some(interactor);
+        self
+    }
+
+    pub fn with_design_library(mut self, design_library: SharedDesignLibrary) -> Self {
+        self.design_library = design_library;
         self
     }
 
@@ -238,27 +259,79 @@ impl SubAgent for CodingAgent {
         tools
     }
 
+    async fn execute_long_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value) -> Option<Result<ToolOutcome, String>> {
+        if name == PUBLISH_TOOL_NAME {
+            db.rest();
+            return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
+        }
+        if name == BUILD_READY_TOOL_NAME {
+            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage };
+            return Some(ready::build_ready(&gate, db, ctx, input).await);
+        }
+        if name == OPEN_APP_PAGE_TOOL_NAME {
+            db.rest();
+            return Some(match &self.code_interactor {
+                Some(interactor) => open_app_page(interactor.as_ref(), ctx.user_id, input).await,
+                None => Err(NOT_OPENED_HERE.to_string()),
+            });
+        }
+        if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
+            return None;
+        }
+        let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
+        let refused = match db.conn().await {
+            Ok(conn) => seat::may_use(&mut **conn, &writer, name, input).await,
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(refused) = refused {
+            return Some(Err(refused));
+        }
+        let Some(interactor) = &self.code_interactor else {
+            return match name {
+                "run_command" => Some(runtime::run_command_with(db, self.sandbox_ops.as_ref(), ctx.user_id, input.clone()).await.map(ToolOutcome::text)),
+                _ => None,
+            };
+        };
+        db.rest();
+        let outcome = match interactor::execute_tool(interactor.as_ref(), ctx.user_id, name, input.clone()).await {
+            Ok(outcome) => outcome,
+            Err(e) => return Some(Err(e)),
+        };
+        Some(match db.conn().await {
+            Ok(conn) => Ok(relay::after_write(conn, &self.storage, self.relay_ops.as_ref(), ctx.user_id, name, input, outcome).await),
+            Err(e) => Err(e.to_string()),
+        })
+    }
+
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
-        _session_id: Uuid,
-        _agent_session_id: Uuid,
+        session_id: Uuid,
+        agent_session_id: Uuid,
         user_id: Uuid,
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
-        if name == PUBLISH_TOOL_NAME {
-            return publish_from_tool(self.project_ops.as_ref(), user_id, &self.display_name(), &input).await.map(ToolOutcome::text);
+        if name == RENAME_PROJECT_TOOL_NAME {
+            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?.ok_or("this chat has no project to rename")?;
+            let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
+                Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
+                _ => None,
+            };
+            let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, &input).await.map_err(|e| e.to_string())?;
+            return Ok(ToolOutcome::text([Some(renamed), database, designs].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
         }
+        let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
+        seat::may_use(&mut **conn, &writer, name, &input).await?;
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
         let outcome = if name == "read_guide" {
-            guides::read_guide(&input).map(ToolOutcome::text)?
-        } else if let Some(interactor) = &self.code_interactor {
-            interactor::execute_tool(interactor.as_ref(), user_id, name, input.clone()).await?
-        } else if name == "run_command" {
-            runtime::run_command_with(conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
+            let guide = guides::read_guide(&input)?;
+            ToolOutcome::text(match input["topic"].as_str().map(str::trim) {
+                Some("database") => relay::database_guide(conn, self.relay_ops.as_ref(), session_id, guide).await,
+                _ => guide,
+            })
         } else if name == ENSURE_DEV_MODE_TOOL_NAME {
             interactor::ensure_dev_mode_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else if name == GET_PREVIEW_URL_TOOL_NAME {
@@ -277,7 +350,11 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Vec<ToolDefinition> {
-        relay::chat_tools(conn, session_id, user_id, messages).await
+        let mut tools = relay::chat_tools(conn, self.relay_ops.as_ref(), session_id, user_id, messages).await;
+        if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
+            tools.extend([name_new_app_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
+        }
+        tools
     }
 
     /// The project, its files, Rena's plan and the stack's guides, so a build starts from them
@@ -292,14 +369,11 @@ impl SubAgent for CodingAgent {
     ) -> Option<String> {
         if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
             let packages = self.relay_ops.packages().await;
-            if let Err(e) = scaffolds::reseed_if_stack_changed_with_relay(
-                &mut **conn,
-                &self.storage,
-                project_id,
-                Some((packages.sdk.as_str(), packages.sdk_version.as_str())),
-            )
-            .await
-            {
+            let relay_sdk = Some((packages.sdk.as_str(), packages.sdk_version.as_str()));
+            if let Err(e) = scaffolds::ensure_seeded_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
+                tracing::warn!(error = %e, %project_id, "failed to give a project its starter files");
+            }
+            if let Err(e) = scaffolds::reseed_if_stack_changed_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
                 tracing::warn!(error = %e, %project_id, "failed to reseed scaffold after stack or backend change");
             }
         }
@@ -315,10 +389,18 @@ impl SubAgent for CodingAgent {
         )
         .await?;
         // Where the build stands, so he knows what he was handed and when he is done.
-        Some(match nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await {
-            Some(flow) => format!("{brief}\n\n{flow}"),
-            None => brief,
-        })
+        let flow = if let Some(first) = nomi_agent_core::build_flow::build_first_context(&mut **conn, session_id).await {
+            Some(first)
+        } else if brief::asked_by_name(messages, &self.display_name()) {
+            nomi_agent_core::build_flow::context_when_koda_is_asked(&mut **conn, session_id).await
+        } else {
+            nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await
+        };
+        let look = designs::kept(conn, session_id).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, %session_id, "failed to read the designs an app was built from");
+            None
+        });
+        Some([Some(brief), flow, look].into_iter().flatten().collect::<Vec<_>>().join("\n\n"))
     }
 
     fn intent_label(&self) -> Cow<'static, str> {
@@ -348,7 +430,7 @@ impl SubAgent for CodingAgent {
     /// commands in the person's own browser preview: building shouldn't stop for an approval at
     /// every file.
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        !TOOL_NAMES.contains(&tool_name) && !RELAY_TOOL_NAMES.contains(&tool_name)
+        !TOOL_NAMES.contains(&tool_name) && !RELAY_TOOL_NAMES.contains(&tool_name) && !OWN_PROJECT_TOOL_NAMES.contains(&tool_name)
     }
 
     fn supports_plans(&self) -> bool {
@@ -406,9 +488,10 @@ mod tests {
     fn an_approved_design_is_matched_not_replaced_by_a_new_look() {
         let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).and_then(|rest| rest.split("\n").next()).unwrap();
         let approved = step.find("approved design").expect("step 5 says what to do with an approved design");
-        let pick = step.find("pick one direction").expect("and still picks a direction without one");
+        let pick = step.find("write the app's idea in one sentence").expect("and still needs an idea without one");
         assert!(approved < pick, "the approved design comes first: {step}");
-        assert!(step.contains("Otherwise"), "picking a direction is only for when there is no approved design: {step}");
+        assert!(step.contains("keep space inside every box"), "{step}");
+        assert!(step.contains("Otherwise"), "his own idea is only for when there is no approved design: {step}");
     }
 
     #[test]
@@ -418,7 +501,7 @@ mod tests {
         let bans = step.find("never ship the generic AI look").expect("still bans the generic look");
         assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
         assert!(!step.contains("Either way"), "{step}");
-        assert!(step.contains("the design wins over the design guide, its 'never do these' list included"), "{step}");
+        assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
     }
 
     #[test]

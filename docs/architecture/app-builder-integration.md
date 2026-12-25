@@ -17,8 +17,8 @@ only after its exit criteria and tests are met.
 | 2 — Workspace lifecycle | Complete |
 | 3 — Preview | Complete (needs the preview hosts set up to be used) |
 | 4 — Production build | Complete (a push to the real registry is owner-run) |
-| 5 — Production deploy | Not started |
-| 6 — Operations | Not started |
+| 5 — Production deploy | Complete (a publish to a real Google project and Sumopod database is owner-run) |
+| 6 — Operations | Built; the staging rehearsal is owner-run |
 
 ### Milestone 1 task checklist
 
@@ -36,8 +36,8 @@ only after its exit criteria and tests are met.
 - **Milestone 2 — Workspace lifecycle (complete):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [x] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
 - **Milestone 3 — Preview:** [x] keep Fly Sprite services private; [x] add project-scoped authenticated HTTP preview proxy; [x] validate Sprite preview destinations and prevent provider credential leakage; [x] support WebSockets; [x] add database-backed authorization and bounded provider-failure tests; [x] implement inactive-workspace wake through the existing reconciler.
 - **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [x] validate and build existing pinned SSR templates for Cloud Run; [x] implement the approved Shipyard registry host/key configuration and tested OCI manifest push; [x] wire image build/push into publish; [x] persist the returned image digest; [x] verify credentials are absent from snapshots and images.
-- **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
-- **Milestone 6 — Operations:** [ ] add quotas and usage accounting; [ ] clean up stale workspaces/resources idempotently; [ ] add monitoring and recovery procedures; [ ] document and rehearse the operator runbook.
+- **Milestone 5 — Production deploy (complete):** [x] support operator-managed production database registration until Sumopod management APIs are verified; [x] run migrations with direct connections; [x] deploy and verify Cloud Run revisions; [x] promote/roll back traffic and publish the Cloudflare route.
+- **Milestone 6 — Operations:** [x] add quotas and usage accounting; [x] clean up stale workspaces/resources idempotently; [x] add monitoring and recovery procedures; [x] document the [operator runbook](app-builder-operations.md); [ ] rehearse it on staging (owner-run).
 
 ### Milestone 3 implementation note
 
@@ -79,7 +79,38 @@ with the real build runner, pushes to a registry on the same computer, and start
 Cloud Run would: its own port, not root. The Production images workflow runs it when the code
 involved changes. Next and Nuxt are left out at the code owner's direction.
 
+### Milestone 5 implementation note
+
+`nomi-cloudrun` is the Google adapter; `cloud_run_deploy.rs` runs a publish behind the existing
+deployment routing. Each app has its own Google service account that can read only its own secrets.
+A new revision is deployed with all traffic still on the old one, checked at its own address, and
+only then given visitors; rollback takes the same path. The Cloudflare router reads
+`app:<service>` with an `origin` and forwards there. Going offline closes the service at Google, so
+it holds even when Cloudflare can't be reached.
+
+Production databases are registered in Admin → Configuration → App databases (`project_databases`).
+Addresses are encrypted and never sent back; a database belongs to one app. `app_database.rs` runs
+the app's Drizzle migrations over the direct address, in one transaction.
+
+Google's documentation doesn't say whether an Artifact Registry remote repository keeps the digest
+of a Shipyard image. If it doesn't, the first real publish fails at the deploy step, before any
+visitor is moved.
+
+### Milestone 6 implementation note
+
+A trigger on `projects` writes what a deleted project has online into `app_deletions`, whichever way
+it was deleted, and the new `apps` worker loop takes it down and retries. Before this, closing an
+account or deleting a project in Admin left Cloudflare and Fly.io apps running, and Fly.io apps
+outside production were never deleted. Both paths now also queue the built bundles, and Admin's
+queues the Shipyard app. The same loop closes publishes a restart cut off. Stale workspaces were
+already covered by `sandbox_cleanup.rs`.
+
+Limits on apps and daily publishes apply to Cloud Run only, so nothing changes for other hosts.
+Admin → Configuration → App hosting shows use against them. Spend at Google isn't tracked.
+
 ### What an operator sets up
+
+- **Cloud Run and app databases** ([runbook](app-builder-operations.md)).
 
 - **Preview hosts** ([steps](../cloudflare-deployment.md#preview-hosts)). Until then a private
   workspace's preview says it has no address yet.
