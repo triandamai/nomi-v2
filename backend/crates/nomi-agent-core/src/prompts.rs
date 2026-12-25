@@ -685,6 +685,10 @@ pub const ONLY_LOOKING: &str = "You haven't changed anything for a while. Everyt
      with every page, and it opens them on a phone and a computer screen for you. After a small change to a page that was already there, \
      finish without it.";
 
+pub const ONLY_SMALL_CHANGES: &str = "For a while now you only made small steps. Is a page they asked for still missing? Write it now. If they are all \
+     there, call build_ready now with every page: it opens them on a phone and a computer screen and names what is off, so you fix all of \
+     it in one go instead of word by word.";
+
 /// What Rena, Sora and Koda read in a chat that builds something: the order a build moves through
 /// the crew in (`build_flow`). `FLOW_NOW` and the chat's stage follow it.
 pub const BUILD_FLOW_GUIDE: &str = "How a build moves through the crew. The order is fixed and Nomi enforces it: a \
@@ -890,7 +894,7 @@ pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat
 
 pub const SORA_FIRST_SET_CARDS: &str = "# The Taste Cards that come closest\nTake the principle, never the design. Only when none fits, search for others once.";
 
-pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Compare it with the design you picked.";
+pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Compare it with the design you picked: as good is where you start, your page has to end up better.";
 
 pub const KODA_FIRST_LOOK_FINE: &str = "Nothing wrong found. Go on.";
 

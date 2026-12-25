@@ -5,6 +5,10 @@
     const TWO_ROWS = 88;
     const MOST_TEXTS = 1500;
     const MOST_NAMED = 3;
+    const LETTERS_LEFT = 3;
+    const SHORTEST_NAME = 5;
+    const MOST_OF_THE_SCREEN = 0.6;
+    const COMES_AND_GOES = '[role=status], [role=alert], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-live], [popover], dialog, vite-error-overlay';
     const FIELDS = 'input:not([type=hidden]), textarea, select';
     const NOT_READ = 'script, style, noscript, template, option, svg, [aria-hidden="true"], [inert]';
     const EVERYWHERE = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
@@ -54,6 +58,7 @@
     const floats = (el) => /absolute|fixed/.test(css(el).position);
 
     const texts = [];
+    const broken_words = new Set();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (texts.length < MOST_TEXTS && walker.nextNode()) {
         const node = walker.currentNode;
@@ -61,7 +66,11 @@
         if (!node.data.trim() || !shown(el)) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        for (const whole of range.getClientRects()) {
+        const rows = [...range.getClientRects()];
+        const words = node.data.trim().split(/\s+/);
+        const letters = words.join('').length;
+        if (letters >= SHORTEST_NAME && rows.length > words.length && letters / rows.length <= LETTERS_LEFT) broken_words.add(`"${short(node.data)}"`);
+        for (const whole of rows) {
             const seen = cut(whole, window_on(el));
             if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, says: `"${short(node.data)}"` });
         }
@@ -120,7 +129,30 @@
         return el.clientHeight >= 8 && el.clientHeight < TWO_ROWS && el.scrollHeight > el.clientHeight * 1.5;
     });
 
+    const scrolls = (el) => /auto|scroll/.test(css(el).overflowY) && el.scrollHeight > el.clientHeight;
+    const bar = remembered((el) => {
+        if (!el || el === document.body || el === document.documentElement || scrolls(el)) return null;
+        return /fixed|sticky/.test(css(el).position) ? el : bar(el.parentElement);
+    });
+    const fills = (el) => place(el).width >= innerWidth * MOST_OF_THE_SCREEN && place(el).height >= innerHeight * MOST_OF_THE_SCREEN;
+    const lid = (el) => {
+        const { left, top, width, height } = place(el);
+        const over = document.elementFromPoint(left + width / 2, top + height / 2);
+        if (!over || el.contains(over) || over.contains(el) || over.closest('label')?.control === el || over.closest(COMES_AND_GOES)) return null;
+        const it = layer(over);
+        return it && !it.contains(el) && !fills(it) ? it : null;
+    };
+    const covered = [...document.querySelectorAll(`button, a[href], ${FIELDS}`)].filter((el) => shown(el) && bar(el)).map((el) => ({ el, by: lid(el) })).filter(({ by }) => by);
+
+    const leads_to = (el) => [...el.querySelectorAll('a[href]')].map((link) => link.href).join(' ');
+    const bars = [...document.querySelectorAll('header, nav')].filter((el) => shown(el) && !el.closest('footer') && el.querySelectorAll('a[href]').length > 1);
+    const again = bars.filter((el, at) => bars.slice(0, at).some((other) => other.tagName === el.tagName && !other.contains(el) && leads_to(other) === leads_to(el)));
+    const twice = again.filter((el) => !again.some((other) => other !== el && other.contains(el)));
+
     return {
+        covered: covered.slice(0, MOST_NAMED).map(({ el, by }) => `${named(el)} under ${named(by)}`),
+        twice: twice.slice(0, MOST_NAMED).map(named),
+        broken_words: [...broken_words].slice(0, MOST_NAMED),
         on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
         on_each_other: [...overlaps].slice(0, MOST_NAMED),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),

@@ -14,7 +14,7 @@ use crate::files::parse_project_id;
 use crate::ready::{LookedBy, Rounds};
 
 const WRITES: [&str; 3] = ["write_file", "write_files", "edit_file"];
-const MOST_LOOKS: i64 = 3;
+const MOST_LOOKS: i64 = 6;
 const LONGEST_LOOK: Duration = Duration::from_secs(40);
 const STILL_BEING_WRITTEN: [&str; 3] = ["Failed to resolve import", "Cannot find module", "Failed to load url"];
 

@@ -923,8 +923,8 @@ async fn run_agent_turn_in_reply(
                 progressing = !failed && calls != last_calls;
                 last_calls = calls;
                 crate::file_copies::leave_out_unchanged(&messages, &mut tool_results);
-                if let Some(looking) = agent.when_only_looking().filter(|looking| looking.due(&messages[run_starts_at..])) {
-                    tool_results.push(ContentBlock::Text { text: looking.reminder.to_string() });
+                if let Some(reminder) = agent.when_only_looking().and_then(|looking| looking.due(&messages[run_starts_at..])) {
+                    tool_results.push(ContentBlock::Text { text: reminder.to_string() });
                 }
                 messages.push(LlmMessage { role: LlmRole::User, content: tool_results });
             }

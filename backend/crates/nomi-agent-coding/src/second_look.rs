@@ -9,41 +9,61 @@ const LOOKS_AT_MOST: Duration = Duration::from_secs(60);
 const PAGE_SHOWN: usize = 1_500;
 const PAGES_SHOWN: usize = 14;
 const MOST_FINDINGS: usize = 5;
-const FINDINGS_MAX_TOKENS: u32 = 500;
+const MOST_LIFTS: usize = 3;
+const ANSWER_MAX_TOKENS: u32 = 900;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Seen {
+    pub wrong: Vec<String>,
+    pub lifts: Vec<String>,
+}
+
+impl Seen {
+    fn read(answer: &str) -> Self {
+        let starting = |mark: &str, most: usize| {
+            let lines = answer.lines().filter_map(|line| line.trim().strip_prefix(mark)).map(str::trim);
+            lines.filter(|line| !line.is_empty()).take(most).map(str::to_string).collect()
+        };
+        Self { wrong: starting("- ", MOST_FINDINGS), lifts: starting("+ ", MOST_LIFTS) }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.wrong.is_empty() && self.lifts.is_empty()
+    }
+}
 
 fn first(text: &str, chars: usize) -> String {
     text.trim().chars().take(chars).collect()
 }
 
-pub async fn look(provider: &dyn LlmProvider, asked: &str, left_out: &[String], app: &AppCheck) -> Vec<String> {
+pub async fn look(provider: &dyn LlmProvider, asked: &str, left_out: &[String], app: &AppCheck) -> Seen {
     let pages = app.pages.iter().take(PAGES_SHOWN).map(|page| format!("{} \"{}\"\n{}", page.path, page.title, first(&page.text, PAGE_SHOWN))).collect::<Vec<_>>().join("\n\n");
     let left_out = if left_out.is_empty() { "nothing".to_string() } else { left_out.join("; ") };
     let shown = format!("What the person asked for, the newest last:\n{asked}\n\nKoda says he left out: {left_out}\n\nThe pages, as text:\n\n{pages}");
-    let pictures = app.pages.iter().filter_map(|page| page.as_media()).map(|picture| ContentBlock::Media { media_type: picture.media_type, data: picture.data, name: picture.name });
+    let pictures = app.pages.iter().flat_map(|page| page.on_every_screen()).map(|picture| ContentBlock::Media { media_type: picture.media_type, data: picture.data, name: picture.name });
     let request = LlmRequest {
         system: Some(nomi_soul::body(nomi_soul::ids::SECOND_LOOK)),
         messages: vec![LlmMessage { role: LlmRole::User, content: std::iter::once(ContentBlock::Text { text: shown }).chain(pictures).collect() }],
         tools: vec![],
-        max_tokens: FINDINGS_MAX_TOKENS + UNREQUESTED_THINKING_ALLOWANCE,
+        max_tokens: ANSWER_MAX_TOKENS + UNREQUESTED_THINKING_ALLOWANCE,
         enable_reasoning: false,
         reasoning_effort: Default::default(),
     };
     let own = provider.for_agent(INSPECTOR_AGENT_TYPE).await;
     let answer = nomi_llm::asked_by(INSPECTOR_AGENT_TYPE, nomi_llm::complete(own.as_deref().unwrap_or(provider), request));
     match tokio::time::timeout(LOOKS_AT_MOST, answer).await {
-        Ok(Ok(reply)) => reply.content.iter().flat_map(findings).take(MOST_FINDINGS).collect(),
+        Ok(Ok(reply)) => Seen::read(&said(&reply.content)),
         Ok(Err(e)) => {
             tracing::warn!(error = %e, "the second look at an app failed");
-            Vec::new()
+            Seen::default()
         }
         Err(_) => {
             tracing::warn!("the second look at an app took too long");
-            Vec::new()
+            Seen::default()
         }
     }
 }
 
-fn findings(block: &ContentBlock) -> Vec<String> {
-    let ContentBlock::Text { text } = block else { return Vec::new() };
-    text.lines().filter_map(|line| line.trim().strip_prefix("- ")).map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect()
+fn said(reply: &[ContentBlock]) -> String {
+    reply.iter().filter_map(|block| if let ContentBlock::Text { text } = block { Some(text.as_str()) } else { None }).collect::<Vec<_>>().join("\n")
 }

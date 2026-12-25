@@ -17,7 +17,7 @@ use nomi_storage::ProjectStore;
 use crate::change_size::{latest_change, ChangeSize};
 use crate::designs;
 use crate::runtime::tail;
-use crate::second_look;
+use crate::second_look::{self, Seen};
 use crate::wide_parts;
 
 pub const BUILD_READY_TOOL_NAME: &str = "build_ready";
@@ -29,6 +29,7 @@ const MOST_ROUNDS: usize = 2;
 const APP_DOWN: &str = "Not yet: the app isn't running, so the person has nothing to open. Look at it with get_preview_url and ensure_dev_mode, fix what stops it, then call build_ready again. If you can't get it running, say what is broken in problems.";
 const CHECK_FAILED: &str = "Not yet: the last check of these files failed. Fix it, then call build_ready again. If you can't fix it, say what is broken in problems.";
 const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
+const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
 
 pub fn build_ready_tool_definition() -> ToolDefinition {
@@ -154,24 +155,24 @@ impl LookedBy {
 pub(crate) struct Rounds {
     project_id: Uuid,
     turn_job_id: Option<Uuid>,
-    sent_back: usize,
+    repairs_asked: usize,
     inspector_looked: bool,
 }
 
 impl Rounds {
     pub(crate) async fn of(conn: &mut PgConnection, project_id: Uuid, turn_job_id: Option<Uuid>) -> Result<Self, sqlx::Error> {
-        let (sent_back, inspector_looked): (i64, bool) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE sent_back), COALESCE(bool_or(looked_by = 'inspector'), false) FROM app_checks WHERE project_id = $1 AND turn_job_id IS NOT DISTINCT FROM $2",
+        let (repairs_asked, inspector_looked): (i64, bool) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE sent_back AND looked_by = 'browser'), COALESCE(bool_or(looked_by = 'inspector'), false) FROM app_checks WHERE project_id = $1 AND turn_job_id IS NOT DISTINCT FROM $2",
         )
         .bind(project_id)
         .bind(turn_job_id)
         .fetch_one(conn)
         .await?;
-        Ok(Self { project_id, turn_job_id, sent_back: sent_back as usize, inspector_looked })
+        Ok(Self { project_id, turn_job_id, repairs_asked: repairs_asked as usize, inspector_looked })
     }
 
     fn may_send_back(&self) -> bool {
-        self.sent_back < MOST_ROUNDS
+        self.repairs_asked < MOST_ROUNDS
     }
 
     pub(crate) async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
@@ -185,6 +186,11 @@ impl Rounds {
             .await
             .map(|_| ())
     }
+}
+
+fn what_iris_said(seen: &Seen) -> String {
+    let parts = [(IRIS_SAW, &seen.wrong), (IRIS_LIFTS, &seen.lifts)];
+    parts.into_iter().filter(|(_, lines)| !lines.is_empty()).map(|(intro, lines)| listed(intro, lines)).collect::<Vec<_>>().join("\n\n")
 }
 
 fn listed(intro: &str, problems: &[String]) -> String {
@@ -224,7 +230,7 @@ impl Gate<'_> {
         let works = broken.is_empty();
         let once_in_use = wide_parts::in_app(conn, self.storage, standing.id).await.map_err(|e| e.to_string())?;
         let found: Vec<String> = broken.into_iter().chain(layout).map(|(path, problem)| problem.for_builder(path)).chain(once_in_use).take(MOST_LINES).collect();
-        let sent_back = !found.is_empty() && if works { rounds.sent_back == 0 } else { rounds.may_send_back() };
+        let sent_back = !found.is_empty() && if works { rounds.repairs_asked == 0 } else { rounds.may_send_back() };
         rounds.note(conn, LookedBy::Browser, &found, sent_back).await.map_err(|e| e.to_string())?;
         if sent_back {
             return Err(listed(PAGES_NOT_RIGHT, &found));
@@ -232,21 +238,21 @@ impl Gate<'_> {
         if !works {
             return Ok(named_for_the_person(&app, pages, nomi_agent_core::user_locale(conn, ctx.user_id).await));
         }
-        let missing = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
-        if missing.is_empty() { Ok(Vec::new()) } else { Err(listed(IRIS_SAW, &missing)) }
+        let seen = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
+        if seen.is_empty() { Ok(Vec::new()) } else { Err(what_iris_said(&seen)) }
     }
 
-    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Vec<String>, sqlx::Error> {
-        let Some(provider) = ctx.provider.filter(|_| rounds.may_send_back() && !rounds.inspector_looked) else { return Ok(Vec::new()) };
+    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Seen, sqlx::Error> {
+        let Some(provider) = ctx.provider.filter(|_| !rounds.inspector_looked) else { return Ok(Seen::default()) };
         let conn = &mut **db.conn().await?;
         let worth_a_look = standing.first || latest_change(conn, self.storage, standing.id).await? == ChangeSize::Large;
         if !worth_a_look || !personal_crew::is_enabled(conn, ctx.user_id, INSPECTOR_AGENT_TYPE).await {
-            return Ok(Vec::new());
+            return Ok(Seen::default());
         }
         let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
         db.rest();
-        let missing = second_look::look(provider, &asked, left_out, app).await;
-        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &missing, !missing.is_empty()).await?;
-        Ok(missing)
+        let seen = second_look::look(provider, &asked, left_out, app).await;
+        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &[&seen.wrong[..], &seen.lifts].concat(), !seen.is_empty()).await?;
+        Ok(seen)
     }
 }

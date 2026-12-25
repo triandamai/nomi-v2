@@ -5,6 +5,7 @@
 pub mod badge;
 pub mod brief;
 pub mod change_size;
+mod design_line;
 pub mod designs;
 pub mod files;
 mod first_look;
@@ -78,6 +79,9 @@ const ONLY_LOOKING: OnlyLooking = OnlyLooking {
     ],
     after_steps: 6,
     reminder: nomi_agent_core::prompts::ONLY_LOOKING,
+    big_moves: &["write_files", "write_file", APPLY_MIGRATIONS_TOOL_NAME, DEPLOY_FUNCTIONS_TOOL_NAME, RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME, BUILD_READY_TOOL_NAME],
+    after_small_steps: 10,
+    small_reminder: nomi_agent_core::prompts::ONLY_SMALL_CHANGES,
 };
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
@@ -544,6 +548,8 @@ mod tests {
     fn koda_is_reminded_of_the_final_check_by_tools_he_really_has() {
         let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
         let looking = koda.when_only_looking().unwrap();
+        assert!(looking.big_moves.iter().all(|tool| looking.moves.contains(tool)) && !looking.big_moves.contains(&"edit_file"));
+        assert!(looking.small_reminder.contains(BUILD_READY_TOOL_NAME));
         for tool in looking.moves {
             assert!(TOOL_NAMES.contains(tool) || RELAY_TOOL_NAMES.contains(tool) || OWN_PROJECT_TOOL_NAMES.contains(tool), "{tool}");
         }

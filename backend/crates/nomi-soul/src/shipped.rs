@@ -98,6 +98,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "0d41a606b41fc2dcec4ee783df33d92110d88a6aba22db4609c96697eb96f6ff",
         "7beceb843f467be1c168bbd2fcc868b8b0ddd3c1f16a977073fa43aef3a61b83",
         "8497d2d7a184f17ca653c1773e8a267036bc1fad17162536c4f5f4231e32cf37",
+        "523d161d7bf14f200f3438d83ed28f1d67c86a62222d02db659b68f61b3a2612",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -153,6 +154,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/second-look", &[
         "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
+        "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

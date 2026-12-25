@@ -2923,7 +2923,7 @@ struct FilesTestAgent {
     thinks_every_step: bool,
 }
 
-const LOOKING: nomi_agent_core::only_looking::OnlyLooking = nomi_agent_core::only_looking::OnlyLooking { moves: &["write_file"], after_steps: 2, reminder: "Go to the final check." };
+const LOOKING: nomi_agent_core::only_looking::OnlyLooking = nomi_agent_core::only_looking::OnlyLooking { moves: &["write_file"], after_steps: 2, reminder: "Go to the final check.", big_moves: &["write_file"], after_small_steps: 10, small_reminder: "No more small changes." };
 
 fn menu_page() -> String {
     "<li>Kopi susu gula aren Rp 18.000</li>\n".repeat(60)

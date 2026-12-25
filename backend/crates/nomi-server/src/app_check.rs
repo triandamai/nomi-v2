@@ -61,19 +61,19 @@ impl AppPages {
     }
 
     pub async fn open(&self, ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
-        let visit = AppVisit { address: self.address(ctx).await?, paths: vec![page_path(path)], viewport: viewport.size(), second_viewport: None, linked_pages: 0, pictures: 1 };
+        let visit = AppVisit { address: self.address(ctx).await?, paths: vec![page_path(path)], viewport: viewport.size(), second_viewport: None, linked_pages: 0, pictures: 1, press: false };
         self.visit(ctx.project_id, visit, viewport).await?.pages.pop().ok_or_else(|| NOT_RUNNING.to_string())
     }
 
     pub async fn check(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
         let paths = paths.iter().map(|path| page_path(path)).collect();
-        let visit = AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: Some(LOW_LAPTOP), linked_pages: LINKED_PAGES, pictures: PICTURES };
+        let visit = AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: Some(LOW_LAPTOP), linked_pages: LINKED_PAGES, pictures: PICTURES, press: true };
         self.visit(ctx.project_id, visit, Viewport::Phone).await
     }
 
     pub async fn as_a_stranger(&self, ctx: CodeContext, paths: &[String]) -> Result<Vec<PageLook>, String> {
         let paths = std::iter::once("/".to_string()).chain(paths.iter().map(|path| page_path(path))).collect();
-        let mut looks = self.opener.open(AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: None, linked_pages: 0, pictures: 0 }).await?;
+        let mut looks = self.opener.open(AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: None, linked_pages: 0, pictures: 0, press: false }).await?;
         if looks.first().is_none_or(asks_who_you_are) {
             return Err(NOT_OPENED_HERE.to_string());
         }
@@ -185,17 +185,24 @@ fn page_check(look: PageLook, closed: &HashMap<String, String>, seen_on: Viewpor
         Some(why) => vec![PageProblem::DoesNotOpen { why: why.clone() }],
         None => problems_on(&look, closed, seen_on),
     };
-    PageCheck { path: look.path, title: if look.heading.is_empty() { look.title } else { look.heading }, text: look.text, picture: look.picture, problems }
+    PageCheck { path: look.path, title: if look.heading.is_empty() { look.title } else { look.heading }, text: look.text, picture: look.picture, picture_on_computer: look.picture_on_second, problems }
 }
 
-fn layout_problems(layout: &Layout, on: Viewport, already: &Layout) -> Vec<PageProblem> {
+fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &str) -> Vec<PageProblem> {
+    let new = |found: fn(&Layout) -> &Vec<String>| {
+        let unknown = found(layout).iter().filter(|what| !already.iter().any(|known| found(known).contains(what)));
+        unknown.map(|what| format!("{what}{when}")).collect::<Vec<_>>()
+    };
     let faults = [
-        (LayoutFault::TouchesTheEdge, &layout.on_the_edge, &already.on_the_edge),
-        (LayoutFault::LiesOnTop, &layout.on_each_other, &already.on_each_other),
-        (LayoutFault::NoRoom, &layout.squeezed, &already.squeezed),
+        (LayoutFault::TouchesTheEdge, new(|seen| &seen.on_the_edge)),
+        (LayoutFault::LiesOnTop, new(|seen| &seen.on_each_other)),
+        (LayoutFault::NoRoom, new(|seen| &seen.squeezed)),
+        (LayoutFault::Twice, new(|seen| &seen.twice)),
+        (LayoutFault::BrokenWords, new(|seen| &seen.broken_words)),
     ];
-    let new = faults.into_iter().map(|(fault, found, known)| (fault, found.iter().filter(|what| !known.contains(what)).cloned().collect::<Vec<_>>()));
-    new.filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what }).collect()
+    let covered = Some(new(|seen| &seen.covered)).filter(|what| !what.is_empty()).map(|what| PageProblem::Covered { on, what });
+    let badly_placed = faults.into_iter().filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what });
+    badly_placed.chain(covered).collect()
 }
 
 fn problems_on(look: &PageLook, closed: &HashMap<String, String>, seen_on: Viewport) -> Vec<PageProblem> {
@@ -208,8 +215,15 @@ fn problems_on(look: &PageLook, closed: &HashMap<String, String>, seen_on: Viewp
     if look.wider_by > A_FEW_PIXELS {
         problems.push(PageProblem::WiderThanScreen { sticks_out: look.sticks_out.clone() });
     }
-    problems.extend(layout_problems(&look.layout, seen_on, &Layout::default()));
-    problems.extend(layout_problems(&look.layout_on_second, Viewport::Desktop, &look.layout));
+    if look.unstyled {
+        problems.push(PageProblem::NoDesign);
+        return problems;
+    }
+    problems.extend(layout_problems(&look.layout, seen_on, &[], ""));
+    problems.extend(layout_problems(&look.layout_on_second, Viewport::Desktop, &[&look.layout], ""));
+    let after = look.pressed.as_ref().map(|tile| format!(" (after pressing \"{tile}\")")).unwrap_or_default();
+    problems.extend(layout_problems(&look.layout_in_use, seen_on, &[&look.layout], &after));
+    problems.extend(layout_problems(&look.layout_in_use_on_second, Viewport::Desktop, &[&look.layout, &look.layout_on_second, &look.layout_in_use], &after));
     problems
 }
 
@@ -248,6 +262,31 @@ mod tests {
                 PageProblem::Layout { fault: LayoutFault::NoRoom, on: Viewport::Desktop, what: vec!["ul class=\"rows\", 17px high".into()] },
             ]
         );
+    }
+
+    #[test]
+    fn what_only_goes_wrong_in_use_says_what_was_pressed() {
+        let pay = "button \"Bayar\" under div class=\"lain\"".to_string();
+        let header = "header \"Kasir Menu\"".to_string();
+        let look = PageLook {
+            pressed: Some("Kopi Susu".into()),
+            layout: Layout { twice: vec![header.clone()], ..Layout::default() },
+            layout_in_use: Layout { twice: vec![header.clone()], covered: vec![pay.clone()], ..Layout::default() },
+            layout_in_use_on_second: Layout { covered: vec![pay.clone()], ..Layout::default() },
+            ..page("/")
+        };
+        assert_eq!(
+            only(look),
+            [
+                PageProblem::Layout { fault: LayoutFault::Twice, on: Viewport::Phone, what: vec![header] },
+                PageProblem::Covered { on: Viewport::Phone, what: vec![format!("{pay} (after pressing \"Kopi Susu\")")] },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_without_its_design_is_a_problem() {
+        assert_eq!(only(PageLook { unstyled: true, ..page("/") }), [PageProblem::NoDesign]);
     }
 
     #[test]

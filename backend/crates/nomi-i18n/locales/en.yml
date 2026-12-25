@@ -314,6 +314,8 @@ app_check:
   dead_link: "The link \"%{link}\" on %{page} doesn't open anything yet"
   dead_link_without_words: "A link on %{page} doesn't open anything yet"
   wider_than_screen: "%{page} is wider than a phone screen"
+  no_design: "%{page} shows up without its design"
+  covered: "A button on %{page} lies under something else"
 publish_check:
   table_read: "Anyone can read the %{table} table"
   table_change: "Anyone can change the %{table} table"

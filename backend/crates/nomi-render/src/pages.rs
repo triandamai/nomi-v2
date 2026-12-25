@@ -11,6 +11,8 @@ use crate::RenderError;
 const PAGE_OPENS_WITHIN: Duration = Duration::from_secs(25);
 const SETTLES_ON_A_NEW_SCREEN: Duration = Duration::from_millis(250);
 const LAYOUT_JS: &str = include_str!("layout.js");
+const PRESS_JS: &str = include_str!("press.js");
+const HEARD_JS: &str = "[location.href, ...(window.__heard || [])]";
 
 #[derive(Debug, Clone)]
 pub struct AppVisit {
@@ -20,6 +22,7 @@ pub struct AppVisit {
     pub second_viewport: Option<(u32, u32)>,
     pub linked_pages: usize,
     pub pictures: usize,
+    pub press: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -35,6 +38,9 @@ pub struct Layout {
     pub on_the_edge: Vec<String>,
     pub on_each_other: Vec<String>,
     pub squeezed: Vec<String>,
+    pub covered: Vec<String>,
+    pub twice: Vec<String>,
+    pub broken_words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -52,6 +58,8 @@ pub struct PageLook {
     pub landed_elsewhere: bool,
     #[serde(skip)]
     pub picture: Option<Vec<u8>>,
+    #[serde(skip)]
+    pub picture_on_second: Option<Vec<u8>>,
     pub status: Option<u16>,
     pub title: String,
     pub heading: String,
@@ -64,6 +72,13 @@ pub struct PageLook {
     pub layout: Layout,
     #[serde(skip)]
     pub layout_on_second: Layout,
+    #[serde(skip)]
+    pub pressed: Option<String>,
+    #[serde(skip)]
+    pub layout_in_use: Layout,
+    #[serde(skip)]
+    pub layout_in_use_on_second: Layout,
+    pub unstyled: bool,
     pub links: Vec<PageLink>,
     pub landed_on: String,
     pub asks_to_sign_in: bool,
@@ -122,6 +137,14 @@ const LOOK_JS: &str = r#"(async () => {
     const fields = [...document.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'hidden' && shown(el));
     const forAnAccount = (el) => el.type === 'email' || ['email', 'username', 'one-time-code'].includes(el.autocomplete);
     const opened = performance.getEntriesByType('navigation')[0];
+    const bare = document.createElement('i');
+    bare.style.all = 'initial';
+    document.body.append(bare);
+    const plain = getComputedStyle(bare).fontFamily;
+    bare.remove();
+    const look = (el) => getComputedStyle(el);
+    const without_ground = (el) => look(el).backgroundColor === 'rgba(0, 0, 0, 0)' && look(el).backgroundImage === 'none';
+    const words = [...document.body.querySelectorAll('h1, h2, h3, p, span, a, li, td, label')].filter((el) => shown(el) && el.innerText.trim() && !el.closest('button'));
     return {
         status: opened && opened.responseStatus ? opened.responseStatus : null,
         title: document.title.slice(0, 120),
@@ -133,6 +156,7 @@ const LOOK_JS: &str = r#"(async () => {
         sticks_out: deepest.slice(0, 3).map(name),
         links: [...links].slice(0, 40).map(([to, label]) => ({ to, label })),
         landed_on: location.pathname,
+        unstyled: words.length > 0 && without_ground(document.documentElement) && without_ground(document.body) && [document.body, ...words].every((el) => look(el).fontFamily === plain),
         asks_to_sign_in: fields.some((el) => el.type === 'password') || (fields.length <= 3 && fields.some(forAnAccount) && read().length < 600),
     };
 })()"#;
@@ -178,12 +202,36 @@ async fn measured(page: &mut CdpPage) -> Layout {
     })
 }
 
-async fn measured_on(page: &mut CdpPage, second: (u32, u32), first: (u32, u32)) -> Result<Layout, RenderError> {
+async fn measured_on(page: &mut CdpPage, second: (u32, u32), first: (u32, u32), picture: bool) -> Result<(Layout, Option<Vec<u8>>), RenderError> {
     page.set_viewport(second.0, second.1).await?;
     tokio::time::sleep(SETTLES_ON_A_NEW_SCREEN).await;
     let layout = measured(page).await;
+    let picture = if picture { page.screenshot_png_scaled(second.0, second.1, 1.0).await.ok() } else { None };
     page.set_viewport(first.0, first.1).await?;
-    Ok(layout)
+    tokio::time::sleep(SETTLES_ON_A_NEW_SCREEN).await;
+    Ok((layout, picture))
+}
+
+async fn heard(page: &mut CdpPage) -> Result<(String, Vec<String>), RenderError> {
+    let said: Vec<String> = serde_json::from_value(page.eval_json(HEARD_JS).await?).unwrap_or_default();
+    let mut said = said.into_iter();
+    Ok((said.next().unwrap_or_default(), said.collect()))
+}
+
+async fn in_use(page: &mut CdpPage, visit: &AppVisit, look: PageLook) -> Result<PageLook, RenderError> {
+    let (opened_at, _) = heard(page).await?;
+    let Some(pressed) = page.eval_json(PRESS_JS).await?.as_str().map(str::to_string) else { return Ok(look) };
+    let (now_at, errors) = heard(page).await?;
+    if now_at != opened_at {
+        return Ok(look);
+    }
+    let layout_in_use = measured(page).await;
+    let layout_in_use_on_second = match visit.second_viewport {
+        Some(second) => measured_on(page, second, visit.viewport, false).await?.0,
+        None => Layout::default(),
+    };
+    let new: Vec<String> = errors.into_iter().filter(|error| !look.errors.contains(error)).collect();
+    Ok(PageLook { pressed: Some(pressed), layout_in_use, layout_in_use_on_second, errors: [look.errors.clone(), new].concat(), ..look })
 }
 
 async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool, picture: bool, visit: &AppVisit) -> Result<PageLook, RenderError> {
@@ -206,11 +254,18 @@ async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool,
     let picture = if picture { page.screenshot_png_scaled(width, height, 1.0).await.ok() } else { None };
     let landed_elsewhere = without_query(&look.landed_on) != without_query(target.path());
     let layout = measured(page).await;
-    let layout_on_second = match visit.second_viewport {
-        Some(second) => measured_on(page, second, visit.viewport).await?,
-        None => Layout::default(),
+    let (layout_on_second, picture_on_second) = match visit.second_viewport {
+        Some(second) => measured_on(page, second, visit.viewport, picture.is_some()).await?,
+        None => (Layout::default(), None),
     };
-    Ok(PageLook { path: here.path, asked_for, picture, landed_elsewhere, layout, layout_on_second, ..look })
+    let look = PageLook { path: here.path, asked_for, picture, picture_on_second, landed_elsewhere, layout, layout_on_second, ..look };
+    if !visit.press || look.landed_elsewhere {
+        return Ok(look);
+    }
+    in_use(page, visit, look.clone()).await.or_else(|why| {
+        tracing::info!(%path, %why, "a page wasn't tried out");
+        Ok(look)
+    })
 }
 
 #[cfg(test)]
@@ -232,7 +287,7 @@ mod tests {
     async fn visit(server: &MockServer, paths: &[&str], linked_pages: usize) -> Option<Vec<PageLook>> {
         let chromium = find_chromium(None)?;
         let dir = tempfile::tempdir().unwrap();
-        let visit = AppVisit { address: server.uri(), paths: paths.iter().map(|p| p.to_string()).collect(), viewport: (390, 844), second_viewport: Some((1280, 640)), linked_pages, pictures: 1 };
+        let visit = AppVisit { address: server.uri(), paths: paths.iter().map(|p| p.to_string()).collect(), viewport: (390, 844), second_viewport: Some((1280, 640)), linked_pages, pictures: 1, press: true };
         Some(visit_app(&chromium, dir.path(), &visit, std::sync::Arc::new(|_| Box::pin(async { Ok(()) }))).await.unwrap())
     }
 
@@ -353,6 +408,120 @@ mod tests {
         for look in &looks {
             assert_eq!((look.layout.on_the_edge.len(), look.layout_on_second.on_the_edge.len()), (0, 1), "every page starts on the phone again: {look:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_page_without_its_design_says_so() {
+        let words = "<h1>Kasir</h1><p>Kopi hitam</p><button><span>Bayar</span></button>";
+        let server = app(&[
+            ("/polos", 200, &format!("<style data-sveltekit>.x{{color:red}}</style>{words}")),
+            ("/huruf", 200, &format!("<style>body{{font-family:sans-serif}}</style>{words}")),
+            ("/dasar", 200, &format!("<style>body{{background:#fbf6ef}}</style>{words}")),
+            ("/kasir", 200, &format!("{KASIR}{words}")),
+            ("/kosong", 200, ""),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/polos", "/huruf", "/dasar", "/kasir", "/kosong"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.unstyled).collect::<Vec<_>>(), [true, false, false, false, false], "{looks:#?}");
+    }
+
+    const BARS: &str = "<style>.bawah{position:fixed;left:0;right:0;bottom:0;padding:16px;background:#fff} .lain{position:fixed;left:0;right:0;bottom:0;padding:16px;background:#eee;z-index:9}</style>";
+
+    #[tokio::test]
+    async fn a_button_under_another_bar_is_seen() {
+        let pay = "<div class='bawah'><button>Bayar Rp 38.000</button></div>";
+        let server = app(&[
+            ("/tertutup", 200, &format!("{KASIR}{BARS}<h1>Kasir</h1>{pay}<div class='lain'><p>3 item di keranjang</p></div>")),
+            ("/terbuka", 200, &format!("{KASIR}{BARS}<h1>Kasir</h1>{pay}")),
+            ("/dialog", 200, &format!("{KASIR}{BARS}<h1>Kasir</h1>{pay}<div style='position:fixed;inset:0;z-index:50;background:#0008'></div>")),
+            ("/kabar", 200, &format!("{KASIR}{BARS}<h1>Kasir</h1>{pay}<div class='lain' role='status'><p>Tersimpan</p></div>")),
+            ("/gulir", 200, &format!("{KASIR}{BARS}<div style='height:790px'></div><button>Ubah</button><div style='height:400px'></div>{pay}")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/tertutup", "/terbuka", "/dialog", "/kabar", "/gulir"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.covered.len()).collect::<Vec<_>>(), [1, 0, 0, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.covered[0].contains("Bayar Rp 38.000") && looks[0].layout.covered[0].contains("class=\"lain\""), "{:?}", looks[0].layout.covered);
+    }
+
+    #[tokio::test]
+    async fn the_same_bar_twice_is_seen() {
+        let menu = "<nav><a href='/'>Kasir</a> <a href='/menu'>Menu</a></nav>";
+        let bar = |class: &str| format!("<header class='{class}'>{menu}</header>");
+        let server = app(&[
+            ("/dua", 200, &format!("{KASIR}{}<main>{}<h1>Kasir</h1></main>", bar("atas"), bar("atas"))),
+            ("/satu", 200, &format!("{KASIR}{}<h1>Kasir</h1>", bar("atas"))),
+            ("/kaki", 200, &format!("{KASIR}<header>{menu}</header><h1>Kasir</h1><footer>{menu}</footer>")),
+            ("/lipat", 200, &format!("{KASIR}{}<div style='display:none'>{}</div><h1>Kasir</h1>", bar("atas"), bar("atas"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/dua", "/satu", "/kaki", "/lipat"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.twice.len()).collect::<Vec<_>>(), [1, 0, 0, 0], "{looks:#?}");
+    }
+
+    #[tokio::test]
+    async fn a_name_squeezed_into_single_letters_is_seen() {
+        let name = |wide: &str| format!("{KASIR}<div style='width:{wide};overflow-wrap:anywhere'><b>Warung Kopi</b></div>");
+        let server = app(&[
+            ("/gepeng", 200, &name("24px")),
+            ("/dua-baris", 200, &name("60px")),
+            ("/alamat", 200, &format!("{KASIR}<p style='width:200px;overflow-wrap:anywhere'>https://warungkopi.example/pesanan/2026-12-25</p>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/gepeng", "/dua-baris", "/alamat"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.broken_words.len()).collect::<Vec<_>>(), [1, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.broken_words[0].contains("Warung Kopi"), "{:?}", looks[0].layout.broken_words);
+    }
+
+    #[tokio::test]
+    async fn a_page_is_looked_at_again_after_one_press() {
+        let tiles = |says: &str, does: &str| (1..=4).map(|n| format!("<button style='width:160px;height:88px' class='petak' onclick=\"{does}\">{says} {n}</button> ")).collect::<String>();
+        let bars = "<div class='bawah'><button>Bayar</button></div><div class='lain' id='pita' hidden><p>1 item di keranjang</p></div>";
+        let shows_the_bar = "fetch('/simpan', {method: 'POST'}); document.getElementById('pita').hidden = false";
+        let deletes = "document.body.innerHTML = '<h1>Terhapus</h1>'";
+        let server = app(&[
+            ("/", 200, &format!("{KASIR}{BARS}<h1>Kasir</h1>{}{bars}", tiles("Kopi", shows_the_bar))),
+            ("/rusak", 200, &format!("{KASIR}<h1>Kasir</h1>{}", tiles("Kopi", "tambah(1)"))),
+            ("/hapus", 200, &format!("{KASIR}<h1>Menu</h1>{}", tiles("Hapus", deletes))),
+            ("/kirim", 200, &format!("{KASIR}<h1>Menu</h1><form action='/'>{}</form>", tiles("Pilih", ""))),
+            ("/pindah", 200, &format!("{KASIR}<h1>Menu</h1>{}", tiles("Buka", "location.href = '/'"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/", "/rusak", "/hapus", "/kirim", "/pindah"], 0).await else { return };
+        assert!(looks[0].layout.covered.is_empty() && looks[0].layout_on_second.covered.is_empty(), "{:#?}", looks[0]);
+        assert_eq!(looks[0].pressed.as_deref(), Some("Kopi 1"));
+        assert_eq!((looks[0].layout_in_use.covered.len(), looks[0].layout_in_use_on_second.covered.len()), (1, 1), "{:#?}", looks[0]);
+        assert!(looks[1].errors.iter().any(|error| error.contains("tambah is not defined")), "{:?}", looks[1].errors);
+        assert_eq!(looks[2..].iter().map(|look| look.pressed.as_deref()).collect::<Vec<_>>(), [None, None, None], "nothing is deleted, sent or left");
+        assert!(server.received_requests().await.unwrap().iter().all(|request| request.url.path() != "/simpan"), "and nothing is saved");
+    }
+
+    #[tokio::test]
+    async fn a_tile_is_pressed_at_the_size_it_has_on_the_first_screen() {
+        let tiles = "<button class='petak' onclick='this.append(1)'>Kopi</button> ".repeat(3);
+        let sizes = "<style>.petak{width:160px;height:88px;transition:width .15s} @media (min-width:900px){.petak{width:40px}}</style>";
+        let server = app(&[("/", 200, &format!("{KASIR}{sizes}<h1>Kasir</h1>{tiles}"))]).await;
+        let Some(looks) = visit(&server, &["/"], 0).await else { return };
+        assert_eq!(looks[0].pressed.as_deref(), Some("Kopi"), "{looks:#?}");
+    }
+
+    #[tokio::test]
+    async fn a_page_that_wakes_up_late_is_still_pressed() {
+        let tiles = "<button class='petak' style='width:160px;height:88px'>Kopi</button> ".repeat(3);
+        let wakes = "<script>setTimeout(() => document.querySelectorAll('.petak').forEach((tile) => { tile.onclick = () => { document.getElementById('pita').hidden = false } }), 1500)</script>";
+        let page = format!("{KASIR}{BARS}<h1>Kasir</h1>{tiles}<div class='bawah'><button>Bayar</button></div><div class='lain' id='pita' hidden><p>1 item di keranjang</p></div>");
+        let server = app(&[("/lambat", 200, &format!("{page}{wakes}")), ("/diam", 200, &page)]).await;
+        let Some(looks) = visit(&server, &["/lambat", "/diam"], 0).await else { return };
+        assert_eq!((looks[0].pressed.as_deref(), looks[0].layout_in_use.covered.len()), (Some("Kopi"), 1), "{looks:#?}");
+        assert_eq!(looks[1].pressed, None, "a press that does nothing is no use");
+    }
+
+    #[tokio::test]
+    async fn a_page_is_pictured_on_both_screens() {
+        let server = app(&[("/", 200, "<h1>Kasir</h1>"), ("/menu", 200, "<h1>Menu</h1>")]).await;
+        let Some(looks) = visit(&server, &["/", "/menu"], 0).await else { return };
+        let wide = |png: &Option<Vec<u8>>| png.as_ref().map(|png| u32::from_be_bytes(png[16..20].try_into().unwrap()));
+        assert_eq!((wide(&looks[0].picture), wide(&looks[0].picture_on_second)), (Some(390), Some(1280)));
+        assert!(looks[1].picture.is_none() && looks[1].picture_on_second.is_none());
     }
 
     #[tokio::test]
