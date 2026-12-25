@@ -51,8 +51,6 @@ mod custom_domains_routes;
 mod deploy_routes;
 #[path = "suite/design_project_source.rs"]
 mod design_project_source;
-#[path = "suite/design_rollout_routes.rs"]
-mod design_rollout_routes;
 #[path = "suite/device_list.rs"]
 mod device_list;
 #[path = "suite/devices_routes.rs"]
