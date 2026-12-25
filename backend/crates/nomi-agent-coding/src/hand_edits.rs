@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -51,12 +53,12 @@ impl Note {
 }
 
 pub async fn hold_files(conn: &mut PgConnection, project_id: Uuid) -> Result<Transaction<'_, Postgres>, String> {
-    let mut held = conn.begin().await.map_err(|e| e.to_string())?;
+    let mut held = conn.begin().await.map_err(as_text)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('project-files:' || $1::text))")
         .bind(project_id)
         .execute(&mut *held)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(as_text)?;
     Ok(held)
 }
 
@@ -74,7 +76,7 @@ pub async fn save_by_hand(
     let mut originals = Vec::with_capacity(files.len());
     let mut changed = Vec::new();
     for file in &files {
-        let now = storage.get_bytes(&project_file_key(project_id, &file.path)).await.map_err(|e| e.to_string())?;
+        let now = storage.get_bytes(&project_file_key(project_id, &file.path)).await.map_err(as_text)?;
         if now.as_deref().map(content_sha) != file.expected {
             changed.push(file.path.clone());
         }
@@ -89,15 +91,15 @@ pub async fn save_by_hand(
         put_back(storage, project_id, &files, originals).await;
         return Err(e);
     }
-    let version = bump_files_version_by(&mut held, project_id, user_id).await.map_err(|e| e.to_string())?;
-    held.commit().await.map_err(|e| e.to_string())?;
+    let version = bump_files_version_by(&mut held, project_id, user_id).await.map_err(as_text)?;
+    held.commit().await.map_err(as_text)?;
     Ok(HandSave::Saved { version, before })
 }
 
 async fn write_all(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid, user_id: Uuid, files: &[HandEdit], before: i64) -> Result<(), String> {
     for file in files {
         save_file(conn, storage, project_id, &file.path, &file.content).await?;
-        note(conn, project_id, before + 1, user_id, &file.path, &file.what).await.map_err(|e| e.to_string())?;
+        note(conn, project_id, before + 1, user_id, &file.path, &file.what).await.map_err(as_text)?;
     }
     Ok(())
 }
@@ -122,10 +124,10 @@ async fn keep_current_version(conn: &mut PgConnection, storage: &ProjectStore, p
     .bind(project_id)
     .fetch_one(&mut *conn)
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(as_text)?;
     if !kept {
         keep_blobs(conn, storage, project_id).await;
-        record_version(conn, project_id, version, None, None).await.map_err(|e| e.to_string())?;
+        record_version(conn, project_id, version, None, None).await.map_err(as_text)?;
     }
     Ok(version)
 }
@@ -141,6 +143,10 @@ pub async fn note(conn: &mut PgConnection, project_id: Uuid, version: i64, user_
         .execute(conn)
         .await?;
     Ok(())
+}
+
+fn as_text(e: impl Display) -> String {
+    e.to_string()
 }
 
 fn one_line(text: &str) -> String {
@@ -169,7 +175,7 @@ pub(crate) async fn refuse_unseen(conn: &mut PgConnection, project_id: Uuid, pat
         .bind(paths)
         .fetch_all(conn)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(as_text)?;
     if notes.is_empty() {
         return Ok(());
     }

@@ -135,10 +135,5 @@ async fn main() {
         None => tracing::info!("Google not configured (Admin → Configuration → Google, or GOOGLE_*)"),
     }
     tracing::info!("listening on 0.0.0.0:8080");
-    let serving = axum::serve(listener, app).with_graceful_shutdown(nomi_agent_core::handover::when_requested());
-    let mut server = tokio::spawn(async move { serving.await.expect("server error") });
-    tokio::select! {
-        ended = &mut server => ended.expect("server error"),
-        _ = shutdown::asked_to_stop() => shutdown::wind_down(async { let _ = server.await; }).await,
-    }
+    shutdown::serve_until_asked_to_stop(axum::serve(listener, app).with_graceful_shutdown(nomi_agent_core::handover::when_requested())).await;
 }
