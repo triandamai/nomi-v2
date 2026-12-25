@@ -160,7 +160,7 @@ pub async fn list_projects(
         None => project_org(&state.pool, claims.sub).await.map_err(internal("failed to list projects"))?,
     };
     let Some(org_id) = org_id else {
-        return Ok(Json(list_response(None, Vec::new()).await));
+        return Ok(Json(list_response(&state.pool, claims.sub, None, Vec::new()).await?));
     };
 
     let mut projects: Vec<ProjectSummary> =
@@ -174,16 +174,16 @@ pub async fn list_projects(
         tracing::warn!(error = %e, "failed to load the projects' build progress");
     }
 
-    Ok(Json(list_response(Some(org_id), projects).await))
+    Ok(Json(list_response(&state.pool, claims.sub, Some(org_id), projects).await?))
 }
 
-async fn list_response(org_id: Option<Uuid>, projects: Vec<ProjectSummary>) -> ListProjectsResponse {
-    ListProjectsResponse {
+async fn list_response(pool: &sqlx::PgPool, user_id: Uuid, org_id: Option<Uuid>, projects: Vec<ProjectSummary>) -> Result<ListProjectsResponse, (StatusCode, &'static str)> {
+    Ok(ListProjectsResponse {
         org_id,
         projects,
         base_domain: crate::configuration::apps_base_domain().await,
-        new_build_order: nomi_settings::config::new_project_build_order().await,
-    }
+        new_build_order: nomi_settings::config::new_project_build_order(pool, user_id).await.map_err(internal("failed to list projects"))?,
+    })
 }
 
 #[derive(Serialize)]
@@ -349,6 +349,7 @@ pub(crate) async fn start_project(
 
     // Where the project runs is chosen once, here: projects that already exist keep theirs.
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
+    let build_order = nomi_settings::config::new_project_build_order(&state.pool, user_id).await.map_err(internal("failed to create project"))?;
     let project_id: Uuid = sqlx::query_scalar(
         "INSERT INTO projects (user_id, session_id, org_id, name, runtime, build_order) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
@@ -357,7 +358,7 @@ pub(crate) async fn start_project(
     .bind(org_id)
     .bind(name)
     .bind(runtime)
-    .bind(nomi_settings::config::new_project_build_order().await)
+    .bind(build_order)
     .fetch_one(&state.pool)
     .await
     .map_err(internal("failed to create project"))?;

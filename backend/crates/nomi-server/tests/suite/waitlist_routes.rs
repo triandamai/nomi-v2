@@ -189,6 +189,67 @@ async fn a_wave_goes_to_its_audience_once_and_respects_unsubscribes(pool: PgPool
     assert_eq!((campaigns[0]["status"].as_str(), campaigns[0]["sent"].as_i64()), (Some("sent"), Some(1)));
 }
 
+async fn wave(app: &App, admin: &support::Person, body: Value) -> String {
+    let mut draft = json!({ "subject": "Nomi udah kebuka buat kamu", "body": "Masuk pake email ini.", "action_label": "Buka Nomi", "action_url": "/sign-in" });
+    draft.as_object_mut().unwrap().extend(body.as_object().unwrap().clone());
+    let (status, made) = app.send("POST", "/api/admin/waitlist/campaigns", admin, draft).await;
+    assert_eq!(status, StatusCode::CREATED);
+    made["id"].as_str().unwrap().to_string()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_wave_can_open_nomi_for_its_people_while_the_beta_is_closed(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let budi = app.person("budi@kopisenja.id").await;
+    for email in ["a@contoh.id", "b@contoh.id"] {
+        join_from(&app, json!({ "email": email }), email).await;
+        verify_email(&app, &pool, email).await;
+    }
+    let admin = app.admin("ops@nomi.build").await;
+    app.send("PUT", "/api/admin/platform/beta", &admin, json!({ "beta": "closed" })).await;
+    let start = |email: &'static str| app.call("POST", "/api/auth/start", None, Some(json!({ "email": email })));
+
+    let news = wave(&app, &admin, json!({ "audience": { "q": "a@contoh.id" } })).await;
+    app.send("POST", &format!("/api/admin/waitlist/campaigns/{news}/send"), &admin, json!({})).await;
+    assert_eq!(start("a@contoh.id").await.0, StatusCode::FORBIDDEN, "news alone doesn't let anyone in");
+
+    sqlx::query("UPDATE waitlist_entries SET status = 'waiting' WHERE email = 'budi@kopisenja.id'").execute(&pool).await.unwrap();
+    let first = wave(&app, &admin, json!({ "opens_nomi": true, "audience": { "limit": 2 } })).await;
+    assert_eq!(start("a@contoh.id").await.0, StatusCode::FORBIDDEN, "a draft lets nobody in");
+    assert_eq!(app.send("POST", &format!("/api/admin/waitlist/campaigns/{first}/send"), &admin, json!({})).await.1["queued"].as_i64(), Some(2));
+    assert_eq!(start("a@contoh.id").await.0, StatusCode::OK);
+    assert_eq!(start("b@contoh.id").await.0, StatusCode::FORBIDDEN);
+    assert!(!nomi_usage::beta_blocks(&pool, budi.id).await.unwrap(), "someone from the beta is let back in");
+
+    let second = wave(&app, &admin, json!({ "opens_nomi": true, "audience": { "limit": 2 } })).await;
+    assert_eq!(app.send("POST", &format!("/api/admin/waitlist/campaigns/{second}/send"), &admin, json!({})).await.1["queued"].as_i64(), Some(1), "nobody is invited twice");
+    assert_eq!(start("b@contoh.id").await.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_day_of_invites_is_never_more_than_the_sandboxes_can_take(pool: PgPool) {
+    use nomi_server::waitlist::{send_campaign, Sent};
+    let app = App::new(pool.clone());
+    for email in ["a@contoh.id", "b@contoh.id", "c@contoh.id"] {
+        join_from(&app, json!({ "email": email }), email).await;
+        verify_email(&app, &pool, email).await;
+    }
+    let admin = app.admin("ops@nomi.build").await;
+    let id = |text: String| text.parse::<uuid::Uuid>().unwrap();
+    let everyone = id(wave(&app, &admin, json!({ "opens_nomi": true })).await);
+    assert_eq!(send_campaign(&pool, everyone, Some(2)).await.unwrap(), Sent::TooMany { people: 3, room: 2 });
+    assert_eq!(entry_status(&pool, "a@contoh.id").await.as_deref(), Some("waiting"), "nothing went out");
+
+    let two = id(wave(&app, &admin, json!({ "opens_nomi": true, "audience": { "limit": 2 } })).await);
+    assert_eq!(send_campaign(&pool, two, Some(2)).await.unwrap(), Sent::Queued(2));
+    assert_eq!(send_campaign(&pool, everyone, Some(2)).await.unwrap(), Sent::TooMany { people: 1, room: 0 });
+    sqlx::query("UPDATE waitlist_entries SET invited_at = invited_at - interval '1 day'").execute(&pool).await.unwrap();
+    assert_eq!(send_campaign(&pool, everyone, Some(2)).await.unwrap(), Sent::Queued(1), "the next day has room again");
+
+    let news = id(wave(&app, &admin, json!({})).await);
+    assert_eq!(send_campaign(&pool, news, Some(2)).await.unwrap(), Sent::Queued(3), "plain news has no limit");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_test_send_goes_only_to_the_admin(pool: PgPool) {
     let app = App::new(pool.clone());

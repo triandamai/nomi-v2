@@ -117,7 +117,7 @@ async fn a_visitor_builds_one_project_on_deepseek_without_signing_up(pool: PgPoo
 
     let (status, brief) = app.call("GET", "/api/usage/brief", Some(&budi.token), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!((brief["plan"]["id"].as_str(), brief["plan"]["monthly_tokens"].as_i64()), (Some("playground"), Some(300_000)));
+    assert_eq!((brief["plan"]["id"].as_str(), brief["plan"]["monthly_tokens"].as_i64()), (Some("playground"), Some(600_000)));
 
     for purpose in [ModelPurpose::Chat, ModelPurpose::Coding] {
         let config = resolve_llm_model_config_for(&pool, budi.id, &TEST_SETTINGS_KEY, purpose).await;
@@ -203,7 +203,7 @@ async fn a_visitor_past_their_own_allowance_hears_it_is_the_demo(pool: PgPool) {
     let app = App::new(pool.clone());
     open_demo(&pool).await;
     let budi = visitor(&app).await;
-    sqlx::query("INSERT INTO llm_usage (user_id, source, model_label, provider, model_id, input_tokens, output_tokens) VALUES ($1, 'nomi', 'DeepSeek V4 Flash', 'deepseek', 'deepseek-chat', 250000, 60000)")
+    sqlx::query("INSERT INTO llm_usage (user_id, source, model_label, provider, model_id, input_tokens, output_tokens) VALUES ($1, 'nomi', 'DeepSeek V4 Flash', 'deepseek', 'deepseek-chat', 550000, 60000)")
         .bind(budi.id)
         .execute(&pool)
         .await

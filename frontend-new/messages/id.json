@@ -7093,5 +7093,12 @@
 	"admin_now_refused": "Ditolak penyedia AI",
 	"admin_now_refused_note": "5 menit terakhir",
 	"admin_now_connections": "Koneksi database",
-	"admin_now_connections_note": "dari paling banyak {count}"
+	"admin_now_connections_note": "dari paling banyak {count}",
+	"admin_waitlist_opens": "Buka Nomi buat orang-orang ini",
+	"admin_waitlist_opens_helper": "Mereka bisa masuk pakai email ini walau daftar tunggu masih aktif. Yang udah pernah dibukain dilewati.",
+	"admin_waitlist_opens_action": "Buka Nomi",
+	"admin_waitlist_opens_badge": "Buka akses",
+	"admin_waitlist_send_opens_body": "\"{subject}\" dikirim sekarang, dan semua yang dapet bisa langsung masuk ke Nomi. Email yang udah terkirim nggak bisa ditarik lagi.",
+	"admin_waitlist_too_many": "Kebanyakan buat satu hari. Hari ini masih muat {room} orang lagi. Simpan gelombang baru yang lebih kecil, atau kirim ini besok.",
+	"admin_cfg_agent_loop_build_first_for": "Siapa yang dapat build_first"
 }
