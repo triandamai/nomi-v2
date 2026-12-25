@@ -925,7 +925,11 @@ pub async fn build_first_is_on() -> bool {
 }
 
 pub async fn new_project_build_order(db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
-    let section = current(&AGENT_LOOP).await;
+    build_order_from(&current(&AGENT_LOOP).await, db, user_id).await
+}
+
+/// The build order `section` (the `agent_loop` section) gives `user_id`'s new projects.
+pub async fn build_order_from(section: &Section, db: impl sqlx::PgExecutor<'_>, user_id: Uuid) -> Result<&'static str, sqlx::Error> {
     if section.get("build_order").as_deref() != Some("build_first") {
         return Ok("relay");
     }
