@@ -47,8 +47,8 @@ yourself with `write_files`, as below.
    ```
 
 3. The theme in `src/routes/layout.css`. The components read these variables, so **they are the
-   design tokens**: fill them from the approved design (or the direction you picked from the design
-   guide), never with shadcn's default neutral greys. Mind the names: shadcn's `--primary` is the
+   design tokens**: fill them from the approved design (or from your own idea, as the design guide
+   says), never with shadcn's default neutral greys. Mind the names: shadcn's `--primary` is the
    brand/accent colour (main button, links, selection); its `--accent` is only the quiet hover and
    highlight background.
    ```css
@@ -58,25 +58,25 @@ yourself with `write_files`, as below.
    @custom-variant dark (&:is(.dark *));
 
    :root {
-     --radius: 0.5rem;
-     --background: oklch(98.5% 0.008 85);  /* the page */
-     --foreground: oklch(22% 0.02 85);     /* body text */
-     --card: oklch(99% 0.006 85);
-     --card-foreground: oklch(22% 0.02 85);
-     --popover: oklch(99% 0.006 85);
-     --popover-foreground: oklch(22% 0.02 85);
-     --primary: oklch(55% 0.15 35);        /* the brand colour */
-     --primary-foreground: oklch(98% 0.01 35);
-     --secondary: oklch(95% 0.01 85);
-     --secondary-foreground: oklch(22% 0.02 85);
-     --muted: oklch(96% 0.01 85);
-     --muted-foreground: oklch(52% 0.02 85);
-     --accent: oklch(95% 0.012 85);        /* hover and highlight background */
-     --accent-foreground: oklch(22% 0.02 85);
-     --destructive: oklch(55% 0.19 27);
-     --border: oklch(89% 0.012 85);
-     --input: oklch(89% 0.012 85);
-     --ring: oklch(55% 0.15 35);
+     --radius: ...;
+     --background: ...;           /* the page */
+     --foreground: ...;           /* body text */
+     --card: ...;
+     --card-foreground: ...;
+     --popover: ...;
+     --popover-foreground: ...;
+     --primary: ...;              /* the one strong colour */
+     --primary-foreground: ...;
+     --secondary: ...;
+     --secondary-foreground: ...;
+     --muted: ...;
+     --muted-foreground: ...;
+     --accent: ...;               /* hover and highlight background */
+     --accent-foreground: ...;
+     --destructive: ...;
+     --border: ...;
+     --input: ...;
+     --ring: ...;
    }
 
    .dark {
@@ -84,8 +84,8 @@ yourself with `write_files`, as below.
    }
 
    @theme {
-     --font-display: 'Fraunces', ui-serif, Georgia, serif;
-     --font-sans: 'Inter Tight', ui-sans-serif, system-ui, sans-serif;
+     --font-display: '<the font that speaks>', ui-sans-serif, sans-serif;
+     --font-sans: '<the font that explains>', ui-sans-serif, system-ui, sans-serif;
    }
 
    @theme inline {
@@ -213,6 +213,7 @@ and Sora names them `<Area> / <Thing> / <State>` with shadcn's names: `Checkout 
 |---|---|
 | Button, icon button | `button` (`variant`, `size`) |
 | Card | `card` (`Card.Root`, `Header`, `Title`, `Description`, `Action`, `Content`, `Footer`) |
+| Any box: panel, tile, empty state | `card` too, so its parts keep the space inside; never a `div` with its own border |
 | Dialog, modal / confirm | `dialog` / `alert-dialog` |
 | Sheet, side panel / bottom sheet | `sheet` (`side="left"`…) / `drawer` |
 | Input, text field, textarea | `input`, `textarea`, with `label` and `field` |

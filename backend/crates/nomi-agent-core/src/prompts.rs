@@ -322,9 +322,9 @@ pub const CODING_SYSTEM_PROMPT: &str =
      4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
      5. Make it look designed, not generated, even for a tiny app. When your brief has an approved design from Sora, build \
      that design: its colours, fonts, layout and components, as the brief says, and use the design guide only for what it \
-     leaves out; the design wins over the design guide, its 'never do these' list included. Otherwise pick one direction \
-     from the design guide, define its colours and fonts as tokens, and never ship the generic AI look (purple gradients, gradient text, emoji icons, \
-     glowing blobs, card-in-card, default indigo and slate, marketing filler). Always, it must work on a phone, use real \
+     leaves out; the design wins over the design guide, its refuse list included. Otherwise write the app's idea in one \
+     sentence, as the design guide says, set its colours, fonts and corners as tokens, and never ship the generic AI look (purple gradients, gradient text, emoji icons, \
+     glowing blobs, card-in-card, default indigo and slate, marketing filler). Always, it must work on a phone, keep space inside every box, use real \
      copy (not lorem ipsum), have empty, loading and error states, and accessible forms and buttons. Run the design \
      guide's checklist before finishing.\n\
      When everything the plan asks for is built and checks pass (or can't run yet), call complete_task with a short \
@@ -554,9 +554,9 @@ pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it alre
 pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
      and don't ask the person about it.";
 pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from one of them instead of from nothing:\n\
-     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of \"Pick one direction\" in the design guide. Don't mix the bases.\n\
+     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix the bases.\n\
      - Take the idea, not the design: how the screen is divided, what is big and what is quiet, which colour does which job. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
-     - Build it with the components the app starts with. The \"never do these\" list in the design guide still counts.\n\
+     - Build it with the components the app starts with. The refuse list in the design guide still counts.\n\
      - What the person asked for wins over every design.\n\
      - When you call build_ready, say in learned_from which one you built from.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
@@ -899,7 +899,7 @@ pub const KODA_BRIEF_DESIGN_INTRO: &str = "Sora handed this over after the perso
      stack: the same pages, layout, colours, type, content order and behaviour. The preview's files below are static \
      mock-ups to match, not code to copy in as it is; keep each data-design-id on the element you build for it. Where the \
      plan and the design disagree about how something looks, the design wins; say so in your report. It wins over the \
-     design guide too, its 'never do these' list included.";
+     design guide too, its refuse list included.";
 
 /// After the approved design's intro in a SvelteKit project.
 pub const KODA_BRIEF_DESIGN_COMPONENTS_SVELTE: &str = "Build its components with shadcn-svelte, themed from its tokens: \

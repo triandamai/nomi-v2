@@ -3347,6 +3347,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "nomi-agent-core",
+ "nomi-agent-design",
  "nomi-llm",
  "nomi-settings",
  "nomi-storage",

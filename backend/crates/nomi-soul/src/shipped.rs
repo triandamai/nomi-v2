@@ -7,7 +7,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "0d46c4e6eee1f04f3ba0aaea9dcfc7487df8d9fc45ccd0332a9629679c781b32",
         "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
         "62f279f3147e83da1253cdf51a0d7be02792d49d2b79bfb4a320073eb3bc6cdb",
-        "14431425ba10614a11981c7dc83e45c2e36ad509c29fad8c07bc570e574cf869",
+        "248a2aaefce7e331d247048a40c0f0817648e537cb889e38a45cc38ed704e4e3",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
@@ -93,7 +93,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "fd1473a6a0105d9a6970c0fa51508a8a4ee43bb5dc091f942744ccfa8101e3e4",
         "b569b19f969ad1689398a1ed534f2275be5756c4021097ca12f41473c2a625fd",
         "0d41a606b41fc2dcec4ee783df33d92110d88a6aba22db4609c96697eb96f6ff",
-        "98c64a67761df08abd1e1ae0db9e5b81b466d119803e470fc4cb4f41f81c782d",
+        "7beceb843f467be1c168bbd2fcc868b8b0ddd3c1f16a977073fa43aef3a61b83",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",

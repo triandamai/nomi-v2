@@ -1232,6 +1232,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_starters_boxes_keep_the_space_the_shared_rules_ask_for() {
+        let rules = nomi_agent_design::for_code::part_for_code("sora-craft/space-and-boxes").unwrap();
+        assert!(rules.contains("card and panel `16`, dialog and sheet `24`"), "{rules}");
+        let wanted: [(&str, &[&str]); 7] = [
+            ("card/card", &["gap-4", "py-4"]),
+            ("card/card-header", &["px-4"]),
+            ("card/card-content", &["px-4"]),
+            ("card/card-footer", &["px-4"]),
+            ("sheet/sheet-content", &["gap-6"]),
+            ("sheet/sheet-header", &["p-6"]),
+            ("dialog/dialog-content", &["gap-6", "p-6"]),
+        ];
+        let with_a_card: Vec<_> = default_scaffolds().into_iter().filter(|template| template.files.iter().any(|f| f.path == "src/lib/components/ui/card/card.svelte")).collect();
+        assert_eq!(with_a_card.len(), 2, "both SvelteKit starters");
+        for template in with_a_card {
+            for (part, classes) in wanted {
+                let path = format!("src/lib/components/ui/{part}.svelte");
+                let file = template.files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{} has {path}", template.stack));
+                for class in classes {
+                    assert!(file.content.split(|c: char| c.is_whitespace() || c == '\'').any(|word| word == *class), "{} {path} has {class}", template.stack);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_admin_pages_export_only_what_sveltekit_allows() {
         const ALLOWED: [&str; 8] = ["load", "actions", "prerender", "ssr", "csr", "trailingSlash", "config", "entries"];
         let routes: Vec<_> = admin_dashboard_default().files.into_iter().filter(|f| f.path.contains("/+") && f.path.ends_with(".ts")).collect();

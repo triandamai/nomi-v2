@@ -8,7 +8,7 @@
 <div
 	bind:this={ref}
 	data-slot="card-header"
-	class={cn('grid auto-rows-min items-start gap-1.5 px-6', className)}
+	class={cn('grid auto-rows-min items-start gap-1.5 px-4', className)}
 	{...restProps}
 >
 	{@render children?.()}

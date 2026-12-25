@@ -28,7 +28,6 @@ When guides disagree, the order is: the person's own brand, then text people can
 ## Everything needs a reason
 - Boxes, gradients, glow, grids, three columns, small capitals and mono type are all fine when they are the brand's own or carry the idea. If the only reason is that it looks cool, remove it.
 - Careless design shows as boxes everywhere, effects that mean nothing, the usual layout, too much on screen and neglected details.
-- When a part keeps an unusual look for the idea's sake, write the reason on it in the canvas: `"context": "idea: printed like the train ticket the trip starts with"`. The automatic checks then leave its style alone. A real reason names the idea; never add one just to quiet a check. Contrast, clipping, overlap and filler text have no excuse.
 
 ## Type
 - Choose the font for the idea. The reference `fonts` holds 40 with character. Don't fall back on the same few.
@@ -68,6 +67,9 @@ When guides disagree, the order is: the person's own brand, then text people can
 - One icon set that suits the product, filled or outlined on purpose, never mixed.
 - No plain initials as avatars. No soft gradient filling an area only because it is empty.
 - An illustration is simple and abstract, and doesn't try to do the interface's job.
+
+## On the canvas
+- When a part keeps an unusual look for the idea's sake, write the reason on it in the canvas: `"context": "idea: printed like the train ticket the trip starts with"`. The automatic checks then leave its style alone. A real reason names the idea; never add one just to quiet a check. Contrast, clipping, overlap and filler text have no excuse.
 
 ## Ready to send
 - The idea reads at once, without explanation.

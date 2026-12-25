@@ -488,9 +488,10 @@ mod tests {
     fn an_approved_design_is_matched_not_replaced_by_a_new_look() {
         let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).and_then(|rest| rest.split("\n").next()).unwrap();
         let approved = step.find("approved design").expect("step 5 says what to do with an approved design");
-        let pick = step.find("pick one direction").expect("and still picks a direction without one");
+        let pick = step.find("write the app's idea in one sentence").expect("and still needs an idea without one");
         assert!(approved < pick, "the approved design comes first: {step}");
-        assert!(step.contains("Otherwise"), "picking a direction is only for when there is no approved design: {step}");
+        assert!(step.contains("keep space inside every box"), "{step}");
+        assert!(step.contains("Otherwise"), "his own idea is only for when there is no approved design: {step}");
     }
 
     #[test]
@@ -500,7 +501,7 @@ mod tests {
         let bans = step.find("never ship the generic AI look").expect("still bans the generic look");
         assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
         assert!(!step.contains("Either way"), "{step}");
-        assert!(step.contains("the design wins over the design guide, its 'never do these' list included"), "{step}");
+        assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
     }
 
     #[test]

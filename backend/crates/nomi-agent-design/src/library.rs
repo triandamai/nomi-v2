@@ -742,8 +742,11 @@ mod tests {
         let craft = read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
         assert!(craft.contains("3 seconds") || craft.contains("three seconds"), "sora-craft includes Taste Skill 2.6 opening clarity");
         let layout = read_design_skill(&json!({"topic": "sora-craft", "reference": "typography-and-layout"})).unwrap();
+        assert!(layout.contains("`space-and-boxes`"), "the layout guide points at the one table of gaps");
+        let space = read_design_skill(&json!({"topic": "sora-craft", "reference": "space-and-boxes"})).unwrap();
         for relationship in ["Two parts of one fact", "One labels the other", "Siblings in one group", "Different groups", "Different sections", "Different regions of the page"] {
-            assert!(layout.contains(relationship), "the layout guide covers {relationship:?}");
+            assert!(space.contains(relationship), "the space guide covers {relationship:?}");
+            assert!(!layout.contains(relationship), "and is the only one that holds it");
         }
         assert!(!layout.contains("gap: 12"), "the layout guide agrees with the spacing steps");
         let handoff = read_design_skill(&json!({"topic": "components-handoff"})).unwrap();
