@@ -371,6 +371,26 @@ waitlist:
 help:
   replied_title: "Tim Nomi membalas pesanmu"
 
+shared_app:
+  opening_title: "Membuka aplikasi..."
+  opening_text: "Aplikasinya sedang dibangunkan. Halaman ini terbuka sendiri kalau sudah siap."
+  gone_title: "Link ini sudah tidak aktif"
+  gone_text: "Minta link baru ke orang yang mengirimnya."
+  resting_title: "Aplikasi ini belum bisa dibuka sekarang"
+  resting_text: "Coba lagi nanti, atau kabari orang yang mengirim link ini."
+  made_in: "Dibuat di Nomi"
+  report: "Laporkan"
+  report_title: "Laporkan aplikasi ini"
+  report_text: "Ada yang salah dengan aplikasi ini? Pilih alasannya, tim Nomi akan melihatnya."
+  reason_spam: "Spam atau penipuan"
+  reason_abuse: "Kasar atau melecehkan"
+  reason_personal_info: "Menampilkan data pribadi orang lain"
+  reason_illegal: "Melanggar hukum"
+  reason_other: "Alasan lain"
+  report_send: "Kirim laporan"
+  report_thanks_title: "Laporanmu sudah masuk"
+  report_thanks_text: "Terima kasih. Tim Nomi akan melihatnya."
+  back: "Kembali ke aplikasi"
 undo:
   went_back: "%{name} mengembalikan aplikasi ke versi %{version}"
 canvas:

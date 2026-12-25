@@ -45,6 +45,7 @@ pub mod sandbox_steps;
 pub mod sandbox_store;
 pub mod sandbox_sync;
 pub mod sandbox_usage;
+pub mod share_door;
 pub mod shipyard;
 pub mod shipyard_builder;
 pub mod static_publisher;

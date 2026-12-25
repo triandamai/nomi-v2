@@ -1979,6 +1979,10 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(crate::routes::project_issues::delete_column),
         )
         .route("/api/projects/:id/edits", post(crate::routes::hand_edits::save))
+        .route("/api/projects/:id/preview-shares", get(crate::routes::preview_shares::list).post(crate::routes::preview_shares::create))
+        .route("/api/projects/:id/preview-shares/:share_id", axum::routing::delete(crate::routes::preview_shares::close))
+        .route("/api/admin/preview-share-reports", get(crate::routes::preview_shares::admin_reports))
+        .route("/api/admin/preview-shares/:share_id", axum::routing::delete(crate::routes::preview_shares::admin_close))
         .route(
             "/api/projects/:id/files/*path",
             get(projects_routes::get_project_file)
@@ -2073,6 +2077,7 @@ pub fn build_router(state: AppState) -> Router {
             MakeRequestUuid,
         ))
         .layer(axum::middleware::from_fn(crate::problem::problem_details))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::share_door::at_the_door))
         .with_state(state)
 }
 

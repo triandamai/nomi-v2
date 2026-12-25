@@ -1,0 +1,11 @@
+<nomi-made-in><template shadowrootmode="open"><style>
+:host { all: initial; position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 2147483000; color-scheme: light dark; }
+div { display: flex; align-items: center; height: 32px; border: 1px solid light-dark(#e4e4e7, #2b2b30); border-radius: 10px; background: light-dark(#ffffff, #18181b); font: 400 12px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { display: grid; align-items: center; height: 44px; padding: 0 10px; color: light-dark(#52525b, #a1a1aa); text-decoration: none; }
+a:first-child { color: light-dark(#18181b, #f4f4f5); font-weight: 500; }
+a + a { position: relative; }
+a + a::before { content: ""; position: absolute; left: 0; top: 14px; height: 16px; width: 1px; background: light-dark(#e4e4e7, #2b2b30); }
+a:focus-visible { outline: 2px solid #059669; outline-offset: -8px; border-radius: 12px; }
+@media (max-width: 640px) { :host { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+@media print { :host { display: none; } }
+</style><div><a href="{site}" target="_blank" rel="noopener">{made_in}</a><a href="{report_path}">{report}</a></div></template></nomi-made-in>

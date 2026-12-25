@@ -371,6 +371,26 @@ waitlist:
 help:
   replied_title: "The Nomi team replied"
 
+shared_app:
+  opening_title: "Opening the app..."
+  opening_text: "The app is waking up. This page opens by itself when it’s ready."
+  gone_title: "This link no longer works"
+  gone_text: "Ask the person who sent it for a new one."
+  resting_title: "This app can’t be opened right now"
+  resting_text: "Try again later, or let the person who sent you the link know."
+  made_in: "Made with Nomi"
+  report: "Report"
+  report_title: "Report this app"
+  report_text: "Is something wrong with this app? Pick a reason and the Nomi team will look at it."
+  reason_spam: "Spam or a scam"
+  reason_abuse: "Abusive or harassing"
+  reason_personal_info: "Shows someone else’s personal data"
+  reason_illegal: "Against the law"
+  reason_other: "Another reason"
+  report_send: "Send report"
+  report_thanks_title: "Your report is in"
+  report_thanks_text: "Thank you. The Nomi team will look at it."
+  back: "Back to the app"
 undo:
   went_back: "%{name} took the app back to version %{version}"
 canvas:

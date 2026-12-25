@@ -144,6 +144,7 @@ pub const SECTIONS: &[Section] = &[
         &[],
     ),
     section("shared-links.json", "chat_shares", "created_by", &[]),
+    section("shared-app-links.json", "preview_shares", "created_by", &["token_hash"]),
     section("files/index.json", "attachments", "user_id", &["storage_key", "preview_key", "attempts"]),
     section("billing/payments.json", "payments", "user_id", &[]),
     section("billing/subscription.json", "user_subscriptions", "user_id", &["note", "updated_by"]),
@@ -198,6 +199,7 @@ pub const LEFT_OUT: &[LeftOut] = &[
     left_out("playground_visitors", "a hashed address, which leads to no one"),
     left_out("mock_transactions", "made-up demo spending"),
     left_out("shared_page_reports", "written by other people about a shared page"),
+    left_out("preview_share_reports", "written by other people about a shared app"),
     left_out("support_questions", "asked by a workspace's customers, not by the person"),
 ];
 

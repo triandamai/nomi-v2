@@ -73,6 +73,7 @@ pub mod message_retry;
 pub mod session_summarize;
 pub mod plan;
 pub mod plan_run;
+pub mod preview_shares;
 pub mod message_steps;
 pub mod project_database;
 pub mod project_import;

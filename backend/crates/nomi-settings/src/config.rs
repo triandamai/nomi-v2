@@ -302,6 +302,7 @@ pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
         field("provider", "APP_HOSTING_PROVIDER", Kind::Choice(HOSTING_PROVIDERS)),
+        field("share_domain", "SHARE_DOMAIN", Kind::Domain),
         field("cf_account_id", "CF_APPS_ACCOUNT_ID", Kind::Text),
         field("cf_api_token", "CF_APPS_API_TOKEN", Kind::Secret),
         field("cf_dispatch_namespace", "CF_APPS_DISPATCH_NAMESPACE", Kind::Text),

@@ -565,7 +565,7 @@ pub struct ReportRequest {
 
 /// Who a report came from, for rate-limiting: the signed-in person, or a hash of the address the
 /// request came from (the first hop the proxy saw), so raw addresses aren't stored.
-fn reporter(headers: &HeaderMap, viewer: Option<Uuid>) -> String {
+pub(crate) fn reporter(headers: &HeaderMap, viewer: Option<Uuid>) -> String {
     use sha2::{Digest, Sha256};
     if let Some(user_id) = viewer {
         return format!("user:{user_id}");
