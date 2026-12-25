@@ -8,7 +8,7 @@ use nomi_realtime::MqttPublisher;
 use sqlx::PgPool;
 
 /// Every loop `spawn_all` starts, in the order it starts them.
-pub const LOOPS: [&str; 15] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "exports", "retention", "apps", "waitlist_mail"];
+pub const LOOPS: [&str; 16] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "exports", "retention", "apps", "waitlist_mail", "waiting_alerts"];
 
 /// What the loops run with.
 #[derive(Clone)]
@@ -76,6 +76,7 @@ pub fn loops(ctx: WorkerContext) -> Vec<(&'static str, BoxFuture<'static, ()>)> 
         // Deleted projects' apps, and publishes a restart cut off.
         ("apps", crate::app_worker::run(c.pool.clone(), c.http_client.clone(), key).boxed()),
         ("waitlist_mail", crate::waitlist_mail::run(c.pool.clone()).boxed()),
+        ("waiting_alerts", crate::waiting_alerts::run(c.pool.clone()).boxed()),
     ]
 }
 

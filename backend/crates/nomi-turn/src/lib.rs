@@ -449,7 +449,7 @@ async fn run_locked_turn(
     let design = registry.find(nomi_agent_core::crew::DESIGN_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
     let build_request = projects::wants_to_build(text);
     let fast_track_candidate = build_request && design.is_some() && projects::is_specific_design_prompt(text);
-    if build_request && !in_project && nomi_settings::config::new_project_build_order().await == BuildOrder::BuildFirst.as_str() {
+    if build_request && !in_project && nomi_settings::config::new_project_build_order(&mut **conn, user_id).await? == BuildOrder::BuildFirst.as_str() {
         let koda = registry.find(projects::CODING_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
         if let (Some(koda), true) = (koda, projects::is_web_session(conn, session_id).await?) {
             let (lead, first) = match &planning {

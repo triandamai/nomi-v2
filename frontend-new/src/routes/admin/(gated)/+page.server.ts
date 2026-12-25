@@ -1,8 +1,8 @@
-import type { Dashboard } from '$lib/admin/api';
+import type { Dashboard, HowBusy } from '$lib/admin/api';
 import { getJson, mustLoad } from '$lib/server/admin';
 import type { PageServerLoad } from './$types';
 
-/** The overview: `GET /api/admin/dashboard` (dashboard: view). */
-export const load: PageServerLoad = async (event) => ({
-	dashboard: mustLoad(await getJson<Dashboard>(event, '/api/admin/dashboard')),
-});
+export const load: PageServerLoad = async (event) => {
+	const [dashboard, now] = await Promise.all([getJson<Dashboard>(event, '/api/admin/dashboard'), getJson<HowBusy>(event, '/api/admin/metrics')]);
+	return { dashboard: mustLoad(dashboard), now: now.ok ? now.data : null };
+};

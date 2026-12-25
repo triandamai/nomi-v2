@@ -180,6 +180,8 @@ pub const LEFT_OUT: &[LeftOut] = &[
     left_out("waitlist_outbox", HOUSEKEEPING),
     left_out("attachment_uploads", HOUSEKEEPING),
     left_out("quota_alerts", HOUSEKEEPING),
+    left_out("operator_alerts", HOUSEKEEPING),
+    left_out("provider_refusals", HOUSEKEEPING),
     left_out("user_home_visits", HOUSEKEEPING),
     left_out("project_presence", HOUSEKEEPING),
     left_out("chat_leases", HOUSEKEEPING),

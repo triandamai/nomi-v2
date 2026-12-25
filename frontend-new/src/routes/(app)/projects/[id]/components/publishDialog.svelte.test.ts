@@ -48,6 +48,7 @@ describe('PublishDialog', () => {
 		await expect.element(page.getByRole('status', { name: 'Checking your app' })).toBeInTheDocument();
 		answered(safe);
 		await expect.element(button('Publish')).toBeEnabled();
+		await expect.element(button('Publish')).toHaveAttribute('data-variant', 'primary');
 		await button('Publish').click();
 		expect(publish).toHaveBeenCalledExactlyOnceWith(['category', 'product']);
 	});

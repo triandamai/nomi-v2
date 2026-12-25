@@ -281,6 +281,7 @@ pub async fn create_project(
             if let Err(hit) = nomi_usage::entitlements::check_new_project_in(&mut **conn, user_id).await.map_err(db_error)? {
                 return Err(hit.message());
             }
+            let build_order = nomi_settings::config::new_project_build_order(&mut **conn, user_id).await.map_err(db_error)?;
             sqlx::query_scalar(
                 "INSERT INTO projects (user_id, session_id, name, description, stack, runtime, build_order) \
                  VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN (SELECT channel FROM sessions WHERE id = $2) = 'web' THEN $7 ELSE 'relay' END) RETURNING id",
@@ -291,7 +292,7 @@ pub async fn create_project(
             .bind(description)
             .bind(stack)
             .bind(runtime)
-            .bind(nomi_settings::config::new_project_build_order().await)
+            .bind(build_order)
             .fetch_one(&mut **conn)
             .await
             .map_err(db_error)?

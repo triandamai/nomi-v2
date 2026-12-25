@@ -28,7 +28,7 @@ async fn every_loop_is_spawned() {
 }
 
 /// Each module with a `run` loop, and the name `spawn_all` starts it under.
-const MODULE_LOOPS: [(&str, &str); 15] = [
+const MODULE_LOOPS: [(&str, &str); 16] = [
     ("worker", "turns"),
     ("delegation_worker", "delegation"),
     ("background_worker", "background"),
@@ -44,6 +44,7 @@ const MODULE_LOOPS: [(&str, &str); 15] = [
     ("retention_worker", "retention"),
     ("app_worker", "apps"),
     ("waitlist_mail", "waitlist_mail"),
+    ("waiting_alerts", "waiting_alerts"),
 ];
 
 #[test]

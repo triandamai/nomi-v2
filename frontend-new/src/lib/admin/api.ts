@@ -3,7 +3,7 @@
 // settings.rs, tools.rs, dynamic_agents.rs, support.rs, deploy.rs). Dates are RFC 3339 strings.
 
 /** What went wrong with a call: the status, the backend's own words, its code when it gave one. */
-export type Problem = { status: number; message: string; code?: string; models?: string[] };
+export type Problem = { status: number; message: string; code?: string; room?: number; models?: string[] };
 
 // Overview, usage and live agents (admin_dashboard.rs, admin_usage.rs) ------------------------------
 
@@ -13,6 +13,14 @@ export type Dashboard = {
 	tokens_all_time: number;
 	running_agents: number;
 	sandbox: { running: number; starting: number; error: number; minutes_this_month: number };
+};
+
+export type HowBusy = {
+	first_word_seconds: { half: number | null; slowest: number | null };
+	waiting: { lane: string; people: number; longest_seconds: number }[];
+	refused: { provider: string; refused: number }[];
+	sandboxes: { free: number; in_use: number; waiting: number };
+	connections: { in_use: number; most: number };
 };
 
 export type AdminUsage = {

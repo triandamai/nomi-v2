@@ -211,6 +211,7 @@ export async function runExamplesSuite(client, opts, account) {
 }
 
 export async function runJourneySuite(client, opts, account) {
+	const baseline = opts.baseline ? JSON.parse(readFileSync(opts.baseline, 'utf8')) : null;
 	const startedAt = new Date().toISOString();
 	await becomeAdmin(client, account);
 	const out = join(opts.outDir, `journey-${startedAt.replace(/[:.]/g, '-')}`);
@@ -227,7 +228,6 @@ export async function runJourneySuite(client, opts, account) {
 		await opener.close();
 	}
 	const report = { provider: opts.provider, model: opts.model, startedAt, finishedAt: new Date().toISOString(), journeys };
-	const baseline = opts.baseline ? JSON.parse(readFileSync(opts.baseline, 'utf8')) : null;
 	const { failures, regressions } = checkJourneys(report, baseline);
 	mkdirSync(out, { recursive: true });
 	writeFileSync(join(out, 'journey.json'), JSON.stringify(report, null, 2));
