@@ -242,13 +242,16 @@ async fn recv_n_frames(
     n: usize,
 ) -> Vec<StreamEnvelope> {
     let mut received = Vec::new();
-    for _ in 0..n {
+    while received.len() < n {
         let msg = tokio::time::timeout(StdDuration::from_secs(5), ws.next())
             .await
             .expect("timed out waiting for a frame")
             .expect("stream ended")
             .unwrap();
-        if let tokio_tungstenite::tungstenite::Message::Text(text) = msg {
+        if let tokio_tungstenite::tungstenite::Message::Text(text) = msg.clone() {
+            if text == r#"{"kind":"Pong"}"# {
+                continue;
+            }
             received.push(serde_json::from_str::<StreamEnvelope>(&text).unwrap());
         }
     }
