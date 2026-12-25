@@ -17,7 +17,7 @@ use crate::crypto::{decrypt, encrypt, parse_key};
 
 /// How long a process trusts what it last read before reading again: how soon a save made in
 /// one process (the server) reaches another (the worker).
-const CACHE_SECONDS: u64 = 10;
+pub const CACHE_SECONDS: u64 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -664,21 +664,42 @@ pub fn forget() {
 }
 
 /// `def` as the code should use it now: saved values (when `install` was called), else the
-/// process environment. Never fails: a database that can't be read means the environment.
+/// process environment. Never fails: a database that can't be read means the values last read,
+/// else the environment.
 pub async fn current(def: &'static SectionDef) -> Section {
-    if let Some((at, section)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(def.name) {
-        if at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
-            return section.clone();
-        }
-    }
+    let last = match last_read(def.name) {
+        LastRead::Trusted(section) => return section,
+        LastRead::MineToRefresh(section) => Some(section),
+        LastRead::Never => None,
+    };
     let pool = pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
     let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
-    let section = saved.unwrap_or(Saved { def, values: BTreeMap::new() }).with_env(process_env);
+    let section = match (saved, last) {
+        (Some(saved), _) => saved.with_env(process_env),
+        (None, Some(last)) => last,
+        (None, None) => Saved { def, values: BTreeMap::new() }.with_env(process_env),
+    };
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(def.name, (Instant::now(), section.clone()));
     section
+}
+
+enum LastRead {
+    Trusted(Section),
+    MineToRefresh(Section),
+    Never,
+}
+
+fn last_read(name: &str) -> LastRead {
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let Some((read_at, section)) = cache.get_mut(name) else { return LastRead::Never };
+    if read_at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
+        return LastRead::Trusted(section.clone());
+    }
+    *read_at = Instant::now();
+    LastRead::MineToRefresh(section.clone())
 }
 
 /// The project runs in the user's browser (WebContainer).

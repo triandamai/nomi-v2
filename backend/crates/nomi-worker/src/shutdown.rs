@@ -1,4 +1,5 @@
-use std::future::Future;
+use std::future::{ready, Future, IntoFuture};
+use std::io;
 use std::time::Duration;
 
 use nomi_agent_core::handover;
@@ -32,6 +33,29 @@ pub async fn wind_down(open_requests: impl Future<Output = ()>) {
         true => tracing::info!("everything handed over; stopping"),
         false => tracing::warn!(running = handover::jobs_running(), "stopping anyway: another server carries the rest on once its lease runs out"),
     }
+}
+
+pub async fn run_until_asked_to_stop<T>(running: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        ended = running => Some(ended),
+        _ = asked_to_stop() => {
+            wind_down(ready(())).await;
+            None
+        }
+    }
+}
+
+pub async fn serve_until_asked_to_stop<S>(serving: S)
+where
+    S: IntoFuture<Output = io::Result<()>>,
+    S::IntoFuture: Send + 'static,
+{
+    let mut server = tokio::spawn(serving.into_future());
+    let ended = tokio::select! {
+        ended = &mut server => ended,
+        _ = asked_to_stop() => return wind_down(async { let _ = server.await; }).await,
+    };
+    ended.expect("server error").expect("server error");
 }
 
 #[cfg(test)]

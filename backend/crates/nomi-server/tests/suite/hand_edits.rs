@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use nomi_agent_coding::files::content_sha;
+use nomi_agent_coding::files::{content_sha, MAX_FILE_BYTES};
 use nomi_agent_coding::interactor::ProjectWorkspaceStore;
 use nomi_agent_core::code_interactor::{CodeContext, FileEditRequest, FileWriteSpec};
 use serde_json::{json, Value};
@@ -13,6 +13,7 @@ use crate::support::{state, App, Person};
 
 const MENU: &str = "src/routes/menu/+page.svelte";
 const HOME: &str = "src/routes/+page.svelte";
+const NEW_STYLES: &str = "src/app.css";
 const MENU_CODE: &str = "<h1>Menu</h1>\n<button>Bayar</button>\n";
 
 struct Shop {
@@ -82,6 +83,31 @@ async fn an_old_fingerprint_changes_nothing(pool: PgPool) {
     assert_eq!(shop.stored(HOME).await, "<h1>Kopi Teduh</h1>\n");
     assert_eq!(shop.stored(MENU).await, MENU_CODE);
     assert_eq!(shop.versions().await["current"], before);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_save_that_fails_halfway_leaves_every_file_as_it_was(pool: PgPool) {
+    let shop = shop(pool.clone()).await;
+    let before = shop.versions().await["current"].clone();
+    let too_big = "a".repeat(MAX_FILE_BYTES + 1);
+    let (status, body) = shop
+        .save(
+            &shop.ana,
+            vec![
+                json!({ "path": NEW_STYLES, "content": ":root {}\n", "expected": null, "what": ["the main colour"] }),
+                file(MENU, MENU_CODE, "<h1>Daftar</h1>\n", "the title"),
+                file(HOME, "<h1>Kopi Teduh</h1>\n", &too_big, "the title"),
+            ],
+        )
+        .await;
+    assert!(status.is_client_error() || status.is_server_error(), "{status} {body}");
+    assert_eq!(shop.stored(MENU).await, MENU_CODE);
+    assert_eq!(shop.stored(HOME).await, "<h1>Kopi Teduh</h1>\n");
+    let styles = nomi_agent_coding::files::project_file_key(shop.project, NEW_STYLES);
+    assert_eq!(shop.storage.get_bytes(&styles).await.unwrap(), None);
+    assert_eq!(shop.versions().await["current"], before);
+    let notes: i64 = sqlx::query_scalar("SELECT count(*) FROM project_hand_edits").fetch_one(&pool).await.unwrap();
+    assert_eq!(notes, 0, "Koda is told of no change");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
