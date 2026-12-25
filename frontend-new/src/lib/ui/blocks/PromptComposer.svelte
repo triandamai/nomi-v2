@@ -233,7 +233,7 @@
 			</div>
 
 			<div class="pc-bar">
-				<div class="pc-bar-lead">
+				<div class="pc-bar-lead" data-choosing={choosesMode ? '' : undefined}>
 					<div class="pc-mobile-tools">
 						{#if showModes}
 							<Popover bind:open={toolsOpen} align="start" ariaLabel={labels.modesAria ?? 'Attach and mode'}>
@@ -342,7 +342,7 @@
 				</div>
 
 				<div class="pc-actions">
-					{#if actions}
+					{#if actions && !choosesMode}
 						{@render actions()}
 					{/if}
 					{#if showVoice}
@@ -842,7 +842,33 @@
 		}
 	}
 
+	@container (min-width: 621px) and (max-width: 800px) {
+		.pc-bar-lead[data-choosing] :global(.mp-trigger-think),
+		.pc-foot:has([data-choosing]) .pc-attach span {
+			display: none;
+		}
+	}
+
 	@container (max-width: 620px) {
+		.pc-bar-lead[data-choosing] :global(.mp-wrap) {
+			flex-shrink: 0;
+		}
+
+		.pc-bar-lead[data-choosing] :global(.mp-trigger-name) {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			clip-path: inset(50%);
+		}
+
+		.pc-bar-lead[data-choosing] :global(.mp-trigger) {
+			padding-inline: 9px;
+		}
+
+		.pc-bar-lead[data-choosing] :global(.mp-trigger-ic:last-child) {
+			display: none;
+		}
+
 		.pc-inner {
 			gap: 8px;
 			padding: 12px 12px 8px;
@@ -896,6 +922,10 @@
 	}
 
 	@container (max-width: 330px) {
+		.pc-bar-lead[data-choosing] {
+			gap: 2px;
+		}
+
 		.pc-mode-chip {
 			padding-inline: 7px 6px;
 		}

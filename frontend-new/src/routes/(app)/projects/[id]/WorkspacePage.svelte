@@ -1873,7 +1873,7 @@
 				<ChatView
 					{data}
 					pane
-					placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
+					placeholder={compactPlaceholder || chatWidth <= 320 ? m.ws_ask_koda() : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
 					about={ws.canvas.about}
@@ -3820,7 +3820,7 @@
 							<ChatView
 								{data}
 								pane
-								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : 'Ask Koda to add a feature, fix a bug, or adjust layout…'}
+								placeholder={compactPlaceholder || chatWidth <= 320 ? m.ws_ask_koda() : m.ws_ask_koda_long()}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								about={ws.canvas.about}

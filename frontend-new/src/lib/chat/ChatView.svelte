@@ -2261,7 +2261,7 @@
 					<a href="/settings/plan" class="cv-v4-m-banner-act">{m.phone_credits_usage()}</a>
 				</div>
 			{/if}
-			{#if flows.working.length > 0}
+			{#if flows.working.length > 0 && !build}
 				<div role="status" class="cv-v4-m-working">
 					<span class="cv-v4-m-work-stack" aria-hidden="true">
 						{#each flows.working as name, index (`${name}-${index}`)}

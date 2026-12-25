@@ -580,7 +580,7 @@
 		<div class="ac-above">
 			{@render files?.()}
 			{#if planning && !answering}
-				<p class="ac-notice-line">
+				<p class="ac-notice-line" data-said>
 					<Icon icon={ListChecks} size={12} />
 					<span>{m.mode_plan_note()}</span>
 				</p>
@@ -1230,6 +1230,11 @@
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.ac-notice-line[data-said] {
+		font-family: inherit;
+		font-size: 12px;
 	}
 
 	.ac-notice-line :global(svg) {

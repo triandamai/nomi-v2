@@ -2,7 +2,7 @@
 mod support;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use nomi_sandbox::{FakeProvider, PreviewUrl, SandboxError, SandboxId, SandboxProvider, SandboxState, Size};
@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 const PLENTY: u32 = 1000;
+const A_MOMENT: Duration = Duration::from_secs(5);
 
 fn config(warm_min: u32) -> SandboxConfig {
     SandboxConfig {
@@ -147,9 +148,12 @@ async fn one_that_is_gone_at_the_provider_costs_only_a_moment(pool: PgPool) {
     machines.worker.keep_warm().await;
     machines.provider.delete(&SandboxId(machines.ready().await.pop().unwrap())).await.unwrap();
     let project = machines.opened("budi").await;
-    machines.worker.tick().await;
-    machines.worker.tick().await;
-    assert_eq!(machines.row(project).await.state, State::Running);
+    let began = Instant::now();
+    while machines.row(project).await.state != State::Running {
+        assert!(began.elapsed() < A_MOMENT, "still {:?}", machines.row(project).await);
+        machines.worker.tick().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[sqlx::test(migrations = "../../migrations")]

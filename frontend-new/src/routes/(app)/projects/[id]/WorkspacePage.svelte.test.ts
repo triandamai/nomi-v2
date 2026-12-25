@@ -2018,6 +2018,7 @@ describe('on a phone and a tablet, in a project Koda builds alone', () => {
 		chatFeeds.at(-1)!.event({ kind: 'AgentPhaseChanged', agent_session_id: 'a1', agent_display_name: 'Koda', turn_job_id: 'job-u1', phase: 'thinking', detail: null, subject: null } as never);
 		const stop = page.getByRole('button', { name: 'Stop reply' });
 		await expect.element(stop).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Stop all' })).not.toBeInTheDocument();
 		const forget = initViewport();
 		try {
 			await openKeyboard();
