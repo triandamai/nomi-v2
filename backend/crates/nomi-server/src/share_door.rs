@@ -80,8 +80,8 @@ pub fn share_url(token: &str, domain: &str) -> String {
     format!("https://{token}.{domain}/")
 }
 
-pub async fn share_domain() -> Option<String> {
-    let domain = config::current(&config::HOSTING).await.get("share_domain")?;
+pub async fn share_domain(pool: &sqlx::PgPool) -> Option<String> {
+    let domain = config::current_in(pool, &config::HOSTING).await.get("share_domain")?;
     let nomi = public_url::app_url().and_then(|url| Url::parse(&url).ok()?.host_str().map(str::to_string));
     apart_from(&domain, nomi.as_deref()).then_some(domain)
 }
@@ -99,7 +99,7 @@ fn token_in(request: &Request, domain: &str) -> Option<String> {
 }
 
 pub async fn at_the_door(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let token = share_domain().await.and_then(|domain| token_in(&request, &domain));
+    let token = share_domain(&state.pool).await.and_then(|domain| token_in(&request, &domain));
     match token {
         Some(token) => Visit::new(&request).open(&state, &token, request).await,
         None => next.run(request).await,
