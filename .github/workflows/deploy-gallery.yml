@@ -1,0 +1,63 @@
+name: Deploy gallery
+
+# The design-system gallery's Worker. Called by release.yml with the rest of Nomi, and by
+# gallery-release.yml when the gallery is released on its own. It has no staging site.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-gallery
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: frontend-new
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 20
+
+      - name: Install Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend-new/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Build static gallery
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+          FLOWS_ENV: production
+          FLOWS_BRANCH: ${{ github.ref_name }}
+          FLOWS_SHA: ${{ github.sha }}
+        run: |
+          export FLOWS_DEPLOYS_JSON="$(node ../scripts/generate-flows-deploys.mjs)"
+          npm run build:gallery
+
+      - name: Deploy gallery Worker (production)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FLOWS_GITHUB_TOKEN: ${{ secrets.FLOWS_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required repository secrets."
+            exit 1
+          fi
+          npx --yes wrangler@4.151.1 deploy \
+            -c wrangler.gallery.jsonc \
+            --env production
+          if [ -n "$FLOWS_GITHUB_TOKEN" ]; then
+            printf '%s' "$FLOWS_GITHUB_TOKEN" | npx --yes wrangler@4.151.1 secret put GITHUB_TOKEN \
+              -c wrangler.gallery.jsonc \
+              --env production
+          fi

@@ -42,6 +42,7 @@ const MODULE_LOOPS: [(&str, &str); 15] = [
     ("account_erasure", "erasure"),
     ("export_worker", "exports"),
     ("retention_worker", "retention"),
+    ("app_worker", "apps"),
     ("waitlist_mail", "waitlist_mail"),
     ("waiting_alerts", "waiting_alerts"),
 ];

@@ -44,6 +44,7 @@ nomi-soul = { path = "../nomi-soul" }
 nomi-legal = { path = "../nomi-legal" }
 nomi-shipyard = { path = "../nomi-shipyard" }
 nomi-cloudflare = { path = "../nomi-cloudflare" }
+nomi-cloudrun = { path = "../nomi-cloudrun" }
 nomi-fly = { path = "../nomi-fly" }
 nomi-relay-client = { path = "../nomi-relay-client" }
 nomi-sandbox = { path = "../nomi-sandbox" }

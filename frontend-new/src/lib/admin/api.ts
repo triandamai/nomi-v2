@@ -542,6 +542,28 @@ export type AdminProject = {
 	issues: number;
 };
 
+/** A published app's own database, as the backend lists it: never its addresses. */
+export type AppDatabase = {
+	project_id: string;
+	project_name: string;
+	environment: string;
+	resource: string;
+	created_at: string;
+	checked_at: string;
+};
+
+/** How publishing is doing (admin_app_operations.rs). */
+export type AppOperations = {
+	limits: { max_apps: number; publishes_per_day: number };
+	cloud_run_apps: number;
+	publishes: { running: number; succeeded_today: number; failed_today: number; minutes_this_month: number };
+	workspace_minutes_this_month: number;
+	cleanups: { project_id: string; apps: string[]; attempts: number; retry_at: string | null; created_at: string }[];
+	databases_to_delete: { project_id: string; resources: string[]; created_at: string }[];
+};
+
+export type DatabaseProject = { id: string; name: string; owner: string | null };
+
 export type AdminSandbox = {
 	id: string;
 	project_id: string;

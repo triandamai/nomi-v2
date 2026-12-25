@@ -611,4 +611,4 @@ jobs:
       - name: Build design-system gallery Worker (dry run)
         run: |
           npm run build:gallery
-          npx --yes wrangler@4.151.1 deploy -c wrangler.gallery.jsonc --dry-run --env staging --outdir /tmp/wrangler-gallery-dryrun
+          npx --yes wrangler@4.151.1 deploy -c wrangler.gallery.jsonc --dry-run --env production --outdir /tmp/wrangler-gallery-dryrun

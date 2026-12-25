@@ -8,6 +8,7 @@ const WEB_PROJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const WEB_SESSION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const DECK_PROJECT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const VIDEO_PROJECT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PHONE_UA =
 	'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
@@ -77,6 +78,39 @@ async function openTool(page: Page, label: string) {
 
 test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 	test.use({ viewport: { width: 1280, height: 800 } });
+
+	test('Branding opens with what is saved, keeps typing through an upload, and saves it', async ({ page, context }) => {
+		await signIn(context);
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		await openTool(page, 'Branding');
+		const panel = page.getByRole('region', { name: 'Branding' });
+		const image = { name: 'logo.png', mimeType: 'image/png', buffer: PIXEL_PNG };
+		const projectReloaded = () => page.waitForResponse((res) => res.url().includes('/__data.json') && res.ok());
+
+		const title = panel.getByRole('textbox', { name: 'Tab title' });
+		await expect(title).toHaveValue('Warung Kopi Bu Siti — Daily Menu');
+		await title.fill('Warung Kopi Bu Siti — Menu Harian');
+		await Promise.all([projectReloaded(), panel.locator('input[type="file"]').setInputFiles(image)]);
+		await expect(panel.getByRole('button', { name: 'Remove icon' })).toBeVisible();
+		await waitSettled(page);
+		await expect(title).toHaveValue('Warung Kopi Bu Siti — Menu Harian');
+
+		await panel.getByRole('tab', { name: 'Social media' }).click();
+		const linkTitle = panel.getByRole('textbox', { name: 'Link title' });
+		await linkTitle.fill('Pesan kopi dari meja');
+		await Promise.all([projectReloaded(), panel.locator('input[type="file"]').setInputFiles(image)]);
+		await waitSettled(page);
+		await expect(linkTitle).toHaveValue('Pesan kopi dari meja');
+
+		await panel.getByRole('button', { name: 'Save branding' }).click();
+		await expect(page.getByText('Branding saved — publish to update your live app')).toBeVisible();
+		await page.reload({ waitUntil: 'networkidle' });
+		await openTool(page, 'Branding');
+		await expect(title).toHaveValue('Warung Kopi Bu Siti — Menu Harian');
+		await expect(panel.getByRole('button', { name: 'Remove icon' })).toBeVisible();
+		await panel.getByRole('tab', { name: 'Social media' }).click();
+		await expect(linkTitle).toHaveValue('Pesan kopi dari meja');
+	});
 
 	test('Home → Apps Hub → filter/search → create app → lands in Build Workspace', async ({ page, context }) => {
 		await signIn(context, 'dark');
