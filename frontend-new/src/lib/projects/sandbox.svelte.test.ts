@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SandboxRuntime } from './sandbox.svelte';
 
-const SECRET = '/projects/p1/sandbox/preview/~grant/';
+const SECRET = 'https://p1-preview.nomi.test/__nomi/open?grant=s3cr3t';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null; preview_ready?: boolean };

@@ -233,17 +233,21 @@ pub(crate) async fn start_cloudflare_publish(
     let live_url = format!("https://{script_name}.{base_domain}");
 
     let publish_id = Uuid::new_v4();
-    let source_zip = nomi_shipyard::bundle::zip(&files)
-        .map_err(internal("failed to archive project source"))?;
-    let source_key = format!("publishes/{}/{publish_id}.zip", target.id);
-    state
-        .project_storage()
-        .put_bytes(&source_key, source_zip, "application/zip")
+    let source_snapshot = crate::source_snapshot::build(target.id, target.files_version, &files)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to create immutable source snapshot: {error}")))?;
+    let stored_snapshot = crate::source_snapshot::store(state.project_storage(), &source_snapshot)
         .await
-        .map_err(internal("failed to store published source"))?;
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to store immutable source snapshot: {error}")))?;
+    let source_key = stored_snapshot.storage_key.clone();
 
     let manifest_json = json!({
         "provider": PROVIDER_CLOUDFLARE,
+        "source_snapshot": {
+            "sha256": stored_snapshot.sha256,
+            "files_version": stored_snapshot.files_version,
+            "included_files": stored_snapshot.included_files,
+            "excluded_files": stored_snapshot.excluded_files,
+        },
         "script_name": script_name,
         "dispatch_namespace": cf_cfg.dispatch_namespace,
         "stack": target.stack,
@@ -292,7 +296,7 @@ pub(crate) async fn start_cloudflare_publish(
         environment: environment.to_string(),
         script_name,
         live_url,
-        files,
+        files: source_snapshot.files,
         public_env,
         worker_secrets,
     };

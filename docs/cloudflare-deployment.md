@@ -79,6 +79,18 @@ In **Cloudflare Dashboard → Workers & Pages → `<worker>` → Settings → Do
 
 Cloudflare automatically provisions DNS records and TLS certificates for custom domains on zones in the same account.
 
+### Preview hosts
+
+Private workspaces (Fly Sprites) are previewed at a host per project, `<project id without dashes><PREVIEW_HOST_SUFFIX>`, served by `nomi-web`. Set up once per environment:
+
+1. **DNS:** a proxied wildcard record `*` (`AAAA` to `100::`) on the zone. Records that already exist keep winning over it.
+2. **Route:** on the Worker, **Add → Route** `*-preview.nomi.build/*` (staging: `*-preview-staging.nomi.build/*` on `nomi-web-staging`).
+3. **Variable:** `PREVIEW_HOST_SUFFIX` = `-preview.nomi.build` (staging: `-preview-staging.nomi.build`) in the Worker's settings. Set it last: from then on previews use these hosts.
+
+Keep the project id and the suffix in one label (`<id>-preview`, not `<id>.preview`), so the zone's own certificate covers it.
+
+A preview runs code people and Koda wrote. On the app's own domain that code can set cookies for the whole of `nomi.build`, though it can't read Nomi's. A separate domain for previews rules that out, but browsers then treat the framed app's own cookies as third-party, so signing in inside a preview may only work once it is opened in its own tab.
+
 ---
 
 ## 5. Enable the GitHub Actions Pipeline

@@ -101,7 +101,7 @@ fn every_contract_example_is_what_the_server_really_sends() {
     same("plan-build-answer", &RunPlanResponse { user_message_id: id(5), turn_job_id: id(6) });
     same(
         "sandbox",
-        &SandboxResponse { runtime: "sandbox".into(), available: true, state: "running", phase: "running", preview_url: Some("https://preview.example".into()), error: None, preview_ready: true, starter: true, preview_version: Some(12), preview_ok: Some(true) },
+        &SandboxResponse { runtime: "sandbox".into(), available: true, state: "running", phase: "running", preview_url: Some("https://preview.example".into()), preview_grant: None, error: None, preview_ready: true, starter: true, preview_version: Some(12), preview_ok: Some(true) },
     );
     same("preview-ready", &preview_ready_envelope(12, true));
     same(

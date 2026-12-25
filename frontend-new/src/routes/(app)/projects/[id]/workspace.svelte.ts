@@ -678,11 +678,11 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (!body?.branding) {
+		if (!body || !('twitter_card' in body)) {
 			this.brandingFailed = true;
 			return;
 		}
-		const b = body.branding;
+		const b = body;
 		this.seoTitle = b.title ?? '';
 		this.seoDescription = b.description ?? '';
 		this.seoOgTitle = b.og_title ?? '';
@@ -711,8 +711,8 @@ export class Workspace {
 			return;
 		}
 		const body = (await response.json().catch(() => null)) as import('$lib/adapters/api').ProjectBrandingResponse | null;
-		if (body?.branding) {
-			const b = body.branding;
+		if (body && 'twitter_card' in body) {
+			const b = body;
 			this.seoTitle = b.title ?? '';
 			this.seoDescription = b.description ?? '';
 			this.seoOgTitle = b.og_title ?? '';

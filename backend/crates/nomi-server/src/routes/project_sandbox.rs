@@ -1,9 +1,8 @@
 //! What the project page asks about a project's server-side sandbox: whether it can be used,
 //! what it is doing, its preview address, the dev server's log, and starting or stopping it.
 
-use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderName, Request, Response, StatusCode};
+use axum::http::StatusCode;
 use axum::Json;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -13,7 +12,6 @@ use crate::app::AppState;
 use crate::configuration::{sandbox_config, SandboxBackend, SandboxConfig};
 use crate::sandbox_store::{self as store, State as SandboxState, Status, PHASE_IDLE};
 use nomi_auth::extractor::AuthClaims;
-use futures_util::TryStreamExt;
 
 /// The project runs in the user's browser (WebContainer).
 pub const RUNTIME_BROWSER: &str = "browser";
@@ -87,6 +85,9 @@ pub struct SandboxResponse {
     pub phase: &'static str,
     /// Only while the sandbox is running.
     pub preview_url: Option<String>,
+    /// Opens the preview through Nomi (`routes::sandbox_preview`) when `preview_url` is private to
+    /// the provider; without it the address is opened as it is.
+    pub preview_grant: Option<String>,
     pub error: Option<String>,
     /// Whether there is a build to preview (`BuildState::ready_to_preview`). Until then the page
     /// starts neither the sandbox nor the browser's runtime.
@@ -96,7 +97,9 @@ pub struct SandboxResponse {
     pub preview_ok: Option<bool>,
 }
 
-async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+/// The project's sandbox as `user_id` sees it; 404 for someone who can't open the project.
+pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+    load_project(state, project_id, user_id).await?;
     let config = sandbox_config().await;
     let (found, preview_ready, starter) = {
         let mut conn = state.pool.acquire().await.map_err(internal)?;
@@ -133,6 +136,10 @@ async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<S
         available,
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
+        preview_grant: preview_url
+            .as_ref()
+            .filter(|_| super::sandbox_preview::is_private(config.as_ref()))
+            .map(|_| super::sandbox_preview::mint_grant(&state.settings_key, project_id, user_id, Utc::now().timestamp())),
         preview_url,
         error,
         preview_ready,
@@ -142,89 +149,27 @@ async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<S
     })
 }
 
-/// The app in this project's running server-side workspace, streamed without exposing the
-/// provider URL or its organization-level credential to the browser. The project membership
-/// check is repeated for each document, asset and WebSocket upgrade.
-pub async fn proxy_sandbox_preview(
-    State(state): State<AppState>,
-    AuthClaims(claims): AuthClaims,
-    Path((project_id, path)): Path<(Uuid, String)>,
-    request: Request<Body>,
-) -> Result<Response<Body>, ApiError> {
-    load_project(&state, project_id, claims.sub).await?;
-    let status = {
-        let mut conn = state.pool.acquire().await.map_err(internal)?;
-        store::status(&mut conn, project_id).await.map_err(internal)?
-    }
-    .ok_or((StatusCode::NOT_FOUND, "workspace preview is not ready".to_string()))?;
-    if status.state != SandboxState::Running {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "workspace preview is not running".to_string()));
-    }
-    if request.headers().get(header::UPGRADE).is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket")) {
-        return Err((StatusCode::UPGRADE_REQUIRED, "WebSocket workspace previews are not available through this endpoint yet".to_string()));
-    }
-    let preview_url = status
-        .preview_url
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "workspace preview is not ready".to_string()))?;
-    if path.split('/').any(|segment| segment == "." || segment == "..") {
-        return Err((StatusCode::BAD_REQUEST, "invalid preview path".to_string()));
-    }
-    nomi_sandbox::FlySpritesProvider::validate_preview_url(&preview_url)
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "workspace preview address is invalid".to_string()))?;
-    let config = sandbox_config().await.ok_or((StatusCode::SERVICE_UNAVAILABLE, "workspace preview is unavailable".to_string()))?;
-    let (api_base, api_token) = match config.backend {
-        SandboxBackend::Fly { .. } => (config.api_base, config.api_key),
-        _ => return Err((StatusCode::NOT_IMPLEMENTED, "authenticated workspace preview proxy is not available for this provider".to_string())),
-    };
-    let query = request.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
-    let upstream_path = format!("/{}{}", path.trim_start_matches('/'), query);
-    let method = reqwest::Method::from_bytes(request.method().as_str().as_bytes()).map_err(internal)?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    for name in [header::ACCEPT, header::CONTENT_TYPE, header::RANGE, HeaderName::from_static("if-none-match"), HeaderName::from_static("if-modified-since")] {
-        if let Some(value) = request.headers().get(&name) { headers.insert(name, value.clone()); }
-    }
-    let client = reqwest::Client::builder().no_proxy().build().map_err(internal)?;
-    let provider = nomi_sandbox::FlySpritesProvider::new(
-        nomi_sandbox::FlySpritesConfig { base_url: api_base, api_token, image: None },
-        client,
-    );
-    let body = reqwest::Body::wrap_stream(request.into_body().into_data_stream().map_err(std::io::Error::other));
-    let upstream = provider
-        .preview_request(&preview_url, method, &upstream_path, headers, body)
-        .map_err(|error| (StatusCode::BAD_GATEWAY, error.to_string()))?
-        .send()
-        .await
-        .map_err(internal)?;
-    let status = StatusCode::from_u16(upstream.status().as_u16()).map_err(internal)?;
-    let mut response = Response::builder().status(status);
-    for name in [header::CONTENT_TYPE, header::CACHE_CONTROL, header::ETAG, header::LAST_MODIFIED, header::CONTENT_RANGE, header::ACCEPT_RANGES] {
-        if let Some(value) = upstream.headers().get(&name) { response = response.header(name, value); }
-    }
-    if let Some(location) = upstream.headers().get(header::LOCATION).and_then(|value| value.to_str().ok()) {
-        if let Ok(target) = reqwest::Url::parse(location) {
-            let base = reqwest::Url::parse(&preview_url).map_err(internal)?;
-            if target.scheme() == "https" && target.host_str() == base.host_str() {
-                response = response.header(header::LOCATION, format!("/projects/{project_id}/sandbox/preview{}", target.path()));
-            }
-        }
-    }
-    let stream = upstream.bytes_stream().map_err(std::io::Error::other);
-    response.body(Body::from_stream(stream)).map_err(internal)
-}
-
 /// `GET /api/projects/:id/sandbox`
 pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
-    load_project(&state, project_id, claims.sub).await?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
+}
+
+/// Asks the reconciler for a running sandbox with a preview. The caller has checked that it may
+/// be used now (`SandboxResponse::available` and `preview_ready`).
+pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx::Error> {
+    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
+    let mut conn = state.pool.acquire().await?;
+    store::want_running(&mut conn, project_id, provider).await?;
+    // A running sandbox whose preview failed: try the preview again.
+    store::retry_preview(&mut conn, project_id).await
 }
 
 /// `POST /api/projects/:id/sandbox/start`: asks for the sandbox to be running. Answers 409 when
 /// the project doesn't use a sandbox or the sandbox can't be used now (switch off, not in the
 /// rollout, cooling down); nothing is started then.
 pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
-    let (runtime, _) = load_project(&state, project_id, claims.sub).await?;
     let current = describe(&state, project_id, claims.sub).await?;
-    if runtime != RUNTIME_SANDBOX {
+    if current.runtime != RUNTIME_SANDBOX {
         return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
     }
     if !current.available {
@@ -234,12 +179,7 @@ pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): Au
     if !current.preview_ready {
         return Ok(Json(current));
     }
-    let mut conn = state.pool.acquire().await.map_err(internal)?;
-    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
-    store::want_running(&mut conn, project_id, provider).await.map_err(internal)?;
-    // A running sandbox whose preview failed: try the preview again.
-    store::retry_preview(&mut conn, project_id).await.map_err(internal)?;
-    drop(conn);
+    wake(&state, project_id).await.map_err(internal)?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
 

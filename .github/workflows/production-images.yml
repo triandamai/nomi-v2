@@ -1,0 +1,43 @@
+name: Production images
+
+# Every starter, built the way a publish builds it, pushed as a container image to a registry on
+# the runner and started: the images Cloud Run will be given (scripts/check-production-images.sh).
+on:
+  pull_request:
+    paths:
+      - 'backend/crates/nomi-agent-coding/src/**'
+      - 'backend/crates/nomi-fly/src/**'
+      - 'backend/crates/nomi-server/src/build_runner.rs'
+      - 'backend/crates/nomi-server/src/oci_*.rs'
+      - 'backend/crates/nomi-server/src/source_snapshot.rs'
+      - 'backend/crates/nomi-server/examples/production_image.rs'
+      - 'scripts/check-production-images.sh'
+      - '.github/workflows/production-images.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  starters:
+    name: Starters run as images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      # Pinned for the same reason as backend.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Build, push and start every starter
+        run: scripts/check-production-images.sh

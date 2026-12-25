@@ -2002,8 +2002,12 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::project_sandbox::get_sandbox),
         )
         .route(
+            "/api/projects/:id/sandbox/preview/",
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
+        )
+        .route(
             "/api/projects/:id/sandbox/preview/*path",
-            axum::routing::any(crate::routes::project_sandbox::proxy_sandbox_preview),
+            axum::routing::any(crate::routes::sandbox_preview::proxy),
         )
         .route(
             "/api/projects/:id/sandbox/start",

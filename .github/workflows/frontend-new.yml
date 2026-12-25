@@ -126,15 +126,23 @@ jobs:
         if: steps.chromium-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
+      # A browser of its own for each third: one that renders every file runs out of memory on this
+      # runner and closes partway through.
       - name: Component tests with coverage
-        run: npm run i18n && npx vitest run --project components --coverage --coverage.reporter=text-summary --coverage.reporter=json
+        run: |
+          npm run i18n
+          failed=0
+          for part in 1 2 3; do
+            npx vitest run --project components --shard="$part/3" --coverage --coverage.reporter=text-summary --coverage.reporter=json --coverage.reportsDirectory="coverage/components-$part" || failed=1
+          done
+          exit "$failed"
 
       - name: Upload component coverage
-        if: ${{ !cancelled() && hashFiles('frontend-new/coverage/coverage-final.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('frontend-new/coverage/components-*/coverage-final.json') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: frontend-new-coverage-components
-          path: frontend-new/coverage/coverage-final.json
+          path: frontend-new/coverage/components-*/coverage-final.json
           retention-days: 1
 
   build:
@@ -553,7 +561,9 @@ jobs:
         run: |
           node scripts/merge-coverage.mjs \
             --base coverage-parts/unit/coverage-final.json \
-            --base coverage-parts/components/coverage-final.json \
+            --base coverage-parts/components/components-1/coverage-final.json \
+            --base coverage-parts/components/components-2/coverage-final.json \
+            --base coverage-parts/components/components-3/coverage-final.json \
             coverage-parts/e2e-smoke.json \
             coverage-parts/e2e-backend-1.json \
             coverage-parts/e2e-backend-2.json \
