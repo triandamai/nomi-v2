@@ -2,6 +2,8 @@ import { onMount, untrack } from 'svelte';
 import { m } from '$lib/paraglide/messages';
 import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
+import { loadCheck, publishWith } from '$lib/projects/publishCheck';
+import { sanitizeUiError } from './panels/plainError';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type {
 	AnalyticsRangeKey,
@@ -431,23 +433,20 @@ export class Workspace {
 				...(previous && { action: { label: m.deploy_roll_back_to({ number: previous.version }), onclick: () => void this.rollBack(previous.id) } }),
 			});
 		} else if (done?.status === 'failed') {
-			toasts.show({ kind: 'error', title: m.deploy_failed({ number: done.version }), detail: done.error ?? m.deploy_failed_body() });
+			toasts.show({ kind: 'error', title: after.url ? m.publish_failed_online() : m.publish_failed_nothing(), detail: sanitizeUiError(done.error, m.deploy_failed_body()) });
 		}
 	}
 
 	confirming = $state(false);
-	sending = $state(false);
-	startPublish = async () => {
-		this.sending = true;
-		const result = await pageAction(`/projects/${this.project.id}`, 'publish');
-		this.sending = false;
-		this.confirming = false;
-		if (!result.ok) {
-			if (result.message) toasts.show({ kind: 'error', title: m.deploy_couldnt_start(), detail: result.message });
-			return;
+	checkBeforePublish = () => loadCheck(this.project.id);
+	startPublish = async (tables: string[]) => {
+		const answer = await publishWith(this.project.id, tables);
+		if ('started' in answer) {
+			await this.refresh();
+			this.confirming = false;
 		}
-		await this.refresh();
-	}
+		return answer;
+	};
 
 	rollingBack = $state<string>();
 	async rollBack(publishId: string) {
@@ -535,6 +534,7 @@ export class Workspace {
 
 	// ── Domain ────────────────────────────────────────────────────────────────────────────────
 	readonly address = $derived(this.data.address);
+	readonly newAddress = $derived(this.address?.base_domain ? m.projects_deploy_new_url({ domain: this.address.base_domain }) : m.projects_deploy_new_url_plain());
 	renaming = $state(false);
 	name = $state('');
 	check = $state<SubdomainCheck>({ state: 'idle' });

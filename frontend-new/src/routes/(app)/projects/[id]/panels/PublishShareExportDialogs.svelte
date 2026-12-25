@@ -9,16 +9,13 @@
 		KeyRound,
 		Mail,
 		MessageCircle,
-		Rocket,
 		Send,
 		Share2,
-		Square,
 		Users,
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { ExportSummary } from '$lib/adapters/api';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Checkbox from '$lib/ui/primitives/Checkbox.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
@@ -27,35 +24,11 @@
 	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
 	import { formatBytes, sanitizeUiError } from './plainError';
 
-	export type PublishAllowance = {
-		used: number;
-		limit: number;
-		periodLabel?: string;
-	};
-
-	export type PublishProgressInfo = {
-		step?: string;
-		elapsed?: string;
-		progress?: number;
-	};
-
 	export type PublishShareExportDialogsProps = {
 		projectId: string;
 		projectName: string;
 		liveUrl?: string | null;
 		shownUrl?: string | null;
-		liveNumber?: number | null;
-		nextNumber: number;
-		unpublishedChanges: number | null;
-		publishStateKind?: 'ready' | 'failed' | 'publishing' | 'idle' | 'off';
-		buildAllowance?: PublishAllowance | null;
-		confirmPublishOpen?: boolean;
-		publishing?: boolean;
-		publishProgress?: PublishProgressInfo | null;
-		cancellingPublish?: boolean;
-		onClosePublish?: () => void;
-		onConfirmPublish?: () => void;
-		onStopPublish?: () => void;
 		shareOpen?: boolean;
 		sharePreview?: { title: string; description?: string; image?: string };
 		showcased?: boolean;
@@ -92,18 +65,6 @@
 		projectName,
 		liveUrl = null,
 		shownUrl = null,
-		liveNumber = null,
-		nextNumber,
-		unpublishedChanges,
-		publishStateKind = 'ready',
-		buildAllowance = null,
-		confirmPublishOpen = false,
-		publishing = false,
-		publishProgress = null,
-		cancellingPublish = false,
-		onClosePublish,
-		onConfirmPublish,
-		onStopPublish,
 		shareOpen = false,
 		sharePreview,
 		showcased = false,
@@ -141,21 +102,6 @@
 		shownUrl ?? (liveUrl ? liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') : ''),
 	);
 	const encodedUrl = $derived(liveUrl ? encodeURIComponent(liveUrl) : '');
-
-	const publishDialogTitle = $derived.by(() => {
-		if (publishStateKind === 'failed') return m.deploy_confirm_retry();
-		if (unpublishedChanges === 1) return m.deploy_confirm_one();
-		if (unpublishedChanges !== null && unpublishedChanges > 1) {
-			return m.deploy_confirm({ count: unpublishedChanges });
-		}
-		return m.deploy_confirm_retry();
-	});
-
-	const publishDialogSubtitle = $derived(
-		liveUrl && displayHost
-			? m.deploy_confirm_body({ address: displayHost, number: nextNumber })
-			: m.deploy_confirm_first({ number: nextNumber }),
-	);
 
 	const repoSummaryText = $derived.by(() => {
 		if (exportLoading || !exportSummary) return m.export_reading();
@@ -222,84 +168,6 @@
 </script>
 
 <div class={`pse-root ${className}`.trim()}>
-	<Dialog
-		open={confirmPublishOpen}
-		title={publishDialogTitle}
-		subtitle={publishDialogSubtitle}
-		size="md"
-		onclose={onClosePublish}
-	>
-		<div class="pse-body" data-pse-body="" {@attach trackScrollFade}>
-			{#if publishing || publishProgress}
-				<ProgressBlock
-					kind="task"
-					agent="koda"
-					title={m.deploy_number({ number: nextNumber })}
-					detail={publishProgress?.step ?? m.projects_deploy_sheet_time()}
-					status="running"
-					statusLabel={m.deploy_state_running()}
-					progress={publishProgress?.progress}
-					eta={publishProgress?.elapsed}
-				/>
-			{:else}
-				<div class="pse-summary-list">
-					<div class="pse-summary-row">
-						<span class="pse-summary-key">Target release</span>
-						<Badge tone="accent">#{nextNumber}</Badge>
-					</div>
-					<div class="pse-summary-row">
-						<span class="pse-summary-key">Changes</span>
-						<span class="pse-summary-val">
-							{unpublishedChanges === 0
-								? 'Up to date'
-								: unpublishedChanges === null
-									? m.deploy_confirm_retry()
-									: unpublishedChanges === 1
-										? '1 change'
-										: `${unpublishedChanges} changes`}
-						</span>
-					</div>
-					{#if buildAllowance}
-						<div class="pse-summary-row">
-							<span class="pse-summary-key">Build allowance</span>
-							<span class="pse-summary-val">
-								{Math.max(0, buildAllowance.limit - buildAllowance.used)} of {buildAllowance.limit} left
-								{#if buildAllowance.periodLabel} · {buildAllowance.periodLabel}{/if}
-							</span>
-						</div>
-					{/if}
-				</div>
-				{#if liveNumber}
-					<p class="pse-meta">{m.deploy_confirm_note({ number: liveNumber })}</p>
-				{/if}
-			{/if}
-		</div>
-
-		{#snippet footer()}
-			{#if (publishing || publishProgress) && onStopPublish}
-				<div class="pse-foot" data-count="2">
-					<Button variant="ghost" size="sm" onclick={onClosePublish}>
-						<span>{m.action_close()}</span>
-					</Button>
-					<Button variant="danger" size="sm" loading={cancellingPublish} onclick={onStopPublish}>
-						<Icon icon={Square} size={12} />
-						<span>Stop publish</span>
-					</Button>
-				</div>
-			{:else}
-				<div class="pse-foot" data-count="2">
-					<Button variant="ghost" size="sm" onclick={onClosePublish}>
-						<span>{m.action_cancel()}</span>
-					</Button>
-					<Button variant="primary" size="sm" loading={publishing} onclick={onConfirmPublish}>
-						<Icon icon={Rocket} size={13} />
-						<span>{m.deploy_publish_as({ number: nextNumber })}</span>
-					</Button>
-				</div>
-			{/if}
-		{/snippet}
-	</Dialog>
-
 	{#if liveUrl}
 		<Dialog
 			open={shareOpen}
@@ -585,40 +453,6 @@
 
 	.pse-body[data-pse-share] {
 		gap: 16px;
-	}
-
-	.pse-summary-list {
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-	}
-
-	.pse-summary-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 12px;
-		border-bottom: 1px solid var(--nv-border);
-	}
-
-	.pse-summary-row:last-child {
-		border-bottom: 0;
-	}
-
-	.pse-summary-key {
-		font-size: var(--nv-text-meta);
-		color: var(--nv-text-3);
-	}
-
-	.pse-summary-val {
-		font-size: var(--nv-text-body);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		color: var(--nv-text);
 	}
 
 	.pse-meta {
@@ -941,7 +775,6 @@
 		opacity: 1;
 	}
 
-	:global([data-nv-root][data-theme='dark']) .pse-summary-list,
 	:global([data-nv-root][data-theme='dark']) .pse-export-list,
 	:global([data-nv-root][data-theme='dark']) .pse-og-card,
 	:global([data-nv-root][data-theme='dark']) .pse-target-link {

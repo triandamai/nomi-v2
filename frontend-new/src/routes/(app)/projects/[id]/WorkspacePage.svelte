@@ -112,6 +112,7 @@
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
 	import ShareDialog from './components/ShareDialog.svelte';
+	import PublishDialog from './components/PublishDialog.svelte';
 	import VersionHistory from './components/VersionHistory.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
@@ -4515,27 +4516,26 @@
 		onclose={() => (ws.versionsOpen = false)}
 	/>
 
+	<PublishDialog
+		bind:open={ws.confirming}
+		name={ws.project.name}
+		address={ws.liveUrl ? ws.shownUrl : null}
+		newAddress={ws.newAddress}
+		lastFailed={ws.button.state === 'failed'}
+		load={ws.checkBeforePublish}
+		publish={ws.startPublish}
+		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed } : null}
+		stopping={ws.cancellingPublish}
+		onstop={() => void ws.cancelPublish()}
+		language={getLocale()}
+		onclose={() => (ws.confirming = false)}
+	/>
+
 	<PublishShareExportDialogs
 		projectId={ws.project.id}
 		projectName={ws.project.name}
 		liveUrl={ws.liveUrl}
 		shownUrl={ws.shownUrl}
-		liveNumber={ws.liveNumber}
-		nextNumber={ws.nextNumber}
-		unpublishedChanges={ws.button.state === 'ready' ? ws.button.count : (ws.deploy?.unpublished_changes ?? null)}
-		publishStateKind={ws.button.state}
-		confirmPublishOpen={ws.confirming}
-		publishing={ws.sending || ws.button.state === 'publishing'}
-		publishProgress={runningPublish
-			? {
-					step: m.projects_deploy_sheet_time(),
-					elapsed: ws.button.state === 'publishing' ? ws.button.elapsed : undefined,
-				}
-			: null}
-		cancellingPublish={ws.cancellingPublish}
-		onClosePublish={() => (ws.confirming = false)}
-		onConfirmPublish={() => void ws.startPublish()}
-		onStopPublish={() => void ws.cancelPublish()}
 		shareOpen={ws.sharing}
 		sharePreview={ws.sharePreview}
 		showcased={ws.showcased}

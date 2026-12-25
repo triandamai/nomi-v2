@@ -106,11 +106,7 @@ describe('a project’s workspace', () => {
 		expect(await thrown(() => bySession.load(at(() => new Response('', { status: 404 }), { sessionId: 's1' }).event as never))).toMatchObject({ location: '/chat/s1' });
 	});
 
-	it('publishes and rolls back, and says why not', async () => {
-		const ok = at(() => json({}, 202), { id: 'p1' });
-		expect(await actions.publish(ok.event as never)).toEqual({ publishing: true });
-		expect(ok.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/deploy/publish' });
-		expect(await actions.publish(at(() => new Response("there's nothing to publish yet", { status: 422 }), { id: 'p1' }).event as never)).toMatchObject({ status: 422, data: { message: "there's nothing to publish yet" } });
+	it('rolls back', async () => {
 		const back = at(() => json({}, 202), { id: 'p1' });
 		const withForm = { ...back.event, request: new Request('http://localhost/projects/p1', { method: 'POST', body: new URLSearchParams({ publish: 'pub1' }) }) };
 		expect(await actions.rollback(withForm as never)).toEqual({ rolledBack: 'pub1' });

@@ -10,6 +10,17 @@ export const GET: RequestHandler = async (event) => {
 	return overview ? json(overview) : new Response(null, { status: 503 });
 };
 
+export const POST: RequestHandler = async (event) => {
+	const origin = event.request.headers.get('origin');
+	if (origin && origin !== event.url.origin) return new Response(null, { status: 403 });
+	const asked = (await event.request.json().catch(() => null)) as { data_tables?: unknown } | null;
+	const tables = Array.isArray(asked?.data_tables) ? asked.data_tables.filter((one) => typeof one === 'string') : [];
+	const response = await apiFetch(event, `/api/projects/${encodeURIComponent(event.params.id)}/deploy/publish`, { method: 'POST', body: JSON.stringify({ data_tables: tables }) });
+	const said = (await response.text()).trim();
+	const answer = said.startsWith('{') ? said : JSON.stringify({ error: said.slice(0, 300) });
+	return new Response(answer, { status: response.status, headers: { 'content-type': 'application/json' } });
+};
+
 export const DELETE: RequestHandler = async (event) => {
 	const fromQuery = event.url.searchParams.get('publishId');
 	let publishId = '';

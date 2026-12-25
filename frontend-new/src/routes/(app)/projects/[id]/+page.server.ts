@@ -5,7 +5,7 @@ import { loadStudio } from '$lib/server/designStudio';
 import { loadDeck } from '$lib/server/deckStudio';
 import { loadVideo } from '$lib/server/videoStudio';
 import * as tools from '$lib/server/workspace';
-import { changeDomain, loadDeploy, loadDomain, loadProject, publish, rollBack, takeDown, transfer } from '$lib/server/workspace';
+import { changeDomain, loadDeploy, loadDomain, loadProject, rollBack, takeDown, transfer } from '$lib/server/workspace';
 import { deleteProject, renameProject } from '$lib/server/projects';
 import { usesSandbox } from '$lib/projects/sandbox';
 import { DEVICE_PARAM, DEVICE_VALUE } from '$lib/projects/device';
@@ -80,11 +80,6 @@ export const actions: Actions = {
 		const hostname = await hostnameOf(event.request);
 		const sent = await tools.removeOwnDomain(event, event.params.id, hostname);
 		return sent.ok ? { domain: hostname } : refused(sent);
-	},
-	/** Sends what's in the preview live, as the next deploy; it runs on its own. */
-	publish: async (event) => {
-		const sent = await publish(event, event.params.id);
-		return sent.ok ? { publishing: true } : refused(sent);
 	},
 	/** Moves the live app to another name under Nomi's apps domain. */
 	domain: async (event) => {

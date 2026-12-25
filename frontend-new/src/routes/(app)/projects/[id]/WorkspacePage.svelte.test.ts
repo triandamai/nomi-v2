@@ -265,6 +265,9 @@ function setupFetch(overrides?: {
 		if (url.includes('/deploy') && init?.method === 'DELETE') {
 			return new Response(JSON.stringify({ ok: true }), { status: 200 });
 		}
+		if (url.endsWith('/deploy/check')) {
+			return new Response(JSON.stringify({ ready: true, items: [], data: { first_publish: false, tables: [] } }), { status: 200 });
+		}
 		if (url.includes('/deploy')) {
 			return new Response(
 				JSON.stringify({ available: true, role: 'admin', url: null, unpublished_changes: 2, backend_setup: null, publishes: [] }),
@@ -476,7 +479,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(beforeWidth);
 
 		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
-		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
+		const stopBtn = page.getByRole('button', { name: 'Stop', exact: true });
 		await expect.element(stopBtn).toBeVisible();
 		await stopBtn.click();
 		expect(fetchSpy).toHaveBeenCalledWith(
@@ -1800,6 +1803,43 @@ describe('sharing an app to try', () => {
 		const ways = await open({ available: false });
 		await vi.waitFor(() => expect(asked).toEqual(['GET']));
 		expect(ways()).toEqual([]);
+	});
+});
+
+describe('publishing on one screen', () => {
+	const check = { ready: true, items: [{ id: 'tables_locked', ok: true, detail: null }], data: { first_publish: true, tables: [{ name: 'menu', rows: 24, suggested: true, cannot: null, needs: [] }] } };
+	let sent: unknown[] = [];
+
+	async function open(answer: { status: number; body: unknown }) {
+		await page.viewport(1280, 800);
+		sent = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (path.endsWith('/deploy/check')) return new Response(JSON.stringify(check), { status: 200 });
+			if (!path.endsWith('/deploy') || init?.method !== 'POST') return base(input, init);
+			sent.push(JSON.parse(String(init.body)));
+			return new Response(JSON.stringify(answer.body), { status: answer.status });
+		});
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ unpublishedChanges: 2 }) } });
+		await page.getByRole('banner').getByRole('button', { name: /^Publish/ }).click();
+		const dialog = page.getByRole('dialog', { name: 'Publish warung-kopi-menu' });
+		await expect.element(dialog.getByRole('checkbox', { name: 'menu' })).toBeChecked();
+		await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+		return dialog;
+	}
+
+	it('checks, brings the ticked data along and closes when it has started', async () => {
+		const dialog = await open({ status: 202, body: { id: 'x', status: 'running' } });
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(sent).toEqual([{ data_tables: ['menu'] }]);
+	});
+
+	it('stays open when it isn’t safe', async () => {
+		const unsafe = { ...check, ready: false, items: [{ id: 'tables_locked', ok: false, detail: 'Anyone can read the orders table' }] };
+		const dialog = await open({ status: 409, body: { error: 'check_failed', check: unsafe, fixing: true } });
+		await expect.element(dialog.getByText(/Koda is fixing it/)).toBeVisible();
 	});
 });
 
