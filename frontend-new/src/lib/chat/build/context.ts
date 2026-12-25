@@ -17,4 +17,5 @@ export type BuildContext = {
 	project: string;
 	restore?: (to: number) => Promise<Restored>;
 	history: () => void;
+	share?: () => void;
 };

@@ -228,6 +228,7 @@
 					first={block.first}
 					newest={newestReady}
 					onopen={(path) => build?.openPage(path)}
+					onShare={build?.share}
 					onPublish={build?.publish}
 					onLooks={looks && build?.canChange ? () => onsend(m.ready_looks_ask()) : undefined}
 					onHelp={() => (helpDraft.text = m.note_help_text({ project: build?.project ?? '', problems: block.problems.join('; ') }))}

@@ -57,6 +57,9 @@ vi.mock('$lib/projects/live.svelte', () => {
 		onFollowSyncRequest() {
 			return () => {};
 		}
+		onPreviewReady() {
+			return () => {};
+		}
 	}
 	return { ProjectLive };
 });
@@ -1750,6 +1753,53 @@ describe('the first version is ready, in a project Koda builds alone', () => {
 		await open(ready(['Laporan belum menghitung kembalian']));
 		await page.getByRole('button', { name: 'Try again' }).click();
 		await vi.waitFor(() => expect(sent[0]).toMatchObject({ text: 'Try again to fix what doesn’t work yet: Laporan belum menghitung kembalian' }));
+	});
+});
+
+describe('sharing an app to try', () => {
+	const at = '2026-12-18T10:00:00Z';
+	const said = (id: string, sender: 'user' | 'agent', content: string, blocks: unknown[] | null = null) => ({ id, sender, content, content_html: `<p>${content}</p>`, content_blocks: blocks, created_at: at, my_feedback: null, agent_display_name: sender === 'agent' ? 'Koda' : null, memory_count: 0 });
+	const link = { id: 's1', url: 'https://ab12.cobain.app/', created_at: at, expires_at: '2027-01-01T10:00:00Z' };
+	const messages = [said('u1', 'user', 'Buat kasir'), said('r1', 'agent', 'Siap dicoba.', [{ kind: 'build_ready', version: 4, first: true, pages: [{ name: 'Kasir', path: '/kasir' }], left_out: [], problems: [] }]), said('r2', 'agent', 'Kasirnya sudah bisa dipakai.')];
+	let asked: string[] = [];
+
+	async function open({ role = 'admin', available = true } = {}) {
+		await page.viewport(1280, 800);
+		asked = [];
+		setupFetch({ idle: true });
+		const base = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = String(input instanceof Request ? input.url : input);
+			if (!path.endsWith('/preview-shares')) return base(input, init);
+			asked.push(init?.method ?? 'GET');
+			return new Response(JSON.stringify(init?.method === 'POST' ? link : { available, shares: [], closed_by: null }), { status: 200 });
+		});
+		vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+		const data = makeData({ liveUrl: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, sandbox: true, deploy: { ...data.deploy, role }, project: { ...data.project, build_order: 'build_first', chat_mode: 'build' }, messages } as unknown as WorkspaceData } });
+		await expect.element(page.getByText('Kasirnya sudah bisa dipakai.')).toBeVisible();
+		return () => [...target.querySelectorAll<HTMLElement>('[data-card] [data-actions] button, .pb-share-btn')].filter((one) => one.textContent?.trim() === 'Share' || one.ariaLabel === 'Share');
+	}
+
+	it('the ready card shares it with one click', async () => {
+		const ways = await open();
+		await vi.waitFor(() => expect(ways()).toHaveLength(2));
+		ways()[0].click();
+		await expect.element(page.getByRole('textbox', { name: 'Link to your app' })).toHaveValue(link.url);
+		expect(asked).toEqual(['GET', 'POST']);
+	});
+
+	it('a viewer doesn’t get the button', async () => {
+		const ways = await open({ role: 'viewer' });
+		expect(ways()).toEqual([]);
+		expect(asked).toEqual([]);
+	});
+
+	it('nothing to share, no button', async () => {
+		const ways = await open({ available: false });
+		await vi.waitFor(() => expect(asked).toEqual(['GET']));
+		expect(ways()).toEqual([]);
 	});
 });
 

@@ -60,6 +60,7 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
+import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
 import { goBackTo, loadVersions } from '$lib/projects/versions';
 import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
@@ -156,6 +157,13 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			if (!this.sandboxOn || this.onDevice || this.viewer) return;
+			const id = this.projectId;
+			void loadSharing(id).then((sharing) => {
+				if (id === this.projectId) this.tryLink = sharing;
+			});
 		});
 		$effect(() => {
 			if (!this.stacked) return;
@@ -1472,6 +1480,19 @@ export class Workspace {
 		toasts.show({ kind: 'success', title: m.canvas_restored() });
 		return answer;
 	};
+	tryLink = $state.raw<Sharing | null>(null);
+	sharingToTry = $state(false);
+	readonly canShare = $derived(Boolean(this.liveUrl) || this.tryLink?.available === true);
+	share = () => {
+		if (this.liveUrl) this.sharing = true;
+		else if (this.canShare) this.sharingToTry = true;
+	};
+	makeTryLink = async () => {
+		const made = await makeLink(this.projectId);
+		if ('link' in made) this.tryLink = { available: true, shares: [made.link], closed_by: null };
+		return made;
+	};
+	closeTryLink = (id: string) => closeLink(this.projectId, id);
 	versionsOpen = $state(false);
 	loadVersions = (before?: number) => loadVersions(this.projectId, before);
 	comments = $state<PreviewComment[]>([]);
@@ -1655,6 +1676,7 @@ export class Workspace {
 					project: this.project.name,
 					restore: this.viewer ? undefined : this.goBack,
 					history: () => (this.versionsOpen = true),
+					share: this.tryLink?.available ? () => (this.sharingToTry = true) : undefined,
 				}
 			: null,
 	);

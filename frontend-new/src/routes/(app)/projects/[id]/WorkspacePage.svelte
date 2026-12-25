@@ -111,6 +111,7 @@
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
+	import ShareDialog from './components/ShareDialog.svelte';
 	import VersionHistory from './components/VersionHistory.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
@@ -197,6 +198,7 @@
 
 	const ws = new Workspace(() => data);
 	const phoneMq = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
+	const touch = new MediaQuery('(pointer: coarse)');
 	let viewportMobile = $state(
 		typeof window === 'undefined' ? untrack(() => Boolean(data.phone)) : window.innerWidth <= 768,
 	);
@@ -541,9 +543,9 @@
 				else if (asked.open === 'export') {
 					shutMobileSheet();
 					void ws.openExport();
-				} else if (asked.open === 'share' && ws.liveUrl) {
+				} else if (asked.open === 'share' && ws.canShare) {
 					shutMobileSheet();
-					ws.sharing = true;
+					ws.share();
 				} else if (asked.open === 'takedown' && ws.liveUrl) {
 					openMobileSheet('takedown');
 				} else if (asked.open === 'code') {
@@ -558,7 +560,7 @@
 			} else {
 				if (asked.open === 'settings') ws.sheet = 'settings';
 				else if (asked.open === 'export') void ws.openExport();
-				else if (asked.open === 'share' && ws.liveUrl) ws.sharing = true;
+				else if (asked.open === 'share' && ws.canShare) ws.share();
 				else if (asked.open === 'takedown' && ws.liveUrl) {
 					ws.sheet = 'settings';
 					ws.openDialog('takedown');
@@ -1177,6 +1179,8 @@
 			ws.removingDomain ||
 			ws.confirming ||
 			ws.sharing ||
+			ws.sharingToTry ||
+			ws.versionsOpen ||
 			ws.exporting ||
 			ws.pushing ||
 			ws.mineOpen
@@ -2196,14 +2200,14 @@
 						</div>
 					</div>
 
-					<div class="ws-m-sheet-foot" data-count={ws.liveUrl ? '2' : '1'}>
-						{#if ws.liveUrl}
+					<div class="ws-m-sheet-foot" data-count={ws.canShare ? '2' : '1'}>
+						{#if ws.canShare}
 							<Button
 								variant="secondary"
 								size="md"
 								onclick={() => {
 									shutMobileSheet();
-									ws.sharing = true;
+									ws.share();
 								}}
 							>
 								<Icon icon={Share2} size={14} />
@@ -3687,7 +3691,7 @@
 							version={`v${ws.liveNumber ?? ws.rows[0]?.version ?? ws.project.version}`}
 							versions={previewBarVersions}
 							showVersion={!isSinglePaneTablet && (ws.rows.length > 0 || (ws.project.version ?? 0) > 0)}
-							showShare={Boolean(ws.liveUrl)}
+							showShare={ws.canShare}
 							showExport={true}
 							shareLabel={m.workspace_share()}
 							exportLabel={m.workspace_export()}
@@ -3697,7 +3701,7 @@
 								ws.sheet = 'deployments';
 								tabletPane = 'trailing';
 							}}
-							onShare={() => (ws.sharing = true)}
+							onShare={ws.share}
 							onExport={() => void ws.openExport()}
 						>
 							{#snippet trailLead()}
@@ -4487,6 +4491,18 @@
 			</div>
 		</AppShell>
 	{/if}
+
+	<ShareDialog
+		bind:open={ws.sharingToTry}
+		name={ws.project.name}
+		closedBy={ws.tryLink?.closed_by ?? null}
+		make={ws.makeTryLink}
+		turnOff={ws.closeTryLink}
+		language={getLocale()}
+		timeZone={ws.time.timeZone}
+		touch={touch.current}
+		onclose={() => (ws.sharingToTry = false)}
+	/>
 
 	<VersionHistory
 		bind:open={ws.versionsOpen}
