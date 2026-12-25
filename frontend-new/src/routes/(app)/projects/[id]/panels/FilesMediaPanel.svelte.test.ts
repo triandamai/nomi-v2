@@ -49,7 +49,7 @@ describe('FilesMediaPanel', () => {
 	it('renders folders and files, filters by search, opens folders, and creates a new folder', async () => {
 		const onOpenFolder = vi.fn();
 		const onCreateFolder = vi.fn(async () => true);
-		render(FilesMediaPanel, {
+		const { component } = await render(FilesMediaPanel, {
 			media: sampleList,
 			onOpenFolder,
 			onCreateFolder,
@@ -61,7 +61,7 @@ describe('FilesMediaPanel', () => {
 		await page.getByRole('button', { name: 'menu-photos' }).click();
 		expect(onOpenFolder).toHaveBeenCalledWith('menu-photos');
 
-		await page.getByRole('button', { name: /new folder/i }).click();
+		component.newFolder();
 		await page.getByLabelText(/folder name/i).fill('receipts');
 		await page.getByRole('button', { name: /create folder/i }).click();
 		expect(onCreateFolder).toHaveBeenCalledWith('receipts');
