@@ -7080,5 +7080,6 @@
 	"home_example_use": "Start from this",
 	"about_offer": "{count} short questions, so the crew can help you better.",
 	"about_offer_one": "One short question, so the crew can help you better.",
-	"about_answer": "Answer"
+	"about_answer": "Answer",
+	"admin_cfg_agent_loop_requests_per_provider": "Requests at once per AI provider"
 }

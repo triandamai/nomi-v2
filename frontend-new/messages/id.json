@@ -7080,5 +7080,6 @@
 	"home_example_use": "Mulai dari ini",
 	"about_offer": "{count} pertanyaan singkat, supaya kru lebih pas membantu kamu.",
 	"about_offer_one": "Satu pertanyaan singkat, supaya kru lebih pas membantu kamu.",
-	"about_answer": "Jawab"
+	"about_answer": "Jawab",
+	"admin_cfg_agent_loop_requests_per_provider": "Permintaan sekaligus per penyedia AI"
 }

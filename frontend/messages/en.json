@@ -1986,6 +1986,8 @@
 	"config_agent_loop_turn_concurrency_hint": "Per worker. 20 when empty.",
 	"config_agent_loop_build_concurrency": "Builds at once",
 	"config_agent_loop_build_concurrency_hint": "Per worker, project chats and background builds each. 20 when empty.",
+	"config_agent_loop_requests_per_provider": "Requests at once per AI provider",
+	"config_agent_loop_requests_per_provider_hint": "Per server, for Nomi's own keys. More requests wait their turn. No limit when empty.",
 	"config_agent_loop_build_order": "How a new project is built",
 	"config_agent_loop_build_order_hint": "relay: plan and design first, then Koda builds. build_first: Koda builds straight from the request. Projects that exist keep theirs.",
 	"config_agent_loop_turn_time_limit_secs": "Turn time limit (seconds)",

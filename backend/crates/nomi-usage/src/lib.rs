@@ -6,6 +6,7 @@
 //! API key count as usage but never as spend, and don't use up the plan's allowance.
 
 pub mod admin;
+mod at_once;
 pub mod billing;
 pub mod embedding;
 pub mod entitlements;
@@ -96,9 +97,16 @@ impl LlmProvider for MeteredProvider {
                 Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the token allowance"),
             }
         }
+        let place = match self.tag.own_key {
+            true => None,
+            false => Some(at_once::place_at(&self.tag.provider).await),
+        };
         let mut events = match self.inner.complete_stream(request).await {
             Ok(events) => events,
             Err(e) => {
+                if place.is_some() && e.is_retryable() {
+                    at_once::note_refusal(&self.pool, &self.tag.provider).await;
+                }
                 note_key_health(&self.pool, &self.tag, e.key_health()).await;
                 return Err(e);
             }
@@ -107,12 +115,16 @@ impl LlmProvider for MeteredProvider {
             (self.pool.clone(), self.user_id, self.actor_user_id, self.tag.clone(), self.session_id);
         let crew_member = nomi_llm::current_crew_member();
         Ok(Box::pin(async_stream::stream! {
+            let place = place;
             let mut cached_input_tokens = 0;
             while let Some(event) = events.next().await {
                 if let Ok(StreamEvent::CacheUsage { cached_input_tokens: cached }) = &event {
                     cached_input_tokens = *cached;
                 }
                 if let Err(e) = &event {
+                    if place.is_some() && e.is_retryable() {
+                        at_once::note_refusal(&pool, &tag.provider).await;
+                    }
                     note_key_health(&pool, &tag, e.key_health()).await;
                 }
                 if let Ok(StreamEvent::Done { input_tokens, output_tokens, .. }) = &event {
