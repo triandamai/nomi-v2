@@ -1,10 +1,8 @@
 # App Builder integration architecture audit
 
-**Status:** Milestones 0–2 are complete in implementation; Milestone 3 has an initial authenticated
-HTTP preview slice; Milestone 4 has immutable source snapshots, reproducible lockfile-aware builds,
-and an OCI image-plan contract. The registry-backed OCI upload now has the documented Shipyard Distribution API client and encrypted
-Admin configuration contract; publish wiring and final image-digest persistence remain. Live provider connectivity, database-backed verification, WebSocket preview relay, and
-application resource registration remain outstanding.
+**Status:** Milestones 0–4 are complete in this repository. What they still need is outside it: a
+live check against Fly, Sumopod and the Shipyard registry, and the preview hosts' DNS and route
+(see [What an operator sets up](#what-an-operator-sets-up)). Milestones 5 and 6 are not started.
 
 ## Delivery tracker
 
@@ -15,10 +13,10 @@ only after its exit criteria and tests are met.
 | Milestone | Status |
 | --- | --- |
 | 0 — Architecture audit | Complete |
-| 1 — Provider foundations | In progress |
-| 2 — Workspace lifecycle | Complete (database verification pending) |
-| 3 — Preview | In progress (HTTP slice; WebSocket pending) |
-| 4 — Production build | In progress (snapshots, reproducible installs, OCI plan, registry client; publish wiring pending) |
+| 1 — Provider foundations | Complete (live provider check is owner-run) |
+| 2 — Workspace lifecycle | Complete |
+| 3 — Preview | Complete (needs the preview hosts set up to be used) |
+| 4 — Production build | Complete (a push to the real registry is owner-run) |
 | 5 — Production deploy | Not started |
 | 6 — Operations | Not started |
 
@@ -29,17 +27,66 @@ only after its exit criteria and tests are met.
 - [x] Add provider-level network-policy read/write with validation and before-start ordering.
 - [x] Define the supported Sumopod development connection contract without undocumented management API calls.
 - [x] Add the shared development connection URLs to existing Admin Configuration as encrypted secrets.
-- [ ] Run the database-backed Admin persistence/redaction test (local `DATABASE_URL` is not configured).
+- [x] Run the database-backed Admin persistence/redaction test.
 - [x] Add adapter coverage for Fly request mapping, idempotency, completion, error, retry-after, and egress ordering.
 - [ ] Verify Fly and Sumopod connectivity against approved non-production resources (owner-run).
 
 ### Remaining phase task ledger
 
-- **Milestone 2 — Workspace lifecycle (implementation complete; database verification pending):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [ ] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
-- **Milestone 3 — Preview:** [x] keep Fly Sprite services private; [x] add project-scoped authenticated HTTP preview proxy; [x] validate Sprite preview destinations and prevent provider credential leakage; [ ] support WebSockets; [ ] add database-backed authorization and bounded provider-failure tests; [ ] implement inactive-workspace wake through the existing reconciler.
-- **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [ ] validate and build existing pinned SSR templates for Cloud Run; [x] implement the approved Shipyard registry host/key configuration and tested OCI manifest push; [ ] wire image build/push into publish; [ ] persist the returned image digest; [ ] verify credentials are absent from snapshots and images.
+- **Milestone 2 — Workspace lifecycle (complete):** [x] configure and enforce Fly egress rules through the existing reconciler before create/resume; [x] apply policy changes to already-running Sprites with fail-closed behavior; [x] retain existing project/reconciler and command-queue paths for create/start/stop/exec; [x] connect checkpoint/restore to the existing project-run queue and Koda tools; [x] use stable checkpoint IDs for provider retry safety; [x] run database-backed policy-sweep, per-command authorization, and organization-isolation tests.
+- **Milestone 3 — Preview:** [x] keep Fly Sprite services private; [x] add project-scoped authenticated HTTP preview proxy; [x] validate Sprite preview destinations and prevent provider credential leakage; [x] support WebSockets; [x] add database-backed authorization and bounded provider-failure tests; [x] implement inactive-workspace wake through the existing reconciler.
+- **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [x] validate and build existing pinned SSR templates for Cloud Run; [x] implement the approved Shipyard registry host/key configuration and tested OCI manifest push; [x] wire image build/push into publish; [x] persist the returned image digest; [x] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy:** [ ] support operator-managed production database registration until Sumopod management APIs are verified; [ ] run migrations with direct connections; [ ] deploy and verify Cloud Run revisions; [ ] promote/roll back traffic and publish the Cloudflare route.
 - **Milestone 6 — Operations:** [ ] add quotas and usage accounting; [ ] clean up stale workspaces/resources idempotently; [ ] add monitoring and recovery procedures; [ ] document and rehearse the operator runbook.
+
+### Milestone 3 implementation note
+
+A dev server names its files (`/@vite/client`, `/src/…`) and its live-reload socket from the root of
+its host, so the path-prefixed proxy of the first slice could not show a real app. Each workspace now
+has a host of its own, `<project id without dashes><PREVIEW_HOST_SUFFIX>`:
+
+1. `GET /api/projects/:id/sandbox` gives a member a `preview_grant` for a private (Fly) workspace:
+   signed, for that project and person, good for 6 to 12 hours, the same one for hours at a time so
+   the frame doesn't reload. Boat and Nirvana previews keep their own address.
+2. The frontend server turns it into `https://<host>/__nomi/open?grant=…`, which swaps it for a
+   cookie the app can't read. The Worker (`cloudflare/proxy.js`) and `server.js` share
+   `ws-proxy/preview-host.js` for this.
+3. Every request and WebSocket goes to `/api/projects/:id/sandbox/preview/*`
+   (`routes/sandbox_preview.rs`), which checks the grant and the person's current access, adds the
+   provider credential, and relays. A stopped workspace is woken through the existing reconciler and
+   the page says so; one that keeps failing is not woken again.
+
+An app that sends its own `Authorization` header to its own server doesn't get it through a private
+preview: Fly uses that header for its own credential.
+
+### Milestone 4 implementation note
+
+After a publish through Fly succeeds, `oci_build.rs` makes the same build into a container image and
+pushes it, when a registry is set in Admin → Configuration → Build Runner. No container engine is
+involved: the base image's layers are copied as they are and the app is one layer on top. The result
+is in the publish's manifest as `oci_image`: the exact image (`host/repository@sha256:…`) and the
+base image's digest, or why there is none. It never changes whether the publish succeeded, and a
+rollback carries the image it goes back to.
+
+Before anything is sent, the layer is searched for files named like credentials (outside
+`node_modules`) and for the values Nomi holds for this publish: the backend's service key, the Fly
+token, the signing key, the builder key and the registry key. A hit stops the push and names the
+file, not the value. An encoded or split-up value would not be found. Source snapshots are filtered
+by file name.
+
+`scripts/check-production-images.sh` builds every starter (SvelteKit, React, Vue, Astro, static)
+with the real build runner, pushes to a registry on the same computer, and starts each image as
+Cloud Run would: its own port, not root. The Production images workflow runs it when the code
+involved changes. Next and Nuxt are left out at the code owner's direction.
+
+### What an operator sets up
+
+- **Preview hosts** ([steps](../cloudflare-deployment.md#preview-hosts)). Until then a private
+  workspace's preview says it has no address yet.
+- **Registry:** host, key (`registry:manage`) and repository in Admin → Configuration → Build Runner.
+  The Shipyard docs don't state an upload size limit; the first real push will show whether the
+  largest layer fits.
+- **Fly and Sumopod:** the live connectivity check in Milestone 1.
 
 ### Milestone 1 implementation note
 
@@ -400,11 +447,10 @@ deletion.
 
 Extend Cloudflare routing to distinguish existing Worker destinations from Cloud Run origin
 destinations while preserving existing Workers dispatch. For production, route verified domains to
-the application's Cloud Run service through Cloudflare. For preview, the initial slice uses the
-existing project path and an encrypted project grant: each request is authorized against current
-project membership before the backend proxies to the private Sprite service URL. Do not publish raw
-Sprite management URLs or credentials. WebSocket forwarding and inactive-workspace wake remain
-follow-up work; explicit not-found/unavailable responses are already used. Domain ownership and
+the application's Cloud Run service through Cloudflare. For preview, each
+workspace has its own host and a signed grant: every request and WebSocket is authorized against
+current project membership before the backend relays it to the private Sprite service URL, and a
+stopped workspace is woken. Do not publish raw Sprite management URLs or credentials. Domain ownership and
 verification remain in `project_domains`; do not add a competing domain database or load balancer.
 
 ## Admin configurability
@@ -546,7 +592,7 @@ This order follows the requested milestones while keeping each independently tes
 | 1 — Provider foundations | Extend Sprites 2 operations; add the operator-managed Sumopod development connection contract and Admin-managed encrypted settings. Keep Sumopod provisioning operator-driven unless supported API operations are verified. | `SandboxProvider`, existing encrypted configuration and admin permission path, existing reqwest/Wiremock tests | Adapter and Admin configuration permission/redaction/validation tests, persistent disk/checkpoint tests, and a confirmed connection test against a provisioned non-production database |
 | 2 — Workspace lifecycle | Integrate create/start/stop/command/checkpoint/restore with project state, current worker, and Koda tools; expose rollout and workspace policy through Admin Configuration. | `project_sandboxes`, `sandbox_worker`, `AgentCodeInteractor`, `project_runs` | Lifecycle, authorization, provider-confirmed events, retry/idempotency, and cross-org isolation tests |
 | 3 — Preview | Add Cloudflare workspace route resolution, per-request authorization, proxy/WebSocket handling, Sprite wake, and bounded error behavior; make preview host settings configurable by admins. | Existing `infra/cf-app-router`, project membership authorization, sandbox wake and URL resolution | Authorized/unauthorized, WebSocket, wake/error, and host-routing tests |
-| 4 — Production build | Freeze project version, validate/test, create OCI image, push to Artifact Registry, record digest. Select an isolated OCI image builder before implementation and configure its approved settings in Admin; do not build on a dev Sprite or route App Builder builds through Nirvana. | `project_versions`, `ProjectStore`, `AppBuildRunner`, `project_publishes` | Framework/container tests, admin settings validation, and immutable digest checks; secrets absent from source/image |
+| 4 — Production build | Complete (a push to the real registry is owner-run) |
 | 5 — Production deploy | Support Sumopod production DB registration/provisioning workflow, direct migrations, Cloud Run immutable revision deploy/health/traffic/rollback, and Cloudflare production route; expose provider defaults and credentials through Admin Configuration. | Existing publish/deploy route, domain lifecycle, settings/secrets, provider event patterns | Migration/database isolation, admin secret redaction, Cloud Run status/traffic/rollback, domain lifecycle, and end-to-end app lifecycle tests |
 | 6 — Operations | Make quotas/usage, stale-resource cleanup, monitoring, audit, and recovery policies operable through existing admin surfaces; document operator runbooks. | Sandbox usage/reaper, worker scheduling, project notifications, current ops docs | Rehearsed recoveries, cleanup idempotency, alerts, and documented rollback procedures |
 
