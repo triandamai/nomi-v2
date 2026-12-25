@@ -18,22 +18,38 @@ struct Counting {
 
 struct Running(Arc<Counting>);
 
+impl Counting {
+    async fn wait_for_company(&self, calls: usize) {
+        let gathered = async {
+            while self.most.load(Ordering::SeqCst) < calls {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(2), gathered).await;
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.0.running.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-struct Slow(Arc<Counting>);
+struct Slow {
+    counting: Arc<Counting>,
+    company: usize,
+}
 
 #[async_trait]
 impl LlmProvider for Slow {
     async fn complete_stream(&self, _request: LlmRequest) -> Result<LlmEventStream, LlmError> {
-        let now = self.0.running.fetch_add(1, Ordering::SeqCst) + 1;
-        self.0.most.fetch_max(now, Ordering::SeqCst);
-        let running = Running(self.0.clone());
+        let now = self.counting.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.counting.most.fetch_max(now, Ordering::SeqCst);
+        let running = Running(self.counting.clone());
+        let (counting, company) = (self.counting.clone(), self.company);
         Ok(Box::pin(async_stream::stream! {
             let _running = running;
+            counting.wait_for_company(company).await;
             tokio::time::sleep(Duration::from_millis(40)).await;
             yield Ok(StreamEvent::TextDelta { index: 0, text: "hi".into() });
             yield Ok(StreamEvent::Done { stop_reason: StopReason::EndTurn, input_tokens: 1, output_tokens: 1 });
@@ -66,10 +82,10 @@ fn request() -> LlmRequest {
     LlmRequest { system: None, messages: vec![], tools: vec![], max_tokens: 100, enable_reasoning: false, reasoning_effort: Default::default() }
 }
 
-async fn six_at_the_same_time(pool: &PgPool, tag: ModelTag) -> usize {
+async fn six_at_the_same_time(pool: &PgPool, tag: ModelTag, company: usize) -> usize {
     let ana = person(pool).await;
     let counting = Arc::new(Counting::default());
-    let provider = MeteredProvider::new(Arc::new(Slow(counting.clone())), pool.clone(), ana, tag);
+    let provider = MeteredProvider::new(Arc::new(Slow { counting: counting.clone(), company }), pool.clone(), ana, tag);
     futures_util::future::join_all((0..6).map(|_| async { provider.complete_stream(request()).await.unwrap().collect::<Vec<_>>().await })).await;
     counting.most.load(Ordering::SeqCst)
 }
@@ -81,20 +97,20 @@ async fn refused(pool: &PgPool, provider: &str) -> i64 {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_provider_never_gets_more_calls_at_once_than_its_limit(pool: PgPool) {
     two_at_once();
-    assert_eq!(six_at_the_same_time(&pool, tag("limited", false)).await, 2);
+    assert_eq!(six_at_the_same_time(&pool, tag("limited", false), 2).await, 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_persons_own_key_never_waits_for_nomis_calls(pool: PgPool) {
     two_at_once();
-    assert_eq!(six_at_the_same_time(&pool, tag("own", true)).await, 6);
+    assert_eq!(six_at_the_same_time(&pool, tag("own", true), 6).await, 6);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_call_nobody_reads_any_more_gives_its_place_back(pool: PgPool) {
     two_at_once();
     let ana = person(&pool).await;
-    let provider = MeteredProvider::new(Arc::new(Slow(Default::default())), pool.clone(), ana, tag("dropped", false));
+    let provider = MeteredProvider::new(Arc::new(Slow { counting: Default::default(), company: 1 }), pool.clone(), ana, tag("dropped", false));
     let first = provider.complete_stream(request()).await.unwrap();
     let second = provider.complete_stream(request()).await.unwrap();
     assert!(tokio::time::timeout(Duration::from_millis(80), provider.complete_stream(request())).await.is_err(), "both places are taken");
@@ -104,6 +120,7 @@ async fn a_call_nobody_reads_any_more_gives_its_place_back(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_provider_that_is_too_busy_is_counted_and_a_wrong_request_is_not(pool: PgPool) {
+    two_at_once();
     let ana = person(&pool).await;
     for (answer, own_key) in [
         ("busy returned 429 Too Many Requests: slow down", false),

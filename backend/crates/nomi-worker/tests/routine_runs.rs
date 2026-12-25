@@ -91,6 +91,22 @@ async fn a_finished_run_is_kept_and_its_result_reaches_the_inbox(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_test_run_whose_model_fails_is_kept_as_failed(pool: PgPool) {
+    let ana = owner(&pool).await;
+    let job = routine(&pool, &ana, "chitchat", Utc::now() + Duration::days(1), Some("daily"), None).await;
+    sqlx::query("UPDATE scheduled_jobs SET prompt = '__SIMULATE_TURN_FAILURE__' WHERE id = $1").bind(job).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO routine_runs (job_id, trigger, status) VALUES ($1, 'test', 'queued')").bind(job).execute(&pool).await.unwrap();
+
+    let claimed = claim_test_run(&pool).await.unwrap().unwrap();
+    process_claimed_job(&pool, None, None, &nomi_llm::fake::FakeLlmProvider, &FakeEmbeddingProvider::success(dummy_embedding()), &crew(), &LogOnlyDelivery, claimed).await;
+
+    let kept = runs(&pool, job).await;
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].0.as_str(), kept[0].1.as_str()), ("test", "failed"));
+    assert_eq!(inbox(&pool, &ana).await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn days_missed_while_nomi_was_down_run_once(pool: PgPool) {
     let ana = owner(&pool).await;
     let job = routine(&pool, &ana, "chitchat", Utc::now() - Duration::hours(24 * 5 + 1), Some("daily"), None).await;
