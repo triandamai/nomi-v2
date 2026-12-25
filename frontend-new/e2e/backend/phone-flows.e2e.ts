@@ -33,7 +33,7 @@ const answered = (account: Account, sessionId: string) =>
 const sent = async (account: Account, sessionId: string, text: string) =>
 	expect.poll(async () => (await messagesOf(account, sessionId)).some((message) => message.sender === 'user' && message.content === text)).toBe(true);
 
-test('Clarify → plan: the questions open in their sheet, park as “waiting”, and the answers go as one message', async ({ page, context }) => {
+test('Clarify → plan: the questions open in the message box, park as “waiting”, and the answers go as one message', async ({ page, context }) => {
 	const { account, sessionId } = await chatAfter('Plan a weekend in Bandung');
 	await seedReply(sessionId, {
 		content: 'Two quick questions so the plan fits.',
@@ -52,40 +52,34 @@ test('Clarify → plan: the questions open in their sheet, park as “waiting”
 	await signInAs(context, account);
 	await open(page, sessionId);
 
-	// It opens on its own, nothing picked, Next waiting (AC2, AC3).
-	const sheet = page.getByRole('dialog', { name: 'Before I plan' });
-	await expect(sheet).toBeVisible();
-	await expect(sheet.getByText(/· 1 of 2$/)).toBeVisible();
-	await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
+	const first = page.getByRole('region', { name: 'How do you want to get there?' });
+	await expect(first.getByText('1 of 2')).toBeVisible();
+	const next = page.getByRole('button', { name: 'Next', exact: true });
+	await expect(next).toBeDisabled();
+	const rows = await first.getByRole('group').getByRole('button').evaluateAll((all) => all.map((row) => row.getBoundingClientRect().left));
+	expect(new Set(rows).size).toBe(1);
 
-	// Your own answer: the field and Next stay in view (AC4).
-	await sheet.getByRole('button', { name: 'Something else…' }).click();
-	await expect(sheet.getByRole('button', { name: 'Next' })).toBeDisabled();
-	await sheet.getByRole('textbox', { name: 'Your own answer' }).fill('Travel shuttle');
-	await expect(sheet.getByRole('button', { name: 'Next' })).toBeInViewport();
-	await sheet.getByRole('button', { name: 'Next' }).click();
+	await page.getByPlaceholder('Or write your own…').fill('Travel shuttle');
+	await expect(next).toBeInViewport();
+	await next.click();
 
-	// Closing parks it; Answer comes back to the same question (AC2).
-	await sheet.getByRole('button', { name: 'Close' }).click();
-	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Answer' }).click();
-	await expect(page.getByRole('dialog').getByText(/· 2 of 2$/)).toBeVisible();
+	const second = page.getByRole('region', { name: 'What should the plan cover?' });
+	await expect(second.getByText('2 of 2')).toBeVisible();
+	await second.getByRole('button', { name: 'Answer later' }).click();
+	await expect(second).toHaveCount(0);
+	await expect(page.getByText('1 question waiting')).toBeVisible();
+	await page.getByRole('button', { name: 'Answer', exact: true }).click();
 
-	// Many of many counts its ticks (AC5).
-	const again = page.getByRole('dialog');
-	await expect(again.getByRole('button', { name: 'Review 0' })).toBeDisabled();
-	// The row is what's tapped: the native box sits hidden behind the pen's drawn one.
-	await again.getByText('Train times').click();
-	await again.getByText('Where to stay').click();
-	await expect(again.getByRole('checkbox', { name: /Train times/ })).toBeChecked();
-	await again.getByRole('button', { name: 'Review 2' }).click();
-	const review = page.getByRole('dialog', { name: 'Your answers' });
-	await expect(review.getByText('Nothing runs yet')).toBeVisible();
-	await review.getByRole('button', { name: 'Make the plan' }).click();
+	const send = page.getByRole('button', { name: 'Send answers' });
+	await expect(send).toBeDisabled();
+	await second.getByRole('button', { name: 'Train times' }).click();
+	await second.getByRole('button', { name: 'Where to stay' }).click();
+	await expect(second.getByRole('button', { name: 'Train times' })).toHaveAttribute('aria-pressed', 'true');
+	await send.click();
 
 	// One message with every answer, and the thread folds them (AC6).
 	await sent(account, sessionId, 'How do you want to get there? Travel shuttle\nWhat should the plan cover? Train times, Where to stay');
-	await expect(page.getByRole('button', { name: /Answered 2 questions/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Asked 2 questions/ })).toBeVisible();
 });
 
 test('Clarify → plan: a proposed plan shows its bar; Run plan sends the choice, Keep planning puts the note over the composer', async ({ page, context }) => {
