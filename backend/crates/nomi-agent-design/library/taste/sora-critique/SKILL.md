@@ -27,6 +27,7 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
 1. **Broken Geometry, `covered` Hit-Tests, Missing Icons & Clipping (Blocking):**
    - **`covered` hit-test check:** Does any floating FAB, sticky tab bar, badge, or sibling frame cover or overlap a clickable button, input, or text row?
    - **Missing icons, `_images/` & clipart substitution:** Are any icon boxes blank because an unsupported icon name was used, any generated `_images/...` frames empty, or any F&B/product/portrait photo slot filled with flat vector clipart or radial-gradient dots instead of real `_images/...` photography?
+   - **Edges and room (`space-and-boxes`):** Does anything inside a box touch its edge, or the edge of a phone screen? Is a list squeezed to less than two rows, or the main button out of view on a low screen?
    - **Collisions & centering:** Does any wrapped text collide into the line below, overflow its card, or get sliced by a bottom bar? Are labels inside fixed-height buttons/pills vertically centered (`alignItems: "center"`), and do sibling controls match height, radius, and padding?
 2. **`image-text`, Contrast, `320px` Reflow & Hit Areas (Blocking / Should-Fix):**
    - **`image-text` check:** Does text over photography sit on an eased dark scrim (`>= 0.72` at text edge) or solid chip meeting WCAG AA (`>= 4.5:1` body, `>= 3:1` display/UI/icons) against the **actual** background behind it? Does photo lighting match the ground, and stay separate from illustration?
@@ -41,12 +42,13 @@ Inspect the rendered PNG and diagnostics in strict priority order, fixing the **
    - Concentric radii (`outer = inner + padding`), `1px` photo outlines, one-color icons, optical icon padding, and parent-aware step-shift elevation.
 
 ## 2. The Refuse List (Eliminate Before Saving v1)
-A look on this list may stay when the brand or the idea asks for that exact one and its part says so (`"context": "idea: ..."`). Defects have no excuse: clipping, overlap, weak contrast, filler text, sample-data leaks and clipart in a photo slot.
+A look on this list may stay when the brand or the idea asks for that exact one and you can name that reason. Defects have no excuse: clipping, overlap, weak contrast, filler text, sample-data leaks and clipart in a photo slot.
 - **Without a reason from the idea: NO eyebrows / kickers** (`01 - FEATURED`, `OUR PHILOSOPHY`), **NO `01/02/03` decorative numbers**, **NO uppercase mono labels**, **NO routine arrows** tacked onto every button/link, **NO repeated giant brand names**, **NO invented monogram marks**, and **NO accent italics** in headlines.
-- **NO border soup or lazy 3-card icon trios:** Never wrap every tile, KPI, and row in 4-sided grey boxes (`use space or {"bottom": 1}`), and never repeat `[icon] + [heading] + [2-line blurb]` trios.
+- **NO border soup or lazy 3-card icon trios:** Never wrap every tile, KPI, and row in 4-sided grey boxes (use space, or one line under the row), and never repeat `[icon] + [heading] + [2-line blurb]` trios.
 - **NO preset purple, neon glow, or muddy cream chrome:** Pull color from real material or light, reserve cream strictly for visible surfaces, keep icons one-color, and use serif type when the brand or the idea asks for it.
 - **NO grey-filled secondary buttons in light mode**, **NO solid red destructive triggers on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode padding/radius forks** (dark changes color & black shadow only, never lighter glow shadows).
-- **NO raw default frame names** (`"frame"`) on design-system strips, **NO one-sided accent stripes** (`{"left": 3}`), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
+- **NO one-sided accent stripes** (a thick coloured line on one side of a card), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
+- **NO made-up status:** `Live`, `Online`, `New` or `AI` pills and blinking dots that report nothing real. A status shows a real state, as plain text with a still dot at most.
 - **NO vector clipart in photo slots, NO redundant pills on product photos & NO sample-data leaks:** Never substitute geometric vector drawings for F&B/product/portrait photography, never stamp redundant category badges on clean product tiles, never drop Y-axis ticks or inject off-domain indigo bars on neutral dark observability charts, and never leak `"Sample telemetry"` or `"Contoh data"` disclaimers.
 - **NO sparkle/paperclip clichés, initials avatars, shadowed prompt bars, or noisy nav counts:** Skip AI sparkle icons, flat 2-letter monogram circles (`NK`/`RP`), drop shadows on prompt/composer bars, vertical dividers between adjacent options, borders on tiny badges/avatars, floating muted helper sentences outside containers, and `Instrument Serif`.
 
@@ -65,7 +67,7 @@ Never strip intentional distinctiveness back into generic templates. If unsure w
 - **Consolidate systemic fixes:** Fix the earliest diverging band and all remaining measured defects in **ONE surgical `patch_preview` call** (never rewrite `canvas.pen` via `save_preview`):
   - **`fix-layout`**: Resolve `covered` hit-tests, `320px` reflow overflows, text collisions (`textGrowth: "fixed-width"`, `height: "fit_content"`), clipped bottom rows, wrapped currency amounts, missing icons, or unaligned columns.
   - **`distill`**: Strip border soup, and any eyebrows, `01/02` chrome, uppercase mono labels, decorative badges, or card trios the idea doesn't ask for, so the primary task breathes.
-  - **`polish`**: Fix `image-text` scrims/contrast, `tracking` width-first breaks, concentric radii, optical icon padding, one-color icons, or missing `_images/` fills.
+  - **`polish`**: Give design-system strips a descriptive name (never the raw default `"frame"`), and fix `image-text` scrims/contrast, `tracking` width-first breaks, concentric radii, optical icon padding, one-color icons, or missing `_images/` fills.
   - **`bolder` / `quieter`**: Strengthen flat display-to-body contrast (`>= 2.2x`) OR strip excess accent/glow back to neutral ink so only the primary CTA pops.
   - **`add screen`**: Append or replace a screen cleanly via `{"op": "insert", "parent_id": "root", "node": {...}}`.
 

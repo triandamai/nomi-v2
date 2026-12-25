@@ -34,6 +34,21 @@ npm run import -- path/to/bundle.json
 
 A bundle is a JSON list. Each entry has an id, title, maker, source link, categories, what to take, what to skip and the path of its picture (or `null`). The import checks every entry before it writes anything. It is safe to run again: it updates designs that nobody touched and leaves alone the ones the team has edited or removed.
 
+## Notes for Koda
+
+Koda builds apps and cannot look through 2,000 pictures. So every design has a note in words: how the screen is laid out, its type, colour and space, and what is worth learning from it. Each note also says what people do on the screen (take orders, keep a list, book a time) and whether the screen can be read well.
+
+```bash
+npm run write-notes -- notes.jsonl --kind app,dashboard
+npm run import-notes -- notes.jsonl
+```
+
+`write-notes` shows each picture to the model in the `NOTES_LLM_*` settings and adds one line for each design to the file. It skips designs that are already in the file, so it can be stopped and started again. Without `--kind` it does apps, dashboards and websites. `import-notes` puts the file in the library. A note that a person corrected on the design's page is never replaced.
+
+Nomi asks `GET /api/notes` for all notes, with an agent key, and keeps its own copy. The answer has an `ETag`, so asking again costs nothing while no design has changed.
+
+Both commands use the database in `DATABASE_URL`. A value that is already set in your terminal wins from the one in `.env`.
+
 ## Connect an agent
 
 Any agent that speaks MCP over HTTP can search the library. Connect it on the People page, which shows the exact settings for Claude Code, Codex, Cursor and others. A key is shown once, only its hash is stored, and turning it off works at once. Turning off a person also stops the keys they made.
@@ -62,6 +77,7 @@ There is no limit on calls. Agents that can only sign in with OAuth, such as con
 | `src/server/save-ref.ts` | Designs that agents add |
 | `src/server/agent-keys.ts` | The keys agents use |
 | `src/server/import-refs.ts` | The import |
+| `src/server/notes.ts` | Notes for Koda; `picture-note.ts` has the question and checks the answer |
 | `src/server/pictures.ts` | Pictures in a folder, or in an S3-compatible bucket |
 | `src/hooks.server.ts` | The sign-in wall in front of every page and picture |
 | `migrations/` | The database, applied on the first request |
@@ -102,7 +118,7 @@ Everything except the picture files is in Postgres: designs, people, sign-ins, a
 
 | Table | What it holds |
 |---|---|
-| `refs` | Every design: title, maker, source, categories, what to take and skip, colours, picture size and state (live, waiting or removed) |
+| `refs` | Every design: title, maker, source, categories, what to take and skip, its note, colours, picture size and state (live, waiting or removed) |
 | `boards` | Moodboards |
 | `people` | Who can sign in, with their role. Comes from Portal at each sign-in |
 | `sessions` | Open sign-ins. Only hashes |

@@ -30,6 +30,30 @@ impl Viewport {
             Viewport::Desktop => (1280, 800),
         }
     }
+
+    fn named(self) -> &'static str {
+        match self {
+            Viewport::Phone => "on a phone",
+            Viewport::Desktop => "on a computer",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutFault {
+    TouchesTheEdge,
+    LiesOnTop,
+    NoRoom,
+}
+
+impl LayoutFault {
+    fn for_builder(self) -> &'static str {
+        match self {
+            LayoutFault::TouchesTheEdge => "something touches the edge of its box, so give that box space inside",
+            LayoutFault::LiesOnTop => "one text lies on top of another",
+            LayoutFault::NoRoom => "a list has no room left",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +63,7 @@ pub enum PageProblem {
     Empty,
     DeadLink { to: String, label: String },
     WiderThanScreen { sticks_out: Vec<String> },
+    Layout { fault: LayoutFault, on: Viewport, what: Vec<String> },
 }
 
 impl PageProblem {
@@ -51,18 +76,25 @@ impl PageProblem {
             PageProblem::DeadLink { to, label } => format!("{path} links to {to} (\"{label}\"), which isn't there"),
             PageProblem::WiderThanScreen { sticks_out } if sticks_out.is_empty() => format!("{path} is wider than the screen"),
             PageProblem::WiderThanScreen { sticks_out } => format!("{path} is wider than the screen; sticking out: {}", sticks_out.join(", ")),
+            PageProblem::Layout { fault, on, what } => format!("{path} {}: {}: {}", on.named(), fault.for_builder(), what.join("; ")),
         }
     }
 
-    pub fn for_person(&self, page: &str, locale: Locale) -> String {
-        match self {
+    pub fn is_layout(&self) -> bool {
+        matches!(self, PageProblem::Layout { .. })
+    }
+
+    pub fn for_person(&self, page: &str, locale: Locale) -> Option<String> {
+        let said = match self {
             PageProblem::DoesNotOpen { .. } => locale.tf("app_check.does_not_open", &[("page", page)]),
             PageProblem::ScriptError { .. } => locale.tf("app_check.script_error", &[("page", page)]),
             PageProblem::Empty => locale.tf("app_check.empty", &[("page", page)]),
             PageProblem::DeadLink { label, .. } if label.is_empty() => locale.tf("app_check.dead_link_without_words", &[("page", page)]),
             PageProblem::DeadLink { label, .. } => locale.tf("app_check.dead_link", &[("page", page), ("link", label)]),
             PageProblem::WiderThanScreen { .. } => locale.tf("app_check.wider_than_screen", &[("page", page)]),
-        }
+            PageProblem::Layout { .. } => return None,
+        };
+        Some(said)
     }
 }
 
@@ -106,7 +138,7 @@ impl AppCheck {
 pub fn open_app_page_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: OPEN_APP_PAGE_TOOL_NAME.to_string(),
-        description: "Open one page of the project's running app and look at it: what is on it, errors, what sticks out of the screen, and a picture when you can see pictures. Changes nothing.".to_string(),
+        description: "Open one page of the project's running app and look at it: what is on it, errors, what sticks out of the screen, touches the edge of its box or lies on something else, and a picture when you can see pictures. Changes nothing.".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -148,8 +180,23 @@ mod tests {
         ];
         for (problem, builder, person) in problems {
             assert_eq!(problem.for_builder("/laporan"), builder);
-            assert_eq!(problem.for_person("Laporan", Locale::Id), person);
-            assert!(!problem.for_person("Laporan", Locale::En).contains("app_check."));
+            assert_eq!(problem.for_person("Laporan", Locale::Id).as_deref(), Some(person));
+            assert!(problem.for_person("Laporan", Locale::En).is_some_and(|said| !said.contains("app_check.")));
+        }
+    }
+
+    #[test]
+    fn a_layout_mistake_is_for_the_builder_only_and_comes_with_its_rule() {
+        let faults = [
+            (LayoutFault::TouchesTheEdge, Viewport::Desktop, "div class=\"flex p-0\" \"Pesanan\"", "/ on a computer: something touches the edge of its box, so give that box space inside: div class=\"flex p-0\" \"Pesanan\"", "space_inside"),
+            (LayoutFault::LiesOnTop, Viewport::Phone, "\"Rp 8.000\" and \"Lima potong\"", "/ on a phone: one text lies on top of another: \"Rp 8.000\" and \"Lima potong\"", "crowded_row"),
+            (LayoutFault::NoRoom, Viewport::Desktop, "ul class=\"flex\", 17px high", "/ on a computer: a list has no room left: ul class=\"flex\", 17px high", "squeezed_list"),
+        ];
+        for (fault, on, what, builder, rule) in faults {
+            let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };
+            assert_eq!(problem.for_builder("/"), builder);
+            assert_eq!(problem.for_person("Kasir", Locale::Id), None);
+            assert_eq!(crate::craft_rules::CraftRule::for_check(builder).map(|rule| rule.slug), Some(rule));
         }
     }
 }

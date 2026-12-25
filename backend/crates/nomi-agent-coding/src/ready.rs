@@ -15,6 +15,7 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::change_size::{latest_change, ChangeSize};
+use crate::designs;
 use crate::runtime::tail;
 use crate::second_look;
 
@@ -26,13 +27,13 @@ const MOST_ROUNDS: usize = 2;
 
 const APP_DOWN: &str = "Not yet: the app isn't running, so the person has nothing to open. Look at it with get_preview_url and ensure_dev_mode, fix what stops it, then call build_ready again. If you can't get it running, say what is broken in problems.";
 const CHECK_FAILED: &str = "Not yet: the last check of these files failed. Fix it, then call build_ready again. If you can't fix it, say what is broken in problems.";
-const PAGES_BROKEN: &str = "Not yet: every page was opened the way a phone does, and this doesn't work. Fix the cause of each, then call build_ready again. What you can't fix goes into problems, in the person's language.";
+const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
 
 pub fn build_ready_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: BUILD_READY_TOOL_NAME.to_string(),
-        description: "Show the person what they can open now. Call it once at the end of a build that made or added pages, when the app runs. It opens every page on a phone screen first and tells you what is broken. Not for a small change to a page that was already there.".to_string(),
+        description: "Show the person what they can open now. Call it once at the end of a build that made or added pages, when the app runs. It opens every page on a phone and a computer screen first and tells you what is broken or badly placed. Not for a small change to a page that was already there.".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -50,7 +51,8 @@ pub fn build_ready_tool_definition() -> ToolDefinition {
                     }
                 },
                 "left_out": { "type": "array", "items": { "type": "string" }, "description": "What they asked for that isn't in it yet, one short line each, in their language" },
-                "problems": { "type": "array", "items": { "type": "string" }, "description": "What is in it but doesn't work yet, one short line each, in their language. Empty when everything works" }
+                "problems": { "type": "array", "items": { "type": "string" }, "description": "What is in it but doesn't work yet, one short line each, in their language. Empty when everything works" },
+                "learned_from": { "type": "string", "description": "The letter of the design the look was built from, when Nomi gave you designs. The person never sees it" }
             },
             "required": ["pages"]
         }),
@@ -123,6 +125,9 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
         sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1 AND status IN ('planning', 'building')").bind(standing.id).execute(&mut *conn).await.map_err(|e| e.to_string())?;
         journey::mark(conn, standing.id, Moment::FirstVersion).await;
     }
+    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
+        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
+    }
     let locale = nomi_agent_core::user_locale(conn, ctx.user_id).await;
     let names = pages.iter().map(|page| page.name.as_str()).collect::<Vec<_>>().join(", ");
     let display_text = locale.tf(if problems.is_empty() { "build.ready" } else { "build.ready_except" }, &[("pages", &names), ("problems", &problems.join(", "))]);
@@ -168,13 +173,13 @@ impl Rounds {
         self.sent_back < MOST_ROUNDS
     }
 
-    async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String]) -> Result<(), sqlx::Error> {
+    async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO app_checks (project_id, turn_job_id, looked_by, problems, sent_back) VALUES ($1, $2, $3, $4, $5)")
             .bind(self.project_id)
             .bind(self.turn_job_id)
             .bind(looked_by.name())
             .bind(problems)
-            .bind(!problems.is_empty() && self.may_send_back())
+            .bind(sent_back)
             .execute(conn)
             .await
             .map(|_| ())
@@ -189,7 +194,7 @@ fn named_for_the_person(app: &AppCheck, pages: &[BuiltPage], locale: Locale) -> 
     let mut named: Vec<String> = Vec::new();
     for page in &app.pages {
         let called = pages.iter().find(|built| built.path == page.path).map(|built| built.name.as_str()).or(Some(page.title.as_str()).filter(|title| !title.is_empty())).unwrap_or(&page.path);
-        for problem in page.problems.iter().map(|problem| problem.for_person(called, locale)) {
+        for problem in page.problems.iter().filter_map(|problem| problem.for_person(called, locale)) {
             if !named.contains(&problem) {
                 named.push(problem);
             }
@@ -214,12 +219,15 @@ impl Gate<'_> {
         let turn_job_id = db.turn_job_id();
         let conn = &mut **db.conn().await.map_err(|e| e.to_string())?;
         let rounds = Rounds::of(conn, standing.id, turn_job_id).await.map_err(|e| e.to_string())?;
-        let broken: Vec<String> = app.problems().map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect();
-        rounds.note(conn, LookedBy::Browser, &broken).await.map_err(|e| e.to_string())?;
-        if !broken.is_empty() {
-            if rounds.may_send_back() {
-                return Err(listed(PAGES_BROKEN, &broken));
-            }
+        let (layout, broken): (Vec<_>, Vec<_>) = app.problems().partition(|(_, problem)| problem.is_layout());
+        let works = broken.is_empty();
+        let found: Vec<String> = broken.into_iter().chain(layout).map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect();
+        let sent_back = !found.is_empty() && if works { rounds.sent_back == 0 } else { rounds.may_send_back() };
+        rounds.note(conn, LookedBy::Browser, &found, sent_back).await.map_err(|e| e.to_string())?;
+        if sent_back {
+            return Err(listed(PAGES_NOT_RIGHT, &found));
+        }
+        if !works {
             return Ok(named_for_the_person(&app, pages, nomi_agent_core::user_locale(conn, ctx.user_id).await));
         }
         let missing = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
@@ -236,7 +244,7 @@ impl Gate<'_> {
         let asked = second_look::what_was_asked(conn, ctx.session_id).await?;
         db.rest();
         let missing = second_look::look(provider, &asked, left_out, app).await;
-        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &missing).await?;
+        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &missing, !missing.is_empty()).await?;
         Ok(missing)
     }
 }

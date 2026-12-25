@@ -223,5 +223,9 @@ async fn the_check_only_opens_this_projects_app(pool: PgPool) {
     assert!(router.check_app(me, &["/".into()]).await.unwrap_err().contains("isn't running"), "the published app is not the one to check");
 
     let visits = opened.0.lock().unwrap();
-    assert_eq!(visits.iter().map(|visit| (visit.address.as_str(), visit.viewport)).collect::<Vec<_>>(), [("https://mine.preview.test", (390, 844)), ("https://mine.preview.test", (1280, 800))]);
+    assert_eq!(
+        visits.iter().map(|visit| (visit.address.as_str(), visit.viewport, visit.second_viewport)).collect::<Vec<_>>(),
+        [("https://mine.preview.test", (390, 844), Some((1280, 640))), ("https://mine.preview.test", (1280, 800), None)],
+        "the check looks on a phone and on a low laptop"
+    );
 }

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use nomi_agent_coding::scaffolds::{default_scaffold, render_file_content};
 use nomi_sandbox::{CreateSpec, ExecOutput, PreviewUrl, ProcessHandle, ProcessStatus, ResumeSpec, SandboxError, SandboxId, SandboxInfo, SandboxProvider, SandboxState, Size};
 use nomi_server::build_runner::{AppBuildRunner, BoatBuildRunner, BuildRequest, RoutingBuildRunner};
 use nomi_settings::config::BuildRunnerKind;
@@ -93,8 +94,8 @@ impl SandboxProvider for Container {
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [stack, registry, container] = args.as_slice() else { panic!("usage: production_image <stack> <registry host> <container>") };
-    let files: Vec<(String, Vec<u8>)> = match nomi_agent_coding::scaffolds::default_scaffold(stack) {
-        Some(starter) => starter.files.into_iter().map(|f| (f.path, f.content.into_bytes())).collect(),
+    let files: Vec<(String, Vec<u8>)> = match default_scaffold(stack) {
+        Some(starter) => starter.files.into_iter().map(|f| (f.path.clone(), render_file_content(&f.path, &f.content, "App", None).into_bytes())).collect(),
         None => vec![("index.html".into(), b"<!doctype html><title>static</title><h1>Hello</h1>".to_vec())],
     };
     let snapshot = nomi_server::source_snapshot::build(Uuid::nil(), 1, &files).expect("a snapshot of the starter");

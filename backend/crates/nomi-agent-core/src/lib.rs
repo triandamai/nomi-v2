@@ -26,6 +26,7 @@ pub mod journey;
 pub mod video_runtime;
 pub mod design_artifact;
 pub mod design_images;
+pub mod design_library;
 pub mod design_brief;
 pub mod design_directions;
 pub mod design_draft;

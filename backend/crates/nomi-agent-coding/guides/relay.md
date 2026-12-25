@@ -17,7 +17,7 @@ nomi/
   migrations/
     0001_init.sql      # plain SQL, numbered, applied in order, once
     0002_orders.sql
-src/lib/nomi.ts        # the client (you write it, once)
+src/lib/nomi.ts        # the client (already there in a project that started with a database)
 src/lib/nomi.types.ts  # written by Nomi after every migration: never edit it
 ```
 

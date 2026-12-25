@@ -6,7 +6,7 @@ import { preparePicture, type PreparedPicture } from './prepare-picture.ts';
 
 const AT_ONCE = 6;
 
-export type BundleRef = RefLabels & {
+export type BundleRef = Omit<RefLabels, 'uses'> & {
 	id: string;
 	title: string;
 	maker: string;

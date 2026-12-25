@@ -10,7 +10,7 @@ const suite = process.env.REFS_TEST_DATABASE_URL ? describe : describe.skip;
 suite('a reference', () => {
 	let db: TestDb;
 	let personId: number;
-	const edit: RefEdit = { title: 'Kopi Temurun', take: 'The farmer is the hero.', skip: '', kind: 'packaging', styles: ['drawn'], topics: ['coffee'], moves: [], subject: 'food', character: 'crafted' };
+	const edit: RefEdit = { title: 'Kopi Temurun', take: 'The farmer is the hero.', skip: '', kind: 'packaging', styles: ['drawn'], topics: ['coffee'], moves: [], uses: [], subject: 'food', character: 'crafted', readable: '', note: '' };
 
 	beforeAll(async () => {
 		db = await openTestDb();

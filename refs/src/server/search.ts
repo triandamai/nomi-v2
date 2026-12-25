@@ -23,7 +23,7 @@ export type CategoryCounts = Record<GroupKey, Record<string, number>>;
 
 type Condition = postgres.PendingQuery<postgres.Row[]>;
 
-const LISTS = ['styles', 'topics', 'moves'] as const;
+const LISTS = ['styles', 'topics', 'moves', 'uses'] as const;
 const isList = (group: GroupKey): group is (typeof LISTS)[number] => (LISTS as readonly string[]).includes(group);
 
 function groupCondition(group: GroupKey, values: string[]): Condition {
