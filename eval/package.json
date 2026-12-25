@@ -23,6 +23,7 @@
     "bench:sora": "node cli.mjs --suite sora-fast --mode live --replicates 3 --judge",
     "bench:sora:full": "node cli.mjs --suite sora-full --mode live --replicates 3 --judge",
     "journey:live": "node cli.mjs --suite journey --mode live",
+    "journey:gate": "node cli.mjs --suite journey --mode live --baseline baselines/journey.json --fail-on-regression",
     "load": "node load/run.mjs",
     "examples:live": "node cli.mjs --suite examples --mode live",
     "stack:up": "docker compose -f docker-compose.yml up -d --wait",
