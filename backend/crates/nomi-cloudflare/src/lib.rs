@@ -447,6 +447,20 @@ impl<'a> CloudflareClient<'a> {
         }
     }
 
+    /// Routes `<slug>.<base domain>` to an app hosted outside Cloudflare, or says it's offline.
+    /// `false` when there's no routing table to write to.
+    pub async fn put_app_origin(&self, slug: &str, origin: &str, offline: bool) -> Result<bool, CloudflareError> {
+        let Some(kv_id) = self.config.kv_namespace_id.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(false);
+        };
+        let route = if offline { json!({ "origin": origin, "offline": true }) } else { json!({ "origin": origin }) };
+        self.kv_put(kv_id, &format!("app:{slug}"), &route).await.map(|_| true)
+    }
+
+    pub async fn delete_app_origin(&self, slug: &str) -> Result<(), CloudflareError> {
+        self.set_app_offline(slug, false).await
+    }
+
     /// Writes `domain:<hostname> -> {"slug": slug}` into KV `APP_ROUTES` so `cf-app-router`
     /// dispatches traffic for the custom domain to the app's User Worker.
     pub async fn put_domain_route(&self, hostname: &str, slug: &str) -> Result<(), CloudflareError> {
@@ -1345,5 +1359,23 @@ mod tests {
         assert_eq!(MetricsRange::parse("1h"), Some(MetricsRange::Hour));
         assert_eq!(MetricsRange::parse("7d"), Some(MetricsRange::Week));
         assert_eq!(MetricsRange::parse("30d"), None);
+    }
+
+    #[tokio::test]
+    async fn an_app_hosted_elsewhere_is_routed_to_its_origin() {
+        let server = MockServer::start().await;
+        let mut cfg = CloudflareAppsConfig::new("acc-123", "cf-token", "ns").with_api_base(server.uri());
+        let key = "/accounts/acc-123/storage/kv/namespaces/kv-999/values/app%3Akopi";
+        for offline in [json!({ "origin": "https://kopi.a.run.app" }), json!({ "origin": "https://kopi.a.run.app", "offline": true })] {
+            Mock::given(method("PUT")).and(path(key)).and(wiremock::matchers::body_json(offline)).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "success": true }))).expect(1).mount(&server).await;
+        }
+        Mock::given(method("DELETE")).and(path(key)).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "success": true }))).expect(1).mount(&server).await;
+        let http = reqwest::Client::new();
+        assert!(!CloudflareClient::new(&http, &cfg).put_app_origin("kopi", "https://kopi.a.run.app", false).await.unwrap(), "no routing table, nothing routed");
+        cfg.kv_namespace_id = Some("kv-999".into());
+        let client = CloudflareClient::new(&http, &cfg);
+        assert!(client.put_app_origin("kopi", "https://kopi.a.run.app", false).await.unwrap());
+        assert!(client.put_app_origin("kopi", "https://kopi.a.run.app", true).await.unwrap());
+        client.delete_app_origin("kopi").await.unwrap();
     }
 }

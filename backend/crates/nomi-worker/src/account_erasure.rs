@@ -193,6 +193,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("project_versions", "user_id", WHO_DID_IT),
     keep("project_secrets", "updated_by", WHO_DID_IT),
     keep("project_domains", "created_by", WHO_DID_IT),
+    keep("project_databases", "created_by", WHO_DID_IT),
     keep("agent_permissions", "decided_by", WHO_DID_IT),
     keep("publish_requests", "requested_by", "a living workspace's project history (the erased projects' go with them)"),
     keep("publish_requests", "decided_by", WHO_DID_IT),
@@ -303,7 +304,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step(
         "erasure_cleanups",
         "INSERT INTO erasure_cleanups (kind, target) SELECT 'project_prefix', v.prefix FROM erase_projects e, \
-         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
+         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('artifacts/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
     ),
     step(
         "erasure_cleanups",
@@ -693,6 +694,9 @@ mod tests {
     fn project_files_are_queued_under_the_prefixes_projects_use() {
         let queued = ERASE_STEPS.iter().find(|s| s.sql.contains("'project_prefix'")).unwrap();
         assert!(queued.sql.contains(&format!("'{}/' || e.id::text", nomi_agent_coding::files::VERSION_BLOBS_PREFIX)));
+        for prefix in ["publishes", "artifacts"] {
+            assert!(queued.sql.contains(&format!("'{prefix}/' || e.id::text")), "{prefix}");
+        }
     }
 
     #[test]

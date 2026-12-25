@@ -302,20 +302,31 @@ pub async fn delete(
     Path(project_id): Path<Uuid>,
 ) -> Result<StatusCode, Refused> {
     require_admin(&claims, AREA, "manage").or_else(|_| require_admin(&claims, "user", "manage"))?;
-    let deleted = sqlx::query("DELETE FROM projects WHERE id = $1")
-        .bind(project_id)
-        .execute(&state.pool)
-        .await
-        .map_err(failed("failed to delete project"))?;
+    // What it has outside the database is queued with it, for the workers to remove: its Shipyard
+    // app and stored files here, its app on any other host by the table's own trigger.
+    let mut tx = state.pool.begin().await.map_err(failed("failed to delete project"))?;
+    sqlx::query(
+        "INSERT INTO erasure_cleanups (kind, target, org_key) \
+         SELECT 'shipyard_app', shipyard_app, org_id::text FROM projects WHERE id = $1 AND shipyard_app IS NOT NULL",
+    )
+    .bind(project_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(failed("failed to delete project"))?;
+    sqlx::query(
+        "INSERT INTO erasure_cleanups (kind, target) SELECT 'project_prefix', v.prefix FROM projects p, \
+         LATERAL (VALUES (p.id::text), ('publishes/' || p.id::text), ('artifacts/' || p.id::text), ($2 || '/' || p.id::text)) v(prefix) WHERE p.id = $1",
+    )
+    .bind(project_id)
+    .bind(nomi_agent_coding::files::VERSION_BLOBS_PREFIX)
+    .execute(&mut *tx)
+    .await
+    .map_err(failed("failed to delete project"))?;
+    let deleted = sqlx::query("DELETE FROM projects WHERE id = $1").bind(project_id).execute(&mut *tx).await.map_err(failed("failed to delete project"))?;
     if deleted.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "no such project"));
     }
-    if let Err(e) = state.project_storage.delete_prefix(&project_id.to_string()).await {
-        tracing::warn!(error = %e, %project_id, "admin projects: failed to clean project files");
-    }
-    if let Err(e) = state.project_storage.delete_prefix(&format!("publishes/{project_id}")).await {
-        tracing::warn!(error = %e, %project_id, "admin projects: failed to clean project publish bundles");
-    }
+    tx.commit().await.map_err(failed("failed to delete project"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

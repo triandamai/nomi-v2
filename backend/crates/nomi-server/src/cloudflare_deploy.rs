@@ -114,7 +114,7 @@ pub async fn ensure_cf_slug(pool: &PgPool, target: &ProjectTarget) -> Result<Str
 
         let updated = sqlx::query(
             "UPDATE projects SET cf_script_name = $2, deploy_provider = 'cloudflare', updated_at = now() \
-             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
         )
         .bind(target.id)
         .bind(&candidate)
@@ -761,7 +761,7 @@ pub async fn check_subdomain(
     base_domain: Option<&str>,
 ) -> Result<Value, ApiError> {
     let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2))",
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2 OR cloud_run_service = $2))",
     )
     .bind(project_id)
     .bind(name)
@@ -786,7 +786,7 @@ pub async fn check_subdomain(
         ));
         if cand.len() <= 63 {
             let cand_taken: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1)",
+                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1 OR cloud_run_service = $1)",
             )
             .bind(&cand)
             .fetch_one(pool)
@@ -910,7 +910,7 @@ pub(crate) async fn rename_subdomain(
 
     let updated = sqlx::query(
         "UPDATE projects SET cf_script_name = $2, updated_at = now() \
-         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
     )
     .bind(target.id)
     .bind(new_slug)
