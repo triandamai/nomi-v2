@@ -153,6 +153,22 @@ describe('MemberStore actions', () => {
 			expect([opening.text, store.submitError?.kind]).toEqual([null, 'error']);
 		});
 
+		it('an answer that cannot be read lets go of the opening screen and says so', async () => {
+			vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<!doctype html><title>524</title>', { status: 524 })));
+			mocks.deserialize.mockImplementationOnce((text: string) => JSON.parse(text));
+			const store = new MemberStore(baseData);
+			expect(await store.startNewApp('web', ASKED)).toBe(false);
+			expect([opening.text, store.streaming, store.submitError?.kind]).toEqual([null, false, 'error']);
+		});
+
+		it('a connection that drops halfway lets go of the opening screen too', async () => {
+			const broken = new Response(new ReadableStream({ pull: (stream) => stream.error(new TypeError('network error')) }));
+			vi.stubGlobal('fetch', vi.fn().mockResolvedValue(broken));
+			const store = new MemberStore(baseData);
+			expect(await store.startNewApp('web', ASKED)).toBe(false);
+			expect([opening.text, store.submitError?.kind]).toEqual([null, 'error']);
+		});
+
 		it('sends the mode along only when it is Plan', async () => {
 			const sent: (FormDataEntryValue | null)[] = [];
 			vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: FormData }) => (sent.push(init.body.get('mode')), new Response(''))));
