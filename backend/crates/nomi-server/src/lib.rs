@@ -29,6 +29,8 @@ pub mod problem;
 pub mod mcp_ops;
 pub mod project_ops;
 pub mod public_url;
+pub mod publish_check;
+mod publish_data;
 pub mod project_relays;
 pub mod relay_backend;
 pub mod relay_connection;

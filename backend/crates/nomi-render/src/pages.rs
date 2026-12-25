@@ -38,6 +38,8 @@ pub struct PageLook {
     #[serde(skip)]
     pub left_the_app: bool,
     #[serde(skip)]
+    pub landed_elsewhere: bool,
+    #[serde(skip)]
     pub picture: Option<Vec<u8>>,
     pub status: Option<u16>,
     pub title: String,
@@ -48,6 +50,8 @@ pub struct PageLook {
     pub wider_by: f64,
     pub sticks_out: Vec<String>,
     pub links: Vec<PageLink>,
+    pub landed_on: String,
+    pub asks_to_sign_in: bool,
 }
 
 const LISTEN_JS: &str = r#"(() => {
@@ -97,6 +101,8 @@ const LOOK_JS: &str = r#"(async () => {
         const to = url.pathname + url.search;
         if (!links.has(to)) links.set(to, (link.innerText || link.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40));
     }
+    const fields = [...document.querySelectorAll('input, textarea, select')].filter((el) => el.type !== 'hidden' && shown(el));
+    const forAnAccount = (el) => el.type === 'email' || ['email', 'username', 'one-time-code'].includes(el.autocomplete);
     const opened = performance.getEntriesByType('navigation')[0];
     return {
         status: opened && opened.responseStatus ? opened.responseStatus : null,
@@ -108,6 +114,8 @@ const LOOK_JS: &str = r#"(async () => {
         wider_by: Math.max(0, wide),
         sticks_out: deepest.slice(0, 3).map(name),
         links: [...links].slice(0, 40).map(([to, label]) => ({ to, label })),
+        landed_on: location.pathname,
+        asks_to_sign_in: fields.some((el) => el.type === 'password') || (fields.length <= 3 && fields.some(forAnAccount) && read().length < 600),
     };
 })()"#;
 
@@ -161,7 +169,8 @@ async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool,
     };
     let look: PageLook = serde_json::from_value(seen).map_err(|e| RenderError::Failed(format!("the page couldn't be read: {e}")))?;
     let picture = if picture { page.screenshot_png_scaled(width, height, 1.0).await.ok() } else { None };
-    Ok(PageLook { path: here.path, asked_for, picture, ..look })
+    let landed_elsewhere = without_query(&look.landed_on) != without_query(target.path());
+    Ok(PageLook { path: here.path, asked_for, picture, landed_elsewhere, ..look })
 }
 
 #[cfg(test)]
@@ -211,6 +220,22 @@ mod tests {
         assert!(by("/menu").wider_by > 300.0, "{:?}", by("/menu"));
         assert!(by("/menu").sticks_out[0].contains("div.lebar") && by("/menu").sticks_out[0].contains("Es kopi susu"), "{:?}", by("/menu").sticks_out);
         assert_eq!(by("/laporan").status, Some(500));
+    }
+
+    #[tokio::test]
+    async fn a_page_behind_a_sign_in_says_so() {
+        let server = app(&[
+            ("/laporan", 200, "<script>location.replace('/masuk')</script>"),
+            ("/masuk", 200, "<h1>Masuk</h1><form><input type='email'><button>Kirim kode</button></form>"),
+            ("/pesanan", 200, "<form><input type='password'></form>"),
+            ("/stok/", 200, "<h1>Stok hari ini</h1><input type='search'><input type='hidden' name='email'>"),
+            ("/pesan", 200, "<h1>Pesan kopi</h1><input name='nama'><input type='tel'><input type='email'><textarea></textarea>"),
+        ])
+        .await;
+        Mock::given(path("/stok")).respond_with(ResponseTemplate::new(308).insert_header("location", "/stok/")).mount(&server).await;
+        let Some(looks) = visit(&server, &["/laporan", "/masuk", "/pesanan", "/stok", "/pesan"], 0).await else { return };
+        let told: Vec<(&str, bool, bool)> = looks.iter().map(|look| (look.path.as_str(), look.landed_elsewhere, look.asks_to_sign_in)).collect();
+        assert_eq!(told, [("/laporan", true, true), ("/masuk", false, true), ("/pesanan", false, true), ("/stok", false, false), ("/pesan", false, false)]);
     }
 
     #[tokio::test]

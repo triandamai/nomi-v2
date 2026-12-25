@@ -312,6 +312,16 @@ app_check:
   dead_link: "The link \"%{link}\" on %{page} doesn't open anything yet"
   dead_link_without_words: "A link on %{page} doesn't open anything yet"
   wider_than_screen: "%{page} is wider than a phone screen"
+publish_check:
+  table_read: "Anyone can read the %{table} table"
+  table_change: "Anyone can change the %{table} table"
+  table_read_and_change: "Anyone can read and change the %{table} table"
+  table_read_with_account: "Anyone who makes an account can read the %{table} table"
+  table_change_with_account: "Anyone who makes an account can change the %{table} table"
+  named_secret: "The secret key %{name} can be seen by anyone who opens the app"
+  secret: "A secret key can be seen by anyone who opens the app"
+  page_open: "%{page} opens without signing in"
+  not_looked_at: "Couldn't be checked because the preview isn't running"
 build:
   verified: "✓ Checked on the final files"
   failing: "✗ Not working yet"

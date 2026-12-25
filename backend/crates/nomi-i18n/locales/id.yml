@@ -312,6 +312,16 @@ app_check:
   dead_link: "Tautan \"%{link}\" di %{page} belum membuka apa-apa"
   dead_link_without_words: "Ada tautan di %{page} yang belum membuka apa-apa"
   wider_than_screen: "%{page} lebih lebar dari layar HP"
+publish_check:
+  table_read: "Tabel %{table} bisa dibaca semua orang"
+  table_change: "Tabel %{table} bisa diubah semua orang"
+  table_read_and_change: "Tabel %{table} bisa dibaca dan diubah semua orang"
+  table_read_with_account: "Tabel %{table} bisa dibaca siapa saja yang membuat akun"
+  table_change_with_account: "Tabel %{table} bisa diubah siapa saja yang membuat akun"
+  named_secret: "Kunci rahasia %{name} bisa dilihat siapa saja yang membuka aplikasinya"
+  secret: "Ada kunci rahasia yang bisa dilihat siapa saja yang membuka aplikasinya"
+  page_open: "%{page} terbuka tanpa masuk dulu"
+  not_looked_at: "Belum bisa diperiksa karena pratinjaunya sedang tidak menyala"
 build:
   verified: "✓ Sudah dicek pada file terakhir"
   failing: "✗ Belum berjalan"

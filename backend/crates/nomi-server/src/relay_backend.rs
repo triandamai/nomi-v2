@@ -1171,6 +1171,7 @@ pub(crate) async fn prepare_for_publish(
     user_id: Uuid,
     environment: &str,
     agent: Option<&str>,
+    data_tables: &[String],
 ) -> Result<Option<String>, String> {
     if environment != PRODUCTION {
         return Ok(None);
@@ -1210,7 +1211,7 @@ pub(crate) async fn prepare_for_publish(
     let files = crate::routes::deploy::project_files(state, project_id).await.map_err(|(_, message)| message)?;
     let has_functions = files.iter().any(|(path, _)| path.starts_with("nomi/functions/"));
     project_relays::begin(pool, &settings_key, project_id, PRODUCTION, &new_control_key(), DEFAULT_RELAY_VERSION).await?;
-    let agent = agent.map(str::to_string);
+    let (agent, data_tables) = (agent.map(str::to_string), data_tables.to_vec());
     tokio::spawn(async move {
         let deps = Deps { pool: handle.pool(), http: handle.http_client(), shipyard: &handle.config, settings_key: &settings_key };
         run(&deps, project_id, PRODUCTION, has_functions).await;
@@ -1218,7 +1219,7 @@ pub(crate) async fn prepare_for_publish(
         if !ready {
             return; // `run` already said why.
         }
-        if let Err((_, message)) = crate::routes::deploy::start_publish(&handle, project_id, user_id, PRODUCTION, agent.as_deref()).await {
+        if let Err((_, message)) = crate::routes::deploy::start_publish(&handle, project_id, user_id, PRODUCTION, agent.as_deref(), &data_tables).await {
             tracing::warn!(%project_id, %message, "the publish after the backend was set up didn't start");
             crate::shipyard::notify_admins(deps.pool, project_id, "backend_failed", &message).await;
         }

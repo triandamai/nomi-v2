@@ -399,7 +399,7 @@ fn kept_inside(path: &str) -> bool {
     hidden || runs_on_the_server || about_the_project
 }
 
-fn percent_decoded(path: &str) -> String {
+pub(crate) fn percent_decoded(path: &str) -> String {
     let mut out = Vec::with_capacity(path.len());
     let mut left = path.as_bytes();
     while let [byte, rest @ ..] = left {

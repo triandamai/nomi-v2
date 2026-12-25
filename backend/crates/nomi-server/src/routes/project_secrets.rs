@@ -14,6 +14,7 @@ use nomi_auth::extractor::AuthClaims;
 use nomi_shipyard::ShipyardError;
 
 use crate::app::AppState;
+use crate::publish_check::browser_code::{fingerprint, worth_guarding};
 use crate::routes::deploy::{client, ensure_error, internal, project_role, require_admin, shipyard_error, target, ApiError};
 
 const MAX_NAME: usize = 64;
@@ -177,12 +178,13 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
     }
 
     sqlx::query(
-        "INSERT INTO project_secrets (project_id, name, updated_by) VALUES ($1, $2, $3) \
-         ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, updated_at = now()",
+        "INSERT INTO project_secrets (project_id, name, updated_by, fingerprint) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, fingerprint = $4, updated_at = now()",
     )
     .bind(project_id)
     .bind(name)
     .bind(user_id)
+    .bind(settings_key.filter(|_| worth_guarding(name, value)).map(|key| fingerprint(&key, value)))
     .execute(state.pool())
     .await
     .map_err(internal("failed to save the secret"))?;

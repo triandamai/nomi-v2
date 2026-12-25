@@ -43,7 +43,8 @@ pub fn build_ready_tool_definition() -> ToolDefinition {
                         "type": "object",
                         "properties": {
                             "name": { "type": "string", "description": "What the page is called in the app, in the person's language" },
-                            "path": { "type": "string", "description": "Its address in the app, like /laporan" }
+                            "path": { "type": "string", "description": "Its address in the app, like /laporan" },
+                            "private": { "type": "boolean", "description": "True when only someone signed in may see it, like a report or the list of orders. Before publishing, Nomi opens these without signing in and stops when it can see what is in them" }
                         },
                         "required": ["name", "path"]
                     }
@@ -65,7 +66,7 @@ fn pages(input: &Value) -> Result<Vec<BuiltPage>, String> {
     let text = |page: &Value, field: &str| page.get(field).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
     let named = input.get("pages").and_then(Value::as_array).into_iter().flatten().filter_map(|page| {
         let path = text(page, "path")?;
-        Some(BuiltPage { name: text(page, "name")?, path: page_path(&path) })
+        Some(BuiltPage { name: text(page, "name")?, path: page_path(&path), private: page.get("private").and_then(Value::as_bool).unwrap_or(false) })
     });
     let pages: Vec<BuiltPage> = named.take(MOST_PAGES).collect();
     if pages.is_empty() {

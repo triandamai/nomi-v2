@@ -1553,6 +1553,10 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::showcase::get).put(crate::routes::showcase::put),
         )
         .route(
+            "/api/projects/:id/deploy/check",
+            get(crate::publish_check::get),
+        )
+        .route(
             "/api/projects/:id/deploy/publish",
             post(crate::routes::deploy::publish),
         )

@@ -287,7 +287,8 @@ pub async fn resolve(
     }
 
     let publish_id = if req.action == Action::Approve {
-        match begin_publish(&state, project_id, claims.sub, &request.environment, None).await? {
+        match begin_publish(&state, project_id, claims.sub, &request.environment, None, &[]).await? {
+            Started::NotSafe(not_ready) => return Err((StatusCode::CONFLICT, not_ready.check.said())),
             Started::Publishing(row) => Some(row.id),
             // The app's backend is set up first; the publish follows by itself.
             Started::Preparing(_) => None,

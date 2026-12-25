@@ -59,6 +59,15 @@ impl AppPages {
         self.visit(AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), linked_pages: LINKED_PAGES, pictures: PICTURES }).await
     }
 
+    pub async fn as_a_stranger(&self, ctx: CodeContext, paths: &[String]) -> Result<Vec<PageLook>, String> {
+        let paths = std::iter::once("/".to_string()).chain(paths.iter().map(|path| page_path(path))).collect();
+        let mut looks = self.opener.open(AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), linked_pages: 0, pictures: 0 }).await?;
+        if looks.first().is_none_or(asks_who_you_are) {
+            return Err(NOT_OPENED_HERE.to_string());
+        }
+        Ok(looks.split_off(1))
+    }
+
     async fn address(&self, ctx: CodeContext) -> Result<String, String> {
         let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
         verify_project_access(&mut conn, ctx).await?;
