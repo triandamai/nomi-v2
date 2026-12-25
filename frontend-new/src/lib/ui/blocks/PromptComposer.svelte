@@ -3,6 +3,8 @@
 	import { ArrowUp, Check, Globe, MessageSquare, Mic, Paperclip, Plus, Presentation, Square, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Popover from '../primitives/Popover.svelte';
+	import type { BuildMode } from '$lib/adapters/build';
+	import BuildModePicker from './BuildModePicker.svelte';
 	import ModelPicker, { type ModelOption, type ModelPickerLabels, type ThinkingLevel } from './ModelPicker.svelte';
 
 	export type ComposerMode = 'auto' | 'web' | 'presentation' | 'chat';
@@ -18,6 +20,7 @@
 		chat?: string;
 		voiceAria?: string;
 		buildApp?: string;
+		planApp?: string;
 		createDeck?: string;
 		askNomi?: string;
 		stop?: string;
@@ -27,6 +30,8 @@
 	type Props = {
 		value?: string;
 		mode?: ComposerMode;
+		plans?: boolean;
+		buildMode?: BuildMode;
 		streaming?: boolean;
 		running?: boolean;
 		compact?: boolean;
@@ -52,12 +57,14 @@
 		onkeydown?: (event: KeyboardEvent) => void;
 		onManageKeys?: () => void;
 		onstop?: () => void;
-		onsubmit?: (payload: { text: string; mode: ComposerMode }) => void;
+		onsubmit?: (payload: { text: string; mode: ComposerMode; buildMode?: BuildMode }) => void;
 	};
 
 	let {
 		value = $bindable(''),
 		mode = $bindable<ComposerMode>('auto'),
+		plans = false,
+		buildMode = $bindable<BuildMode>('build'),
 		streaming = false,
 		running = false,
 		compact = false,
@@ -88,9 +95,12 @@
 
 	let toolsOpen = $state(false);
 
+	const choosesMode = $derived(plans && mode === 'web');
 	const ctaLabel = $derived(
 		mode === 'web'
-			? (labels.buildApp ?? 'Build app')
+			? choosesMode && buildMode === 'plan'
+				? (labels.planApp ?? 'Make a plan')
+				: (labels.buildApp ?? 'Build app')
 			: mode === 'presentation'
 				? (labels.createDeck ?? 'Create deck')
 				: (labels.askNomi ?? 'Ask Nomi'),
@@ -113,7 +123,7 @@
 	function handleSubmit() {
 		const clean = value.trim();
 		if (!clean || isActive || disabled) return;
-		onsubmit?.({ text: clean, mode });
+		onsubmit?.({ text: clean, mode, ...(choosesMode && { buildMode }) });
 		if (clearOnSubmit) value = '';
 	}
 
@@ -320,6 +330,7 @@
 						{/if}
 					</div>
 
+					{#if choosesMode}<BuildModePicker value={buildMode} onchange={(next) => (buildMode = next)} />{/if}
 					<ModelPicker
 						{models}
 						loading={modelsLoading}

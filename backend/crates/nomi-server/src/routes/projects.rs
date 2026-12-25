@@ -112,6 +112,7 @@ pub struct ListProjectsResponse {
     /// The domain published apps are addressed under (Admin → Configuration → Domains), so the
     /// page can say where a new project will live; null when none is set.
     pub base_domain: Option<String>,
+    pub new_build_order: &'static str,
 }
 
 fn internal(context: &'static str) -> impl Fn(sqlx::Error) -> (StatusCode, &'static str) {
@@ -159,7 +160,7 @@ pub async fn list_projects(
         None => project_org(&state.pool, claims.sub).await.map_err(internal("failed to list projects"))?,
     };
     let Some(org_id) = org_id else {
-        return Ok(Json(ListProjectsResponse { org_id: None, projects: Vec::new(), base_domain: crate::configuration::apps_base_domain().await }));
+        return Ok(Json(list_response(None, Vec::new()).await));
     };
 
     let mut projects: Vec<ProjectSummary> =
@@ -173,7 +174,16 @@ pub async fn list_projects(
         tracing::warn!(error = %e, "failed to load the projects' build progress");
     }
 
-    Ok(Json(ListProjectsResponse { org_id: Some(org_id), projects, base_domain: crate::configuration::apps_base_domain().await }))
+    Ok(Json(list_response(Some(org_id), projects).await))
+}
+
+async fn list_response(org_id: Option<Uuid>, projects: Vec<ProjectSummary>) -> ListProjectsResponse {
+    ListProjectsResponse {
+        org_id,
+        projects,
+        base_domain: crate::configuration::apps_base_domain().await,
+        new_build_order: nomi_settings::config::new_project_build_order().await,
+    }
 }
 
 #[derive(Serialize)]

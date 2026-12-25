@@ -215,7 +215,7 @@ export type ProjectSummary = {
 	live_status?: 'up' | 'down' | null;
 };
 /** `org_id` is the workspace shown, null until one is chosen; `base_domain` where apps go live. */
-export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null };
+export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null; new_build_order?: BuildOrder };
 
 /** `GET /api/home`: what Home's Today strip sums up (each list holds at most four). */
 export type HomeSummary = {

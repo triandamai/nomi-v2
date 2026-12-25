@@ -6928,5 +6928,14 @@
 	"waiting_after": "Waits until this work is finished",
 	"waiting_taken": "{name} has this now",
 	"waiting_back": "Take back",
-	"queue_now": "Do it now"
+	"queue_now": "Do it now",
+	"mode_aria": "How Koda works on it",
+	"mode_build": "Build",
+	"mode_build_detail": "Koda starts on it right away",
+	"mode_plan": "Plan",
+	"mode_plan_detail": "Agree on the plan first, then it gets built",
+	"mode_plan_note": "Plan mode: the app doesn’t change",
+	"mode_now_build": "Build mode",
+	"mode_now_plan": "Plan mode",
+	"home_plan_app": "Make a plan"
 }

@@ -67,3 +67,38 @@ describe('writing while Koda works', () => {
 		await expect.element(page.getByRole('button', { name: m.reply_stop() })).toBeVisible();
 	});
 });
+
+describe('Build or Plan in the box', () => {
+	it('says the app stays as it is in Plan, and passes the choice on', async () => {
+		const onchange = vi.fn();
+		const { view } = await draw({ busy: false, mode: { value: 'build', onchange } });
+		await expect.element(page.getByText(m.mode_plan_note())).not.toBeInTheDocument();
+		await page.getByRole('button', { name: m.mode_aria() }).click();
+		await page.getByRole('menuitemradio', { name: m.mode_plan() }).click();
+		expect(onchange).toHaveBeenCalledExactlyOnceWith('plan');
+		await view.rerender({ mode: { value: 'plan', onchange } } as never);
+		await expect.element(page.getByText(m.mode_plan_note())).toBeVisible();
+	});
+
+	it('offers no next step for a plan while Koda works: it waits for its own turn', async () => {
+		const { onsend, field } = await draw({ mode: { value: 'plan', onchange: vi.fn() } });
+		await field.fill('Rencanakan stok');
+		expect(document.querySelector(`[aria-label="${m.send_when()}"]`)).toBeNull();
+		await userEvent.keyboard('{Enter}');
+		expect(onsend).toHaveBeenCalledExactlyOnceWith('Rencanakan stok', 'after');
+	});
+
+	it.each([['pill', 320], ['stacked', 320], ['stacked', 288]] as const)('keeps every button inside the %s box at %i wide', async (layout, width) => {
+		const { target } = await draw({ layout, phone: true, mode: { value: 'plan', onchange: vi.fn() } });
+		await page.viewport(width, 568);
+		target.style.cssText = `width:${width}px;margin-top:220px`;
+		const inner = target.querySelector('[data-nv-composer-inner]')!.getBoundingClientRect();
+		const buttons = [...target.querySelectorAll('button')].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0).sort((a, b) => a.left - b.left);
+		for (const one of buttons) {
+			expect(one.left).toBeGreaterThanOrEqual(inner.left);
+			expect(one.right).toBeLessThanOrEqual(inner.right);
+		}
+		const row = buttons.filter((one) => Math.abs(one.top + one.height / 2 - (buttons.at(-1)!.top + buttons.at(-1)!.height / 2)) < 12);
+		row.slice(1).forEach((one, index) => expect(one.left).toBeGreaterThanOrEqual(row[index].right - 1));
+	});
+});

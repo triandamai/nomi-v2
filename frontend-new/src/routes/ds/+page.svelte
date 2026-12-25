@@ -30,6 +30,7 @@
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
 	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
@@ -119,6 +120,7 @@
 	let demoDialogOpen = $state(false);
 	let demoPopoverOpen = $state(false);
 	let demoWhen = $state('next');
+	let demoBuildMode = $state<'build' | 'plan'>('build');
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
 	let demoCanvasMode = $state<CanvasMode>('select');
@@ -663,6 +665,7 @@
 								>
 									{#snippet trigger()}<span>{demoWhen === 'next' ? 'Next' : 'After this'}</span>{/snippet}
 								</ChoiceMenu>
+								<BuildModePicker value={demoBuildMode} onchange={(mode) => (demoBuildMode = mode)} />
 								<Button variant="secondary" onclick={() => pushToast('Published v3', 'Live at warung-kopi.nomi.build')}>
 									<span>Fire toast</span>
 								</Button>

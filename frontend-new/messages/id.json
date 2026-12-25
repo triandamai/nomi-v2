@@ -6928,5 +6928,14 @@
 	"waiting_after": "Menunggu yang ini selesai",
 	"waiting_taken": "{name} sudah ambil ini",
 	"waiting_back": "Tarik lagi",
-	"queue_now": "Kerjakan sekarang"
+	"queue_now": "Kerjakan sekarang",
+	"mode_aria": "Cara Koda mengerjakannya",
+	"mode_build": "Build",
+	"mode_build_detail": "Koda langsung mengerjakan",
+	"mode_plan": "Plan",
+	"mode_plan_detail": "Sepakati rencananya dulu, baru dibangun",
+	"mode_plan_note": "Mode Plan: aplikasi tidak diubah",
+	"mode_now_build": "Mode Build",
+	"mode_now_plan": "Mode Plan",
+	"home_plan_app": "Buat rencana"
 }

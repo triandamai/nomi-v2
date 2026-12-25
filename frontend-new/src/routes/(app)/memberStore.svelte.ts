@@ -55,6 +55,7 @@ export type MemberData = {
 	projectsWorkspace: { id: string; name: string } | null;
 	threads: SidebarThread[];
 	projects: ProjectSummary[];
+	plans?: boolean;
 	models: ModelOptions;
 	showcase: { items: ShowcaseApp[]; failed: boolean };
 	crew: { agent?: CrewId; look?: CrewId; shape?: AgentShapeName; tone?: AgentTone; agentType?: string; isOwn?: boolean; name: string; role: string; state?: string }[];
@@ -161,6 +162,7 @@ export class MemberStore {
 
 	uploads: ComposerUploads;
 	uploadNote = $state('');
+	plans = $state(false);
 	submitError = $state<{ kind: 'offline' | 'error'; title: string; detail?: string } | null>(null);
 
 	searching = $state(false);
@@ -186,6 +188,7 @@ export class MemberStore {
 
 	sync(data: MemberData) {
 		this.data = data;
+		this.plans = data.plans ?? false;
 		this.theme = data.theme;
 		this.streamLoading = data.streamLoading;
 		this.person = {

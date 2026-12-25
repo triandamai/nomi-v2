@@ -738,7 +738,7 @@
 		);
 		const joining = Boolean(options.when) && working;
 		if (!joining) turn = turnSent(turn, Date.now());
-		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken }>(`${api}/messages`, { method: 'POST', body: { text, when: options.when } });
+		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean; taken?: Taken }>(`${api}/messages`, { method: 'POST', body: { text, when: options.when, mode: build?.mode } });
 		if (result.ok) {
 			if (joining && result.data.taken === 'now') turn = turnSent(turn, Date.now());
 			pending = pending.filter((item) => item.key !== local.key);
@@ -2857,6 +2857,7 @@
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
 				whileBusy={build ? 'choose' : 'block'}
+				mode={build ? { value: build.mode, onchange: build.setMode } : undefined}
 				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
@@ -2890,6 +2891,7 @@
 				notice={warning ? modelFix : undefined}
 				onattach={() => picker?.click()}
 				whileBusy={build ? 'choose' : 'block'}
+				mode={build ? { value: build.mode, onchange: build.setMode } : undefined}
 				onsend={(text, when) => (answering ? answer(text) : submit(text, undefined, when))}
 				onstop={stop}
 				onmodel={(key) => void useModel(key)}

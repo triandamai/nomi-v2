@@ -147,4 +147,38 @@ describe('PromptComposer', () => {
 		expect(mobHost.scrollWidth).toBeLessThanOrEqual(mobHost.clientWidth);
 		mobHost.remove();
 	});
+
+	it('offers Build or Plan only for an app, and starts in Build', async () => {
+		await page.viewport(900, 720);
+		const onsubmit = vi.fn();
+		await render(PromptComposer, { target: inRoot(), props: { plans: true, labels: { planApp: 'Make a plan' }, onsubmit } });
+		const picker = page.getByRole('button', { name: 'How Koda works on it' });
+		await expect.element(picker).not.toBeInTheDocument();
+		await page.getByRole('radio', { name: 'App' }).click();
+		await expect.element(picker).toHaveTextContent('Build');
+		await picker.click();
+		await page.getByRole('menuitemradio', { name: 'Plan' }).click();
+		await expect.element(page.getByRole('button', { name: 'Make a plan' })).toBeVisible();
+		await page.getByRole('textbox', { name: 'Prompt' }).fill('Kasir kopi');
+		await page.getByRole('button', { name: 'Make a plan' }).click();
+		expect(onsubmit).toHaveBeenCalledExactlyOnceWith({ text: 'Kasir kopi', mode: 'web', buildMode: 'plan' });
+	});
+
+	it('has no Build or Plan where new apps are still made the old way', async () => {
+		await page.viewport(900, 720);
+		await render(PromptComposer, { target: inRoot(), props: { mode: 'web' } });
+		await expect.element(page.getByRole('button', { name: 'How Koda works on it' })).not.toBeInTheDocument();
+	});
+
+	it.each([320, 390])('keeps the picker inside the box at %i wide', async (width) => {
+		await page.viewport(width, 720);
+		const host = inRoot();
+		host.style.width = `${width - 32}px`;
+		await render(PromptComposer, { target: host, props: { plans: true, mode: 'web', buildMode: 'plan', models: [{ id: 'a', name: 'Claude Sonnet 5.6', provider: 'nomi' }] as never, selectedModel: 'a' } });
+		const inner = host.querySelector('[data-nv-composer-inner]')!.getBoundingClientRect();
+		for (const button of [...host.querySelectorAll('button')].map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0)) {
+			expect(button.left).toBeGreaterThanOrEqual(inner.left);
+			expect(button.right).toBeLessThanOrEqual(inner.right);
+		}
+	});
 });

@@ -1640,7 +1640,7 @@ describe('writing while Koda works, in a project Koda builds alone', () => {
 
 	const tell = (event: Record<string, unknown>) => chatFeeds.at(-1)!.event(event as never);
 
-	async function building(phone = false) {
+	async function building(phone = false, mode: 'build' | 'plan' = 'build') {
 		await page.viewport(phone ? 390 : 1280, phone ? 844 : 800);
 		chatFeeds.length = 0;
 		calls = [];
@@ -1667,7 +1667,7 @@ describe('writing while Koda works, in a project Koda builds alone', () => {
 			return base(input, init);
 		});
 		const data = makeData({ phone });
-		const project = { ...data.project, build_order: 'build_first', chat_mode: 'build' };
+		const project = { ...data.project, build_order: 'build_first', chat_mode: mode };
 		const target = mountTarget();
 		await render(WorkspacePage, { target, props: { data: { ...data, project, messages: [message('m1', 'Buat kasir')] } as unknown as WorkspaceData } });
 		await vi.waitFor(() => expect(chatFeeds.length).toBeGreaterThan(0));
@@ -1685,7 +1685,7 @@ describe('writing while Koda works, in a project Koda builds alone', () => {
 		await box().fill('Tombolnya merah');
 		await page.getByRole('button', { name: 'Send', exact: true }).click();
 		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
-		expect(sent()).toEqual([{ text: 'Tombolnya merah', when: 'next' }]);
+		expect(sent()).toEqual([{ text: 'Tombolnya merah', when: 'next', mode: 'build' }]);
 		await page.getByRole('button', { name: 'Take back' }).click();
 		await expect.element(page.getByText('Koda picks this up in the next step')).not.toBeInTheDocument();
 		await expect.element(box()).toHaveValue('Tombolnya merah');
@@ -1715,5 +1715,19 @@ describe('writing while Koda works, in a project Koda builds alone', () => {
 		await expect.element(page.getByText('Koda picks this up in the next step')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Do it now' })).not.toBeInTheDocument();
 		expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/projects/p1/queue/job-m2' });
+	});
+
+	it('opens in its own way of working, sends it along, and goes back to Build after the yes', async () => {
+		await building(false, 'plan');
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).toBeVisible();
+		await box().fill('Rencanakan stok');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent()).toEqual([{ text: 'Rencanakan stok', when: 'after', mode: 'plan' }]));
+		await page.getByRole('button', { name: 'How Koda works on it' }).click();
+		await page.getByRole('menuitemradio', { name: 'Build' }).click();
+		await expect.element(page.getByText('Plan mode: the app doesn’t change')).not.toBeInTheDocument();
+		await box().fill('Tombolnya merah');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(sent().at(-1)).toEqual({ text: 'Tombolnya merah', when: 'next', mode: 'build' }));
 	});
 });

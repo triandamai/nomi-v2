@@ -54,7 +54,7 @@ import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
 import { previewFrame } from '$lib/projects/previewFrame';
 import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
-import { projectModes } from '$lib/adapters/build';
+import { projectModes, type BuildMode } from '$lib/adapters/build';
 import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
@@ -472,6 +472,9 @@ export class Workspace {
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
 	readonly modes = $derived(projectModes(this.project));
+	readonly #savedMode = $derived(this.modes.chat_mode);
+	chatMode = $derived(this.#savedMode);
+	#setMode = (mode: BuildMode) => void (this.chatMode = mode);
 	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.data.sandbox && !this.onDevice);
 	readonly frames = new PreviewFrames(() => this.previewFocus.path);
 	readonly starter = $derived(this.runtime instanceof SandboxRuntime && this.runtime.starter);
@@ -1614,7 +1617,7 @@ export class Workspace {
 		this.waiting = others;
 		return this.removeAsk(this.asks.find((ask) => ask.message_id === messageId));
 	};
-	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { openPage: this.openPage, waiting: this.waiting, mine: this.#mine, takeBack: this.#takeBack } : null);
+	readonly build = $derived<BuildContext | null>(this.modes.build_order === 'build_first' ? { mode: this.chatMode, setMode: this.#setMode, openPage: this.openPage, waiting: this.waiting, mine: this.#mine, takeBack: this.#takeBack } : null);
 	readonly viewer = $derived(this.deploy?.role === 'viewer');
 	readonly canvasTools = $derived<readonly CanvasTool[]>(this.viewer ? ['comment'] : ['edit', 'select', 'draw', 'comment']);
 	readonly shownAsks = $derived(this.build ? this.asks.filter((ask) => ask.state !== 'running' && ask.when === 'after').map((ask) => ({ ...ask, state: 'queued' as const })) : this.asks);

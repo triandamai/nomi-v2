@@ -156,11 +156,13 @@ async fn changing_the_switch_leaves_existing_projects_alone(pool: PgPool) {
 
     let (_, before) = app.send("POST", "/api/projects", &budi, json!({ "org_id": org })).await;
     assert_eq!(order(before.clone()).await, "relay");
+    assert_eq!(app.get("/api/projects", &budi).await.1["new_build_order"], "relay");
 
     let on = json!({ "values": { "build_order": "build_first" } });
     let (status, _) = app.send("PUT", "/api/admin/configuration/agent_loop", &root, on).await;
     assert_eq!(status, 200);
     let (_, after) = app.send("POST", "/api/projects", &budi, json!({ "org_id": org })).await;
     assert_eq!(order(after).await, "build_first");
+    assert_eq!(app.get("/api/projects", &budi).await.1["new_build_order"], "build_first", "Home offers Build or Plan");
     assert_eq!(order(before).await, "relay", "a project keeps the order it started with");
 }

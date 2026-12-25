@@ -24,14 +24,15 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { ArrowUp, AtSign, ChevronDown, Cpu, FilePenLine, ListChecks, Mic, Plus, Square } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { VoiceDictation } from '$lib/chat/voice.svelte';
-	import type { SendWhen } from '$lib/adapters/build';
+	import type { BuildMode, SendWhen } from '$lib/adapters/build';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
 	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import ModelPicker, { type ModelOption as PickerModelOption, type ThinkingLevel as PickerThinkingLevel } from '$lib/ui/blocks/ModelPicker.svelte';
 
@@ -40,6 +41,7 @@
 		placeholder?: string;
 		busy?: boolean;
 		whileBusy?: 'block' | 'choose';
+		mode?: { value: BuildMode; onchange: (mode: BuildMode) => void };
 		phone?: boolean;
 		layout?: 'pill' | 'stacked';
 		noticeText?: string;
@@ -77,6 +79,7 @@
 		placeholder,
 		busy = false,
 		whileBusy = 'block',
+		mode,
 		phone = false,
 		layout = 'pill',
 		noticeText,
@@ -277,7 +280,9 @@
 	const SETTLE_MS = 500;
 	let sentAt = -Infinity;
 
-	const choosing = $derived(busy && whileBusy === 'choose' && !answering);
+	const planning = $derived(mode?.value === 'plan');
+	const joining = $derived(busy && whileBusy === 'choose' && !answering);
+	const choosing = $derived(joining && !planning);
 
 	function send(when: SendWhen = 'next') {
 		if (!canSend) return;
@@ -291,7 +296,7 @@
 		}
 		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
 		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;
-		onsend(text, choosing ? when : undefined);
+		onsend(text, choosing ? when : joining ? 'after' : undefined);
 		value = '';
 		mention = null;
 		closeMenus();
@@ -411,6 +416,10 @@
 	></textarea>
 {/snippet}
 
+{#snippet modeSlot()}
+	{#if mode && !answering}<BuildModePicker value={mode.value} onchange={mode.onchange} />{/if}
+{/snippet}
+
 {#snippet modelPickerSlot()}
 	{#if hasModelPicker}
 		{#if phone && layout === 'stacked'}
@@ -508,14 +517,14 @@
 {/snippet}
 
 {#snippet sendOrStopBtn()}
-	{#if choosing}
+	{#if joining}
 		{#if onstop}
 			<button type="button" class="ac-icon-btn ac-stop-next" aria-label={m.reply_stop()} title={m.reply_stop()} onclick={onstop}>
 				<Icon icon={Square} size={layout === 'stacked' ? 12 : 13} />
 			</button>
 		{/if}
 		<span class="ac-send-group">
-			<ChoiceMenu
+			{#if choosing}<ChoiceMenu
 				ariaLabel={m.send_when()}
 				align="end"
 				compact
@@ -527,7 +536,7 @@
 				onpick={(when) => send(when)}
 			>
 				{#snippet trigger()}<Icon icon={ChevronDown} size={13} />{/snippet}
-			</ChoiceMenu>
+			</ChoiceMenu>{/if}
 			{@render sendBtn()}
 		</span>
 	{:else if busy && onstop}
@@ -567,9 +576,15 @@
 	data-phone={phone ? 'true' : undefined}
 	data-idle={phoneIdle ? 'true' : undefined}
 >
-	{#if files || notice || noticeText}
+	{#if files || notice || noticeText || (planning && !answering)}
 		<div class="ac-above">
 			{@render files?.()}
+			{#if planning && !answering}
+				<p class="ac-notice-line">
+					<Icon icon={ListChecks} size={12} />
+					<span>{m.mode_plan_note()}</span>
+				</p>
+			{/if}
 			{#if noticeText}
 				<p class="ac-notice-line">
 					<Icon icon={FilePenLine} size={12} />
@@ -594,6 +609,7 @@
 				<div class="ac-stacked-bar" data-action={action ? 'true' : undefined}>
 					<div class="ac-stacked-left">
 						{@render attachBtn()}
+						{@render modeSlot()}
 						{@render modelPickerSlot()}
 					</div>
 					<span class="ac-spacer"></span>
@@ -609,6 +625,7 @@
 				{@render attachBtn()}
 				{@render promptField()}
 				<div class="ac-actions">
+					{@render modeSlot()}
 					{@render modelPickerSlot()}
 					{@render summonSlot()}
 					{@render micBtn()}
