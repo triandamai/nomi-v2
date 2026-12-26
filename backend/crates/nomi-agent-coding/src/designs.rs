@@ -7,7 +7,9 @@ use nomi_agent_core::build_flow::{app_exists, build_first_project, facts};
 use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, TasteCard, Wanted, SCREENS, SUBJECTS};
 use nomi_agent_core::project_name::{IN_ENGLISH, MAIN_SCREEN, MOST_OTHER_SCREENS, OTHER_SCREENS, SUBJECT};
 use nomi_agent_core::ToolMedia;
-use nomi_agent_core::prompts::{DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
+
+use crate::pictures::can_be_made;
+use nomi_agent_core::prompts::{DESIGN_NEEDS_OWN_PICTURES, DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
 
 const TO_PICK_FROM: usize = 3;
 const LAYOUT_LINES: [&str; 2] = ["Layout:", "Worth learning:"];
@@ -165,6 +167,9 @@ pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_
     let fonts = library.fonts();
     if !own_brand && !fonts.is_empty() {
         parts.push(format!("Choose the fonts from this list, by what suits the app: {}.", fonts.join(", ")));
+    }
+    if can_be_made(&mut *conn, session_id, user_id).await {
+        parts.push(DESIGN_NEEDS_OWN_PICTURES.to_string());
     }
     remember(conn, project_id, &lessons).await?;
     Ok(Some(Given { text: parts.join("\n\n"), with_pictures }))

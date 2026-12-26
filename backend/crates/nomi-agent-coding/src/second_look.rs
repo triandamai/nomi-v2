@@ -38,12 +38,22 @@ fn first(text: &str, chars: usize) -> String {
     text.trim().chars().take(chars).collect()
 }
 
-pub async fn look(provider: &dyn LlmProvider, asked: &str, left_out: &[String], app: &AppCheck, learned_from: Option<LearnedFrom>) -> Seen {
+pub struct Shown<'a> {
+    pub asked: &'a str,
+    pub left_out: &'a [String],
+    pub said_before: &'a [String],
+    pub app: &'a AppCheck,
+    pub learned_from: Option<LearnedFrom>,
+}
+
+pub async fn look(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Seen {
+    let Shown { asked, left_out, said_before, app, learned_from } = shown;
     let pages = app.pages.iter().take(PAGES_SHOWN).map(|page| format!("{} \"{}\"\n{}", page.path, page.title, first(&page.text, PAGE_SHOWN))).collect::<Vec<_>>().join("\n\n");
     let left_out = if left_out.is_empty() { "nothing".to_string() } else { left_out.join("; ") };
     let next_to = learned_from.as_ref().map(|from| format!("\n\nKoda built the look from this design, the last picture you get:\n{}", from.lesson)).unwrap_or_default();
-    let shown = format!("What the person asked for, the newest last:\n{asked}\n\nKoda says he left out: {left_out}{next_to}\n\nThe pages, as text:\n\n{pages}");
-    let pictures = app.pages.iter().flat_map(|page| page.on_every_screen()).chain(learned_from.map(|from| from.picture)).map(|picture| ContentBlock::Media { media_type: picture.media_type, data: picture.data, name: picture.name });
+    let before = if said_before.is_empty() { String::new() } else { format!("\n\nYou looked before and said:\n- {}\nThis is what Koda made of it.", said_before.join("\n- ")) };
+    let shown = format!("What the person asked for, the newest last:\n{asked}\n\nKoda says he left out: {left_out}{before}{next_to}\n\nThe pages, as text:\n\n{pages}");
+    let pictures = app.pages.iter().flat_map(|page| page.on_every_screen()).chain(learned_from.iter().map(|from| from.picture.clone())).map(|picture| ContentBlock::Media { media_type: picture.media_type, data: picture.data, name: picture.name });
     let request = LlmRequest {
         system: Some(nomi_soul::body(nomi_soul::ids::SECOND_LOOK)),
         messages: vec![LlmMessage { role: LlmRole::User, content: std::iter::once(ContentBlock::Text { text: shown }).chain(pictures).collect() }],

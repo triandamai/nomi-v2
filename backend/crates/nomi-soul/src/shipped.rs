@@ -157,6 +157,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
         "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
         "ff598cd954212a50190d49cd3adb62e8f1e1d5e3a4c079297869e0a2acba5497",
+        "480e49987bd0fd485c7a19ae1e47b98ea3f64870ec5ecabd3fd31e8e16e63698",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

@@ -21,14 +21,14 @@ use crate::scaffolds::{default_scaffold, STATIC_STACK};
 
 pub const MAKE_PICTURES_TOOL_NAME: &str = "make_pictures";
 
-const MOST_AT_ONCE: usize = 6;
-const MOST_IN_THE_FIRST_VERSION: i64 = 6;
+const MOST_AT_ONCE: usize = 8;
+const MOST_IN_THE_FIRST_VERSION: i64 = 8;
 const MOST_TRIES: i32 = 2;
 const LONGEST_WORDS: usize = 800;
 const LONGEST_NAME_WORDS: usize = 8;
 const LONGEST_SIDE: u32 = 1600;
 const MOST_BYTES: usize = 250 * 1024;
-const DUE_AT_ONCE: i64 = 6;
+const DUE_AT_ONCE: i64 = 8;
 const USUAL_SHAPE: &str = "4:3";
 const GIVEN_UP_AFTER_MINUTES: i32 = 5;
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
@@ -97,6 +97,11 @@ pub async fn can_be_made(conn: &mut PgConnection, session_id: Uuid, user_id: Uui
     }
     let paid_by = nomi_usage::billing_user_for_session_in(conn, session_id, user_id).await;
     nomi_usage::pictures::this_month(conn, paid_by).await.is_ok_and(|month| month.limit > 0)
+}
+
+pub async fn could_still_be_asked_for(conn: &mut PgConnection, project_id: Uuid, session_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    let asked: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app_pictures WHERE project_id = $1)").bind(project_id).fetch_one(&mut *conn).await?;
+    Ok(!asked && can_be_made(conn, session_id, user_id).await)
 }
 
 pub async fn ask(conn: &mut PgConnection, storage: &ProjectStore, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<ToolOutcome, String> {

@@ -32,7 +32,8 @@ const MAX_TIMEOUT_SECS: u64 = 600;
 /// Internal provider action stored in the existing project-run queue, never a shell program.
 pub const WORKSPACE_CHECKPOINT_COMMAND: &str = "__nomi_workspace_checkpoint";
 pub const APP_LOG_COMMAND: &str = "__nomi_app_log";
-const ONLY_THE_SANDBOX_ANSWERS: [&str; 2] = [WORKSPACE_CHECKPOINT_COMMAND, APP_LOG_COMMAND];
+pub const CODE_CHECK_COMMAND: &str = "__nomi_code_check";
+const ONLY_THE_SANDBOX_ANSWERS: [&str; 3] = [WORKSPACE_CHECKPOINT_COMMAND, APP_LOG_COMMAND, CODE_CHECK_COMMAND];
 /// Adaptive poll delay for waiting on `project_runs`: starts fast (100ms) for quick checks
 /// (`npm run check`) and backs off to 500ms for longer installs/builds.
 pub(crate) fn poll_delay(attempt: u32) -> Duration {

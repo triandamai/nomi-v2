@@ -27,6 +27,7 @@ const FOR_CODE: &[&str] = &[
     "squeezed_list",
     "one_shell",
     "room_for_words",
+    "whole_price",
     "clipped",
     "sideways_scroll",
     "broken_images",
@@ -238,6 +239,11 @@ pub static RULES: &[CraftRule] = &[
         slug: "room_for_words",
         lesson: "A name keeps the width of its longest word: give it `min-w-0` and `truncate`, or let the menu beside it shrink to icons on a phone.",
         said_by: &["words break into letters"],
+    },
+    CraftRule {
+        slug: "whole_price",
+        lesson: "A price, a total or a time never breaks over two lines: give it `whitespace-nowrap` and let the name beside it take the second line.",
+        said_by: &["a price is broken over two lines"],
     },
 ];
 

@@ -9,11 +9,13 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use nomi_agent_coding::files::verify_project_access;
-use nomi_agent_coding::runtime::{queue_and_wait_run, APP_LOG_COMMAND};
+use nomi_agent_coding::runtime::{queue_and_wait_run, APP_LOG_COMMAND, CODE_CHECK_COMMAND};
 use nomi_agent_core::app_check::{page_path, AppCheck, LayoutFault, PageCheck, PageProblem, Viewport, NOT_OPENED_HERE};
 use nomi_agent_core::code_interactor::{CodeContext, CommandStatus};
 use nomi_agent_design::reference_browser::{public_request_guard, validate_public_url};
 use nomi_render::pages::{AppVisit, Layout, PageLook};
+
+use crate::code_check;
 
 const NOT_RUNNING: &str = "The app isn't running, so its pages can't be opened. Wake it with ensure_dev_mode first.";
 const LINKED_PAGES: usize = 12;
@@ -23,6 +25,7 @@ const A_FEW_PIXELS: f64 = 4.0;
 const SHORT_PAGE: usize = 300;
 const FOR_THE_NEWEST_FILES: Duration = Duration::from_secs(12);
 const FOR_THE_LOG: Duration = Duration::from_secs(10);
+const FOR_THE_CODE: Duration = Duration::from_secs(45);
 const LOOK_AGAIN: Duration = Duration::from_millis(150);
 const LINES_WITH_AN_ERROR: usize = 3;
 const ERROR_SHOWN: usize = 600;
@@ -68,7 +71,8 @@ impl AppPages {
     pub async fn check(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
         let paths = paths.iter().map(|path| page_path(path)).collect();
         let visit = AppVisit { address: self.address(ctx).await?, paths, viewport: Viewport::Phone.size(), second_viewport: Some(LOW_LAPTOP), linked_pages: LINKED_PAGES, pictures: PICTURES, press: true };
-        self.visit(ctx.project_id, visit, Viewport::Phone).await
+        let (app, code_mistakes) = tokio::join!(self.visit(ctx.project_id, visit, Viewport::Phone), self.mistakes_in_the_code(ctx.project_id));
+        Ok(AppCheck { code_mistakes, ..app? })
     }
 
     pub async fn as_a_stranger(&self, ctx: CodeContext, paths: &[String]) -> Result<Vec<PageLook>, String> {
@@ -108,18 +112,26 @@ impl AppPages {
         }
     }
 
-    async fn what_went_wrong(&self, project_id: Uuid) -> Option<String> {
+    async fn asks_the_sandbox(&self, project_id: Uuid, command: &str, within: Duration) -> Option<String> {
         let started: Option<bool> = sqlx::query_scalar("SELECT devserver_process IS NOT NULL FROM project_sandboxes WHERE project_id = $1").bind(project_id).fetch_optional(&self.pool).await.ok()?;
         if started != Some(true) {
             return None;
         }
-        match queue_and_wait_run(&self.pool, project_id, &[APP_LOG_COMMAND.to_string()], FOR_THE_LOG, true).await {
-            Ok(CommandStatus::Completed { exit_code: Some(0), output, .. }) => last_error(&output),
+        match queue_and_wait_run(&self.pool, project_id, &[command.to_string()], within, true).await {
+            Ok(CommandStatus::Completed { exit_code: Some(0), output, .. }) => Some(output),
             other => {
-                tracing::info!(%project_id, ?other, "an app's log wasn't read");
+                tracing::info!(%project_id, command, ?other, "an app's sandbox had no answer");
                 None
             }
         }
+    }
+
+    async fn what_went_wrong(&self, project_id: Uuid) -> Option<String> {
+        last_error(&self.asks_the_sandbox(project_id, APP_LOG_COMMAND, FOR_THE_LOG).await?)
+    }
+
+    async fn mistakes_in_the_code(&self, project_id: Uuid) -> Vec<String> {
+        self.asks_the_sandbox(project_id, CODE_CHECK_COMMAND, FOR_THE_CODE).await.map(|printed| code_check::mistakes(&printed)).unwrap_or_default()
     }
 
     async fn visit(&self, project_id: Uuid, visit: AppVisit, seen_on: Viewport) -> Result<AppCheck, String> {
@@ -177,7 +189,7 @@ fn why_not_open(look: &PageLook) -> Option<String> {
 pub fn judge(looks: Vec<PageLook>, seen_on: Viewport) -> AppCheck {
     let closed: HashMap<String, String> = looks.iter().filter_map(|look| Some((look.path.clone(), why_not_open(look)?))).collect();
     let pages = looks.into_iter().filter(|look| look.asked_for || !closed.contains_key(&look.path) && !look.left_the_app);
-    AppCheck { pages: pages.map(|look| page_check(look, &closed, seen_on)).collect() }
+    AppCheck { pages: pages.map(|look| page_check(look, &closed, seen_on)).collect(), code_mistakes: Vec::new() }
 }
 
 fn page_check(look: PageLook, closed: &HashMap<String, String>, seen_on: Viewport) -> PageCheck {
@@ -185,7 +197,17 @@ fn page_check(look: PageLook, closed: &HashMap<String, String>, seen_on: Viewpor
         Some(why) => vec![PageProblem::DoesNotOpen { why: why.clone() }],
         None => problems_on(&look, closed, seen_on),
     };
-    PageCheck { path: look.path, title: if look.heading.is_empty() { look.title } else { look.heading }, text: look.text, picture: look.picture, picture_on_computer: look.picture_on_second, problems }
+    PageCheck {
+        path: look.path,
+        title: if look.heading.is_empty() { look.title } else { look.heading },
+        text: look.text,
+        picture: look.picture,
+        picture_on_computer: look.picture_on_second,
+        picture_in_use: look.picture_in_use,
+        picture_in_use_on_computer: look.picture_in_use_on_second,
+        products_without_picture: look.without_picture,
+        problems,
+    }
 }
 
 fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &str) -> Vec<PageProblem> {
@@ -199,10 +221,17 @@ fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &st
         (LayoutFault::NoRoom, new(|seen| &seen.squeezed)),
         (LayoutFault::Twice, new(|seen| &seen.twice)),
         (LayoutFault::BrokenWords, new(|seen| &seen.broken_words)),
+        (LayoutFault::BrokenPrice, new(|seen| &seen.broken_prices)),
     ];
     let covered = Some(new(|seen| &seen.covered)).filter(|what| !what.is_empty()).map(|what| PageProblem::Covered { on, what });
     let badly_placed = faults.into_iter().filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what });
     badly_placed.chain(covered).collect()
+}
+
+fn stuck_at(look: &PageLook) -> Option<PageProblem> {
+    let (button, before) = look.went_on.split_last().filter(|_| look.stuck)?;
+    let after = look.pressed.iter().chain(before).cloned().collect();
+    Some(PageProblem::DeadButton { on: Viewport::Desktop, after, button: button.clone() })
 }
 
 fn problems_on(look: &PageLook, closed: &HashMap<String, String>, seen_on: Viewport) -> Vec<PageProblem> {
@@ -211,6 +240,7 @@ fn problems_on(look: &PageLook, closed: &HashMap<String, String>, seen_on: Viewp
     if problems.is_empty() && look.text.is_empty() && look.things_to_see == 0 && !asks_who_you_are(look) {
         problems.push(PageProblem::Empty);
     }
+    problems.extend(stuck_at(look));
     problems.extend(look.links.iter().filter(|link| closed.contains_key(&link.to)).map(|link| PageProblem::DeadLink { to: link.to.clone(), label: link.label.clone() }));
     if look.wider_by > A_FEW_PIXELS {
         problems.push(PageProblem::WiderThanScreen { sticks_out: look.sticks_out.clone() });
@@ -282,6 +312,13 @@ mod tests {
                 PageProblem::Covered { on: Viewport::Phone, what: vec![format!("{pay} (after pressing \"Kopi Susu\")")] },
             ]
         );
+    }
+
+    #[test]
+    fn a_sale_that_gets_stuck_names_the_button_and_the_way_to_it() {
+        let sale = |stuck| PageLook { pressed: Some("Kopi Susu".into()), went_on: vec!["Bayar".into(), "Selesaikan".into()], stuck, ..page("/") };
+        assert!(only(sale(false)).is_empty());
+        assert_eq!(only(sale(true)), [PageProblem::DeadButton { on: Viewport::Desktop, after: vec!["Kopi Susu".into(), "Bayar".into()], button: "Selesaikan".into() }]);
     }
 
     #[test]
