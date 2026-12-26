@@ -293,7 +293,7 @@ async fn admin_model(pool: &PgPool, by: Uuid, label: &str, model_id: &str) -> Uu
 #[sqlx::test(migrations = "../../migrations")]
 async fn koda_builds_with_the_coding_model_unless_the_person_picks_another(pool: PgPool) {
     use nomi_server::bootstrap::{resolve_llm_model_config_for, ModelPurpose};
-    use nomi_settings::llm_models::{set_coding_admin_llm_model, set_user_coding_choice, CodingChoice};
+    use nomi_settings::llm_models::{set_admin_model_role, set_user_coding_choice, CodingChoice, ModelRole};
 
     let user_id = insert_user(&pool).await;
     let chat = admin_model(&pool, user_id, "Chat", "claude-haiku-4-5").await;
@@ -309,7 +309,7 @@ async fn koda_builds_with_the_coding_model_unless_the_person_picks_another(pool:
     assert_eq!(model_for(ModelPurpose::Coding).await, "claude-haiku-4-5");
 
     // An admin picks one: Koda uses it, chats don't.
-    assert!(set_coding_admin_llm_model(&pool, Some(coding)).await.unwrap());
+    assert!(set_admin_model_role(&pool, ModelRole::Coding, Some(coding)).await.unwrap());
     assert_eq!(model_for(ModelPurpose::Coding).await, "claude-opus-5-5");
     assert_eq!(model_for(ModelPurpose::Chat).await, "claude-haiku-4-5");
 
@@ -323,6 +323,101 @@ async fn koda_builds_with_the_coding_model_unless_the_person_picks_another(pool:
     set_user_coding_choice(&pool, user_id, CodingChoice::Admin(other)).await.unwrap();
     delete_admin_llm_model(&pool, other).await.unwrap();
     assert_eq!(model_for(ModelPurpose::Coding).await, "claude-opus-5-5");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_designs_with_the_model_an_admin_picked_for_her(pool: PgPool) {
+    use nomi_server::bootstrap::{resolve_llm_model_config_for, ModelPurpose};
+    use nomi_settings::llm_models::{set_admin_model_role, ModelRole};
+
+    let user_id = insert_user(&pool).await;
+    let chat = admin_model(&pool, user_id, "Chat", "claude-haiku-4-5").await;
+    let design = admin_model(&pool, user_id, "Design", "claude-opus-5-5").await;
+    set_user_llm_selection_admin(&pool, user_id, chat).await.unwrap();
+    let model_for = |purpose| {
+        let pool = pool.clone();
+        async move { resolve_llm_model_config_for(&pool, user_id, &SETTINGS_KEY, purpose).await.model_id }
+    };
+    assert_eq!(model_for(ModelPurpose::Design).await, "claude-haiku-4-5");
+
+    assert!(set_admin_model_role(&pool, ModelRole::Design, Some(design)).await.unwrap());
+    assert_eq!(model_for(ModelPurpose::Design).await, "claude-opus-5-5");
+    assert_eq!(model_for(ModelPurpose::Chat).await, "claude-haiku-4-5");
+    assert_eq!(model_for(ModelPurpose::Coding).await, "claude-haiku-4-5");
+
+    let own = CustomLlmSelection {
+        label: "Mine",
+        provider: "openai",
+        model_id: "gpt-5",
+        api_key_encrypted: crypto::encrypt(&SETTINGS_KEY, "sk-own"),
+        base_url: None,
+    };
+    set_user_llm_selection_custom(&pool, user_id, own).await.unwrap();
+    assert_eq!(model_for(ModelPurpose::Design).await, "gpt-5", "someone on their own key stays on it");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn in_a_chat_sora_draws_with_her_model_from_what_her_picture_model_saw(pool: PgPool) {
+    use nomi_llm::{ContentBlock, LlmMessage, LlmRequest, LlmRole};
+    use nomi_settings::llm_models::{set_admin_model_role, ModelRole};
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let reply = |request: &wiremock::Request| {
+        let body: serde_json::Value = request.body_json().unwrap();
+        let says = format!("reply from {}", body["model"].as_str().unwrap());
+        let chunk = serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": says }, "finish_reason": "stop" }], "usage": { "prompt_tokens": 5, "completion_tokens": 3 } });
+        ResponseTemplate::new(200).set_body_raw(format!("data: {chunk}\n\ndata: [DONE]\n\n"), "text/event-stream")
+    };
+    Mock::given(method("POST")).respond_with(reply).mount(&server).await;
+
+    let user_id = insert_user(&pool).await;
+    let session_id = chat_model::chat(&pool).await;
+    let mut ids = Vec::new();
+    for (label, provider, model_id) in [("Chat", "openai", "chat-model"), ("Draws", "deepseek", "design-model"), ("Sees", "openai", "gpt-4o")] {
+        let base_url = server.uri();
+        let model = NewAdminLlmModel {
+            label,
+            provider,
+            model_id,
+            api_key_encrypted: crypto::encrypt(&SETTINGS_KEY, "sk"),
+            base_url: Some(&base_url),
+            input_usd_per_mtok: None,
+            output_usd_per_mtok: None,
+            cached_input_usd_per_mtok: None,
+            media_inputs: None,
+            updated_by: user_id,
+        };
+        ids.push(create_admin_llm_model(&pool, model).await.unwrap().id);
+    }
+    set_admin_model_role(&pool, ModelRole::Design, Some(ids[1])).await.unwrap();
+    set_admin_model_role(&pool, ModelRole::DesignPictures, Some(ids[2])).await.unwrap();
+
+    let turn = nomi_server::bootstrap::build_llm_provider_for_turn(&pool, user_id, session_id, &SETTINGS_KEY, reqwest::Client::new()).await;
+    assert!(turn.for_agent("chitchat").await.is_none());
+    assert!(turn.for_agent("coding").await.is_none(), "in the old order Koda builds in the background, on his own model there");
+    sqlx::query("INSERT INTO projects (user_id, session_id, name, build_order) VALUES ($1, $2, 'Kasir', 'build_first')").bind(user_id).bind(session_id).execute(&pool).await.unwrap();
+    assert!(turn.for_agent("coding").await.is_some(), "building in the chat still takes the building model");
+    let sora = turn.for_agent(nomi_agent_core::crew::DESIGN_AGENT_TYPE).await.expect("Sora has a model of her own");
+    let picture = ContentBlock::Media { media_type: "image/png".into(), data: "QUJD".into(), name: "menu.png".into() };
+    let request = LlmRequest {
+        system: None,
+        messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: "Make it like this".into() }, picture] }],
+        tools: vec![],
+        max_tokens: 10,
+        enable_reasoning: false,
+        reasoning_effort: Default::default(),
+    };
+    let answer = nomi_llm::complete(sora.as_ref(), request).await.unwrap();
+    assert!(matches!(&answer.content[0], ContentBlock::Text { text } if text == "reply from design-model"), "{answer:?}");
+
+    let sent: Vec<serde_json::Value> = server.received_requests().await.unwrap().iter().map(|r| r.body_json().unwrap()).collect();
+    let models: Vec<&str> = sent.iter().map(|body| body["model"].as_str().unwrap()).collect();
+    assert_eq!(models, ["gpt-4o", "design-model"]);
+    assert!(sent[0].to_string().contains("data:image/png;base64,QUJD"));
+    assert!(sent[1].to_string().contains("reply from gpt-4o") && !sent[1].to_string().contains("QUJD"));
+    let billed: Vec<String> = sqlx::query_scalar("SELECT model_label FROM llm_usage WHERE user_id = $1 ORDER BY model_label").bind(user_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(billed, ["Draws", "Sees"]);
 }
 
 mod connections {
@@ -425,7 +520,7 @@ mod chat_model {
     use nomi_settings::model_choices::{set_session_model, ModelKey};
     use nomi_settings::provider_connections::{create_connection, NewConnection, Scope};
 
-    async fn chat(pool: &PgPool) -> Uuid {
+    pub async fn chat(pool: &PgPool) -> Uuid {
         let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Acme') RETURNING id").fetch_one(pool).await.unwrap();
         sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', $2) RETURNING id")
             .bind(org_id)
@@ -495,13 +590,13 @@ mod chat_model {
     #[sqlx::test(migrations = "../../migrations")]
     async fn koda_builds_with_the_model_picked_for_the_chat(pool: PgPool) {
         use nomi_server::bootstrap::{resolve_llm_model_config_in_session_for, ModelPurpose};
-        use nomi_settings::llm_models::set_coding_admin_llm_model;
+        use nomi_settings::llm_models::{set_admin_model_role, ModelRole};
 
         let user_id = insert_user(&pool).await;
         admin_model(&pool, user_id, "Default", "claude-haiku-4-5").await;
         let coding = admin_model(&pool, user_id, "Coding", "claude-sonnet-5-5").await;
         let opus = admin_model(&pool, user_id, "Opus", "claude-opus-5-5").await;
-        set_coding_admin_llm_model(&pool, Some(coding)).await.unwrap();
+        set_admin_model_role(&pool, ModelRole::Coding, Some(coding)).await.unwrap();
         let project_chat = chat(&pool).await;
         set_session_model(&pool, project_chat, &ModelKey::Admin(opus), None, user_id).await.unwrap();
 

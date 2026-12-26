@@ -93,6 +93,10 @@ describe('recents', () => {
 		expect(chatsCount(sessions)).toBe(4);
 	});
 
+	it('a chat whose agent has answered and waits is not working', () => {
+		expect(recents([session({ id: 'g2', agent_active: true, working_agent: null })], now)[0]).not.toHaveProperty('working');
+	});
+
 	it('forwards pinned, working, and agents metadata when present', () => {
 		const rich = [
 			session({
@@ -189,6 +193,18 @@ describe('crewRows', () => {
 	it('maps every crew member the design has a mascot for', () => {
 		const types = ['chitchat', 'money', 'reminders', 'files', 'planning', 'coding', 'workspace', 'health', 'personality', 'supervisor', 'inspector', 'design'];
 		expect(crewRows(types.map((agent_type) => crew({ agent_type }))).map((row) => row.agent)).toEqual(['nomi', 'dana', 'kala', 'maya', 'rena', 'koda', 'tara', 'raga', 'personality', 'supervisor', 'iris', 'sora']);
+	});
+
+	it('leaves out who rests, so a new person meets only the builders', () => {
+		const rest = ['money', 'reminders', 'files', 'workspace', 'health'];
+		const members = ['chitchat', 'coding', 'design', 'inspector', 'planning', ...rest].map((agent_type) => crew({ agent_type, enabled: !rest.includes(agent_type) }));
+		expect(crewRows(members).map((row) => row.agent)).toEqual(['nomi', 'koda', 'sora', 'iris', 'rena']);
+		expect(crewSummary(members)).toEqual({ kind: 'idle', label: '5 idle' });
+	});
+
+	it('someone with spending data still finds Dana', () => {
+		const members = [crew({}), crew({ agent_type: 'money', name: 'Dana', role: 'Transactions, budgets, subscriptions', enabled: true })];
+		expect(crewRows(members).map((row) => row.name)).toEqual(['Nomi', 'Dana']);
 	});
 
 	it('preserves a custom agent look, shape, tone, agentType, and ownership from backend', () => {

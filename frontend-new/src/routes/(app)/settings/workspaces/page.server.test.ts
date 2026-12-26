@@ -11,9 +11,10 @@ const event = (answer: Parameters<typeof fakeBackend>[0], form?: Record<string, 
 const org = { id: 'a', name: 'Kopi Kita', role: 'owner', members: 2, projects: 1 };
 
 describe('Settings › Workspaces', () => {
-	it('lists the workspaces and says how many', async () => {
-		const { event: e } = event(() => json({ orgs: [org, { ...org, id: 'b' }], project_org_id: 'a' }));
-		expect(await load(e as never)).toMatchObject({ title: 'Workspaces', meta: '2 workspaces', list: { project_org_id: 'a' } });
+	it('opens the workspace you are in, keeping what the address says', async () => {
+		const { event: e } = event(() => json({ orgs: [org, { ...org, id: 'b' }], project_org_id: 'b' }));
+		Object.assign(e, { url: new URL('http://localhost/settings/workspaces?left=Kedai') });
+		expect(await thrown(() => load(e as never))).toMatchObject({ status: 303, location: '/settings/workspaces/b?left=Kedai' });
 	});
 
 	it('shows the error page when they can’t be read', async () => {

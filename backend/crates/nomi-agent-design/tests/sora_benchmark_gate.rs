@@ -591,7 +591,7 @@ fn deck_and_video_artifacts_and_sora_model_routing_gate() {
 async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate() {
     use nomi_agent_core::design_directions::{Colour, Direction, Typography};
     use nomi_agent_core::design_memory::{
-        format_for_prompt, infer_vertical, sanitize_global_summary, RetrievedDesignLesson, RetrievedDesignMemory,
+        format_for_prompt, infer_vertical, RetrievedDesignLesson, RetrievedDesignMemory,
         MAX_PROMPT_TOKENS,
     };
     use nomi_agent_core::SubAgent;
@@ -606,6 +606,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "warm-editorial".into(),
             name: "Warm Editorial".into(),
+            idea: None,
             summary: "Editorial coffee house warmth.".into(),
             rationale: "Inviting morning craft".into(),
             trade_offs: vec!["Lower information density".into()],
@@ -623,6 +624,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "clean-swiss".into(),
             name: "Clean Swiss".into(),
+            idea: None,
             summary: "High-precision monochrome grid.".into(),
             rationale: "Crisp speed for repeat checkout".into(),
             trade_offs: vec!["More utilitarian feel".into()],
@@ -640,6 +642,7 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         Direction {
             id: "obsidian-craft".into(),
             name: "Obsidian Craft".into(),
+            idea: None,
             summary: "Dark studio espresso bar.".into(),
             rationale: "Distinctive evening specialty mood".into(),
             trade_offs: vec!["Dark mode default".into()],
@@ -689,10 +692,10 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         .expect("deterministic handoff spec validates");
     assert_eq!(spec.decisions[0].decision, "Build with direction Clean Swiss (clean-swiss)");
 
-    // RAG memory vertical inference, sanitization, and <= 300-token cap.
     assert_eq!(infer_vertical("Aplikasi kasir kedai kopi"), "fnb");
-    let clean = sanitize_global_summary("Avoid clipped badges for user@secret.id at https://private.app").unwrap();
-    assert!(!clean.contains("user@secret.id") && !clean.contains("https://private.app"));
+    let clipped = "Layout (clipped) on `s`: `user@secret.id` is clipped by `https://private.app` (40x20)";
+    let shared = nomi_agent_core::craft_rules::CraftRule::for_check(clipped).unwrap().lesson;
+    assert!(!shared.contains("user@secret.id") && !shared.contains("https://private.app"));
     let mem = RetrievedDesignMemory {
         taste_lessons: vec![RetrievedDesignLesson {
             id: Uuid::new_v4(),

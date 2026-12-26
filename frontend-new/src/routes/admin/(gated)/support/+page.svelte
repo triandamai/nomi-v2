@@ -5,7 +5,9 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
 	import type { Article, SupportKey } from '$lib/admin/api';
+	import { helpKind } from '$lib/settings/help';
 	import { dateTime, full } from '$lib/admin/format';
+	import { reasonLabel, reportedApps } from '$lib/admin/reports';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import FilterBar from '$lib/ds/admin/FilterBar.svelte';
@@ -26,6 +28,8 @@
 	const canWrite = $derived(can(data.access, 'support', 'write'));
 	const canManage = $derived(can(data.access, 'support', 'manage'));
 
+	const reported = $derived(data.reports.ok ? reportedApps(data.reports.data.reports ?? []) : []);
+
 	const articleColumns: TableColumn<Article>[] = [
 		{ key: 'title', label: m.admin_col_title(), sort: (row) => row.title },
 		{ key: 'tags', label: m.admin_col_tags(), phone: false },
@@ -45,6 +49,72 @@
 </script>
 
 <PageHeader title={m.admin_page_support()} intro={m.admin_support_intro()} />
+
+<section aria-label={m.admin_help()} class="flex flex-col gap-3">
+	<SectionLabel label={m.admin_help()} count={data.messages.ok ? data.messages.data.length : undefined} />
+	<Outcome {form} action={['replyMessage', 'closeMessage']} done={form?.action === 'replyMessage' ? m.admin_help_replied() : m.admin_help_closed()} failed={m.help_error()} />
+	{#if data.messages.ok}
+		{#if data.messages.data.length === 0}<p class="text-ui text-text-3">{m.admin_help_empty()}</p>{/if}
+		{#each data.messages.data as thread (thread.id)}
+			<FormSection title={thread.from?.name || thread.from?.email || m.admin_help_someone()} description={`${helpKind(thread.kind)} · ${dateTime(thread.updated_at, language)}`}>
+				{#if thread.project}<a href="/admin/projects/{thread.project.id}" class="mb-3 inline-block rounded-xs text-ui text-text outline-offset-2 hover:underline">{m.help_about_project({ project: thread.project.name })}</a>{/if}
+				<ol class="flex flex-col gap-3">
+					{#each thread.messages as message (message.id)}
+						<li class="flex flex-col gap-0.5">
+							{#if thread.messages.length > 1}<span class="text-caption text-text-3">{message.from_team ? m.help_team() : m.admin_help_them()}</span>{/if}
+							<p class="text-ui leading-normal break-words whitespace-pre-wrap text-text">{message.body}</p>
+						</li>
+					{/each}
+				</ol>
+				{#if canWrite}
+					<form method="POST" action="?/replyMessage" use:enhance class="mt-4 flex flex-col gap-3">
+						<input type="hidden" name="id" value={thread.id} />
+						<TextArea label={m.help_reply()} name="body" />
+						<div class="flex flex-wrap justify-end gap-2">
+							<Button label={m.help_send()} variant="inverse" type="submit" />
+						</div>
+					</form>
+					<form method="POST" action="?/closeMessage" use:enhance class="flex justify-end">
+						<input type="hidden" name="id" value={thread.id} />
+						<Button label={m.admin_help_close()} variant="ghost" type="submit" />
+					</form>
+				{/if}
+			</FormSection>
+		{/each}
+	{:else}
+		<LoadFailed title={m.help_load_failed()} problem={data.messages.problem} />
+	{/if}
+</section>
+
+<section aria-label={m.admin_reported_apps()} class="flex flex-col gap-3">
+	<SectionLabel label={m.admin_reported_apps()} count={data.reports.ok ? reported.filter((app) => app.open).length : undefined} />
+	<Outcome {form} action="closeApp" done={m.admin_reported_done()} failed={m.admin_reported_close_failed()} />
+	{#if !data.reports.ok}
+		<LoadFailed title={m.admin_reported_failed()} problem={data.reports.problem} />
+	{:else if reported.length === 0}
+		<p class="text-ui text-text-3">{m.admin_reported_empty()}</p>
+	{:else}
+		<ul class="flex flex-col rounded-md outline -outline-offset-1 outline-border">
+			{#each reported as app (app.share)}
+				<li class={['flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-3 last:border-b-0', !app.open && 'opacity-60']}>
+					<span class="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+						<a href="/admin/projects/{app.projectId}" class="rounded-xs text-ui font-medium text-text outline-offset-2 hover:underline">{app.project}</a>
+						<span class="text-ui text-text-2">{app.reasons.map(reasonLabel).join(', ')}</span>
+						<span class="text-label text-text-3">{m.admin_reported_times({ count: full(app.count, language), when: dateTime(app.last, language) })}</span>
+					</span>
+					{#if !app.open}
+						<Tag kind="neutral" label={m.admin_reported_closed()} />
+					{:else if canManage}
+						<form method="POST" action="?/closeApp" use:enhance>
+							<input type="hidden" name="id" value={app.share} />
+							<Button label={m.admin_reported_close()} variant="ghost-danger" type="submit" aria-label={m.admin_reported_close_named({ name: app.project })} />
+						</form>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</section>
 
 <section aria-label={m.admin_support_drafts()} class="flex flex-col gap-3">
 	<SectionLabel label={m.admin_support_drafts()} count={data.drafts.ok ? data.drafts.data.length : undefined} />
@@ -98,7 +168,7 @@
 					{:else if column.key === 'tags'}
 						<span class="font-mono text-label text-text-2">{row.tags.join(', ') || '—'}</span>
 					{:else if column.key === 'status'}
-						<Tag kind="neutral" label={row.published ? m.admin_article_published() : m.admin_article_unpublished()} />
+						<Tag kind="neutral" label={row.published ? row.in_docs ? m.admin_article_in_docs() : m.admin_article_published() : m.admin_article_unpublished()} />
 					{:else if column.key === 'updated'}
 						<span class="font-mono text-text-2">{dateTime(row.updated_at, language)}</span>
 					{/if}

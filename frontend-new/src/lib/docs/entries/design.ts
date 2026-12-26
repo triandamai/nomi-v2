@@ -15,7 +15,8 @@ export default [
 		avoid: ['In the live code editor: use projects/ProjectWorkspace.svelte.'],
 		dos: [
 			'Keep the floating tool bar (Move H, Select V, Comment C, zoom, Fit, Layers) reachable at all times.',
-			'Draw a version from its own .pen files; frame only HTML pages.'
+			'Draw a version from its own .pen files; frame only HTML pages.',
+			'While Sora is still drawing, open on a finished design, keep it on screen, and hold Build for the designs that are not drawn yet.'
 		],
 		donts: ['Block navigation or canvas panning when clicking outside interactive targets.'],
 		accessibility: [

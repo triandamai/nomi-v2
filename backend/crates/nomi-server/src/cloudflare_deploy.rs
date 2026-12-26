@@ -114,7 +114,7 @@ pub async fn ensure_cf_slug(pool: &PgPool, target: &ProjectTarget) -> Result<Str
 
         let updated = sqlx::query(
             "UPDATE projects SET cf_script_name = $2, deploy_provider = 'cloudflare', updated_at = now() \
-             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+             WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
         )
         .bind(target.id)
         .bind(&candidate)
@@ -161,26 +161,13 @@ pub(crate) async fn start_cloudflare_publish(
     user_id: Uuid,
     agent: Option<&str>,
     custom_runner: Option<Arc<RoutingBuildRunner>>,
+    data_tables: &[String],
 ) -> Result<PublishRow, ApiError> {
     let settings_key = state.settings_key();
     let (cf_cfg, base_domain) = require_cf_and_domain(state.pool(), settings_key.as_ref()).await?;
 
     // Apply production Relay migrations + functions before the new web Worker goes out.
-    if let Err(refused) = crate::relay_ops::apply_before_publish(
-        state.pool(),
-        state.http_client(),
-        relay.as_ref(),
-        target.id,
-        &files,
-    )
-    .await
-    {
-        if agent.is_some() {
-            crate::shipyard::notify_admins(state.pool(), target.id, "backend_failed", &refused.1)
-                .await;
-        }
-        return Err(refused);
-    }
+    crate::publish_data::make_live_data_ready(state, target.id, environment, relay.as_ref(), &files, agent, data_tables).await?;
 
     let mut public_env = Vec::new();
     let mut worker_secrets = Vec::new();
@@ -233,17 +220,21 @@ pub(crate) async fn start_cloudflare_publish(
     let live_url = format!("https://{script_name}.{base_domain}");
 
     let publish_id = Uuid::new_v4();
-    let source_zip = nomi_shipyard::bundle::zip(&files)
-        .map_err(internal("failed to archive project source"))?;
-    let source_key = format!("publishes/{}/{publish_id}.zip", target.id);
-    state
-        .project_storage()
-        .put_bytes(&source_key, source_zip, "application/zip")
+    let source_snapshot = crate::source_snapshot::build(target.id, target.files_version, &files)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to create immutable source snapshot: {error}")))?;
+    let stored_snapshot = crate::source_snapshot::store(state.project_storage(), &source_snapshot)
         .await
-        .map_err(internal("failed to store published source"))?;
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("failed to store immutable source snapshot: {error}")))?;
+    let source_key = stored_snapshot.storage_key.clone();
 
     let manifest_json = json!({
         "provider": PROVIDER_CLOUDFLARE,
+        "source_snapshot": {
+            "sha256": stored_snapshot.sha256,
+            "files_version": stored_snapshot.files_version,
+            "included_files": stored_snapshot.included_files,
+            "excluded_files": stored_snapshot.excluded_files,
+        },
         "script_name": script_name,
         "dispatch_namespace": cf_cfg.dispatch_namespace,
         "stack": target.stack,
@@ -292,7 +283,7 @@ pub(crate) async fn start_cloudflare_publish(
         environment: environment.to_string(),
         script_name,
         live_url,
-        files,
+        files: source_snapshot.files,
         public_env,
         worker_secrets,
     };
@@ -324,22 +315,68 @@ pub struct CloudflarePublishJob {
 }
 
 pub async fn execute_publish_job(job: CloudflarePublishJob) {
-    let timeout_secs = crate::configuration::build_runner_settings_for(
+    let build_settings = crate::configuration::build_runner_settings_for(
         &job.pool,
         job.settings_key.as_ref(),
     )
-    .await
-    .timeout_secs;
+    .await;
+    let fallback_files = job.files.clone();
+    let fallback_public_env = job.public_env.clone();
     let build_req = BuildRequest {
         project_id: job.project_id,
         stack: job.stack.clone(),
         files: job.files,
         public_env: job.public_env,
-        timeout: Duration::from_secs(timeout_secs),
+        timeout: Duration::from_secs(build_settings.timeout_secs),
     };
 
     let artifact = match job.runner.build_project(&build_req).await {
         Ok(artifact) => artifact,
+        Err(BuildError::Unavailable(reason))
+            if job.shipyard.is_some()
+                && build_settings
+                    .order
+                    .contains(&nomi_settings::config::BuildRunnerKind::Shipyard) =>
+        {
+            let shipyard = job.shipyard.as_ref().expect("checked is_some");
+            match crate::routes::deploy::fallback_publish_to_shipyard(
+                &job.pool,
+                &job.storage,
+                &job.http,
+                shipyard,
+                job.publish_id,
+                job.project_id,
+                &job.environment,
+                fallback_files,
+                &fallback_public_env,
+            )
+            .await
+            {
+                Ok(()) => {
+                    tracing::info!(
+                        publish_id = %job.publish_id,
+                        project_id = %job.project_id,
+                        %reason,
+                        "build runners unavailable; fell back to Shipyard integration publish"
+                    );
+                    return;
+                }
+                Err(fallback_err) => {
+                    let combined = format!("{reason}; Shipyard integration fallback failed: {fallback_err}");
+                    let failure = PublishFailure {
+                        service: "web".to_string(),
+                        deployment_id: job.publish_id.to_string(),
+                        step: "build_runner".to_string(),
+                        phase: "build".to_string(),
+                        message: combined.clone(),
+                        tail: Vec::new(),
+                        runtime_logs: Vec::new(),
+                    };
+                    record_failure(&job.pool, job.publish_id, job.project_id, &job.environment, &combined, &failure).await;
+                    return;
+                }
+            }
+        }
         Err(err) => {
             let (why, failure) = match err {
                 BuildError::CompileFailed {
@@ -711,7 +748,7 @@ pub async fn check_subdomain(
     base_domain: Option<&str>,
 ) -> Result<Value, ApiError> {
     let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2))",
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE id <> $1 AND (cf_script_name = $2 OR shipyard_app = $2 OR cloud_run_service = $2))",
     )
     .bind(project_id)
     .bind(name)
@@ -736,7 +773,7 @@ pub async fn check_subdomain(
         ));
         if cand.len() <= 63 {
             let cand_taken: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1)",
+                "SELECT EXISTS (SELECT 1 FROM projects WHERE cf_script_name = $1 OR shipyard_app = $1 OR cloud_run_service = $1)",
             )
             .bind(&cand)
             .fetch_one(pool)
@@ -860,7 +897,7 @@ pub(crate) async fn rename_subdomain(
 
     let updated = sqlx::query(
         "UPDATE projects SET cf_script_name = $2, updated_at = now() \
-         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE p2.cf_script_name = $2 AND p2.id <> $1)",
+         WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM projects p2 WHERE (p2.cf_script_name = $2 OR p2.cloud_run_service = $2) AND p2.id <> $1)",
     )
     .bind(target.id)
     .bind(new_slug)

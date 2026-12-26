@@ -8,6 +8,7 @@ pub const DESIGN_AGENT_TYPE: &str = "design";
 pub const PLANNING_AGENT_TYPE: &str = "planning";
 /// Koda, the developer (nomi-agent-coding).
 pub const CODING_AGENT_TYPE: &str = "coding";
+pub const INSPECTOR_AGENT_TYPE: &str = "inspector";
 
 /// The name of a built-in crew member, by `agent_type`.
 pub fn crew_name(agent_type: &str) -> Option<&'static str> {
@@ -20,7 +21,7 @@ pub fn crew_name(agent_type: &str) -> Option<&'static str> {
         CODING_AGENT_TYPE => "Koda",
         "workspace" => "Tara",
         "health" => "Raga",
-        "inspector" => "Iris",
+        INSPECTOR_AGENT_TYPE => "Iris",
         DESIGN_AGENT_TYPE => "Sora",
         _ => return None,
     })

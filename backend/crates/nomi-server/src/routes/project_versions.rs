@@ -6,16 +6,21 @@ use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_agent_coding::files::{remove_file, save_bytes, version_blob_key};
+use nomi_agent_coding::hand_edits::keep_current_version;
+use nomi_agent_core::going_back::{changes_the_database, WentBack};
 use nomi_auth::extractor::AuthClaims;
 
 use crate::app::AppState;
+use crate::project_line::teller;
 use crate::routes::deploy::{internal, project_role, require_builder, ApiError};
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -149,103 +154,119 @@ pub async fn list(
     }))
 }
 
+struct WentTo {
+    version: i64,
+    before: i64,
+    database: Vec<String>,
+}
+
 /// `POST /api/projects/:id/versions/:version/restore`: puts the project's files back as they
-/// were at that version, as a new version. 202 with `{ version, restored_from }`.
+/// were at that version, as a new version. 202 with `{ version, restored_from, before }`; 409
+/// `building` while the crew works on the project, 409 `no_files` for a version without its files.
 pub async fn restore(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
     Path((project_id, version)): Path<(Uuid, i64)>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    require_builder(&state.pool, project_id, claims.sub).await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM project_versions WHERE project_id = $1 AND version = $2)",
-    )
-    .bind(project_id)
-    .bind(version)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal("failed to load the version"))?;
-    if !exists {
-        return Err((StatusCode::NOT_FOUND, "version not found".to_string()));
+) -> Result<(StatusCode, Json<Value>), Response> {
+    let failed = |e: sqlx::Error| internal("failed to restore the version")(e).into_response();
+    require_builder(&state.pool, project_id, claims.sub).await.map_err(IntoResponse::into_response)?;
+    let Some(made_for) = made_for(&state.pool, project_id, version).await.map_err(failed)? else {
+        return Err((StatusCode::NOT_FOUND, "version not found").into_response());
+    };
+    if crew_is_working(&state.pool, project_id).await.map_err(failed)? {
+        return Err(refused("building"));
     }
-    let wanted: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT path, blob_sha FROM project_version_files WHERE project_id = $1 AND version = $2",
-    )
-    .bind(project_id)
-    .bind(version)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("failed to load the version"))?;
-    if wanted.iter().any(|(_, sha)| sha.is_none()) {
-        return Err((
-            StatusCode::CONFLICT,
-            "that version was made before versions kept their files".to_string(),
-        ));
+    let wanted: Vec<(String, Option<String>)> = sqlx::query_as("SELECT path, blob_sha FROM project_version_files WHERE project_id = $1 AND version = $2")
+        .bind(project_id)
+        .bind(version)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(failed)?;
+    let Some(wanted) = wanted.into_iter().map(|(path, sha)| Some((path, sha?))).collect::<Option<HashMap<String, String>>>() else {
+        return Err(refused("no_files"));
+    };
+    let went = put_back(&state, project_id, claims.sub, version, &wanted).await.map_err(IntoResponse::into_response)?;
+    let answer = json!({ "version": went.version, "restored_from": version, "before": went.before });
+    if let Err(e) = say_in_chat(&state.pool, project_id, claims.sub, version, made_for, went).await {
+        tracing::warn!(%project_id, error = %e, "couldn't say in the chat that the app went back");
     }
-    let now: HashMap<String, Option<String>> = sqlx::query_as::<_, (String, Option<String>)>(
-        "SELECT path, blob_sha FROM project_files WHERE project_id = $1",
-    )
-    .bind(project_id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal("failed to load the project's files"))?
-    .into_iter()
-    .collect();
+    crate::project_events::changed(project_id, "version.restored");
+    Ok((StatusCode::ACCEPTED, Json(answer)))
+}
 
-    // Every changed file is read first, so a missing one leaves the project as it was.
-    let mut writes = Vec::new();
-    for (path, sha) in &wanted {
-        let sha = sha.as_deref().unwrap_or_default();
-        if now.get(path).and_then(|s| s.as_deref()) == Some(sha) {
-            continue;
-        }
-        let bytes = state
-            .project_storage
-            .get_bytes(&version_blob_key(project_id, sha))
-            .await
-            .map_err(internal("failed to read the version's files"))?
-            .ok_or((
-                StatusCode::GONE,
-                "that version's files weren't kept".to_string(),
-            ))?;
-        writes.push((path.clone(), bytes));
-    }
-    let removes: Vec<&String> = now
-        .keys()
-        .filter(|path| !wanted.iter().any(|(p, _)| p == *path))
+fn refused(why: &str) -> Response {
+    (StatusCode::CONFLICT, Json(json!({ "error": why }))).into_response()
+}
+
+async fn made_for(pool: &PgPool, project_id: Uuid, version: i64) -> Result<Option<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT left(ask.content, $3) FROM project_versions v \
+         LEFT JOIN turn_jobs j ON j.id = v.reply_id LEFT JOIN messages ask ON ask.id = j.message_id \
+         WHERE v.project_id = $1 AND v.version = $2",
+    )
+    .bind(project_id)
+    .bind(version)
+    .bind(SUMMARY_CHARS)
+    .fetch_optional(pool)
+    .await
+}
+
+async fn crew_is_working(pool: &PgPool, project_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM turn_jobs j JOIN sessions s ON s.id = j.session_id \
+         WHERE j.status = 'processing' AND (s.in_project_id = $1 \
+            OR EXISTS (SELECT 1 FROM projects p WHERE p.id = $1 AND p.session_id = s.id) \
+            OR EXISTS (SELECT 1 FROM project_issues i WHERE i.project_id = $1 AND i.session_id = s.id)))",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
+    .await
+}
+
+async fn put_back(state: &AppState, project_id: Uuid, user_id: Uuid, version: i64, wanted: &HashMap<String, String>) -> Result<WentTo, ApiError> {
+    let failed = |e: String| {
+        tracing::error!(%project_id, error = %e, "failed to restore a version");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to restore the version".to_string())
+    };
+    let mut conn = state.pool.acquire().await.map_err(|e| failed(e.to_string()))?;
+    let before = keep_current_version(&mut conn, &state.project_storage, project_id).await.map_err(failed)?;
+    let now: HashMap<String, Option<String>> = sqlx::query_as::<_, (String, Option<String>)>("SELECT path, blob_sha FROM project_files WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| failed(e.to_string()))?
+        .into_iter()
         .collect();
 
-    let mut conn = state
-        .pool
-        .acquire()
-        .await
-        .map_err(internal("failed to restore the version"))?;
-    for path in removes {
-        remove_file(&mut conn, &state.project_storage, project_id, path)
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let mut writes = Vec::new();
+    for (path, sha) in wanted.iter().filter(|(path, sha)| now.get(*path).and_then(Option::as_ref) != Some(*sha)) {
+        let kept = state.project_storage.get_bytes(&version_blob_key(project_id, sha)).await.map_err(|e| failed(e.to_string()))?;
+        let bytes = kept.ok_or((StatusCode::GONE, "that version's files weren't kept".to_string()))?;
+        writes.push((path, bytes));
+    }
+    let mut database: Vec<String> = now.iter().filter(|(path, sha)| changes_the_database(path) && wanted.get(*path) != sha.as_ref()).map(|(path, _)| path.clone()).collect();
+    database.sort();
+
+    for path in now.keys().filter(|path| !wanted.contains_key(*path)) {
+        remove_file(&mut conn, &state.project_storage, project_id, path).await.map_err(failed)?;
     }
     for (path, bytes) in &writes {
-        save_bytes(&mut conn, &state.project_storage, project_id, path, bytes)
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        save_bytes(&mut conn, &state.project_storage, project_id, path, bytes).await.map_err(failed)?;
     }
-    let new_version =
-        nomi_agent_coding::files::bump_files_version_by(&mut conn, project_id, claims.sub)
-            .await
-            .map_err(internal("failed to restore the version"))?;
-    sqlx::query(
-        "UPDATE project_versions SET restored_from = $3 WHERE project_id = $1 AND version = $2",
-    )
-    .bind(project_id)
-    .bind(new_version)
-    .bind(version)
-    .execute(&mut *conn)
-    .await
-    .map_err(internal("failed to restore the version"))?;
-    crate::project_events::changed(project_id, "version.restored");
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(json!({ "version": new_version, "restored_from": version })),
-    ))
+    let new_version = nomi_agent_coding::files::bump_files_version_by(&mut conn, project_id, user_id).await.map_err(|e| failed(e.to_string()))?;
+    sqlx::query("UPDATE project_versions SET restored_from = $3 WHERE project_id = $1 AND version = $2")
+        .bind(project_id)
+        .bind(new_version)
+        .bind(version)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| failed(e.to_string()))?;
+    Ok(WentTo { version: new_version, before, database })
+}
+
+async fn say_in_chat(pool: &PgPool, project_id: Uuid, user_id: Uuid, restored_from: i64, made_for: Option<String>, went: WentTo) -> Result<(), sqlx::Error> {
+    let Some(teller) = teller(pool, project_id, user_id).await? else { return Ok(()) };
+    let text = teller.locale.tf("undo.went_back", &[("name", &teller.name), ("version", &restored_from.to_string())]);
+    let went_back = WentBack { user_id: Some(user_id), name: teller.name.clone(), version: went.version, restored_from, before: went.before, made_for, database: went.database };
+    teller.say(pool, &text, went_back.block()).await
 }

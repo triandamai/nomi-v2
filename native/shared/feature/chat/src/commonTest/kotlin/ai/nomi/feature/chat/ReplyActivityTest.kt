@@ -86,6 +86,7 @@ class ReplyActivityTest {
         assertEquals("checking your transactions", phaseActivity("calling_tool", "list_transactions"))
         assertEquals("using web search", phaseActivity("calling_tool", "web_search"))
         assertEquals("finalizing a reply", phaseActivity("writing_reply", null))
+        assertEquals("still working on it", phaseActivity("slow", null))
     }
 
     @Test

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { playIcons } from '$lib/ui/iconMotion';
 	import '$lib/ui/tokens.css';
 	import { page } from '$app/state';
 	import { legalHref, legalLang } from '$lib/legal/links';
@@ -14,11 +15,12 @@
 	const layout = $derived(page.data.layout === 'split' ? 'editorial' : 'centered');
 	const crew: AuthShellMember[] = [
 		{ agent: 'koda', name: 'Koda', role: m.waitlist_crew_koda_role() },
-		{ agent: 'dana', name: 'Dana', role: m.waitlist_crew_dana_role() },
-		{ agent: 'kala', name: 'Kala', role: m.waitlist_crew_kala_role() },
 		{ agent: 'sora', name: 'Sora', role: m.waitlist_crew_sora_role() },
+		{ agent: 'iris', name: 'Iris', role: m.waitlist_crew_iris_role() },
 		{ agent: 'rena', name: 'Rena', role: m.waitlist_crew_rena_role() },
 	];
+
+	$effect(() => playIcons(document));
 </script>
 
 {#if page.data.layout === 'onboarding'}

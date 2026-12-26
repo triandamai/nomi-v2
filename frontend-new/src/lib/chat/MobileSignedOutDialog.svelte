@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import '$lib/ui/scrim.css';
 	import { FilePenLine } from '@lucide/svelte';
 	import { browser } from '$app/environment';
 	import { m } from '$lib/paraglide/messages';
@@ -76,8 +77,7 @@
 	}
 
 	.mso-dlg::backdrop {
-		background: oklch(0 0 0 / 0.52);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 	}
 
 	.mso-sheet {

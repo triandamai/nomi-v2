@@ -154,6 +154,32 @@ pub async fn want_running(conn: &mut PgConnection, project_id: Uuid, provider: &
     Ok(())
 }
 
+/// After a provider checkpoint restore, make the canonical project files due for synchronization
+/// again. The worker replays `ProjectStore` before claiming any later command.
+pub async fn request_resync(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    sandbox_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE project_sandboxes SET synced_version = -1, synced_manifest = '{}'::jsonb, deps_hash = NULL, updated_at = now() \
+         WHERE project_id = $1 AND sandbox_id = $2 AND state = 'running' AND desired = 'running'",
+    )
+    .bind(project_id)
+    .bind(sandbox_id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if updated > 0 {
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(SANDBOX_NOTIFY_CHANNEL)
+            .bind(project_id.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(updated > 0)
+}
+
 /// Ask for the project's sandbox to be stopped, clearing backoff on a settled row like
 /// `want_running`, and on a row in `error`: its cooldown only holds back starts, and a sandbox
 /// that may still be up must not wait it out before it is stopped. Does nothing for a project
@@ -198,6 +224,62 @@ pub async fn want_all_stopped(conn: &mut PgConnection) -> Result<u64, sqlx::Erro
 /// an install never overlaps a command.
 pub async fn claim_due(conn: &mut PgConnection, limit: i64) -> Result<Vec<SandboxRow>, sqlx::Error> {
     claim_due_in(conn, limit, false).await
+}
+
+/// Running provider resources that need a current network policy, claimed with the normal
+/// sandbox lease so an update cannot overlap another infrastructure operation.
+pub async fn claim_network_policy_targets(
+    conn: &mut PgConnection,
+    provider: &str,
+    already_applied: &[Uuid],
+    limit: i64,
+) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "WITH selected AS (
+             SELECT project_id
+             FROM project_sandboxes
+             WHERE provider = $1 AND desired = 'running' AND state = 'running'
+               AND sandbox_id IS NOT NULL
+               AND project_id <> ALL($2)
+               AND (leased_until IS NULL OR leased_until <= now())
+             ORDER BY updated_at
+             LIMIT $3
+             FOR UPDATE SKIP LOCKED
+         )
+         UPDATE project_sandboxes AS s
+         SET leased_until = now() + make_interval(secs => $4)
+         FROM selected
+         WHERE s.project_id = selected.project_id
+         RETURNING s.project_id, s.sandbox_id",
+    )
+    .bind(provider)
+    .bind(already_applied)
+    .bind(limit)
+    .bind(WALK_LEASE.as_secs_f64())
+    .fetch_all(conn)
+    .await
+}
+
+/// Whether a running provider resource remains outside the current policy sweep's applied set.
+/// Leased rows remain pending and are retried on the next worker tick.
+pub async fn network_policy_pending(
+    conn: &mut PgConnection,
+    provider: &str,
+    already_applied: &[Uuid],
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM project_sandboxes
+             WHERE provider = $1 AND desired = 'running' AND state = 'running'
+               AND sandbox_id IS NOT NULL
+               AND project_id <> ALL($2)
+         )",
+    )
+    .bind(provider)
+    .bind(already_applied)
+    .fetch_one(conn)
+    .await
 }
 
 /// The columns `row_from` reads.
@@ -586,6 +668,8 @@ pub struct Status {
     pub last_error: Option<String>,
     /// Set while the row is held back, so a row in `error` with a future time is cooling down.
     pub retry_at: Option<DateTime<Utc>>,
+    pub answered_version: Option<i64>,
+    pub answered_ok: Option<bool>,
 }
 
 /// Touch the last_active_at timestamp while the user is actively viewing/connected.
@@ -599,7 +683,7 @@ pub async fn touch_active(conn: &mut PgConnection, project_id: Uuid) -> Result<(
 
 /// The project's sandbox as the page should see it, or `None` if it has no sandbox.
 pub async fn status(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<Status>, sqlx::Error> {
-    let row = sqlx::query("SELECT desired, state, preview_url, last_error, retry_at FROM project_sandboxes WHERE project_id = $1")
+    let row = sqlx::query("SELECT desired, state, preview_url, last_error, retry_at, answered_version, answered_ok FROM project_sandboxes WHERE project_id = $1")
         .bind(project_id)
         .fetch_optional(conn)
         .await?;
@@ -612,6 +696,8 @@ pub async fn status(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<
             preview_url: r.try_get("preview_url")?,
             last_error: r.try_get("last_error")?,
             retry_at: r.try_get("retry_at")?,
+            answered_version: r.try_get("answered_version")?,
+            answered_ok: r.try_get("answered_ok")?,
         })
     })
     .transpose()

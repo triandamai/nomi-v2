@@ -1,6 +1,6 @@
 ---
 name: templates-web
-description: "Page architecture for editorial websites, SaaS landing pages, portfolios, pricing tables, booking pages, and D2C product detail pages (1440px + 390px) using Taste 2.6 >=8-section rhythm and operable-showcase slots."
+description: "Page architecture for editorial websites, SaaS landing pages, portfolios, pricing tables, booking pages, and D2C product detail pages (1440px + 390px) with one question answered per section and operable-showcase slots."
 license: "MIT / Written for Nomi (adapted from Taste Skill 2.6 and REA-Web)"
 source: "Nomi Design Library (taste-skill 2.6, Atharvsinh-codez/REA-Web)"
 ---
@@ -11,14 +11,14 @@ source: "Nomi Design Library (taste-skill 2.6, Atharvsinh-codez/REA-Web)"
 2. **Explain the offer on first scroll:** Use the band immediately below the hero to substantiate the promise with a working example, live metric strip, or primary product evidence.
 3. **One new question with evidence per section:** Every band earns its slot by answering one distinct buyer question (what it is -> how it works -> proof/output -> who uses it -> pricing/terms -> objections/FAQ -> next step).
 4. **Vary scale midway:** Shift visual scale intentionally around section 4–5 (e.g., move from a wide full-bleed product stage into a tight 2-column editorial comparison, asymmetric split, or narrow `52ch` story block) so the page never reads as stacked card grids.
-5. **At least 8 distinct sections on full sites (unless scoped smaller):** Count each interactive showcase or gallery once; exclude navigation, horizontal rules, footnotes, dialogs, and footer from the count.
+5. **As many sections as the visitor has questions:** There is no number to reach. Merge or cut any section that answers nothing new; the lists below are what a page may need, not what it must have.
 6. **Operable-showcase slots:** Wherever a page includes feature tabs, code switchers, monthly/yearly pricing toggles, testimonial carousels, before/after sliders, or FAQ accordions, model them as **operable showcase slots** (with explicit default + alternate states in notes) for `components-handoff` (`interactive-showcases`)—never static fake-tab pictures.
 
 ## Proven Archetypes
-1. **Landing / SaaS Page (`>= 8` sections):**
+1. **Landing / SaaS Page:**
    - Clean 4-link nav (`~16px`, brand outside menu) -> 3-second Product-Proof Hero (one clear outcome + `>= 48px` display + bespoke visual; keep prices/terms below) -> First-Scroll Offer & Live Demo (pair working demo, labels, and chart together) -> **Operable Feature Switcher** (real tabs slot + visual preview) -> Midway Scale Shift (asymmetric deep-dive or 2-column workflow) -> Grounded Outcomes / Proof (carousel or hairline list, never fake stats) -> Pricing Table with billing/tax terms right where people choose (highlight 1 recommended tier; optional operable monthly/yearly `role="switch"` slot) -> FAQ Accordion slot (`<details>` / disclosure) + Focused Final CTA & Compact Footer.
-2. **Editorial Brand / F&B / Hospitality Site (`>= 8` sections):**
-   - Minimal wordmark nav -> Full-Bleed or Asymmetric Split Hero (daylight `_images/` photography; serif `Fraunces` only if supplied by brand identity or requested, else `Plus Jakarta Sans`) -> Origin / Story Block (narrow `52ch` column) -> **Operable Gallery / Seasonal Spotlight** -> Signature Menu / Offerings Hairline List (with Rupiah prices & terms) -> Space & Atmosphere Scale Shift -> Guest/Press Notes (real or clearly marked sample) -> Location, Hours & Reservation Block + Compact Footer.
+2. **Editorial Brand / F&B / Hospitality Site:**
+   - Minimal wordmark nav -> Full-Bleed or Asymmetric Split Hero (daylight `_images/` photography; fonts chosen for the idea, see `sora-taste`) -> Origin / Story Block (narrow `52ch` column) -> **Operable Gallery / Seasonal Spotlight** -> Signature Menu / Offerings Hairline List (with Rupiah prices & terms) -> Space & Atmosphere Scale Shift -> Guest/Press Notes (real or clearly marked sample) -> Location, Hours & Reservation Block + Compact Footer.
 3. **Portfolio / Studio Site:**
    - Wordmark + direct contact link -> Role & Selected Work Opening -> Project 1 (wide visual proof + role/outcome) -> Project 2 (vary camera distance & scale midway) -> Browse Visually or by Name Project Index -> Capabilities & Credits Hairline List -> Direct Contact CTA.
 4. **E-Commerce Product Detail Page (PDP):**
@@ -27,7 +27,7 @@ source: "Nomi Design Library (taste-skill 2.6, Atharvsinh-codez/REA-Web)"
 ## Finish & MUST
 - Answer **what it is, who it is for, and what it costs** above the fold or in the first two scrolls.
 - Show both `1440px` desktop and `390px` mobile frames when designing a customer-facing site.
-- Skip decorative rules, invented marks, routine arrows, repeated giant brand names, accent italics, `01/02` step numbers, generic eyebrow pills, uppercase mono labels, identical card trios, purple/neon presets, unrequested serifs, and glowing badges. Keep alt text on meaningful imagery.
+- Unless the brand or the idea asks for that exact one, skip decorative rules, invented marks, routine arrows, repeated giant brand names, accent italics, `01/02` step numbers, generic eyebrow pills, uppercase mono labels, identical card trios, purple/neon presets, unrequested serifs, and glowing badges. Keep alt text on meaningful imagery.
 - Read `pen-format` reference `web-editorial-landing` for a concrete `.pen` exemplar, and `components-handoff` (`interactive-showcases`) before handing operable sections to Koda.
 
 ## Out of scope

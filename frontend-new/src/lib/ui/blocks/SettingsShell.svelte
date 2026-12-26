@@ -118,7 +118,7 @@
 		border-color: var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular);
 	}
 

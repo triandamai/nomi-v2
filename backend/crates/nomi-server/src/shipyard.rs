@@ -67,6 +67,7 @@ pub struct ProjectTarget {
     pub cf_script_name: Option<String>,
     pub fly_app_name: Option<String>,
     pub fly_machine_id: Option<String>,
+    pub cloud_run_service: Option<String>,
     pub user_id: Uuid,
 }
 
@@ -80,7 +81,7 @@ impl ProjectTarget {
 pub async fn load_target(pool: &PgPool, project_id: Uuid) -> Result<Option<ProjectTarget>, sqlx::Error> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.stack, p.files_version, p.version, p.org_id, o.name AS org_name, \
-                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.fly_app_name, p.fly_machine_id, p.user_id \
+                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.fly_app_name, p.fly_machine_id, p.cloud_run_service, p.user_id \
          FROM projects p JOIN organizations o ON o.id = p.org_id WHERE p.id = $1",
     )
     .bind(project_id)
@@ -681,6 +682,7 @@ pub(crate) async fn notify_admins(pool: &PgPool, project_id: Uuid, what: &str, d
             "publish_failed" => ("deploy.publish_failed_title", "deploy.publish_failed_body"),
             "backend_failed" => ("deploy.publish_failed_title", "deploy.backend_failed_body"),
             "backend_setup_failed" => ("deploy.backend_setup_failed_title", "deploy.backend_setup_failed_body"),
+            "secrets_left_behind" => ("deploy.secrets_left_behind_title", "deploy.secrets_left_behind_body"),
             "crashed" => ("deploy.crashed_title", "deploy.crashed_body"),
             "error_rate_alert" => ("deploy.error_rate_title", "deploy.error_rate_body"),
             "publish_requested" => ("deploy.request_title", "deploy.request_body"),
@@ -702,7 +704,7 @@ pub(crate) fn deploy_category(what: &str) -> crate::notification_settings::Categ
     match what {
         "published" => Category::DeployReady,
         "publish_requested" => Category::PublishRequests,
-        "publish_failed" | "backend_failed" | "backend_setup_failed" | "crashed" => Category::DeployFailures,
+        "publish_failed" | "backend_failed" | "backend_setup_failed" | "secrets_left_behind" | "crashed" => Category::DeployFailures,
         _ => Category::AppHealth,
     }
 }

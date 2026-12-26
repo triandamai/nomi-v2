@@ -7,6 +7,8 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use nomi_agent_core::build::{BuildOrder, Mode};
+use nomi_agent_core::build_intent::wants_plan;
 use nomi_agent_core::{ContentBlock as RichBlock, TurnError};
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
 
@@ -15,23 +17,27 @@ use crate::queue;
 /// Rena, who plans projects (nomi-agent-planning), and Koda, who builds them (nomi-agent-coding).
 pub const PLANNING_AGENT_TYPE: &str = "planning";
 pub const CODING_AGENT_TYPE: &str = "coding";
-/// What Nomi says when a build request becomes a project: the card under it names the project.
-pub const STARTED_PROJECT: &str = "I started a project for this. Rena is planning it now.";
-/// What Nomi says when a specific design prompt fast-tracks straight to Sora.
-pub const STARTED_DESIGN_PROJECT: &str = "I started a project for this. Sora is designing directions now.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lead {
+    Rena,
+    Sora,
+    Koda,
+}
+
+impl Lead {
+    fn started(self) -> &'static str {
+        match self {
+            Lead::Rena => "turn.started_planning",
+            Lead::Sora => "turn.started_designing",
+            Lead::Koda => "turn.started_building",
+        }
+    }
+}
 
 // The build-request heuristic lives in nomi-agent-core so Rena can use it too (her app-building
 // playbook is only for build requests); kept here under its old path for the router and tests.
 pub use nomi_agent_core::build_intent::{is_specific_design_prompt, wants_to_build, wants_to_publish};
-
-/// Confirmation text posted in the original chat when a web build request opens a project.
-pub fn started_project_reply(fast_track_design: bool) -> &'static str {
-    if fast_track_design {
-        STARTED_DESIGN_PROJECT
-    } else {
-        STARTED_PROJECT
-    }
-}
 
 /// The project this chat belongs to, if it's a project chat.
 pub async fn session_project(conn: &mut PoolConnection<Postgres>, session_id: Uuid) -> Result<Option<Uuid>, TurnError> {
@@ -76,10 +82,14 @@ pub async fn move_to_new_project(
     text: &str,
     agent_display_name: &str,
 ) -> Result<(String, Option<Uuid>), TurnError> {
-    move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, agent_display_name, false).await
+    move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, agent_display_name, Lead::Rena).await
 }
 
-/// Starts a project chat for `text` in either planning mode (Rena) or fast-track design mode (Sora).
+pub(crate) async fn plans_first(conn: &mut PoolConnection<Postgres>, turn_job_id: Option<Uuid>, text: &str) -> Result<bool, sqlx::Error> {
+    let mode: Option<Mode> = sqlx::query_scalar("SELECT mode FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(&mut **conn).await?;
+    Ok(mode == Some(Mode::Plan) || wants_plan(text))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn move_to_new_project_with_mode(
     conn: &mut PoolConnection<Postgres>,
@@ -89,7 +99,7 @@ pub async fn move_to_new_project_with_mode(
     user_id: Uuid,
     text: &str,
     agent_display_name: &str,
-    fast_track_design: bool,
+    lead: Lead,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     let name = draft_name(text);
     // Over their plan's project limit: no project is started, and Rena's reply says why.
@@ -119,11 +129,15 @@ pub async fn move_to_new_project_with_mode(
     .fetch_one(&mut *tx)
     .await?;
     let runtime = nomi_settings::config::new_project_runtime(user_id).await;
-    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime) VALUES ($1, $2, $3, $4) RETURNING id")
+    let build_order = nomi_settings::config::new_project_build_order(&mut *tx, user_id).await?;
+    let chat_mode = if build_order == BuildOrder::BuildFirst.as_str() && lead == Lead::Rena { Mode::Plan } else { Mode::Build };
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, session_id, name, runtime, build_order, chat_mode) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id")
         .bind(user_id)
         .bind(project_session_id)
         .bind(&name)
         .bind(runtime)
+        .bind(build_order)
+        .bind(chat_mode)
         .fetch_one(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content) VALUES ($1, $2, $3)")
@@ -135,7 +149,7 @@ pub async fn move_to_new_project_with_mode(
     queue::enqueue(&mut tx, project_session_id, sender_channel_identity_id, text, Some(org_id)).await?;
 
     let block = RichBlock::ProjectLink { project_id, session_id: project_session_id, name: name.clone(), project_type: "web".to_string() };
-    let reply = started_project_reply(fast_track_design).to_string();
+    let reply = nomi_agent_core::user_locale(&mut tx, user_id).await.t(lead.started());
     let message_id: Uuid = sqlx::query_scalar(
         "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, agent_display_name) \
          VALUES ($1, NULL, $2, $3, $4) RETURNING id",
@@ -197,11 +211,10 @@ mod tests {
     }
 
     #[test]
-    fn started_project_replies_distinguish_planning_from_fast_track_design() {
-        assert_eq!(started_project_reply(false), "I started a project for this. Rena is planning it now.");
-        assert_eq!(started_project_reply(true), "I started a project for this. Sora is designing directions now.");
-        assert_eq!(started_project_reply(false), STARTED_PROJECT);
-        assert_eq!(started_project_reply(true), STARTED_DESIGN_PROJECT);
+    fn the_first_reply_says_who_has_the_request() {
+        for (lead, says) in [(Lead::Rena, "Rena is planning it now."), (Lead::Sora, "Sora is designing directions now."), (Lead::Koda, "Koda is building it now.")] {
+            assert_eq!(nomi_agent_core::Locale::En.t(lead.started()), format!("I started a project for this. {says}"));
+        }
         assert!(is_specific_design_prompt("Design a clean minimal fintech wallet dashboard with dark mode option"));
         assert!(!is_specific_design_prompt("Create a web app to track my habits"));
     }

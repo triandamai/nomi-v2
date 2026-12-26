@@ -39,6 +39,7 @@ export type StudioPreview = {
 	publish_error?: string | null;
 	/** Its OpenPencil `.pen` files, served beside its pages; the canvas draws them. */
 	pen_files?: string[];
+	drawing?: string[];
 	created_at: string;
 };
 /** What publishing a version again came to. */
@@ -99,6 +100,7 @@ export type StudioResponse = {
 	previews: StudioPreview[];
 	feedback: StudioFeedback[];
 	approval: StudioApproval | null;
+	app_exists: boolean;
 };
 
 /** Who a message is from: the preview's page, or the Studio around it. */
@@ -112,11 +114,11 @@ export const DEVICE_WIDTHS: Record<Device, number | null> = { desktop: null, tab
 export const CANVAS_ARTBOARD_WIDTHS: Record<Device, number> = { desktop: 1120, tablet: 768, phone: 390 };
 /**
  * What a click on the canvas does, as in a design tool: move pans it, select picks an element,
- * comment drops a pin with feedback on what it lands on.
+ * comment drops a pin with feedback on what it lands on, edit opens what it lands on for changing.
  */
-export type CanvasTool = 'move' | 'select' | 'comment';
+export type CanvasTool = 'move' | 'select' | 'comment' | 'edit';
 /** The key that picks each tool (Figma's: V select, H hand, C comment). */
-export const CANVAS_TOOL_KEYS: Record<string, CanvasTool> = { v: 'select', h: 'move', c: 'comment' };
+export const CANVAS_TOOL_KEYS: Record<string, CanvasTool> = { v: 'select', h: 'move', c: 'comment', e: 'edit' };
 
 /** The tool a key press picks, or null when it picks none or the person is typing. */
 export function toolForKey(event: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; target?: EventTarget | null }): CanvasTool | null {
@@ -232,6 +234,12 @@ export async function loadPenDocument(
 export function isPenPreview(preview: StudioPreview | null): boolean {
 	if (!preview) return false;
 	return (preview.pen_files?.length ?? 0) > 0 || !preview.pages.some((p) => p.path.endsWith('.html'));
+}
+
+export function openingDirection(directions: StudioDirection[], undrawn: string[]): StudioDirection | undefined {
+	const drawn = directions.filter((direction) => !undrawn.includes(direction.id));
+	const choices = drawn.length > 0 ? drawn : directions;
+	return choices.find((direction) => direction.recommended) ?? choices[0];
 }
 
 /** The version asked for (`?version=2`), else the newest; null when there are none. */

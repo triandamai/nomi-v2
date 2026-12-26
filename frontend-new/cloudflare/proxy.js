@@ -1,6 +1,9 @@
 // Cloudflare Worker proxy wrapper for frontend-new.
 // Provides edge-native equivalents of server.js's raw HTTP and WebSocket proxies:
-// WebSocket relay, streaming uploads, published site reports, and RFC 8058 one-click unsubscribe.
+// WebSocket relay, streaming uploads, published site reports, RFC 8058 one-click unsubscribe, and
+// the workspace preview hosts.
+
+import { previewProject, servePreview } from '../ws-proxy/preview-host.js';
 
 const WS_ROUTES = [
 	{
@@ -387,6 +390,11 @@ export function createCloudflareHandler(sveltekitWorker, deps = {}) {
 		 */
 		async fetch(request, env, ctx) {
 			const url = new URL(request.url);
+
+			const project = previewProject(url.host, typeof env?.PREVIEW_HOST_SUFFIX === 'string' ? env.PREVIEW_HOST_SUFFIX : undefined);
+			if (project !== undefined) {
+				return project ? servePreview(request, project, { apiUrl: resolveApiUrl(env), fetcher }) : new Response(null, { status: 404 });
+			}
 
 			if (url.hostname.toLowerCase() === resolveAssetsHost(env)) {
 				return handlePublicAssetProxy(request, url.pathname, env, fetcher);

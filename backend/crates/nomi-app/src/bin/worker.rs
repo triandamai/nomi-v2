@@ -1,6 +1,7 @@
 use std::env::var;
 
 use nomi_settings as settings;
+use nomi_worker::shutdown;
 
 #[tokio::main]
 async fn main() {
@@ -22,10 +23,11 @@ async fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(1883);
 
-    let pool = sqlx::PgPool::connect(&database_url).await.expect("failed to connect to database");
+    let pool = settings::database::connect(&database_url).await.expect("failed to connect to database");
     tracing::info!("connected to database");
     sqlx::migrate!("../../migrations").run(&pool).await.expect("failed to run migrations");
     tracing::info!("migrations up to date");
+    nomi_agent_core::approved_lessons::sync_shipped(&pool).await;
 
     let http_client = nomi_server::http_client();
 
@@ -41,6 +43,7 @@ async fn main() {
         pulled_from_s3 = soul_report.pulled_from_s3,
         loaded_from_disk = soul_report.loaded_from_disk,
         seeded_defaults = soul_report.seeded_defaults,
+        updated_defaults = soul_report.updated_defaults,
         errors = soul_report.errors,
         "worker system souls ready"
     );
@@ -55,7 +58,7 @@ async fn main() {
 
     // Every loop, as the server runs them inline. When one ends (a crash, a lost LISTEN), the
     // process exits so its supervisor starts a fresh one.
-    let ended = nomi_worker::spawn::first_to_end(nomi_worker::spawn::loops(nomi_worker::spawn::WorkerContext {
+    let running = nomi_worker::spawn::first_to_end(nomi_worker::spawn::loops(nomi_worker::spawn::WorkerContext {
         pool,
         mqtt_host: mqtt_broker_host,
         mqtt_port: mqtt_broker_port,
@@ -65,8 +68,8 @@ async fn main() {
         http_client,
         database_url,
         project_storage,
-    }))
-    .await;
+    }));
+    let Some(ended) = shutdown::run_until_asked_to_stop(running).await else { return };
     tracing::error!(worker_loop = ended, "worker: a loop stopped; exiting so the worker restarts");
     std::process::exit(1);
 }

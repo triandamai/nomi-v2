@@ -1,6 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import { confirmMemory, editMemory, forgetMemory, loadMemories, loadMemorySettings, loadProfile, saveMemorySettings, saveProfile } from '$lib/server/memory';
+import { confirmMemory, editMemory, forgetDesignTaste, forgetMemory, loadDesignTaste, loadMemories, loadMemorySettings, loadProfile, saveMemorySettings, saveProfile } from '$lib/server/memory';
 import type { MemorySettingsChange } from '$lib/ds/settings/MemorySettings.svelte';
 import { memoryCounts } from '$lib/settings/memory';
 import type { Actions, PageServerLoad } from './$types';
@@ -8,17 +8,18 @@ import type { Actions, PageServerLoad } from './$types';
 /** Settings › Memory & context (App / Settings / Memory hANTE). */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:memory');
-	const [memories, settings, profile] = await Promise.all([loadMemories(event), loadMemorySettings(event), loadProfile(event)]);
+	const [memories, settings, profile, designTaste] = await Promise.all([loadMemories(event), loadMemorySettings(event), loadProfile(event), loadDesignTaste(event)]);
 	if (!memories) error(503, { message: m.memory_load_failed() });
 	const counts = memoryCounts(memories);
 	return {
-		title: m.settings_memory(),
+		title: m.settings_memory(), v4: true,
 		meta: m.memory_meta({ memories: counts.all, topics: counts.topics }),
 		exportLink: { href: '/settings/memory/memories.json', label: m.memory_export() },
 		memories,
 		/** Null when they couldn't be read: the topics still show. */
 		settings,
 		profile,
+		designTaste,
 	};
 };
 
@@ -60,6 +61,10 @@ export const actions: Actions = {
 		const done = await saveProfile(event, field(await event.request.formData(), 'text'));
 		if (done.ok) return { profile: done.data };
 		return fail(done.status, { field: 'profile', message: done.code === 'too_long' ? m.memory_profile_too_long() : done.message || m.action_failed() });
+	},
+	forgetTaste: async (event) => {
+		const done = await forgetDesignTaste(event, field(await event.request.formData(), 'id'));
+		return done.ok ? { forgotten: true } : fail(done.status, { message: m.design_taste_forget_failed() });
 	},
 	forget: async (event) => {
 		const done = await forgetMemory(event, field(await event.request.formData(), 'id'));

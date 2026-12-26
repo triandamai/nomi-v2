@@ -5,7 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use nomi_sandbox::{FakeProvider, PreviewUrl, SandboxError, SandboxId, SandboxProvider, SandboxState};
+use nomi_sandbox::{
+    CreateSpec, FakeProvider, NetworkPolicy, PreviewUrl, SandboxError, SandboxId, SandboxProvider,
+    SandboxState, Size,
+};
 use nomi_server::configuration::{Rollout, SandboxBackend, SandboxConfig};
 use nomi_server::sandbox_manager::{ProjectSteps, ReconcileOutcome, SandboxManager, StepError, AUTO_STOP_EXTEND_BEFORE, AUTO_STOP_RETRY_BASE, DEVSERVER_RESTART_GAP, MAX_ATTEMPTS};
 
@@ -98,6 +101,7 @@ fn config(per_minute: u32) -> SandboxConfig {
         backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
+        network_policy: None,
         size: nomi_sandbox::Size::Small,
         idle_stop_secs: IDLE_STOP_SECS,
         auto_stop_secs: AUTO_STOP_SECS,
@@ -106,7 +110,68 @@ fn config(per_minute: u32) -> SandboxConfig {
         starts_per_hour: GENEROUS_LIMIT,
         monthly_minutes_per_user: GENEROUS_LIMIT,
         reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     }
+}
+
+fn fly_config(policy: NetworkPolicy) -> SandboxConfig {
+    let mut cfg = config(GENEROUS_LIMIT);
+    cfg.backend = SandboxBackend::Fly { image: None };
+    cfg.network_policy = Some(policy);
+    cfg
+}
+
+fn policy(domain: &str) -> NetworkPolicy {
+    NetworkPolicy {
+        rules: vec![serde_json::json!({ "domain": domain, "port": 443 })],
+    }
+}
+
+async fn running_fly_sandbox(
+    pool: PgPool,
+    applied_policy: &NetworkPolicy,
+    next_policy: NetworkPolicy,
+) -> (Arc<FakeProvider>, SandboxManager, Uuid, SandboxId) {
+    let app = App::new(pool.clone());
+    let owner = app.person(&format!("policy-{}@manager.test", Uuid::new_v4())).await;
+    let project = app.project(&owner, "fly-policy").await.0;
+    let provider = Arc::new(FakeProvider::new().with_network_policy_support());
+    let sandbox = provider
+        .create(CreateSpec {
+            size: Size::Small,
+            ttl: TTL,
+            from_snapshot: None,
+            idempotency_key: format!("nomi-project-{project}-0"),
+            labels: Default::default(),
+        })
+        .await
+        .unwrap()
+        .id;
+    provider
+        .set_network_policy(&sandbox, applied_policy.clone())
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    store::want_running(&mut conn, project, "fly").await.unwrap();
+    sqlx::query(
+        "UPDATE project_sandboxes SET sandbox_id = $2, state = 'running', preview_url = $3 \
+         WHERE project_id = $1",
+    )
+    .bind(project)
+    .bind(&sandbox.0)
+    .bind(PREVIEW)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let manager = SandboxManager::new(
+        provider.clone(),
+        Arc::new(RecordingSteps::default()),
+        pool,
+        fly_config(next_policy),
+    );
+    (provider, manager, project, sandbox)
 }
 
 struct Fixture {
@@ -166,6 +231,11 @@ impl Fixture {
         rows.into_iter().map(|r| r.project_id).collect()
     }
 
+    async fn answered(&self) -> (Option<i64>, Option<bool>) {
+        let status = store::status(&mut self.pool.acquire().await.unwrap(), self.project).await.unwrap().unwrap();
+        (status.answered_version, status.answered_ok)
+    }
+
     async fn set_files_version(&self, version: i64) {
         sqlx::query("UPDATE projects SET files_version = $2 WHERE id = $1").bind(self.project).bind(version).execute(&self.pool).await.unwrap();
     }
@@ -201,6 +271,153 @@ impl Fixture {
         assert_eq!(self.reconcile().await, ReconcileOutcome::Settled);
         SandboxId(self.row().await.sandbox_id.unwrap())
     }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn updated_fly_network_policy_is_applied_once_to_running_sprites(pool: PgPool) {
+    let (provider, manager, project, sandbox) = running_fly_sandbox(
+        pool.clone(),
+        &policy("registry.npmjs.org"),
+        policy("github.com"),
+    )
+    .await;
+
+    assert!(!manager.apply_network_policy_to_running().await);
+    assert!(!manager.apply_network_policy_to_running().await);
+    let row = {
+        let mut conn = pool.acquire().await.unwrap();
+        store::get(&mut conn, project).await.unwrap().unwrap()
+    };
+    assert_eq!(
+        manager.reconcile(row).await,
+        ReconcileOutcome::Settled
+    );
+
+    assert_eq!(
+        provider.get_network_policy(&sandbox).await.unwrap(),
+        policy("github.com")
+    );
+    assert_eq!(
+        provider
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("set_network_policy "))
+            .count(),
+        2,
+        "the old policy setup and one update are the only provider writes"
+    );
+    assert!(!provider
+        .calls()
+        .iter()
+        .any(|call| call.starts_with("stop ")));
+    let (state, leased): (String, Option<chrono::DateTime<chrono::Utc>>) =
+        sqlx::query_as("SELECT state, leased_until FROM project_sandboxes WHERE project_id = $1")
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "running");
+    assert!(leased.is_none());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn network_policy_sweep_retries_rows_held_by_an_existing_workspace_lease(pool: PgPool) {
+    let (provider, manager, project, sandbox) = running_fly_sandbox(
+        pool.clone(),
+        &policy("registry.npmjs.org"),
+        policy("github.com"),
+    )
+    .await;
+    sqlx::query("UPDATE project_sandboxes SET leased_until = now() + interval '1 minute' WHERE project_id = $1")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(manager.apply_network_policy_to_running().await);
+    assert_eq!(
+        provider
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("set_network_policy "))
+            .count(),
+        1,
+        "only fixture setup has reached the provider while the row is leased"
+    );
+
+    sqlx::query("UPDATE project_sandboxes SET leased_until = NULL WHERE project_id = $1")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!manager.apply_network_policy_to_running().await);
+    assert_eq!(
+        provider.get_network_policy(&sandbox).await.unwrap(),
+        policy("github.com")
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_unapplied_policy_stops_a_running_sprite_and_retries_before_resume(pool: PgPool) {
+    let (provider, manager, project, sandbox) = running_fly_sandbox(
+        pool.clone(),
+        &policy("registry.npmjs.org"),
+        policy("github.com"),
+    )
+    .await;
+    provider.fail_next(SandboxError::RateLimited {
+        retry_after: Duration::from_secs(20),
+    });
+
+    assert!(!manager.apply_network_policy_to_running().await);
+
+    assert_eq!(
+        provider.get(&sandbox).await.unwrap().state,
+        SandboxState::Stopped
+    );
+    let (desired, state, preview, retry_at): (
+        String,
+        String,
+        Option<String>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = sqlx::query_as(
+        "SELECT desired, state, preview_url, retry_at FROM project_sandboxes WHERE project_id = $1",
+    )
+    .bind(project)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((desired.as_str(), state.as_str()), ("running", "stopped"));
+    assert!(preview.is_none());
+    assert!(retry_at.is_some_and(|at| at > chrono::Utc::now()));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_sprite_that_cannot_be_stopped_after_policy_failure_is_marked_unavailable(pool: PgPool) {
+    let (provider, manager, project, sandbox) = running_fly_sandbox(
+        pool.clone(),
+        &policy("registry.npmjs.org"),
+        policy("github.com"),
+    )
+    .await;
+    provider.fail_next(SandboxError::Refused("policy refused".to_string()));
+    provider.fail_next(SandboxError::Unavailable("stop unavailable".to_string()));
+
+    assert!(!manager.apply_network_policy_to_running().await);
+
+    let (desired, state, preview): (String, String, Option<String>) = sqlx::query_as(
+        "SELECT desired, state, preview_url FROM project_sandboxes WHERE project_id = $1",
+    )
+    .bind(project)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((desired.as_str(), state.as_str()), ("stopped", "error"));
+    assert!(preview.is_none());
+    assert_eq!(
+        provider.get(&sandbox).await.unwrap().state,
+        SandboxState::Running
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -519,7 +736,9 @@ async fn edits_after_running_are_synced_into_the_running_sandbox(pool: PgPool) {
     let row = f.row().await;
     assert_eq!((row.state, row.synced_version), (State::Running, SYNCED_VERSION + 1));
     assert_eq!(f.steps.count("sync"), 2, "the edit was copied in");
-    assert_eq!(f.steps.calls().last().map(String::as_str), Some(format!("deps {}", id.0).as_str()), "dependencies are checked after the sync");
+    let calls = f.steps.calls();
+    let last_two = &calls[calls.len() - 2..];
+    assert_eq!(last_two, [format!("deps {}", id.0), format!("probe {}", id.0)], "dependencies are checked after the sync, then whether the app works");
     assert_eq!(f.steps.count("preview"), 1, "the dev server keeps running (HMR picks the change up)");
     assert_eq!(f.calls_starting_with("create") + f.calls_starting_with("resume"), 1, "no restart");
     assert_eq!(f.open_sessions().await, 1);
@@ -830,4 +1049,19 @@ async fn reinstall_in_a_running_sandbox_restarts_the_dev_server(pool: PgPool) {
     assert_eq!((row.state, row.synced_version), (State::Running, SYNCED_VERSION + 2));
     assert_eq!(row.preview_url.as_deref(), Some(format!("{PREVIEW}/after-install").as_str()), "the new address is saved");
     assert_eq!(row.last_error, None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_preview_says_not_ok_while_a_file_is_half_written(pool: PgPool) {
+    let f = fixture(pool, GENEROUS_LIMIT).await;
+    f.run().await;
+    assert_eq!(f.answered().await, (Some(SYNCED_VERSION), Some(true)));
+    for (version, broken) in [(SYNCED_VERSION + 1, true), (SYNCED_VERSION + 2, false)] {
+        *f.steps.dev_server_dead.lock().unwrap() = broken;
+        *f.steps.version.lock().unwrap() = Some(version);
+        f.set_files_version(version).await;
+        assert_eq!(f.due().await, [f.project]);
+        assert_eq!(f.reconcile().await, ReconcileOutcome::Settled);
+        assert_eq!(f.answered().await, (Some(version), Some(!broken)));
+    }
 }

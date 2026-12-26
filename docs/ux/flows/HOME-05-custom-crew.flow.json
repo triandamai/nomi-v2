@@ -1,23 +1,23 @@
 {
   "version": 1,
   "storyId": "HOME-05",
-  "route": "/(app)/chats",
-  "capturedAt": "2026-12-17T06:42:16.939Z",
+  "route": "/(app)/settings/crew",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
       "id": "home-05-main",
-      "title": "HOME-05 — Create Custom Crew (2-Step Flow)",
+      "title": "HOME-05 — Create & Tune Custom Crew Members",
       "frameIds": [
         "home-05-step1",
         "home-05-step2",
-        "home-05-done"
+        "home-05-tune"
       ]
     }
   ],
   "frames": [
     {
       "id": "home-05-step1",
-      "name": "1 · What is the job?",
+      "name": "1 · Describe custom crew job",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -34,7 +34,7 @@
     },
     {
       "id": "home-05-step2",
-      "name": "2 · Name, avatar shape & color",
+      "name": "2 · Name, mascot shape & palette",
       "x": 1420,
       "y": 0,
       "width": 1280,
@@ -43,15 +43,15 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chats",
-      "caption": "Step 2: Pick a custom name, animated mascot shape, and color palette.",
+      "caption": "Step 2: Pick a custom name, animated mascot shape, and color tone.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-05/new-crew-step2-dark.webp",
         "light": "docs/ux/flows/captures/HOME-05/new-crew-step2-light.webp"
       }
     },
     {
-      "id": "home-05-done",
-      "name": "3 · Added to Crew directory",
+      "id": "home-05-tune",
+      "name": "3 · Tune soul, skills & permissions (/settings/crew)",
       "x": 2840,
       "y": 0,
       "width": 1280,
@@ -59,11 +59,11 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/chats",
-      "caption": "New custom crew member immediately joins the sidebar and Crew directory.",
+      "liveRoute": "/settings/crew",
+      "caption": "Enable/disable crew members and configure custom dynamic_agents skills.",
       "captures": {
-        "dark": "docs/ux/flows/captures/HOME-02/crew-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/HOME-02/crew-desktop-light.webp"
+        "dark": "docs/ux/flows/captures/HOME-05/crew-settings-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-05/crew-settings-desktop-light.webp"
       }
     }
   ],
@@ -75,15 +75,20 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "Next",
-      "kind": "happy"
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.778,
+        "ry": 0.783,
+        "targetLabel": "Next"
+      }
     },
     {
       "id": "home-05-e2",
       "fromFrameId": "home-05-step2",
-      "toFrameId": "home-05-done",
+      "toFrameId": "home-05-tune",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Create crew",
+      "label": "Create & tune crew",
       "kind": "happy"
     }
   ]

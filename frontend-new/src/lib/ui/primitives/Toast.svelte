@@ -32,7 +32,7 @@
 	.nv-toast-stack {
 		position: fixed;
 		right: 18px;
-		bottom: 18px;
+		bottom: var(--nv-toast-bottom, 18px);
 		z-index: 90;
 		display: flex;
 		flex-direction: column;
@@ -85,7 +85,7 @@
 
 	.nv-toast-title {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 

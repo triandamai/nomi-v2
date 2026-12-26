@@ -53,6 +53,7 @@ impl ServerSandboxOps {
             backend: Default::default(),
             api_base: String::new(),
             api_key: String::new(),
+            network_policy: None,
             size: nomi_sandbox::Size::Small,
             idle_stop_secs: crate::configuration::DEFAULT_IDLE_STOP_SECS,
             auto_stop_secs: crate::configuration::DEFAULT_AUTO_STOP_SECS,
@@ -61,6 +62,8 @@ impl ServerSandboxOps {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         });
         self.poll = poll;
         self.wait_cap = Some(cap);

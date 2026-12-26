@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { connectedApps, GOOGLE_SERVICES } from '$lib/settings/connections';
+import { APPS_SHOWN } from '$lib/settings/apps';
 import { mcpErrorMessage } from '$lib/settings/mcpConnections';
 import * as connections from '$lib/server/connections';
 import type { Sent } from '$lib/server/connections';
@@ -13,15 +14,17 @@ import type { Actions, PageServerLoad } from './$types';
  */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:connections');
-	const [data, mcp, mcpCatalog] = await Promise.all([
+	const [data, mcp, mcpCatalog, apps, myApps] = await Promise.all([
 		connections.loadConnections(event),
 		connections.loadMcpServers(event),
 		connections.loadConnectionsCatalog(event),
+		connections.browseApps(event, {}, APPS_SHOWN),
+		connections.myApps(event),
 	]);
 	if (!data.overview && !data.github) error(503, { message: m.connections_load_failed() });
 	const count = connectedApps(data.overview, data.github).length;
 	return {
-		title: m.settings_connections(),
+		title: m.settings_connections(), v4: true,
 		meta: count === 1 ? m.connections_meta_one() : m.connections_meta({ count }),
 		resume: event.url.searchParams.get('resume'),
 		...data,
@@ -29,6 +32,8 @@ export const load: PageServerLoad = async (event) => {
 		mcpRecommended: mcp.recommended,
 		mcpCallable: mcp.callable,
 		mcpCatalog,
+		apps,
+		myApps,
 	};
 };
 
@@ -78,6 +83,14 @@ export const actions: Actions = {
 		if (!call) return fail(400, { app, message: m.action_failed() });
 		const sent = await call(event);
 		return sent.ok ? { disconnected: app } : refused(sent, app);
+	},
+	appConnect: async (event) => {
+		const started = await connections.connectApp(event, field(await event.request.formData(), 'app'));
+		return started.ok ? { url: started.data.url } : fail(started.status, { app: 'apps', message: m.action_failed() });
+	},
+	appDisconnect: async (event) => {
+		const sent = await connections.disconnectApp(event, field(await event.request.formData(), 'id'));
+		return sent.ok ? { disconnected: 'apps' } : fail(sent.status, { app: 'apps', message: m.action_failed() });
 	},
 	mcpOAuth: async (event) => {
 		const form = await event.request.formData();

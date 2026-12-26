@@ -218,14 +218,13 @@ fn tool_use_response(id: &str, name: &str, input: serde_json::Value) -> LlmRespo
 async fn end_turn_without_any_tool_use_returns_a_plain_reply(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Hello!", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -251,7 +250,6 @@ async fn end_turn_without_any_tool_use_returns_a_plain_reply(pool: PgPool) {
 async fn a_tool_use_is_executed_and_its_result_fed_back(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // Permission-gated by default (Task 5) — allow `echo` so this test still exercises normal
     // tool execution rather than the approval pause.
@@ -269,7 +267,7 @@ async fn a_tool_use_is_executed_and_its_result_fed_back(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -295,7 +293,6 @@ async fn a_tool_use_is_executed_and_its_result_fed_back(pool: PgPool) {
 async fn complete_task_terminates_the_loop_with_a_completed_outcome(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![tool_use_response(
         COMPLETE_TASK_TOOL_NAME,
@@ -306,7 +303,7 @@ async fn complete_task_terminates_the_loop_with_a_completed_outcome(pool: PgPool
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -332,7 +329,6 @@ async fn complete_task_terminates_the_loop_with_a_completed_outcome(pool: PgPool
 async fn an_answer_written_alongside_complete_task_is_the_reply(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // The answer arrives split across two text blocks, with complete_task in the same response.
     let provider = FakeLlmProvider::sequence(vec![LlmResponse {
@@ -354,7 +350,7 @@ async fn an_answer_written_alongside_complete_task_is_the_reply(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -379,11 +375,10 @@ async fn an_answer_written_alongside_complete_task_is_the_reply(pool: PgPool) {
 async fn run_test_agent(pool: &PgPool, provider: &FakeLlmProvider) -> (Uuid, LoopOutcome) {
     let session_id = seed_session(pool).await;
     let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
     let outcome = run_agent_turn(
-        &mut conn, None, None, provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -430,11 +425,10 @@ async fn the_crew_answers_in_the_persons_language(pool: PgPool) {
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     sqlx::query("INSERT INTO user_preferences (user_id, language) VALUES ($1, 'id')").bind(user_id).execute(&pool).await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![thinking_only(), thinking_only()]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -452,10 +446,9 @@ async fn agents_see_the_chats_running_summary(pool: PgPool) {
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     sqlx::query("UPDATE sessions SET summary = 'Planning a Bali trip in May.' WHERE id = $1").bind(session_id).execute(&pool).await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -491,10 +484,9 @@ async fn agents_see_the_chats_files_even_after_they_scroll_out(pool: PgPool) {
         .await
         .unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -525,10 +517,9 @@ async fn agents_see_the_chats_earlier_parts_and_can_read_one_again(pool: PgPool)
         tool_use_response("t1", "read_chat_history", serde_json::json!({ "part": 1 })),
         text_response("Di bagian 1, total pengeluaran Rp 12.450.000.", StopReason::EndTurn),
     ]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -558,10 +549,9 @@ async fn agents_see_what_the_person_did_lately_across_chats(pool: PgPool) {
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     sqlx::query("UPDATE users SET recent_activity = 'Today: Dana logged lunch, Rp 50k' WHERE id = $1").bind(user_id).execute(&pool).await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -577,10 +567,9 @@ async fn agents_dont_see_other_chats_when_searching_past_chats_is_off(pool: PgPo
     let off = nomi_agent_core::memory_settings::MemorySettings { search_past_chats: false, ..Default::default() };
     nomi_agent_core::memory_settings::save(&pool, user_id, &off).await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -618,7 +607,6 @@ async fn a_short_answer_stays_a_chat_reply(pool: PgPool) {
 async fn exceeding_the_turn_cap_returns_tool_loop_exceeded(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // Permission-gated by default (Task 5) — allow `echo` so this test still exercises the
     // tool-turn cap rather than the approval pause.
@@ -635,7 +623,7 @@ async fn exceeding_the_turn_cap_returns_tool_loop_exceeded(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let result = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -657,7 +645,6 @@ async fn exceeding_the_turn_cap_returns_tool_loop_exceeded(pool: PgPool) {
 async fn every_tool_call_is_logged_as_a_tool_called_event(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // Permission-gated by default (Task 5) — allow `echo` so this test still exercises normal
     // tool execution/logging rather than the approval pause.
@@ -679,7 +666,7 @@ async fn every_tool_call_is_logged_as_a_tool_called_event(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -710,14 +697,13 @@ async fn every_tool_call_is_logged_as_a_tool_called_event(pool: PgPool) {
 async fn every_llm_request_asks_for_reasoning(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Hello!", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -741,7 +727,6 @@ async fn every_llm_request_asks_for_reasoning(pool: PgPool) {
 async fn a_thinking_block_is_posted_as_activity_even_for_an_agent_that_does_not_surface_activity(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // TestAgent doesn't override `surfaces_activity` (defaults to false) — reasoning must show
     // up regardless, unlike the tool-call "💭" commentary which stays gated behind that flag.
@@ -758,7 +743,7 @@ async fn a_thinking_block_is_posted_as_activity_even_for_an_agent_that_does_not_
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -796,14 +781,13 @@ async fn a_stored_personality_is_folded_into_the_system_prompt_when_uses_persona
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Fine.", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -824,6 +808,42 @@ async fn a_stored_personality_is_folded_into_the_system_prompt_when_uses_persona
     assert!(system.contains("Adopt this personality in your replies: Be sarcastic and blunt."));
 }
 
+struct OwnModelFor {
+    chat: FakeLlmProvider,
+    agent: &'static str,
+    own: std::sync::Arc<FakeLlmProvider>,
+}
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for OwnModelFor {
+    async fn complete_stream(&self, request: nomi_llm::LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        self.chat.complete_stream(request).await
+    }
+
+    async fn for_agent(&self, agent_type: &str) -> Option<std::sync::Arc<dyn nomi_llm::LlmProvider>> {
+        (agent_type == self.agent).then(|| self.own.clone() as std::sync::Arc<dyn nomi_llm::LlmProvider>)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_a_model_of_its_own_answers_with_it(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
+
+    for (agent, asked) in [("personality-aware-test", (0, 1)), ("someone-else", (1, 0))] {
+        let reply = || text_response("Fine.", StopReason::EndTurn);
+        let own = std::sync::Arc::new(FakeLlmProvider::success(reply()));
+        let provider = OwnModelFor { chat: FakeLlmProvider::success(reply()), agent, own: own.clone() };
+        run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+            .await
+            .unwrap();
+        let count = |p: &FakeLlmProvider| p.received_requests.lock().unwrap().len();
+        assert_eq!((count(&provider.chat), count(&own)), asked, "{agent}");
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stored_personality_is_not_folded_in_for_an_agent_that_does_not_opt_in(pool: PgPool) {
     let session_id = seed_session(&pool).await;
@@ -834,14 +854,13 @@ async fn a_stored_personality_is_not_folded_in_for_an_agent_that_does_not_opt_in
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Fine.", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,
@@ -867,7 +886,6 @@ async fn a_stored_personality_is_not_folded_in_for_an_agent_that_does_not_opt_in
 async fn show_is_available_to_every_agent_and_posts_a_view(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response(
@@ -880,7 +898,7 @@ async fn show_is_available_to_every_agent_and_posts_a_view(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -916,7 +934,6 @@ async fn posted(pool: &PgPool, session_id: Uuid) -> Vec<(String, Option<String>)
 async fn a_view_can_be_the_whole_reply(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // Shows the answer, then has nothing to add.
     let provider = FakeLlmProvider::sequence(vec![
@@ -926,7 +943,7 @@ async fn a_view_can_be_the_whole_reply(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -942,7 +959,6 @@ async fn a_view_can_be_the_whole_reply(pool: PgPool) {
 async fn text_around_a_view_reads_in_order_before_and_after_it(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // A line introducing the view in the same response as the call, then a line after it.
     let mut intro_and_view = tool_use_response("t1", "show", serde_json::json!({"view": "list", "spec": {"items": [{"title": "Food"}, {"title": "Transport"}]}}));
@@ -951,7 +967,7 @@ async fn text_around_a_view_reads_in_order_before_and_after_it(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -968,13 +984,12 @@ async fn text_around_a_view_reads_in_order_before_and_after_it(pool: PgPool) {
 async fn a_reply_without_a_view_is_plain_text_as_before(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Just a sentence.", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -986,7 +1001,6 @@ async fn a_reply_without_a_view_is_plain_text_as_before(pool: PgPool) {
 async fn a_view_that_does_not_fit_goes_back_to_the_agent_and_posts_nothing(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "show", serde_json::json!({"view": "chart", "spec": {"labels": ["Mon", "Tue"], "series": [{"name": "Steps", "values": [4000]}]}})),
@@ -995,7 +1009,7 @@ async fn a_view_that_does_not_fit_goes_back_to_the_agent_and_posts_nothing(pool:
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1014,7 +1028,6 @@ async fn a_view_that_does_not_fit_goes_back_to_the_agent_and_posts_nothing(pool:
 async fn update_todos_upserts_the_same_message_instead_of_creating_a_new_one_each_time(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let todo_input = |status: &str| {
         serde_json::json!({"items": [{"id": "1", "text": "Write index.html", "status": status}]})
@@ -1027,7 +1040,7 @@ async fn update_todos_upserts_the_same_message_instead_of_creating_a_new_one_eac
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1035,7 +1048,7 @@ async fn update_todos_upserts_the_same_message_instead_of_creating_a_new_one_eac
         tool_use_response("t2", "update_todos", todo_input("done")),
         text_response("ok again", StopReason::EndTurn),
     ]);
-    run_agent_turn(&mut conn, None, None, &provider2, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider2, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1062,13 +1075,12 @@ async fn update_todos_upserts_the_same_message_instead_of_creating_a_new_one_eac
 async fn an_unmatched_tool_call_pauses_the_turn_and_never_executes(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![tool_use_response("t1", "echo", serde_json::json!({"x": 1}))]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1103,13 +1115,12 @@ async fn a_pause_with_no_agent_session_row_parks_the_state_in_a_row_of_its_own(p
     // "this action is no longer pending".
     let session_id = seed_session(&pool).await;
     let (user_id, live_agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![tool_use_response("t1", "echo", serde_json::json!({"x": 1}))]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100)
         .await
         .unwrap();
     let message_id = match outcome {
@@ -1134,7 +1145,6 @@ async fn a_pause_with_no_agent_session_row_parks_the_state_in_a_row_of_its_own(p
 async fn an_allow_rule_lets_the_tool_execute_without_pausing(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'echo', 'allow')")
         .bind(user_id)
@@ -1149,7 +1159,7 @@ async fn an_allow_rule_lets_the_tool_execute_without_pausing(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1160,7 +1170,6 @@ async fn an_allow_rule_lets_the_tool_execute_without_pausing(pool: PgPool) {
 async fn a_deny_rule_blocks_the_tool_but_lets_the_turn_continue(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'echo', 'deny')")
         .bind(user_id)
@@ -1175,7 +1184,7 @@ async fn a_deny_rule_blocks_the_tool_but_lets_the_turn_continue(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1190,7 +1199,6 @@ async fn a_deny_rule_blocks_the_tool_but_lets_the_turn_continue(pool: PgPool) {
 async fn show_and_update_todos_are_never_gated(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // No permission rules at all — if these were gated the same way `echo` is, this would pause.
     let provider = FakeLlmProvider::sequence(vec![
@@ -1200,7 +1208,7 @@ async fn show_and_update_todos_are_never_gated(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1211,7 +1219,6 @@ async fn show_and_update_todos_are_never_gated(pool: PgPool) {
 async fn write_plan_is_only_available_to_agents_that_opt_in(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     // PersonalityAwareTestAgent does not override supports_plans(), so it stays false —
     // calling write_plan should come back as an unrecognized tool, same as calling any tool an
@@ -1223,7 +1230,7 @@ async fn write_plan_is_only_available_to_agents_that_opt_in(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1244,7 +1251,6 @@ async fn write_plan_is_only_available_to_agents_that_opt_in(pool: PgPool) {
 async fn write_plan_creates_a_new_version_each_call_and_posts_a_message_with_the_full_body(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "write_plan", serde_json::json!({"title": "Build the login page", "content": "1. Add form\n2. Wire auth"})),
@@ -1253,7 +1259,7 @@ async fn write_plan_creates_a_new_version_each_call_and_posts_a_message_with_the
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1287,7 +1293,6 @@ async fn write_plan_creates_a_new_version_each_call_and_posts_a_message_with_the
 async fn a_second_write_plan_call_creates_version_two_not_a_second_version_one(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "write_plan", serde_json::json!({"title": "v1", "content": "first draft"})),
@@ -1295,7 +1300,7 @@ async fn a_second_write_plan_call_creates_version_two_not_a_second_version_one(p
     ]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1303,7 +1308,7 @@ async fn a_second_write_plan_call_creates_version_two_not_a_second_version_one(p
         tool_use_response("t2", "write_plan", serde_json::json!({"title": "v2", "content": "revised"})),
         text_response("ok", StopReason::EndTurn),
     ]);
-    run_agent_turn(&mut conn, None, None, &provider2, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider2, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1328,13 +1333,12 @@ async fn a_second_write_plan_call_creates_version_two_not_a_second_version_one(p
 async fn run_agent_turn_sets_phase_to_thinking_then_waiting_on_a_plain_reply(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Hello!", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1352,7 +1356,6 @@ async fn run_agent_turn_sets_phase_to_thinking_then_waiting_on_a_plain_reply(poo
 async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_detail(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'echo', 'allow')")
         .bind(user_id)
@@ -1367,7 +1370,7 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
     // Called directly (not via run_agent_turn) so the phase this write leaves behind isn't
     // immediately overwritten by the next loop iteration's "thinking" update.
     nomi_agent_core::resolve_tool_batch(
-        &mut conn, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
+        &mut nomi_agent_core::Db::new(&pool), None, None, None, None, &registry, &TestAgent, session_id, agent_session_id, user_id, &tool_use_blocks, &[], &[],
     )
     .await
     .unwrap();
@@ -1382,11 +1385,59 @@ async fn resolve_tool_batch_sets_phase_to_calling_tool_with_the_tool_name_as_det
     assert_eq!(detail.as_deref(), Some("echo"));
 }
 
+struct SaysHowItRecalls;
+
+#[async_trait::async_trait]
+impl SubAgent for SaysHowItRecalls {
+    fn agent_type(&self) -> Cow<'static, str> {
+        TestAgent.agent_type()
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        TestAgent.system_prompt()
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        TestAgent.tools()
+    }
+    async fn execute_tool(&self, _: &mut PoolConnection<Postgres>, _: Uuid, _: Uuid, _: Uuid, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Err("runs live only".to_string())
+    }
+    async fn execute_tool_live(&self, _: &mut PoolConnection<Postgres>, ctx: &nomi_agent_core::ToolContext<'_>, _: &str, _: serde_json::Value) -> Result<ToolOutcome, String> {
+        Ok(ToolOutcome::text(ctx.embedder.map_or("by words", |embedder| embedder.model_id())))
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        TestAgent.intent_label()
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        TestAgent.intent_description()
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_tool_run_after_an_approval_can_still_recall_by_meaning(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(SaysHowItRecalls)]);
+    let approved = [ContentBlock::ToolUse { id: "t1".to_string(), name: "echo".to_string(), input: serde_json::json!({}), thought_signature: None }];
+
+    let outcome = nomi_agent_core::resolve_tool_batch(
+        &mut nomi_agent_core::Db::new(&pool), None, None, None, Some(&embedding_provider), &registry, &SaysHowItRecalls, session_id, agent_session_id, user_id, &approved, &[], &[("t1".to_string(), true)],
+    )
+    .await
+    .unwrap();
+
+    let nomi_agent_core::ToolBatchOutcome::Resolved(results) = outcome else { panic!("the approved tool runs") };
+    let said = serde_json::to_string(&results).unwrap();
+    assert!(said.contains("fake-model"), "{said}");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn create_reminder_is_only_available_to_agents_that_opt_in(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "create_reminder", serde_json::json!({"run_at": "2026-09-21T11:00:00Z", "label": "x", "prompt": "y", "target_agent": "test"})),
@@ -1395,7 +1446,7 @@ async fn create_reminder_is_only_available_to_agents_that_opt_in(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]));
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1412,7 +1463,6 @@ async fn create_reminder_is_only_available_to_agents_that_opt_in(pool: PgPool) {
 async fn create_reminder_inserts_a_job_and_returns_a_confirmation(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "create_reminder", serde_json::json!({"run_at": "2026-09-21T11:00:00Z", "label": "take a bath", "prompt": "Remind the user to take a bath.", "target_agent": "reminder-aware-test"})),
@@ -1421,7 +1471,7 @@ async fn create_reminder_inserts_a_job_and_returns_a_confirmation(pool: PgPool) 
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]));
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1441,7 +1491,6 @@ async fn create_reminder_inserts_a_job_and_returns_a_confirmation(pool: PgPool) 
 async fn cancel_reminder_updates_status(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let reminder_id: Uuid = sqlx::query_scalar(
         "INSERT INTO scheduled_jobs (session_id, user_id, created_by_agent_type, target_agent_type, label, prompt, run_at) \
@@ -1460,7 +1509,7 @@ async fn cancel_reminder_updates_status(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]));
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1481,13 +1530,12 @@ async fn system_prompt_carries_current_time_and_timezone_when_reminders_are_supp
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![text_response("ok", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1518,9 +1566,8 @@ async fn a_stop_requested_while_the_model_is_answering_ends_the_turn_without_a_r
             .unwrap();
     });
 
-    let mut conn = pool.acquire().await.unwrap();
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -1555,9 +1602,8 @@ async fn an_old_stop_or_one_for_another_agent_does_not_stop_a_new_turn(pool: PgP
     let provider = FakeLlmProvider::sequence(vec![text_response("Hello!", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    let mut conn = pool.acquire().await.unwrap();
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -1580,8 +1626,7 @@ async fn the_chats_thinking_level_reaches_the_model_request(pool: PgPool) {
     ] {
         sqlx::query("UPDATE sessions SET thinking_level = $1 WHERE id = $2").bind(level).bind(session_id).execute(&pool).await.unwrap();
         let provider = FakeLlmProvider::sequence(vec![text_response("ok", StopReason::EndTurn)]);
-        let mut conn = pool.acquire().await.unwrap();
-        run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+        run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
             .await
             .unwrap();
         let request = provider.received_requests.lock().unwrap()[0].clone();
@@ -1642,8 +1687,7 @@ async fn an_agent_keeps_private_records_that_other_agents_cannot_touch(pool: PgP
         tool_use_response("t1", "save_record", serde_json::json!({"collection": "Trips", "data": {"place": "Bali", "nights": 5}})),
         text_response("Saved", StopReason::EndTurn),
     ]);
-    let mut conn = pool.acquire().await.unwrap();
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &scout, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &scout, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     // Offered the tools, and never asked for approval to use its own storage.
@@ -1661,7 +1705,7 @@ async fn an_agent_keeps_private_records_that_other_agents_cannot_touch(pool: PgP
         tool_use_response("t3", "delete_record", serde_json::json!({"id": record_id.to_string()})),
         text_response("done", StopReason::EndTurn),
     ]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &other, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &other, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     let requests = provider.received_requests.lock().unwrap();
@@ -1678,11 +1722,10 @@ async fn thinking_is_asked_to_stay_short_at_every_level(pool: PgPool) {
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     for (level, expect_style) in [("low", true), ("max", true)] {
         sqlx::query("UPDATE sessions SET thinking_level = $1 WHERE id = $2").bind(level).bind(session_id).execute(&pool).await.unwrap();
-        let mut conn = pool.acquire().await.unwrap();
         let provider = FakeLlmProvider::sequence(vec![text_response("Fine.", StopReason::EndTurn)]);
         let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
         let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-        run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+        run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
             .await
             .unwrap();
         let requests = provider.received_requests.lock().unwrap();
@@ -1695,7 +1738,6 @@ async fn thinking_is_asked_to_stay_short_at_every_level(pool: PgPool) {
 async fn a_reply_cut_off_after_thinking_says_so_instead_of_coming_back_empty(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     // Cut off every time: after the retries it says so.
     let cut_off = LlmResponse {
         content: vec![ContentBlock::Thinking { text: "Plan the trip day by day.".to_string(), signature: None }],
@@ -1707,7 +1749,7 @@ async fn a_reply_cut_off_after_thinking_says_so_instead_of_coming_back_empty(poo
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1721,7 +1763,6 @@ async fn a_reply_cut_off_after_thinking_says_so_instead_of_coming_back_empty(poo
 async fn a_tool_call_cut_off_by_the_output_limit_is_retried_in_smaller_steps(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![
         LlmResponse {
             content: vec![ContentBlock::ToolUse {
@@ -1739,7 +1780,7 @@ async fn a_tool_call_cut_off_by_the_output_limit_is_retried_in_smaller_steps(poo
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -1796,7 +1837,6 @@ impl SubAgent for PiecesTestAgent {
 async fn a_cut_off_retry_gives_the_agent_its_own_advice(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![
         LlmResponse {
             content: vec![ContentBlock::ToolUse { id: "t1".to_string(), name: "complete_task".to_string(), input: serde_json::json!({ "summary": "half" }), thought_signature: None }],
@@ -1809,7 +1849,7 @@ async fn a_cut_off_retry_gives_the_agent_its_own_advice(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(PiecesTestAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PiecesTestAgent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &PiecesTestAgent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
 
     let requests = provider.received_requests.lock().unwrap();
     assert!(matches!(&requests[1].messages.last().unwrap().content[0], ContentBlock::Text { text } if text == PIECES_HINT));
@@ -1876,7 +1916,6 @@ async fn a_reply_after_a_tool_call_still_learns_from_what_the_person_said(pool: 
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     // The agent calls a tool before replying, so its last user turn is a tool result, not text.
     let provider = FakeLlmProvider::sequence(vec![
@@ -1892,7 +1931,7 @@ async fn a_reply_after_a_tool_call_still_learns_from_what_the_person_said(pool: 
     }];
 
     run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
         history, 100,
     )
     .await
@@ -1918,7 +1957,6 @@ async fn an_agent_that_finishes_with_complete_task_still_learns_from_the_chat(po
         .execute(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
 
     // Specialists usually end a request by calling complete_task, whose summary is the reply.
     let provider = FakeLlmProvider::sequence(vec![
@@ -1929,7 +1967,7 @@ async fn an_agent_that_finishes_with_complete_task_still_learns_from_the_chat(po
     let registry = AgentRegistry::new(vec![Box::new(RememberingTestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
         vec![], 100,
     )
     .await
@@ -1952,8 +1990,7 @@ async fn agents_that_remember_read_the_profile_unless_it_is_turned_off(pool: PgP
     let heading = format!("{}\nNurse on night shifts. Sister Rina.", nomi_agent_core::prompts::MEMORY_PROFILE_HEADING);
 
     let provider = FakeLlmProvider::sequence(vec![text_response("Hi!", StopReason::EndTurn)]);
-    let mut conn = pool.acquire().await.unwrap();
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
@@ -1964,7 +2001,7 @@ async fn agents_that_remember_read_the_profile_unless_it_is_turned_off(pool: PgP
     let off = nomi_agent_core::memory_settings::MemorySettings { keep_profile: false, learn_from_chats: false, ..Default::default() };
     nomi_agent_core::memory_settings::save(&pool, user_id, &off).await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Hi again!", StopReason::EndTurn)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
@@ -1984,7 +2021,6 @@ async fn learn_from_the_queue(pool: &PgPool, provider: &FakeLlmProvider, embeddi
 async fn a_reply_goes_out_without_waiting_on_memory(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     // Only the reply is scripted: a memory call during the turn would fail it for want of a response.
     let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.5; 1536]);
@@ -1992,7 +2028,7 @@ async fn a_reply_goes_out_without_waiting_on_memory(pool: PgPool) {
     let history = vec![nomi_llm::LlmMessage { role: nomi_llm::LlmRole::User, content: vec![ContentBlock::Text { text: "I'm vegetarian".to_string() }] }];
 
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &RememberingTestAgent, session_id, agent_session_id, user_id,
         history, 100,
     )
     .await
@@ -2008,7 +2044,6 @@ async fn a_reply_goes_out_without_waiting_on_memory(pool: PgPool) {
 async fn any_agent_can_rename_the_chat_when_asked(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", nomi_agent_core::engine::RENAME_CHAT_TOOL_NAME, serde_json::json!({"title": "Bali trip, March"})),
         text_response("Done, it's called Bali trip, March.", StopReason::EndTurn),
@@ -2017,7 +2052,7 @@ async fn any_agent_can_rename_the_chat_when_asked(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+        &mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
     )
     .await
     .unwrap();
@@ -2088,7 +2123,6 @@ fn ask_user_call(id: &str, questions: serde_json::Value) -> LlmResponse {
 async fn ask_user_posts_a_questions_card_and_waits_for_the_answer(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![ask_user_call(
         "q1",
         serde_json::json!([{"question": "Which look?", "options": [{"label": "Editorial", "detail": "serif, warm paper"}, {"label": "Bold graphic"}], "multiple": true}]),
@@ -2096,7 +2130,7 @@ async fn ask_user_posts_a_questions_card_and_waits_for_the_answer(pool: PgPool) 
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(AskingAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -2115,7 +2149,6 @@ async fn ask_user_posts_a_questions_card_and_waits_for_the_answer(pool: PgPool) 
 async fn ask_user_takes_several_questions_in_one_card(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let question = |text: &str| serde_json::json!({"question": text, "options": [{"label": "A"}, {"label": "B"}]});
     // More than a card holds is refused once, with the limit; two go out together, numbered.
     let too_many: Vec<_> = (0..=nomi_agent_core::engine::MAX_QUESTIONS_PER_CARD).map(|i| question(&format!("Question {i}?"))).collect();
@@ -2126,7 +2159,7 @@ async fn ask_user_takes_several_questions_in_one_card(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(AskingAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -2153,7 +2186,6 @@ async fn read_plan_gives_the_latest_plan_drafted_in_the_chat(pool: PgPool) {
             .await
             .unwrap();
     }
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![
         LlmResponse {
             content: vec![ContentBlock::ToolUse { id: "p1".to_string(), name: "read_plan".to_string(), input: serde_json::json!({}), thought_signature: None }],
@@ -2166,7 +2198,7 @@ async fn read_plan_gives_the_latest_plan_drafted_in_the_chat(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(AskingAgent)]);
 
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &AskingAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -2192,7 +2224,6 @@ async fn a_recording_with_nothing_written_after_it_is_the_whole_reply(pool: PgPo
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     allow_say(&pool, user_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "say", serde_json::json!({"text": "Good morning!"})),
@@ -2201,7 +2232,7 @@ async fn a_recording_with_nothing_written_after_it_is_the_whole_reply(pool: PgPo
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -2222,7 +2253,6 @@ async fn text_written_after_a_recording_is_still_the_reply(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
     allow_say(&pool, user_id).await;
-    let mut conn = pool.acquire().await.unwrap();
 
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "say", serde_json::json!({"text": "The recipe is below."})),
@@ -2231,7 +2261,7 @@ async fn text_written_after_a_recording_is_still_the_reply(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
@@ -2287,8 +2317,7 @@ async fn a_domain_context_reaches_the_prompt_only_when_the_agent_says_it_applies
 
     for (text, expect) in [("plan my trip to Bali", false), ("build me an app", true)] {
         let provider = FakeLlmProvider::sequence(vec![text_response("ok", StopReason::EndTurn)]);
-        let mut conn = pool.acquire().await.unwrap();
-        run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &DomainAgent, session_id, agent_session_id, user_id, user(text), 100).await.unwrap();
+        run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &DomainAgent, session_id, agent_session_id, user_id, user(text), 100).await.unwrap();
         let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
         assert_eq!(system.contains("APP PLAYBOOK"), expect, "{text}");
         assert!(system.starts_with("You plan things."), "the agent's own prompt comes first");
@@ -2355,13 +2384,12 @@ fn stubborn(outputs: Vec<&'static str>) -> StubbornAgent {
 async fn the_same_failure_three_times_stops_the_run_instead_of_going_around(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let agent = stubborn(vec!["exit code 1\nsrc/app.ts:3 Type error"]);
     let provider = FakeLlmProvider::sequence((0..10).map(|i| tool_use_response(&format!("t{i}"), "check", serde_json::json!({}))).collect());
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(stubborn(vec![""]))]);
 
-    let result = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let result = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await;
 
     match result {
         Err(TurnError::RepeatedFailure { tool, attempts, output }) => {
@@ -2379,7 +2407,6 @@ async fn the_same_failure_three_times_stops_the_run_instead_of_going_around(pool
 async fn failures_that_change_or_pass_are_progress_not_a_loop(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     // A different error each time, and the same passing output: never stuck.
     let agent = stubborn(vec!["exit code 1\nerror A", "exit code 1\nerror B", "exit code 0\nok", "exit code 0\nok", "exit code 0\nok", "exit code 1\nerror C"]);
     let mut responses: Vec<LlmResponse> = (0..6).map(|i| tool_use_response(&format!("t{i}"), "check", serde_json::json!({}))).collect();
@@ -2388,7 +2415,7 @@ async fn failures_that_change_or_pass_are_progress_not_a_loop(pool: PgPool) {
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(stubborn(vec![""]))]);
 
-    let result = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let result = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await;
     assert!(matches!(result, Ok(LoopOutcome::Reply { .. })), "{result:?}");
 }
 
@@ -2396,7 +2423,6 @@ async fn failures_that_change_or_pass_are_progress_not_a_loop(pool: PgPool) {
 async fn agents_that_dont_opt_in_keep_going_as_before(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     // TestAgent has no `nope` tool: the same error every time, and no repeated-failure limit.
     let mut responses: Vec<LlmResponse> = (0..4).map(|i| tool_use_response(&format!("t{i}"), "nope", serde_json::json!({}))).collect();
     responses.push(text_response("gave up", StopReason::EndTurn));
@@ -2405,7 +2431,7 @@ async fn agents_that_dont_opt_in_keep_going_as_before(pool: PgPool) {
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
     sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'nope', 'allow')").bind(user_id).execute(&pool).await.unwrap();
 
-    let result = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let result = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
     assert!(matches!(result, Ok(LoopOutcome::Reply { .. })), "{result:?}");
 }
 
@@ -2413,7 +2439,6 @@ async fn agents_that_dont_opt_in_keep_going_as_before(pool: PgPool) {
 async fn a_delegated_run_keeps_one_todo_list_of_its_own(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, _) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let todo_input = |status: &str| serde_json::json!({"items": [{"id": "1", "text": "Write the home page", "status": status}]});
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
@@ -2433,14 +2458,14 @@ async fn a_delegated_run_keeps_one_todo_list_of_its_own(pool: PgPool) {
         tool_use_response("t2", "update_todos", todo_input("done")),
         text_response("built", StopReason::EndTurn),
     ]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100).await.unwrap();
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100).await.unwrap();
     let requests = format!("{:?}", provider.received_requests.lock().unwrap()[2].messages);
     assert!(!requests.contains("no rows"), "update_todos worked: {requests}");
     assert_eq!(todo_lists(pool.clone()).await, vec!["done"], "one list, updated in place");
 
     // The next build starts a list of its own.
     let provider = FakeLlmProvider::sequence(vec![tool_use_response("t3", "update_todos", todo_input("pending")), text_response("again", StopReason::EndTurn)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100).await.unwrap();
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, session_id, user_id, vec![], 100).await.unwrap();
     assert_eq!(todo_lists(pool.clone()).await, vec!["done", "pending"]);
 }
 
@@ -2493,7 +2518,6 @@ fn tool_call(id: &str, name: &str, input: serde_json::Value) -> LlmResponse {
 async fn an_agent_asks_another_crew_member_and_both_show_in_the_chat(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![
         tool_call("a1", "ask_agent", serde_json::json!({"agent": "helper", "question": "Did they pick dark mode?"})),
         // The helper's answer, a one-off call of its own.
@@ -2504,7 +2528,7 @@ async fn an_agent_asks_another_crew_member_and_both_show_in_the_chat(pool: PgPoo
     let registry = AgentRegistry::new(vec![Box::new(TestAgent), Box::new(HelperAgent)]);
     let messages = vec![nomi_llm::LlmMessage { role: nomi_llm::LlmRole::User, content: vec![ContentBlock::Text { text: "Make it dark, please".to_string() }] }];
 
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, messages, 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, messages, 100)
         .await
         .unwrap();
     assert!(matches!(outcome, LoopOutcome::Reply { .. }), "{outcome:?}");
@@ -2535,20 +2559,19 @@ async fn an_agent_asks_another_crew_member_and_both_show_in_the_chat(pool: PgPoo
 async fn crew_notes_reach_every_agent_in_the_chat(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
-    let mut conn = pool.acquire().await.unwrap();
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent), Box::new(HelperAgent)]);
     let provider = FakeLlmProvider::sequence(vec![
         tool_call("n1", "post_crew_note", serde_json::json!({"note": "Budget is 5 million rupiah"})),
         text_response("Noted.", StopReason::EndTurn),
     ]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
 
     // The helper's next turn in this chat reads it.
     let provider = FakeLlmProvider::sequence(vec![text_response("Within budget.", StopReason::EndTurn)]);
-    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &HelperAgent, session_id, agent_session_id, user_id, vec![], 100)
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &HelperAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
@@ -2615,8 +2638,7 @@ async fn an_agent_gets_the_tools_its_chat_calls_for_and_only_there(pool: PgPool)
         async move {
             let registry = AgentRegistry::new(vec![Box::new(ChatToolsAgent(agent.0))]);
             let provider = FakeLlmProvider::sequence(vec![text_response("Done", StopReason::EndTurn)]);
-            let mut conn = pool.acquire().await.unwrap();
-            run_agent_turn(&mut conn, None, None, &provider, embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100)
+            run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100)
                 .await
                 .unwrap();
             let requests = provider.received_requests.lock().unwrap();
@@ -2685,7 +2707,6 @@ async fn in_a_projects_chat_the_crew_never_needs_its_id(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    let mut conn = pool.acquire().await.unwrap();
     let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let agent = ProjectToolAgent(calls.clone());
     let provider = FakeLlmProvider::sequence(vec![
@@ -2695,7 +2716,7 @@ async fn in_a_projects_chat_the_crew_never_needs_its_id(pool: PgPool) {
     ]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100)
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100)
         .await
         .unwrap();
     assert!(matches!(outcome, LoopOutcome::Reply { .. }), "{outcome:?}");
@@ -2717,11 +2738,10 @@ async fn run_with_echo(pool: &PgPool, responses: Vec<LlmResponse>) -> (FakeLlmPr
     let session_id = seed_session(pool).await;
     let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
     sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'echo', 'allow')").bind(user_id).execute(pool).await.unwrap();
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(responses);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
-    let result = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let result = run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
     (provider, result)
 }
 
@@ -2819,13 +2839,12 @@ async fn selected_gen_ui_source_is_injected_into_agent_system_prompt(pool: PgPoo
     .await
     .unwrap();
 
-    let mut conn = pool.acquire().await.unwrap();
     let provider = FakeLlmProvider::sequence(vec![text_response("Ready.", StopReason::EndTurn)]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
 
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,

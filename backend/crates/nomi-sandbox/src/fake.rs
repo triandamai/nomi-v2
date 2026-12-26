@@ -8,8 +8,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::{
-    CreateSpec, ExecOutput, PreviewUrl, ProcessHandle, ProcessStatus, ResumeSpec, SandboxError,
-    SandboxId, SandboxInfo, SandboxProvider, SandboxState, Ttl,
+    CheckpointInfo, CreateSpec, ExecOutput, NetworkPolicy, PreviewUrl, ProcessHandle,
+    ProcessStatus, ResumeSpec, SandboxError, SandboxId, SandboxInfo, SandboxProvider, SandboxState,
+    Ttl,
 };
 
 /// Exit code the fake gives every command that finishes.
@@ -28,6 +29,7 @@ struct Sandbox {
     state: SandboxState,
     files: BTreeMap<String, Vec<u8>>,
     processes: BTreeMap<String, Process>,
+    checkpoints: BTreeMap<String, (BTreeMap<String, Vec<u8>>, Option<String>)>,
     /// Bumped on every resume so the preview host changes.
     generation: u64,
     labels: BTreeMap<String, String>,
@@ -53,6 +55,8 @@ struct Inner {
     process_exit: Option<(u32, i32)>,
     /// What every background process reports as its output so far.
     process_logs: (String, String),
+    network_policy_supported: bool,
+    network_policies: BTreeMap<SandboxId, NetworkPolicy>,
     /// What `usage` reports per sandbox.
     usage: BTreeMap<SandboxId, Duration>,
     next_id: u64,
@@ -68,6 +72,11 @@ pub struct FakeProvider {
 impl FakeProvider {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_network_policy_support(self) -> Self {
+        self.lock().network_policy_supported = true;
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -188,6 +197,7 @@ impl SandboxProvider for FakeProvider {
                 state: SandboxState::Running,
                 files: BTreeMap::new(),
                 processes: BTreeMap::new(),
+                checkpoints: BTreeMap::new(),
                 generation: 0,
                 labels: spec.labels.clone(),
             },
@@ -379,6 +389,76 @@ impl SandboxProvider for FakeProvider {
                 id.0, sb.generation
             ),
         })
+    }
+
+    async fn create_checkpoint(
+        &self,
+        id: &SandboxId,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<CheckpointInfo, SandboxError> {
+        let mut g = self.enter(format!("create_checkpoint {} {checkpoint_id}", id.0))?;
+        let sb = g.running(id)?;
+        if let Some((_, saved_comment)) = sb.checkpoints.get(checkpoint_id) {
+            return Ok(CheckpointInfo {
+                id: checkpoint_id.to_string(),
+                comment: saved_comment.clone(),
+            });
+        }
+        sb.checkpoints.insert(
+            checkpoint_id.to_string(),
+            (sb.files.clone(), comment.map(str::to_string)),
+        );
+        Ok(CheckpointInfo {
+            id: checkpoint_id.to_string(),
+            comment: comment.map(str::to_string),
+        })
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        id: &SandboxId,
+        checkpoint_id: &str,
+    ) -> Result<(), SandboxError> {
+        let mut g = self.enter(format!("restore_checkpoint {} {checkpoint_id}", id.0))?;
+        let sb = g.running(id)?;
+        let (files, _) = sb
+            .checkpoints
+            .get(checkpoint_id)
+            .cloned()
+            .ok_or(SandboxError::NotFound)?;
+        sb.files = files;
+        Ok(())
+    }
+
+    async fn get_network_policy(&self, id: &SandboxId) -> Result<NetworkPolicy, SandboxError> {
+        if !self.lock().network_policy_supported {
+            return Err(SandboxError::Other(
+                "network policy is not supported by this sandbox provider".to_string(),
+            ));
+        }
+        let mut g = self.enter(format!("get_network_policy {}", id.0))?;
+        g.sandbox(id)?;
+        g.network_policies
+            .get(id)
+            .cloned()
+            .ok_or_else(|| SandboxError::Other("network policy has not been set".to_string()))
+    }
+
+    async fn set_network_policy(
+        &self,
+        id: &SandboxId,
+        policy: NetworkPolicy,
+    ) -> Result<(), SandboxError> {
+        if !self.lock().network_policy_supported {
+            return Err(SandboxError::Other(
+                "network policy is not supported by this sandbox provider".to_string(),
+            ));
+        }
+        let mut g = self.enter(format!("set_network_policy {}", id.0))?;
+        g.sandbox(id)?;
+        g.network_policies.insert(id.clone(), policy);
+        Ok(())
     }
 
     async fn extend_auto_stop(&self, id: &SandboxId, ttl: Ttl) -> Result<Option<String>, SandboxError> {

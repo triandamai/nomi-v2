@@ -138,18 +138,26 @@ pub struct MyTransferRequests {
     pub outgoing: Vec<TransferRequest>,
 }
 
+pub(crate) const WAITING_ON_OWNER: &str = "FROM project_transfer_requests r \
+    JOIN projects p ON p.id = r.project_id \
+    JOIN organizations fo ON fo.id = r.from_org_id \
+    JOIN organizations tn ON tn.id = r.to_org_id \
+    WHERE r.status = 'pending' AND r.to_org_id IN \
+        (SELECT org_id FROM memberships WHERE user_id = $1 AND status = 'active' AND role = 'owner')";
+
+pub(crate) async fn waiting_on(pool: &sqlx::PgPool, user_id: Uuid, limit: i64) -> Result<Vec<TransferRequest>, sqlx::Error> {
+    sqlx::query_as(&format!(
+        "SELECT {REQUEST_COLUMNS} WHERE r.id IN (SELECT r.id {WAITING_ON_OWNER}) ORDER BY r.created_at DESC LIMIT $2"
+    ))
+    .bind(user_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
 /// `GET /api/transfer-requests`: moves waiting on the person, and the ones they asked for.
 pub async fn mine(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<MyTransferRequests>, ApiError> {
-    let incoming = sqlx::query_as(&format!(
-        "SELECT {REQUEST_COLUMNS} WHERE r.status = 'pending' AND r.to_org_id IN \
-         (SELECT org_id FROM memberships WHERE user_id = $1 AND status = 'active' AND role = $2) ORDER BY r.created_at DESC LIMIT $3"
-    ))
-    .bind(claims.sub)
-    .bind(OWNER_ROLE)
-    .bind(LIST_LIMIT)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal)?;
+    let incoming = waiting_on(&state.pool, claims.sub, LIST_LIMIT).await.map_err(internal)?;
     let outgoing = sqlx::query_as(&format!("SELECT {REQUEST_COLUMNS} WHERE r.requested_by = $1 ORDER BY r.created_at DESC LIMIT $2"))
         .bind(claims.sub)
         .bind(LIST_LIMIT)

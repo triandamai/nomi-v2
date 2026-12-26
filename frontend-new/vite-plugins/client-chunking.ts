@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite';
 
-// Paraglide compiles each message into its own ~150B module in production and @lucide/svelte ships
-// one ~300B module per icon. Without grouping, Rolldown emits hundreds of tiny shared chunks
+// Paraglide compiles each message into its own ~150B module in production and @jis3r/icons ships
+// one small module per icon. Without grouping, Rolldown emits hundreds of tiny shared chunks
 // (over 100 for the admin layout alone), creating large Link preload headers and concurrent module
 // fetch bursts where a single dropped request rejects the route's dynamic import.
 //
@@ -38,7 +38,7 @@ export function clientChunkGroup(id: string): string | null {
 		return 'i18n';
 	}
 
-	if (file.includes('/node_modules/@lucide/svelte/')) return 'icons';
+	if (file.includes('/node_modules/@jis3r/icons/')) return 'icons';
 	return null;
 }
 

@@ -100,7 +100,7 @@ describe('Button', () => {
 		const button = page.getByRole('button', { name: 'Deploying · 00:14' }).element() as HTMLButtonElement;
 		expect(button.getAttribute('aria-busy')).toBe('true');
 		expect(button.disabled).toBe(true);
-		expect(container.querySelector('svg.lucide-loader-circle')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-loader-pinwheel')).not.toBeNull();
 		// Loading isn't disabled-looking: it's working.
 		expect(box(button).opacity).toBe('1');
 	});

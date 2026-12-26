@@ -43,6 +43,34 @@ pub fn wants_to_build(text: &str) -> bool {
     MAKE.iter().any(|w| has_phrase(&text, w)) && THINGS.iter().any(|w| has_phrase(&text, w))
 }
 
+const PLAN_WORDS: &[&str] = &["plan", "rencana", "rencananya", "plannya"];
+const MAKE_A_PLAN: &[&str] = &[
+    "make", "write", "draft", "create", "give", "show", "buat", "buatkan", "buatin", "bikin", "bikinin", "bikinkan", "susun", "siapkan", "tulis", "kasih",
+];
+const BEFORE_A_PLAN: &[&str] = &["a", "the", "me", "us", "my", "sebuah", "aku", "saya", "kami", "kita"];
+const TO_PLAN: &[&str] = &["plan", "rencanakan", "rencanain", "direncanakan", "direncanain"];
+const WHAT_TO_PLAN: &[&str] = &["it", "this", "that", "everything", "ini", "itu", "semuanya"];
+const ASKS_TO_PLAN: &[&str] = &["s", "lets", "please", "to", "you", "we", "and", "but", "just", "ayo", "yuk", "tolong", "coba"];
+const FIRST: &[&str] = &["first", "dulu", "dahulu"];
+
+pub fn wants_plan(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    let is = |at: usize, list: &[&str]| words.get(at).is_some_and(|word| list.contains(word));
+    (0..words.len()).filter(|at| is(*at, FIRST) && *at > 0).any(|first| {
+        let made = is(first - 1, PLAN_WORDS) && {
+            let filler = (0..first - 1).rev().take_while(|at| is(*at, BEFORE_A_PLAN)).count();
+            first >= 2 + filler && is(first - 2 - filler, MAKE_A_PLAN)
+        };
+        let thing = usize::from(is(first - 1, WHAT_TO_PLAN));
+        let planned = first > thing && is(first - 1 - thing, TO_PLAN) && {
+            let at = first - 1 - thing;
+            words[at] != "plan" || thing == 1 || at == 0 || is(at - 1, ASKS_TO_PLAN)
+        };
+        made || planned || first == 1 && words.len() <= 3 && is(0, PLAN_WORDS)
+    })
+}
+
 /// Asks to put a project live (English and Indonesian): what the Publish suggestion and button send,
 /// and how people say it. Not questions about a publish ("why did the publish fail?").
 const PUBLISH: &[&str] = &[
@@ -97,6 +125,22 @@ pub fn is_specific_design_prompt(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_for_a_plan_first() {
+        for text in [
+            "Buat rencana dulu", "bikin aplikasi kasir, tapi buatin rencananya dulu ya", "Rencana dulu ya", "rencanakan dulu sebelum dibangun", "Rencanain ini dulu dong",
+            "Make a plan first", "Build a booking site, but write me a plan first.", "Let's plan first", "Can you plan this first?", "plan first",
+        ] {
+            assert!(wants_plan(text), "{text}");
+        }
+        for text in [
+            "Bikin aplikasi rencana belajar buat anakku", "Buat aplikasi rencana belajar dulu", "Rencana dulu itu sudah lama, sekarang ganti", "Tambah halaman rencana keuangan",
+            "Put the yearly plan first", "Bangun sesuai rencana", "Build it as planned", "Ada rencana apa hari ini?", "dulu aku punya toko",
+        ] {
+            assert!(!wants_plan(text), "{text}");
+        }
+    }
 
     #[test]
     fn publish_requests() {

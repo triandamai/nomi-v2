@@ -8,6 +8,7 @@
 	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
 	import { VoiceDictation } from '$lib/chat/voice.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import type { BuildMode } from '$lib/adapters/build';
 	import PromptComposer, { type ComposerMode } from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips, { type StarterChipItem } from '$lib/ui/blocks/StarterChips.svelte';
 	import CommunityCard from '$lib/ui/blocks/CommunityCard.svelte';
@@ -16,18 +17,23 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
+	import { appExamples, type AppExample } from '$lib/home/examples';
+	import ExamplePeek from './ExamplePeek.svelte';
 	import HomeRecentDrawer from './HomeRecentDrawer.svelte';
 	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
 	type Props = {
 		store: MemberStore;
 		unread?: number;
+		prompt?: string;
 		onOpenDrawer?: () => void;
 	};
-	let { store, unread = 0, onOpenDrawer }: Props = $props();
+	let { store, unread = 0, prompt = '', onOpenDrawer }: Props = $props();
 
-	let draft = $state('');
-	let composerMode = $state<ComposerMode>('auto');
+	const typedBefore = untrack(() => prompt);
+	let draft = $state(typedBefore);
+	let composerMode = $state<ComposerMode>(typedBefore ? 'web' : 'auto');
+	let buildMode = $state<BuildMode>('build');
 	let composerEl = $state<HTMLTextAreaElement>();
 	let picker = $state<HTMLInputElement>();
 	let toNomi = $state(false);
@@ -68,28 +74,8 @@
 			: (store.crew.find((member) => member.id === store.startsWith && !member.isOwn) ?? null),
 	);
 
-	type HomeStarter = StarterChipItem & { mode: 'web' | 'chat' | 'presentation' };
-
-	const starters = $derived<HomeStarter[]>([
-		{
-			label: m.home_starter_pos_label(),
-			prompt: m.home_starter_pos_prompt(),
-			agent: 'koda' as CrewId,
-			mode: 'web',
-		},
-		{
-			label: m.home_starter_bca_label(),
-			prompt: m.home_starter_bca_prompt(),
-			agent: 'dana' as CrewId,
-			mode: 'chat',
-		},
-		{
-			label: m.home_starter_deck_label(),
-			prompt: m.home_starter_deck_prompt(),
-			agent: 'sora' as CrewId,
-			mode: 'presentation',
-		},
-	]);
+	const examples = appExamples();
+	const starters = examples.map(({ label, prompt }): StarterChipItem => ({ label, prompt, agent: 'koda' }));
 
 	const placeholder = $derived(
 		composerMode === 'web'
@@ -109,6 +95,7 @@
 		deck: m.home_mode_deck(),
 		chat: m.home_mode_chat(),
 		buildApp: m.home_cta_app(),
+		planApp: m.home_plan_app(),
 		createDeck: m.home_cta_deck(),
 		askNomi: m.home_cta_chat(),
 	});
@@ -278,22 +265,24 @@
 		event.currentTarget.value = '';
 	}
 
+	let looking = $state.raw<AppExample | null>(null);
+
 	function pickStarter(item: StarterChipItem) {
-		const full = starters.find((entry) => entry.label === item.label);
-		const starterIdx = starters.findIndex((entry) => entry.label === item.label);
-		const starterKey = starterIdx === 0 ? 'pos_qris' : starterIdx === 1 ? 'bca_recap' : starterIdx === 2 ? 'pitch_deck' : 'starter';
-		track('home.starter_click', {
-			starter_key: starterKey,
-			agent: item.agent,
-			mode: full?.mode === 'web' ? 'app' : full?.mode === 'presentation' ? 'deck' : 'chat',
-		});
-		draft = item.prompt;
-		if (full) composerMode = full.mode;
+		const example = examples.find((one) => one.label === item.label);
+		track('home.starter_click', { starter_key: example?.key ?? 'starter', agent: item.agent, mode: 'app' });
+		if (example?.picture) looking = example;
+		else startFrom(item.prompt);
+	}
+
+	function startFrom(prompt: string) {
+		looking = null;
+		draft = prompt;
+		composerMode = 'web';
 		store.submitError = null;
 		composerEl?.focus();
 	}
 
-	async function submitPrompt({ text, mode }: { text: string; mode: ComposerMode }) {
+	async function submitPrompt({ text, mode, buildMode }: { text: string; mode: ComposerMode; buildMode?: BuildMode }) {
 		voice.stop();
 		const clean = text.trim();
 		if (!clean || store.uploadsBlocked || store.streaming) return;
@@ -312,7 +301,7 @@
 		});
 		let ok = false;
 		if (mode === 'web' || (mode === 'auto' && looksLikeBuild)) {
-			ok = await store.startNewApp('web', clean);
+			ok = await store.startNewApp('web', clean, buildMode);
 		} else if (mode === 'presentation') {
 			ok = await store.startNewApp('presentation', clean);
 		} else {
@@ -355,7 +344,7 @@
 			>
 				<Icon icon={PanelLeftOpen} size={18} />
 				{#if unread > 0}
-					<span class="hm-unread-dot" aria-label="{unread} unread"></span>
+					<span class="hm-unread-dot" aria-label={m.inbox_waiting({ count: unread })}></span>
 				{/if}
 			</button>
 		{/if}
@@ -549,6 +538,8 @@
 			<PromptComposer
 				bind:value={draft}
 				bind:mode={composerMode}
+				bind:buildMode
+				plans={store.plans}
 				bind:selectedModel={store.selectedModel}
 				bind:selectedThinking={store.selectedThinking}
 				bind:textarea={composerEl}
@@ -662,7 +653,7 @@
 						title={store.submitError.title}
 						detail={store.submitError.detail}
 						actionLabel={draft.trim() ? m.home_retry() : undefined}
-						onAction={() => void submitPrompt({ text: draft, mode: composerMode })}
+						onAction={() => void submitPrompt({ text: draft, mode: composerMode, buildMode: store.plans && composerMode === 'web' ? buildMode : undefined })}
 					/>
 				</div>
 			{/if}
@@ -675,6 +666,10 @@
 			<div class="hm-starters">
 				<StarterChips items={starters} ariaLabel={m.home_starters_aria()} onpick={pickStarter} />
 			</div>
+			{#if looking}
+				{@const example = looking}
+				<ExamplePeek {example} onuse={() => startFrom(example.prompt)} onclose={() => (looking = null)} />
+			{/if}
 
 			{#if mentionMatches.length > 0}
 				<div class="hm-mention-list" role="listbox" aria-label="Crew mentions">
@@ -885,7 +880,7 @@
 		background: transparent;
 		color: var(--nv-text);
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
@@ -951,7 +946,7 @@
 	.hm-pop-head {
 		padding: 4px 9px 5px;
 		font-size: 11.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		color: var(--nv-text-3);
 	}
@@ -971,7 +966,7 @@
 		background: var(--nv-surface-2);
 		color: var(--nv-text-3);
 		font-size: 11.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -1027,7 +1022,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 	}
 
@@ -1207,7 +1202,7 @@
 	.hm-title {
 		margin: 0;
 		font-size: clamp(23px, 3vw, 30px);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.025em;
 		line-height: 1.18;
 		color: var(--nv-text);
@@ -1373,7 +1368,7 @@
 
 	.hm-crew-name {
 		font-size: 13.5px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.25;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -1425,7 +1420,7 @@
 	.hm-comm-head h2 {
 		margin: 0;
 		font-size: 15px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
 	}
@@ -1455,7 +1450,7 @@
 		border-color: var(--nv-border-strong);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.hm-cat-num {
@@ -1616,7 +1611,7 @@
 
 		.hm-pop-head {
 			font-size: 15.5px;
-			font-weight: 600;
+			font-weight: var(--nv-weight-medium, 500);
 			letter-spacing: -0.015em;
 			color: var(--nv-text);
 		}

@@ -8,9 +8,11 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use nomi_agent_core::app_check::NOT_OPENED_HERE;
+use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
 use nomi_agent_core::content_block::ContentBlock;
 use nomi_agent_core::project_ops::{DataSource, ProjectOps, QueryRows, TableInfo};
-use nomi_agent_core::{Locale, SubAgent, ToolOutcome};
+use nomi_agent_core::{Db, Locale, SubAgent, ToolContext, ToolOutcome};
 use nomi_agent_inspector::InspectorAgent;
 
 /// The project's app as the tests want it, recording what Iris asked for.
@@ -175,11 +177,40 @@ fn iris_asks_before_seeing_and_says_why() {
     assert_eq!(agent.intent_label(), "inspector");
     assert!(!agent.system_prompt().is_empty());
     assert!(agent.intent_description().contains("logs"));
-    assert_eq!(agent.tools().len(), 5);
+    assert_eq!(agent.tools().len(), 6);
     assert_eq!(
         agent.describe_action("request_access", &json!({"permission": "read_data", "reason": " to check the signup bug "}), Locale::En).as_deref(),
         Some("Let Iris see the values in the app's database in this project: to check the signup bug")
     );
     assert_eq!(agent.describe_action("request_access", &json!({"permission": "read_logs", "reason": ""}), Locale::En).as_deref(), Some("Let Iris read what the app's logs say in this project"));
     assert_eq!(agent.describe_action("read_logs", &json!({}), Locale::En), None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_can_open_a_page_of_an_app_koda_builds_alone(pool: PgPool) {
+    let w = world(pool).await;
+    let iris = InspectorAgent::new().with_code_interactor(Arc::new(InMemoryCodeInteractor::new(CodeEnvironmentKind::BoatSandbox)));
+    let mut conn = w.pool.acquire().await.unwrap();
+    let session: Uuid = sqlx::query_scalar("SELECT session_id FROM projects WHERE id = $1").bind(w.project).fetch_one(&w.pool).await.unwrap();
+    assert!(iris.chat_tools(&mut conn, session, w.owner, &[]).await.is_empty());
+    sqlx::query("UPDATE projects SET build_order = 'build_first' WHERE id = $1").bind(w.project).execute(&w.pool).await.unwrap();
+    let offered: Vec<String> = iris.chat_tools(&mut conn, session, w.owner, &[]).await.into_iter().map(|tool| tool.name).collect();
+    assert_eq!(offered, ["open_app_page"]);
+    assert!(!iris.tool_needs_approval("open_app_page"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_opens_the_page_she_is_asked_for(pool: PgPool) {
+    let w = world(pool).await;
+    let ctx = ToolContext::new(Uuid::new_v4(), Uuid::new_v4(), w.owner, "inspector", "Iris");
+    let open = |iris: InspectorAgent, tool: &'static str, path: &'static str| {
+        let (pool, ctx, project) = (&w.pool, &ctx, w.project);
+        async move { iris.execute_long_tool(&mut Db::new(pool), ctx, tool, &json!({ "project_id": project, "path": path })).await }
+    };
+    let with_an_app = || InspectorAgent::new().with_code_interactor(Arc::new(InMemoryCodeInteractor::new(CodeEnvironmentKind::BoatSandbox)));
+
+    assert_eq!(open(with_an_app(), "open_app_page", "/laporan").await.expect("she opens it herself").unwrap_err(), NOT_OPENED_HERE);
+    assert_eq!(open(with_an_app(), "open_app_page", "").await.expect("she opens it herself").unwrap_err(), "path is required, like /laporan");
+    assert!(open(with_an_app(), "app_status", "/laporan").await.is_none(), "her other tools run the usual way");
+    assert!(open(InspectorAgent::new(), "open_app_page", "/laporan").await.is_none(), "no app to open");
 }

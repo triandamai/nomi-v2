@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { channelsLine, groupText, lockedReason, typeText, withChannel } from './notifications';
+import { channelsLine, groupText, lockedReason, pruneSettledPending, typeText, withChannel, withPendingNotifications } from './notifications';
 import type { NotificationSettings } from '$lib/server/notificationSettings';
 
 const settings: NotificationSettings = {
@@ -18,8 +18,23 @@ describe('Settings › Notifications helpers', () => {
 		expect(settings.groups[0].types[0].email).toBe(false);
 	});
 
+	it('keeps pending channel and quiet-hour edits across stale server refreshes', () => {
+		expect(withPendingNotifications(null, { 'deploy_ready:email': true }, { active: false, hours: null })).toBeNull();
+		const overlaid = withPendingNotifications(
+			settings,
+			{ 'deploy_ready:email': true, 'chat_replies:push': true },
+			{ active: true, hours: { start: '22:00', end: '06:00' } },
+		);
+		expect(overlaid?.groups[0].types[0].email).toBe(true);
+		expect(overlaid?.groups[1].types[0].push).toBe(true);
+		expect(overlaid?.quiet_hours).toEqual({ start: '22:00', end: '06:00' });
+		expect(pruneSettledPending({ 'deploy_ready:email': true, 'chat_replies:push': true }, { 'chat_replies:push': true })).toEqual({
+			'chat_replies:push': true,
+		});
+	});
+
 	it('names the channels a type goes by, or says it’s off', () => {
-		expect(channelsLine(settings.groups[0].types[0])).toBe('Push · Web');
+		expect(channelsLine(settings.groups[0].types[0])).toBe('Push · Inbox');
 		expect(channelsLine(settings.groups[1].types[0])).toBe('Off');
 	});
 

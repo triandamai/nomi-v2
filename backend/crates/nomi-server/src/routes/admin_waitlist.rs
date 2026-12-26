@@ -124,7 +124,7 @@ pub async fn create_campaign(State(state): State<AppState>, AuthClaims(claims): 
         )
     })?;
     let campaign = waitlist::create_campaign(&state.pool, claims.sub, &draft).await.map_err(failed)?;
-    let reach = waitlist::reach(&state.pool, &campaign.audience.0).await.map_err(failed)?;
+    let reach = waitlist::reach(&state.pool, &campaign.audience.0, campaign.opens_nomi).await.map_err(failed)?;
     Ok((StatusCode::CREATED, Json(Drafted { campaign, reach })))
 }
 
@@ -145,10 +145,11 @@ pub struct Sending {
 
 pub async fn send_campaign(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(id): Path<Uuid>) -> Result<Json<Sending>, ApiError> {
     allowed(&claims, "manage")?;
-    match waitlist::send_campaign(&state.pool, id).await.map_err(failed)? {
+    match waitlist::send_campaign(&state.pool, id, crate::configuration::new_people_a_day().await).await.map_err(failed)? {
         Sent::Queued(queued) => Ok(Json(Sending { queued })),
         Sent::AlreadySent => Err(error(StatusCode::CONFLICT, "already_sent")),
         Sent::Missing => Err(error(StatusCode::NOT_FOUND, "not_found")),
+        Sent::TooMany { people, room } => Err((StatusCode::CONFLICT, Json(json!({ "error": "too_many_today", "people": people, "room": room })))),
     }
 }
 

@@ -143,8 +143,8 @@ async fn closing_keeps_the_content_but_stops_everything_acting_for_the_person(po
     assert!(nomi_worker::scheduler_worker::claim_next(&pool).await.unwrap().is_none(), "a closed account's job doesn't run");
     let (status, _) = app.call("GET", &format!("/api/shared/{}", kept.share_token), None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a closed account's links stop working");
-    assert!(notifications::email_target(&pool, budi.id, Kind::Account).await.is_none(), "no email goes to a closed account");
-    assert!(notifications::email_target(&pool, siti.id, Kind::Account).await.is_some());
+    assert!(notifications::open_account_email_target(&pool, budi.id).await.is_none(), "no email goes to a closed account");
+    assert!(notifications::open_account_email_target(&pool, siti.id).await.is_some());
     let candidates = nomi_usage::billing::renewal_candidates(&pool, Utc::now(), &nomi_usage::billing::config().await).await.unwrap();
     assert!(candidates.iter().all(|c| c.user_id != budi.id), "a closed account isn't invoiced");
     let notice = Notice { kind: Kind::Promo, title: "Promo".into(), body: "Diskon".into(), link: None };

@@ -2,7 +2,7 @@
 - **Category:** Media & Consumer | **Archetype:** bold-color | **Mode:** dark | **Fonts:** Space Grotesk, Inter
 - **Best For:** tech magazines, editorial blogs, punchy display typography with bold mint/indigo highlights
 
-This system 2024 redesign feels like somebody this system a Condé Nast magazine to a chiptune soundboard. The canvas is almost-black (`#131313`), the headlines are built from a brutally heavy display face (Space Grotesk) that runs up to 107px, and the...
+It feels like a glossy magazine wired to a chiptune soundboard. The canvas is almost-black (`#131313`), the headlines are built from a brutally heavy display face (Space Grotesk) that runs up to 107px, and the...
 
 ## Measured Tokens (`:root`)
 ```css

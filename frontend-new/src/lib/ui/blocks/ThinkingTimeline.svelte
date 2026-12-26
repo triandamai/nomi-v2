@@ -13,25 +13,29 @@
 		chips?: string[];
 	};
 
+	export type ThinkingLabels = {
+		working?: string;
+		done?: (elapsed: string) => string;
+		steps?: (count: number) => string;
+		finished?: string;
+	};
+
 	type Props = {
+		labels?: ThinkingLabels;
+		meta?: string;
 		elapsed?: string;
 		steps: ThinkingStep[];
 		defaultOpen?: boolean;
 		working?: boolean;
 	};
 
-	let { elapsed = '4s', steps, defaultOpen = false, working = false }: Props = $props();
+	let { elapsed = '4s', steps, defaultOpen = false, working = false, labels = {}, meta }: Props = $props();
 
-	let open = $state(false);
-	let initialized = false;
-	$effect(() => {
-		if (!initialized) {
-			open = defaultOpen;
-			initialized = true;
-		}
-	});
+	let chosen = $state<boolean | null>(null);
+	const open = $derived(chosen ?? defaultOpen);
 
-	const summaryLabel = $derived(working ? 'Thinking…' : `Worked for ${elapsed}`);
+	const summaryLabel = $derived(working ? (labels.working ?? 'Thinking…') : (labels.done?.(elapsed) ?? `Worked for ${elapsed}`));
+	const stepsLabel = $derived(labels.steps?.(steps.length) ?? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`);
 
 	function iconFor(kind?: ThinkingStep['kind']) {
 		if (kind === 'edit') return FileCode2;
@@ -48,10 +52,11 @@
 		type="button"
 		class="tl-trigger"
 		aria-expanded={open}
-		onclick={() => (open = !open)}
+		onclick={() => (chosen = !open)}
 	>
 		<span class="tl-trigger-text" data-working={working}>{summaryLabel}</span>
-		<span class="tl-trigger-meta">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
+		{#if meta}<span class="tl-trigger-meta">· {meta}</span>{/if}
+		{#if steps.length > 0}<span class="tl-trigger-meta">· {stepsLabel}</span>{/if}
 		<span class="tl-chev" data-open={open ? 'true' : undefined} aria-hidden="true">
 			<Icon icon={ChevronRight} size={13} />
 		</span>
@@ -113,7 +118,7 @@
 						</span>
 					</span>
 					<div class="tl-content">
-						<span class="tl-done-label">Finished</span>
+						<span class="tl-done-label">{labels.finished ?? 'Finished'}</span>
 					</div>
 				</li>
 			{/if}
@@ -132,6 +137,7 @@
 		position: relative;
 		display: inline-flex;
 		width: fit-content;
+		max-width: 100%;
 		min-height: 28px;
 		align-items: center;
 		gap: 5px;
@@ -164,6 +170,7 @@
 
 	.tl-chev {
 		display: inline-flex;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
 		transition: transform var(--nv-dur-base) var(--nv-ease-out);
@@ -180,7 +187,11 @@
 	}
 
 	.tl-trigger-text {
+		min-width: 0;
+		overflow: hidden;
 		font-variant-numeric: tabular-nums;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.tl-trigger-text[data-working='true'],
@@ -219,6 +230,8 @@
 	}
 
 	.tl-trigger-meta {
+		flex-shrink: 0;
+		white-space: nowrap;
 		color: var(--nv-text-3);
 		font-weight: 400;
 		font-variant-numeric: tabular-nums;

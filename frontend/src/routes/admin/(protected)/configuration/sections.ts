@@ -77,6 +77,10 @@ export const SECTIONS: Record<string, { title: () => string; lede: () => string;
 		lede: m.config_agent_loop_lede,
 		fields: {
 			turn_concurrency: { label: m.config_agent_loop_turn_concurrency, hint: m.config_agent_loop_turn_concurrency_hint },
+			build_concurrency: { label: m.config_agent_loop_build_concurrency, hint: m.config_agent_loop_build_concurrency_hint },
+			requests_per_provider: { label: m.config_agent_loop_requests_per_provider, hint: m.config_agent_loop_requests_per_provider_hint },
+			build_order: { label: m.config_agent_loop_build_order, hint: m.config_agent_loop_build_order_hint },
+			build_first_for: { label: m.config_agent_loop_build_first_for, hint: m.config_agent_loop_build_first_for_hint },
 			turn_time_limit_secs: { label: m.config_agent_loop_turn_time_limit_secs, hint: m.config_agent_loop_turn_time_limit_secs_hint },
 			delegation_time_limit_secs: { label: m.config_agent_loop_delegation_time_limit_secs, hint: m.config_agent_loop_delegation_time_limit_secs_hint },
 			issues_per_project: { label: m.config_agent_loop_issues_per_project, hint: m.config_agent_loop_issues_per_project_hint },
@@ -122,6 +126,8 @@ export const SECTIONS: Record<string, { title: () => string; lede: () => string;
 			starts_per_hour: { label: m.config_sandbox_starts_per_hour },
 			monthly_minutes_per_user: { label: m.config_sandbox_monthly_minutes_per_user },
 			reaper_mode: { label: m.config_sandbox_reaper_mode, hint: m.config_sandbox_reaper_mode_hint },
+			lanes: { label: m.config_sandbox_lanes, hint: m.config_sandbox_lanes_hint },
+			warm_min: { label: m.config_sandbox_warm_min, hint: m.config_sandbox_warm_min_hint },
 		},
 	},
 	billing: {

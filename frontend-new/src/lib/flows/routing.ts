@@ -21,6 +21,7 @@ export interface RoutedEdge {
 	arrowAngle: number;
 	labelX: number;
 	labelY: number;
+	hasHotspot?: boolean;
 }
 
 const STUB = 28;
@@ -140,10 +141,41 @@ function longestSegmentMidpoint(points: Point[]): Point {
 	return bestMid;
 }
 
+function hotspotExitPoint(rect: Rect, hotspot: Point, side: FlowEdgeSide): Point {
+	switch (side) {
+		case 'top':
+			return { x: hotspot.x, y: rect.y };
+		case 'right':
+			return { x: rect.x + rect.width, y: hotspot.y };
+		case 'bottom':
+			return { x: hotspot.x, y: rect.y + rect.height };
+		case 'left':
+			return { x: rect.x, y: hotspot.y };
+	}
+}
+
 export function routeFlowEdge(edge: FlowEdge, fromRect: Rect, toRect: Rect): RoutedEdge {
-	const start = anchorPoint(fromRect, edge.fromSide);
+	const hs = edge.fromHotspot;
+	const hasHotspot = Boolean(
+		hs &&
+			typeof hs.rx === 'number' &&
+			Number.isFinite(hs.rx) &&
+			hs.rx >= 0 &&
+			hs.rx <= 1 &&
+			typeof hs.ry === 'number' &&
+			Number.isFinite(hs.ry) &&
+			hs.ry >= 0 &&
+			hs.ry <= 1,
+	);
+	const start = hasHotspot
+		? {
+				x: Math.round(fromRect.x + hs!.rx * fromRect.width),
+				y: Math.round(fromRect.y + hs!.ry * fromRect.height),
+			}
+		: anchorPoint(fromRect, edge.fromSide);
+	const exitAnchor = hasHotspot ? hotspotExitPoint(fromRect, start, edge.fromSide) : start;
 	const end = anchorPoint(toRect, edge.toSide);
-	const p1 = offsetPoint(start, edge.fromSide, STUB);
+	const p1 = offsetPoint(exitAnchor, edge.fromSide, STUB);
 	const pEnd = offsetPoint(end, edge.toSide, STUB);
 
 	const raw: Point[] = [start, p1];
@@ -210,6 +242,7 @@ export function routeFlowEdge(edge: FlowEdge, fromRect: Rect, toRect: Rect): Rou
 		arrowAngle,
 		labelX: mid.x,
 		labelY: mid.y,
+		hasHotspot,
 	};
 }
 

@@ -11,13 +11,16 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, Utc};
-use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
+use nomi_agent_core::crew::{CODING_AGENT_TYPE, DESIGN_AGENT_TYPE};
 use nomi_agent_core::design_approval::{self, Approval};
 use nomi_agent_core::design_artifact::{self, Element, Kind, Page, ENTRY_PAGE, PREVIEW_TOKEN_CHARS};
 use nomi_agent_core::design_directions::{self, Direction};
 use nomi_agent_core::design_feedback::{self, Feedback, NewFeedback, MAX_OPEN_PER_CHAT};
+use nomi_agent_core::design_memory;
+use nomi_agent_design::board_edits::{self, BoardEdit, BoardRefusal};
 use nomi_auth::extractor::AuthClaims;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -60,6 +63,7 @@ pub struct StudioPreview {
     pub publish_error: Option<String>,
     /// Its OpenPencil `.pen` files, served beside its pages, for the Studio's canvas.
     pub pen_files: Vec<String>,
+    pub drawing: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -72,6 +76,7 @@ pub struct StudioResponse {
     pub feedback: Vec<Feedback>,
     /// The approval that stands, when the person approved a version.
     pub approval: Option<Approval>,
+    pub app_exists: bool,
 }
 
 /// `GET /api/sessions/:id/design`: the chat's preview versions, oldest first.
@@ -96,7 +101,12 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
     let previews = design_artifact::list(&mut conn, session_id).await.map_err(failed)?;
     let feedback = design_feedback::list(&mut conn, session_id).await.map_err(failed)?;
     let approval = design_approval::current(&mut conn, session_id).await.map_err(failed)?;
+    let app_exists = match project_of(&mut conn, session_id).await.map_err(failed)? {
+        Some(project_id) => nomi_agent_core::build_flow::app_exists(&mut conn, project_id).await.map_err(failed)?,
+        None => false,
+    };
     Ok(Json(StudioResponse {
+        app_exists,
         directions,
         feedback,
         approval,
@@ -113,16 +123,25 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
                 published_url: stored.published_url,
                 publish_error: stored.publish_error,
                 pen_files: stored.pen_files,
+                drawing: stored.manifest.drawing,
                 created_at: stored.created_at,
             })
             .collect(),
     }))
 }
 
+async fn project_of(conn: &mut PgConnection, session_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM projects WHERE id = chat_project($1)").bind(session_id).fetch_optional(conn).await
+}
+
 type Refused = (StatusCode, String);
 
 fn refused(status: StatusCode, why: &str) -> Refused {
     (status, why.to_string())
+}
+
+fn not_finished() -> Refused {
+    refused(StatusCode::CONFLICT, "that design isn't finished yet")
 }
 
 /// Whether this person may use the Studio for this chat; the refusal otherwise.
@@ -179,8 +198,12 @@ pub async fn approve(
     let version = version_of(&input)?;
     let note = design_approval::note_of(&input).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
-    if design_artifact::version(&mut conn, session_id, version).await.map_err(unavailable)?.is_none() {
-        return Err(refused(StatusCode::NOT_FOUND, "no such version"));
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
     }
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, note.as_deref()).await.map_err(unavailable)?;
     // Approving is the go-ahead to build: Sora writes the handoff and passes it to Koda without
@@ -190,6 +213,17 @@ pub async fn approve(
         tracing::warn!(error = %why, %session_id, "design studio: the approval didn't reach Sora");
     }
     Ok((StatusCode::CREATED, Json(approval)))
+}
+
+pub async fn stop(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(session_id): Path<Uuid>) -> Result<StatusCode, Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    nomi_agent_core::stop::stop_agent_in_chat(&mut conn, session_id, DESIGN_AGENT_TYPE).await.map_err(unavailable)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+fn passed_over(directions: Vec<Direction>, chosen: &str, undrawn: &[String]) -> Vec<String> {
+    directions.into_iter().filter(|dir| dir.id != chosen && !undrawn.contains(&dir.id)).map(|dir| dir.name).collect()
 }
 
 #[derive(Serialize)]
@@ -232,6 +266,14 @@ pub async fn select_and_build(
         .await
         .map_err(unavailable)?
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    let wanted = requested_direction.as_deref().unwrap_or(&manifest.direction_id);
+    if manifest.drawing.iter().any(|id| id.eq_ignore_ascii_case(wanted)) {
+        return Err(not_finished());
+    }
+    let project_id = project_of(&mut conn, session_id).await.map_err(unavailable)?;
+    if project_id.is_some() && nomi_agent_core::delegation::task_in_hand(&mut conn, session_id, CODING_AGENT_TYPE).await.map_err(unavailable)?.is_some() {
+        return Err(refused(StatusCode::LOCKED, "Koda is still working in this chat"));
+    }
     let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
     let directions_latest = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?;
     let chosen_direction_id = requested_direction
@@ -250,6 +292,10 @@ pub async fn select_and_build(
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, Some(&approval_note))
         .await
         .map_err(unavailable)?;
+
+    if !manifest.drawing.is_empty() {
+        nomi_agent_core::stop::stop_agent_in_chat(&mut conn, session_id, DESIGN_AGENT_TYPE).await.map_err(unavailable)?;
+    }
 
     let design_system = nomi_agent_design::handoff::extract_design_system(
         &manifest,
@@ -302,19 +348,17 @@ pub async fn select_and_build(
     .await
     .map_err(unavailable)?;
 
-    let project_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM projects WHERE id = chat_project($1)")
-        .bind(session_id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(unavailable)?;
-
     let (delegated_to, task) = match project_id {
-        Some(pid) => (
-            nomi_agent_core::crew::CODING_AGENT_TYPE,
-            format!(
-                "Project {pid}: Build the approved design (version {version}, direction {chosen_direction_id}, handoff v{handoff_version}) matching the design-system tokens and visual layout faithfully."
-            ),
-        ),
+        Some(pid) => {
+            let applies = nomi_agent_core::build_flow::app_exists(&mut conn, pid).await.map_err(unavailable)?;
+            let task = if applies { nomi_agent_core::prompts::DESIGN_APPLY_TASK } else { nomi_agent_core::prompts::DESIGN_BUILD_TASK };
+            let task = task
+                .replace("{project}", &pid.to_string())
+                .replace("{version}", &version.to_string())
+                .replace("{direction}", &chosen_direction_id)
+                .replace("{handoff}", &handoff_version.to_string());
+            (CODING_AGENT_TYPE, task)
+        }
         None => (
             DESIGN_AGENT_TYPE,
             nomi_agent_core::prompts::DESIGN_APPROVED_TASK.replace("{version}", &version.to_string()),
@@ -334,18 +378,20 @@ pub async fn select_and_build(
         tracing::warn!(error = %why, %session_id, delegated_to, "design studio: select-and-build delegation failed");
     }
 
-    // Async verified `direction_win` + `feedback_resolved` write-back into Sora's pgvector RAG memory.
     let pool = state.pool.clone();
     let settings_key = state.settings_key;
     let http_client = state.http_client.clone();
     let user_id = claims.sub;
-    let manifest_title = manifest.title.clone();
-    let manifest_kind = manifest.kind;
-    let chosen_id_bg = chosen_direction_id.clone();
-    let chosen_dir_bg = chosen_direction.clone();
-    let all_dirs_bg = directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default();
-    let ds_fonts = design_system.google_fonts.clone();
-    let ds_ground = design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default();
+    let pick = design_memory::DesignPick {
+        version,
+        design_title: manifest.title.clone(),
+        kind: manifest.kind,
+        direction_id: chosen_direction_id.clone(),
+        direction_name: chosen_direction.as_ref().map_or_else(|| chosen_direction_id.clone(), |d| d.name.clone()),
+        fonts: chosen_direction.as_ref().map(|d| vec![d.typography.heading.clone(), d.typography.body.clone()]).unwrap_or_default(),
+        ground_hex: design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default(),
+        passed_over: passed_over(directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default(), &chosen_direction_id, &manifest.drawing),
+    };
     tokio::spawn(async move {
         let embedder = crate::bootstrap::build_embedding_provider_from_settings_or_env(
             &pool,
@@ -357,59 +403,12 @@ pub async fn select_and_build(
         let Ok(mut bg_conn) = pool.acquire().await else {
             return;
         };
-        let vertical = nomi_agent_core::design_memory::infer_vertical(&manifest_title);
-        let modality = nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest_kind);
-        let rejected: Vec<String> = all_dirs_bg
-            .iter()
-            .filter(|d| d.id != chosen_id_bg)
-            .map(|d| d.name.clone())
-            .collect();
-        let dir_label = chosen_dir_bg
-            .as_ref()
-            .map(|d| format!("{} ({} + {})", d.name, d.typography.heading, d.typography.body))
-            .unwrap_or_else(|| chosen_id_bg.clone());
-        let win_summary = if rejected.is_empty() {
-            format!("Preferred {dir_label} for {vertical} UI (ground {ds_ground})")
-        } else {
-            format!("Preferred {dir_label} over {} for {vertical} UI (ground {ds_ground})", rejected.join(" / "))
-        };
-        let win_lesson = nomi_agent_core::design_memory::NewDesignLesson {
-            scope: nomi_agent_core::design_memory::Scope::User,
-            user_id: Some(user_id),
-            vertical: vertical.to_string(),
-            modality,
-            lesson_kind: nomi_agent_core::design_memory::LessonKind::DirectionWin,
-            summary: win_summary,
-            evidence: serde_json::json!({
-                "version": version,
-                "chosen_direction": chosen_id_bg,
-                "rejected_directions": rejected,
-                "fonts": ds_fonts,
-                "ground_hex": ds_ground,
-            }),
-        };
-        if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, win_lesson, Some(embedder.as_ref())).await {
+        if let Err(err) = design_memory::learn_from_pick(&mut bg_conn, user_id, &pick, Some(embedder.as_ref())).await {
             tracing::warn!(%session_id, version, error = %err, "design memory: failed to store direction_win");
         }
-        for item in feedback_all
-            .into_iter()
-            .filter(|f| f.status == nomi_agent_core::design_feedback::Status::Resolved && f.resolved_in_version == Some(version))
-            .take(3)
-        {
-            let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
-            let fb_lesson = nomi_agent_core::design_memory::NewDesignLesson {
-                scope: nomi_agent_core::design_memory::Scope::User,
-                user_id: Some(user_id),
-                vertical: vertical.to_string(),
-                modality,
-                lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
-                summary: format!("Approved Studio fix for \"{}\": {resolution}", item.body),
-                evidence: serde_json::json!({
-                    "version": version,
-                    "feedback_number": item.number,
-                }),
-            };
-            let _ = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, fb_lesson, Some(embedder.as_ref())).await;
+        let comments = design_memory::learn_from_resolved_comments(&mut bg_conn, session_id, user_id, version, &pick.design_title, pick.kind, Some(embedder.as_ref()));
+        if let Err(err) = comments.await {
+            tracing::warn!(%session_id, version, error = %err, "design memory: failed to store feedback_resolved");
         }
     });
 
@@ -424,6 +423,68 @@ pub async fn select_and_build(
             project_id,
         }),
     ))
+}
+
+async fn save_changed(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    user_id: Uuid,
+    version: i32,
+    manifest: &design_artifact::Manifest,
+    files: Vec<design_artifact::ArtifactFile>,
+) -> Result<i32, Refused> {
+    let described = serde_json::json!({
+        "direction_id": manifest.direction_id,
+        "title": manifest.title,
+        "kind": manifest.kind.name(),
+    });
+    let mut artifact = design_artifact::DesignArtifact::from_files(&described, files).map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+    artifact.inherit_descriptions(manifest, &described);
+    let directions_version = design_directions::latest(conn, session_id).await.map_err(unavailable)?.map(|(v, _, _)| v);
+    let agent_session_id: Uuid = sqlx::query_scalar("SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1")
+        .bind(session_id)
+        .bind(version)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(unavailable)?
+        .unwrap_or_else(Uuid::nil);
+    design_artifact::save(conn, session_id, agent_session_id, user_id, directions_version, &artifact).await.map_err(unavailable)
+}
+
+#[derive(Deserialize)]
+pub struct EditRequest {
+    edits: Vec<BoardEdit>,
+}
+
+#[derive(Serialize)]
+pub struct EditOutcome {
+    pub version: i32,
+}
+
+pub async fn edit(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<EditOutcome>), Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let version = version_of(&input)?;
+    let EditRequest { edits } = serde_json::from_value(input).map_err(|_| refused(StatusCode::UNPROCESSABLE_ENTITY, "edits is required"))?;
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
+    }
+    let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
+    let changed = board_edits::apply(&files, &edits).map_err(|why| match why {
+        BoardRefusal::Gone(part) => refused(StatusCode::CONFLICT, &format!("{part} isn't on the board any more")),
+        BoardRefusal::Invalid(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, &why),
+    })?;
+    let version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, changed).await?;
+    Ok((StatusCode::CREATED, Json(EditOutcome { version })))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -526,41 +587,15 @@ pub async fn swap_palette(
         .await
         .map_err(unavailable)?
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    if !manifest.drawing.is_empty() {
+        return Err(not_finished());
+    }
     let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
     let (swapped_files, updated_tokens) =
         nomi_agent_design::palette_swap::swap_pen_palette(&files, &tokens, screen_id.as_deref())
             .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
 
-    let synth_input = serde_json::json!({
-        "direction_id": manifest.direction_id,
-        "title": manifest.title,
-        "kind": manifest.kind.name(),
-    });
-    let mut artifact = nomi_agent_core::design_artifact::DesignArtifact::from_files(&synth_input, swapped_files)
-        .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
-    artifact.inherit_descriptions(&manifest, &synth_input);
-
-    let directions_version = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?.map(|(v, _, _)| v);
-    let agent_session_id: Uuid = sqlx::query_scalar(
-        "SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1",
-    )
-    .bind(session_id)
-    .bind(version)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(unavailable)?
-    .unwrap_or_else(Uuid::nil);
-
-    let next_version = design_artifact::save(
-        &mut conn,
-        session_id,
-        agent_session_id,
-        claims.sub,
-        directions_version,
-        &artifact,
-    )
-    .await
-    .map_err(unavailable)?;
+    let next_version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, swapped_files).await?;
 
     Ok((
         StatusCode::CREATED,
@@ -1070,6 +1105,19 @@ mod tests {
         assert_eq!((done.version, done.published_url.as_deref(), done.publish_error), (3, Some("https://ship.example/dpl/d1"), None));
         let failed = publish_outcome(3, Err("publishing previews isn't set up".into()));
         assert_eq!((failed.published_url, failed.publish_error.as_deref()), (None, Some("publishing previews isn't set up")));
+    }
+
+    #[test]
+    fn only_designs_the_person_saw_finished_were_passed_over() {
+        let direction = |id: &str, name: &str| -> Direction {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "summary": "s", "rationale": "r", "trade_offs": [], "layout": "l",
+                "palette": [{"name": "Ink", "hex": "#111827"}], "typography": {"heading": "Inter", "body": "Inter"}
+            }))
+            .unwrap()
+        };
+        let all = vec![direction("warm", "Warm"), direction("swiss", "Swiss"), direction("night", "Night")];
+        assert_eq!(passed_over(all, "warm", &["night".to_string()]), ["Swiss"]);
     }
 
     #[test]

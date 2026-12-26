@@ -78,9 +78,9 @@ async fn a_delegated_turn_paused_for_approval_can_be_approved_and_finishes_its_d
 
     // Exactly how delegation_worker runs a delegated turn: session_id doubles as the sentinel
     // agent_session_id.
-    let mut conn = pool.acquire().await.unwrap();
+    let conn = pool.acquire().await.unwrap();
     let outcome = run_agent_turn(
-        &mut conn,
+        &mut nomi_agent_core::Db::new(&pool),
         None,
         None,
         &provider,

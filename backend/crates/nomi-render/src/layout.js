@@ -1,0 +1,128 @@
+(() => {
+    const BOX_EDGE = 4;
+    const SCREEN_EDGE = 8;
+    const BIG_BOX = { width: 120, height: 60 };
+    const TWO_ROWS = 88;
+    const MOST_TEXTS = 1500;
+    const MOST_NAMED = 3;
+    const FIELDS = 'input:not([type=hidden]), textarea, select';
+    const NOT_READ = 'script, style, noscript, template, option, svg, [aria-hidden="true"], [inert]';
+    const EVERYWHERE = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
+    const room = document.documentElement.clientWidth;
+    const remembered = (work) => {
+        const known = new Map();
+        return (el) => {
+            if (!known.has(el)) known.set(el, work(el));
+            return known.get(el);
+        };
+    };
+    const css = remembered((el) => getComputedStyle(el));
+    const place = remembered((el) => el.getBoundingClientRect());
+    const shown = remembered((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest(NOT_READ));
+    const cut = (a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+    const window_on = remembered((el) => {
+        if (!el || el === document.body || el === document.documentElement) return EVERYWHERE;
+        const outside = css(el).position === 'fixed' ? EVERYWHERE : window_on(el.parentElement);
+        return css(el).overflowX === 'visible' && css(el).overflowY === 'visible' ? outside : cut(place(el), outside);
+    });
+
+    const short = (text) => text.trim().replace(/\s+/g, ' ').slice(0, 40);
+    const named = (el) => {
+        const classes = (el.getAttribute('class') || '').split(/\s+/).filter((word) => word && !word.startsWith('svelte-')).join(' ').slice(0, 90);
+        const words = short(el.innerText || el.placeholder || el.getAttribute('aria-label') || '');
+        return `${el.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ''} "${words}"`;
+    };
+
+    const clear = (colour) => colour === 'transparent' || /[,/]\s*0\)$/.test(colour);
+    const ground = remembered((el) => {
+        if (!el) return 'rgb(255, 255, 255)';
+        const colour = css(el).backgroundColor;
+        return clear(colour) ? ground(el.parentElement) : colour;
+    });
+    const casts = (shadow) => shadow !== 'none' && shadow.split(/,(?![^(]*\))/).some((part) => {
+        const colour = part.match(/[a-z]+\([^)]*\)/);
+        return !(colour && clear(colour[0])) && /[1-9]/.test(part.replace(/[a-z]+\([^)]*\)/, ''));
+    });
+    const drawn = remembered((el) => {
+        const style = css(el);
+        const filled = style.backgroundImage !== 'none' || (!clear(style.backgroundColor) && style.backgroundColor !== ground(el.parentElement));
+        const all = filled || casts(style.boxShadow);
+        const line = (side) => parseFloat(style[`border${side}Width`]) > 0 && !clear(style[`border${side}Color`]);
+        return { left: all || line('Left'), right: all || line('Right') };
+    });
+    const floats = (el) => /absolute|fixed/.test(css(el).position);
+
+    const texts = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.length < MOST_TEXTS && walker.nextNode()) {
+        const node = walker.currentNode;
+        const el = node.parentElement;
+        if (!node.data.trim() || !shown(el)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const whole of range.getClientRects()) {
+            const seen = cut(whole, window_on(el));
+            if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, says: `"${short(node.data)}"` });
+        }
+    }
+    const controls = [...document.querySelectorAll(`button, ${FIELDS}`)].filter((el) => shown(el) && place(el).width > 2 && place(el).height > 2 && (drawn(el).left || el.matches(FIELDS)));
+    const controlled = controls.map((el) => ({ el, whole: place(el), seen: cut(place(el), window_on(el)), says: named(el) })).filter(({ seen }) => seen.right - seen.left > 2 && seen.bottom - seen.top > 2);
+
+    const holder = (thing) => {
+        const its_own = thing.el.matches(`button, ${FIELDS}`) && thing.whole === place(thing.el);
+        let part = its_own ? thing.el : null;
+        for (let at = its_own ? thing.el.parentElement : thing.el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
+            const sides = drawn(at);
+            const { width, height } = place(at);
+            if (sides.left || sides.right) {
+                if (width >= BIG_BOX.width && height >= BIG_BOX.height && !at.matches(FIELDS)) return { box: at, sides, part };
+                part = at;
+            }
+            if (floats(at)) return null;
+        }
+        return { box: null, sides: { left: true, right: true }, part };
+    };
+    const edges = new Map();
+    for (const thing of [...texts, ...controlled]) {
+        const held = holder(thing);
+        if (!held) continue;
+        const { box, sides, part } = held;
+        const inner = part ? place(part) : thing.whole;
+        const seen = part ? cut(inner, window_on(part)) : thing.seen;
+        const around = box ? place(box) : { left: 0, right: room, top: -Infinity, bottom: Infinity };
+        const screen = !box || (around.left <= 1 && around.right >= room - 1);
+        const near = screen ? SCREEN_EDGE : BOX_EDGE;
+        const line = (side) => (box ? parseFloat(css(box)[`border${side}Width`]) : 0);
+        const from = { left: seen.left - around.left - line('Left'), right: around.right - line('Right') - seen.right };
+        if (seen.top < around.top - 1 || seen.bottom > around.bottom + 1) continue;
+        if (part && from.left < near && from.right < near) continue;
+        const close = ['left', 'right'].some((side) => sides[side] && Math.abs(inner[side] - seen[side]) < 1 && from[side] > -2 && from[side] < near);
+        const key = screen ? 'screen' : box;
+        if (close && !edges.has(key)) edges.set(key, screen ? `the screen: ${named(thing.el)}` : named(box));
+    }
+
+    const layer = remembered((el) => (!el ? null : floats(el) || css(el).position === 'sticky' ? el : layer(el.parentElement)));
+    const overlaps = new Set();
+    const lines = [...texts, ...controlled].sort((a, b) => a.seen.top - b.seen.top);
+    for (let i = 0; i < lines.length && overlaps.size < MOST_NAMED; i++) {
+        for (let j = i + 1; j < lines.length && lines[j].seen.top < lines[i].seen.bottom; j++) {
+            const [a, b] = [lines[i], lines[j]];
+            if (a.el.contains(b.el) || b.el.contains(a.el) || layer(a.el) !== layer(b.el)) continue;
+            const both = cut(a.seen, b.seen);
+            const lower = Math.min(a.seen.bottom - a.seen.top, b.seen.bottom - b.seen.top);
+            if (both.right - both.left > 4 && both.bottom - both.top > lower / 2) overlaps.add(`${a.says} and ${b.says}`);
+        }
+    }
+
+    const squeezed = [...document.body.querySelectorAll('*')].filter((el) => {
+        if (!/auto|scroll/.test(css(el).overflowY) || el.matches(FIELDS) || !shown(el)) return false;
+        return el.clientHeight >= 8 && el.clientHeight < TWO_ROWS && el.scrollHeight > el.clientHeight * 1.5;
+    });
+
+    return {
+        on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
+        on_each_other: [...overlaps].slice(0, MOST_NAMED),
+        squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
+    };
+})()

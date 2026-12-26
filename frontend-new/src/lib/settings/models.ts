@@ -79,13 +79,12 @@ export function codingValue(coding: UserModels['coding']): string {
 	return coding.kind === 'admin' ? `admin:${coding.admin_model_id}` : coding.kind;
 }
 
-/** The Connect dialog's list: what's connected, the popular ones, then A to Z ("#" for digits). */
 export function catalogSections(catalog: ProviderDefinition[], connected: string[], query: string): { label: string; providers: ProviderDefinition[] }[] {
 	const wanted = query.trim().toLowerCase();
-	const listed = catalog.filter((provider) => provider.category !== 'custom' && (!wanted || provider.name.toLowerCase().includes(wanted) || provider.id.includes(wanted)));
+	const listed = catalog.filter((provider) => !wanted || provider.name.toLowerCase().includes(wanted) || provider.id.includes(wanted));
 	const byName = (a: ProviderDefinition, b: ProviderDefinition) => a.name.localeCompare(b.name);
 	const letters = new Map<string, ProviderDefinition[]>();
-	for (const provider of [...listed].sort(byName)) {
+	for (const provider of listed.filter((one) => one.category !== 'custom').sort(byName)) {
 		const first = provider.name.charAt(0).toUpperCase();
 		const letter = /[A-Z]/.test(first) ? first : '#';
 		letters.set(letter, [...(letters.get(letter) ?? []), provider]);
@@ -94,6 +93,7 @@ export function catalogSections(catalog: ProviderDefinition[], connected: string
 		...(!wanted ? [{ label: m.models_section_connected(), providers: listed.filter((provider) => connected.includes(provider.id)) }] : []),
 		...(!wanted ? [{ label: m.models_section_popular(), providers: listed.filter((provider) => provider.category === 'popular') }] : []),
 		...[...letters].sort(([a], [b]) => (a === '#' ? -1 : b === '#' ? 1 : a.localeCompare(b))).map(([label, providers]) => ({ label, providers })),
+		{ label: m.models_section_own(), providers: listed.filter((provider) => provider.category === 'custom') },
 	];
 	return sections.filter((section) => section.providers.length > 0);
 }

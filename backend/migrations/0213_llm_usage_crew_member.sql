@@ -1,0 +1,1 @@
+ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS agent_type TEXT;

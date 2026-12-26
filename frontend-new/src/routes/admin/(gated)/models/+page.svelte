@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { Cpu, Plus } from '@lucide/svelte';
+	import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Check, Image as ImageIcon, Plus } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { can } from '$lib/admin/access';
-	import type { AdminModel } from '$lib/admin/api';
-	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
-	import FormSection from '$lib/ds/admin/FormSection.svelte';
-	import Select from '$lib/ds/admin/Select.svelte';
-	import AdminTable, { type TableColumn } from '$lib/ds/admin/AdminTable.svelte';
-	import Tag from '$lib/ds/status/Tag.svelte';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import EmptyState from '$lib/ds/lists/EmptyState.svelte';
-	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
-	import Outcome from '$lib/admin/ui/Outcome.svelte';
+	import type { AdminModel, PictureTest, Problem } from '$lib/admin/api';
+	import ConsolePage from '$lib/admin/ui/ConsolePage.svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Badge from '$lib/ui/primitives/Badge.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Card from '$lib/ui/primitives/Card.svelte';
+	import Select from '$lib/ui/primitives/Select.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
-	// Models (models: view): which model new chats start on, which reads files people's own models
-	// can't open, and which builds projects (write); then every model with where it runs, its id,
-	// its price per million tokens, its roles, and whether it's on (write switches it).
+	type SortKey = 'name' | 'provider';
+	type NoteTone = 'ok' | 'warn' | 'danger';
+
 	let { data, form } = $props();
 
 	const canWrite = $derived(can(data.access, 'models', 'write'));
@@ -25,85 +25,488 @@
 		default: models.find((model) => model.is_default)?.id ?? '',
 		files: models.find((model) => model.is_files_model)?.id ?? '',
 		coding: models.find((model) => model.is_coding_model)?.id ?? '',
+		design: models.find((model) => model.is_design_model)?.id ?? '',
+		designPictures: models.find((model) => model.is_design_pictures_model)?.id ?? '',
 	});
 	const choices = $derived(models.filter((model) => model.enabled).map((model) => ({ value: model.id, label: model.label })));
 	const optional = $derived([{ value: '', label: m.admin_models_none() }, ...choices]);
+	const designChoices = $derived([{ value: '', label: m.admin_models_design_same() }, ...choices]);
+	const pictureChoices = $derived([{ value: '', label: m.admin_models_design_pictures_same() }, ...choices]);
 
-	const usd = (value: number | null) => (value === null ? '—' : `$${value}`);
-	const columns: TableColumn<AdminModel>[] = [
-		{ key: 'label', label: m.admin_col_name(), sort: (row) => row.label },
-		{ key: 'provider', label: m.admin_col_provider(), sort: (row) => row.connection_label ?? row.provider, phone: false },
-		{ key: 'model', label: m.admin_col_model_id(), phone: false },
-		{ key: 'price', label: m.admin_col_price_mtok(), align: 'end', phone: false },
-		{ key: 'roles', label: m.admin_col_roles() },
-		{ key: 'on', label: m.admin_col_on(), align: 'end' },
-	];
+	type Role = keyof typeof current;
+	let edits = $state<Partial<Record<Role, string>>>({});
+	const picked = $derived({ ...current, ...edits });
+	const choose = (role: Role) => (value: string) => (edits[role] = value);
+	const seesPictures = (id: string) => models.find((model) => model.id === id)?.media_support.includes('image') ?? false;
+	const reader = $derived(models.find((model) => model.id === (picked.designPictures || picked.files)));
+	const pictureWarning = $derived.by(() => {
+		if (seesPictures(picked.design || picked.default)) return null;
+		if (!reader) return m.admin_models_design_blind();
+		return seesPictures(reader.id) ? null : m.admin_models_design_pictures_cannot({ model: reader.label });
+	});
+
+	let saving = $state(false);
+	let testing = $state(false);
+	let rolesForm = $state<HTMLFormElement>();
+	let testButton = $state<HTMLButtonElement>();
+
+	const PICTURE_NOTES: Record<PictureTest['result'], { tone: NoteTone; text: () => string }> = {
+		reads: { tone: 'ok', text: m.admin_models_picture_reads },
+		cannot_read: { tone: 'warn', text: m.admin_models_picture_cannot_read },
+		connection_cannot_send: { tone: 'warn', text: m.admin_models_picture_connection },
+		failed: { tone: 'danger', text: m.admin_models_picture_failed },
+	};
+	const pictureNote = $derived.by(() => {
+		if (testing || form?.action !== 'testPicture') return null;
+		if (!form.ok) return { tone: 'danger' as const, text: m.admin_models_picture_failed() };
+		const { result } = form.data as PictureTest;
+		return { tone: PICTURE_NOTES[result].tone, text: PICTURE_NOTES[result].text() };
+	});
+	const rolesSaved = $derived(!saving && form?.action === 'roles' && form.ok);
+	const rolesProblem = $derived(!saving && form?.action === 'roles' && !form.ok ? form.problem : null);
+	const switchProblem = $derived(form?.action === 'enable' && !form.ok ? form.problem : null);
+
+	function reason(problem: Problem | undefined): string | undefined {
+		if (!problem) return undefined;
+		return problem.status === 503 && !problem.message ? m.admin_unreachable() : problem.message || undefined;
+	}
+
+	let sortKey = $state<SortKey | null>(null);
+	let ascending = $state(true);
+	const SORT_VALUE: Record<SortKey, (row: AdminModel) => string> = {
+		name: (row) => row.label,
+		provider: (row) => row.connection_label ?? row.provider,
+	};
+	const rows = $derived.by(() => {
+		if (!sortKey) return models;
+		const value = SORT_VALUE[sortKey];
+		return [...models].sort((a, b) => value(a).localeCompare(value(b)) * (ascending ? 1 : -1));
+	});
+	function sortBy(key: SortKey) {
+		ascending = sortKey === key ? !ascending : true;
+		sortKey = key;
+	}
+
+	const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+	const usd = (value: number | null) => (value === null ? '—' : price.format(value));
 </script>
 
-{#snippet saveRoles()}<Button label={m.admin_save()} variant="inverse" type="submit" />{/snippet}
+{#snippet note(tone: NoteTone, text: string)}
+	<span class="am-note" data-tone={tone}>
+		<Icon icon={tone === 'ok' ? Check : AlertTriangle} size={14} />
+		<span>{text}</span>
+	</span>
+{/snippet}
 
-<PageHeader title={m.admin_page_models()} intro={m.admin_models_intro()}>
-	{#snippet actions()}
-		{#if canWrite}<Button label={m.admin_models_add()} variant="inverse" iconStart={Plus} href="/admin/models/new" />{/if}
-	{/snippet}
-</PageHeader>
+{#snippet sortable(key: SortKey, label: string, extra = '')}
+	<th scope="col" class={extra} aria-sort={sortKey === key ? (ascending ? 'ascending' : 'descending') : 'none'}>
+		<button type="button" class="am-sort" onclick={() => sortBy(key)}>
+			<span>{label}</span>
+			<Icon icon={sortKey === key ? (ascending ? ArrowUp : ArrowDown) : ArrowUpDown} size={12} />
+		</button>
+	</th>
+{/snippet}
 
-{#if data.models.ok}
-	{#if models.length === 0}
-		<EmptyState icon={Cpu} title={m.admin_models_empty_title()} body={m.admin_models_empty_body()} />
+{#snippet addModel()}
+	{#if canWrite && models.length > 0}
+		<Button variant="secondary" href="/admin/models/new">
+			<Icon icon={Plus} size={14} />
+			<span>{m.admin_models_add()}</span>
+		</Button>
+	{/if}
+{/snippet}
+
+<ConsolePage theme={data.theme} title={m.admin_page_models()} actions={addModel}>
+	{#if !data.models.ok}
+		<StateBanner
+			kind="error"
+			title={m.admin_models_failed()}
+			detail={m.admin_unreachable()}
+			actionLabel={m.admin_retry()}
+			onAction={() => void invalidateAll()}
+		/>
+	{:else if models.length === 0}
+		<StateBanner
+			kind="empty"
+			title={m.admin_models_empty_title()}
+			detail={m.admin_models_empty_body()}
+			actionLabel={canWrite ? m.admin_models_add() : undefined}
+			onAction={() => void goto('/admin/models/new')}
+		/>
 	{:else}
 		{#if canWrite}
-			<form method="POST" action="?/roles" use:enhance={() => ({ update }) => update({ reset: false })}>
-				<FormSection title={m.admin_models_roles()} description={m.admin_models_roles_desc()} footer={saveRoles}>
-					<input type="hidden" name="was_default" value={current.default} />
-					<input type="hidden" name="was_files" value={current.files} />
-					<input type="hidden" name="was_coding" value={current.coding} />
-					<div class="grid gap-4 sm:grid-cols-3">
-						<Select label={m.admin_models_default()} name="default_id" value={current.default} options={choices} />
-						<Select label={m.admin_models_files()} name="files_id" value={current.files} options={optional} />
-						<Select label={m.admin_models_coding()} name="coding_id" value={current.coding} options={optional} />
-					</div>
-					<Outcome {form} action="roles" done={m.admin_models_roles_saved()} failed={m.admin_models_roles_failed()} />
-				</FormSection>
+			<form
+				bind:this={rolesForm}
+				method="POST"
+				action="?/roles"
+				use:enhance={({ action }) => {
+					testing = action.search === '?/testPicture';
+					saving = !testing;
+					return async ({ result, update }) => {
+						await update({ reset: false, invalidateAll: saving });
+						if (saving && result.type === 'success') edits = {};
+						if (saving && result.type === 'failure') await invalidateAll();
+						testing = false;
+						saving = false;
+					};
+				}}
+			>
+				<button bind:this={testButton} type="submit" formaction="?/testPicture" hidden tabindex="-1" aria-hidden="true"></button>
+				<input type="hidden" name="was_default" value={current.default} />
+				<input type="hidden" name="was_files" value={current.files} />
+				<input type="hidden" name="was_coding" value={current.coding} />
+				<input type="hidden" name="was_design" value={current.design} />
+				<input type="hidden" name="was_design_pictures" value={current.designPictures} />
+
+				<Card padding="none">
+					<section class="am-group" aria-label={m.admin_models_roles()}>
+						<div class="am-fields" data-columns="3">
+							<Select label={m.admin_models_default()} name="default_id" value={picked.default} onchange={choose('default')} options={choices} />
+							<Select label={m.admin_models_files()} name="files_id" value={picked.files} onchange={choose('files')} options={optional} />
+							<Select label={m.admin_models_coding()} name="coding_id" value={picked.coding} onchange={choose('coding')} options={optional} />
+						</div>
+					</section>
+
+					<section class="am-group" aria-labelledby="am-sora">
+						<div class="am-head">
+							<Mascot agent="sora" size={32} live mood={testing ? 'thinking' : 'idle'} />
+							<div class="am-copy">
+								<h2 id="am-sora" class="am-title">{m.admin_models_sora()}</h2>
+								<p class="am-hint">{m.admin_models_sora_desc()}</p>
+							</div>
+						</div>
+						<div class="am-fields" data-columns="2">
+							<Select label={m.admin_models_design()} name="design_id" value={picked.design} onchange={choose('design')} options={designChoices} />
+							<Select label={m.admin_models_design_pictures()} name="design_pictures_id" value={picked.designPictures} onchange={choose('designPictures')} options={pictureChoices} />
+						</div>
+						{#if pictureWarning}{@render note('warn', pictureWarning)}{/if}
+						{#if reader}
+							<div class="am-test">
+								<Button size="sm" loading={testing} onclick={() => rolesForm?.requestSubmit(testButton)}>
+									{#if !testing}<Icon icon={ImageIcon} size={14} />{/if}
+									<span>{m.admin_models_picture_test({ model: reader.label })}</span>
+								</Button>
+								<div role="status">{#if pictureNote}{@render note(pictureNote.tone, pictureNote.text)}{/if}</div>
+							</div>
+						{/if}
+					</section>
+
+					{#if rolesProblem}
+						<div class="am-group">
+							<StateBanner kind="error" title={m.admin_models_roles_failed()} detail={reason(rolesProblem)} />
+						</div>
+					{/if}
+
+					<footer class="am-foot">
+						<div role="status">{#if rolesSaved}{@render note('ok', m.admin_models_roles_saved())}{/if}</div>
+						<Button variant="primary" type="submit" loading={saving} class="am-save">
+							<span>{m.admin_save()}</span>
+						</Button>
+					</footer>
+				</Card>
 			</form>
 		{/if}
-		<Outcome {form} action="enable" failed={m.admin_model_enable_failed()} />
-		<AdminTable label={m.admin_models_table()} {columns} rows={models} rowKey={(row) => row.id} muted={(row) => !row.enabled}>
-			{#snippet cell(row, column)}
-				{#if column.key === 'label'}
-					<a href="/admin/models/{row.id}" class="rounded-xs font-medium text-text outline-offset-2 hover:underline">{row.label}</a>
-				{:else if column.key === 'provider'}
-					{row.connection_label ?? row.provider}
-					{#if !row.connection_id}<span class="font-mono text-label text-text-3"> · {m.admin_model_own_key()}</span>{/if}
-				{:else if column.key === 'model'}
-					<span class="font-mono text-text-2">{row.model_id}</span>
-				{:else if column.key === 'price'}
-					<span class="font-mono">{usd(row.input_usd_per_mtok)} / {usd(row.output_usd_per_mtok)}</span>
-				{:else if column.key === 'roles'}
-					<span class="flex flex-wrap gap-1.5">
-						{#if row.is_default}<Tag kind="neutral" label={m.admin_model_role_default()} />{/if}
-						{#if row.is_files_model}<Tag kind="neutral" label={m.admin_model_role_files()} />{/if}
-						{#if row.is_coding_model}<Tag kind="neutral" label={m.admin_model_role_coding()} />{/if}
-					</span>
-				{:else if column.key === 'on'}
-					{#if canWrite}
-						<form method="POST" action="?/enable" use:enhance class="flex justify-end">
-							<input type="hidden" name="id" value={row.id} />
-							<input type="hidden" name="enabled" value={row.enabled ? '' : 'on'} />
-							<Button
-								label={row.enabled ? m.admin_model_switch_off() : m.admin_model_switch_on()}
-								variant="ghost"
-								type="submit"
-								aria-label={row.enabled ? m.admin_model_turn_off({ model: row.label }) : m.admin_model_turn_on({ model: row.label })}
-							/>
-						</form>
-					{:else}
-						<span class="font-mono text-label text-text-2">{row.enabled ? m.admin_model_on() : m.admin_model_off()}</span>
-					{/if}
-				{/if}
-			{/snippet}
-		</AdminTable>
+
+		{#if switchProblem}
+			<StateBanner kind="error" title={m.admin_model_enable_failed()} detail={reason(switchProblem)} />
+		{/if}
+
+		<Card padding="none" class="am-list">
+			<table class="am-table" aria-label={m.admin_models_table()}>
+				<thead>
+					<tr>
+						{@render sortable('name', m.admin_col_name())}
+						{@render sortable('provider', m.admin_col_provider(), 'am-wide')}
+						<th scope="col" class="am-wide am-num">{m.admin_col_price_mtok()}</th>
+						<th scope="col">{m.admin_col_roles()}</th>
+						<th scope="col"><span class="am-sr">{m.admin_col_on()}</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each rows as row (row.id)}
+						<tr data-off={row.enabled ? undefined : 'true'}>
+							<td>
+								<a class="am-name" href="/admin/models/{row.id}">{row.label}</a>
+								<span class="am-id">{row.model_id}</span>
+							</td>
+							<td class="am-wide">
+								<span class="am-provider">
+									<span>{row.connection_label ?? row.provider}</span>
+									{#if !row.connection_id}<Badge>{m.admin_model_own_key()}</Badge>{/if}
+								</span>
+							</td>
+							<td class="am-wide am-num">{usd(row.input_usd_per_mtok)} / {usd(row.output_usd_per_mtok)}</td>
+							<td>
+								<span class="am-roles">
+									{#if !row.enabled}<Badge>{m.admin_model_off()}</Badge>{/if}
+									{#if row.is_default}<Badge tone="accent">{m.admin_model_role_default()}</Badge>{/if}
+									{#if row.is_files_model}<Badge>{m.admin_model_role_files()}</Badge>{/if}
+									{#if row.is_coding_model}<Badge>{m.admin_model_role_coding()}</Badge>{/if}
+									{#if row.is_design_model}<Badge>{m.admin_model_role_design()}</Badge>{/if}
+									{#if row.is_design_pictures_model}<Badge>{m.admin_model_role_design_pictures()}</Badge>{/if}
+								</span>
+							</td>
+							<td class="am-num">
+								{#if canWrite}
+									<form method="POST" action="?/enable" use:enhance>
+										<input type="hidden" name="id" value={row.id} />
+										<input type="hidden" name="enabled" value={row.enabled ? '' : 'on'} />
+										<Button
+											variant="ghost"
+											size="sm"
+											type="submit"
+											ariaLabel={row.enabled ? m.admin_model_turn_off({ model: row.label }) : m.admin_model_turn_on({ model: row.label })}
+										>
+											<span>{row.enabled ? m.admin_model_switch_off() : m.admin_model_switch_on()}</span>
+										</Button>
+									</form>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</Card>
 	{/if}
-{:else}
-	<LoadFailed title={m.admin_models_failed()} problem={data.models.problem} />
-{/if}
+</ConsolePage>
+
+<style>
+	.am-group {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		padding: 16px;
+	}
+
+	.am-group + .am-group {
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.am-fields {
+		display: grid;
+		gap: 16px;
+	}
+
+	.am-head {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.am-copy {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.am-title {
+		margin: 0;
+		font-size: var(--nv-text-title);
+		font-weight: var(--nv-weight-medium);
+		line-height: 1.45;
+	}
+
+	.am-hint {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		line-height: 1.5;
+		color: var(--nv-text-2);
+		text-wrap: pretty;
+	}
+
+	.am-test,
+	.am-foot {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.am-test,
+	.am-foot {
+		position: relative;
+	}
+
+	.am-test > [role='status']:empty,
+	.am-foot > [role='status']:empty {
+		position: absolute;
+	}
+
+	.am-foot {
+		padding: 12px 16px;
+		border-top: 1px solid var(--nv-border);
+		border-radius: 0 0 var(--nv-r-lg) var(--nv-r-lg);
+		background: var(--nv-rail);
+	}
+
+	.am-foot :global(.am-save) {
+		margin-inline-start: auto;
+	}
+
+	.am-note {
+		display: inline-flex;
+		align-items: flex-start;
+		gap: 8px;
+		font-size: var(--nv-text-meta);
+		line-height: 1.5;
+		color: var(--nv-text-2);
+	}
+
+	.am-note :global(svg) {
+		flex-shrink: 0;
+		margin-top: 2px;
+	}
+
+	.am-note[data-tone='ok'] :global(svg) {
+		color: var(--nv-accent-text);
+	}
+
+	.am-note[data-tone='warn'] :global(svg) {
+		color: var(--nv-warn);
+	}
+
+	.am-note[data-tone='danger'] :global(svg) {
+		color: var(--nv-danger);
+	}
+
+	:global(.am-list) {
+		overflow: hidden;
+	}
+
+	.am-table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: var(--nv-text-body);
+	}
+
+	.am-table th {
+		padding: 8px 16px;
+		background: var(--nv-rail);
+		font-size: var(--nv-text-meta);
+		font-weight: var(--nv-weight-medium);
+		color: var(--nv-text-2);
+		text-align: start;
+		white-space: nowrap;
+	}
+
+	.am-table td {
+		padding: 12px 16px;
+		border-top: 1px solid var(--nv-border);
+		overflow-wrap: anywhere;
+	}
+
+	.am-table .am-num {
+		font-variant-numeric: tabular-nums;
+		text-align: end;
+		white-space: nowrap;
+	}
+
+	tr[data-off='true'] .am-name,
+	tr[data-off='true'] .am-wide {
+		color: var(--nv-text-2);
+	}
+
+	.am-name {
+		display: block;
+		border-radius: var(--nv-r-xs);
+		font-weight: var(--nv-weight-medium);
+		color: var(--nv-text);
+		text-decoration: none;
+	}
+
+	.am-id {
+		display: block;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+	}
+
+	.am-provider,
+	.am-roles {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+	}
+
+	.am-sort {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 24px;
+		padding: 0;
+		border: none;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		user-select: none;
+		touch-action: manipulation;
+	}
+
+	.am-name:focus-visible,
+	.am-sort:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: 2px;
+	}
+
+	.am-sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.am-name:hover {
+			text-decoration: underline;
+			text-underline-offset: 4px;
+		}
+
+		.am-sort:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	@container console-page (min-width: 640px) {
+		.am-fields[data-columns='2'] {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.am-fields[data-columns='3'] {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
+	@container console-page (max-width: 719px) {
+		.am-wide {
+			display: none;
+		}
+	}
+
+	@container console-page (max-width: 440px) {
+		.am-table th,
+		.am-table td {
+			padding-inline: 12px;
+		}
+
+		.am-foot,
+		.am-test {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.am-foot :global(.am-save) {
+			margin-inline-start: 0;
+		}
+
+		.am-foot :global(.am-save),
+		.am-test :global(.nv-btn) {
+			width: 100%;
+			min-height: 44px;
+		}
+	}
+</style>

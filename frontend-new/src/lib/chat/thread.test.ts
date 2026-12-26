@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RenderedMessage } from '$lib/adapters/api';
-import { repeatsCard, threadEntries, turnDuration } from './thread';
+import { handEditLine } from './handEdit';
+import { repeatsCard, threadEntries, turnDuration, withLiveWork } from './thread';
 
 let clock = 0;
 function msg(partial: Partial<RenderedMessage> & { at?: string }): RenderedMessage {
@@ -46,6 +47,27 @@ describe('threadEntries', () => {
 		const entries = threadEntries([user, a, b], { ...options, newFromId: a.id });
 		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'new', 'reply', 'reply']);
 		expect(entries[2]).toEqual({ type: 'new', count: 2 });
+	});
+
+	it('says what a person changed by hand on a line of its own, without starting a new turn', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const reply = msg({ content: 'Done.' });
+		const changed = msg({ content: 'Rani changed 3 things on /menu', content_blocks: [{ kind: 'hand_edit', user_id: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 }] as RenderedMessage['content_blocks'] });
+		const entries = threadEntries([user, reply, changed], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply', 'edit']);
+		expect(entries[1]).toMatchObject({ latest: true });
+		expect(entries[3]).toMatchObject({ edit: { by: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 } });
+		expect(handEditLine({ by: 'u1', name: 'Rani', page: '/menu', count: 3, version: 13, before: 12 }, 'u1')).toBe('You changed 3 things on /menu');
+		expect(handEditLine({ by: 'u1', name: 'Rani', page: '/', count: 1, version: 13, before: 12 }, 'u2')).toBe('Rani changed 1 thing on the home page');
+	});
+
+	it('says where someone took the app back to on a line of its own', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const back = msg({ content: 'Rani took the app back to version 10', content_blocks: [{ kind: 'went_back', user_id: 'u1', name: 'Rani', version: 13, restored_from: 10, before: 12 }] as RenderedMessage['content_blocks'] });
+		const entries = threadEntries([user, msg({ content: 'Done.' }), back], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply', 'went_back']);
+		expect(entries[1]).toMatchObject({ latest: true });
+		expect(entries[3]).toMatchObject({ went: { by: 'u1', name: 'Rani', version: 13, restoredFrom: 10, before: 12 } });
 	});
 
 	it('reads an error bubble as a failure, and a quota card too', () => {
@@ -162,3 +184,41 @@ describe('a to-do list reply', () => {
 	});
 });
 
+describe('a card that carries its own text for older apps', () => {
+	const quiet = (block: Record<string, unknown>, content: string) => {
+		const entries = threadEntries([msg({ sender: 'user', content: 'Buat kasir' }), msg({ agent_display_name: 'Koda', content, content_blocks: [block] as never })], options);
+		const reply = entries.find((entry) => entry.type === 'reply');
+		return reply?.type === 'reply' && reply.quiet;
+	};
+	const question = { question: 'Bayar pakai apa?', options: [{ label: 'Tunai + QRIS' }, { label: 'Tunai saja' }] };
+
+	it('draws only the card, for a question that doesn’t stop the work and for a plan in parts', () => {
+		expect(quiet({ kind: 'questions', blocking: false, questions: [question] }, 'Bayar pakai apa? Tunai saja')).toBe(true);
+		expect(quiet({ kind: 'plan', title: 'Kasir', parts: { purpose: 'Mencatat pesanan' } }, '# Kasir')).toBe(true);
+	});
+
+	it('keeps what was said around a question that stops the work, and around an old plan', () => {
+		expect(quiet({ kind: 'questions', questions: [question] }, 'Sebelum mulai, satu hal')).toBe(false);
+		expect(quiet({ kind: 'plan', title: 'Kasir', parts: null }, 'Ini rencananya')).toBe(false);
+	});
+});
+
+describe('withLiveWork', () => {
+	const wrote = (path: string) => msg({ content: `Wrote ${path}`, content_blocks: [{ kind: 'file_write', path, content: 'a\nb', previous_content: null }], agent_display_name: 'Koda' });
+
+	it('hands the saved steps of who is working to their live reply', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const entries = threadEntries([user, wrote('menu.html'), wrote('keranjang.html')], options);
+		const { shown, saved } = withLiveWork(entries, ['Koda']);
+		expect(shown.map((entry) => entry.type)).toEqual(['day', 'user']);
+		expect(saved.Koda.activities.map((step) => step.target)).toEqual(['menu.html', 'keranjang.html']);
+	});
+
+	it('leaves everyone else’s steps, and an earlier turn’s, where they are', () => {
+		const first = msg({ sender: 'user', agent_display_name: null });
+		const old = wrote('menu.html');
+		const second = msg({ sender: 'user', agent_display_name: null });
+		expect(withLiveWork(threadEntries([first, old, second], options), ['Koda']).shown).toHaveLength(4);
+		expect(withLiveWork(threadEntries([first, old], options), ['Sora']).shown).toHaveLength(3);
+	});
+});

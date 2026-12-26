@@ -37,23 +37,13 @@ export async function seedNotification(email: string, notification: { kind?: str
 	}
 }
 
-/** A reminder that has gone off (the reminders worker's job, which takes until its time). */
-export async function fireReminder(id: string): Promise<void> {
-	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
-	try {
-		await sql`UPDATE reminders SET status = 'fired', due_at = now() - interval '5 minutes', last_fired_at = now() - interval '5 minutes' WHERE id = ${id}`;
-	} finally {
-		await sql.end();
-	}
-}
-
 /** Usage the crew's turns would have recorded: tokens on a model, now (the fake model records none). */
-export async function seedUsage(email: string, usage: { model: string; input: number; output: number; source?: 'nomi' | 'own_key'; costUsd?: number }): Promise<void> {
+export async function seedUsage(email: string, usage: { model: string; input: number; output: number; source?: 'nomi' | 'own_key'; costUsd?: number; agent?: string }): Promise<void> {
 	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
 	try {
 		await sql`
-			INSERT INTO llm_usage (user_id, source, model_label, provider, model_id, input_tokens, output_tokens, cost_usd)
-			SELECT user_id, ${usage.source ?? 'nomi'}, ${usage.model}, 'fake', ${usage.model}, ${usage.input}, ${usage.output}, ${usage.costUsd ?? 0}
+			INSERT INTO llm_usage (user_id, source, model_label, provider, model_id, input_tokens, output_tokens, cost_usd, agent_type)
+			SELECT user_id, ${usage.source ?? 'nomi'}, ${usage.model}, 'fake', ${usage.model}, ${usage.input}, ${usage.output}, ${usage.costUsd ?? 0}, ${usage.agent ?? null}
 			FROM web_credentials WHERE email = ${email}`;
 	} finally {
 		await sql.end();
@@ -247,6 +237,50 @@ export async function seedWorking(sessionId: string, agentType: string): Promise
 			SELECT ${sessionId}, sender_channel_identity_id, ${agentType}, 'active', 'thinking'
 			FROM messages WHERE session_id = ${sessionId} AND sender_channel_identity_id IS NOT NULL
 			ORDER BY created_at LIMIT 1`;
+	} finally {
+		await sql.end();
+	}
+}
+
+export async function nameProject(id: string, name: string): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`UPDATE projects SET name = ${name} WHERE id = ${id}`;
+	} finally {
+		await sql.end();
+	}
+}
+
+export async function seedPublishRequest(projectId: string, email: string, note: string, files: string[] = []): Promise<string> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		const [row] = await sql`
+			INSERT INTO publish_requests (project_id, requested_by, environment, note, files)
+			SELECT ${projectId}, user_id, 'production', ${note}, ${files} FROM web_credentials WHERE email = ${email}
+			RETURNING id`;
+		return row.id as string;
+	} finally {
+		await sql.end();
+	}
+}
+
+export async function finishRun(routineId: string, run: { status: 'done' | 'quiet' | 'failed' | 'waiting' | 'running'; summary?: string; hoursAgo?: number }): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	const at = new Date(Date.now() - (run.hoursAgo ?? 1) * 3_600_000);
+	try {
+		await sql`
+			INSERT INTO routine_runs (job_id, trigger, status, summary, created_at, started_at, finished_at)
+			VALUES (${routineId}, 'schedule', ${run.status}, ${run.summary ?? null}, ${at}, ${at}, ${run.status === 'waiting' || run.status === 'running' ? null : at})`;
+	} finally {
+		await sql.end();
+	}
+}
+
+export async function runWaitsFor(routineId: string, ask: { session: string; message: string }): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`UPDATE scheduled_jobs SET session_id = ${ask.session} WHERE id = ${routineId}`;
+		await sql`INSERT INTO routine_runs (job_id, trigger, status, approval_message_id, started_at) VALUES (${routineId}, 'schedule', 'waiting', ${ask.message}, now())`;
 	} finally {
 		await sql.end();
 	}

@@ -1,57 +1,27 @@
+import { knownAnswers, type OnboardingAnswers } from '$lib/onboarding/answers';
 import { apiFetch, type ApiEvent } from './api';
 import { readApiError } from './apiError';
 
-export const ROLES = ['business_owner', 'founder', 'ceo', 'builder', 'engineer', 'designer', 'marketer', 'freelancer', 'student', 'other'] as const;
-export const BUSINESS_TYPES = ['food_beverage', 'retail', 'services', 'creative', 'technology', 'education', 'health_beauty', 'other'] as const;
-export const TEAM_SIZES = ['1_5', '6_10', '11_50', '51_200', '201_plus'] as const;
-export const HEARD_FROM = ['instagram', 'tiktok', 'youtube', 'google', 'ai_assistant', 'friend', 'community', 'x', 'facebook', 'other'] as const;
-export const STEPS = ['consent', 'name', 'role', 'business', 'heard'] as const;
+export const NAME_STEP = 2;
 
-export type OnboardingStep = (typeof STEPS)[number];
-export type Role = (typeof ROLES)[number];
-export type BusinessType = (typeof BUSINESS_TYPES)[number];
-export type TeamSize = (typeof TEAM_SIZES)[number];
-export type HeardFrom = (typeof HEARD_FROM)[number];
-
-export type OnboardingAnswers = {
-	role: Role | null;
-	businessType: BusinessType | null;
-	teamSize: TeamSize | null;
-	heardFrom: HeardFrom | null;
-};
-
-export type Onboarding = { needed: boolean; step: number; answers: OnboardingAnswers };
-
-export type OnboardingChanges = {
-	step?: number;
-	role?: Role | '';
-	business_type?: BusinessType | '';
-	team_size?: TeamSize | '';
-	heard_from?: HeardFrom | '';
-};
+export type Onboarding = { needed: boolean; step: number; askLater: boolean; answers: OnboardingAnswers };
 
 export type SaveResult = { ok: true; onboarding: Onboarding } | { ok: false; status: number; code: string };
 
 type Body = {
 	needed?: unknown;
 	step?: unknown;
-	answers?: { role?: unknown; business_type?: unknown; team_size?: unknown; heard_from?: unknown };
+	ask_later?: unknown;
+	answers?: { role?: unknown; business_type?: unknown; heard_from?: unknown };
 };
 
-const oneOf = <T extends string>(allowed: readonly T[], value: unknown): T | null => (allowed.includes(value as T) ? (value as T) : null);
-
 function parse(body: Body): Onboarding {
-	const answers = body.answers ?? {};
-	const step = typeof body.step === 'number' && body.step >= 1 && body.step <= 5 ? body.step : 1;
+	const { role, business_type, heard_from } = body.answers ?? {};
 	return {
 		needed: body.needed === true,
-		step,
-		answers: {
-			role: oneOf(ROLES, answers.role),
-			businessType: oneOf(BUSINESS_TYPES, answers.business_type),
-			teamSize: oneOf(TEAM_SIZES, answers.team_size),
-			heardFrom: oneOf(HEARD_FROM, answers.heard_from),
-		},
+		step: typeof body.step === 'number' && body.step >= 1 && body.step <= 5 ? body.step : 1,
+		askLater: body.ask_later === true,
+		answers: knownAnswers({ role, businessType: business_type, heardFrom: heard_from }),
 	};
 }
 
@@ -72,6 +42,9 @@ async function send(event: ApiEvent, path: string, method: 'PUT' | 'POST', body:
 	return { ok: true, onboarding: parse((await response.json()) as Body) };
 }
 
-export const saveOnboarding = (event: ApiEvent, changes: OnboardingChanges) => send(event, '/api/onboarding', 'PUT', changes);
+export const reachStep = (event: ApiEvent, step: number) => send(event, '/api/onboarding', 'PUT', { step });
 
-export const completeOnboarding = (event: ApiEvent, skipped: boolean) => send(event, '/api/onboarding/complete', 'POST', { skipped });
+export const completeOnboarding = (event: ApiEvent) => send(event, '/api/onboarding/complete', 'POST', { skipped: false });
+
+export const answerLater = (event: ApiEvent, { role, businessType, heardFrom }: OnboardingAnswers) =>
+	send(event, '/api/onboarding/later', 'POST', { ...(role && { role }), ...(businessType && { business_type: businessType }), ...(heardFrom && { heard_from: heardFrom }) });

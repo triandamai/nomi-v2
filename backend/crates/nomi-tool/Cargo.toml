@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+nomi-embedding = { path = "../nomi-embedding" }
 nomi-i18n = { path = "../nomi-i18n" }
 nomi-llm = { path = "../nomi-llm" }
 nomi-skills = { path = "../nomi-skills" }

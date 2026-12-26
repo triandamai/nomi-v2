@@ -1,7 +1,4 @@
 <script lang="ts">
-	import { ArrowUpRight } from '@lucide/svelte';
-	import Icon from '$lib/ds/foundations/Icon.svelte';
-
 	type Props = {
 		plan?: string;
 		percent?: number;
@@ -28,11 +25,10 @@
 		<span class="pc-title">{plan}</span>
 		<span class="pc-manage">
 			<span>{manageLabel}</span>
-			<Icon icon={ArrowUpRight} size={12} />
 		</span>
 	</div>
 	<div class="pc-track" aria-hidden="true">
-		<span class="pc-fill" style:width="{Math.max(0, Math.min(100, percent))}%"></span>
+		<span class="pc-fill" style:transform="scaleX({Math.max(0, Math.min(100, percent)) / 100})"></span>
 	</div>
 	<div class="pc-meta">
 		<span class="pc-usage">{usageText ?? usageLabel ?? `${percent}% credits used`}</span>
@@ -47,16 +43,16 @@
 		display: flex;
 		width: 100%;
 		flex-direction: column;
-		gap: 9px;
-		padding: 12px 13px;
-		border-radius: 12px;
+		gap: 8px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		text-align: start;
 		cursor: pointer;
 		box-shadow: var(--nv-specular);
-		transition: border-color 120ms ease, background 120ms ease;
+		transition: border-color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
 	}
 
 	@media (hover: hover) {
@@ -74,38 +70,41 @@
 	}
 
 	.pc-title {
-		font-size: 12.5px;
-		font-weight: 600;
+		font-size: var(--nv-text-sm);
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.pc-manage {
 		display: inline-flex;
 		align-items: center;
-		gap: 3px;
-		font-size: 11.5px;
+		gap: 4px;
+		font-size: var(--nv-text-sm);
 		color: var(--nv-text-2);
 	}
 
 	.pc-track {
-		height: 5px;
+		height: 4px;
 		width: 100%;
 		overflow: hidden;
-		border-radius: 999px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface-2);
 	}
 
 	.pc-fill {
 		display: block;
+		width: 100%;
 		height: 100%;
-		border-radius: 999px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
+		transform-origin: left center;
+		transition: transform var(--nv-dur-base) var(--nv-ease-out);
 	}
 
 	.pc-meta {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		font-size: 11.5px;
+		font-size: var(--nv-text-sm);
 		font-variant-numeric: tabular-nums;
 	}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { Download, Image, X, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -103,8 +104,7 @@
 	}
 
 	.cpv-dialog::backdrop {
-		background: oklch(0 0 0 / 0.56);
-		backdrop-filter: blur(4px);
+		background: var(--nv-scrim);
 	}
 
 	.cpv-dialog[data-phone='true'] {

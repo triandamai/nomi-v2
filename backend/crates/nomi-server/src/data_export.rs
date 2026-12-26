@@ -1,12 +1,7 @@
-//! "Download my data" (UU PDP Art. 13): a copy of everything Nomi keeps about a person, as one
+//! "Download my data" (UU PDP Art. 13): a copy of what Nomi keeps about a person, as one
 //! zip. Asking (`POST /api/account/export`) queues it; the worker builds it into the attachment
 //! store (`process_next`), tells the person it's ready, and it can be downloaded signed in for
 //! seven days, after which `expire` removes the file and the row.
-//!
-//! What goes in is listed in [`SECTIONS`], each table with the columns that never leave Nomi:
-//! password hashes, tokens and keys (encrypted or not), embeddings, address hashes, admins'
-//! notes. Chats, files and the projects the person owns are added whole. A table that doesn't
-//! exist in this database is skipped.
 
 use std::io::Write;
 
@@ -35,20 +30,31 @@ const STUCK_MINUTES: i64 = 60;
 /// After this many tries a build is given up.
 const MAX_ATTEMPTS: i32 = 3;
 
-/// One table in the export: the file it becomes, the column naming the person, and the columns
-/// left out.
 pub struct Section {
     pub file: &'static str,
     pub table: &'static str,
-    pub owner: &'static str,
+    pub key: &'static str,
+    pub owned_ids: Option<&'static str>,
     pub hidden: &'static [&'static str],
 }
 
-const fn section(file: &'static str, table: &'static str, owner: &'static str, hidden: &'static [&'static str]) -> Section {
-    Section { file, table, owner, hidden }
+const fn section(file: &'static str, table: &'static str, key: &'static str, hidden: &'static [&'static str]) -> Section {
+    Section { file, table, key, owned_ids: None, hidden }
 }
 
-/// Everything but chats, files and projects, which are added on their own.
+const fn section_through(
+    file: &'static str,
+    table: &'static str,
+    key: &'static str,
+    owned_ids: &'static str,
+    hidden: &'static [&'static str],
+) -> Section {
+    Section { file, table, key, owned_ids: Some(owned_ids), hidden }
+}
+
+const MY_CHATS: &str = "SELECT id FROM sessions WHERE user_id = $1";
+const MY_DESIGNS: &str = "SELECT id FROM design_artifacts WHERE user_id = $1";
+
 pub const SECTIONS: &[Section] = &[
     section("account/sign-in.json", "web_credentials", "user_id", &["password_hash"]),
     section("account/google.json", "google_identities", "user_id", &[]),
@@ -56,10 +62,32 @@ pub const SECTIONS: &[Section] = &[
     section("account/onboarding.json", "user_onboarding", "user_id", &[]),
     section("account/preferences.json", "user_preferences", "user_id", &[]),
     section("account/consent.json", "legal_acceptances", "user_id", &["ip_hash"]),
+    section("account/devices.json", "devices", "user_id", &["push_token", "live_activity_start_token"]),
+    section("account/access.json", "user_permissions", "user_id", &["granted_by"]),
+    section("account/activity.json", "product_events", "user_id", &[]),
+    section("account/channels.json", "channel_identities", "user_id", &[]),
+    section("account/plan-interest.json", "plan_waitlist", "user_id", &[]),
+    section_through(
+        "account/waiting-list.json",
+        "waitlist_entries",
+        "id",
+        "SELECT id FROM waitlist_entries WHERE user_id = $1 OR joined_user_id = $1",
+        &["ip_hash", "unsubscribe_token", "verify_token", "referred_by_id", "referral_disqualified_reason"],
+    ),
+    section("workspaces/memberships.json", "memberships", "user_id", &[]),
+    section("workspaces/invites-sent.json", "org_invites", "invited_by", &["code"]),
+    section("workspaces/project-memberships.json", "project_members", "user_id", &[]),
+    section("workspaces/preview-comments.json", "project_preview_comments", "author_id", &[]),
+    section("memory/settings.json", "memory_settings", "user_id", &[]),
+    section("memory/design-taste.json", "design_memory_lessons", "user_id", &["embedding"]),
+    section_through("memory/chat-summaries.json", "chat_episodes", "session_id", MY_CHATS, &[]),
+    section_through("memory/crew-notes.json", "crew_notes", "session_id", MY_CHATS, &[]),
+    section_through("memory/file-notes.json", "chat_file_notes", "attachment_id", "SELECT id FROM attachments WHERE user_id = $1", &["attempts"]),
     section("memory/memories.json", "memory_items", "user_id", &["embedding"]),
     section("memory/profile.json", "memory_profiles", "user_id", &[]),
     section("reminders/reminders.json", "reminders", "user_id", &[]),
     section("reminders/automations.json", "scheduled_jobs", "user_id", &[]),
+    section_through("reminders/routine-results.json", "routine_runs", "job_id", "SELECT id FROM scheduled_jobs WHERE user_id = $1", &[]),
     section("money/transactions.json", "money_transactions", "user_id", &[]),
     section("money/items.json", "money_transaction_items", "user_id", &[]),
     section("money/budgets.json", "money_budgets", "user_id", &[]),
@@ -69,6 +97,25 @@ pub const SECTIONS: &[Section] = &[
     section("crew/soul-versions.json", "user_agent_soul_versions", "user_id", &[]),
     section("crew/settings.json", "user_agent_settings", "user_id", &[]),
     section("crew/skills.json", "user_agent_skills", "user_id", &[]),
+    section_through("crew/skill-files.json", "user_agent_skill_references", "skill_id", "SELECT id FROM user_agent_skills WHERE user_id = $1", &[]),
+    section("crew/permissions.json", "user_agent_permissions", "user_id", &[]),
+    section("crew/permission-rules.json", "tool_permission_rules", "user_id", &[]),
+    section("crew/permission-answers.json", "session_tool_decisions", "user_id", &[]),
+    section("crew/model-choice.json", "user_llm_selections", "user_id", &["custom_api_key_encrypted"]),
+    section("crew/model-visibility.json", "user_model_visibility", "user_id", &[]),
+    section("crew/plans.json", "agent_plans", "user_id", &["content_s3_key"]),
+    section("crew/handoffs.json", "agent_delegations", "user_id", &[]),
+    section("crew/background-work.json", "background_tasks", "user_id", &[]),
+    section("design/briefs.json", "design_briefs", "user_id", &[]),
+    section("design/directions.json", "design_direction_sets", "user_id", &[]),
+    section("design/designs.json", "design_artifacts", "user_id", &["preview_token"]),
+    section_through("design/files.json", "design_artifact_files", "artifact_id", MY_DESIGNS, &[]),
+    section_through("design/published.json", "design_artifact_publications", "artifact_id", MY_DESIGNS, &[]),
+    section("design/feedback.json", "design_feedback", "user_id", &[]),
+    section("design/approvals.json", "design_approvals", "user_id", &[]),
+    section("design/handoffs.json", "design_handoffs", "user_id", &[]),
+    section("design/reviews.json", "design_reviews", "user_id", &[]),
+    section("design/generated-ui-sources.json", "gen_ui_sources", "user_id", &[]),
     section("crew/members.json", "dynamic_agents", "owner_user_id", &[]),
     section("crew/records.json", "agent_records", "user_id", &[]),
     section("connections/google.json", "workspace_connections", "user_id", &["access_token_encrypted", "refresh_token_encrypted"]),
@@ -80,21 +127,90 @@ pub const SECTIONS: &[Section] = &[
         "user_id",
         &["oauth_client_secret_encrypted", "access_token_encrypted", "refresh_token_encrypted"],
     ),
+    section("connections/apps.json", "app_connections", "user_id", &["connection_id"]),
+    section("crew/switched-off.json", "user_agent_off", "user_id", &[]),
+    section("connections/activity.json", "workspace_activity", "user_id", &[]),
     section("connections/model-keys.json", "llm_provider_connections", "user_id", &["api_key_encrypted", "headers_encrypted"]),
+    section("help/threads.json", "help_threads", "user_id", &[]),
+    section("help/messages.json", "help_messages", "user_id", &["sent_by"]),
     section("notifications.json", "notifications", "user_id", &[]),
     section("account/notification-settings.json", "notification_settings", "user_id", &[]),
     section("feedback.json", "message_feedback", "user_id", &[]),
+    section_through(
+        "chat-edits.json",
+        "message_versions",
+        "message_id",
+        "SELECT m.id FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.user_id = $1",
+        &[],
+    ),
     section("shared-links.json", "chat_shares", "created_by", &[]),
+    section("shared-app-links.json", "preview_shares", "created_by", &["token_hash"]),
     section("files/index.json", "attachments", "user_id", &["storage_key", "preview_key", "attempts"]),
     section("billing/payments.json", "payments", "user_id", &[]),
     section("billing/subscription.json", "user_subscriptions", "user_id", &["note", "updated_by"]),
 ];
 
+pub const ADDED_WHOLE: &[&str] = &["sessions", "messages", "attachments", "projects"];
+
+pub struct LeftOut {
+    pub table: &'static str,
+    pub why: &'static str,
+}
+
+const fn left_out(table: &'static str, why: &'static str) -> LeftOut {
+    LeftOut { table, why }
+}
+
+const SIGN_IN_SECRET: &str = "a one-time or sign-in secret; the devices and sign-in methods are exported";
+const HOUSEKEEPING: &str = "how Nomi keeps track of its own work; says nothing the exported tables don't";
+const IN_THE_CHATS: &str = "a working copy of what the exported chats already hold";
+
+pub const LEFT_OUT: &[LeftOut] = &[
+    left_out("refresh_tokens", SIGN_IN_SECRET),
+    left_out("sign_in_challenges", SIGN_IN_SECRET),
+    left_out("password_resets", SIGN_IN_SECRET),
+    left_out("google_sign_in_states", SIGN_IN_SECRET),
+    left_out("github_oauth_states", SIGN_IN_SECRET),
+    left_out("workspace_oauth_states", SIGN_IN_SECRET),
+    left_out("mcp_oauth_states", SIGN_IN_SECRET),
+    left_out("web_push_subscriptions", SIGN_IN_SECRET),
+    left_out("email_unsubscribe_tokens", SIGN_IN_SECRET),
+    left_out("data_exports", HOUSEKEEPING),
+    left_out("device_connections", HOUSEKEEPING),
+    left_out("waitlist_outbox", HOUSEKEEPING),
+    left_out("attachment_uploads", HOUSEKEEPING),
+    left_out("quota_alerts", HOUSEKEEPING),
+    left_out("operator_alerts", HOUSEKEEPING),
+    left_out("provider_refusals", HOUSEKEEPING),
+    left_out("user_home_visits", HOUSEKEEPING),
+    left_out("project_presence", HOUSEKEEPING),
+    left_out("chat_leases", HOUSEKEEPING),
+    left_out("memory_upkeep", HOUSEKEEPING),
+    left_out("agent_stop_requests", HOUSEKEEPING),
+    left_out("agent_events", HOUSEKEEPING),
+    left_out("agent_sessions", HOUSEKEEPING),
+    left_out("approval_resumes", HOUSEKEEPING),
+    left_out("message_memory_usage", HOUSEKEEPING),
+    left_out("design_artifact_publish_failures", HOUSEKEEPING),
+    left_out("memory_jobs", IN_THE_CHATS),
+    left_out("turn_jobs", IN_THE_CHATS),
+    left_out("agent_steps", IN_THE_CHATS),
+    left_out("agent_work_notes", IN_THE_CHATS),
+    left_out("app_checks", IN_THE_CHATS),
+    left_out("design_preview_drafts", "an unfinished copy of a design; the finished ones are exported"),
+    left_out("playground_visitors", "a hashed address, which leads to no one"),
+    left_out("mock_transactions", "made-up demo spending"),
+    left_out("shared_page_reports", "written by other people about a shared page"),
+    left_out("preview_share_reports", "written by other people about a shared app"),
+    left_out("support_questions", "asked by a workspace's customers, not by the person"),
+];
+
 const README: &str = "Your data from Nomi\n\n\
 This archive holds what Nomi keeps about you: your account and settings (account/), memory (memory/),\n\
 chats with every message (chats/), the files you attached (files/), the projects you own with their\n\
-files (projects/), reminders and automations, money records, your crew's settings, the apps you\n\
-connected (without their keys or tokens), notifications, billing records and what you agreed to.\n\n\
+files (projects/), reminders, routines and their results, money records, your crew's settings, your\n\
+designs and what Sora learned about your taste, your workspaces, the apps you connected (without their\n\
+keys or tokens), notifications, billing records and what you agreed to.\n\n\
 Each .json file is a list of records with their fields as Nomi stores them. Passwords, keys and\n\
 tokens are never included. Questions: legal@nomi.build.\n";
 
@@ -149,10 +265,11 @@ async fn section_json(pool: &PgPool, section: &Section, user_id: Uuid) -> Result
         return Ok(None);
     }
     let hidden: Vec<String> = section.hidden.iter().map(|c| c.to_string()).collect();
-    // The table and column names come from SECTIONS, never from a request.
     let sql = format!(
-        "SELECT COALESCE(jsonb_agg(to_jsonb(t) - $2::text[] ORDER BY t.ctid), '[]'::jsonb) FROM {} t WHERE t.{} = $1",
-        section.table, section.owner
+        "SELECT COALESCE(jsonb_agg(to_jsonb(t) - $2::text[] ORDER BY t.ctid), '[]'::jsonb) FROM {} t WHERE t.{} IN ({})",
+        section.table,
+        section.key,
+        section.owned_ids.unwrap_or("$1")
     );
     let rows: serde_json::Value = sqlx::query_scalar(&sql).bind(user_id).bind(&hidden).fetch_one(pool).await?;
     Ok(Some(serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_string())))

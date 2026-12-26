@@ -22,7 +22,7 @@ async function failed(response: Response): Promise<{ ok: false; status: number; 
 export async function loadStudio(event: ApiEvent, sessionId: string): Promise<{ status: number; studio: StudioResponse | null }> {
 	const response = await call(event, `/api/sessions/${encodeURIComponent(sessionId)}/design`);
 	if (!response.ok) return { status: response.status, studio: null };
-	const { directions, previews, feedback, approval } = (await response.json().catch(() => ({}))) as Partial<StudioResponse>;
+	const { directions, previews, feedback, approval, app_exists } = (await response.json().catch(() => ({}))) as Partial<StudioResponse>;
 	return {
 		status: response.status,
 		studio: {
@@ -30,6 +30,7 @@ export async function loadStudio(event: ApiEvent, sessionId: string): Promise<{ 
 			previews: previews ?? [],
 			feedback: feedback ?? [],
 			approval: approval ?? null,
+			app_exists: app_exists ?? false,
 		},
 	};
 }
@@ -95,6 +96,15 @@ export async function swapStudioPalette(
 	});
 	if (!response.ok) return failed(response);
 	return { ok: true, data: (await response.json()) as StudioSwapPaletteOutcome };
+}
+
+export async function editStudioBoard(event: ApiEvent, sessionId: string, version: number, edits: unknown[]): Promise<Outcome<{ version: number }>> {
+	const response = await call(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/edit`, {
+		method: 'POST',
+		body: JSON.stringify({ version, edits }),
+	});
+	if (!response.ok) return failed(response);
+	return { ok: true, data: (await response.json()) as { version: number } };
 }
 
 /** Publishes a design preview version outside Nomi again after an earlier publish failure. */

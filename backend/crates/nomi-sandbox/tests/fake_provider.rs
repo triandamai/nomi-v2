@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use nomi_sandbox::{
-    CreateSpec, FakeProvider, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxProvider,
-    SandboxState, Size,
+    CreateSpec, FakeProvider, NetworkPolicy, PreviewUrl, ResumeSpec, SandboxError, SandboxId,
+    SandboxProvider, SandboxState, Size,
 };
 
 fn spec() -> CreateSpec {
@@ -33,6 +33,63 @@ async fn create_then_stop_then_resume_keeps_files() {
     assert_eq!(
         p.files(&info.id).get("/work/a.txt").map(Vec::as_slice),
         Some(&b"hi"[..])
+    );
+}
+
+#[tokio::test]
+async fn checkpoints_are_idempotent_and_restore_the_saved_files() {
+    let p = FakeProvider::new();
+    let info = p.create(spec()).await.unwrap();
+    p.write_file(&info.id, "/work/a.txt", b"before").await.unwrap();
+
+    let first = p
+        .create_checkpoint(&info.id, "before-refactor", Some("Before the refactor"))
+        .await
+        .unwrap();
+    p.write_file(&info.id, "/work/a.txt", b"after").await.unwrap();
+    let retried = p
+        .create_checkpoint(&info.id, "before-refactor", Some("Before the refactor"))
+        .await
+        .unwrap();
+
+    assert_eq!(first, retried);
+    p.restore_checkpoint(&info.id, "before-refactor").await.unwrap();
+    assert_eq!(p.files(&info.id).get("/work/a.txt").unwrap(), b"before");
+}
+
+#[tokio::test]
+async fn fake_provider_can_record_an_explicitly_enabled_network_policy() {
+    let p = FakeProvider::new().with_network_policy_support();
+    let info = p.create(spec()).await.unwrap();
+    let policy = NetworkPolicy {
+        rules: vec![serde_json::json!({ "domain": "registry.npmjs.org", "port": 443 })],
+    };
+
+    p.set_network_policy(&info.id, policy.clone()).await.unwrap();
+
+    assert_eq!(p.get_network_policy(&info.id).await.unwrap(), policy);
+    assert!(p.calls().iter().any(|call| call.contains("set_network_policy")));
+}
+
+#[tokio::test]
+async fn provider_without_network_policy_support_refuses_to_start_unrestricted() {
+    let p = FakeProvider::new();
+    let err = p
+        .create_with_network_policy(
+            spec(),
+            NetworkPolicy {
+                rules: vec![serde_json::json!({
+                    "action": "allow",
+                    "domain": "registry.npmjs.org"
+                })],
+            },
+        )
+        .await
+        .expect_err("unsupported providers must not ignore egress requirements");
+    assert!(matches!(err, SandboxError::Other(_)));
+    assert!(
+        p.calls().is_empty(),
+        "no sandbox was created without policy support"
     );
 }
 

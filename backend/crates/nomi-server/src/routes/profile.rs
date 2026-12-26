@@ -297,35 +297,20 @@ pub async fn load_profile_data(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Pro
     ];
 
     #[allow(clippy::type_complexity)]
-    let showcase_rows: Vec<(Uuid, String, Option<String>, String, Option<String>, Option<i64>)> = if !showcase_project_ids.is_empty() {
-        sqlx::query_as(
-            "SELECT p.id, p.name, p.description, p.status, \
-                    (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
-                    (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
-             FROM projects p \
-             WHERE p.id = ANY($1) AND p.user_id = $2 \
+    let showcase_rows: Vec<(Uuid, String, Option<String>, String, Option<String>, Option<i64>)> = sqlx::query_as(
+        "SELECT p.id, p.name, p.description, p.status, \
+                (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
+                (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
+         FROM projects p \
+         WHERE p.id = ANY($1) AND p.user_id = $2 \
+         ORDER BY array_position($1, p.id) \
              LIMIT 3",
-        )
-        .bind(&showcase_project_ids)
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default()
-    } else {
-        sqlx::query_as(
-            "SELECT p.id, p.name, p.description, p.status, \
-                    (SELECT url FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' ORDER BY pp.created_at DESC LIMIT 1) as deploy_url, \
-                    (SELECT EXTRACT(EPOCH FROM (finished_at - created_at))::bigint FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status = 'succeeded' AND finished_at IS NOT NULL ORDER BY pp.created_at DESC LIMIT 1) as build_duration_secs \
-             FROM projects p \
-             WHERE p.user_id = $1 \
-             ORDER BY p.updated_at DESC \
-             LIMIT 3",
-        )
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default()
-    };
+    )
+    .bind(&showcase_project_ids)
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
 
     let showcase_projects: Vec<ShowcaseProject> = showcase_rows
         .into_iter()
@@ -749,9 +734,6 @@ pub struct PreferencesResponse {
     pub timezone: String,
     /// "en" or "id": the app's language and the language the crew replies in.
     pub language: String,
-    // Distinguishes "the user explicitly saved a timezone (even 'UTC')" from "no
-    // user_preferences row exists yet, so this is just the fallback default" — the frontend's
-    // browser-detected-timezone auto-save only fires in the latter case.
     pub has_stored_timezone: bool,
     /// Features pinned to the navigation drawer, in order; null until the person customises it.
     pub drawer_pins: Option<Vec<String>>,
@@ -826,6 +808,12 @@ fn is_agent_type(value: &str) -> bool {
 const DEFAULT_DRAWER_RECENTS_LIMIT: i16 = 10;
 const DRAWER_RECENTS_LIMITS: [i16; 4] = [5, 10, 15, 20];
 
+const TIMEZONE_BEFORE_ANYONE_PICKS: &str = "UTC";
+
+fn picked_timezone(timezone: &str) -> bool {
+    timezone != TIMEZONE_BEFORE_ANYONE_PICKS
+}
+
 #[tracing::instrument(skip(state, claims))]
 pub async fn get_preferences(
     State(state): State<AppState>,
@@ -854,8 +842,8 @@ pub async fn get_preferences(
         general,
         theme: theme.unwrap_or_else(|| "system".to_string()),
         accent_color: accent_color.unwrap_or_else(|| DEFAULT_ACCENT_COLOR.to_string()),
-        has_stored_timezone: timezone.is_some(),
-        timezone: timezone.unwrap_or_else(|| "UTC".to_string()),
+        has_stored_timezone: timezone.as_deref().is_some_and(picked_timezone),
+        timezone: timezone.unwrap_or_else(|| TIMEZONE_BEFORE_ANYONE_PICKS.to_string()),
         language: Locale::from_code_or_default(language.as_deref()).code().to_string(),
         drawer_pins,
         home_layout,
@@ -1057,9 +1045,9 @@ pub async fn put_preferences(
         general,
         theme,
         accent_color,
+        has_stored_timezone: picked_timezone(&timezone),
         timezone,
         language,
-        has_stored_timezone: true,
         drawer_pins,
         home_layout,
         animated_backdrop: animated_backdrop.unwrap_or(false),

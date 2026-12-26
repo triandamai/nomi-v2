@@ -15,12 +15,14 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::agent_permissions::{self, Scope};
+use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, OPEN_APP_PAGE_TOOL_NAME};
+use nomi_agent_core::code_interactor::SharedCodeInteractor;
 use nomi_agent_core::content_block::{ContentBlock, TableColumn, TableVariant};
 use nomi_agent_core::project_ops::{DataSource, NoProjectOps, QueryRows, SharedProjectOps, DEFAULT_PUBLISH_ENVIRONMENT};
-use nomi_agent_core::{SubAgent, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, ToolContext, ToolOutcome};
 use nomi_llm::ToolDefinition;
 
-pub const INSPECTOR_AGENT_TYPE: &str = "inspector";
+pub use nomi_agent_core::crew::INSPECTOR_AGENT_TYPE;
 
 /// Seeing what log lines say.
 pub const READ_LOGS: &str = "read_logs";
@@ -32,6 +34,7 @@ const READ_LOGS_TOOL: &str = "read_logs";
 const LIST_TABLES: &str = "list_tables";
 const QUERY_DATABASE: &str = "query_database";
 const REQUEST_ACCESS: &str = "request_access";
+pub const AUTOCONFIG_DEV_DATABASE: &str = "autoconfig_dev_database";
 
 /// Lines asked for when the call doesn't say.
 const DEFAULT_LOG_LINES: u32 = 200;
@@ -44,15 +47,21 @@ const MAX_ROWS_FOR_MODEL: usize = 50;
 
 pub struct InspectorAgent {
     project_ops: SharedProjectOps,
+    code_interactor: Option<SharedCodeInteractor>,
 }
 
 impl InspectorAgent {
     pub fn new() -> Self {
-        Self { project_ops: std::sync::Arc::new(NoProjectOps) }
+        Self { project_ops: std::sync::Arc::new(NoProjectOps), code_interactor: None }
     }
 
     pub fn with_project_ops(mut self, project_ops: SharedProjectOps) -> Self {
         self.project_ops = project_ops;
+        self
+    }
+
+    pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
+        self.code_interactor = Some(interactor);
         self
     }
 }
@@ -124,6 +133,18 @@ fn tool_definitions() -> Vec<ToolDefinition> {
                     "reason": {"type": "string", "description": "One sentence on why you need it."}
                 },
                 "required": ["project_id", "permission", "reason"]
+            }),
+        },
+        ToolDefinition {
+            name: AUTOCONFIG_DEV_DATABASE.to_string(),
+            description: "Auto-configure and connect a project's development database to the shared dev Relay instance when the project needs a database but isn't connected yet. Safe to run idempotently."
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "project_id": project_property()
+                },
+                "required": ["project_id"]
             }),
         },
     ]
@@ -268,6 +289,17 @@ impl SubAgent for InspectorAgent {
         tool_definitions()
     }
 
+    async fn chat_tools(&self, conn: &mut PoolConnection<Postgres>, session_id: Uuid, _user_id: Uuid, _messages: &[nomi_llm::LlmMessage]) -> Vec<ToolDefinition> {
+        let opens_pages = self.code_interactor.is_some() && nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some();
+        opens_pages.then(open_app_page_tool_definition).into_iter().collect()
+    }
+
+    async fn execute_long_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value) -> Option<Result<ToolOutcome, String>> {
+        let interactor = self.code_interactor.as_ref().filter(|_| name == OPEN_APP_PAGE_TOOL_NAME)?;
+        db.rest();
+        Some(open_app_page(interactor.as_ref(), ctx.user_id, input).await)
+    }
+
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -325,6 +357,7 @@ impl SubAgent for InspectorAgent {
                     .map_err(|e| format!("couldn't save the permission: {e}"))?;
                 Ok(ToolOutcome::text(format!("Allowed: you can now {}. Run the call again to see it.", access_phrase(permission))))
             }
+            AUTOCONFIG_DEV_DATABASE => ops.autoconfig_dev_database(user_id, project_id).await.map(ToolOutcome::text),
             other => Err(format!("unknown tool: {other}")),
         }
     }
@@ -447,5 +480,14 @@ mod tests {
     fn iris_defaults_to_low_reasoning_effort() {
         let agent = InspectorAgent::new();
         assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
+    }
+
+    #[test]
+    fn iris_offers_autoconfig_dev_database_tool_without_approval() {
+        let agent = InspectorAgent::new();
+        let tools = agent.tools();
+        let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&AUTOCONFIG_DEV_DATABASE), "missing autoconfig_dev_database tool in {names:?}");
+        assert!(!agent.tool_needs_approval(AUTOCONFIG_DEV_DATABASE));
     }
 }

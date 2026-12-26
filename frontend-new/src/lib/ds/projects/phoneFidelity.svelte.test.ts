@@ -170,7 +170,7 @@ describe('Card sheet (Card menu M4p0u)', () => {
 		const onpick = vi.fn();
 		await render(PhoneProjectMenu, { actions, live: true, onpick });
 		const icon = (name: string) => page.getByRole('button', { name }).element().querySelector('svg')!.getAttribute('class') ?? '';
-		expect([icon('Open workspace'), icon('Visit live site'), icon('Take down')].map((name) => name.split(' ').find((one) => /^lucide-(?!icon)/.test(one)))).toEqual(['lucide-app-window', 'lucide-arrow-up-right', 'lucide-power']);
+		expect([icon('Open workspace'), icon('Visit live site'), icon('Take down')].map((name) => name.split(' ').find((one) => /^lucide-(?!icon)/.test(one)))).toEqual(['lucide-panel-top', 'lucide-arrow-up-right', 'lucide-toggle-left']);
 		const separator = document.querySelector('span[aria-hidden="true"].flex')!;
 		expect([box(separator).height, box(separator.firstElementChild!).width]).toEqual([9, 350]);
 		expect(page.getByRole('button', { name: 'Move to workspace…' }).element().querySelectorAll('svg').length).toBe(2);

@@ -59,9 +59,9 @@ pub async fn open(conn: &mut PgConnection, user_id: Uuid, attribution: &Attribut
     .bind(a.utm_term)
     .bind(a.utm_content)
     .bind(a.referrer_host)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    crate::crew::start_with_the_builders(conn, user_id).await
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, sqlx::FromRow)]
@@ -82,12 +82,13 @@ pub struct Onboarding {
     pub needed: bool,
     pub step: i16,
     pub skipped: bool,
+    pub ask_later: bool,
     pub answers: Answers,
 }
 
 impl Onboarding {
     fn none() -> Self {
-        Onboarding { needed: false, step: *STEPS.start(), skipped: false, answers: Answers::default() }
+        Onboarding { needed: false, step: *STEPS.start(), skipped: false, ask_later: false, answers: Answers::default() }
     }
 }
 
@@ -96,11 +97,15 @@ struct Row {
     step: i16,
     skipped: bool,
     completed: bool,
+    ask_later: bool,
     #[sqlx(flatten)]
     answers: Answers,
 }
 
-const SELECT: &str = "SELECT step, skipped, completed_at IS NOT NULL AS completed, goal, code_comfort, heard_from, heard_from_other, business_description, business_link, role, business_type, team_size \
+const SELECT: &str = "SELECT step, skipped, completed_at IS NOT NULL AS completed, \
+                      completed_at IS NOT NULL AND asked_later_at IS NULL AND (role IS NULL OR business_type IS NULL) \
+                        AND EXISTS (SELECT 1 FROM build_journeys j JOIN projects p ON p.id = j.project_id WHERE p.user_id = $1 AND j.first_version_at IS NOT NULL) AS ask_later, \
+                      goal, code_comfort, heard_from, heard_from_other, business_description, business_link, role, business_type, team_size \
                       FROM user_onboarding WHERE user_id = $1";
 
 async fn row(pool: &PgPool, user_id: Uuid) -> Result<Option<Row>, sqlx::Error> {
@@ -109,7 +114,7 @@ async fn row(pool: &PgPool, user_id: Uuid) -> Result<Option<Row>, sqlx::Error> {
 
 impl From<Row> for Onboarding {
     fn from(row: Row) -> Self {
-        Onboarding { needed: !row.completed, step: row.step, skipped: row.skipped, answers: row.answers }
+        Onboarding { needed: !row.completed, step: row.step, skipped: row.skipped, ask_later: row.ask_later, answers: row.answers }
     }
 }
 
@@ -140,6 +145,8 @@ pub enum ChangeError {
     NoOnboarding,
     #[error("onboarding is already finished")]
     Completed,
+    #[error("onboarding isn't finished yet")]
+    NotFinished,
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -218,6 +225,34 @@ pub async fn save(pool: &PgPool, user_id: Uuid, changes: Changes) -> Result<Onbo
     .bind(pick(c.role, a.role))
     .bind(pick(c.business_type, a.business_type))
     .bind(pick(c.team_size, a.team_size))
+    .execute(pool)
+    .await?;
+    Ok(load(pool, user_id).await?)
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LaterAnswers {
+    pub role: Option<String>,
+    pub business_type: Option<String>,
+    pub heard_from: Option<String>,
+}
+
+pub async fn answer_later(pool: &PgPool, user_id: Uuid, answers: LaterAnswers) -> Result<Onboarding, ChangeError> {
+    let role = choice(answers.role, ROLES, "invalid_role")?.flatten();
+    let business_type = choice(answers.business_type, BUSINESS_TYPES, "invalid_business_type")?.flatten();
+    let heard_from = choice(answers.heard_from, HEARD_FROM, "invalid_heard_from")?.flatten();
+    if !row(pool, user_id).await?.ok_or(ChangeError::NoOnboarding)?.completed {
+        return Err(ChangeError::NotFinished);
+    }
+    sqlx::query(
+        "UPDATE user_onboarding SET role = COALESCE($2, role), business_type = COALESCE($3, business_type), heard_from = COALESCE($4, heard_from), \
+         asked_later_at = COALESCE(asked_later_at, now()) WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .bind(role)
+    .bind(business_type)
+    .bind(heard_from)
     .execute(pool)
     .await?;
     Ok(load(pool, user_id).await?)

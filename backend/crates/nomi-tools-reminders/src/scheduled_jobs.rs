@@ -238,3 +238,51 @@ pub fn cancel_reminder_tool_definition() -> ToolDefinition {
         }),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn daily_advances_by_exactly_24_hours() {
+        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "daily", None, None);
+        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 21, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn weekly_advances_to_the_next_matching_weekday() {
+        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "weekly", Some(3), None);
+        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 23, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn weekly_rolls_a_full_week_when_today_already_matches() {
+        let from = Utc.with_ymd_and_hms(2026, 9, 20, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "weekly", Some(0), None);
+        assert_eq!(next, Utc.with_ymd_and_hms(2026, 9, 27, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn monthly_advances_to_the_next_month_same_day() {
+        let from = Utc.with_ymd_and_hms(2026, 9, 15, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "monthly", None, Some(15));
+        assert_eq!(next, Utc.with_ymd_and_hms(2026, 10, 15, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn monthly_clamps_to_the_target_months_last_day() {
+        let from = Utc.with_ymd_and_hms(2026, 1, 31, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "monthly", None, Some(31));
+        assert_eq!(next, Utc.with_ymd_and_hms(2026, 2, 28, 11, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn monthly_wraps_from_december_into_january_of_the_next_year() {
+        let from = Utc.with_ymd_and_hms(2026, 12, 10, 11, 0, 0).unwrap();
+        let next = next_occurrence(from, "monthly", None, Some(10));
+        assert_eq!(next, Utc.with_ymd_and_hms(2027, 1, 10, 11, 0, 0).unwrap());
+    }
+}

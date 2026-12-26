@@ -1,0 +1,24 @@
+{
+  "blocking": false,
+  "intro": null,
+  "kind": "questions",
+  "questions": [
+    {
+      "answer": null,
+      "helper": null,
+      "id": "q1",
+      "multiple": false,
+      "options": [
+        {
+          "label": "Tunai + QRIS",
+          "recommended": true
+        },
+        {
+          "label": "Tunai saja",
+          "recommended": false
+        }
+      ],
+      "question": "Bayar pakai apa?"
+    }
+  ]
+}

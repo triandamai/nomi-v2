@@ -1,14 +1,20 @@
+pub mod account_notices;
 pub mod configuration;
 pub mod data_export;
 pub mod app;
+pub mod app_check;
+pub mod app_cleanup;
+pub mod app_database;
 pub mod ask_built;
 pub mod billing;
 pub mod bootstrap;
 pub mod build_runner;
 pub mod chat_events;
+pub mod cloud_run_deploy;
 pub mod cloudflare_deploy;
 pub mod code_interactor;
 pub mod deploy_interactor;
+pub mod design_library;
 pub mod design_project_source;
 pub mod direction_worker;
 pub mod disposable_email;
@@ -19,12 +25,16 @@ pub mod import_review;
 pub mod routes;
 pub mod notification_settings;
 pub mod notifications;
+pub mod picture_test;
 pub mod presence;
 pub mod project_events;
+pub mod project_line;
 pub mod problem;
 pub mod mcp_ops;
 pub mod project_ops;
 pub mod public_url;
+pub mod publish_check;
+mod publish_data;
 pub mod project_relays;
 pub mod relay_backend;
 pub mod relay_connection;
@@ -32,6 +42,7 @@ pub mod relay_ops;
 pub mod shared_dev_relay;
 pub mod push;
 pub mod quota;
+mod sandbox_canvas;
 pub mod sandbox_devserver;
 pub mod sandbox_manager;
 pub mod sandbox_ops;
@@ -40,13 +51,18 @@ pub mod sandbox_steps;
 pub mod sandbox_store;
 pub mod sandbox_sync;
 pub mod sandbox_usage;
+pub mod share_door;
 pub mod shipyard;
 pub mod shipyard_builder;
+pub mod source_snapshot;
+pub mod oci_build;
+pub mod oci_image;
 pub mod static_publisher;
 pub mod sign_in_codes;
 pub mod turnstile;
 pub mod unsubscribe;
 pub mod waitlist;
+pub mod warm_sandboxes;
 pub mod user_events;
 
 /// The one place a new agent gets wired in. Adding an agent: implement `SubAgent` in its
@@ -105,8 +121,8 @@ fn build_agent_registry_inner(
         Box::new(nomi_agent_personality::PersonalityAgent),
         Box::new(nomi_agent_supervisor::SupervisorAgent),
         Box::new(nomi_agent_planning::PlanningAgent::new().with_project_ops(project_ops.clone()).with_relay_ops(relay_ops.clone())),
-        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor)),
-        Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops)),
+        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor.clone()).with_design_library(design_library::KeptDesignLibrary::shared(pool.clone()))),
+        Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops).with_code_interactor(code_interactor)),
         // Sora: off for everyone until Admin → Configuration → Design rolls her out.
         Box::new(sora),
     ])

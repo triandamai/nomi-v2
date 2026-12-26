@@ -1,4 +1,6 @@
 import type { ChatEvent } from '$lib/chat/events';
+import { m } from '$lib/paraglide/messages';
+import { applyDrawing, newestElement, type LiveDrawing, type PenElement } from './liveDrawing';
 
 /** Live state of what Sora is currently doing on the Design Studio canvas. */
 export interface SoraCanvasActivity {
@@ -11,6 +13,7 @@ export interface SoraCanvasActivity {
 	tool: string | null;
 	/** Increments whenever Sora streams a new element or phase so the cursor glides smoothly. */
 	tick: number;
+	drawing?: LiveDrawing | null;
 }
 
 export interface SoraActivityTracker {
@@ -28,13 +31,15 @@ const DESIGN_TOOLS = new Set([
 	'patch_preview',
 	'screenshot_preview',
 	'propose_directions',
+	'generate_visual_directions',
+	'generate_image',
 	'read_preview',
 	'read_design_skill',
 	'approve_version',
 	'create_handoff',
 ]);
 
-const MUTATING_TOOLS = new Set(['save_preview', 'patch_preview', 'propose_directions', 'approve_version']);
+const MUTATING_TOOLS = new Set(['save_preview', 'patch_preview', 'propose_directions', 'generate_visual_directions', 'approve_version']);
 
 export function createSoraTracker(): SoraActivityTracker {
 	return {
@@ -55,6 +60,10 @@ function labelForTool(tool: string, target: string | null): string {
 			return target ? `Inspecting ${target}` : 'Inspecting preview…';
 		case 'propose_directions':
 			return 'Exploring directions…';
+		case 'generate_visual_directions':
+			return 'Drawing directions…';
+		case 'generate_image':
+			return 'Making an image…';
 		case 'read_design_skill':
 			return target ? `Reviewing ${target}` : 'Reviewing craft…';
 		case 'read_preview':
@@ -89,6 +98,16 @@ export function extractStreamTarget(tool: string | null, buffer: string): string
 	return null;
 }
 
+const LABEL_LENGTH = 32;
+
+export function labelForElement(element: PenElement): string {
+	const written = typeof element.content === 'string' ? element.content.replace(/\s+/g, ' ').trim() : '';
+	if (written) return m.studio_live_writing({ text: written.length > LABEL_LENGTH ? `${written.slice(0, LABEL_LENGTH).trimEnd()}…` : written });
+	const fills = [element.fill].flat() as Array<{ type?: string } | string | undefined>;
+	if (element.type === 'image' || fills.some((fill) => typeof fill === 'object' && fill?.type === 'image')) return m.studio_live_photo();
+	return element.name ? m.studio_live_named({ name: element.name }) : m.studio_live_section();
+}
+
 function isSoraName(name: string | null | undefined): boolean {
 	return typeof name === 'string' && name.trim().toLowerCase() === 'sora';
 }
@@ -120,6 +139,19 @@ export function applyChatEventToSora(tracker: SoraActivityTracker, event: ChatEv
 			}
 			return next;
 		}
+		case 'DesignDrawing': {
+			const drawing = applyDrawing(tracker.state.drawing ?? null, event);
+			const element = newestElement(drawing, null);
+			next.state = {
+				active: true,
+				label: element ? labelForElement(element) : tracker.state.label,
+				targetId: element?.id ?? null,
+				tool: 'generate_visual_directions',
+				tick: tracker.state.tick + 1,
+				drawing,
+			};
+			return next;
+		}
 		case 'AgentPhaseChanged': {
 			const sora = isSoraName(event.agent_display_name) || (event.detail ? DESIGN_TOOLS.has(event.detail) : false) || tracker.state.active;
 			if (!sora) return next;
@@ -135,7 +167,7 @@ export function applyChatEventToSora(tracker: SoraActivityTracker, event: ChatEv
 			const tool = event.detail && DESIGN_TOOLS.has(event.detail) ? event.detail : next.state.tool;
 			if (tool && MUTATING_TOOLS.has(tool)) next.mutatedDesign = true;
 			const label = tool ? labelForTool(tool, next.state.targetId) : phase === 'thinking' ? 'Thinking…' : 'Designing…';
-			next.state = { active: true, label, targetId: next.state.targetId, tool, tick: tracker.state.tick + 1 };
+			next.state = { ...next.state, active: true, label, tool, tick: tracker.state.tick + 1 };
 			return next;
 		}
 		case 'Delta': {

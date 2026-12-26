@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	BUILTIN_INTERNET_AESTHETICS,
 	DEFAULT_RECOMMENDED_DESIGN_MCP,
-	getMcpStatusMeta,
 	mcpErrorMessage,
 	mergeDesignMcpPresets,
 	normalizeMcpUrl,
@@ -83,16 +82,11 @@ describe('mcpConnections', () => {
 		expect(merged.presets[1].status).toBe('not_connected');
 	});
 
-	it('resolves server status and badge metadata cleanly', () => {
+	it('resolves server status', () => {
 		expect(resolveServerStatus(makeServer({ status: 'ok', connected: true }))).toBe('connected');
 		expect(resolveServerStatus(makeServer({ status: 'expired', connected: false }))).toBe('expired');
 		expect(resolveServerStatus(makeServer({ auth_kind: 'none', status: 'none', connected: true }))).toBe('connected');
 		expect(resolveServerStatus(makeServer({ auth_kind: 'oauth', status: 'none', connected: false }))).toBe('expired');
-
-		expect(getMcpStatusMeta('built_in')).toMatchObject({ label: 'Built-in · Ready', tone: 'accent', dot: true });
-		expect(getMcpStatusMeta('connected')).toMatchObject({ label: 'Connected', tone: 'accent', dot: true });
-		expect(getMcpStatusMeta('expired')).toMatchObject({ label: 'Needs reconnect', tone: 'warn', dot: true });
-		expect(getMcpStatusMeta('not_connected')).toMatchObject({ label: 'Not connected', tone: 'neutral', dot: false });
 	});
 
 	it('maps every backend error code to plain human copy without raw codes or status numbers', () => {

@@ -2,7 +2,7 @@
 - **Category:** Media & Consumer | **Archetype:** dark-technical | **Mode:** dark | **Fonts:** Inter
 - **Best For:** aerospace & deep-tech launches, full-bleed dark photography, uppercase tracking and hairline borders
 
-An inspired interpretation of Spasex's design language — a mission-oriented aerospace brand built on pure black canvas, full-bleed photographic and video heroes of rockets and Mars landscapes, and uppercase D-DIN display type set in tight vertical leading....
+A mission-oriented aerospace brand built on pure black canvas, full-bleed photographic and video heroes of rockets and Mars landscapes, and uppercase D-DIN display type set in tight vertical leading....
 
 ## Measured Tokens (`:root`)
 ```css

@@ -31,6 +31,8 @@ pub struct AdminLlmModelResponse {
     pub is_files_model: bool,
     /// What Koda builds projects with, unless the person picked another.
     pub is_coding_model: bool,
+    pub is_design_model: bool,
+    pub is_design_pictures_model: bool,
     /// What an admin said it takes besides text; `None` when it's guessed from the model id.
     pub media_inputs: Option<Vec<String>>,
     /// What it takes, listed or guessed.
@@ -64,6 +66,8 @@ fn to_response(
         cached_input_usd_per_mtok: model.cached_input_usd_per_mtok,
         is_files_model: model.is_files_model,
         is_coding_model: model.is_coding_model,
+        is_design_model: model.is_design_model,
+        is_design_pictures_model: model.is_design_pictures_model,
         media_support,
         media_inputs: model.media_inputs,
         enabled: model.enabled,
@@ -327,25 +331,34 @@ pub async fn set_default_admin_model(
 }
 
 #[derive(Deserialize)]
-pub struct SetFilesModelRequest {
-    /// `None` stops using a files model.
+pub struct SetModelRoleRequest {
+    /// `None` leaves the job to nobody.
     pub id: Option<Uuid>,
+}
+
+async fn set_role(
+    state: &AppState,
+    claims: &nomi_auth::claims::Claims,
+    role: llm_models::ModelRole,
+    id: Option<Uuid>,
+) -> Result<StatusCode, (StatusCode, &'static str)> {
+    crate::routes::admin_access::require_admin(claims, "models", "write")?;
+    let found = llm_models::set_admin_model_role(&state.pool, role, id)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to set the model"))?;
+    if !found {
+        return Err((StatusCode::NOT_FOUND, "model not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Picks the model that reads files people's own models can't open (Admin → Models).
 pub async fn set_files_admin_model(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
-    Json(req): Json<SetFilesModelRequest>,
+    Json(req): Json<SetModelRoleRequest>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
-    crate::routes::admin_access::require_admin(&claims, "models", "write")?;
-    let found = llm_models::set_files_admin_llm_model(&state.pool, req.id)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to set the files model"))?;
-    if !found {
-        return Err((StatusCode::NOT_FOUND, "model not found"));
-    }
-    Ok(StatusCode::NO_CONTENT)
+    set_role(&state, &claims, llm_models::ModelRole::Files, req.id).await
 }
 
 /// Picks the model Koda builds projects with (Admin → Models). `None` leaves Koda on each
@@ -353,16 +366,45 @@ pub async fn set_files_admin_model(
 pub async fn set_coding_admin_model(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
-    Json(req): Json<SetFilesModelRequest>,
+    Json(req): Json<SetModelRoleRequest>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
+    set_role(&state, &claims, llm_models::ModelRole::Coding, req.id).await
+}
+
+pub async fn set_design_admin_model(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<SetModelRoleRequest>,
+) -> Result<StatusCode, (StatusCode, &'static str)> {
+    set_role(&state, &claims, llm_models::ModelRole::Design, req.id).await
+}
+
+/// Picks the model that describes pictures to Sora (Admin → Models). `None` leaves it to the
+/// files model.
+pub async fn set_design_pictures_admin_model(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<SetModelRoleRequest>,
+) -> Result<StatusCode, (StatusCode, &'static str)> {
+    set_role(&state, &claims, llm_models::ModelRole::DesignPictures, req.id).await
+}
+
+/// `POST /api/admin/settings/llm/models/:id/test-picture`: shows the model one picture and says
+/// whether it saw it. Works on models that are switched off, so they can be tried first.
+pub async fn test_admin_model_picture(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(id): Path<Uuid>,
+) -> Result<Json<crate::picture_test::PictureTest>, (StatusCode, &'static str)> {
     crate::routes::admin_access::require_admin(&claims, "models", "write")?;
-    let found = llm_models::set_coding_admin_llm_model(&state.pool, req.id)
+    let model = llm_models::get_admin_llm_model(&state.pool, id)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to set the coding model"))?;
-    if !found {
-        return Err((StatusCode::NOT_FOUND, "model not found"));
-    }
-    Ok(StatusCode::NO_CONTENT)
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to look up model"))?
+        .ok_or((StatusCode::NOT_FOUND, "model not found"))?;
+    let config = crate::bootstrap::admin_model_config(&state.pool, &state.settings_key, model)
+        .await
+        .ok_or((StatusCode::CONFLICT, "this model has no working connection"))?;
+    Ok(Json(crate::picture_test::run(config, state.http_client.clone()).await))
 }
 
 #[derive(Deserialize)]

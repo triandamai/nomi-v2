@@ -105,6 +105,13 @@ impl DeepSeekProvider {
         // high effort, and one-shot utility calls (title generation, BYOK validation, ...) never
         // set enable_reasoning, so leaving this unset would silently reason on every one of them.
         body["thinking"] = json!({ "type": if request.enable_reasoning { "enabled" } else { "disabled" } });
+        if request.enable_reasoning {
+            body["reasoning_effort"] = json!(match request.reasoning_effort {
+                crate::types::ReasoningEffort::Low => "low",
+                crate::types::ReasoningEffort::Medium | crate::types::ReasoningEffort::High => "high",
+                crate::types::ReasoningEffort::Max => "max",
+            });
+        }
         if stream {
             body["stream"] = json!(true);
             body["stream_options"] = json!({ "include_usage": true });

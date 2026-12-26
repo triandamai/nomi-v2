@@ -304,3 +304,60 @@ async fn an_image_counts_its_tokens_and_cost_against_the_allowance(pool: PgPool)
     assert!(nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
     assert_eq!(nomi_usage::allowance_used_up(&pool, ada).await.unwrap(), nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap(), "both ways of asking agree");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_month_shows_which_crew_member_used_the_tokens(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let model = priced_model(&pool, ana).await;
+    let inner = Arc::new(FakeLlmProvider::sequence(vec![reply(100, 10), reply(400, 40), reply(200, 20), reply(5, 5)]));
+    let provider = MeteredProvider::new(inner, pool.clone(), ana, tag(Some(model), false));
+    nomi_llm::asked_by("chitchat", call(&provider)).await;
+    nomi_llm::asked_by("coding", call(&provider)).await;
+    nomi_llm::asked_by("coding", call(&provider)).await;
+    call(&provider).await;
+
+    let usage = nomi_usage::month(&pool, ana, None).await.unwrap();
+    let crew: Vec<(Option<&str>, i64, i64)> = usage.by_crew.iter().map(|c| (c.agent_type.as_deref(), c.tokens, c.calls)).collect();
+    assert_eq!(crew, [(Some("coding"), 660, 2), (Some("chitchat"), 110, 1), (None, 10, 1)]);
+    let spent: f64 = usage.by_crew.iter().map(|c| c.spend_usd).sum();
+    assert!((spent - usage.spend_usd).abs() < 1e-9);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_fix_of_our_own_error_uses_no_allowance(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let model = priced_model(&pool, ana).await;
+    allowance(&pool, ana, 100).await;
+    let replies = (0..3).map(|_| reply(90, 10)).collect();
+    let provider = MeteredProvider::new(Arc::new(FakeLlmProvider::sequence(replies)), pool.clone(), ana, tag(Some(model), false));
+    nomi_usage::not_charged(call(&provider)).await;
+    assert_eq!(nomi_usage::brief(&pool, ana).await.unwrap().tokens_used, 0);
+    assert_eq!(nomi_usage::month(&pool, ana, None).await.unwrap().calls, 0, "it isn't on the person's own page either");
+    call(&provider).await;
+    assert!(provider.complete_stream(request()).await.is_err(), "the allowance is used up");
+    nomi_usage::not_charged(call(&provider)).await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn our_cost_report_still_shows_it(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let model = priced_model(&pool, ana).await;
+    let provider = MeteredProvider::new(Arc::new(FakeLlmProvider::success(reply(1_000_000, 0))), pool.clone(), ana, tag(Some(model), false));
+    nomi_usage::not_charged(call(&provider)).await;
+    let report = nomi_usage::admin::report(&pool, None, None).await.unwrap();
+    assert_eq!((report.chat.calls, report.chat.spend_usd), (1, 3.0));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_free_fix_is_charged_from_where_the_person_asks_for_more(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let model = priced_model(&pool, ana).await;
+    let provider = MeteredProvider::new(Arc::new(FakeLlmProvider::sequence(vec![reply(90, 10), reply(40, 10)])), pool.clone(), ana, tag(Some(model), false));
+    nomi_usage::not_charged(async {
+        call(&provider).await;
+        nomi_usage::charge_from_here();
+        call(&provider).await;
+    })
+    .await;
+    assert_eq!(nomi_usage::brief(&pool, ana).await.unwrap().tokens_used, 50);
+}

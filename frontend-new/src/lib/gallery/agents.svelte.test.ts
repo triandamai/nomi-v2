@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import AgentsSection from './AgentsSection.svelte';
-import { CREW_LOOKS, shapePath } from '$lib/ds/agents/shapes';
+import { CREW_LOOKS, livePath, shapePath } from '$lib/ds/agents/shapes';
 import type { CrewId } from '$lib/ds/agents/crew';
 
 const box = (element: Element) => element.getBoundingClientRect();
@@ -28,13 +28,13 @@ describe('Agents & app chrome section', () => {
 		const [large, mid, small] = rows;
 		const names = [...large.querySelectorAll('span')].map((name) => name.textContent);
 		expect(names).toEqual(ORDER);
-		for (const [row, px] of [[large, 96], [mid, 32], [small, 20]] as const) {
+		for (const [row, px, outline] of [[large, 96, shapePath], [mid, 32, shapePath], [small, 20, livePath]] as const) {
 			const mascots = [...row.querySelectorAll('svg')];
 			expect(mascots, `${px}`).toHaveLength(10);
 			for (const mascot of mascots) expect(box(mascot).width).toBe(px);
 			// Same order in every row: each mascot is that member's own agent shape.
 			expect(mascots.map((mascot) => mascot.querySelector('[data-part="body"]')!.getAttribute('d'))).toEqual(
-				ORDER.map((name) => shapePath(CREW_LOOKS[name.toLowerCase() as CrewId].shape)),
+				ORDER.map((name) => outline(CREW_LOOKS[name.toLowerCase() as CrewId].shape)),
 			);
 		}
 		for (const [row, label] of [[mid, '32px'], [small, '20px']] as const) {

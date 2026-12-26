@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { browser, dev } from '$app/environment';
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
@@ -42,6 +43,7 @@
 		updateEdge,
 		updateFrame,
 	} from '$lib/flows/document';
+	import { buildStoryFlowPrompt, getStoryAuthSurface, matchesAuthFilter } from '$lib/flows/journey';
 	import {
 		VIEWPORT_PRESETS,
 		type FlowDeployEntry,
@@ -87,21 +89,30 @@
 	let pendingAction = $state<(() => void) | null>(null);
 	let lastPr = $state<{ number: number | null; url: string; branch: string } | null>(null);
 
+	const initParams = browser ? new URLSearchParams(window.location.search) : null;
+	const initThemeParam = initParams?.get('theme');
+	const initStoryParam = initParams?.get('story');
+	const initFrameParam = initParams?.get('frame') ?? null;
+	const initEditParam = initParams?.get('edit') === '1';
+
 	let sidebarOpen = $state(true);
 	let mobileDrawerOpen = $state(false);
 	let sidebarMode = $state<'pages' | 'dev'>('pages');
+	let sidebarAuthFilter = $state<'all' | 'public' | 'signed-in'>('all');
 	let platform = $state<FlowPlatform>('web');
-	let theme = $state<FlowTheme>('dark');
+	let theme = $state<FlowTheme>(initThemeParam === 'light' || initThemeParam === 'dark' ? initThemeParam : 'dark');
+	let switchingTheme = $state(false);
 	let presetId = $state('flow-default');
 	let selectedDeployId = $state(catalog.deploys[0]?.id ?? '');
 	let activeStoryId = $state<string | null>(
-		catalog.stories.find((s) => s.capturedFrameCount > 0)?.id ??
-			catalog.stories.find((s) => s.flowJson)?.id ??
-			null,
+		initStoryParam && initStoryParam !== 'overview' && catalog.stories.some((s) => s.id === initStoryParam)
+			? initStoryParam
+			: null,
 	);
-	let editMode = $state(false);
-	let inspectorOpen = $state(false);
-	let selectedFrameId = $state<string | null>(null);
+	let pendingFocusFrameId = $state<string | null>(initFrameParam);
+	let editMode = $state(initEditParam);
+	let inspectorOpen = $state(initEditParam);
+	let selectedFrameId = $state<string | null>(initFrameParam);
 	let selectedEdgeId = $state<string | null>(null);
 	let selectedInspect = $state<{ frameId: string; elementId: string } | null>(null);
 	let liveFrameIds = $state<string[]>([]);
@@ -190,38 +201,49 @@
 		if (!browser) return;
 		const params = page.url.searchParams;
 		const qStory = params.get('story');
+		const qFrame = params.get('frame');
 		const qTheme = params.get('theme');
 		const qEdit = params.get('edit');
 		if (qTheme === 'light' || qTheme === 'dark') theme = qTheme;
 		if (qStory === 'overview') activeStoryId = null;
 		else if (qStory && stories.some((s) => s.id === qStory)) activeStoryId = qStory;
+		if (qFrame) {
+			selectedFrameId = qFrame;
+			pendingFocusFrameId = qFrame;
+		}
 		if (qEdit === '1') {
 			editMode = true;
 			inspectorOpen = true;
 		}
 	});
 
+	async function ensureStoryCaptures(storyId: string): Promise<FlowStoryCapturesPayload> {
+		if (capturesByStory[storyId]) return capturesByStory[storyId];
+		const loader = storyCaptureLoaders[storyId];
+		if (!loader) return { images: {}, inspect: {} };
+		const mod = await loader();
+		const payload = mod.default ?? { images: {}, inspect: {} };
+		capturesByStory = { ...capturesByStory, [storyId]: payload };
+		return payload;
+	}
+
 	$effect(() => {
 		if (!browser || !activeStoryId) return;
 		const storyId = activeStoryId;
 		if (capturesByStory[storyId]) return;
-		const loader = storyCaptureLoaders[storyId];
-		if (!loader) return;
+		if (!storyCaptureLoaders[storyId]) return;
 		let cancelled = false;
 		loadingCapturesFor = storyId;
-		void loader()
-			.then((mod) => {
-				if (!cancelled) {
-					capturesByStory = { ...capturesByStory, [storyId]: mod.default };
-				}
-			})
-			.finally(() => {
+		const timer = setTimeout(() => {
+			void ensureStoryCaptures(storyId).finally(() => {
 				if (!cancelled && loadingCapturesFor === storyId) {
 					loadingCapturesFor = null;
 				}
 			});
+		}, 0);
 		return () => {
 			cancelled = true;
+			clearTimeout(timer);
 		};
 	});
 
@@ -291,6 +313,7 @@
 	const domainGroups = $derived.by(() => {
 		const map = new Map<string, FlowStoryRecord[]>();
 		for (const story of stories) {
+			if (!matchesAuthFilter(getStoryAuthSurface(story), sidebarAuthFilter)) continue;
 			const list = map.get(story.domain) ?? [];
 			list.push(story);
 			map.set(story.domain, list);
@@ -330,20 +353,52 @@
 		}, 3200);
 	}
 
-	function selectStory(storyId: string | null) {
-		activeStoryId = storyId;
-		selectedFrameId = null;
-		selectedEdgeId = null;
-		selectedInspect = null;
-		liveFrameIds = [];
-		mobileDrawerOpen = false;
+	function setThemeInstant(next: FlowTheme) {
+		if (next === theme) return;
+		switchingTheme = true;
+		theme = next;
 		if (browser) {
 			const nextUrl = new URL(window.location.href);
-			if (storyId) nextUrl.searchParams.set('story', storyId);
-			else nextUrl.searchParams.set('story', 'overview');
+			nextUrl.searchParams.set('theme', next);
 			window.history.replaceState({}, '', nextUrl);
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					switchingTheme = false;
+				});
+			});
+		} else {
+			switchingTheme = false;
 		}
 	}
+
+	function selectStory(storyId: string | null, focusFrameId?: string) {
+		setTimeout(() => {
+			activeStoryId = storyId;
+			selectedFrameId = focusFrameId ?? null;
+			selectedEdgeId = null;
+			selectedInspect = null;
+			liveFrameIds = [];
+			mobileDrawerOpen = false;
+			pendingFocusFrameId = focusFrameId ?? null;
+			if (browser) {
+				const nextUrl = new URL(window.location.href);
+				if (storyId) nextUrl.searchParams.set('story', storyId);
+				else nextUrl.searchParams.set('story', 'overview');
+				if (focusFrameId) nextUrl.searchParams.set('frame', focusFrameId);
+				else nextUrl.searchParams.delete('frame');
+				window.history.replaceState({}, '', nextUrl);
+			}
+		}, 0);
+	}
+
+	$effect(() => {
+		if (!pendingFocusFrameId || !activeScene || !canvasRef) return;
+		const targetId = pendingFocusFrameId;
+		if (activeScene.frames.some((f) => f.id === targetId)) {
+			pendingFocusFrameId = null;
+			void tick().then(() => canvasRef?.focusFrame(targetId));
+		}
+	});
 
 	function currentWorkingDoc(): NomiFlowDocument | null {
 		if (!activeScene) return null;
@@ -699,6 +754,18 @@
 		}
 	}
 
+	function handleCopyStoryPrompt() {
+		if (!activeStory || !activeScene) return;
+		const storySnap = activeStory;
+		const framesSnap = activeScene.frames;
+		const edgesSnap = activeScene.edges;
+		const frameIdSnap = selectedFrameId;
+		setTimeout(() => {
+			const prompt = buildStoryFlowPrompt(storySnap, framesSnap, edgesSnap, frameIdSnap);
+			void handleCopySnippet(`Copied ${storySnap.id} flow prompt`, prompt);
+		}, 0);
+	}
+
 	async function handleSelectDeploy(entry: FlowDeployEntry) {
 		selectedDeployId = entry.id;
 		if (!canWriteDisk && activeStory && activeStory.flowPath) {
@@ -762,7 +829,7 @@
 	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
-<div class="fl-root" data-nv-root data-theme={theme}>
+<div class="fl-root" data-nv-root data-theme={theme} data-theme-switching={switchingTheme ? '' : undefined}>
 	<header class="fl-topbar">
 		<div class="fl-top-left">
 			<Button
@@ -821,7 +888,8 @@
 			<Segmented
 				size="sm"
 				ariaLabel="Theme"
-				bind:value={theme}
+				value={theme}
+				onchange={(val) => setThemeInstant(val as FlowTheme)}
 				options={[
 					{ value: 'light', label: 'Light' },
 					{ value: 'dark', label: 'Dark' },
@@ -877,6 +945,16 @@
 								<Icon icon={Plus} size={14} />
 							</Button>
 						</div>
+						<Segmented
+							size="sm"
+							ariaLabel="Filter sidebar by auth state"
+							bind:value={sidebarAuthFilter}
+							options={[
+								{ value: 'all', label: 'All' },
+								{ value: 'public', label: 'Public' },
+								{ value: 'signed-in', label: 'Signed in' },
+							]}
+						/>
 					{/if}
 				</div>
 
@@ -946,13 +1024,34 @@
 												onclick={() => selectStory(story.id)}
 											>
 												<span class="fl-status-dot" data-status={story.status} aria-hidden="true"></span>
-												<span class="fl-story-label">{story.title}</span>
+												<span class="fl-story-label">{story.id} · {story.title}</span>
 												{#if story.capturedFrameCount > 0}
 													<span class="fl-shot-tag" title="Live captured screenshots">{story.capturedFrameCount}</span>
 												{:else if story.flowJson || docsByStory[story.id]}
 													<span class="fl-spec-tag" title="Flow manifest">spec</span>
 												{/if}
 											</button>
+											{#if activeStoryId === story.id && activeScene && activeScene.frames.length > 0}
+												<div class="fl-frame-sublist" aria-label={`${story.id} screens`}>
+													{#each activeScene.frames as frame (frame.id)}
+														<button
+															type="button"
+															class="fl-frame-subbtn"
+															data-active={selectedFrameId === frame.id}
+															onclick={() => {
+																selectedEdgeId = null;
+																selectedInspect = null;
+																selectedFrameId = frame.id;
+																mobileDrawerOpen = false;
+																canvasRef?.focusFrame(frame.id);
+															}}
+														>
+															<span class="fl-sub-dot" data-state={frame.state} aria-hidden="true"></span>
+															<span class="fl-sub-label">{frame.name}</span>
+														</button>
+													{/each}
+												</div>
+											{/if}
 										{/each}
 									</div>
 								{/if}
@@ -968,8 +1067,10 @@
 				<OverviewGrid
 					{stories}
 					{domains}
-					canWriteDisk={true}
-					onopen={(id) => selectStory(id)}
+					{theme}
+					{canWriteDisk}
+					loadStoryImages={async (id) => (await ensureStoryCaptures(id)).images}
+					onopen={(id, frameId) => selectStory(id, frameId)}
 					oncreateFlow={(story) => void handleCreateStarterFlow(story)}
 				/>
 			{:else if !activeScene}
@@ -1047,6 +1148,7 @@
 						}}
 						ontoggleInspector={() => (inspectorOpen = !inspectorOpen)}
 						ontoggleLiveFrame={toggleLiveFrame}
+						oncopyPrompt={() => void handleCopyStoryPrompt()}
 						onundo={handleUndo}
 						onredo={handleRedo}
 						onsave={() => activeStory && activeScene && void persistFlow(activeStory, activeScene.doc)}
@@ -1439,6 +1541,68 @@
 		color: var(--nv-text-3);
 	}
 
+	.fl-frame-sublist {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		margin: 2px 0 6px 14px;
+		padding-left: 8px;
+		border-left: 1px solid var(--nv-border-strong);
+	}
+
+	.fl-frame-subbtn {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		min-height: 26px;
+		padding: 3px 6px;
+		border: 0;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text-3);
+		font-size: 11px;
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) {
+		.fl-frame-subbtn:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.fl-frame-subbtn[data-active='true'] {
+		background: var(--nv-surface-2);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.fl-sub-dot {
+		width: 5px;
+		height: 5px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+	}
+
+	.fl-sub-dot[data-state='error'] {
+		background: var(--nv-danger);
+	}
+
+	.fl-sub-dot[data-state='mobile'] {
+		background: var(--nv-info);
+	}
+
+	.fl-sub-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.fl-main {
 		flex: 1;
 		min-width: 0;
@@ -1548,7 +1712,7 @@
 			position: fixed;
 			inset: var(--nv-topbar-h) 0 0 0;
 			z-index: 35;
-			background: oklch(0 0 0 / 0.45);
+			background: var(--nv-scrim);
 		}
 
 		.fl-sidebar {

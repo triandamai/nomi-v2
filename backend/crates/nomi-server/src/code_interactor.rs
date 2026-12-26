@@ -18,8 +18,10 @@ use uuid::Uuid;
 use nomi_agent_coding::files::verify_project_access;
 use nomi_agent_coding::runtime::{
     build_state, parse_command, queue_and_wait_run, runner_online, SANDBOX_START_WAIT,
+    WORKSPACE_CHECKPOINT_COMMAND,
 };
 pub use nomi_agent_coding::{ProjectWorkspaceStore, WebContainerInteractor};
+use nomi_agent_core::app_check::{AppCheck, PageCheck, Viewport};
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, AttachmentAddRequest, AttachmentAddResult, CodeCapabilities, CodeContext,
     CodeEnvironmentKind, CommandRequest, CommandStatus, DevModeState, DevModeStatus,
@@ -29,6 +31,7 @@ use nomi_agent_core::code_interactor::{
 use nomi_agent_core::prompts::{SANDBOX_STARTING, SANDBOX_UNAVAILABLE_NOW};
 use nomi_storage::ProjectStore;
 
+use crate::app_check::{AppPages, PageOpener};
 use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
 use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State, PHASE_IDLE};
@@ -219,6 +222,67 @@ impl RemoteSandboxInteractor {
             tokio::time::sleep(self.poll).await;
         }
     }
+
+    async fn checkpoint_operation(
+        &self,
+        ctx: CodeContext,
+        action: &str,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        if self.kind != CodeEnvironmentKind::FlySandbox {
+            return Err(
+                "workspace checkpoints are only supported by Fly Sprites workspaces".to_string(),
+            );
+        }
+        {
+            let mut conn = self
+                .workspace
+                .pool()
+                .acquire()
+                .await
+                .map_err(|e| e.to_string())?;
+            verify_project_access(&mut conn, ctx).await?;
+        }
+
+        let wake = self
+            .wake_for_work(ctx.project_id, Duration::from_secs(300), false)
+            .await;
+        if wake.state != DevModeState::Running {
+            return Err(wake
+                .message
+                .unwrap_or_else(|| "the Fly workspace is not running".to_string()));
+        }
+
+        let mut words = vec![
+            WORKSPACE_CHECKPOINT_COMMAND.to_string(),
+            action.to_string(),
+            checkpoint_id.to_string(),
+        ];
+        if let Some(comment) = comment {
+            words.push(comment.to_string());
+        }
+        let status = queue_and_wait_run(
+            self.workspace.pool(),
+            ctx.project_id,
+            &words,
+            Duration::from_secs(300),
+            true,
+        )
+        .await?;
+        match status {
+            CommandStatus::Completed { exit_code: Some(0), output, .. } => Ok(output.trim().to_string()),
+            CommandStatus::Completed { output, .. } if !output.trim().is_empty() => Err(output),
+            CommandStatus::Completed { .. } => Err("the Fly provider did not confirm the workspace operation".to_string()),
+            CommandStatus::TimedOut { timeout_secs } => Err(format!(
+                "the workspace operation was not confirmed within {timeout_secs}s; retry with the same checkpoint ID"
+            )),
+            CommandStatus::NotOpen => Err("the Fly workspace is not available".to_string()),
+            CommandStatus::Starting => Err("the Fly workspace is still starting".to_string()),
+            CommandStatus::StoppedMidRun { .. } => Err("the Fly workspace stopped before the operation was confirmed".to_string()),
+            CommandStatus::FailedToStart { reason } => Err(reason),
+        }
+    }
 }
 
 #[async_trait]
@@ -284,8 +348,33 @@ impl AgentCodeInteractor for RemoteSandboxInteractor {
             }
         }
 
-        let mut conn = self.workspace.pool().acquire().await.map_err(|e| e.to_string())?;
-        queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, true).await
+        queue_and_wait_run(self.workspace.pool(), ctx.project_id, &words, req.timeout, true).await
+    }
+
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        let output = self
+            .checkpoint_operation(ctx, "create", checkpoint_id, comment)
+            .await?;
+        Ok(output
+            .strip_prefix("checkpoint created: ")
+            .unwrap_or(&output)
+            .trim()
+            .to_string())
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        self.checkpoint_operation(ctx, "restore", checkpoint_id, None)
+            .await?;
+        Ok(())
     }
 
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
@@ -570,6 +659,23 @@ impl AgentCodeInteractor for FlyCodeInteractor {
     async fn run_command(&self, ctx: CodeContext, req: CommandRequest) -> Result<CommandStatus, String> {
         self.inner.run_command(ctx, req).await
     }
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        self.inner
+            .create_checkpoint(ctx, checkpoint_id, comment)
+            .await
+    }
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        self.inner.restore_checkpoint(ctx, checkpoint_id).await
+    }
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
         self.inner.ensure_dev_mode(ctx, timeout).await
     }
@@ -592,6 +698,7 @@ pub struct RoutingCodeInteractor {
     boat: BoatCodeInteractor,
     nirvana: NirvanaCodeInteractor,
     fly: FlyCodeInteractor,
+    pages: AppPages,
     config_override: Option<SandboxConfig>,
 }
 
@@ -599,6 +706,7 @@ impl RoutingCodeInteractor {
     pub fn new(pool: PgPool, storage: ProjectStore) -> Self {
         let workspace = ProjectWorkspaceStore::new(pool.clone(), storage);
         Self {
+            pages: AppPages::new(pool.clone()),
             pool,
             webcontainer: WebContainerInteractor::from_workspace(workspace.clone()),
             boat: BoatCodeInteractor::from_workspace(workspace.clone()),
@@ -620,11 +728,17 @@ impl RoutingCodeInteractor {
         self
     }
 
+    pub fn with_page_opener(mut self, opener: Arc<dyn PageOpener>) -> Self {
+        self.pages = self.pages.with_opener(opener);
+        self
+    }
+
     pub fn for_tests(mut self, backend: SandboxBackend, poll: Duration, cap: Duration) -> Self {
         let config = SandboxConfig {
             backend,
             api_base: String::new(),
             api_key: String::new(),
+            network_policy: None,
             size: nomi_sandbox::Size::Small,
             idle_stop_secs: crate::configuration::DEFAULT_IDLE_STOP_SECS,
             auto_stop_secs: crate::configuration::DEFAULT_AUTO_STOP_SECS,
@@ -633,6 +747,8 @@ impl RoutingCodeInteractor {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         };
         self.boat = self.boat.with_config(config.clone()).with_timing(poll, Some(cap));
         self.nirvana = self.nirvana.with_config(config.clone()).with_timing(poll, Some(cap));
@@ -744,6 +860,29 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
         self.target_for(kind).run_command(ctx, req).await
     }
 
+    async fn create_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        let kind = self.active_kind(ctx.project_id).await;
+        self.target_for(kind)
+            .create_checkpoint(ctx, checkpoint_id, comment)
+            .await
+    }
+
+    async fn restore_checkpoint(
+        &self,
+        ctx: CodeContext,
+        checkpoint_id: &str,
+    ) -> Result<(), String> {
+        let kind = self.active_kind(ctx.project_id).await;
+        self.target_for(kind)
+            .restore_checkpoint(ctx, checkpoint_id)
+            .await
+    }
+
     async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).ensure_dev_mode(ctx, timeout).await
@@ -752,6 +891,14 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
     async fn get_preview_url(&self, ctx: CodeContext) -> Result<PreviewInfo, String> {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).get_preview_url(ctx).await
+    }
+
+    async fn open_page(&self, ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
+        self.pages.open(ctx, path, viewport).await
+    }
+
+    async fn check_app(&self, ctx: CodeContext, paths: &[String]) -> Result<AppCheck, String> {
+        self.pages.check(ctx, paths).await
     }
 }
 
@@ -765,6 +912,7 @@ mod tests {
             backend,
             api_base: "https://sandbox.test".into(),
             api_key: "secret".into(),
+            network_policy: None,
             size: nomi_sandbox::Size::Small,
             idle_stop_secs: crate::configuration::DEFAULT_IDLE_STOP_SECS,
             auto_stop_secs: crate::configuration::DEFAULT_AUTO_STOP_SECS,
@@ -773,6 +921,8 @@ mod tests {
             starts_per_hour: TEST_STARTS,
             monthly_minutes_per_user: TEST_MINUTES,
             reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 1,
         }
     }
 

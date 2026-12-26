@@ -1,0 +1,15 @@
+import { docsLang } from '$lib/documentation/docs';
+import { getLocale } from '$lib/paraglide/runtime';
+import { listDocs } from '$lib/server/docs';
+import { THEME_COOKIE, parseTheme } from '$lib/theme';
+import type { LayoutServerLoad } from './$types';
+
+export const load: LayoutServerLoad = async ({ url, fetch, cookies, locals }) => {
+	const lang = docsLang(url.searchParams.get('lang'), getLocale());
+	return {
+		lang,
+		all: await listDocs(fetch, lang),
+		theme: parseTheme(cookies.get(THEME_COOKIE)),
+		signedIn: Boolean(locals.accessToken),
+	};
+};

@@ -2,7 +2,7 @@
 	import { ArrowUpRight, Calendar, Check, CornerDownRight, Eye, FileText, HardDrive, Info, Mail, Plug, ShieldCheck, Table, Unplug } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
-	import { answersText, formText, type ReplyBlock } from '$lib/adapters/blocks';
+	import { formText, type ReplyBlock } from '$lib/adapters/blocks';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -24,6 +24,11 @@
 	import { clock } from './dates';
 	import { callJson } from './client';
 	import PlanBlock from './PlanBlock.svelte';
+	import type { BuildContext } from './build/context';
+	import PlanReview from './build/PlanReview.svelte';
+	import LineNote from './build/LineNote.svelte';
+	import ReadyCard from './build/ReadyCard.svelte';
+	import { helpDraft } from '$lib/settings/helpDraft.svelte';
 	import type { PhoneFlows } from './phoneFlows.svelte';
 
 	type Props = {
@@ -39,12 +44,16 @@
 		onsend: (text: string) => void;
 		phone?: boolean;
 		flows?: PhoneFlows;
-		onreload?: () => void;
+		onreload?: () => unknown;
 		chatId?: string;
 		onanswer?: () => void;
 		sentAt?: string;
 		fresh?: boolean;
 		opening?: { seconds: number; onstay: () => void };
+		build?: BuildContext | null;
+		newestPlan?: boolean;
+		newestReady?: boolean;
+		looks?: boolean;
 		onOpenSourceFile?: (source: MediaSource) => void;
 	};
 	let {
@@ -66,6 +75,10 @@
 		sentAt = '',
 		fresh = false,
 		opening,
+		build = null,
+		newestPlan = true,
+		newestReady = true,
+		looks = false,
 		onOpenSourceFile,
 	}: Props = $props();
 
@@ -87,6 +100,13 @@
 		if (!text) return;
 		answered = { ...answered, [key]: text };
 		onsend(text);
+	}
+
+	async function keepAnswers(block: Extract<ReplyBlock, { kind: 'clarify' }>, answers: string[][]): Promise<boolean> {
+		const body = { answers: block.ids.map((id, index) => ({ question_id: id, values: answers[index] })) };
+		const kept = await callJson(`${api}/messages/${messageId}/answers`, { method: 'POST', body });
+		if (kept.ok) await onreload?.();
+		return kept.ok;
 	}
 
 	async function decide(block: Extract<ReplyBlock, { kind: 'approval' }>, decision: 'approve' | 'deny') {
@@ -127,30 +147,29 @@
 <div class="rb-stack">
 	{#each blocks as block (block.key)}
 		<div class="rb-item">
-			{#if block.kind === 'clarify'}
+			{#if block.kind === 'clarify' && !block.blocking}
+				<ClarifyCard
+					kind="questions"
+					blocking={false}
+					name={agentName}
+					title={block.title}
+					questions={block.questions}
+					answers={block.answers}
+					settled={!working || !latest}
+					onSubmit={(answers) => keepAnswers(block, answers)}
+				/>
+			{:else if block.kind === 'clarify'}
 				{@const here = phone ? flows?.answered[block.key] : undefined}
 				{#if answered[block.key] || here || !latest}
 					<button type="button" class="rb-answered">
 						<span class="rb-answered-icon" aria-hidden="true"><Icon icon={Check} size={13} /></span>
 						<span class="rb-answered-title">
-							{block.questions.length === 1 ? 'Answered 1 question' : `Answered ${block.questions.length} questions`}
+							{block.questions.length === 1 ? m.clarify_asked_one() : m.clarify_asked({ count: String(block.questions.length) })}
 						</span>
 						<span class="rb-answered-meta">{answered[block.key] ?? block.asked.join(' · ')}</span>
 					</button>
-				{:else if !phone}
-					<ClarifyCard
-						kind="questions"
-						agent={block.agent}
-						title={block.title}
-						questions={block.questions.map((q, idx) => ({
-							topic: q.topic ?? (block.questions.length > 1 ? `Question ${idx + 1}` : undefined),
-							title: q.title,
-							multiple: q.multiple,
-							other: q.other,
-							options: q.options.map((opt) => ({ title: opt.title, detail: opt.detail, recommended: opt.recommended })),
-						}))}
-						onSubmit={(picked) => send(block.key, answersText(block.asked.map((question) => ({ question })), picked))}
-					/>
+				{:else}
+					<p class="rb-waiting">{m.clarify_waiting()}</p>
 				{/if}
 			{:else if block.kind === 'approval'}
 				{@const status = decided[block.key] ?? block.status}
@@ -173,6 +192,19 @@
 					onApprove={status === 'pending' ? () => void decide(block, 'approve') : undefined}
 					onDeny={status === 'pending' ? () => void decide(block, 'deny') : undefined}
 				/>
+			{:else if block.kind === 'plan' && block.parts && build}
+				<PlanReview
+					{api}
+					title={block.title}
+					version={block.version}
+					parts={block.parts}
+					started={block.started}
+					newest={newestPlan}
+					canChange={build.canChange}
+					{phone}
+					onreload={() => onreload?.()}
+					onbuilt={() => build?.setMode('build')}
+				/>
 			{:else if block.kind === 'plan'}
 				<PlanBlock
 					{api}
@@ -187,6 +219,20 @@
 					{phone}
 					{flows}
 					{messageId}
+				/>
+			{:else if block.kind === 'ready'}
+				<ReadyCard
+					pages={block.pages}
+					leftOut={block.leftOut}
+					problems={block.problems}
+					first={block.first}
+					newest={newestReady}
+					onopen={(path) => build?.openPage(path)}
+					onShare={build?.share}
+					onPublish={build?.publish}
+					onLooks={looks && build?.canChange ? () => onsend(m.ready_looks_ask()) : undefined}
+					onHelp={build ? () => helpDraft.fill({ text: m.note_help_text({ project: build.project.name, problems: block.problems.join('; ') }), project: build.project }) : undefined}
+					onRetry={build?.canChange ? () => onsend(m.ready_retry_ask({ problems: block.problems.join('; ') })) : undefined}
 				/>
 			{:else if block.kind === 'todo'}
 				<ProgressBlock kind="todo" title={m.todo_subject()} agent={block.agent} todoItems={block.items} />
@@ -432,6 +478,12 @@
 						</div>
 					</Dialog>
 				{/if}
+			{:else if block.kind === 'stopped' && build}
+				<LineNote
+					text={m.note_stopped()}
+					actionLabel={latest && !working && !answered[block.key] && build.canChange ? m.reply_continue() : undefined}
+					onaction={() => send(block.key, m.stopped_resume_message())}
+				/>
 			{:else if block.kind === 'stopped'}
 				<RunStateCard
 					kind="stopped"
@@ -496,6 +548,12 @@
 				transform: translateY(6px);
 			}
 		}
+	}
+
+	.rb-waiting {
+		margin: 0;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-meta);
 	}
 
 	.rb-answered {

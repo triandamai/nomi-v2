@@ -11,12 +11,10 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
  */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:projects');
-	// The shell picks a workspace for projects when none is chosen yet: list after it has.
-	await event.parent();
-	const { list, status, members, chats, publishing } = await loadProjects(event);
-	if (!list) return { title: m.nav_projects(), list: null, failure: { status: status ?? 503, at: new Date().toISOString() }, members, chats, publishing };
+	const { list, status, members, chats, publishing } = await loadProjects(event, event.parent);
+	if (!list) return { v4: true as const, title: m.nav_projects(), list: null, failure: { status: status ?? 503, at: new Date().toISOString() }, members, chats, publishing };
 	const count = list.projects.length;
-	return { title: m.nav_projects(), meta: count === 1 ? m.projects_meta_one() : m.projects_meta({ count }), list, failure: null, members, chats, publishing };
+	return { v4: true as const, title: m.nav_projects(), meta: count === 1 ? m.projects_meta_one() : m.projects_meta({ count }), list, failure: null, members, chats, publishing };
 };
 
 const field = async (event: RequestEvent, ...names: string[]) => {
@@ -43,7 +41,7 @@ export const actions: Actions = {
 			...(cardRaw === 'summary' || cardRaw === 'summary_large_image' ? { twitter_card: cardRaw as 'summary' | 'summary_large_image' } : {}),
 		};
 		const includeAdmin = String(form.get('include_admin') ?? '') === 'true';
-		const started = await startProject(event, org, description, kind, seo, includeAdmin);
+		const started = await startProject(event, org, description, kind, seo, includeAdmin, form.get('mode') === 'plan' ? 'plan' : undefined);
 		if (!started.ok) return fail(started.status, { needsWorkspace: started.needsWorkspace ?? false, message: started.needsWorkspace ? m.projects_needs_workspace() : started.message || m.projects_start_failed() });
 		const banner = form.get('seo_banner');
 		if (banner instanceof File && banner.size > 0) {

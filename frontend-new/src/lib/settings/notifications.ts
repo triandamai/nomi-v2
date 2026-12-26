@@ -15,6 +15,7 @@ const TYPES: Record<string, [() => string, () => string]> = {
 	team_and_account: [m.notif_type_team_and_account, m.notif_type_team_and_account_body],
 	chat_replies: [m.notif_type_chat_replies, m.notif_type_chat_replies_body],
 	reminders: [m.notif_type_reminders, m.notif_type_reminders_body],
+	routines: [m.notif_type_routines, m.notif_type_routines_body],
 	news: [m.notif_type_news, m.notif_type_news_body],
 };
 
@@ -51,4 +52,32 @@ export function withChannel(settings: NotificationSettings, key: string, channel
 			group.types.some((type) => type.key === key) ? { ...group, types: group.types.map((type) => (type.key === key ? { ...type, [channel]: on } : type)) } : group,
 		),
 	};
+}
+
+export type PendingQuiet = { active: boolean; hours: NotificationSettings['quiet_hours'] };
+
+/** Overlays in-flight channel and quiet-hours edits so an earlier `invalidate` never resets a newer click. */
+export function withPendingNotifications(
+	settings: NotificationSettings | null,
+	pendingChannels: Record<string, boolean>,
+	pendingQuiet: PendingQuiet,
+): NotificationSettings | null {
+	if (!settings) return null;
+	let next = settings;
+	for (const [cell, on] of Object.entries(pendingChannels)) {
+		const sep = cell.lastIndexOf(':');
+		const key = cell.slice(0, sep);
+		const channel = cell.slice(sep + 1) as NotificationChannel;
+		next = withChannel(next, key, channel, on);
+	}
+	return pendingQuiet.active ? { ...next, quiet_hours: pendingQuiet.hours } : next;
+}
+
+/** Keeps only pending channel overrides whose own save is still in flight after a refresh settles. */
+export function pruneSettledPending(pending: Record<string, boolean>, saving: Record<string, boolean>): Record<string, boolean> {
+	const next: Record<string, boolean> = {};
+	for (const [cell, on] of Object.entries(pending)) {
+		if (saving[cell]) next[cell] = on;
+	}
+	return next;
 }

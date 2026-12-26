@@ -1,18 +1,17 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import type { OrgList } from '$lib/adapters/api';
 import { apiFetch } from '$lib/server/api';
 import { chooseProjectsWorkspace, createWorkspace } from '$lib/server/account';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Settings › Workspaces (App / Settings / Workspaces l222Mz): the person's workspaces. */
 export const load: PageServerLoad = async (event) => {
-	event.depends('app:workspaces');
 	const response = await apiFetch(event, '/api/orgs').catch(() => null);
 	if (!response?.ok) error(503, { message: m.workspaces_load_failed() });
-	const list = (await response.json()) as OrgList;
-	const count = list.orgs.length;
-	return { title: m.settings_workspaces(), meta: count === 1 ? m.workspaces_meta_one() : m.workspaces_meta({ count }), list };
+	const { orgs, project_org_id } = (await response.json()) as OrgList;
+	const shown = orgs.find((org) => org.id === project_org_id) ?? orgs[0];
+	if (!shown) error(404, { message: m.workspace_not_found() });
+	redirect(303, `/settings/workspaces/${shown.id}${event.url.search}`);
 };
 
 export const actions: Actions = {

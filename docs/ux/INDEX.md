@@ -2,7 +2,9 @@
 
 Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read the story before you change a page, and update it in the same PR.
 
-51 stories · 15 designed · 16 proposed · 8 building · 12 shipped
+- **Master End-to-End Flow & Crew Agent Map (`KAN-69`):** [`END-TO-END-FLOW.md`](END-TO-END-FLOW.md) — full logged-out → onboarding → home/chat → build → deploy → export journey, Mermaid diagrams, and crew agent responsibilities at every step.
+
+54 stories · 10 designed · 11 proposed · 8 building · 25 shipped
 
 ## How this works
 
@@ -61,24 +63,24 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 
 | ID | Story | Routes | Status |
 |---|---|---|---|
-| [BUILD-01](flows/BUILD-01-build-workspace.md) | Build an app with Koda and watch the preview | `/(app)/projects/[id]` | `designed` |
-| [BUILD-02](flows/BUILD-02-design-with-sora.md) | Compare and pick a design with Sora | `/(app)/chat/[id]/design` | `proposed` |
-| [BUILD-03](flows/BUILD-03-deck-studio.md) | Review and export a deck | `/(app)/projects/[id]` | `proposed` |
-| [BUILD-04](flows/BUILD-04-video-studio.md) | Review and export a video | `/(app)/projects/[id]` | `proposed` |
-| [BUILD-05](flows/BUILD-05-code-and-console.md) | Read the code and the live logs | `/(app)/projects/[id]` | `designed` |
-| [BUILD-06](flows/BUILD-06-data-and-ops.md) | Inspect data, secrets and health | `/(app)/projects/[id]` | `designed` |
-| [BUILD-07](flows/BUILD-07-publish-and-export.md) | Publish, roll back, or take my code with me | `/(app)/projects/[id]` | `designed` |
-| [BUILD-08](flows/BUILD-08-presence-and-cursors.md) | See who is here and where they are looking | `/(app)/projects/[id]` | `proposed` |
-| [BUILD-09](flows/BUILD-09-turn-queue-and-requests.md) | Take turns with Koda and approve publishes together | `/(app)/projects/[id]` | `proposed` |
+| [BUILD-01](flows/BUILD-01-build-workspace.md) | Build an app with Koda and watch the preview | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-02](flows/BUILD-02-design-with-sora.md) | Compare and pick a design with Sora | `/(app)/chat/[id]/design` | `shipped` |
+| [BUILD-03](flows/BUILD-03-deck-studio.md) | Review and export a deck | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-04](flows/BUILD-04-video-studio.md) | Review and export a video | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-05](flows/BUILD-05-code-and-console.md) | Read the code and the live logs | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-06](flows/BUILD-06-data-and-ops.md) | Inspect data, secrets and health | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-07](flows/BUILD-07-publish-and-export.md) | Publish, roll back, or take my code with me | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-08](flows/BUILD-08-presence-and-cursors.md) | See who is here and where they are looking | `/(app)/projects/[id]` | `shipped` |
+| [BUILD-09](flows/BUILD-09-turn-queue-and-requests.md) | Take turns with Koda and approve publishes together | `/(app)/projects/[id]` | `shipped` |
 
 ## APPS — Apps hub
 
 | ID | Story | Routes | Status |
 |---|---|---|---|
-| [APPS-01](flows/APPS-01-apps-list.md) | Find and open my apps | `/(app)/projects` | `designed` |
-| [APPS-02](flows/APPS-02-create-or-import.md) | Create a new app or import a repo | `/(app)/projects` | `designed` |
-| [APPS-03](flows/APPS-03-manage-an-app.md) | Rename, move, transfer or delete an app | `/(app)/projects` | `proposed` |
-| [APPS-04](flows/APPS-04-usage-and-issues.md) | Check traffic, usage and problems of a live app | `/(app)/projects/[id]` | `proposed` |
+| [APPS-01](flows/APPS-01-apps-list.md) | Find and open my apps | `/(app)/projects` | `shipped` |
+| [APPS-02](flows/APPS-02-create-or-import.md) | Create a new app or import a repo | `/(app)/projects` | `shipped` |
+| [APPS-03](flows/APPS-03-manage-an-app.md) | Rename, move, transfer or delete an app | `/(app)/projects` | `shipped` |
+| [APPS-04](flows/APPS-04-usage-and-issues.md) | Check traffic, usage and problems of a live app | `/(app)/projects/[id]` | `shipped` |
 
 ## INBOX — Inbox and approvals
 
@@ -86,6 +88,7 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 |---|---|---|---|
 | [INBOX-01](flows/INBOX-01-approvals-and-reminders.md) | Handle everything that needs me in one inbox | `/(app)/inbox` | `designed` |
 | [INBOX-02](flows/INBOX-02-notifications.md) | Get calm notifications when work finishes or needs me | `/(app)/inbox`, `/(app)/settings/notifications` | `proposed` |
+| [INBOX-03](flows/INBOX-03-routines.md) | Hand the crew work that repeats | `/(app)/schedule` | `designed` |
 
 ## SET — Settings
 
@@ -98,6 +101,8 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 | [SET-05](flows/SET-05-plan-and-billing.md) | Understand my plan, credits and payments | `/(app)/settings/plan` | `designed` |
 | [SET-06](flows/SET-06-workspace-data-and-account.md) | Manage a workspace, export my data or delete my account | `/(app)/settings/workspaces`, `/(app)/settings/workspaces/[id]`, `/(app)/settings/legal` | `proposed` |
 | [SET-07](flows/SET-07-gen-ui-source.md) | Choose a Generative UI source | `/(app)/settings/gen-ui` | `proposed` |
+| [SET-08](flows/SET-08-skills.md) | Teach the crew a skill | `/(app)/settings/skills` | `proposed` |
+| [SET-09](flows/SET-09-docs-help-and-community.md) | Find an answer or ask the team | `/docs`, `/docs/[slug]`, `/(app)/settings/help` | `proposed` |
 
 ## SYS — System states
 

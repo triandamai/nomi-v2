@@ -18,6 +18,7 @@ export interface LinkEvents {
 	message(data: unknown): void;
 	/** The server ended it for good (signed out, not allowed, not found): no retry. */
 	lost(code: number): void;
+	dropped?(): void;
 }
 
 export interface LiveLink {
@@ -32,31 +33,65 @@ const INITIAL_RETRY_DELAY_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const MAX_JITTER_MS = 250;
 const OPEN = 1;
+const LONGEST_SILENCE_MS = 50_000;
+
+function isBeat(data: unknown): boolean {
+	try {
+		return JSON.parse(String(data))?.kind === 'Pong';
+	} catch {
+		return false;
+	}
+}
 
 export function createLiveLink(events: LinkEvents, openSocket: () => LinkSocket): LiveLink {
 	let socket: LinkSocket | undefined;
 	let retryDelay = INITIAL_RETRY_DELAY_MS;
 	let retryTimeout: ReturnType<typeof setTimeout> | undefined;
+	let silenceTimeout: ReturnType<typeof setTimeout> | undefined;
 	let closed = false;
 	let hasConnectedBefore = false;
+	let connected = false;
+
+	function retryLater() {
+		if (connected) events.dropped?.();
+		connected = false;
+		clearTimeout(silenceTimeout);
+		retryTimeout = setTimeout(connect, retryDelay + Math.random() * MAX_JITTER_MS);
+		retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
+	}
 
 	function connect() {
 		const current = openSocket();
+		let keepsABeat = false;
 		socket = current;
 		current.addEventListener('open', () => {
 			retryDelay = INITIAL_RETRY_DELAY_MS;
 			events.opened(hasConnectedBefore);
 			hasConnectedBefore = true;
+			connected = true;
 		});
-		current.addEventListener('message', (event) => events.message(event.data));
+		current.addEventListener('message', (event) => {
+			if (current !== socket) return;
+			const beat = isBeat(event.data);
+			keepsABeat ||= beat;
+			if (keepsABeat) {
+				clearTimeout(silenceTimeout);
+				silenceTimeout = setTimeout(() => {
+					socket = undefined;
+					current.close();
+					retryLater();
+				}, LONGEST_SILENCE_MS);
+			}
+			if (!beat) events.message(event.data);
+		});
 		current.addEventListener('close', (event) => {
 			if (closed || current !== socket) return;
 			if (TERMINAL_CLOSE_CODES.has(event.code)) {
+				clearTimeout(silenceTimeout);
 				events.lost(event.code);
 				return;
 			}
-			retryTimeout = setTimeout(connect, retryDelay + Math.random() * MAX_JITTER_MS);
-			retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
+			retryLater();
 		});
 	}
 
@@ -71,6 +106,7 @@ export function createLiveLink(events: LinkEvents, openSocket: () => LinkSocket)
 		close() {
 			closed = true;
 			clearTimeout(retryTimeout);
+			clearTimeout(silenceTimeout);
 			socket?.close();
 		},
 	};

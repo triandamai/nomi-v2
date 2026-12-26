@@ -1,30 +1,25 @@
 {
   "version": 1,
   "storyId": "SET-01",
-  "route": "/(app)/settings",
-  "previewUrl": "/redesign?view=settings",
+  "route": "/(app)/settings/profile",
+  "capturedAt": "2026-12-24T12:00:00.000Z",
   "sections": [
     {
-      "id": "set-01-primary",
-      "title": "SET-01 — Set my profile, language and theme",
+      "id": "set-01-main",
+      "title": "SET-01 — Profile, preferences and sign-in",
       "frameIds": [
-        "set-01-desktop",
+        "set-01-menu",
+        "set-01-profile",
+        "set-01-preferences",
+        "set-01-account",
         "set-01-mobile"
-      ]
-    },
-    {
-      "id": "set-01-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "set-01-empty",
-        "set-01-error"
       ]
     }
   ],
   "frames": [
     {
-      "id": "set-01-desktop",
-      "name": "SET-01 / Desktop · Populated",
+      "id": "set-01-menu",
+      "name": "1 · Account menu",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -32,13 +27,68 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/settings",
-      "caption": "Open Settings → General: theme, language, timezone (Asia/Jakarta, WIB)."
+      "liveRoute": "/projects",
+      "caption": "Settings, plan use, help and the theme switch, from your initials.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/menu-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/menu-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-01-profile",
+      "name": "2 · Profile",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/profile",
+      "caption": "Name, photo, activity and what others can see.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/profile-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/profile-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-01-preferences",
+      "name": "3 · Preferences",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/preferences",
+      "caption": "Theme, language, time zone and how chats start.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/preferences-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/preferences-desktop-light.webp"
+      }
+    },
+    {
+      "id": "set-01-account",
+      "name": "4 · Account",
+      "x": 4260,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/general",
+      "caption": "Email, password, Google, devices, data export and closing the account.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/general-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/general-desktop-light.webp"
+      }
     },
     {
       "id": "set-01-mobile",
-      "name": "SET-01 / Mobile · 390px",
-      "x": 1420,
+      "name": "Phone · Settings",
+      "x": 5680,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -46,62 +96,49 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/settings",
-      "caption": "Open Profile: full name, username, Save."
-    },
-    {
-      "id": "set-01-empty",
-      "name": "SET-01 / Empty state",
-      "x": 0,
-      "y": 940,
-      "width": 1280,
-      "height": 800,
-      "state": "empty",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/settings",
-      "caption": "Profile with only the email from sign-up."
-    },
-    {
-      "id": "set-01-error",
-      "name": "SET-01 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/settings",
-      "caption": "Not designed yet: save failed, username taken."
+      "caption": "Every section, one tap away.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/SET-01/settings-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/SET-01/settings-mobile-light.webp"
+      }
     }
   ],
   "edges": [
     {
-      "id": "set-01-e1",
-      "fromFrameId": "set-01-desktop",
-      "toFrameId": "set-01-mobile",
+      "id": "set-01-e0",
+      "fromFrameId": "set-01-menu",
+      "toFrameId": "set-01-profile",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
+      "label": "Settings",
+      "kind": "happy"
+    },
+    {
+      "id": "set-01-e1",
+      "fromFrameId": "set-01-profile",
+      "toFrameId": "set-01-preferences",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Preferences",
+      "kind": "happy"
     },
     {
       "id": "set-01-e2",
-      "fromFrameId": "set-01-empty",
-      "toFrameId": "set-01-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
+      "fromFrameId": "set-01-preferences",
+      "toFrameId": "set-01-account",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Account",
       "kind": "happy"
     },
     {
       "id": "set-01-e3",
-      "fromFrameId": "set-01-desktop",
-      "toFrameId": "set-01-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
+      "fromFrameId": "set-01-account",
+      "toFrameId": "set-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "On a phone",
+      "kind": "happy"
     }
   ]
 }

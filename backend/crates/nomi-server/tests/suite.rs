@@ -51,8 +51,6 @@ mod custom_domains_routes;
 mod deploy_routes;
 #[path = "suite/design_project_source.rs"]
 mod design_project_source;
-#[path = "suite/design_rollout_routes.rs"]
-mod design_rollout_routes;
 #[path = "suite/device_list.rs"]
 mod device_list;
 #[path = "suite/devices_routes.rs"]
@@ -65,8 +63,16 @@ mod dynamic_agents_routes;
 mod email_unsubscribe_routes;
 #[path = "suite/extensions.rs"]
 mod extensions;
+#[path = "suite/free_fixes.rs"]
+mod free_fixes;
+#[path = "suite/hand_edits.rs"]
+mod hand_edits;
+#[path = "suite/going_back.rs"]
+mod going_back;
 #[path = "suite/identity.rs"]
 mod identity;
+#[path = "suite/inbox_requests_routes.rs"]
+mod inbox_requests_routes;
 #[path = "suite/issue_board_routes.rs"]
 mod issue_board_routes;
 #[path = "suite/legal_routes.rs"]
@@ -95,12 +101,18 @@ mod orgs_routes;
 mod overview_routes;
 #[path = "suite/personality_routes.rs"]
 mod personality_routes;
+#[path = "suite/plan_routes.rs"]
+mod plan_routes;
 #[path = "suite/playground_routes.rs"]
 mod playground_routes;
 #[path = "suite/plan_run_routes.rs"]
 mod plan_run_routes;
+#[path = "suite/preview_from_the_start.rs"]
+mod preview_from_the_start;
 #[path = "suite/project_activity_routes.rs"]
 mod project_activity_routes;
+#[path = "suite/project_builder_routes.rs"]
+mod project_builder_routes;
 #[path = "suite/project_database_edit_routes.rs"]
 mod project_database_edit_routes;
 #[path = "suite/project_presence_routes.rs"]
@@ -115,6 +127,10 @@ mod project_together_routes;
 mod project_versions_routes;
 #[path = "suite/projects_routes.rs"]
 mod projects_routes;
+#[path = "suite/message_taken_back.rs"]
+mod message_taken_back;
+#[path = "suite/question_answer_routes.rs"]
+mod question_answer_routes;
 #[path = "suite/relay_backend.rs"]
 mod relay_backend;
 #[path = "suite/relay_connection.rs"]
@@ -179,3 +195,5 @@ mod user_llm_selection_routes;
 mod workspaces_routes;
 #[path = "suite/waitlist_routes.rs"]
 mod waitlist_routes;
+#[path = "suite/routines_routes.rs"]
+mod routines_routes;

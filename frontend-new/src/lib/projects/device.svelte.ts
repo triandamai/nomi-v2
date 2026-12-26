@@ -1,4 +1,5 @@
 import type { WebContainer, WebContainerProcess } from '@webcontainer/api';
+import { placeCanvas } from '$lib/canvas/app/place';
 import { m } from '$lib/paraglide/messages';
 import { diffManifest, needsForcedInstall, parentDir, previewEnv, toFileTree, watchExit, type ManifestEntry, type RelayPreviewAccess } from './device';
 import type { SandboxPhase } from './sandbox';
@@ -232,7 +233,8 @@ export class DeviceRuntime {
 		this.previewUrl = null;
 		this.phase = 'starting';
 		this.#append('\n$ npm run dev\n');
-		const proc = await this.#wc!.spawn('npm', ['run', 'dev'], { env: this.#env });
+		const env = { ...this.#env, ...(await placeCanvas(this.#wc!)) };
+		const proc = await this.#wc!.spawn('npm', ['run', 'dev'], { env });
 		this.#dev = proc;
 		void proc.output.pipeTo(new WritableStream({ write: (chunk) => this.#append(chunk) }));
 		void proc.exit.then((code) => {

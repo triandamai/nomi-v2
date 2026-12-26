@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import '$lib/ui/scrim.css';
 	import { page } from '$app/state';
 	import {
 		ArrowLeft,
@@ -28,8 +30,11 @@
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
+	import BuildModePicker from '$lib/ui/blocks/BuildModePicker.svelte';
+	import ChoiceMenu from '$lib/ui/blocks/ChoiceMenu.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import Prose from '$lib/ui/primitives/Prose.svelte';
 	import PromptComposer from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips from '$lib/ui/blocks/StarterChips.svelte';
 	import CommunityCard from '$lib/ui/blocks/CommunityCard.svelte';
@@ -44,13 +49,22 @@
 	import CodeDiffCard from '$lib/ui/blocks/CodeDiffCard.svelte';
 	import ApprovalCard from '$lib/ui/blocks/ApprovalCard.svelte';
 	import ClarifyCard from '$lib/ui/blocks/ClarifyCard.svelte';
+	import QuestionPanel from '$lib/ui/blocks/QuestionPanel.svelte';
+	import { Asking } from '$lib/chat/asking.svelte';
 	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
 	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
+	import CanvasPanel from '$lib/ui/blocks/CanvasPanel.svelte';
+	import CanvasSaveBar from '$lib/ui/blocks/CanvasSaveBar.svelte';
+	import CanvasToolbar from '$lib/ui/blocks/CanvasToolbar.svelte';
 	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
+	import type { CanvasMode } from '$lib/canvas/modes';
+	import { demoEditing, demoPart } from '$lib/canvas/panel/demo';
 	import MediaBlock from '$lib/ui/blocks/MediaBlock.svelte';
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import PreviewBar from '$lib/ui/blocks/PreviewBar.svelte';
+	import PresenceStrip, { type PresenceMember } from '$lib/ui/blocks/PresenceStrip.svelte';
+	import PeerCursor from '$lib/ui/blocks/PeerCursor.svelte';
 	import MilestoneCard from '$lib/ui/blocks/MilestoneCard.svelte';
 	import BuildConsole from '$lib/ui/blocks/BuildConsole.svelte';
 	import OpsPanel from '$lib/ui/blocks/OpsPanel.svelte';
@@ -64,6 +78,7 @@
 	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import InboxRow from '$lib/ui/blocks/InboxRow.svelte';
+	import WorkEntry from '$lib/ui/blocks/WorkEntry.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import WaitlistForm, { type WaitlistFormCopy, type WaitlistStatus } from '$lib/ui/blocks/WaitlistForm.svelte';
 	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
@@ -84,6 +99,11 @@
 	let themeChoice = $state<'system' | 'light' | 'dark'>(
 		initialTheme === 'light' || initialTheme === 'dark' ? initialTheme : 'dark',
 	);
+	const dockAsking = new Asking([
+		{ title: 'Who will use the cashier?', options: [{ title: 'Just me', recommended: true }, { title: 'Several cashiers', detail: 'Each person gets an account' }] },
+		{ title: 'What should it look like?', options: [{ title: 'Warm' }, { title: 'Clean' }, { title: 'Bold' }] },
+		{ title: 'How do customers pay?', multiple: true, options: [{ title: 'Cash' }, { title: 'QRIS' }, { title: 'Bank transfer' }] },
+	]);
 	let systemPrefersLight = $state(false);
 	let searchOpen = $state(false);
 	let drawerOpen = $state(false);
@@ -99,11 +119,20 @@
 	let demoSeg = $state('high');
 	let demoDialogOpen = $state(false);
 	let demoPopoverOpen = $state(false);
+	let demoWhen = $state('next');
+	let demoBuildMode = $state<'build' | 'plan'>('build');
 	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
 	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
+	let demoCanvasMode = $state<CanvasMode>('select');
+	const demoEdits = demoEditing();
+	demoEdits.hear(demoPart());
+	$effect(() => {
+		if (demoEdits.look) untrack(() => demoEdits.setText('Pesan kopi sekarang'));
+	});
 	let demoReminderDone = $state(false);
 	let demoMemoryUndone = $state(false);
 	let demoClarifySheet = $state(false);
+	let demoKept = $state<(string[] | null)[]>([null]);
 	let demoPlanSheet = $state(false);
 	let demoComposerText = $state('');
 	let demoWorking = $state(true);
@@ -131,6 +160,22 @@
 		{ agent: 'rena', name: 'Rena', role: 'Riset' },
 	];
 	let demoInboxDone = $state(false);
+	let demoProseSize = $state<'body' | 'compact'>('body');
+	let demoPresenceFollowing = $state<string | null>('sari');
+	let demoCursorsActive = $state(true);
+	const demoProseHtml = `<h2>Ringkasan menu Warung Kopi Bu Siti</h2><p>Semua item sudah aktif di kasir tablet dengan <strong>QRIS dinamis</strong> dan struk otomatis.</p><ul><li>Harga sudah termasuk PPN 0% UMKM</li><li>Stok harian diperbarui otomatis dari dapur</li></ul><table><thead><tr><th>Menu</th><th>Harga</th><th>Terjual</th></tr></thead><tbody><tr><td>Kopi Susu Gula Aren</td><td>Rp 22.000</td><td>148</td></tr><tr><td>Es Teh Melati</td><td>Rp 12.000</td><td>94</td></tr></tbody></table><pre><code>export const qrisFee = 0;</code></pre>`;
+	const demoPresenceMembers: PresenceMember[] = [
+		{ id: 'sari', name: 'Sari Wulandari', initials: 'SW', where: 'Code · index.html', tone: 'teal', online: true },
+		{ id: 'raka', name: 'Raka Pratama', initials: 'RP', where: 'Preview', tone: 'orange', online: true },
+		{ id: 'nadia', name: 'Nadia Putri', initials: 'NP', where: 'Design', tone: 'violet', online: true },
+		{ id: 'bima', name: 'Bima Sakti', initials: 'BS', where: 'Code · app.css', tone: 'blue', online: true },
+		{ id: 'self', name: 'Mario Prasetyo', initials: 'MP', where: 'Preview', tone: 'plain', online: true, self: true },
+	];
+	const demoPresenceBannerMembers: PresenceMember[] = demoPresenceMembers.map((member) => ({
+		...member,
+		name: member.where ? `${member.name} · ${member.where}` : member.name,
+		where: undefined,
+	}));
 	let copiedToken = $state('');
 
 	$effect(() => {
@@ -458,6 +503,32 @@
 								</div>
 							</div>
 						</SpecimenCard>
+
+						<SpecimenCard
+							title="Prose · Markdown, code blocks & tabular tables"
+							responsive
+							align="stretch"
+							code={`<Prose html={renderedHtml} size="body" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="row-wrap">
+									<Segmented
+										ariaLabel="Prose density"
+										size="sm"
+										options={[
+											{ value: 'body', label: 'Body' },
+											{ value: 'compact', label: 'Compact' },
+										]}
+										value={demoProseSize}
+										onchange={(next) => (demoProseSize = next as 'body' | 'compact')}
+									/>
+								</div>
+								<div class="prose-demo-box">
+									<Prose html={demoProseHtml} size={demoProseSize} />
+								</div>
+							</div>
+						</SpecimenCard>
 					{:else if activePage === 'buttons'}
 						<SpecimenCard
 							title="Variants"
@@ -583,6 +654,18 @@
 										</div>
 									{/snippet}
 								</Popover>
+								<ChoiceMenu
+									ariaLabel="When Koda picks it up"
+									value={demoWhen}
+									choices={[
+										{ value: 'next', title: 'Next', detail: 'Koda picks it up in the next step' },
+										{ value: 'after', title: 'After this', detail: 'Starts once this work is finished' },
+									]}
+									onpick={(value) => (demoWhen = value)}
+								>
+									{#snippet trigger()}<span>{demoWhen === 'next' ? 'Next' : 'After this'}</span>{/snippet}
+								</ChoiceMenu>
+								<BuildModePicker value={demoBuildMode} onchange={(mode) => (demoBuildMode = mode)} />
 								<Button variant="secondary" onclick={() => pushToast('Published v3', 'Live at warung-kopi.nomi.build')}>
 									<span>Fire toast</span>
 								</Button>
@@ -654,7 +737,7 @@
 							title="Live shimmer vs finished"
 							responsive
 							align="stretch"
-							code={`<ThinkingTimeline working defaultOpen steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
+							code={`<ThinkingTimeline working labels={{ working: 'Building the menu page' }} meta="1m 12s" steps={steps} />\n<ThinkingTimeline elapsed="4s" defaultOpen steps={steps} />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
@@ -666,6 +749,8 @@
 								<ThinkingTimeline
 									working={demoWorking}
 									elapsed="4s"
+									labels={{ working: 'Building the menu page' }}
+									meta={demoWorking ? '1m 12s' : undefined}
 									defaultOpen
 									steps={[
 										{ tool: 'Edited', target: 'QrisPromoBanner.svelte', kind: 'edit', added: 42, removed: 6, duration: '1.2s' },
@@ -845,7 +930,7 @@
 									agent="koda"
 									title="Koda’s build checklist"
 									todoItems={[
-										{ text: 'Build QRIS checkout page', state: 'done' },
+										{ text: 'Build QRIS checkout page', state: 'done', openLabel: 'Open QRIS checkout', onopen: () => pushToast('Opened in the preview', undefined, 'info') },
 										{ text: 'Connect order history list', state: 'running' },
 										{ text: 'Test your app before publishing', state: 'waiting' },
 									]}
@@ -992,6 +1077,48 @@
 									]}
 									onSubmit={() => pushToast('Answers sent', 'Crew is continuing', 'info')}
 								/>
+								<Card>
+									<QuestionPanel
+										who={{ agent: 'rena' }}
+										question={dockAsking.current}
+										step={dockAsking.step}
+										total={dockAsking.questions.length}
+										picked={dockAsking.picked}
+										onpick={(title) => dockAsking.pick(title) && pushToast('Answers sent', undefined, 'info')}
+										onback={() => dockAsking.back()}
+										onclose={() => pushToast('Questions put aside', undefined, 'info')}
+									/>
+								</Card>
+								<Card>
+									<QuestionPanel
+										who={{ agent: 'nomi' }}
+										question={{ title: 'Usahanya di bidang apa?', options: [{ title: 'Makanan dan minuman' }, { title: 'Toko atau retail' }, { title: 'Jasa' }, { title: 'Lainnya' }] }}
+										step={0}
+										total={3}
+										picked={[]}
+										later="Nanti"
+										onpick={(title) => pushToast('Answer kept', title, 'info')}
+										onback={() => pushToast('Back one question', undefined, 'info')}
+										onclose={() => pushToast('Asked again another time', undefined, 'info')}
+									/>
+								</Card>
+								<ClarifyCard
+									kind="questions"
+									blocking={false}
+									name="Koda"
+									questions={[
+										{
+											title: 'How do customers pay?',
+											other: true,
+											options: [{ title: 'Cash and QRIS', recommended: true }, { title: 'Cash only' }],
+										},
+									]}
+									answers={demoKept}
+									onSubmit={(answers) => {
+										demoKept = answers;
+										return true;
+									}}
+								/>
 								<ClarifyCard
 									kind="questions"
 									presentation="sheet"
@@ -1119,6 +1246,36 @@
 						</SpecimenCard>
 
 						<SpecimenCard
+							title="Canvas Toolbar"
+							responsive
+							align="stretch"
+							code={`<CanvasToolbar mode={canvas.mode} pointing={canvas.pointing} comments={2} onmode={canvas.use} />\n<CanvasToolbar phone mode="select" onmode={canvas.use} onclose={backToChat} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<CanvasToolbar mode={demoCanvasMode} comments={2} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar phone mode={demoCanvasMode} enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+								<CanvasToolbar mode={demoCanvasMode} pointing="none" enabled={false} onmode={(mode) => (demoCanvasMode = mode)} />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Canvas Panel & Save Bar"
+							responsive
+							align="stretch"
+							code={`<CanvasPanel editing={canvas.edit} onask={askAboutPart} onclose={() => canvas.use('browse')} />\n<CanvasSaveBar editing={canvas.edit} onsave={() => canvas.edit.save()} />\n<CanvasSaveBar editing={canvas.edit} phone onsave={() => canvas.edit.save()} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="demo-canvas-panel">
+									<CanvasPanel editing={demoEdits} enabled={false} onask={() => {}} onclose={() => {}} />
+								</div>
+								<CanvasSaveBar editing={demoEdits} onsave={() => void demoEdits.save()} />
+								<CanvasSaveBar editing={demoEdits} phone onsave={() => void demoEdits.save()} />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
 							title="Reminders, Connections, Sources & Helpful Notices"
 							responsive
 							align="stretch"
@@ -1239,6 +1396,66 @@
 							<div class="block-stack">
 								<MilestoneCard />
 								<BuildConsole />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="PresenceStrip · Collaborators, popover & follow banner"
+							responsive
+							align="stretch"
+							code={`<PresenceStrip members={members} followingId={followingId} onFollow={(id) => (followingId = id)} onStopFollow={() => (followingId = null)} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="presence-demo-row">
+									<span class="presence-demo-label">Live project header</span>
+									<PresenceStrip
+										display="avatars"
+										members={demoPresenceMembers}
+										maxVisible={3}
+										followingId={demoPresenceFollowing}
+										onFollow={(id) => {
+											demoPresenceFollowing = id;
+											pushToast('Following collaborator', undefined, 'info');
+										}}
+										onStopFollow={() => (demoPresenceFollowing = null)}
+									/>
+								</div>
+								<PresenceStrip
+									display="banner"
+									members={demoPresenceBannerMembers}
+									followingId={demoPresenceFollowing}
+									onStopFollow={() => (demoPresenceFollowing = null)}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="PeerCursor · Multi-tone composite stage overlay"
+							responsive
+							align="stretch"
+							code={`<PeerCursor name="Sari Wulandari" x={26} y={34} tone="teal" />\n<PeerCursor name="Raka Pratama" x={78} y={52} tone="orange" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="row-wrap">
+									<Button
+										variant="secondary"
+										size="sm"
+										onclick={() => (demoCursorsActive = !demoCursorsActive)}
+									>
+										<span>{demoCursorsActive ? 'Hide cursors' : 'Show cursors'}</span>
+									</Button>
+								</div>
+								<div class="pcur-demo-canvas">
+									<div class="pcur-demo-card">
+										<span class="pcur-demo-title">Warung Kopi Menu · Preview</span>
+										<span class="pcur-demo-sub">3 collaborators pointing live on the stage</span>
+									</div>
+									<PeerCursor name="Sari Wulandari" x={10} y={16} tone="teal" active={demoCursorsActive} />
+									<PeerCursor name="Raka Pratama" x={88} y={20} tone="orange" active={demoCursorsActive} />
+									<PeerCursor name="Nadia Putri" x={16} y={70} tone="violet" active={demoCursorsActive} />
+								</div>
 							</div>
 						</SpecimenCard>
 					{:else if activePage === 'ops-projects'}
@@ -1432,23 +1649,33 @@
 						</SpecimenCard>
 					{:else if activePage === 'inbox-states'}
 						<SpecimenCard
-							title="InboxRow & 5 Honest System States"
+							title="InboxRow, WorkEntry & 5 Honest System States"
 							responsive
 							align="stretch"
-							code={`<InboxRow title="Confirm QRIS fee" detail="Warung Kopi Menu" time="2m" />\n<StateBanner kind="cost" actionLabel="Run build" />`}
+							code={`<InboxRow title="Finflow is live" time="08:40" agent="koda" unread onOpen={open} onMarkRead={markRead} />\n<StateBanner kind="cost" actionLabel="Run build" />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
 								<Card padding="none">
+									<InboxRow title="Budi mengundangmu ke Warung Kopi" detail="Kamu bergabung sebagai anggota" time="09:12" initials="BS">
+										{#snippet actions()}
+											<Button size="sm" onclick={() => pushToast('Undangan ditolak', undefined, 'info')}>Tolak</Button>
+											<Button variant="primary" size="sm" onclick={() => pushToast('Kamu bergabung ke Warung Kopi')}>Gabung</Button>
+										{/snippet}
+									</InboxRow>
 									<InboxRow
-										title="Konfirmasi 3 transfer BCA tanpa catatan"
-										detail="Dana menunggu persetujuan sebelum menutup rekap"
-										time="2m"
-										agent="dana"
-										bind:done={demoInboxDone}
-										onOpen={() => pushToast('Opening Dana chat', undefined, 'info')}
+										title="Finflow sudah tayang"
+										detail="Versi baru bisa dibuka semua orang"
+										time="08:40"
+										agent="koda"
+										unread={!demoInboxDone}
+										onMarkRead={() => (demoInboxDone = true)}
+										onOpen={() => pushToast('Opening Finflow', undefined, 'info')}
 									/>
 								</Card>
+								<WorkEntry roomy agent="dana" name="Tagihan belum dibayar" time="08:00" label="Tagihan belum dibayar, 08:00" state="done" onOpen={() => pushToast('Tagihan belum dibayar', undefined, 'info')} />
+								<WorkEntry roomy agent="tara" name="Ingatkan pelanggan yang telat bayar" time="09:00" label="Ingatkan pelanggan yang telat bayar, 09:00" state="waiting" status="Menunggu persetujuanmu" onOpen={() => pushToast('Ingatkan pelanggan yang telat bayar', undefined, 'info')} />
+								<WorkEntry roomy agent="sora" name="Ide foto menu" time="10:00" label="Ide foto menu, 10:00" state="planned" onOpen={() => pushToast('Ide foto menu', undefined, 'info')} />
 								<StateBanner kind="cost" actionLabel="Continue" onAction={() => pushToast('Build started')} />
 								<StateBanner kind="offline" detail="Queued 1 message · syncs automatically when online." />
 								<StateBanner kind="error" actionLabel="Retry" onAction={() => pushToast('Retrying upload', undefined, 'info')} />
@@ -1831,6 +2058,15 @@
 
 	.col-stack,
 
+	.demo-canvas-panel {
+		display: flex;
+		width: min(100%, 320px);
+		height: 480px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-lg);
+		overflow: hidden;
+	}
+
 	.block-stack {
 		display: flex;
 		width: 100%;
@@ -2055,6 +2291,70 @@
 		color: var(--nv-accent-text);
 	}
 
+	.prose-demo-box {
+		width: 100%;
+		padding: 16px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.presence-demo-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		width: 100%;
+		padding: 10px 14px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.presence-demo-label {
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--nv-text-2);
+	}
+
+	.pcur-demo-canvas {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 220px;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background-color: var(--nv-surface);
+		background-image: radial-gradient(var(--nv-border-strong) 1px, transparent 1px);
+		background-size: 16px 16px;
+	}
+
+	.pcur-demo-card {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		padding: 14px 18px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		text-align: center;
+	}
+
+	.pcur-demo-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.pcur-demo-sub {
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
 	.pop-demo {
 		display: flex;
 		flex-direction: column;
@@ -2184,8 +2484,7 @@
 			inset: 0;
 			z-index: 80;
 			display: flex;
-			background: oklch(0 0 0 / 0.56);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 		}
 
 		.ds-drawer {

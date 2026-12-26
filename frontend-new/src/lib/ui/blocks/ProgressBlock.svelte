@@ -8,6 +8,8 @@
 	export type TodoItem = {
 		text: string;
 		state: 'done' | 'running' | 'waiting';
+		openLabel?: string;
+		onopen?: () => void;
 	};
 
 	export type StepperItem = {
@@ -94,7 +96,11 @@
 							<Icon icon={Circle} size={12} />
 						{/if}
 					</span>
-					<span class="pb-todo-text">{item.text}</span>
+					{#if item.onopen}
+						<button type="button" class="pb-todo-open" aria-label={item.openLabel ?? item.text} onclick={item.onopen}>{item.text}</button>
+					{:else}
+						<span class="pb-todo-text">{item.text}</span>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -239,7 +245,7 @@
 	.pb-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -283,6 +289,52 @@
 	.pb-todo-text {
 		min-width: 0;
 		flex: 1;
+	}
+
+	.pb-todo-open {
+		position: relative;
+		min-width: 0;
+		flex: 1;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		text-align: start;
+		color: var(--nv-text);
+		cursor: pointer;
+		text-decoration: underline transparent;
+		text-underline-offset: 3px;
+		transition: text-decoration-color var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pb-todo-open::after {
+		position: absolute;
+		inset: -4px -16px -4px -44px;
+		border-radius: var(--nv-r-sm);
+		content: '';
+	}
+
+	.pb-todo-open:focus-visible {
+		outline: none;
+	}
+
+	.pb-todo-open:focus-visible::after {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -2px;
+	}
+
+	@media (hover: hover) {
+		.pb-todo-open:hover {
+			text-decoration-color: currentColor;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.pb-todo-item:has(.pb-todo-open) {
+			min-height: 36px;
+			align-items: center;
+		}
 	}
 
 	.pb-state-icon {
@@ -413,7 +465,7 @@
 
 	.pb-tl-at {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 	}
@@ -505,7 +557,7 @@
 
 	.pb-pct {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text);
 	}

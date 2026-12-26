@@ -22,12 +22,12 @@
 	.nv-badge {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
-		height: 22px;
+		gap: 4px;
+		height: 24px;
 		padding-inline: 8px;
 		border-radius: var(--nv-r-pill);
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}

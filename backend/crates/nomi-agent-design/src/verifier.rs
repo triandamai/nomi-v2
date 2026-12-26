@@ -256,9 +256,49 @@ fn strip_parenthesized(input: &str) -> String {
     out
 }
 
+fn is_css_noise(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.is_empty() || matches!(lower.as_str(), "none" | "unset" | "initial" | "inherit" | "normal")
+}
+
+fn is_degenerate_gradient(raw: &str) -> bool {
+    let compact: String = raw.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    compact.contains("gradient(currentcolor,currentcolor)")
+}
+
+fn parse_css_length_px(raw: &str) -> Option<i64> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            let unit_start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'%') {
+                i += 1;
+            }
+            let unit = &lower[unit_start..i];
+            if unit == "px" || unit == "rem" || unit == "em" {
+                if let Ok(num) = lower[start..unit_start].parse::<f64>() {
+                    if num.is_finite() {
+                        let px = if unit == "rem" || unit == "em" { num * 16.0 } else { num };
+                        return Some(px.round() as i64);
+                    }
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
 fn parse_css_shadow(raw: &str) -> Option<(i64, i64)> {
     let lower = raw.trim().to_ascii_lowercase();
-    if lower.is_empty() || lower == "none" {
+    if is_css_noise(&lower) {
         return None;
     }
     let cleaned = strip_parenthesized(&lower);
@@ -465,9 +505,9 @@ fn collect_pen_node(
     gaps: &mut BTreeSet<i64>,
     directions: &mut BTreeSet<String>,
     radii: &mut BTreeSet<i64>,
-    border_count: &mut usize,
+    borders: &mut BTreeSet<(i64, String)>,
     gradient_count: &mut usize,
-    shadows: &mut Vec<(i64, i64)>,
+    shadows: &mut BTreeSet<(i64, i64)>,
 ) {
     if depth == 1 {
         if let Some(w) = node["width"].as_i64() {
@@ -514,7 +554,12 @@ fn collect_pen_node(
         visit_fill(&node["fill"]);
     }
     if node["stroke"].is_object() {
-        *border_count += 1;
+        let thickness = (resolve_pen_var(&node["stroke"]["thickness"], vars).as_f64().unwrap_or(1.0) * 100.0).round() as i64;
+        let fill_key = resolve_pen_var(&node["stroke"]["fill"], vars)
+            .as_str()
+            .map(|s| normalize_hex(s).unwrap_or_else(|| s.trim().to_ascii_lowercase()))
+            .unwrap_or_default();
+        borders.insert((thickness, fill_key));
         if let Some(s) = resolve_pen_var(&node["stroke"]["fill"], vars).as_str() {
             if let Some(hex) = normalize_hex(s) {
                 colors.entry(hex).or_insert_with(|| ("stroke".to_string(), "line".to_string()));
@@ -531,7 +576,7 @@ fn collect_pen_node(
             if eff["type"].as_str().unwrap_or("shadow") == "shadow" {
                 let oy = eff["offset"]["y"].as_i64().unwrap_or(0);
                 let blur = eff["blur"].as_i64().unwrap_or(0);
-                shadows.push((oy, blur));
+                shadows.insert((oy, blur));
             }
         }
     }
@@ -563,7 +608,7 @@ fn collect_pen_node(
                 gaps,
                 directions,
                 radii,
-                border_count,
+                borders,
                 gradient_count,
                 shadows,
             );
@@ -612,9 +657,9 @@ pub fn pen_docs_to_spec(docs: &[Value]) -> NormalizedDesignSpec {
     let mut gaps = BTreeSet::new();
     let mut directions = BTreeSet::new();
     let mut radii = BTreeSet::new();
-    let mut border_count = 0usize;
+    let mut borders = BTreeSet::new();
     let mut gradient_count = 0usize;
-    let mut shadows = Vec::new();
+    let mut shadows = BTreeSet::new();
 
     for doc in docs {
         if let Some(children) = doc["children"].as_array() {
@@ -630,7 +675,7 @@ pub fn pen_docs_to_spec(docs: &[Value]) -> NormalizedDesignSpec {
                     &mut gaps,
                     &mut directions,
                     &mut radii,
-                    &mut border_count,
+                    &mut borders,
                     &mut gradient_count,
                     &mut shadows,
                 );
@@ -646,9 +691,9 @@ pub fn pen_docs_to_spec(docs: &[Value]) -> NormalizedDesignSpec {
         gaps: gaps.into_iter().collect(),
         directions: directions.into_iter().collect(),
         radii: radii.into_iter().collect(),
-        border_count,
+        border_count: borders.len(),
         gradient_count,
-        shadows,
+        shadows: shadows.into_iter().collect(),
     }
 }
 
@@ -685,40 +730,309 @@ pub fn value_to_normalized_spec(input: &Value) -> Result<NormalizedDesignSpec, S
     }
 
     let mut palette = Vec::new();
-    let raw_colors = if !val["colours"].is_null() { &val["colours"] } else { &val["colors"] };
-    if let Some(arr) = raw_colors["palette"].as_array().or_else(|| raw_colors.as_array()) {
-        for c in arr {
-            if let Some(hex) = c["hex"].as_str().or_else(|| c.as_str()).and_then(normalize_hex) {
-                let name = c["name"].as_str().unwrap_or(&hex).to_string();
-                let role = c["role"].as_str().unwrap_or("token").to_string();
+    let mut seen_hexes = BTreeSet::new();
+    let mut push_color = |name: String, raw_hex: &str, role: String| {
+        if let Some(hex) = normalize_hex(raw_hex) {
+            if seen_hexes.insert(hex.clone()) {
                 palette.push((name, hex, role));
+            }
+        }
+    };
+
+    let raw_colors = if !val["colours"].is_null() { &val["colours"] } else { &val["colors"] };
+    if let Some(arr) = raw_colors["palette"]
+        .as_array()
+        .or_else(|| raw_colors["tokens"].as_array())
+        .or_else(|| raw_colors.as_array())
+    {
+        for c in arr {
+            if let Some(raw_hex) = c["hex"].as_str().or_else(|| c["value"].as_str()).or_else(|| c.as_str()) {
+                let name = c["name"].as_str().or_else(|| c["role"].as_str()).unwrap_or(raw_hex).to_string();
+                let role = c["role"].as_str().unwrap_or("token").to_string();
+                push_color(name, raw_hex, role);
+            }
+        }
+    }
+    if let Some(baseline) = raw_colors["baseline"].as_object() {
+        for (role, entry) in baseline {
+            if let Some(raw_hex) = entry.as_str() {
+                push_color(role.clone(), raw_hex, role.clone());
+            }
+        }
+    }
+    if let Some(secondary) = raw_colors["secondary"].as_array() {
+        for c in secondary {
+            if let Some(raw_hex) = c["hex"].as_str().or_else(|| c["value"].as_str()).or_else(|| c.as_str()) {
+                let name = c["name"].as_str().or_else(|| c["role"].as_str()).unwrap_or(raw_hex).to_string();
+                let role = c["role"].as_str().unwrap_or("token").to_string();
+                push_color(name, raw_hex, role);
+            }
+        }
+    }
+    for fam_key in ["baseline_families", "secondary_families", "families"] {
+        if let Some(fams) = raw_colors[fam_key].as_array() {
+            for fam in fams {
+                let fam_name = fam["family"].as_str().or_else(|| fam["name"].as_str()).unwrap_or("token");
+                if let Some(raw_hex) = fam["hex"].as_str().or_else(|| fam["base_hex"].as_str()) {
+                    let role = fam["role"].as_str().unwrap_or("token").to_string();
+                    push_color(fam_name.to_string(), raw_hex, role);
+                }
+                if let Some(shades) = fam["shades"].as_array().or_else(|| fam["sub_shades"].as_array()) {
+                    for shade in shades {
+                        if let Some(raw_hex) = shade["hex"].as_str().or_else(|| shade["value"].as_str()).or_else(|| shade.as_str()) {
+                            let role = shade["role"].as_str().unwrap_or("token").to_string();
+                            push_color(fam_name.to_string(), raw_hex, role);
+                        }
+                    }
+                }
             }
         }
     }
 
     let mut fonts = Vec::new();
-    if let Some(arr) = val["typography"]["fonts"].as_array() {
+    let mut seen_fonts = BTreeSet::new();
+    let mut push_font = |raw_fam: &str, role: &str| {
+        if let Some(fam) = primary_font_name(raw_fam) {
+            let key = format!("{}:{role}", fam.to_ascii_lowercase());
+            if seen_fonts.insert(key) {
+                fonts.push((fam, role.to_string()));
+            }
+        }
+    };
+
+    if let Some(arr) = val["typography"]["fonts"]
+        .as_array()
+        .or_else(|| val["typography"]["families"].as_array())
+    {
         for f in arr {
             if let Some(fam) = f["family"].as_str().or_else(|| f.as_str()) {
-                fonts.push((fam.to_string(), f["role"].as_str().unwrap_or("body").to_string()));
+                push_font(fam, f["role"].as_str().unwrap_or("body"));
             }
         }
     }
-    let scale_ratio = val["typography"]["scaleRatio"].as_f64().unwrap_or(1.0);
-    let widths = val["layout"]["widths"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-    let gaps = val["layout"]["gaps"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-    let directions = val["layout"]["directions"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-    let radii = val["surfaces"]["radii"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-    let border_count = val["surfaces"]["borders"].as_array().map(Vec::len).unwrap_or(0);
-    let gradient_count = val["surfaces"]["gradients"].as_array().map(Vec::len).unwrap_or(0);
-    let shadows = val["elevation"]["shadows"]
+    if let Some(hl) = val["typography"]["highlights"].as_object() {
+        for (key, role) in [
+            ("display_font", "display"),
+            ("body_font", "body"),
+            ("mono_font", "mono"),
+            ("serif_font", "serif"),
+        ] {
+            if let Some(fam) = hl.get(key).and_then(Value::as_str) {
+                push_font(fam, role);
+            }
+        }
+    }
+    let mut typo_sizes = Vec::new();
+    for (bucket, role) in [
+        ("titles", "display"),
+        ("paragraphs", "body"),
+        ("labels", "label"),
+        ("other", "other"),
+    ] {
+        if let Some(arr) = val["typography"][bucket].as_array() {
+            for item in arr {
+                if let Some(fam) = item["font_family"].as_str().or_else(|| item["font_stack"].as_str()) {
+                    push_font(fam, role);
+                }
+                if let Some(px) = item["font_size"].as_str().and_then(parse_leading_px) {
+                    typo_sizes.push(px);
+                } else if let Some(px) = item["font_size"].as_f64() {
+                    if px.is_finite() && px > 0.0 {
+                        typo_sizes.push(px);
+                    }
+                }
+            }
+        }
+    }
+    let scale_ratio = val["typography"]["scaleRatio"]
+        .as_f64()
+        .unwrap_or_else(|| if typo_sizes.is_empty() { 1.0 } else { compute_scale_ratio(&typo_sizes) });
+
+    let mut width_set = BTreeSet::new();
+    if let Some(arr) = val["layout"]["widths"].as_array() {
+        for w in arr.iter().filter_map(Value::as_i64) {
+            width_set.insert(w);
+        }
+    }
+    if let Some(max_w) = val["layout"]["grid"]["container_max_width"]
+        .as_str()
+        .and_then(parse_css_length_px)
+        .or_else(|| val["layout"]["grid"]["container_max_width"].as_i64())
+    {
+        if (320..=2560).contains(&max_w) {
+            width_set.insert(max_w);
+        }
+    }
+    if let Some(raw_bps) = val["layout"]["raw_breakpoints"].as_array() {
+        for bp in raw_bps {
+            if let Some(px) = bp.as_str().and_then(parse_css_length_px).or_else(|| bp.as_i64()) {
+                if (320..=2560).contains(&px) {
+                    width_set.insert(px);
+                }
+            }
+        }
+    }
+    let mut gap_set = BTreeSet::new();
+    if let Some(arr) = val["layout"]["gaps"].as_array() {
+        for g in arr.iter().filter_map(Value::as_i64) {
+            gap_set.insert(g);
+        }
+    }
+    if let Some(gutter) = val["layout"]["grid"]["gutter"]
+        .as_str()
+        .and_then(parse_css_length_px)
+        .or_else(|| val["layout"]["grid"]["gutter"].as_i64())
+    {
+        if (0..=200).contains(&gutter) {
+            gap_set.insert(gutter);
+        }
+    }
+    if let Some(bps) = val["layout"]["breakpoints"].as_array() {
+        for bp in bps {
+            if let Some(px) = bp["range"]
+                .as_str()
+                .or_else(|| bp["width"].as_str())
+                .and_then(parse_css_length_px)
+            {
+                if (320..=2560).contains(&px) {
+                    width_set.insert(px);
+                }
+            }
+            if let Some(g) = bp["gutter"].as_str().and_then(parse_css_length_px).or_else(|| bp["gutter"].as_i64()) {
+                if (0..=200).contains(&g) {
+                    gap_set.insert(g);
+                }
+            }
+        }
+    }
+    let widths: Vec<i64> = width_set.into_iter().collect();
+    let gaps: Vec<i64> = gap_set.into_iter().collect();
+
+    let mut dir_set = BTreeSet::new();
+    if let Some(arr) = val["layout"]["directions"].as_array() {
+        for d in arr.iter().filter_map(Value::as_str) {
+            dir_set.insert(d.to_string());
+        }
+    }
+    if dir_set.is_empty() && (val["layout"]["grid"].is_object() || val["page_sections"].is_array()) {
+        dir_set.insert("vertical".to_string());
+        let multi_col_grid = val["layout"]["grid"]["max_columns"].as_i64().unwrap_or(1) >= 2;
+        let multi_col_section = val["page_sections"].as_array().is_some_and(|secs| {
+            secs.iter().any(|s| {
+                s["columns"].as_i64().unwrap_or(1) >= 2
+                    || s["layout_mode"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("flex") || m.contains("grid"))
+            })
+        });
+        if multi_col_grid || multi_col_section {
+            dir_set.insert("horizontal".to_string());
+        }
+    }
+    let directions: Vec<String> = dir_set.into_iter().collect();
+
+    let mut radii_set = BTreeSet::new();
+    if let Some(arr) = val["surfaces"]["radii"].as_array() {
+        for r in arr {
+            if let Some(n) = r.as_i64().or_else(|| r.as_str().and_then(parse_css_length_px)) {
+                if (0..=9999).contains(&n) {
+                    radii_set.insert(n);
+                }
+            }
+        }
+    }
+    if let Some(arr) = val["surfaces"]["radius_scale"].as_array() {
+        for r in arr {
+            if let Some(n) = r.as_i64().or_else(|| r.as_str().and_then(parse_css_length_px)) {
+                if (0..=9999).contains(&n) {
+                    radii_set.insert(n);
+                }
+            }
+        }
+    }
+    for btn_key in ["buttons", "button_variants"] {
+        if let Some(btns) = val["interactions"][btn_key].as_array() {
+            for btn in btns {
+                let raw_r = btn["default"]["borderRadius"]
+                    .as_str()
+                    .or_else(|| btn["default_state"]["borderRadius"].as_str())
+                    .or_else(|| btn["radius"].as_str())
+                    .or_else(|| btn["radius_label"].as_str());
+                if let Some(n) = raw_r.and_then(parse_css_length_px) {
+                    if (0..=9999).contains(&n) {
+                        radii_set.insert(n);
+                    }
+                }
+            }
+        }
+    }
+    let radii: Vec<i64> = radii_set.into_iter().collect();
+
+    let count_borders = |arr: &[Value]| -> usize {
+        arr.iter()
+            .filter(|b| match b {
+                Value::String(s) => !is_css_noise(s),
+                Value::Object(obj) => {
+                    let raw = obj.get("css").or_else(|| obj.get("value")).and_then(Value::as_str);
+                    raw.is_none_or(|s| !is_css_noise(s))
+                }
+                _ => false,
+            })
+            .count()
+    };
+    let border_count = val["surfaces"]["borders"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|s| (s["offset"]["y"].as_i64().unwrap_or(0), s["blur"].as_i64().unwrap_or(0)))
-                .collect()
-        })
+        .map(|a| count_borders(a))
+        .or_else(|| val["elevation"]["borders"].as_array().map(|a| count_borders(a)))
+        .unwrap_or(0);
+
+    let count_gradients = |arr: &[Value]| -> usize {
+        arr.iter()
+            .filter(|g| {
+                if let Some(css) = g
+                    .as_str()
+                    .or_else(|| g["css"].as_str())
+                    .or_else(|| g["value"].as_str())
+                {
+                    !css.trim().is_empty() && !is_degenerate_gradient(css)
+                } else {
+                    g.is_object() && (g["type"].is_string() || g["stops"].is_array())
+                }
+            })
+            .count()
+    };
+    let gradient_count = val["surfaces"]["gradients"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .map(|a| count_gradients(a))
+        .or_else(|| val["surfaces"]["gradient_cards"].as_array().map(|a| count_gradients(a)))
+        .unwrap_or(0);
+
+    let parse_shadow_entry = |s: &Value| -> Option<(i64, i64)> {
+        if let Some(raw) = s.as_str() {
+            return parse_css_shadow(raw);
+        }
+        if let Some(css) = s["css"]
+            .as_str()
+            .or_else(|| s["value"].as_str())
+            .or_else(|| s["box_shadow"].as_str())
+        {
+            return parse_css_shadow(css);
+        }
+        if s["offset"].is_object() || s["blur"].is_number() {
+            return Some((s["offset"]["y"].as_i64().unwrap_or(0), s["blur"].as_i64().unwrap_or(0)));
+        }
+        None
+    };
+    let mut shadows: Vec<(i64, i64)> = val["elevation"]["shadows"]
+        .as_array()
+        .map(|a| a.iter().filter_map(parse_shadow_entry).collect())
         .unwrap_or_default();
+    if shadows.is_empty() {
+        if let Some(cards) = val["elevation"]["shadow_cards"].as_array() {
+            shadows = cards.iter().filter_map(parse_shadow_entry).collect();
+        }
+    }
 
     Ok(NormalizedDesignSpec {
         palette,
@@ -748,7 +1062,7 @@ fn i64_overlap_ratio(left: &[i64], right: &[i64]) -> f64 {
     let lset: BTreeSet<i64> = left.iter().copied().collect();
     let rset: BTreeSet<i64> = right.iter().copied().collect();
     let hits = rset.iter().filter(|x| lset.contains(x)).count();
-    hits as f64 / lset.len().max(rset.len()) as f64
+    hits as f64 / rset.len() as f64
 }
 
 /// Scores candidate design tokens against reference design tokens across all 5 parity dimensions.
@@ -840,7 +1154,7 @@ pub fn verify_normalized_specs(
         let lset: BTreeSet<&str> = ref_spec.directions.iter().map(String::as_str).collect();
         let rset: BTreeSet<&str> = cand_spec.directions.iter().map(String::as_str).collect();
         let hits = rset.iter().filter(|d| lset.contains(*d)).count();
-        hits as f64 / lset.len().max(rset.len()) as f64
+        hits as f64 / rset.len() as f64
     };
     let layout_pct = clamp_pct(
         100.0 - (1.0 - width_overlap) * 35.0 - (1.0 - gap_overlap) * 30.0 - (1.0 - dir_overlap) * 20.0,
@@ -1132,5 +1446,126 @@ mod tests {
         assert!(inspired_res["dimensions"]["colours"]["aligned_pct"].as_u64().unwrap() >= 90);
         assert!(inspired_res["dimensions"]["typography"]["aligned_pct"].as_u64().unwrap() >= 90);
         assert!(verify_design_specs(&ref_json, &cand_pen, "invalid").is_err());
+    }
+
+    #[test]
+    fn value_to_normalized_spec_parses_v2_sixteen_module_brand_system() {
+        let v2_ref = json!({
+            "schema_version": 2,
+            "llm_enriched": true,
+            "colours": {
+                "baseline": {
+                    "ground": "#fdfdfc",
+                    "surface": "#f5f5f4",
+                    "ink": "#1c1b1b",
+                    "muted": "#6b7280",
+                    "accent": "#f9ab95",
+                    "mode": "light"
+                },
+                "baseline_families": [
+                    { "family": "ivory", "shades": [{ "hex": "#fdfdfc", "role": "ground" }] }
+                ],
+                "secondary_families": [
+                    { "family": "orange", "shades": [{ "hex": "#f5d188", "role": "accent" }] }
+                ]
+            },
+            "typography": {
+                "highlights": {
+                    "display_font": "Charter",
+                    "body_font": "Avenir Next",
+                    "mono_font": "Menlo"
+                },
+                "titles": [
+                    { "tag": "h1", "font_family": "Charter", "font_size": "64px" },
+                    { "tag": "h2", "font_family": "Charter", "font_size": "32px" }
+                ],
+                "paragraphs": [
+                    { "tag": "p", "font_family": "Avenir Next", "font_size": "16px" }
+                ]
+            },
+            "layout": {
+                "grid": {
+                    "max_columns": 3,
+                    "columns": 12,
+                    "gutter": "24px",
+                    "container_max_width": "1280px"
+                },
+                "breakpoints": [
+                    { "name": "mobile", "range": ">= 640px", "columns": 8, "gutter": "16px" },
+                    { "name": "tablet", "range": ">= 768px", "columns": 8, "gutter": "24px" }
+                ],
+                "raw_breakpoints": ["640px", "768px", "80rem", "1440px"]
+            },
+            "surfaces": {
+                "gradient_cards": [
+                    { "name": "Hero wash", "css": "radial-gradient(#f7f8f4, #fdfdfc)" },
+                    { "name": "Degenerate", "css": "linear-gradient(currentcolor, currentcolor)" }
+                ]
+            },
+            "elevation": {
+                "shadow_cards": [
+                    { "name": "Elevation 1", "css": "0px 8px 24px rgba(0, 0, 0, 0.12)" },
+                    { "name": "Unset", "css": "unset" }
+                ],
+                "borders": [
+                    "1px solid rgba(28, 27, 27, 0.12)",
+                    "unset"
+                ]
+            },
+            "interactions": {
+                "buttons": [
+                    { "name": "Primary CTA", "radius_label": "Soft (6px)", "default": { "borderRadius": "6px" } },
+                    { "name": "Pill", "default": { "borderRadius": "999px" } }
+                ]
+            },
+            "page_sections": [
+                { "index": 1, "role": "hero", "layout_mode": "grid", "columns": 3 }
+            ]
+        });
+
+        let spec = value_to_normalized_spec(&v2_ref).unwrap();
+        let hexes: Vec<&str> = spec.palette.iter().map(|(_, h, _)| h.as_str()).collect();
+        assert!(hexes.contains(&"#FDFDFC"), "missing baseline ground in {hexes:?}");
+        assert!(hexes.contains(&"#F9AB95"), "missing baseline accent in {hexes:?}");
+        assert!(hexes.contains(&"#F5D188"), "missing secondary family shade in {hexes:?}");
+
+        assert!(spec.fonts.iter().any(|(f, r)| f == "Charter" && r == "display"), "fonts={:?}", spec.fonts);
+        assert!(spec.fonts.iter().any(|(f, r)| f == "Avenir Next" && r == "body"), "fonts={:?}", spec.fonts);
+        assert!(spec.fonts.iter().any(|(f, r)| f == "Menlo" && r == "mono"), "fonts={:?}", spec.fonts);
+        assert_eq!(spec.scale_ratio, 4.0);
+
+        assert!(spec.widths.contains(&1280), "widths={:?}", spec.widths);
+        assert!(spec.widths.contains(&1440), "widths={:?}", spec.widths);
+        assert!(spec.gaps.contains(&24), "gaps={:?}", spec.gaps);
+        assert!(spec.gaps.contains(&16), "gaps={:?}", spec.gaps);
+        assert!(spec.directions.contains(&"vertical".to_string()), "directions={:?}", spec.directions);
+        assert!(spec.directions.contains(&"horizontal".to_string()), "directions={:?}", spec.directions);
+
+        assert!(spec.radii.contains(&6), "radii={:?}", spec.radii);
+        assert!(spec.radii.contains(&999), "radii={:?}", spec.radii);
+        assert_eq!(spec.border_count, 1);
+        assert_eq!(spec.gradient_count, 1);
+        assert_eq!(spec.shadows, vec![(8, 24)]);
+    }
+
+    #[test]
+    fn pen_docs_to_spec_deduplicates_repeated_borders_and_shadows() {
+        let card = json!({
+            "id": "card",
+            "type": "frame",
+            "stroke": { "thickness": 1, "fill": "#262930" },
+            "effect": { "type": "shadow", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }
+        });
+        let doc = json!({
+            "children": [{
+                "id": "home",
+                "type": "frame",
+                "width": 1440,
+                "children": [card.clone(), card.clone(), card]
+            }]
+        });
+        let spec = pen_docs_to_spec(&[doc]);
+        assert_eq!(spec.border_count, 1, "identical borders across cards should count once");
+        assert_eq!(spec.shadows, vec![(8, 24)], "identical shadows across cards should count once");
     }
 }

@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "HOME-03",
   "route": "/(app)",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
       "id": "home-03-main",
@@ -56,8 +56,13 @@
       "toFrameId": "home-03-palette",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Press ⌘K",
-      "kind": "happy"
+      "label": "Search",
+      "kind": "happy",
+      "fromHotspot": {
+        "rx": 0.853,
+        "ry": 0.044,
+        "targetLabel": "Search"
+      }
     }
   ]
 }

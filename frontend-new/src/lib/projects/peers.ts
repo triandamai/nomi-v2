@@ -2,8 +2,8 @@
 // together TnwQT): initials, one of the two peer colours (the same wherever they show), where they
 // are, and their pointers. Ported from the old app's peers.ts and projectPresence.svelte.ts.
 
-export function initials(name: string): string {
-	const words = name
+export function initials(name?: string | null): string {
+	const words = (name ?? '')
 		.trim()
 		.split(/[\s._-]+/)
 		.filter(Boolean);
@@ -11,15 +11,11 @@ export function initials(name: string): string {
 	return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-/**
- * Everyone's initials, none the same (the presence faces are told apart by them): a clash takes
- * the name's first two letters, then a number.
- */
 export function distinctInitials(names: string[]): string[] {
 	const taken = new Set<string>();
 	return names.map((name) => {
 		const first = initials(name);
-		const letters = name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || first;
+		const letters = (name ?? '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || first;
 		let pick = taken.has(first) ? letters : first;
 		for (let n = 2; taken.has(pick); n += 1) pick = `${letters}${n}`;
 		taken.add(pick);
@@ -27,10 +23,9 @@ export function distinctInitials(names: string[]): string[] {
 	});
 }
 
-/** Peer colour 1 or 2 for a person (by their name: chat messages carry no id), the same in the bar, the chat and the preview. */
-export function peerFor(key: string): 1 | 2 {
+export function peerFor(key?: string | null): 1 | 2 {
 	let hash = 0;
-	for (const char of key.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	for (const char of (key ?? '').toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
 	return ((hash % 2) + 1) as 1 | 2;
 }
 

@@ -38,4 +38,22 @@ describe('the live reply', () => {
 	it('ignores what it does not know', () => {
 		expect(run([null, 'x', { Unknown: {} }, { CacheUsage: { cached_input_tokens: 3 } }])).toEqual(emptyStream());
 	});
+
+	it('says which file is being written, until that model call is over', () => {
+		const events = [
+			{ ContentBlockStart: { index: 1, block: { ToolUse: { id: 't1', name: 'write_file' } } } },
+			{ ToolInputDelta: { index: 1, partial_json: '{"path":"src/routes/menu/+pa' } },
+			{ ToolInputDelta: { index: 1, partial_json: 'ge.svelte","content":"<h1>\\nMenu' } },
+		];
+		const writing = events.reduce(applyStreamEvent, emptyStream());
+		expect(writing.tool?.name).toBe('write_file');
+		expect(writing.file).toEqual({ path: 'src/routes/menu/+page.svelte', lines: 2 });
+		expect(applyStreamEvent(writing, { Done: {} }).file).toBeNull();
+	});
+
+	it('names no file for a tool that writes none, or for input it can’t read', () => {
+		const reading = [{ ContentBlockStart: { index: 1, block: { ToolUse: { id: 't1', name: 'read_file' } } } }, { ToolInputDelta: { index: 1, partial_json: '{"path":"src/app.css"}' } }].reduce(applyStreamEvent, emptyStream());
+		expect(reading.file).toBeNull();
+		expect(applyStreamEvent(emptyStream(), { ToolInputDelta: { index: 0, partial_json: 7 } })).toEqual(emptyStream());
+	});
 });

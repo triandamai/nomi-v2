@@ -355,7 +355,7 @@
 
 	.wf-panel-title {
 		font-size: 15px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-wrap: balance;
 	}
 

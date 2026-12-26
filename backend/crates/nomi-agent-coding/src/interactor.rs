@@ -35,7 +35,40 @@ use crate::runtime::{
 
 pub const ENSURE_DEV_MODE_TOOL_NAME: &str = "ensure_dev_mode";
 pub const GET_PREVIEW_URL_TOOL_NAME: &str = "get_preview_url";
+pub const CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME: &str = "create_workspace_checkpoint";
+pub const RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME: &str = "restore_workspace_checkpoint";
 const MAX_DEV_MODE_WAIT_SECS: u64 = 120;
+
+pub fn create_workspace_checkpoint_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME.to_string(),
+        description: "Create a durable Fly Sprites workspace checkpoint. Supply a stable checkpoint_id; retrying with the same ID is safe. The optional comment is for operators.".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "checkpoint_id": {"type": "string", "description": "Stable provider checkpoint ID; reuse it when retrying this operation"},
+                "comment": {"type": "string", "description": "Optional short note for the checkpoint"}
+            },
+            "required": ["project_id", "checkpoint_id"]
+        }),
+    }
+}
+
+pub fn restore_workspace_checkpoint_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME.to_string(),
+        description: "Restore a durable Fly Sprites workspace checkpoint by its stable checkpoint_id. Canonical project files are synchronized again before the next command.".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "checkpoint_id": {"type": "string", "description": "The ID returned by create_workspace_checkpoint"}
+            },
+            "required": ["project_id", "checkpoint_id"]
+        }),
+    }
+}
 
 pub fn ensure_dev_mode_tool_definition() -> ToolDefinition {
     ToolDefinition {
@@ -199,7 +232,8 @@ impl AgentCodeInteractor for WebContainerInteractor {
         if !runner_online(&mut conn, ctx.project_id).await.map_err(|e| e.to_string())? {
             return Ok(CommandStatus::NotOpen);
         }
-        queue_and_wait_run(&mut conn, ctx.project_id, &words, req.timeout, false).await
+        drop(conn);
+        queue_and_wait_run(self.workspace.pool(), ctx.project_id, &words, req.timeout, false).await
     }
 
     async fn ensure_dev_mode(&self, ctx: CodeContext, _timeout: Duration) -> Result<DevModeStatus, String> {
@@ -496,6 +530,17 @@ pub async fn execute_tool(
             let status = interactor.ensure_dev_mode(ctx, Duration::from_secs(timeout_secs)).await?;
             Ok(ToolOutcome::text(status.format_for_agent()))
         }
+        CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME => {
+            let checkpoint_id = str_field(&input, "checkpoint_id")?;
+            let comment = input.get("comment").and_then(Value::as_str);
+            let id = interactor.create_checkpoint(ctx, checkpoint_id, comment).await?;
+            Ok(ToolOutcome::text(format!("Created workspace checkpoint `{id}`")))
+        }
+        RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME => {
+            let checkpoint_id = str_field(&input, "checkpoint_id")?;
+            interactor.restore_checkpoint(ctx, checkpoint_id).await?;
+            Ok(ToolOutcome::text(format!("Restored workspace checkpoint `{checkpoint_id}`; canonical project files will be synchronized before the next command.")))
+        }
         GET_PREVIEW_URL_TOOL_NAME => {
             let info = interactor.get_preview_url(ctx).await?;
             Ok(ToolOutcome::text(info.format_for_agent()))
@@ -668,6 +713,89 @@ mod tests {
         assert!(matches!(attached.block, Some(ContentBlock::FileWrite { .. })));
 
         assert!(execute_tool(&interactor, user_id, "unknown_tool", json!({ "project_id": project_id.to_string() })).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn workspace_checkpoint_tools_create_and_restore_by_stable_id() {
+        let interactor = InMemoryCodeInteractor::new(CodeEnvironmentKind::FlySandbox);
+        let project_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        execute_tool(
+            &interactor,
+            user_id,
+            "write_file",
+            json!({
+                "project_id": project_id.to_string(),
+                "path": "src/page.svelte",
+                "content": "before"
+            }),
+        )
+        .await
+        .unwrap();
+
+        let created = execute_tool(
+            &interactor,
+            user_id,
+            "create_workspace_checkpoint",
+            json!({
+                "project_id": project_id.to_string(),
+                "checkpoint_id": "before-refactor",
+                "comment": "Before the refactor"
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(created.display_text.contains("before-refactor"));
+
+        execute_tool(
+            &interactor,
+            user_id,
+            "write_file",
+            json!({
+                "project_id": project_id.to_string(),
+                "path": "src/page.svelte",
+                "content": "after"
+            }),
+        )
+        .await
+        .unwrap();
+        let retried = execute_tool(
+            &interactor,
+            user_id,
+            "create_workspace_checkpoint",
+            json!({
+                "project_id": project_id.to_string(),
+                "checkpoint_id": "before-refactor"
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(retried.display_text.contains("before-refactor"));
+
+        let restored = execute_tool(
+            &interactor,
+            user_id,
+            "restore_workspace_checkpoint",
+            json!({
+                "project_id": project_id.to_string(),
+                "checkpoint_id": "before-refactor"
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(restored.display_text.contains("before-refactor"));
+        let file = execute_tool(
+            &interactor,
+            user_id,
+            "read_file",
+            json!({
+                "project_id": project_id.to_string(),
+                "path": "src/page.svelte"
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(file.display_text, "before");
     }
 
     #[test]

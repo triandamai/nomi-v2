@@ -304,9 +304,8 @@ async fn asking_before_connecting_puts_a_connect_card_in_the_chat(pool: PgPool) 
     let embedder = nomi_test_support::FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let workspace = agent(&server);
     let registry = nomi_agent_core::AgentRegistry::new(vec![Box::new(Fallback), Box::new(agent(&server))]);
-    let mut conn = pool.acquire().await.unwrap();
 
-    nomi_agent_core::run_agent_turn(&mut conn, None, None, &provider, &embedder, &registry, &workspace, session, session, user, vec![], 1024).await.unwrap();
+    nomi_agent_core::run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedder, &registry, &workspace, session, session, user, vec![], 1024).await.unwrap();
 
     let blocks: Vec<Value> = sqlx::query_scalar("SELECT content_blocks FROM messages WHERE session_id = $1 AND content_blocks IS NOT NULL")
         .bind(session)

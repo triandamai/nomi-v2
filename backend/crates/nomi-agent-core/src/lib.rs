@@ -1,4 +1,6 @@
+pub mod approved_lessons;
 pub mod agent_permissions;
+pub mod app_check;
 pub mod attachments;
 pub mod brand_kit;
 pub use nomi_tools_background as background;
@@ -10,16 +12,21 @@ pub mod build_intent;
 pub mod chat_project;
 pub mod chat_title;
 pub mod code_interactor;
+pub use nomi_tool::build;
 pub use nomi_tool::content_block;
 pub mod context;
 pub mod crew;
 pub mod crew_talk;
+mod db;
 pub mod delegation;
+pub mod craft_rules;
 pub mod design_approval;
 pub mod deck_runtime;
+pub mod journey;
 pub mod video_runtime;
 pub mod design_artifact;
 pub mod design_images;
+pub mod design_library;
 pub mod design_brief;
 pub mod design_directions;
 pub mod design_draft;
@@ -29,7 +36,9 @@ pub mod design_memory;
 pub mod design_review;
 pub mod dynamic_agent;
 pub mod engine;
+pub mod handover;
 pub mod gen_ui_sources;
+pub mod going_back;
 pub mod input_check;
 pub mod error;
 pub use nomi_tool::locale;
@@ -41,11 +50,16 @@ pub mod notification;
 pub mod permissions;
 pub mod personal_crew;
 pub use nomi_tools_personality::store as personality;
+pub mod plan_mode;
+pub mod plan_parts;
 pub mod plans;
+pub mod project_crew_context;
+pub mod project_name;
 pub mod project_ops;
 pub mod mcp_ops;
 pub mod static_publish;
 pub mod prompts;
+pub mod questions;
 pub use nomi_tools_records as records;
 pub mod issue_chat;
 pub mod recent_activity;
@@ -53,7 +67,8 @@ pub mod relay_ops;
 pub mod sandbox_ops;
 pub mod registry;
 pub mod reply;
-pub use nomi_tools_reminders::scheduled_jobs;
+pub use nomi_tools_reminders::{schedule, scheduled_jobs};
+pub mod steer;
 pub mod stop;
 pub mod subagent;
 pub mod suggestions;
@@ -63,7 +78,9 @@ pub use nomi_tool::tools;
 pub use nomi_tool::views;
 pub use nomi_tools_voice as voice;
 pub use nomi_tools_web as web;
+pub mod work_notes;
 pub mod working_memory;
+pub mod worklog;
 
 pub use background::{
     CANCEL_BACKGROUND_TASK_TOOL_NAME, LIST_BACKGROUND_TASKS_TOOL_NAME, RUN_BACKGROUND_TASK_TOOL_NAME,
@@ -71,6 +88,7 @@ pub use background::{
 pub use code_interactor::{AgentCodeInteractor, CodeCapabilities, CodeContext, CodeEnvironmentKind, SharedCodeInteractor};
 pub use content_block::{ApprovalStatus, ContentBlock, FileWriteEntry, TableColumn, TableVariant, TodoItem, TodoStatus, ToolMedia, ToolOutcome};
 pub use dynamic_agent::{DynamicAgent, DynamicAgentRow};
+pub use db::Db;
 pub use engine::{
     crew_tool_definitions, resolve_tool_batch, run_agent_turn, LoopOutcome, ToolBatchOutcome,
     COMPLETE_TASK_TOOL_NAME, CREATE_AGENT_TOOL_NAME, FIND_TOOLS_TOOL_NAME, DELEGATE_TOOL_NAME,

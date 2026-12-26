@@ -414,7 +414,7 @@
 	.ch-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -545,7 +545,7 @@
 
 	.ch-bar-col[data-active='true'] .ch-bar-label {
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ch-bar-label {
@@ -614,7 +614,7 @@
 	.ch-x-btn[data-active='true'] {
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.ch-donut-wrap {
@@ -651,7 +651,7 @@
 
 	.ch-donut-val {
 		font-size: var(--nv-text-kpi);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.15;
 		letter-spacing: -0.02em;
 		font-variant-numeric: tabular-nums;
@@ -786,7 +786,7 @@
 
 	.ch-table thead th {
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
 		background: var(--nv-rail);
 	}

@@ -6,14 +6,17 @@
 //! API key count as usage but never as spend, and don't use up the plan's allowance.
 
 pub mod admin;
+mod at_once;
 pub mod billing;
 pub mod embedding;
 pub mod entitlements;
+mod free;
 pub mod plans;
 pub mod playground;
 pub mod project;
 
 pub use embedding::MeteredEmbeddingProvider;
+pub use free::{charge_from_here, free_fixes_left, not_charged, FREE_FIXES_A_DAY};
 
 use std::sync::Arc;
 
@@ -85,7 +88,8 @@ impl LlmProvider for MeteredProvider {
             Ok(false) => {}
             Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the demo's tokens"),
         }
-        if !self.tag.own_key {
+        let free = free::is_free();
+        if !self.tag.own_key && !free {
             match allowance_used_up(&self.pool, self.user_id).await {
                 Ok(true) => return Err(LlmError::QuotaExceeded),
                 Ok(false) => {}
@@ -93,22 +97,34 @@ impl LlmProvider for MeteredProvider {
                 Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the token allowance"),
             }
         }
+        let place = match self.tag.own_key {
+            true => None,
+            false => Some(at_once::place_at(&self.tag.provider).await),
+        };
         let mut events = match self.inner.complete_stream(request).await {
             Ok(events) => events,
             Err(e) => {
+                if place.is_some() && e.is_retryable() {
+                    at_once::note_refusal(&self.pool, &self.tag.provider).await;
+                }
                 note_key_health(&self.pool, &self.tag, e.key_health()).await;
                 return Err(e);
             }
         };
         let (pool, user_id, actor_user_id, tag, session_id) =
             (self.pool.clone(), self.user_id, self.actor_user_id, self.tag.clone(), self.session_id);
+        let crew_member = nomi_llm::current_crew_member();
         Ok(Box::pin(async_stream::stream! {
+            let place = place;
             let mut cached_input_tokens = 0;
             while let Some(event) = events.next().await {
                 if let Ok(StreamEvent::CacheUsage { cached_input_tokens: cached }) = &event {
                     cached_input_tokens = *cached;
                 }
                 if let Err(e) = &event {
+                    if place.is_some() && e.is_retryable() {
+                        at_once::note_refusal(&pool, &tag.provider).await;
+                    }
                     note_key_health(&pool, &tag, e.key_health()).await;
                 }
                 if let Ok(StreamEvent::Done { input_tokens, output_tokens, .. }) = &event {
@@ -116,7 +132,7 @@ impl LlmProvider for MeteredProvider {
                     // Recorded before the caller sees the end of the stream, so a finished turn's
                     // usage is always there to read. A failed write never fails the reply.
                     let tokens = Tokens { input: *input_tokens, output: *output_tokens, cached_input: cached_input_tokens };
-                    if let Err(e) = record_for_actor(&pool, user_id, actor_user_id, session_id, &tag, tokens).await {
+                    if let Err(e) = record_for_crew(&pool, user_id, actor_user_id, session_id, crew_member.as_deref(), free, &tag, tokens).await {
                         tracing::warn!(error = %e, %user_id, "failed to record llm usage");
                     }
                     if let Err(e) = playground::count(&pool, user_id, tokens).await {
@@ -200,20 +216,34 @@ pub async fn record_for_actor(
     tag: &ModelTag,
     tokens: Tokens,
 ) -> Result<(), sqlx::Error> {
+    record_for_crew(pool, user_id, actor_user_id, session_id, None, false, tag, tokens).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn record_for_crew(
+    pool: &PgPool,
+    user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    crew_member: Option<&str>,
+    not_charged: bool,
+    tag: &ModelTag,
+    tokens: Tokens,
+) -> Result<(), sqlx::Error> {
     if tokens.input == 0 && tokens.output == 0 {
         return Ok(());
     }
     let cached = tokens.cached_input.min(tokens.input);
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
                 CASE WHEN $4 = 'nomi' THEN \
                     (($8 - $10)::numeric * COALESCE(m.input_usd_per_mtok, 0) \
                      + $10::numeric * COALESCE(m.cached_input_usd_per_mtok, m.input_usd_per_mtok, 0) \
                      + $9::numeric * COALESCE(m.output_usd_per_mtok, 0)) / 1000000 \
                 ELSE 0 END, \
-                (SELECT id FROM sessions WHERE id = $11) \
+                (SELECT id FROM sessions WHERE id = $11), $12, $13 \
          FROM (SELECT 1) one LEFT JOIN admin_llm_models m ON m.id = $3",
     )
     .bind(user_id)
@@ -227,6 +257,8 @@ pub async fn record_for_actor(
     .bind(tokens.output as i32)
     .bind(cached as i32)
     .bind(session_id)
+    .bind(crew_member)
+    .bind(not_charged)
     .execute(pool)
     .await?;
     Ok(())
@@ -292,6 +324,15 @@ pub struct MonthUsage {
     pub spend_usd: f64,
     pub by_day: Vec<DayUsage>,
     pub by_model: Vec<ModelUsage>,
+    pub by_crew: Vec<CrewUsage>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
+pub struct CrewUsage {
+    pub agent_type: Option<String>,
+    pub tokens: i64,
+    pub calls: i64,
+    pub spend_usd: f64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
@@ -364,7 +405,7 @@ async fn tokens_this_month(pool: &PgPool, user_id: Uuid) -> Result<(String, i64)
 async fn tokens_this_month_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> Result<(String, i64), sqlx::Error> {
     let (tz, month) = timezone_and_current_month_in(conn, user_id).await?;
     let tokens_used: i64 = sqlx::query_scalar(&format!(
-        "SELECT COALESCE(ROUND(SUM({})), 0)::bigint FROM llm_usage WHERE {IN_MONTH} AND source = 'nomi'",
+        "SELECT COALESCE(ROUND(SUM({})), 0)::bigint FROM llm_usage WHERE {IN_MONTH} AND source = 'nomi' AND NOT not_charged",
         counted_tokens_sql("")
     ))
     .bind(user_id)
@@ -439,7 +480,7 @@ pub async fn record_image(
     output_tokens: i64,
     usd: f64,
 ) -> Result<(), sqlx::Error> {
-    record_image_for_actor(conn, user_id, None, session_id, provider, model_id, output_tokens, usd).await
+    record_image_for_actor(conn, user_id, None, session_id, None, provider, model_id, output_tokens, usd).await
 }
 
 /// Records one image billed to `user_id`, preserving `actor_user_id` when a collaborator triggered it.
@@ -449,6 +490,7 @@ pub async fn record_image_for_actor(
     user_id: Uuid,
     actor_user_id: Option<Uuid>,
     session_id: Option<Uuid>,
+    crew_member: Option<&str>,
     provider: &str,
     model_id: &str,
     output_tokens: i64,
@@ -456,8 +498,8 @@ pub async fn record_image_for_actor(
 ) -> Result<(), sqlx::Error> {
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
-         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7))",
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged) \
+         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8, $9)",
     )
     .bind(user_id)
     .bind(actor)
@@ -466,6 +508,8 @@ pub async fn record_image_for_actor(
     .bind(output_tokens.clamp(0, i32::MAX as i64) as i32)
     .bind(usd)
     .bind(session_id)
+    .bind(crew_member)
+    .bind(free::is_free())
     .execute(conn)
     .await?;
     Ok(())
@@ -487,7 +531,7 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
             COALESCE(ROUND(SUM({counted}) FILTER (WHERE source = 'own_key')), 0)::bigint, \
             count(*), \
             COALESCE(SUM(cost_usd), 0)::float8 \
-         FROM llm_usage WHERE {IN_MONTH}"
+         FROM llm_usage WHERE {IN_MONTH} AND NOT not_charged"
     ))
     .bind(user_id)
     .bind(&tz)
@@ -498,7 +542,7 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
     let by_day: Vec<DayUsage> = sqlx::query_as(&format!(
         "SELECT to_char((created_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS date, \
                 ROUND(SUM({counted}))::bigint AS tokens, SUM(cost_usd)::float8 AS spend_usd \
-         FROM llm_usage WHERE {IN_MONTH} GROUP BY 1 ORDER BY 1"
+         FROM llm_usage WHERE {IN_MONTH} AND NOT not_charged GROUP BY 1 ORDER BY 1"
     ))
     .bind(user_id)
     .bind(&tz)
@@ -510,9 +554,19 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
         "SELECT u.admin_model_id, COALESCE(m.label, (array_agg(u.model_label ORDER BY u.created_at DESC))[1]) AS label, \
                 u.provider, u.model_id, u.source, \
                 ROUND(SUM({}))::bigint AS tokens, count(*) AS calls, SUM(u.cost_usd)::float8 AS spend_usd \
-         FROM (SELECT * FROM llm_usage WHERE {IN_MONTH}) u LEFT JOIN admin_llm_models m ON m.id = u.admin_model_id \
+         FROM (SELECT * FROM llm_usage WHERE {IN_MONTH} AND NOT not_charged) u LEFT JOIN admin_llm_models m ON m.id = u.admin_model_id \
          GROUP BY u.admin_model_id, m.id, m.label, u.provider, u.model_id, u.source ORDER BY tokens DESC",
         counted_tokens_sql("u.")
+    ))
+    .bind(user_id)
+    .bind(&tz)
+    .bind(&month)
+    .fetch_all(pool)
+    .await?;
+
+    let by_crew: Vec<CrewUsage> = sqlx::query_as(&format!(
+        "SELECT agent_type, ROUND(SUM({counted}))::bigint AS tokens, count(*) AS calls, SUM(cost_usd)::float8 AS spend_usd \
+         FROM llm_usage WHERE {IN_MONTH} AND NOT not_charged GROUP BY agent_type ORDER BY agent_type IS NULL, tokens DESC"
     ))
     .bind(user_id)
     .bind(&tz)
@@ -534,5 +588,6 @@ pub async fn month(pool: &PgPool, user_id: Uuid, month: Option<&str>) -> Result<
         spend_usd,
         by_day,
         by_model,
+        by_crew,
     })
 }

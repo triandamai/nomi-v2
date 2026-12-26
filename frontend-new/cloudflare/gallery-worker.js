@@ -248,10 +248,9 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 				const baseBranch = await resolveBaseBranch(repo, token, url.searchParams.get('branch') || '');
 				const commitsRes = await gh(repo, `/commits?sha=${encodeURIComponent(baseBranch)}&per_page=15`, token);
 				if (!commitsRes.ok) {
-					return json({ ok: false, message: 'Could not read deploy history from GitHub.' }, 502);
+					return json({ ok: true, baseBranch, deploys: [], fallback: true }, 200);
 				}
 				const commits = await commitsRes.json();
-				const stagingUrl = env.STAGING_FLOWS_URL || 'https://nomi-gallery-staging.nomi.workers.dev/flows';
 				const prodUrl = env.PROD_FLOWS_URL || 'https://nomi-gallery.nomi.workers.dev/flows';
 				const deploys = (Array.isArray(commits) ? commits : []).map((c, index) => {
 					const subject = String(c.commit?.message || '').split('\n')[0] || 'Commit';
@@ -269,7 +268,7 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 						prNumber: prMatch ? Number(prMatch[1]) : undefined,
 						commitUrl: c.html_url,
 						runUrl: `https://github.com/${repo}/actions`,
-						url: envName === 'production' ? prodUrl : stagingUrl,
+						url: prodUrl,
 						deployedBy: 'github-actions[bot]',
 						current: index === 0,
 					};

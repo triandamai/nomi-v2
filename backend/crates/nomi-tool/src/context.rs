@@ -1,5 +1,7 @@
 //! What a tool call runs in, and what a tool is told when it is offered.
 
+use nomi_embedding::EmbeddingProvider;
+use nomi_llm::LlmProvider;
 use nomi_realtime::MqttPublisher;
 use uuid::Uuid;
 
@@ -18,6 +20,8 @@ pub struct ToolContext<'a> {
     pub mqtt: Option<(&'a MqttPublisher, Uuid)>,
     /// The skills compiled into the calling agent (`SubAgent::builtin_skills`).
     pub builtin_skills: &'a [nomi_skills::BuiltinSkill],
+    pub embedder: Option<&'a dyn EmbeddingProvider>,
+    pub provider: Option<&'a dyn LlmProvider>,
 }
 
 /// What a tool may need to know to describe itself for this turn.
@@ -29,6 +33,7 @@ pub struct OfferContext<'a> {
     pub mentions_files: bool,
     /// The calling member's skills for this person, theirs first (`read_skill`'s index).
     pub skills: &'a [nomi_skills::SkillEntry],
+    pub apps: &'a [String],
 }
 
 /// Whether a call goes through the person's permission levels and the approval card.
@@ -51,11 +56,12 @@ pub enum AutoOffer {
     IfUsesRecords,
     /// Agents that take reminders (`SubAgent::supports_reminders`).
     IfSupportsReminders,
+    IfLeadsCrew,
 }
 
 impl<'a> ToolContext<'a> {
     /// A call with no live chat to publish to.
     pub fn new(session_id: Uuid, agent_session_id: Uuid, user_id: Uuid, agent_type: &'a str, agent_name: &'a str) -> Self {
-        Self { session_id, agent_session_id, user_id, agent_type, agent_name, mqtt: None, builtin_skills: &[] }
+        Self { session_id, agent_session_id, user_id, agent_type, agent_name, mqtt: None, builtin_skills: &[], embedder: None, provider: None }
     }
 }

@@ -6,7 +6,6 @@
 		fieldLabel,
 		isSandboxProvider,
 		partitionSandboxFields,
-		SANDBOX_PROVIDERS,
 		sandboxProviderEnabled,
 		sandboxProviderLabel,
 		sectionLabel,
@@ -67,10 +66,15 @@
 	let selectedProvider = $state<SandboxProvider>(initialProvider());
 	let providerEnabled = $state<Record<SandboxProvider, boolean>>(initialProviderEnabled());
 
+	const visibleProviders = $derived.by(() => {
+		const supported = partitioned.providers.filter((group) => group.enabledField !== undefined || group.fields.length > 0);
+		return supported.length > 0 ? supported : partitioned.providers;
+	});
+
 	const providerOptions = $derived(
-		SANDBOX_PROVIDERS.map((id) => ({
-			value: id,
-			label: sandboxProviderLabel(id),
+		visibleProviders.map((group) => ({
+			value: group.spec.id,
+			label: sandboxProviderLabel(group.spec.id),
 		})),
 	);
 
@@ -176,11 +180,13 @@
 		<div class="flex flex-col gap-4">
 			<Tabs label={m.admin_cfg_sandbox_provider_config()} tabs={providerOptions} bind:value={selectedProvider} />
 
-			{#each partitioned.providers as group (group.spec.id)}
+			{#each visibleProviders as group (group.spec.id)}
 				{@const providerName = sandboxProviderLabel(group.spec.id)}
 				{@const isOn = providerEnabled[group.spec.id]}
 				<div class:hidden={selectedProvider !== group.spec.id} class="flex flex-col gap-4">
-					<input type="hidden" name="value_{group.spec.enabledField}" value={isOn ? 'on' : 'off'} />
+					{#if group.enabledField}
+						<input type="hidden" name="value_{group.spec.enabledField}" value={isOn ? 'on' : 'off'} />
+					{/if}
 
 					<div class="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border bg-surface px-3.5 py-2.5">
 						<div class="flex flex-wrap items-center gap-2">

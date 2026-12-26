@@ -3,16 +3,21 @@
 //! or has failed. Every state change is written before the provider call that follows it, so a
 //! crash in the middle picks the walk up again from the row.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod warm;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use nomi_sandbox::plan::{backoff, StartLimiter};
-use nomi_sandbox::{CreateSpec, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxProvider, SandboxState, Ttl};
+use nomi_sandbox::{
+    CreateSpec, NetworkPolicy, PreviewUrl, ResumeSpec, SandboxError, SandboxId, SandboxInfo,
+    SandboxProvider, SandboxState, Ttl,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -65,6 +70,8 @@ const _: () = assert!(AUTO_STOP_RETRY_CAP.as_secs() < AUTO_STOP_EXTEND_BEFORE.as
 /// The shortest time between two restarts of a dev server that stopped answering in a live
 /// sandbox, so one that keeps crashing isn't restarted on every liveness pass.
 pub const DEVSERVER_RESTART_GAP: Duration = Duration::from_secs(10 * 60);
+const ANSWER_TRIES: u32 = 2;
+const ANSWER_AFTER: Duration = Duration::from_millis(250);
 /// Recorded (`devserver_restart_reason`) when the liveness pass restarts a dev server.
 const DEVSERVER_NOT_ANSWERING: &str = "the dev server stopped answering on its port in a running sandbox";
 /// How long before its auto-stop a sandbox that stops by itself after `auto_stop` is extended.
@@ -83,6 +90,8 @@ pub const MAX_PROVIDER_WAIT: Duration = Duration::from_secs(60 * 60);
 pub const LIVENESS_INTERVAL: Duration = Duration::from_secs(2 * 60);
 /// Most running sandboxes asked about in one liveness pass, which bounds the calls it makes.
 pub const LIVENESS_BATCH: i64 = 25;
+/// Limit policy writes per worker tick to stay under provider rate limits.
+const NETWORK_POLICY_BATCH: i64 = 4;
 const _: () = assert!(AUTO_STOP_EXTEND_BEFORE.as_secs() > 10 * LIVENESS_INTERVAL.as_secs());
 
 /// What went wrong in a project step.
@@ -206,6 +215,10 @@ pub struct SandboxManager {
     /// The last state each project in flight was seen in, and when, so a transition can say what
     /// it came from and how long that took. Settled projects are dropped from it.
     seen: Mutex<HashMap<Uuid, (State, Instant)>>,
+    /// Projects whose current provider policy was applied since this manager was created.
+    network_policy_applied: Mutex<HashSet<Uuid>>,
+    /// Whether the current configuration's one-time running-resource sweep is complete.
+    network_policy_sweep_complete: AtomicBool,
     /// The admin switch is off: the walk only brings sandboxes down, never up.
     stop_only: AtomicBool,
     /// How often a walk renews its lease (`LEASE_RENEW_EVERY`; tests shorten it).
@@ -217,6 +230,41 @@ type Exit = ReconcileOutcome;
 
 fn db<T>(result: Result<T, sqlx::Error>) -> Result<T, Exit> {
     result.map_err(|e| ReconcileOutcome::Failed(format!("database: {e}")))
+}
+
+fn network_policy_for_backend<'a>(
+    backend: &SandboxBackend,
+    policy: Option<&'a NetworkPolicy>,
+) -> Result<Option<&'a NetworkPolicy>, SandboxError> {
+    if matches!(backend, SandboxBackend::Fly { .. }) && policy.is_none() {
+        return Err(SandboxError::Refused(
+            "Fly Sprites requires an egress allowlist in Admin → Configuration → Sandbox".to_string(),
+        ));
+    }
+    Ok(policy)
+}
+
+async fn create_provider_sandbox(
+    provider: &dyn SandboxProvider,
+    spec: CreateSpec,
+    policy: Option<&NetworkPolicy>,
+) -> Result<SandboxInfo, SandboxError> {
+    match policy {
+        Some(policy) => provider.create_with_network_policy(spec, policy.clone()).await,
+        None => provider.create(spec).await,
+    }
+}
+
+async fn resume_provider_sandbox(
+    provider: &dyn SandboxProvider,
+    id: &SandboxId,
+    spec: ResumeSpec,
+    policy: Option<&NetworkPolicy>,
+) -> Result<SandboxInfo, SandboxError> {
+    if let Some(policy) = policy {
+        provider.set_network_policy(id, policy.clone()).await?;
+    }
+    provider.resume(id, spec).await
 }
 
 impl SandboxManager {
@@ -231,7 +279,18 @@ impl SandboxManager {
 
     pub fn new(provider: Arc<dyn SandboxProvider>, steps: Arc<dyn ProjectSteps>, pool: PgPool, cfg: SandboxConfig) -> Self {
         let limiter = Mutex::new(StartLimiter::new(cfg.starts_per_minute, cfg.starts_per_hour));
-        Self { provider, limiter, pool, steps, cfg, seen: Mutex::default(), stop_only: AtomicBool::new(false), lease_renew_every: LEASE_RENEW_EVERY }
+        Self {
+            provider,
+            limiter,
+            pool,
+            steps,
+            cfg,
+            seen: Mutex::default(),
+            network_policy_applied: Mutex::default(),
+            network_policy_sweep_complete: AtomicBool::new(false),
+            stop_only: AtomicBool::new(false),
+            lease_renew_every: LEASE_RENEW_EVERY,
+        }
     }
 
     /// Renew walk leases this often instead of `LEASE_RENEW_EVERY`. For tests.
@@ -282,6 +341,215 @@ impl SandboxManager {
             ReconcileOutcome::RetryAt(_) => {}
         }
         outcome
+    }
+
+    /// Apply a newly loaded Fly egress policy to every already-running Sprite. The worker calls
+    /// this on its regular tick; successful rows are remembered only for this manager lifetime,
+    /// while leased rows remain pending and are retried. Creates and resumes apply the policy
+    /// before they start, so this sweep only covers resources that were running at configuration
+    /// load time.
+    ///
+    /// Returns whether another pass is needed. A policy update failure immediately stops the
+    /// Sprite. If stopping also fails, the stored preview is withdrawn and the row is marked
+    /// unavailable with `desired=stopped`; the existing reconciler retries the stop.
+    pub async fn apply_network_policy_to_running(&self) -> bool {
+        if self.network_policy_sweep_complete.load(Ordering::SeqCst) {
+            return false;
+        }
+        if !matches!(self.cfg.backend, SandboxBackend::Fly { .. }) {
+            self.network_policy_sweep_complete.store(true, Ordering::SeqCst);
+            return false;
+        }
+        let policy = match self.network_policy() {
+            Ok(Some(policy)) => Ok(policy.clone()),
+            Ok(None) => Err(SandboxError::Refused(
+                "Fly network policy is unavailable".to_string(),
+            )),
+            Err(error) => Err(error),
+        };
+
+        let already_applied = self
+            .network_policy_applied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
+        let targets = async {
+            let mut conn = self.pool.acquire().await?;
+            store::claim_network_policy_targets(
+                &mut conn,
+                self.cfg.backend.name(),
+                &already_applied,
+                NETWORK_POLICY_BATCH,
+            )
+            .await
+        }
+        .await;
+        let targets = match targets {
+            Ok(targets) => targets,
+            Err(e) => {
+                tracing::warn!(error = %e, "sandbox: claiming running Sprites for policy update failed");
+                return true;
+            }
+        };
+
+        for (project_id, raw_id) in targets {
+            let id = SandboxId(raw_id);
+            let applied = match &policy {
+                Ok(policy) => self.provider.set_network_policy(&id, policy.clone()).await,
+                Err(error) => Err(error.clone()),
+            };
+            match applied {
+                Ok(()) => {
+                    self.network_policy_applied
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(project_id);
+                }
+                Err(policy_error) => {
+                    self.stop_after_policy_failure(project_id, &id, &policy_error)
+                        .await;
+                }
+            }
+            if let Ok(mut conn) = self.pool.acquire().await {
+                if let Err(e) = store::release(&mut conn, project_id).await {
+                    tracing::warn!(%project_id, error = %e, "sandbox: releasing network-policy lease failed");
+                }
+            }
+        }
+
+        let already_applied = self
+            .network_policy_applied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
+        let pending = async {
+            let mut conn = self.pool.acquire().await?;
+            store::network_policy_pending(&mut conn, self.cfg.backend.name(), &already_applied).await
+        }
+        .await;
+        match pending {
+            Ok(false) => {
+                self.network_policy_sweep_complete.store(true, Ordering::SeqCst);
+                false
+            }
+            Ok(true) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "sandbox: checking pending network-policy updates failed");
+                true
+            }
+        }
+    }
+
+    async fn stop_after_policy_failure(
+        &self,
+        project_id: Uuid,
+        id: &SandboxId,
+        policy_error: &SandboxError,
+    ) {
+        let stop_result = self.provider.stop(id, false).await;
+        let stopped = matches!(&stop_result, Ok(()) | Err(SandboxError::NotFound));
+        let state = if stopped { State::Stopped } else { State::Error };
+        let retry_at = retry_time(Self::wait_after(0, Some(policy_error)));
+        let result = async {
+            let mut tx = self.pool.begin().await?;
+            let updated = sqlx::query(
+                "UPDATE project_sandboxes
+                 SET state = $3,
+                     desired = CASE WHEN $4 THEN desired ELSE 'stopped' END,
+                     preview_url = NULL,
+                     last_error = CASE WHEN $4
+                         THEN 'network policy update failed; workspace stopped before retry'
+                         ELSE 'network policy update and stop failed; workspace unavailable'
+                     END,
+                     retry_at = CASE WHEN $4 AND desired = 'stopped' THEN NULL ELSE $5 END,
+                     updated_at = now()
+                 WHERE project_id = $1 AND sandbox_id = $2",
+            )
+            .bind(project_id)
+            .bind(&id.0)
+            .bind(state.as_str())
+            .bind(stopped)
+            .bind(retry_at)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if updated > 0 && stopped {
+                close_session(&mut tx, project_id).await?;
+            }
+            tx.commit().await?;
+            Ok::<u64, sqlx::Error>(updated)
+        }
+        .await;
+        match result {
+            Ok(updated) if updated > 0 => {
+                self.announce(project_id, state, Some(error_kind(policy_error)))
+                    .await;
+                if !stopped {
+                    let stop_error_kind = match &stop_result {
+                        Err(error) => error_kind(error),
+                        Ok(()) => "",
+                    };
+                    tracing::error!(
+                        %project_id,
+                        provider_error_kind = error_kind(policy_error),
+                        stop_error_kind,
+                        "sandbox: could not apply the new egress policy or stop the Sprite"
+                    );
+                }
+            }
+            Ok(_) => {}
+            Err(e) => tracing::error!(%project_id, error = %e, "sandbox: recording egress-policy failure failed"),
+        }
+    }
+
+    async fn apply_current_network_policy(&self, id: &SandboxId) -> Result<(), SandboxError> {
+        let policy = self.network_policy()?;
+        if let Some(policy) = policy {
+            self.provider.set_network_policy(id, policy.clone()).await?;
+        }
+        Ok(())
+    }
+
+    async fn ensure_policy_before_reuse(
+        &self,
+        row: &SandboxRow,
+        id: &SandboxId,
+    ) -> Result<(), ReconcileOutcome> {
+        if !matches!(self.cfg.backend, SandboxBackend::Fly { .. }) {
+            return Ok(());
+        }
+        let already_applied = self
+            .network_policy_applied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&row.project_id);
+        if already_applied {
+            return Ok(());
+        }
+        match self.apply_current_network_policy(id).await {
+            Ok(()) => {
+                self.network_policy_applied
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(row.project_id);
+                Ok(())
+            }
+            Err(error) => {
+                self.stop_after_policy_failure(row.project_id, id, &error)
+                    .await;
+                Err(self
+                    .retry_at(
+                        row.project_id,
+                        retry_time(Self::wait_after(row.attempts, Some(&error))),
+                        "network policy could not be applied",
+                    )
+                    .await)
+            }
+        }
     }
 
     async fn walk(&self, project_id: Uuid) -> Result<ReconcileOutcome, Exit> {
@@ -344,6 +612,7 @@ impl SandboxManager {
     async fn set_state(&self, project_id: Uuid, state: State) -> Result<(), Exit> {
         let mut conn = db(self.pool.acquire().await)?;
         db(store::set_state(&mut conn, project_id, state, None).await)?;
+        drop(conn);
         self.announce(project_id, state, None).await;
         Ok(())
     }
@@ -593,7 +862,11 @@ impl SandboxManager {
             idempotency_key: format!("nomi-project-{}-{n}", row.project_id),
             labels: BTreeMap::from([(PROJECT_LABEL.to_string(), row.project_id.to_string())]),
         };
-        let info = match self.provider.create(spec).await {
+        let policy = match self.network_policy() {
+            Ok(policy) => policy,
+            Err(e) => return Err(self.provider_failed(row, e).await),
+        };
+        let info = match create_provider_sandbox(self.provider.as_ref(), spec, policy).await {
             Ok(info) => info,
             Err(e) => return Err(self.provider_failed(row, e).await),
         };
@@ -662,6 +935,7 @@ impl SandboxManager {
     }
 
     async fn bring_up(&self, row: SandboxRow) -> Result<ReconcileOutcome, Exit> {
+        let row = self.with_a_warm_one(row).await;
         let project_id = row.project_id;
         let mut id = row.sandbox_id.clone().map(SandboxId);
         // A sandbox we already have: find out where it is.
@@ -678,7 +952,18 @@ impl SandboxManager {
                     SandboxState::Stopped => {
                         self.take_start(&row).await?;
                         self.set_state(project_id, State::Starting).await?;
-                        match self.provider.resume(&existing, ResumeSpec { ttl: self.ttl() }).await {
+                        let policy = match self.network_policy() {
+                            Ok(policy) => policy,
+                            Err(e) => return Ok(self.provider_failed(&row, e).await),
+                        };
+                        match resume_provider_sandbox(
+                            self.provider.as_ref(),
+                            &existing,
+                            ResumeSpec { ttl: self.ttl() },
+                            policy,
+                        )
+                        .await
+                        {
                             Ok(_) => {
                                 let mut conn = db(self.pool.acquire().await)?;
                                 db(store::note_auto_stop(&mut conn, project_id, &existing.0, self.assumed_auto_stop()).await)?;
@@ -687,7 +972,16 @@ impl SandboxManager {
                             Err(e) => return Ok(self.provider_failed(&row, e).await),
                         }
                     }
-                    SandboxState::Starting | SandboxState::Running => {}
+                    SandboxState::Starting => {
+                        if let Err(outcome) = self.ensure_policy_before_reuse(&row, &existing).await {
+                            return Ok(outcome);
+                        }
+                    }
+                    SandboxState::Running => {
+                        if let Err(outcome) = self.ensure_policy_before_reuse(&row, &existing).await {
+                            return Ok(outcome);
+                        }
+                    }
                 },
                 Err(SandboxError::NotFound) => return self.vanished(&row, false).await,
                 Err(SandboxError::SnapshotExpired) => id = self.start_over(&existing, &row).await?,
@@ -737,7 +1031,34 @@ impl SandboxManager {
         .await;
         db(result)?;
         self.announce(project_id, State::Running, None).await;
+        if preview.is_some() {
+            self.tell_whether_it_works(project_id, &id, version, true).await;
+        }
         Ok(ReconcileOutcome::Settled)
+    }
+
+    async fn works_now(&self, project_id: Uuid, id: &SandboxId) -> bool {
+        for _ in 0..ANSWER_TRIES {
+            tokio::time::sleep(ANSWER_AFTER).await;
+            if self.steps.dev_server_answers(project_id, id).await.unwrap_or(false) {
+                return true;
+            }
+        }
+        false
+    }
+
+    async fn tell_whether_it_works(&self, project_id: Uuid, id: &SandboxId, version: i64, ok: bool) {
+        let saved = sqlx::query("UPDATE project_sandboxes SET answered_version = $3, answered_ok = $4 WHERE project_id = $1 AND sandbox_id = $2")
+            .bind(project_id)
+            .bind(&id.0)
+            .bind(version)
+            .bind(ok)
+            .execute(&self.pool)
+            .await;
+        if let Err(e) = saved {
+            tracing::warn!(%project_id, error = %e, "sandbox: saving whether the preview works failed");
+        }
+        crate::project_events::preview_ready(project_id, version, ok);
     }
 
     /// A running sandbox whose project moved on: copy the changed files in, install again if the
@@ -769,9 +1090,13 @@ impl SandboxManager {
             }
         }
         let mut preview = row.preview_url.clone();
+        let mut started = false;
         if (preview.is_none() || restart) && failure.is_none() {
             match self.steps.start_preview(project_id, id).await {
-                Ok(url) => preview = Some(url.url),
+                Ok(url) => {
+                    preview = Some(url.url);
+                    started = true;
+                }
                 // The old server was killed for the start: there is no preview now.
                 Err(StepError::Usable(why)) => {
                     preview = None;
@@ -803,6 +1128,10 @@ impl SandboxManager {
         .await;
         db(result)?;
         self.announce(project_id, State::Running, None).await;
+        if preview.is_some() {
+            let works = started || self.works_now(project_id, id).await;
+            self.tell_whether_it_works(project_id, id, version, works).await;
+        }
         Ok(ReconcileOutcome::Settled)
     }
 
@@ -892,6 +1221,10 @@ impl SandboxManager {
     /// `auto_stop` as the provider is asked for it.
     fn ttl(&self) -> Ttl {
         Ttl::Seconds(self.cfg.auto_stop_secs)
+    }
+
+    fn network_policy(&self) -> Result<Option<&NetworkPolicy>, SandboxError> {
+        network_policy_for_backend(&self.cfg.backend, self.cfg.network_policy.as_ref())
     }
 
     /// The auto-stop deadline assumed when the provider reports none: `auto_stop` from now.
@@ -1152,11 +1485,59 @@ pub async fn sandbox_check_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nomi_sandbox::{FakeProvider, NetworkPolicy};
+    use serde_json::json;
 
     /// A renewal interval short enough for a test.
     const EVERY: Duration = Duration::from_millis(10);
     /// A lease a few renewals long.
     const LEASE: Duration = Duration::from_millis(35);
+
+    #[tokio::test]
+    async fn fly_create_and_resume_refuse_to_fall_back_without_policy_support() {
+        let provider = FakeProvider::new();
+        let policy = NetworkPolicy {
+            rules: vec![json!({ "domain": "registry.npmjs.org", "port": 443 })],
+        };
+        let spec = CreateSpec {
+            size: nomi_sandbox::Size::Small,
+            ttl: Ttl::Seconds(600),
+            from_snapshot: None,
+            idempotency_key: "nomi-project-test-0".to_string(),
+            labels: BTreeMap::new(),
+        };
+
+        let error = create_provider_sandbox(&provider, spec.clone(), Some(&policy))
+            .await
+            .expect_err("providers without egress support must not start unrestricted");
+        assert!(matches!(error, SandboxError::Other(_)));
+        assert!(provider.calls().is_empty(), "a policy request never falls back to plain create");
+
+        let created = provider.create(spec).await.unwrap();
+        provider.stop(&created.id, false).await.unwrap();
+        let error = resume_provider_sandbox(
+            &provider,
+            &created.id,
+            ResumeSpec { ttl: Ttl::Seconds(600) },
+            Some(&policy),
+        )
+            .await
+            .expect_err("resume must stop if it cannot set the egress policy first");
+        assert!(matches!(error, SandboxError::Other(_)));
+        assert_eq!(
+            provider.calls(),
+            vec![
+                "create nomi-project-test-0".to_string(),
+                format!("stop {} force=false", created.id.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn fly_creation_fails_closed_when_no_egress_policy_is_available() {
+        assert!(network_policy_for_backend(&SandboxBackend::Fly { image: None }, None).is_err());
+        assert!(network_policy_for_backend(&SandboxBackend::Boat, None).is_ok());
+    }
 
     #[test]
     fn a_huge_provider_wait_is_capped_and_never_panics() {

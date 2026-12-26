@@ -115,3 +115,61 @@ async fn in_a_presentation_or_video_project_sora_answers(pool: PgPool) {
     let agent: String = sqlx::query_scalar("SELECT agent_type FROM agent_sessions WHERE session_id = $1 AND status = 'active'").bind(first.session_id).fetch_one(&pool).await.unwrap();
     assert_eq!(agent, nomi_agent_core::crew::DESIGN_AGENT_TYPE, "Sora takes a presentation's chat");
 }
+
+struct Koda;
+
+#[async_trait::async_trait]
+impl nomi_agent_core::SubAgent for Koda {
+    fn agent_type(&self) -> std::borrow::Cow<'static, str> {
+        "coding".into()
+    }
+    fn system_prompt(&self) -> std::borrow::Cow<'static, str> {
+        "You build.".into()
+    }
+    fn tools(&self) -> Vec<nomi_llm::ToolDefinition> {
+        vec![]
+    }
+    fn intent_label(&self) -> std::borrow::Cow<'static, str> {
+        "coding".into()
+    }
+    fn intent_description(&self) -> std::borrow::Cow<'static, str> {
+        "builds".into()
+    }
+    async fn execute_tool(&self, _: &mut sqlx::pool::PoolConnection<sqlx::Postgres>, _: Uuid, _: Uuid, _: Uuid, _: &str, _: serde_json::Value) -> Result<nomi_agent_core::ToolOutcome, String> {
+        Err("no tools".into())
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_project_message_is_routed_without_a_model_call(pool: PgPool) {
+    let registry = AgentRegistry::new(vec![Box::new(MoneyAgent), Box::new(PlanningAgent::new()), Box::new(Koda), Box::new(ChitchatAgent)]);
+    let embedder = FakeEmbeddingProvider::success(dummy_embedding());
+    let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
+    for (chat, built, expected) in [("chat-new", false, "planning"), ("chat-built", true, "coding")] {
+        let person = format!("web-{chat}");
+        let first = nomi_turn::ingest::ingest_inbound_message(&pool, "web", "dm", chat, &person, "hi", None).await.unwrap();
+        sqlx::query("INSERT INTO projects (user_id, session_id, name) SELECT user_id, $2, 'Kasir' FROM channel_identities WHERE id = $1")
+            .bind(first.sender_channel_identity_id)
+            .bind(first.session_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if built {
+            sqlx::query(
+                "INSERT INTO agent_delegations (session_id, user_id, requesting_agent_type, target_agent_type, task, status) \
+                 SELECT $2, user_id, 'planning', 'coding', 'build it', 'completed' FROM channel_identities WHERE id = $1",
+            )
+            .bind(first.sender_channel_identity_id)
+            .bind(first.session_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let provider = FakeLlmProvider::success(reply("Sure."));
+        let said = "the total looks wrong on the second page";
+        handle_inbound_message(&pool, None, &provider, &embedder, &registry, &catalog, "web", "dm", chat, &person, said, None).await.unwrap();
+        assert_eq!(provider.received_requests.lock().unwrap().len(), 1, "only the answer asked the model");
+        let agent: String = sqlx::query_scalar("SELECT agent_type FROM agent_sessions WHERE session_id = $1").bind(first.session_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(agent, expected);
+    }
+}

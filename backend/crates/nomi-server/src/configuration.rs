@@ -3,6 +3,7 @@
 //! change to it applies the next time Nomi starts.
 
 use nomi_settings::config;
+use serde_json::json;
 
 /// S3 as saved in Admin → Configuration, field by field over the environment's `S3_*` and
 /// `AWS_*`; `None` keeps files on disk.
@@ -102,6 +103,8 @@ pub const MIN_AUTO_STOP_SECS: u64 = 60 * 60;
 const DEFAULT_STARTS_PER_MINUTE: u32 = 10;
 /// Sandbox starts allowed per hour, under boat.dev's own limit of 60.
 const DEFAULT_STARTS_PER_HOUR: u32 = 50;
+pub const DEFAULT_LANES: u32 = 32;
+const DEFAULT_WARM_MIN: u32 = 3;
 /// Sandbox minutes a user may use per month.
 const DEFAULT_MONTHLY_MINUTES_PER_USER: u32 = 600;
 
@@ -141,6 +144,9 @@ pub struct SandboxConfig {
     pub backend: SandboxBackend,
     pub api_base: String,
     pub api_key: String,
+    /// Admin's restricted HTTPS destinations for Fly Sprites; absent only while the worker is
+    /// winding down existing sandboxes because Fly is not ready to create or resume.
+    pub network_policy: Option<nomi_sandbox::NetworkPolicy>,
     pub size: nomi_sandbox::Size,
     pub idle_stop_secs: u64,
     /// The provider-side auto-stop asked on every create, resume and extension, in seconds.
@@ -150,6 +156,8 @@ pub struct SandboxConfig {
     pub starts_per_hour: u32,
     pub monthly_minutes_per_user: u32,
     pub reaper_mode: ReaperMode,
+    pub lanes: u32,
+    pub warm_min: u32,
 }
 
 // The key never reaches a log.
@@ -157,6 +165,10 @@ impl std::fmt::Debug for SandboxConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SandboxConfig").field("backend", &self.backend).field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
     }
+}
+
+pub async fn new_people_a_day() -> Option<i64> {
+    sandbox_config().await.map(|sandboxes| i64::from(sandboxes.starts_per_hour))
 }
 
 /// The sandbox settings, or `None` (use WebContainer) unless the switch is on, the active
@@ -211,6 +223,18 @@ fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, S
 
 fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
     let (backend, api_base, api_key) = parse_backend(section)?;
+    let network_policy = match &backend {
+        SandboxBackend::Fly { .. } => section
+            .get("fly_egress_domains")
+            .filter(|domains| !domains.trim().is_empty())
+            .map(|domains| nomi_sandbox::NetworkPolicy {
+                rules: config::parse_domain_list(Some(&domains))
+                    .into_iter()
+                    .map(|domain| json!({ "domain": domain, "port": 443 }))
+                    .collect(),
+            }),
+        _ => None,
+    };
     let size = match section.get("size").as_deref() {
         Some("default") => nomi_sandbox::Size::Default,
         Some("large") => nomi_sandbox::Size::Large,
@@ -222,6 +246,7 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         backend,
         api_base,
         api_key,
+        network_policy,
         size,
         idle_stop_secs: section.number("idle_stop_secs").unwrap_or(DEFAULT_IDLE_STOP_SECS),
         auto_stop_secs: section.number("auto_stop_secs").unwrap_or(DEFAULT_AUTO_STOP_SECS).max(MIN_AUTO_STOP_SECS),
@@ -230,6 +255,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         starts_per_hour: count("starts_per_hour", DEFAULT_STARTS_PER_HOUR),
         monthly_minutes_per_user: count("monthly_minutes_per_user", DEFAULT_MONTHLY_MINUTES_PER_USER),
         reaper_mode: if section.get("reaper_mode").as_deref() == Some("delete") { ReaperMode::Delete } else { ReaperMode::DryRun },
+        lanes: count("lanes", DEFAULT_LANES),
+        warm_min: count("warm_min", DEFAULT_WARM_MIN),
     })
 }
 
@@ -261,6 +288,11 @@ pub async fn support_feature_enabled_for_pool(pool: &sqlx::PgPool, settings_key:
         }
         Err(_) => support_feature_enabled_for(user_id).await,
     }
+}
+
+pub async fn community_url() -> Option<String> {
+    let url = config::current(&config::COMMUNITY).await.get("discord_url")?.trim().to_string();
+    url.starts_with("https://").then_some(url)
 }
 
 pub const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 300;
@@ -352,12 +384,68 @@ pub async fn fly_credentials() -> Option<nomi_fly::FlyAppsConfig> {
     fly_from_section(&section, false)
 }
 
+/// Cloud Run as Admin → Configuration → Hosting has it, whichever hosting new apps get: an app
+/// already there is still managed there. `None` until its key and image repository are set.
+pub fn cloud_run_from_section(section: &config::Section) -> Option<nomi_cloudrun::CloudRunConfig> {
+    let text = |field: &str| section.get(field).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let key = nomi_cloudrun::ServiceAccountKey::parse(&text("gcp_service_account_key")?).ok()?;
+    let region = text("gcp_region").unwrap_or_else(|| nomi_cloudrun::DEFAULT_REGION.to_string());
+    let mut cfg = nomi_cloudrun::CloudRunConfig::new(key, &region, &text("gcp_image_repository")?);
+    if let Some(memory) = section.number("gcp_memory_mb").filter(|mb| *mb >= nomi_cloudrun::DEFAULT_MEMORY_MB) {
+        cfg.memory_mb = memory;
+    }
+    if let Some(most) = section.number("gcp_max_instances").filter(|n| *n >= 1) {
+        cfg.max_instances = most;
+    }
+    if let Some(image) = text("gcp_runtime_image") {
+        cfg.runtime_image = image;
+    }
+    if let Some(base) = text("gcp_api_base") {
+        cfg = cfg.with_api_base(base);
+    }
+    Some(cfg)
+}
+
+pub async fn cloud_run_for(pool: &sqlx::PgPool, settings_key: Option<&[u8; 32]>) -> Option<nomi_cloudrun::CloudRunConfig> {
+    match config::load(pool, settings_key, &config::HOSTING).await {
+        Ok(saved) => cloud_run_from_section(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(_) => None,
+    }
+}
+
+/// How much publishing to Cloud Run an operator allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct CloudRunLimits {
+    pub max_apps: i64,
+    /// By one project, in any 24 hours.
+    pub publishes_per_day: i64,
+}
+
+/// Google gives a project 100 service accounts and each app takes one; the rest are the operator's.
+const DEFAULT_MAX_APPS: u64 = 90;
+const DEFAULT_PUBLISHES_PER_DAY: u64 = 50;
+
+pub fn cloud_run_limits_from_section(section: &config::Section) -> CloudRunLimits {
+    let limit = |field: &str, default: u64| section.number(field).filter(|n| *n >= 1).unwrap_or(default).try_into().unwrap_or(i64::MAX);
+    CloudRunLimits { max_apps: limit("gcp_max_apps", DEFAULT_MAX_APPS), publishes_per_day: limit("gcp_publishes_per_day", DEFAULT_PUBLISHES_PER_DAY) }
+}
+
+pub async fn cloud_run_limits_for(pool: &sqlx::PgPool, settings_key: Option<&[u8; 32]>) -> CloudRunLimits {
+    match config::load(pool, settings_key, &config::HOSTING).await {
+        Ok(saved) => cloud_run_limits_from_section(&saved.with_env(|_| None)),
+        Err(_) => CloudRunLimits { max_apps: DEFAULT_MAX_APPS as i64, publishes_per_day: DEFAULT_PUBLISHES_PER_DAY as i64 },
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BuildRunnerSettings {
     pub order: Vec<config::BuildRunnerKind>,
     pub timeout_secs: u64,
     pub shipyard_builder_url: Option<String>,
     pub shipyard_builder_key: Option<String>,
+    pub shipyard_registry_url: Option<String>,
+    pub shipyard_registry_key: Option<String>,
+    pub shipyard_registry_repository: Option<String>,
 }
 
 pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
@@ -366,6 +454,9 @@ pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettin
         timeout_secs: section.number("timeout_secs").unwrap_or(DEFAULT_BUILD_TIMEOUT_SECS),
         shipyard_builder_url: section.get("shipyard_builder_url").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         shipyard_builder_key: section.get("shipyard_builder_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_url: section.get("shipyard_registry_url").map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_key: section.get("shipyard_registry_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_registry_repository: section.get("shipyard_registry_repository").map(|s| s.trim().trim_matches('/').to_string()).filter(|s| !s.is_empty()),
     }
 }
 
@@ -638,12 +729,36 @@ mod tests {
             ("provider", "fly"),
             ("fly_enabled", "on"),
             ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org,github.com"),
             ("fly_image", "ubuntu:24.04"),
         ]);
         let fly_cfg = sandbox_from_section(&fly_on).unwrap();
         assert_eq!(fly_cfg.backend.name(), "fly");
         assert_eq!(fly_cfg.api_key, "fm2_tok");
         assert_eq!(fly_cfg.api_base, nomi_sandbox::fly_sprites::DEFAULT_API_BASE);
+        assert_eq!(
+            fly_cfg.network_policy,
+            Some(nomi_sandbox::NetworkPolicy {
+                rules: vec![
+                    json!({ "domain": "registry.npmjs.org", "port": 443 }),
+                    json!({ "domain": "github.com", "port": 443 }),
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn fly_credentials_remain_available_to_stop_workspaces_without_an_egress_policy() {
+        let fly_without_policy = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_api_token", "fm2_tok"),
+        ]);
+
+        assert!(sandbox_from_section(&fly_without_policy).is_none());
+        let credentials = parse_sandbox(&fly_without_policy).expect("the worker can still stop Fly Sprites");
+        assert_eq!(credentials.api_key, "fm2_tok");
+        assert!(credentials.network_policy.is_none());
     }
 
     #[test]

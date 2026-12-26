@@ -129,16 +129,18 @@ node scripts/taste_verify.mjs \
 
 Register the Rust MCP server via `node eval/sora-lab/cli.mjs mcp-config` (`agy mcp add nomi-sora-lab -- <repo>/backend/target/debug/sora-lab mcp`). In addition to `sora_get_prompt`, `sora_read_skill`, `sora_browse_reference`, `sora_validate_directions`, `sora_render_pen`, `sora_patch_pen`, `sora_check_adherence`, and `sora_validate_media`, `backend/crates/nomi-sora-lab/src/mcp.rs` exposes:
 
+- **`sora_drawing_briefs`:** Returns the exact instructions the live product gives the model that draws each direction, with the taste card each one is drawn from. Same code as staging and production (`directions_engine::drawing_briefs`).
+- **`sora_look_at_design`:** Returns the picture of a drawn artboard with the exact instructions the live product looks at it with, and the problems it measured (contrast, collisions, half-empty screens, stretched cards).
 - **`sora_search_references`:** Searches the Taste Library references index (`query`, optional `index_path`, `tier`, `vertical`, `limit`) and optionally writes a **4x3 PNG contact sheet** when `contact_sheet_out` is provided.
 - **`sora_verify_design`:** Runs 5-axis verification (`reference_json`, plus `candidate_pen` or `candidate_json`, and `mode`: `clone` or `inspired_layout`) and returns alignment scores plus `fix_patch_prompt`.
 
 ---
 
-## 6. Promoting Vetted Team Expert Lessons to Sora v5 `design_memory_lessons`
+## 6. Teaching every Sora a lesson the team approved
 
-Once Tier-1 team votes, Rejection-Tag Coach digests, and Mode 1 evolution confirm a durable, cross-scenario craft rule:
+Sora's shared lessons live in `backend/crates/nomi-agent-core/src/approved_lessons.json`. Every build carries that file, and on start-up the backend matches the shared lessons in `design_memory_lessons` to it. Local, staging and production Sora therefore know the same lessons. The file is written by `sync pull`, never by hand.
 
-1. **Record the sanitized `global_craft` lesson:**
+1. **Propose.** Add a lesson in Portal → Sora Labs → Lessons, or record one in the lab and push it:
    ```bash
    cargo run --manifest-path backend/Cargo.toml --bin sora-lab -- lessons record \
      --store eval/sora-lab/curated-global-lessons.json \
@@ -147,18 +149,19 @@ Once Tier-1 team votes, Rejection-Tag Coach digests, and Mode 1 evolution confir
      --kind visual_qa_fix \
      --generation gen-2 \
      --summary "Use tabular numerals and >= 4.5:1 text contrast on pricing cards."
+   node eval/sora-lab/cli.mjs sync push
    ```
-   `backend/crates/nomi-sora-lab/src/lessons.rs` enforces allowed modalities (`design`, `deck`, `video`, `asset`), lesson kinds (`self_fix`, `direction_win`, `feedback_resolved`, `visual_qa_fix`), `MAX_SUMMARY_CHARS`, URL/`@`/currency/brand-token rejection, and normalized deduplication.
+   Lessons with links, email addresses, prices or brand names are refused in both places.
 
-2. **Generate deterministic SQL seeds for `design_memory_lessons`:**
+2. **Approve.** A teammate approves, rewords or declines it in the Lessons tab. Agent tokens can propose but not decide.
+
+3. **Ship.** Pull the approved list, then open a PR with the changed file:
    ```bash
-   cargo run --manifest-path backend/Cargo.toml --bin sora-lab -- lessons sql \
-     --store eval/sora-lab/curated-global-lessons.json \
-     --out .sora-lab/curated-global-lessons.sql
+   node eval/sora-lab/cli.mjs sync pull
    ```
-   Emits `INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) VALUES ('global_craft', NULL, ...);` statements ready for Sora v5 `design_memory.rs` seed ingestion.
+   Choosing **Stop using** in Portal removes a lesson the same way, with the next pull and release.
 
-3. **Verify gates & budgets:**
+4. **Verify gates & budgets:**
    ```bash
    cargo test --manifest-path backend/Cargo.toml -p nomi-agent-design --test sora_benchmark_gate
    node eval/sora-lab/cli.mjs budget

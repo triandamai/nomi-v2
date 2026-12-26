@@ -3,53 +3,50 @@
 - **Status:** `designed`
 - **Domain:** INBOX
 - **Routes:** `/(app)/inbox`
-- **Backend:** `notifications.rs`, `approval_actions.rs`, `reminders.rs`
+- **Backend:** `inbox.rs`, `notifications.rs`, `approval_actions.rs`
 - **Preview:** `/redesign?view=inbox`
 - **Flow:** `docs/ux/flows/INBOX-01-approvals-and-reminders.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** #677 (backend #676)
+- **E2E:** `frontend-new/e2e/backend/inbox.e2e.ts`
 
 ## User story
-As a builder, I want one inbox for crew approvals, reminders and updates, with the exact impact and cost, so that nothing waits on me unnoticed.
+As a builder, I want one inbox for what waits on me and what changed, so that nothing waits on me unnoticed.
 
 ## Acceptance
-- Filters: All, Needs you, Reminders, Updates; each row shows its kind and whether it is read.
-- Approvals state what will happen and the cost before I approve.
-- Quick reminders understand the time I type ("besok jam 9").
-- An empty inbox says I am all caught up.
+- Filters with counts: All, Needs you, Unread.
+- Crew approvals, publish requests, workspace invites and project moves are answered in the row.
+- Declining an approval can be undone; a move or a publish is confirmed first.
+- Mark all read never clears something that needs an answer.
+- Work on a schedule lives in Schedule (INBOX-03), not here.
 
 ## Happy path
 1. Open Inbox.
 2. Filter to Needs you.
-3. Open an item (app or chat) or tick it done.
-4. Add a quick reminder.
+3. Approve, join, accept or publish from the row.
+4. Mark the rest read.
 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Not designed yet: all caught up. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet. |
-| **Populated** | "Bayar invoice Roastery Malabar · Rp 1.150.000", "Rekap mingguan BCA selesai · Rp 1.850.000 bersih". |
-| **Mobile** | 100% `$lib/ui/` mobile Inbox inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Inbox` · `[✓✓]` `[+]` topbar, sideways snap-scrolling filter tabs, Needs you cards, Today/Coming up timeline rows, Earlier disclosure, and v4 `Dialog` quick-reminder and row-action sheets (no bottom tab bar). |
+| **Empty** | Live mascots and "All caught up"; a filter with nothing offers Show all. |
+| **Loading** | Skeleton rows while the inbox reloads after an error. |
+| **Error** | `StateBanner` with Retry; requests that fail alone leave the updates on screen. |
+| **Populated** | "Sari Wulandari asked to publish Finflow", "Tara needs your OK". |
+| **Mobile** | Drawer button, Inbox and Mark all read in the head; filters scroll sideways; answers are 44px and share the width. |
 
 ## Viewports
-- Desktop 1280×800: list in the stage.
+- Desktop 1280×800: rows in the same centred 1080px column as Projects and Schedule, chat panel closed.
 - Tablet 820×1180: same.
-- Mobile 390×844 and 320 reflow: full-width cards and timeline rows with floating topbar and slide-out `MobileDrawer` (no bottom tab bar).
+- Mobile 390×844 and 320: answers move under the copy.
 
 ## Components
 - `src/lib/ui/blocks/InboxRow.svelte`
-- `src/lib/ui/primitives/Segmented.svelte`
-- `src/lib/ui/primitives/Input.svelte`
+- `src/lib/ui/primitives/Dialog.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: `$lib/ds/inbox` rows and approvals.
+- Head, filters, cards and buttons take the Projects page's values.
 - New in `$lib/ui`: none.
-- Route-local: quick reminder form.
-
-## Notes from the preview
-- In the preview "Mark all read" also clears chat unread counts and every reminder is set for "Tomorrow 09:00".
+- Route-local: `FilterPills`, `InboxEmpty`. The page sits in `PageFrame`, shared with Projects and Schedule.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light in the preview

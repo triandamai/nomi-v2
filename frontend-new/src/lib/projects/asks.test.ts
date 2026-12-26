@@ -30,6 +30,24 @@ describe('asks in line (Invite & build together, step 9)', () => {
 		]);
 	});
 
+	it('handles malformed queue entries with missing who or non-standard state without throwing', () => {
+		const malformed = [
+			{
+				id: 'q-bad',
+				text: 'Add promo banner',
+				who: undefined as unknown as string,
+				mine: false,
+				state: 'waiting' as unknown as QueuedAsk['state'],
+				created_at: '2026-12-18T10:18:00Z',
+			},
+		];
+		const line = askLine(malformed);
+		expect(line).toHaveLength(1);
+		expect(line[0].text).toBe('Add promo banner');
+		expect(line[0].who.initials).toBe('?');
+		expect(line[0].state).toBe('queued');
+	});
+
 	it('lets a teammate’s ask go first only when one of yours is ahead of it and it isn’t next already', () => {
 		// The pen's two asks: Mario's running, Sari's next. Nothing to move: a running ask can't wait.
 		expect(movableAsk([ask({ state: 'running' }), ask({ mine: false, state: 'next' })])).toBe(-1);

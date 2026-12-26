@@ -123,6 +123,11 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("user_agent_souls", "user_id", PERSONAL),
     erase("user_agent_soul_versions", "user_id", PERSONAL),
     erase("user_agent_skills", "user_id", PERSONAL),
+    erase("user_agent_off", "user_id", PERSONAL),
+    erase("app_connections", "user_id", "apps they connected (and the sign-ins the connector keeps)"),
+    erase("help_threads", "user_id", "messages to the team"),
+    erase("help_messages", "user_id", "messages to the team"),
+    keep("help_messages", "sent_by", ADMIN),
     erase("gen_ui_sources", "user_id", PERSONAL),
     erase("dynamic_agents", "owner_user_id", "crew members they made"),
     keep("dynamic_agents", "created_by", "a crew member an admin made for everyone (theirs go by owner_user_id)"),
@@ -143,6 +148,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("message_feedback", "user_id", "ratings they gave"),
     erase("background_tasks", "user_id", "work the crew did for them"),
     erase("chat_shares", "created_by", "links they shared"),
+    erase("preview_shares", "created_by", "links they shared"),
     erase("attachments", "user_id", "their files and voice notes (and the stored files)"),
     erase("attachment_uploads", "user_id", "uploads in progress"),
     erase("design_briefs", "user_id", PERSONAL),
@@ -174,14 +180,22 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("project_members", "added_by", WHO_DID_IT),
     erase("project_presence", "user_id", PERSONAL),
     keep("workspace_brand_kits", "created_by", WHO_DID_IT),
+    keep("crew_memory_documents", "updated_by", WHO_DID_IT),
+    keep("crew_memory_revisions", "saved_by", WHO_DID_IT),
+    keep("crew_personalize_instructions", "updated_by", WHO_DID_IT),
+    keep("project_media_files", "uploaded_by", WHO_DID_IT),
+    keep("project_roadmap_initiatives", "created_by", WHO_DID_IT),
+    keep("project_skills", "created_by", WHO_DID_IT),
     erase("project_preview_comments", "author_id", "preview comments they wrote"),
     keep("project_preview_comments", "resolved_by", WHO_DID_IT),
     keep("project_issues", "created_by", WHO_DID_IT),
     keep("project_issues", "queued_by", WHO_DID_IT),
     keep("project_publishes", "created_by", WHO_DID_IT),
     keep("project_versions", "user_id", WHO_DID_IT),
+    keep("project_hand_edits", "user_id", WHO_DID_IT),
     keep("project_secrets", "updated_by", WHO_DID_IT),
     keep("project_domains", "created_by", WHO_DID_IT),
+    keep("project_databases", "created_by", WHO_DID_IT),
     keep("agent_permissions", "decided_by", WHO_DID_IT),
     keep("publish_requests", "requested_by", "a living workspace's project history (the erased projects' go with them)"),
     keep("publish_requests", "decided_by", WHO_DID_IT),
@@ -292,7 +306,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step(
         "erasure_cleanups",
         "INSERT INTO erasure_cleanups (kind, target) SELECT 'project_prefix', v.prefix FROM erase_projects e, \
-         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
+         LATERAL (VALUES (e.id::text), ('publishes/' || e.id::text), ('artifacts/' || e.id::text), ('versions/' || e.id::text)) v(prefix)",
     ),
     step(
         "erasure_cleanups",
@@ -360,6 +374,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("design_reviews", "DELETE FROM design_reviews t WHERE t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id)"),
     step("design_memory_lessons", "DELETE FROM design_memory_lessons WHERE user_id = $1"),
     step("chat_shares", "DELETE FROM chat_shares WHERE created_by = $1"),
+    step("preview_shares", "DELETE FROM preview_shares WHERE created_by = $1"),
     step("message_feedback", "DELETE FROM message_feedback WHERE user_id = $1"),
     step("attachment_uploads", "DELETE FROM attachment_uploads WHERE user_id = $1"),
     step("memory_items", "DELETE FROM memory_items WHERE user_id = $1"),
@@ -378,6 +393,11 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_agent_soul_versions", "DELETE FROM user_agent_soul_versions WHERE user_id = $1"),
     step("user_agent_souls", "DELETE FROM user_agent_souls WHERE user_id = $1"),
     step("user_agent_skills", "DELETE FROM user_agent_skills WHERE user_id = $1"),
+    step("user_agent_off", "DELETE FROM user_agent_off WHERE user_id = $1"),
+    step("erasure_cleanups", "INSERT INTO erasure_cleanups (kind, target) SELECT 'app_connection', connection_id FROM app_connections WHERE user_id = $1"),
+    step("help_messages", "DELETE FROM help_messages WHERE user_id = $1"),
+    step("help_threads", "DELETE FROM help_threads WHERE user_id = $1"),
+    step("app_connections", "DELETE FROM app_connections WHERE user_id = $1"),
     step("gen_ui_sources", "DELETE FROM gen_ui_sources WHERE user_id = $1"),
     step("dynamic_agents", "DELETE FROM dynamic_agents WHERE owner_user_id = $1"),
     step("agent_records", "DELETE FROM agent_records WHERE user_id = $1"),
@@ -635,6 +655,10 @@ async fn remove(stores: &Stores, kind: &str, target: &str, org_key: Option<&str>
         "blob" => stores.blobs.delete(target).await.map_err(|e| e.to_string()),
         "blob_prefix" => stores.blobs.delete_prefix(target).await.map_err(|e| e.to_string()),
         "project_prefix" => stores.projects.delete_prefix(target).await.map_err(|e| e.to_string()),
+        "app_connection" => {
+            let connector = nomi_tools_apps::Connector::current().await.filter(|c| c.can_connect())?;
+            connector.disconnect(target).await.map_err(|e| e.to_string())
+        }
         "shipyard_app" => {
             let config = stores.shipyard.as_ref()?;
             delete_app(&stores.http, config, org_key.unwrap_or_default(), target).await
@@ -673,6 +697,9 @@ mod tests {
     fn project_files_are_queued_under_the_prefixes_projects_use() {
         let queued = ERASE_STEPS.iter().find(|s| s.sql.contains("'project_prefix'")).unwrap();
         assert!(queued.sql.contains(&format!("'{}/' || e.id::text", nomi_agent_coding::files::VERSION_BLOBS_PREFIX)));
+        for prefix in ["publishes", "artifacts"] {
+            assert!(queued.sql.contains(&format!("'{prefix}/' || e.id::text")), "{prefix}");
+        }
     }
 
     #[test]

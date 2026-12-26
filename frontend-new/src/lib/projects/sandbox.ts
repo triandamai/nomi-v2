@@ -1,4 +1,5 @@
 import type { SandboxStatus } from '$lib/adapters/api';
+import type { PreviewReadyEvent } from '$lib/adapters/build';
 
 // A project's sandbox (the backend's runtime for an app with a dev server): whether this project
 // runs there, and what its preview is doing. The preview address carries a secret token: it only
@@ -7,11 +8,12 @@ import type { SandboxStatus } from '$lib/adapters/api';
 /** `building`: the crew hasn't finished a first build, so there is nothing to start yet. */
 export type SandboxPhase = 'loading' | 'building' | 'waking' | 'starting' | 'running' | 'stopped' | 'failed';
 
-/** The address if it's a real https URL, else null (never a `javascript:` or `data:` frame). */
+/** The address if it's a real https URL (or this computer's), else null: never a `javascript:` or `data:` frame. */
 export function safePreviewUrl(url: string | null): string | null {
 	if (!url) return null;
 	try {
-		return new URL(url).protocol === 'https:' ? url : null;
+		const { protocol, hostname } = new URL(url);
+		return protocol === 'https:' || (protocol === 'http:' && hostname.endsWith('.localhost')) ? url : null;
 	} catch {
 		return null;
 	}
@@ -31,6 +33,9 @@ export function sandboxView(status: SandboxStatus): { phase: SandboxPhase; previ
 	if (status.preview_ready === false) return { phase: 'building', previewUrl: null, error: null };
 	return { phase: 'waking', previewUrl: null, error: null };
 }
+
+export const lastAnswer = (status: SandboxStatus): PreviewReadyEvent | null =>
+	typeof status.preview_version === 'number' && typeof status.preview_ok === 'boolean' ? { version: status.preview_version, ok: status.preview_ok } : null;
 
 // Colour and cursor codes a dev server prints, which mean nothing as text.
 // eslint-disable-next-line no-control-regex

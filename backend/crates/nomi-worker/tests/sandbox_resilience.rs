@@ -55,6 +55,7 @@ fn config() -> SandboxConfig {
         backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
+        network_policy: None,
         size: nomi_sandbox::Size::Small,
         idle_stop_secs: IDLE_STOP_SECS,
         auto_stop_secs: AUTO_STOP_SECS,
@@ -63,6 +64,8 @@ fn config() -> SandboxConfig {
         starts_per_hour: GENEROUS_LIMIT,
         monthly_minutes_per_user: GENEROUS_LIMIT,
         reaper_mode: nomi_server::configuration::ReaperMode::DryRun,
+        lanes: 4,
+        warm_min: 1,
     }
 }
 

@@ -50,7 +50,7 @@ test('says when nothing was found, and New chat is ⌘⇧O', async ({ page, cont
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/', { waitUntil: 'networkidle' });
-	await page.getByRole('button', { name: 'Search (Cmd+K)' }).click();
+	await page.keyboard.press('ControlOrMeta+K');
 	const search = page.getByRole('searchbox', { name: 'Search chats, memory, files' });
 	await search.fill('zzqx');
 	await expect(page.getByText('Nothing found for “zzqx”')).toBeVisible();

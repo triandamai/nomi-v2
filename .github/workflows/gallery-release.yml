@@ -1,0 +1,57 @@
+name: Gallery Release
+
+# Releases the design-system gallery on its own, without the rest of Nomi. Desk creates the tags:
+# gallery-vX.Y.Z, .patchN or .hotfixN. There is no staging site, so a staging tag is refused.
+on:
+  push:
+    tags:
+      - 'gallery-v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.version.outputs.environment }}
+    steps:
+      - name: Read the environment from the tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" =~ ^gallery-v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$ ]]; then
+            echo "environment=production" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Invalid gallery release tag: $TAG"
+            exit 1
+          fi
+
+  frontend-new:
+    name: Frontend (new)
+    needs: meta
+    uses: ./.github/workflows/frontend-new.yml
+
+  release-notes:
+    name: Release notes
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Create or update the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-notes.sh "${{ github.ref_name }}" "gallery-${{ needs.meta.outputs.environment }}"
+
+  deploy-gallery:
+    name: Deploy Gallery
+    needs: [meta, frontend-new]
+    uses: ./.github/workflows/deploy-gallery.yml
+    secrets: inherit

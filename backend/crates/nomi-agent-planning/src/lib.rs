@@ -54,20 +54,7 @@ pub fn create_project_tool_definition() -> ToolDefinition {
     }
 }
 
-pub fn rename_project_tool_definition() -> ToolDefinition {
-    ToolDefinition {
-        name: "rename_project".to_string(),
-        description: "Rename the current project or change its title and description. Call this when the user wants to rename or change the title of their company, app, or project.".to_string(),
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "The new project or company name"},
-                "description": {"type": "string", "description": "Optional updated one-sentence description of what it does"}
-            },
-            "required": ["name"]
-        }),
-    }
-}
+pub use nomi_agent_core::project_name::rename_project_tool_definition;
 
 pub struct PlanningAgent {
     project_ops: SharedProjectOps,
@@ -106,7 +93,7 @@ impl SubAgent for PlanningAgent {
         user_id: Uuid,
         messages: &[LlmMessage],
     ) -> Option<String> {
-        if !is_app_chat(conn, session_id, messages).await {
+        if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() || !is_app_chat(conn, session_id, messages).await {
             return None;
         }
         let playbook = discovery::app_context_for(&mut **conn, session_id, user_id).await;
@@ -294,8 +281,10 @@ pub async fn create_project(
             if let Err(hit) = nomi_usage::entitlements::check_new_project_in(&mut **conn, user_id).await.map_err(db_error)? {
                 return Err(hit.message());
             }
+            let build_order = nomi_settings::config::new_project_build_order(&mut **conn, user_id).await.map_err(db_error)?;
             sqlx::query_scalar(
-                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+                "INSERT INTO projects (user_id, session_id, name, description, stack, runtime, build_order) \
+                 VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN (SELECT channel FROM sessions WHERE id = $2) = 'web' THEN $7 ELSE 'relay' END) RETURNING id",
             )
             .bind(user_id)
             .bind(session_id)
@@ -303,6 +292,7 @@ pub async fn create_project(
             .bind(description)
             .bind(stack)
             .bind(runtime)
+            .bind(build_order)
             .fetch_one(&mut **conn)
             .await
             .map_err(db_error)?
@@ -335,16 +325,11 @@ async fn choose_backend(
     backend: &str,
     relay: &dyn RelayOps,
 ) -> Result<Option<String>, String> {
-    let (current, has_built_code): (String, bool) =
-        sqlx::query_as("SELECT backend, (version > 0 OR (template IS NULL AND EXISTS (SELECT 1 FROM project_files WHERE project_id = $1))) FROM projects WHERE id = $1")
-            .bind(project_id)
-            .fetch_one(&mut **conn)
-            .await
-            .map_err(db_error)?;
+    let current: String = sqlx::query_scalar("SELECT backend FROM projects WHERE id = $1").bind(project_id).fetch_one(&mut **conn).await.map_err(db_error)?;
     if backend == current {
         return Ok(None);
     }
-    if has_built_code {
+    if nomi_agent_core::build_flow::app_exists(conn, project_id).await.map_err(db_error)? {
         return Ok(Some(format!(
             "It keeps its {current} backend: it already has files, and moving an app to {backend} is a separate task."
         )));
@@ -377,39 +362,9 @@ pub async fn rename_project(
     input: Value,
     relay: &dyn RelayOps,
 ) -> Result<String, String> {
-    let name = input.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).ok_or("name is required")?;
-    let description = input.get("description").and_then(|v| v.as_str()).map(str::trim);
-
-    let existing_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM projects WHERE id = chat_project($1) AND can_open_project(id, $2)",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .fetch_optional(&mut **conn)
-    .await
-    .map_err(db_error)?;
-
-    match existing_id {
-        Some(project_id) => {
-            sqlx::query(
-                "UPDATE projects SET name = $1, \
-                 description = CASE WHEN $2::text IS NULL THEN description ELSE NULLIF($2, '') END, \
-                 updated_at = now() WHERE id = $3",
-            )
-            .bind(name)
-            .bind(description)
-            .bind(project_id)
-            .execute(&mut **conn)
-            .await
-            .map_err(db_error)?;
-
-            let _ = nomi_agent_core::chat_title::rename(&mut **conn, session_id, name).await;
-
-            Ok(format!("Project renamed to '{name}' (id {project_id})."))
-        }
-        None => {
-            create_project(conn, session_id, user_id, input, relay).await
-        }
+    match nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await? {
+        Some(renamed) => Ok(renamed),
+        None => create_project(conn, session_id, user_id, input, relay).await,
     }
 }
 

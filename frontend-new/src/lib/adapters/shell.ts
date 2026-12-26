@@ -5,6 +5,8 @@ import type { CrewMember, OrgList, OrgRole, OrgSummary, Profile, SessionSummary,
 import { ago } from './time';
 import { pinnedFirst } from '$lib/chat/sessionOrder';
 
+export const isWorking = (session: SessionSummary) => (session.working_agent !== undefined ? Boolean(session.working_agent) : Boolean(session.agent_active));
+
 // The app shell's data, turned from the API's shapes into the design system's props: the sidebar's
 // recents and counts, the usage card, the crew panel and the workspace switcher. Pure: the layout
 // load runs them on the server, so the page and its hydration agree.
@@ -97,7 +99,7 @@ export function recents(sessions: SessionSummary[], now: Date, current?: string,
 			when: ago(session.last_message?.created_at ?? session.updated_at, now, timeZone),
 			...(href === current && { active: true }),
 			...(session.pinned && { pinned: true }),
-			...((session.agent_active || Boolean(session.working_agent)) && { working: true }),
+			...(isWorking(session) && { working: true }),
 			...(session.agents?.length ? { agents: session.agents } : {}),
 		};
 	});
@@ -124,7 +126,7 @@ export function sidebarThreads(sessions: SessionSummary[], members: CrewMember[]
 		.slice(0, limit)
 		.map((session) => {
 			const href = chatHref(session);
-			const working = Boolean(session.working_agent || session.agent_active);
+			const working = isWorking(session);
 			const worker = session.working_agent ? MASCOT[session.working_agent] : undefined;
 			const lastAuthor = session.last_message?.agent_type ? MASCOT[session.last_message.agent_type] : undefined;
 			const listedAgents = (session.agents ?? []).map((type) => MASCOT[type]).filter((id): id is CrewId => Boolean(id));
@@ -204,12 +206,13 @@ export type CrewRowProps = {
 	state?: string;
 };
 
+const isAwake = (member: CrewMember) => member.enabled !== false || isBusy(member);
 const isBusy = (member: CrewMember) => member.state === 'working' || member.state === 'waiting';
 
 /** The crew panel's rows: each member's mascot (none for one the design has no mascot for), what
  * they do, and what they're doing when it isn't nothing. */
 export function crewRows(members: CrewMember[]): CrewRowProps[] {
-	return members.map((member) => {
+	return members.filter(isAwake).map((member) => {
 		const agent = member.is_dynamic ? undefined : MASCOT[member.agent_type];
 		const state = member.state === 'working' ? m.crew_state_working() : member.state === 'waiting' ? m.crew_state_waiting() : undefined;
 		const shape = member.is_dynamic && isAgentShape(member.shape) ? member.shape : undefined;
@@ -230,7 +233,7 @@ export function crewRows(members: CrewMember[]): CrewRowProps[] {
 /** The crew panel's head: "10 idle", or "2 working · 8 idle" while some are at it. */
 export function crewSummary(members: CrewMember[]): { kind: 'idle' | 'live'; label: string } {
 	const busy = members.filter(isBusy).length;
-	const idle = members.length - busy;
+	const idle = members.filter(isAwake).length - busy;
 	return busy > 0 ? { kind: 'live', label: m.crew_summary_working({ working: busy, idle }) } : { kind: 'idle', label: m.crew_summary_idle({ idle }) };
 }
 

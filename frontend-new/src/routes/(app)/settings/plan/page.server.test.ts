@@ -31,17 +31,47 @@ describe('Settings › Plan & usage', () => {
 		expect(none).toMatchObject({ payment: null });
 	});
 
-	it('joins a waitlist, and sends the person to the gateway’s page to pay', async () => {
-		const waiting = form({ plan: 'pro' }, () => json({ on_waitlist: true }));
-		expect(await actions.waitlist(waiting.event as never)).toEqual({ waitlisted: 'pro' });
-		const paying = form({ plan: 'pro' }, () => json({ url: 'https://checkout.xendit.co/web/abc' }));
-		expect(await thrown(() => actions.checkout(paying.event as never))).toMatchObject({ status: 303, location: 'https://checkout.xendit.co/web/abc' });
+	it('joins a waitlist, or says it couldn’t', async () => {
+		expect(await actions.waitlist(form({ plan: 'pro' }, () => json({ on_waitlist: true })).event as never)).toEqual({ waitlisted: 'pro' });
+		expect(await actions.waitlist(form({ plan: 'gone' }, () => new Response('', { status: 404 })).event as never)).toMatchObject({ status: 502 });
 	});
 
-	it('says why paying couldn’t start, and asks for a plan', async () => {
-		expect(await actions.checkout(form({ plan: 'pro' }, () => json({ error: 'payments_not_configured' }, 503)).event as never)).toMatchObject({ status: 503, data: { message: 'Payments aren’t set up on this Nomi yet.' } });
-		expect(await actions.checkout(form({ plan: 'pro' }, () => json({ error: 'already_on_plan' }, 409)).event as never)).toMatchObject({ status: 409, data: { message: 'You’re on this plan already.' } });
+	it('prices a plan for the length and code picked', async () => {
+		const asked = form({ plan: 'pro', months: '12', code: ' HEMAT ' }, () => json({ amount: 2_390_400 }));
+		expect(await actions.quote(asked.event as never)).toEqual({ quote: { amount: 2_390_400 } });
+		expect(asked.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/billing/quote', body: { plan_id: 'pro', months: 12, code: 'HEMAT' } });
+	});
+
+	it.each([
+		['We don\'t recognise that code.', 'We don’t recognise that code.'],
+		['That coupon has expired.', 'That coupon has ended.'],
+		['You\'ve already used that coupon.', 'You already used that coupon.'],
+		['You can\'t use your own referral code.', 'You can’t use your own referral code.'],
+	])('says on the code field why a code was refused: %s', async (said, shown) => {
+		expect(await actions.quote(form({ plan: 'pro', code: 'X' }, () => new Response(said, { status: 400 })).event as never)).toMatchObject({ status: 400, data: { field: 'code', message: shown } });
+	});
+
+	it('opens the gateway’s page to pay, or comes back here when nothing is owed', async () => {
+		const paying = form({ plan: 'pro', months: '6' }, () => json({ payment_id: 'pay1', status: 'pending', invoice_url: 'https://checkout.xendit.co/web/abc' }));
+		expect(await actions.checkout(paying.event as never)).toEqual({ url: 'https://checkout.xendit.co/web/abc' });
+		expect(paying.api.calls[0].body).toEqual({ plan_id: 'pro', months: 6 });
+		expect(await actions.checkout(form({ plan: 'pro' }, () => json({ payment_id: 'pay2', status: 'paid', invoice_url: null })).event as never)).toEqual({ url: '/settings/plan?payment=pay2' });
+	});
+
+	it('says why paying couldn’t start, never opens a page that isn’t https, and asks for a plan', async () => {
+		expect(await actions.checkout(form({ plan: 'pro' }, () => new Response('Payments aren\'t set up.', { status: 503 })).event as never)).toMatchObject({ status: 503, data: { message: 'Payments aren’t set up on this Nomi yet.' } });
+		expect(await actions.checkout(form({ plan: 'pro' }, () => json({ payment_id: 'p', status: 'pending', invoice_url: 'javascript:alert(1)' })).event as never)).toMatchObject({ status: 502 });
 		expect(await actions.checkout(form({}, () => json({})).event as never)).toMatchObject({ status: 400 });
-		expect(await actions.waitlist(form({ plan: 'gone' }, () => new Response('', { status: 404 })).event as never)).toMatchObject({ status: 502 });
+		expect(await actions.checkout(form({ plan: 'pro', months: '-1' }, () => json({})).event as never)).toMatchObject({ status: 400 });
+	});
+
+	it('turns renewal on or off, and cancels a payment', async () => {
+		const renewing = form({ on: 'false' }, () => json({ auto_renew: false }));
+		expect(await actions.autoRenew(renewing.event as never)).toEqual({ autoRenew: false });
+		expect(renewing.api.calls[0]).toMatchObject({ method: 'PUT', url: 'http://api.test/api/billing/auto-renew', body: { auto_renew: false } });
+		const cancelling = form({ id: 'pay1' }, () => json({ id: 'pay1', status: 'cancelled' }));
+		expect(await actions.cancelPayment(cancelling.event as never)).toEqual({ cancelled: true });
+		expect(cancelling.api.calls[0].url).toBe('http://api.test/api/billing/payments/pay1/cancel');
+		expect(await actions.cancelPayment(form({ id: 'pay1' }, () => new Response('', { status: 409 })).event as never)).toMatchObject({ status: 409 });
 	});
 });

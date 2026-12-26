@@ -91,4 +91,21 @@ describe('SandboxConfigSection', () => {
 		await expect.element(page.getByRole('switch', { name: 'Enable boat.dev' })).toBeDisabled();
 		await expect.element(page.getByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 	});
+
+	it('hides and omits hidden inputs for providers not present in the backend schema', async () => {
+		const withoutFly: ConfigSection = {
+			name: 'sandbox',
+			fields: sandboxSection().fields.filter((item) => !item.name.startsWith('fly_')),
+		};
+		const { container } = await render(SandboxConfigSection, {
+			section: withoutFly,
+			canManage: true,
+			feedback: null,
+		});
+
+		expect(container.querySelector('input[name="value_fly_enabled"]')).toBeNull();
+		await expect.element(page.getByRole('tab', { name: 'Fly.io' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('tab', { name: 'boat.dev' })).toBeVisible();
+		await expect.element(page.getByRole('tab', { name: 'Nirvana' })).toBeVisible();
+	});
 });

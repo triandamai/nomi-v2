@@ -678,7 +678,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 1rem;
-		background: var(--nm-overlay);
+		background: var(--color-overlay);
 	}
 
 	.ps-modal {

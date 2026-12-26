@@ -1,8 +1,11 @@
+pub mod routine_runs;
 pub mod activity;
 pub mod approval;
 pub mod bootstrap;
+pub mod build_first;
+mod builder_history;
 pub mod ingest;
-pub mod lock;
+pub mod lease;
 pub mod projects;
 pub mod queue;
 pub mod routing;
@@ -12,10 +15,13 @@ pub use nomi_agent_core::TurnError;
 use std::sync::Arc;
 
 use sqlx::pool::PoolConnection;
-use sqlx::{Acquire, PgPool, Postgres};
+use sqlx::{Acquire, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
-use nomi_agent_core::AgentRegistry;
+use lease::ChatLease;
+use queue::Lane;
+use nomi_agent_core::build::BuildOrder;
+use nomi_agent_core::{AgentRegistry, Db};
 use nomi_embedding::EmbeddingProvider;
 use nomi_llm::ContentBlock as LlmContentBlock;
 use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRole};
@@ -63,36 +69,35 @@ pub async fn handle_inbound_message(
 
     tracing::info!(%session_id, %user_id, channel, chat_type, "handling inbound message");
 
-    let mut conn = lock::acquire_session_lock(pool, session_id).await?;
+    let lease = ChatLease::acquire(pool, session_id).await?;
 
     if nomi_agent_core::background::parse_wakeup_marker(text).is_none() {
-        lock::insert_inbound_message(&mut conn, session_id, sender_channel_identity_id, text).await?;
+        ingest::insert_inbound_message(pool, session_id, sender_channel_identity_id, text).await?;
     }
+    let mut db = Db::new(pool);
 
-    let result = run_locked_turn(&mut conn, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text).await;
+    let work = run_locked_turn(&mut db, None, s3, provider, embedding_provider, registry, catalog, session_id, sender_channel_identity_id, user_id, text);
+    let turn = Box::pin(nomi_agent_core::reply::within_reply(work));
+    let result = lease.while_held(turn).await;
 
     match result {
         Ok((reply, message_id)) => {
             tracing::info!(%session_id, ?message_id, reply_len = reply.len(), "inbound turn finished successfully");
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            db.rest();
+            lease.release().await;
             Ok(TurnOutcome { session_id, reply, message_id })
         }
         Err(err) => {
             tracing::error!(%session_id, error = %err, "inbound turn failed");
-            let _ = sqlx::query(
-                "INSERT INTO agent_events (session_id, event_type, payload) VALUES ($1, 'TurnFailed', $2)",
-            )
-            .bind(session_id)
-            .bind(serde_json::json!({"error": nomi_llm::redact::redacted(err.to_string())}))
-            .execute(&mut *conn)
-            .await;
-            settle_agent_phases(&mut conn, None, session_id).await;
-
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            record_failed_turn(&mut db, None, session_id, &err).await;
+            db.rest();
+            lease.release().await;
             Err(err)
         }
     }
 }
+
+const DEFAULT_CONCURRENCY: u64 = 20;
 
 /// Longest one turn may run (Admin → Configuration, or `TURN_TIME_LIMIT_SECS`; default 10
 /// minutes). Long enough for a many-step task on a slow model; short enough that a stuck one
@@ -100,6 +105,15 @@ pub async fn handle_inbound_message(
 pub async fn turn_time_limit() -> std::time::Duration {
     let agent_loop = nomi_settings::config::current(&nomi_settings::config::AGENT_LOOP).await;
     time_limit(agent_loop.get("turn_time_limit_secs").as_deref(), 600)
+}
+
+pub async fn concurrency(lane: Lane) -> usize {
+    let agent_loop = nomi_settings::config::current(&nomi_settings::config::AGENT_LOOP).await;
+    let setting = match lane {
+        Lane::Chat => "turn_concurrency",
+        Lane::Build => "build_concurrency",
+    };
+    agent_loop.number(setting).unwrap_or(DEFAULT_CONCURRENCY) as usize
 }
 
 /// Longest one background (delegated) run may take (Admin → Configuration, or
@@ -135,11 +149,11 @@ mod summary_history_tests {
     use super::*;
 
     fn row(from_person: bool, text: &str) -> HistoryRow {
-        (from_person.then(Uuid::new_v4), text.to_string(), Uuid::new_v4(), None, false)
+        HistoryRow { id: Uuid::new_v4(), from_person, content: text.to_string(), created_at: chrono::Utc::now(), left_out: None, is_summary: false, went_back: None, asked_now: false }
     }
 
     fn summary_row(text: &str) -> HistoryRow {
-        (None, text.to_string(), Uuid::new_v4(), None, true)
+        HistoryRow { is_summary: true, ..row(false, text) }
     }
 
     fn text_of(message: &LlmMessage) -> String {
@@ -210,61 +224,64 @@ pub async fn process_turn(
     text: &str,
 ) -> Result<TurnOutcome, TurnError> {
     tracing::info!(%session_id, %turn_job_id, %user_id, "processing turn job");
-    let mut conn = lock::acquire_session_lock(pool, session_id).await?;
+    let lease = ChatLease::acquire(pool, session_id).await?;
+    if let Some((message_id, reply)) = answered_already(pool, turn_job_id).await? {
+        lease.release().await;
+        return Ok(TurnOutcome { session_id, reply, message_id: Some(message_id) });
+    }
 
-    // A stalled model or tool must never hold the chat (or the worker, which runs turns one at a
-    // time) forever: past the limit the turn is dropped and fails like any other error below,
-    // which also releases the session lock on this same connection.
-    let limit = turn_time_limit().await;
-    let result = match tokio::time::timeout(
-        limit,
-        run_locked_turn(
-            &mut conn,
-            Some((mqtt, turn_job_id)),
-            s3,
-            provider,
-            embedding_provider,
-            registry,
-            catalog,
-            session_id,
-            sender_channel_identity_id,
-            user_id,
-            text,
-        ),
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(_) => Err(TurnError::TimedOut(limit)),
+    let limit = match queue::lane_of(pool, turn_job_id).await? {
+        Lane::Chat => turn_time_limit().await,
+        Lane::Build => delegation_time_limit().await,
     };
+    let free: Option<bool> = sqlx::query_scalar("SELECT free FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(pool).await?;
+    let mut db = Db::for_turn(pool, turn_job_id);
+    let work = run_locked_turn(
+        &mut db,
+        Some((mqtt, turn_job_id)),
+        s3,
+        provider,
+        embedding_provider,
+        registry,
+        catalog,
+        session_id,
+        sender_channel_identity_id,
+        user_id,
+        text,
+    );
+    let turn = Box::pin(nomi_agent_core::reply::continuing_reply(Some(turn_job_id), work));
+    let turn = Box::pin(async move {
+        match free {
+            Some(true) => nomi_usage::not_charged(turn).await,
+            _ => turn.await,
+        }
+    });
+    let result = lease.while_held(Box::pin(async { tokio::time::timeout(limit, turn).await.unwrap_or(Err(TurnError::TimedOut(limit))) })).await;
 
     match result {
         Ok((reply, message_id)) => {
             tracing::info!(%session_id, %turn_job_id, ?message_id, reply_len = reply.len(), "turn job completed successfully");
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            db.rest();
+            lease.release().await;
             Ok(TurnOutcome { session_id, reply, message_id })
+        }
+        Err(TurnError::HandedOver) => {
+            db.rest();
+            lease.release().await;
+            Err(TurnError::HandedOver)
         }
         Err(err) => {
             tracing::error!(%session_id, %turn_job_id, error = %err, "turn job execution failed");
-            let _ = sqlx::query(
-                "INSERT INTO agent_events (session_id, event_type, payload) VALUES ($1, 'TurnFailed', $2)",
-            )
-            .bind(session_id)
-            .bind(serde_json::json!({"error": nomi_llm::redact::redacted(err.to_string())}))
-            .execute(&mut *conn)
-            .await;
-
-            // Whatever was mid-step when it failed is idle now, or the chat and crew would show it
-            // working forever.
-            settle_agent_phases(&mut conn, Some(mqtt), session_id).await;
+            record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             // Best-effort: an MQTT publish failure never changes the turn's outcome.
             let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
-            let explanation = post_failure_notice(&mut conn, mqtt, session_id, &err, retry).await;
+            let explanation = post_failure_notice(&mut db, mqtt, session_id, &err, retry).await;
             let _ = mqtt
                 .publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id, error: explanation })
                 .await;
 
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            db.rest();
+            lease.release().await;
             Err(err)
         }
     }
@@ -334,7 +351,7 @@ fn should_preempt_active(active_agent_type: &str, target: &str) -> bool {
 /// the inbound message has already been persisted (by the caller, before this runs).
 #[allow(clippy::too_many_arguments)]
 async fn run_locked_turn(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -346,6 +363,22 @@ async fn run_locked_turn(
     user_id: Uuid,
     text: &str,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let turn_job_id = db.turn_job_id();
+    let conn = db.conn().await?;
+    if let Some(turn_job_id) = turn_job_id {
+        if let Some(run) = nomi_agent_core::worklog::open_run(conn, turn_job_id).await? {
+            if let Some(agent) = resolve_agent(conn, registry, catalog, &run.agent_type).await {
+                return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, run.agent_session_id, sender_channel_identity_id, user_id).await;
+            }
+        }
+    }
+    if let Some(project) = build_first::project(conn, session_id, turn_job_id).await? {
+        let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+        if let Some(done) = build_first::run(db, mqtt, &ctx, session_id, &project, text).await? {
+            return Ok(done);
+        }
+    }
+    let conn = db.conn().await?;
     // A completed background task always spawns Nomi (the default assistant) to review its
     // output and reply or coordinate the next step, even if another specialist was active.
     if let Some(wakeup) = nomi_agent_core::background::parse_wakeup_marker(text) {
@@ -363,7 +396,7 @@ async fn run_locked_turn(
             .await?;
         }
         return run_background_wakeup_turn(
-            conn,
+            db,
             mqtt,
             s3,
             provider,
@@ -402,12 +435,12 @@ async fn run_locked_turn(
                 }
                 None => routing::spawn_agent_session(conn, mqtt, session_id, sender_channel_identity_id, design, sora.display_name().as_ref()).await?,
             };
-            return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, sora, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
+            return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, sora, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
         }
     }
     if !in_project && nomi_agent_core::attachments::has_attachments(text) {
         if let Some(files) = registry.find(nomi_agent_core::attachments::FILES_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref())) {
-            return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, files, session_id, session_id, sender_channel_identity_id, user_id).await;
+            return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, files, session_id, session_id, sender_channel_identity_id, user_id).await;
         }
     }
 
@@ -416,6 +449,17 @@ async fn run_locked_turn(
     let design = registry.find(nomi_agent_core::crew::DESIGN_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
     let build_request = projects::wants_to_build(text);
     let fast_track_candidate = build_request && design.is_some() && projects::is_specific_design_prompt(text);
+    if build_request && !in_project && nomi_settings::config::new_project_build_order(&mut **conn, user_id).await? == BuildOrder::BuildFirst.as_str() {
+        let koda = registry.find(projects::CODING_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
+        if let (Some(koda), true) = (koda, projects::is_web_session(conn, session_id).await?) {
+            let (lead, first) = match &planning {
+                Some(rena) if projects::plans_first(conn, turn_job_id, text).await? => (projects::Lead::Rena, rena),
+                _ => (projects::Lead::Koda, &koda),
+            };
+            let name = first.display_name();
+            return projects::move_to_new_project_with_mode(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, name.as_ref(), lead).await;
+        }
+    }
     if let (Some(planning), true) = (&planning, build_request) {
         if !in_project && projects::is_web_session(conn, session_id).await? {
             let display_name = if fast_track_candidate {
@@ -431,7 +475,7 @@ async fn run_locked_turn(
                 user_id,
                 text,
                 display_name.as_ref(),
-                fast_track_candidate,
+                if fast_track_candidate { projects::Lead::Sora } else { projects::Lead::Rena },
             )
             .await;
         }
@@ -450,7 +494,7 @@ async fn run_locked_turn(
         if let Some(agent_session_id) = routing::find_active_agent_session(conn, session_id, sender_channel_identity_id).await? {
             let details = routing::load_active_agent_session_details(conn, agent_session_id).await?;
             if details.agent_type == agent.agent_type().as_ref() {
-                return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
+                return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
             }
             routing::complete_agent_session(conn, mqtt, agent_session_id, session_id, &details.agent_type, "completed", "handed over by mention").await?;
         }
@@ -460,7 +504,7 @@ async fn run_locked_turn(
         } else {
             routing::spawn_agent_session(conn, mqtt, session_id, sender_channel_identity_id, agent.agent_type().as_ref(), agent.display_name().as_ref()).await?
         };
-        return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
+        return run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
     }
 
     let mut active = routing::find_active_agent_session(conn, session_id, sender_channel_identity_id).await?;
@@ -528,25 +572,26 @@ async fn run_locked_turn(
 
     match routing_outcome {
         RoutingOutcome::Continue { agent, agent_session_id } => {
-            run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await
+            run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await
         }
         RoutingOutcome::NeedsClassification => {
             let agent = match build_target {
                 Some(nomi_agent_core::crew::DESIGN_AGENT_TYPE) => design.clone().expect("design enabled when chosen as build target"),
                 Some(_) => planning.clone().expect("planning enabled when chosen as build target"),
-                None => {
-                    let agent = if mqtt.is_some() && routing::is_casual_chitchat(text) {
-                        tracing::info!("fast-pathed casual chitchat message directly to default agent");
-                        registry.default_agent()
-                    } else {
-                        routing::classify_intent_for(conn, provider, registry, catalog, Some(user_id), text).await
-                    };
-                    // In a project chat, anything that isn't clearly for another agent is about the project.
-                    match &planning {
-                        Some(planning) if in_project && agent.agent_type() == registry.default_agent().agent_type() => planning.clone(),
-                        _ => agent,
-                    }
+                None if in_project => {
+                    let stage = nomi_agent_core::build_flow::facts(conn, session_id).await?.stage(design.is_some());
+                    let wanted = routing::project_default(stage);
+                    registry
+                        .find(wanted)
+                        .filter(|_| !off.contains(wanted))
+                        .or_else(|| planning.clone())
+                        .unwrap_or_else(|| registry.default_agent())
                 }
+                None if mqtt.is_some() && routing::is_casual_chitchat(text) => {
+                    tracing::info!("fast-pathed casual chitchat message directly to default agent");
+                    registry.default_agent()
+                }
+                None => routing::classify_intent_for(db, provider, registry, catalog, Some(user_id), text).await,
             };
 
             if agent.agent_type() == registry.default_agent().agent_type() {
@@ -554,11 +599,12 @@ async fn run_locked_turn(
                 // matching today's behavior, where chitchat has no agent_session_id at all.
                 // agent_session_id == session_id here purely as a stand-in for logging
                 // (see nomi-agent-chitchat's own comment on this at its call site's origin).
-                run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, session_id, sender_channel_identity_id, user_id).await
+                run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, session_id, sender_channel_identity_id, user_id).await
             } else {
+                let conn = db.conn().await?;
                 let agent_session_id =
                     routing::spawn_agent_session(conn, mqtt, session_id, sender_channel_identity_id, agent.agent_type().as_ref(), agent.display_name().as_ref()).await?;
-                run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await
+                run_subagent_turn(db, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await
             }
         }
     }
@@ -566,7 +612,7 @@ async fn run_locked_turn(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_subagent_turn(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -579,6 +625,21 @@ async fn run_subagent_turn(
     sender_channel_identity_id: Uuid,
     user_id: Uuid,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+    run_with_note(db, mqtt, &ctx, session_id, agent, agent_session_id, None).await
+}
+
+pub(crate) async fn run_with_note(
+    db: &mut Db,
+    mqtt: Option<(&MqttPublisher, Uuid)>,
+    ctx: &HandOffContext<'_>,
+    session_id: Uuid,
+    agent: Arc<dyn nomi_agent_core::SubAgent>,
+    agent_session_id: Uuid,
+    note: Option<String>,
+) -> Result<(String, Option<Uuid>), TurnError> {
+    let turn_job_id = db.turn_job_id();
+    let conn = db.conn().await?;
     tracing::info!(
         %session_id,
         %agent_session_id,
@@ -586,22 +647,32 @@ async fn run_subagent_turn(
         display_name = %agent.display_name(),
         "running subagent turn"
     );
-    let mut messages = fetch_recent_messages(conn, session_id).await?;
-    nomi_agent_core::attachments::expand_messages(conn, user_id, &mut messages).await;
-
-    let max_tokens = agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS);
+    let mut messages = builder_history::for_agent(conn, session_id, agent_session_id, turn_job_id).await?;
+    nomi_agent_core::attachments::expand_messages(conn, ctx.user_id, &mut messages).await;
+    if let Some(note) = note {
+        append_note(&mut messages, note);
+    }
     let outcome = nomi_agent_core::run_agent_turn(
-        conn, mqtt, s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id, messages, max_tokens,
+        db,
+        mqtt,
+        ctx.s3,
+        ctx.provider,
+        ctx.embedding_provider,
+        ctx.registry,
+        agent.as_ref(),
+        session_id,
+        agent_session_id,
+        ctx.user_id,
+        messages,
+        agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
     )
     .await?;
-
-    let handoff = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
-    follow_hand_offs(conn, mqtt, &handoff, session_id, agent, agent_session_id, outcome).await
+    follow_hand_offs(db, mqtt, ctx, session_id, agent, agent_session_id, outcome).await
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn run_background_wakeup_turn(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -614,35 +685,18 @@ async fn run_background_wakeup_turn(
     user_id: Uuid,
     wakeup: &nomi_agent_core::background::BackgroundWakeup,
 ) -> Result<(String, Option<Uuid>), TurnError> {
-    let mut messages = fetch_recent_messages(conn, session_id).await?;
-    nomi_agent_core::attachments::expand_messages(conn, user_id, &mut messages).await;
-    append_background_wakeup_note(&mut messages, wakeup);
-
-    let outcome = nomi_agent_core::run_agent_turn(
-        conn,
-        mqtt,
-        s3,
-        provider,
-        embedding_provider,
-        registry,
-        agent.as_ref(),
-        session_id,
-        session_id,
-        user_id,
-        messages,
-        agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
-    )
-    .await?;
-
-    let handoff = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
-    follow_hand_offs(conn, mqtt, &handoff, session_id, agent, session_id, outcome).await
+    let ctx = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
+    run_with_note(db, mqtt, &ctx, session_id, agent, session_id, Some(wakeup.prompt_note())).await
 }
 
 pub fn append_background_wakeup_note(
     messages: &mut Vec<LlmMessage>,
     wakeup: &nomi_agent_core::background::BackgroundWakeup,
 ) {
-    let note = wakeup.prompt_note();
+    append_note(messages, wakeup.prompt_note());
+}
+
+fn append_note(messages: &mut Vec<LlmMessage>, note: String) {
     match messages.last_mut() {
         Some(last) if last.role == LlmRole::User => last.content.push(ContentBlock::Text { text: note }),
         _ => messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: note }] }),
@@ -650,7 +704,7 @@ pub fn append_background_wakeup_note(
 }
 
 /// What running a handed-off specialist needs, beyond the chat it runs in.
-struct HandOffContext<'a> {
+pub(crate) struct HandOffContext<'a> {
     provider: &'a dyn LlmProvider,
     embedding_provider: &'a dyn EmbeddingProvider,
     registry: &'a AgentRegistry,
@@ -669,7 +723,7 @@ const MAX_HAND_OFFS: usize = 2;
 /// the voice of whoever did the work. The specialist keeps the conversation for follow-ups.
 #[allow(clippy::too_many_arguments)]
 async fn follow_hand_offs(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: Option<(&MqttPublisher, Uuid)>,
     ctx: &HandOffContext<'_>,
     session_id: Uuid,
@@ -678,7 +732,9 @@ async fn follow_hand_offs(
     mut outcome: nomi_agent_core::LoopOutcome,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     let mut hand_offs = 0;
+    let turn_job_id = db.turn_job_id();
     while let nomi_agent_core::LoopOutcome::HandOff { target_agent, task } = outcome.clone() {
+        let conn = db.conn().await?;
         tracing::info!(%session_id, from_agent = %agent.agent_type(), to_agent = %target_agent, %task, "following agent handoff");
         let target = if hand_offs < MAX_HAND_OFFS { resolve_agent(conn, ctx.registry, ctx.catalog, &target_agent).await } else { None };
         let Some(target) = target else {
@@ -700,14 +756,14 @@ async fn follow_hand_offs(
         agent_session_id = if target.is_default() {
             session_id
         } else {
-            routing::spawn_agent_session(conn, mqtt, session_id, ctx.sender_channel_identity_id, target.agent_type().as_ref(), target.display_name().as_ref()).await?
+            build_first::session_for(conn, mqtt, session_id, ctx.sender_channel_identity_id, target.as_ref()).await?
         };
 
-        let mut messages = fetch_recent_messages(conn, session_id).await?;
+        let mut messages = builder_history::for_agent(conn, session_id, agent_session_id, turn_job_id).await?;
         nomi_agent_core::attachments::expand_messages(conn, ctx.user_id, &mut messages).await;
         add_hand_off_note(&mut messages, agent.display_name().as_ref(), &task);
         outcome = nomi_agent_core::run_agent_turn(
-            conn,
+            db,
             mqtt,
             ctx.s3,
             ctx.provider,
@@ -725,16 +781,12 @@ async fn follow_hand_offs(
         hand_offs += 1;
     }
 
-    finish_agent_turn(conn, mqtt, session_id, agent_session_id, agent.as_ref(), outcome).await
+    finish_agent_turn(db.conn().await?, mqtt, session_id, agent_session_id, agent.as_ref(), outcome).await
 }
 
 /// Tells the specialist what it was handed, on the user's latest message.
 fn add_hand_off_note(messages: &mut Vec<LlmMessage>, from: &str, task: &str) {
-    let note = format!("({from} handed this to you: {task})");
-    match messages.last_mut() {
-        Some(last) if last.role == LlmRole::User => last.content.push(ContentBlock::Text { text: note }),
-        _ => messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: note }] }),
-    }
+    append_note(messages, format!("({from} handed this to you: {task})"));
 }
 
 fn capitalize(agent_type: &str) -> String {
@@ -757,6 +809,7 @@ async fn finish_agent_turn(
     outcome: nomi_agent_core::LoopOutcome,
 ) -> Result<(String, Option<Uuid>), TurnError> {
     // A recording or view that was the whole reply is already in the chat.
+    let turn = mqtt.map(|(_, turn_job_id)| turn_job_id);
     let posted = match &outcome {
         nomi_agent_core::LoopOutcome::Posted { message_id, .. } => Some(*message_id),
         _ => None,
@@ -806,10 +859,12 @@ async fn finish_agent_turn(
                 .bind(agent_session_id)
                 .execute(&mut *tx)
                 .await?;
+            mark_answered(&mut tx, turn, reply_message_id).await?;
             tx.commit().await?;
             if posted.is_none() {
                 nomi_agent_core::suggestions::post_suggestions(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), suggestions).await;
             }
+            build_first::guest_is_done(conn, mqtt, session_id, agent_session_id, agent).await?;
             Ok((reply_text, Some(reply_message_id)))
         }
         nomi_agent_core::LoopOutcome::Completed { status, summary } => {
@@ -819,16 +874,18 @@ async fn finish_agent_turn(
             let message_id: Option<Uuid> = if summary.trim().is_empty() {
                 None
             } else {
-                Some(
-                    sqlx::query_scalar(
-                        "INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id",
-                    )
-                    .bind(session_id)
-                    .bind(&summary)
-                    .bind(agent.display_name().as_ref())
-                    .fetch_one(&mut **conn)
-                    .await?,
+                let mut tx = conn.begin().await?;
+                let message_id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO messages (session_id, sender_channel_identity_id, content, agent_display_name) VALUES ($1, NULL, $2, $3) RETURNING id",
                 )
+                .bind(session_id)
+                .bind(&summary)
+                .bind(agent.display_name().as_ref())
+                .fetch_one(&mut *tx)
+                .await?;
+                mark_answered(&mut tx, turn, message_id).await?;
+                tx.commit().await?;
+                Some(message_id)
             };
 
             if message_id.is_some() {
@@ -838,13 +895,17 @@ async fn finish_agent_turn(
 
             Ok((summary, message_id))
         }
-        nomi_agent_core::LoopOutcome::AwaitingApproval { .. } => Ok(("Waiting for approval.".to_string(), None)),
+        nomi_agent_core::LoopOutcome::AwaitingApproval { message_id } => {
+            mark_answered(conn, turn, message_id).await?;
+            Ok(("Waiting for approval.".to_string(), None))
+        }
         // The questions are already in the chat; the agent keeps the conversation for the answer.
         nomi_agent_core::LoopOutcome::AwaitingAnswer { message_id, text } => {
             sqlx::query("UPDATE agent_sessions SET last_activity_at = now() WHERE id = $1")
                 .bind(agent_session_id)
                 .execute(&mut **conn)
                 .await?;
+            mark_answered(conn, turn, message_id).await?;
             Ok((text, Some(message_id)))
         }
         // follow_hand_offs runs the specialist before anything is finished.
@@ -891,39 +952,47 @@ pub async fn resume_paused_turn_with(
         .fetch_one(pool)
         .await?;
 
-    let mut conn = lock::acquire_session_lock(pool, session_id).await?;
+    let lease = ChatLease::acquire(pool, session_id).await?;
 
+    let mut db = Db::new(pool);
     // The resumed turn carries on the reply it paused in, so its file changes stay one version.
     let reply_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT (state->>'reply_id')::uuid FROM agent_sessions \
          WHERE state->>'pending_approval_message_id' = $1 AND (state->>'paused_for_approval')::boolean = true",
     )
     .bind(message_id.to_string())
-    .fetch_optional(&mut *conn)
+    .fetch_optional(pool)
     .await?
     .flatten();
-    let result = nomi_agent_core::reply::continuing_reply(
-        reply_id,
-        resume_locked(&mut conn, mqtt, s3, provider, embedding_provider, registry, catalog, session_id, message_id, decision, remember, extras),
-    )
-    .await;
+    let result = lease
+        .while_held(Box::pin(nomi_agent_core::reply::continuing_reply(
+            reply_id,
+            resume_locked(&mut db, mqtt, s3, provider, embedding_provider, registry, catalog, session_id, message_id, decision, remember, extras),
+        )))
+        .await;
+    let resumed = result.as_ref().map(|(reply, message)| (reply.as_str(), *message)).map_err(|_| ());
+    let settled = match db.conn().await {
+        Ok(conn) => routine_runs::settle_after_approval(conn, session_id, message_id, resumed).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = settled {
+        tracing::warn!(error = %e, %session_id, "couldn't record how a routine's approved run ended");
+    }
 
     match result {
         Ok((reply, resumed_message_id)) => {
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            db.rest();
+            lease.release().await;
             Ok(TurnOutcome { session_id, reply, message_id: resumed_message_id })
         }
         Err(err) => {
-            let _ = sqlx::query("INSERT INTO agent_events (session_id, event_type, payload) VALUES ($1, 'TurnFailed', $2)")
-                .bind(session_id)
-                .bind(serde_json::json!({"error": nomi_llm::redact::redacted(err.to_string())}))
-                .execute(&mut *conn)
-                .await;
-            settle_agent_phases(&mut conn, Some(mqtt), session_id).await;
+            close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
+            record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             let retry = nomi_agent_core::content_block::RetryTarget::LastMessage;
-            let explanation = post_failure_notice(&mut conn, mqtt, session_id, &err, retry).await;
+            let explanation = post_failure_notice(&mut db, mqtt, session_id, &err, retry).await;
             let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: explanation }).await;
-            release_lock_ignoring_errors(&mut conn, session_id).await;
+            db.rest();
+            lease.release().await;
             Err(err)
         }
     }
@@ -931,7 +1000,7 @@ pub async fn resume_paused_turn_with(
 
 #[allow(clippy::too_many_arguments)]
 async fn resume_locked(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: &MqttPublisher,
     s3: Option<&nomi_storage::S3Config>,
     provider: &dyn LlmProvider,
@@ -944,6 +1013,7 @@ async fn resume_locked(
     remember: bool,
     extras: &approval::Extras,
 ) -> Result<(String, Option<Uuid>), TurnError> {
+    let conn = db.conn().await?;
     let row: Option<(Uuid, String, serde_json::Value, Uuid)> = sqlx::query_as(
         "SELECT id, agent_type, state, sender_channel_identity_id FROM agent_sessions \
          WHERE state->>'pending_approval_message_id' = $1 AND (state->>'paused_for_approval')::boolean = true",
@@ -1029,9 +1099,11 @@ async fn resume_locked(
     // Clear the paused-state keys before resolving — resolving may pause again on a different
     // block in the same batch, in which case it writes fresh paused keys right back.
     let _ = sqlx::query(
-        "UPDATE agent_sessions SET state = state - 'paused_for_approval' - 'pending_approval_message_id' - 'pending_tool_use_id' - 'tool_use_blocks' - 'messages' - 'decided_tool_use_ids' - 'reply_id' WHERE id = $1",
+        "UPDATE agent_sessions SET state = state - 'paused_for_approval' - 'pending_approval_message_id' - 'pending_tool_use_id' - 'tool_use_blocks' - 'messages' - 'decided_tool_use_ids' - 'reply_id' \
+         || jsonb_build_object('resumed_approval_message_id', $2::text) WHERE id = $1",
     )
     .bind(agent_session_id)
+    .bind(message_id.to_string())
     .execute(&mut **conn)
     .await?;
 
@@ -1041,10 +1113,11 @@ async fn resume_locked(
     decided_tool_use_ids.push((pending_tool_use_id.clone(), decision == "approve"));
 
     let batch_outcome = nomi_agent_core::resolve_tool_batch(
-        conn,
+        db,
         Some((mqtt, Uuid::nil())),
         s3,
         Some(provider),
+        Some(embedding_provider),
         registry,
         agent.as_ref(),
         session_id,
@@ -1061,24 +1134,25 @@ async fn resume_locked(
         nomi_agent_core::ToolBatchOutcome::Completed { status, summary } => nomi_agent_core::LoopOutcome::Completed { status, summary },
         nomi_agent_core::ToolBatchOutcome::HandOff { target_agent, task } => nomi_agent_core::LoopOutcome::HandOff { target_agent, task },
         nomi_agent_core::ToolBatchOutcome::Resolved(tool_results) => {
-            link_results_to_cards(conn, session_id, &tool_results).await;
+            link_results_to_cards(db.conn().await?, session_id, &tool_results).await;
             let mut full_messages = messages;
             full_messages.push(LlmMessage { role: LlmRole::User, content: tool_results });
 
             nomi_agent_core::run_agent_turn(
-                conn, Some((mqtt, Uuid::nil())), s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id,
+                db, Some((mqtt, Uuid::nil())), s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id,
                 full_messages, agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
             )
             .await?
         }
     };
     if matches!(outcome, nomi_agent_core::LoopOutcome::AwaitingApproval { .. } | nomi_agent_core::LoopOutcome::AwaitingAnswer { .. } | nomi_agent_core::LoopOutcome::Cancelled) {
-        return finish_agent_turn(conn, Some((mqtt, Uuid::nil())), session_id, agent_session_id, agent.as_ref(), outcome).await;
+        return finish_agent_turn(db.conn().await?, Some((mqtt, Uuid::nil())), session_id, agent_session_id, agent.as_ref(), outcome).await;
     }
 
     let handoff = HandOffContext { provider, embedding_provider, registry, catalog, s3, sender_channel_identity_id, user_id };
-    let (reply, reply_message_id) = follow_hand_offs(conn, Some((mqtt, Uuid::nil())), &handoff, session_id, agent, agent_session_id, outcome).await?;
+    let (reply, reply_message_id) = follow_hand_offs(db, Some((mqtt, Uuid::nil())), &handoff, session_id, agent, agent_session_id, outcome).await?;
 
+    let conn = db.conn().await?;
     // A row the engine created only to hold this pause (default agent / delegated turn — see
     // resolve_tool_batch) has served its purpose once the turn finishes.
     sqlx::query("UPDATE agent_sessions SET status = 'completed', ended_at = now() WHERE id = $1 AND status = 'awaiting_approval'")
@@ -1135,59 +1209,99 @@ async fn link_results_to_cards(conn: &mut PoolConnection<Postgres>, session_id: 
 pub async fn fetch_recent_messages(
     conn: &mut PoolConnection<Postgres>,
     session_id: Uuid,
+    turn_job_id: Option<Uuid>,
 ) -> Result<Vec<LlmMessage>, TurnError> {
     let project_chat = nomi_agent_core::working_memory::is_project_chat(&mut **conn, session_id).await?;
+    let rows = said_in_chat(conn, session_id, turn_job_id, nomi_agent_core::working_memory::recent_window(project_chat), None).await?;
+    Ok(history_messages(rows, project_chat))
+}
+
+async fn said_in_chat(
+    conn: &mut PoolConnection<Postgres>,
+    session_id: Uuid,
+    turn_job_id: Option<Uuid>,
+    window: i64,
+    since: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Vec<HistoryRow>, sqlx::Error> {
     // Only what was actually said: shown thinking (🧠) and progress notes (💭) are a window
     // into the work, not replies, and fed back as replies they confuse the next agent. What a
     // summary replaced (`summarized_by`) isn't sent: the summary message stands in for it.
-    let rows: Vec<HistoryRow> = sqlx::query_as(&format!(
-        "SELECT sender_channel_identity_id, content, id, left_out, is_summary FROM ( \
-             SELECT id, sender_channel_identity_id, content, created_at, left_out, \
-                    COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary FROM messages \
-             WHERE session_id = $1 AND summarized_by IS NULL AND {} \
-             ORDER BY created_at DESC, id DESC LIMIT $2 \
-         ) recent ORDER BY created_at ASC, id ASC",
+    let said = format!(
+        "FROM messages WHERE session_id = $1 AND summarized_by IS NULL AND ({} OR content_blocks->0->>'kind' = 'went_back') \
+         AND NOT EXISTS (SELECT 1 FROM turn_jobs j WHERE j.message_id = messages.id AND j.status = 'pending' AND j.delivery = 'after')",
         nomi_agent_core::working_memory::SAID_IN_CHAT
+    );
+    sqlx::query_as(&format!(
+        "WITH asked AS (SELECT message_id FROM turn_jobs WHERE id = $3 AND message_id IS NOT NULL) \
+         SELECT id, sender_channel_identity_id IS NOT NULL AS from_person, content, created_at, left_out, \
+                COALESCE(content_blocks->0->>'kind', '') = 'summary' AS is_summary, \
+                CASE WHEN content_blocks->0->>'kind' = 'went_back' THEN content_blocks->0 END AS went_back, id IN (SELECT message_id FROM asked) AS asked_now \
+         FROM messages WHERE id = ANY( \
+             ARRAY(SELECT id {said} ORDER BY created_at DESC, id DESC LIMIT GREATEST($2, (SELECT count(*) {said} AND created_at >= $4))) \
+             || ARRAY(SELECT message_id FROM asked)) \
+         ORDER BY asked_now, created_at, id"
     ))
     .bind(session_id)
-    .bind(nomi_agent_core::working_memory::recent_window(project_chat))
+    .bind(window)
+    .bind(turn_job_id)
+    .bind(since)
     .fetch_all(&mut **conn)
-    .await?;
-    Ok(history_messages(rows, project_chat))
+    .await
 }
 
 /// One said message as read from the chat: who sent it, its text, id, the files it went without
 /// and whether it is a summary of earlier messages.
-type HistoryRow = (Option<Uuid>, String, Uuid, Option<serde_json::Value>, bool);
+#[derive(sqlx::FromRow)]
+struct HistoryRow {
+    id: Uuid,
+    from_person: bool,
+    content: String,
+    created_at: chrono::DateTime<chrono::Utc>,
+    left_out: Option<serde_json::Value>,
+    is_summary: bool,
+    went_back: Option<sqlx::types::Json<nomi_agent_core::going_back::WentBack>>,
+    asked_now: bool,
+}
+
+struct Lengths {
+    whole_recent: usize,
+    older_chars: usize,
+    budget: usize,
+}
+
+impl Lengths {
+    const PROJECT: Lengths = Lengths { whole_recent: PROJECT_WHOLE_RECENT_MESSAGES, older_chars: PROJECT_OLDER_MESSAGE_CHARS, budget: PROJECT_HISTORY_CHAR_BUDGET };
+    const CHAT: Lengths = Lengths { whole_recent: WHOLE_RECENT_MESSAGES, older_chars: OLDER_MESSAGE_CHARS, budget: HISTORY_CHAR_BUDGET };
+}
 
 /// The model's view of the chat's latest messages (oldest first): the newest few whole, older
 /// long ones clipped, all within a character budget. A summary stands in for the messages it
 /// replaced: it is never clipped, is introduced as a summary, and reads as context from the
 /// person's side so turns still alternate.
 fn history_messages(rows: Vec<HistoryRow>, project_chat: bool) -> Vec<LlmMessage> {
-    // The newest few go in whole; long ones before them are clipped (a pasted file or a long
-    // build report is still there in the chat, and the crew can be asked about it).
-    let (whole_recent, older_chars, budget) = if project_chat {
-        (PROJECT_WHOLE_RECENT_MESSAGES, PROJECT_OLDER_MESSAGE_CHARS, PROJECT_HISTORY_CHAR_BUDGET)
-    } else {
-        (WHOLE_RECENT_MESSAGES, OLDER_MESSAGE_CHARS, HISTORY_CHAR_BUDGET)
-    };
-    let whole_from = rows.len().saturating_sub(whole_recent);
-    let said: Vec<(bool, String)> = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, (sender, content, _id, left_out, is_summary))| {
-            if is_summary {
-                return (true, nomi_agent_core::chat_summary::history_text(&content, true));
-            }
-            let content = with_left_out_notes(content, left_out.as_ref());
-            (sender.is_some(), if i < whole_from { nomi_agent_core::context::clip_older_message(content, older_chars) } else { content })
-        })
-        .collect();
-    merge_turns(within_budget(said, budget).into_iter().map(|(from_person, text)| LlmMessage {
+    let lengths = if project_chat { Lengths::PROJECT } else { Lengths::CHAT };
+    let budget = lengths.budget;
+    merge_turns(within_budget(clipped(rows, lengths), budget).into_iter().map(|(from_person, text)| LlmMessage {
         role: if from_person { LlmRole::User } else { LlmRole::Assistant },
         content: vec![ContentBlock::Text { text }],
     }))
+}
+
+fn clipped(rows: Vec<HistoryRow>, lengths: Lengths) -> Vec<(bool, String)> {
+    let whole_from = rows.len().saturating_sub(lengths.whole_recent);
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, row)| {
+            if row.is_summary {
+                return (true, nomi_agent_core::chat_summary::history_text(&row.content, true));
+            }
+            if let Some(went_back) = row.went_back {
+                return (true, went_back.for_the_crew());
+            }
+            let content = with_left_out_notes(row.content, row.left_out.as_ref());
+            (row.from_person, if i < whole_from { nomi_agent_core::context::clip_older_message(content, lengths.older_chars) } else { content })
+        })
+        .collect()
 }
 
 /// A person's message followed by a line for each file they sent it without, so the crew can say
@@ -1206,6 +1320,11 @@ fn with_left_out_notes(mut content: String, left_out: Option<&serde_json::Value>
 /// The newest messages that fit in `budget` characters, oldest dropped first. The newest one
 /// always stays, however long: it's what the turn answers.
 fn within_budget(messages: Vec<(bool, String)>, budget: usize) -> Vec<(bool, String)> {
+    let keep_from = first_within(&messages, budget);
+    messages.into_iter().skip(keep_from).collect()
+}
+
+fn first_within(messages: &[(bool, String)], budget: usize) -> usize {
     let mut used = 0;
     let mut keep_from = messages.len();
     for (i, (_, text)) in messages.iter().enumerate().rev() {
@@ -1216,7 +1335,7 @@ fn within_budget(messages: Vec<(bool, String)>, budget: usize) -> Vec<(bool, Str
         used += size;
         keep_from = i;
     }
-    messages.into_iter().skip(keep_from).collect()
+    keep_from
 }
 
 /// Runs of messages from the same side become one turn. Turns must alternate for some providers
@@ -1247,8 +1366,107 @@ async fn session_owner_locale(conn: &mut PoolConnection<Postgres>, session_id: U
     }
 }
 
-async fn release_lock_ignoring_errors(conn: &mut sqlx::pool::PoolConnection<sqlx::Postgres>, session_id: uuid::Uuid) {
-    let _ = lock::release_session_lock(conn, session_id).await;
+async fn answered_already(pool: &PgPool, turn_job_id: Uuid) -> Result<Option<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT m.id, m.content FROM turn_jobs j JOIN messages m ON m.id = j.reply_message_id WHERE j.id = $1")
+        .bind(turn_job_id)
+        .fetch_optional(pool)
+        .await
+}
+
+async fn link_versions(conn: &mut PgConnection, message_id: Uuid) -> Result<(), sqlx::Error> {
+    let Some(reply) = nomi_agent_core::reply::current_reply() else { return Ok(()) };
+    sqlx::query("UPDATE project_versions SET message_id = $2 WHERE reply_id = $1 AND project_id = (SELECT chat_project(session_id) FROM messages WHERE id = $2)")
+        .bind(reply)
+        .bind(message_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+async fn mark_answered(conn: &mut PgConnection, turn: Option<Uuid>, message_id: Uuid) -> Result<(), TurnError> {
+    link_versions(conn, message_id).await?;
+    let Some(turn_job_id) = turn else { return Ok(()) };
+    let marked = sqlx::query("UPDATE turn_jobs SET reply_message_id = $2 WHERE id = $1 AND reply_message_id IS NULL")
+        .bind(turn_job_id)
+        .bind(message_id)
+        .execute(&mut *conn)
+        .await?;
+    if marked.rows_affected() == 1 {
+        return Ok(());
+    }
+    let answered_elsewhere: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM turn_jobs WHERE id = $1)").bind(turn_job_id).fetch_one(conn).await?;
+    if answered_elsewhere {
+        return Err(TurnError::HandedOver);
+    }
+    Ok(())
+}
+
+pub async fn give_up_turn(pool: &PgPool, mqtt: &MqttPublisher, turn_job_id: Uuid, session_id: Uuid) {
+    let mut db = Db::new(pool);
+    record_failed_turn(&mut db, Some(mqtt), session_id, &TurnError::Interrupted).await;
+    let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
+    let explanation = post_failure_notice(&mut db, mqtt, session_id, &TurnError::Interrupted, retry).await;
+    let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id, error: explanation }).await;
+}
+
+pub async fn give_up_approval(pool: &PgPool, mqtt: &MqttPublisher, session_id: Uuid, message_id: Uuid) {
+    let mut db = Db::new(pool);
+    let err = TurnError::Interrupted;
+    close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
+    if let Ok(conn) = db.conn().await {
+        if let Err(e) = routine_runs::settle_after_approval(conn, session_id, message_id, Err(())).await {
+            tracing::warn!(error = %e, %session_id, "couldn't record how a routine's approved run ended");
+        }
+    }
+    record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
+    let explanation = post_failure_notice(&mut db, mqtt, session_id, &err, nomi_agent_core::content_block::RetryTarget::LastMessage).await;
+    let _ = mqtt.publish(session_id, &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: explanation }).await;
+    db.rest();
+    let owner: Result<Option<Uuid>, sqlx::Error> = sqlx::query_scalar("SELECT user_id FROM sessions WHERE id = $1").bind(session_id).fetch_one(pool).await;
+    if let Ok(Some(user_id)) = owner {
+        activity::announce(pool, mqtt, session_id, user_id, activity::Ended::Failed).await;
+    }
+}
+
+async fn close_approved_run(db: &mut Db, mqtt: &MqttPublisher, session_id: Uuid, message_id: Uuid, err: &TurnError) {
+    let closed = async {
+        let conn = db.conn().await?;
+        let delegations: Vec<Option<String>> = sqlx::query_scalar(
+            "UPDATE agent_sessions SET status = 'completed', ended_at = now() \
+             WHERE session_id = $1 AND status = 'awaiting_approval' AND state->>'resumed_approval_message_id' = $2 \
+               AND NOT COALESCE((state->>'paused_for_approval')::boolean, false) RETURNING state->>'delegation_id'",
+        )
+        .bind(session_id)
+        .bind(message_id.to_string())
+        .fetch_all(&mut **conn)
+        .await?;
+        for delegation_id in delegations.into_iter().flatten().filter_map(|id| id.parse::<Uuid>().ok()) {
+            sqlx::query("UPDATE agent_delegations SET status = 'failed', completed_at = now(), error = $2 WHERE id = $1 AND status = 'processing'")
+                .bind(delegation_id)
+                .bind(nomi_llm::redact::redacted(err.to_string()))
+                .execute(&mut **conn)
+                .await?;
+            let _ = mqtt.publish(session_id, &StreamEnvelope::AgentDelegationUpdated { delegation_id }).await;
+        }
+        Ok::<(), sqlx::Error>(())
+    };
+    if let Err(e) = closed.await {
+        tracing::warn!(error = %e, %session_id, "couldn't close the work an approved action belonged to");
+    }
+}
+
+async fn record_failed_turn(db: &mut Db, mqtt: Option<&MqttPublisher>, session_id: Uuid, err: &TurnError) {
+    db.rest();
+    let conn = match db.conn().await {
+        Ok(conn) => conn,
+        Err(e) => return tracing::error!(%session_id, error = %e, "couldn't record a failed turn"),
+    };
+    let _ = sqlx::query("INSERT INTO agent_events (session_id, event_type, payload) VALUES ($1, 'TurnFailed', $2)")
+        .bind(session_id)
+        .bind(serde_json::json!({"error": nomi_llm::redact::redacted(err.to_string())}))
+        .execute(&mut **conn)
+        .await;
+    settle_agent_phases(conn, mqtt, session_id).await;
 }
 
 /// Tells the user in the chat why their message got no reply (out of credits, a rejected API
@@ -1280,12 +1498,16 @@ async fn settle_agent_phases(conn: &mut PoolConnection<Postgres>, mqtt: Option<&
 }
 
 async fn post_failure_notice(
-    conn: &mut PoolConnection<Postgres>,
+    db: &mut Db,
     mqtt: &MqttPublisher,
     session_id: Uuid,
     err: &TurnError,
     retry: nomi_agent_core::content_block::RetryTarget,
 ) -> String {
+    let conn = match db.conn().await {
+        Ok(conn) => conn,
+        Err(_) => return err.user_message_in(nomi_agent_core::Locale::En),
+    };
     let locale = session_owner_locale(conn, session_id).await;
     let explanation = err.user_message_in(locale);
     let inserted: Result<Uuid, sqlx::Error> = sqlx::query_scalar(

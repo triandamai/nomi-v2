@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBackend, fakeEvent, json, thrown } from '$lib/server/testing/fakeEvent';
 
-vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
+const env = vi.hoisted((): Record<string, string | undefined> => ({ API_URL: 'http://api.test' }));
+vi.mock('$env/dynamic/private', () => ({ env }));
 
 const { load, actions } = await import('./+page.server');
 const deploy = await import('./deploy/+server');
@@ -16,6 +17,7 @@ const presence = await import('./presence/+server');
 const dump = await import('./database/dump/+server');
 const rows = await import('./database/rows/+server');
 const relay = await import('./database/relay/+server');
+const autoconfig = await import('./database/autoconfig/+server');
 const query = await import('./database/query/+server');
 const queue = await import('./queue/+server');
 const queueAsk = await import('./queue/[job]/+server');
@@ -30,6 +32,19 @@ const at = (answer: Parameters<typeof fakeBackend>[0], params: Record<string, st
 describe('a project’s workspace', () => {
 	it('is not found when the project isn’t there', async () => {
 		expect(await thrown(() => load(at(() => new Response('', { status: 404 }), { id: 'p1' }).event as never))).toMatchObject({ status: 404 });
+	});
+
+	it.each([
+		[true, { role: null, businessType: 'retail', heardFrom: null }],
+		[false, null],
+	])('knows whether to ask who the person is, now that they have an app (%s)', async (asks, expected) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'static' });
+			if (call.url.endsWith('/api/onboarding')) return json({ needed: false, step: 5, ask_later: asks, answers: { role: null, business_type: 'retail', heard_from: null } });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect(((await load(event as never)) as { askLater: unknown }).askLater).toEqual(expected);
 	});
 
 	it('opens a presentation in Presentation Studio, with its chat and its newest deck', async () => {
@@ -105,11 +120,7 @@ describe('a project’s workspace', () => {
 		expect(await thrown(() => bySession.load(at(() => new Response('', { status: 404 }), { sessionId: 's1' }).event as never))).toMatchObject({ location: '/chat/s1' });
 	});
 
-	it('publishes and rolls back, and says why not', async () => {
-		const ok = at(() => json({}, 202), { id: 'p1' });
-		expect(await actions.publish(ok.event as never)).toEqual({ publishing: true });
-		expect(ok.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/deploy/publish' });
-		expect(await actions.publish(at(() => new Response("there's nothing to publish yet", { status: 422 }), { id: 'p1' }).event as never)).toMatchObject({ status: 422, data: { message: "there's nothing to publish yet" } });
+	it('rolls back', async () => {
 		const back = at(() => json({}, 202), { id: 'p1' });
 		const withForm = { ...back.event, request: new Request('http://localhost/projects/p1', { method: 'POST', body: new URLSearchParams({ publish: 'pub1' }) }) };
 		expect(await actions.rollback(withForm as never)).toEqual({ rolledBack: 'pub1' });
@@ -243,6 +254,24 @@ describe('a project’s workspace', () => {
 		const gone = at(() => new Response('', { status: 404 }), { id: 'p1', action: 'status' });
 		expect((await sandbox.GET(gone.event as never)).status).toBe(503);
 	});
+	it('gives a private preview an address of its own, and says so when none is set up', async () => {
+		const PROJECT = '11111111-2222-3333-4444-555555555555';
+		const read = async (over: Record<string, unknown>) => {
+			const status = at(() => json({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'https://w.sprites.app', preview_grant: null, error: null, ...over }), { id: PROJECT, action: 'status' });
+			return (await sandbox.GET(status.event as never)).json();
+		};
+		env.PREVIEW_HOST_SUFFIX = '-preview.nomi.test';
+		const own = await read({ preview_grant: 'g.1.x' });
+		expect(own).toMatchObject({ preview_url: 'https://11111111222233334444555555555555-preview.nomi.test/__nomi/open?grant=g.1.x', error: null });
+		expect(own).not.toHaveProperty('preview_grant');
+		expect(await read({}), 'a provider with its own address is framed directly').toMatchObject({ preview_url: 'https://w.sprites.app' });
+		delete env.PREVIEW_HOST_SUFFIX;
+		const unset = await read({ preview_grant: 'g.1.x' });
+		expect(unset.preview_url).toBeNull();
+		expect(unset.error).toBeTruthy();
+		expect(JSON.stringify(unset)).not.toMatch(/g\.1\.x|sprites\.app/);
+	});
+
 	it('passes on who else is here, for the page to show', async () => {
 		const here = at(() => json({ me: 'u-me', people: [] }), { id: 'p1' });
 		expect(await (await presence.GET(here.event as never)).json()).toEqual({ me: 'u-me', people: [] });
@@ -353,6 +382,13 @@ describe('a project’s workspace', () => {
 		const err = await relay.GET({ ...failed.event, url: new URL('http://localhost/projects/p1/database/relay?source=other') } as never);
 		expect([err.status, await err.json()]).toEqual([503, { error: 'relay unreachable', status: 503 }]);
 		expect(failed.api.calls[0].url).toBe('http://api.test/api/projects/p1/relay?source=development');
+	});
+
+	it('auto-configures the shared dev database via POST /projects/[id]/database/autoconfig', async () => {
+		const ok = at(() => json({ connected: true, already_connected: false, url: 'https://dev-relay.test' }), { id: 'p1' });
+		const res = await autoconfig.POST(ok.event as never);
+		expect([res.status, await res.json()]).toEqual([200, { connected: true, already_connected: false, url: 'https://dev-relay.test' }]);
+		expect(ok.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/relay/autoconfig' });
 	});
 
 	it('runs SQL queries and rejects empty input', async () => {

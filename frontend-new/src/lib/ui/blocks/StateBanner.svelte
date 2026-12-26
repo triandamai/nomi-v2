@@ -83,7 +83,7 @@
 
 	.sb-title {
 		font-size: 14px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.sb-detail {
@@ -154,7 +154,7 @@
 
 	.sb-b-title {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.sb-b-detail {

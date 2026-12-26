@@ -237,6 +237,15 @@ pub(crate) async fn remove(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, relat
     Ok(Blobs(keys))
 }
 
+pub(crate) async fn remove_only(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, message_id: Uuid) -> Result<Blobs, ApiError> {
+    let files: Vec<RelatedItem> = sqlx::query_as("SELECT id, name AS label, NULL::bigint AS amount_cents, NULL::text AS kind FROM attachments WHERE message_id = $1")
+        .bind(message_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(internal("failed to look up related content"))?;
+    remove(tx, &Related { message_ids: vec![message_id], files, ..Related::default() }, None).await
+}
+
 /// Drops the files `remove` freed, after its transaction committed. Best effort: a file left
 /// behind is only storage, and nothing points at it any more.
 pub(crate) async fn drop_blobs(Blobs(keys): Blobs) {

@@ -2,49 +2,60 @@
 
 - **Status:** `designed`
 - **Domain:** SET
-- **Routes:** `/(app)/settings`, `/(app)/settings/general`, `/(app)/settings/profile`
-- **Backend:** `profile.rs`, `settings.rs`
-- **Preview:** `/redesign?view=settings`
+- **Routes:** `/(app)/settings`, `/(app)/settings/general`, `/(app)/settings/profile`, `/(app)/settings/preferences`
+- **Backend:** `profile.rs`, `settings.rs`, `account.rs`, `devices.rs`
+- **Preview:** `/settings/profile`
 - **Flow:** `docs/ux/flows/SET-01-profile-and-preferences.flow.json`
-- **PR:** none yet
-- **E2E:** none yet
+- **PR:** #681 (backend #680)
+- **E2E:** `e2e/backend/settings-general.e2e.ts`, `e2e/backend/settings-profile.e2e.ts`
 
 ## User story
-As a user, I want to set my name, photo, language (Bahasa Indonesia or English), theme and timezone, so that Nomi feels like mine.
+As a user, I want to set my name, photo, language, theme and sign-in, so that Nomi feels like mine and stays safe.
 
 ## Acceptance
-- Changes save with a visible confirmation; errors keep what I typed.
-- Language and theme apply immediately without a reload.
+- Theme, language and time zone save as they’re picked.
+- The account menu switches between System, Light and Dark in place, and says how much of the plan is used.
+- Leaving with a typed name unsaved asks first.
+- Changing the email, password or closing the account asks for the password or an emailed code.
+- Any other device can be signed out, one at a time or all at once.
+- All my data can be exported, and a closed account can come back for 30 days.
 
 ## Happy path
-1. Open Settings → General: theme, language, timezone (Asia/Jakarta, WIB).
-2. Open Profile: full name, username, Save.
+1. Open Settings from the profile menu: it opens over the page.
+2. Preferences: pick a theme, a language and a time zone.
+3. Profile: change the name and photo, Save.
+4. Account: change the email with the code sent to the new address.
+5. Close it: the page underneath is as it was.
 
 ## States
 | State | Behaviour |
 |---|---|
 | **Empty** | Profile with only the email from sign-up. |
-| **Loading** | Not designed yet. |
-| **Error** | Not designed yet: save failed, username taken. |
-| **Populated** | Budi Santoso, Bahasa Indonesia, dark theme. |
-| **Mobile** | 100% `$lib/ui/` mobile Settings index inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Settings` · theme toggle circle, Profile card, Plan usage meter card, grouped Account/AI/Workspace/Legal cards, and full-width `Log out` action (no bottom tab bar). |
+| **Loading** | Rows shaped like the section while it loads. |
+| **Error** | The field keeps what was typed and says what’s wrong; a section that can’t load offers Try again. |
+| **Populated** | Budi Santoso, dark theme, three devices. |
+| **Mobile** | A list of sections, then each on its own screen. |
 
 ## Viewports
-- Desktop 1280×800: left section rail.
-- Tablet 820×1180: section pills.
-- Mobile 390×844 and 320 reflow: grouped v4 settings cards with floating topbar and slide-out `MobileDrawer`.
+- Desktop 1280×800: a large popup over the page the person was on, sections on the left.
+- Tablet 820×1180: the same popup, narrower.
+- Mobile 390×844 and 320 reflow: each section is its own screen with a way back.
 
 ## Components
-- `src/lib/ui/blocks/SettingsShell.svelte`
+- `src/routes/(app)/SettingsPopup.svelte`
+- `src/lib/ui/blocks/ProfileMenu.svelte`
+- `src/lib/ui/blocks/ThemeSwitch.svelte`
+- `src/lib/ui/blocks/SettingsScreen.svelte`
+- `src/lib/ui/blocks/SettingsGroup.svelte`
 - `src/lib/ui/blocks/SettingRow.svelte`
-- `src/lib/ui/primitives/Select.svelte`
-- `src/lib/ui/primitives/Segmented.svelte`
-- `src/lib/ui/primitives/Input.svelte`
+- `src/lib/ui/blocks/ConfirmDialog.svelte`
+- `src/lib/ui/blocks/Face.svelte`
+- `src/lib/ui/blocks/OtpInput.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: `$lib/ds/settings` and `$lib/ds/profile`.
-- New in `$lib/ui`: none.
-- Route-local: none.
+- Ported from `$lib/ds`: none.
+- New in `$lib/ui`: `SettingsScreen`, `SettingsGroup`, `SettingRow`, `ConfirmDialog`, `Face`.
+- Route-local: `SettingsPopup.svelte`, `settings/ProofFields.svelte`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light in the preview

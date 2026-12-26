@@ -38,7 +38,7 @@ Key traits to imitate: True neutral obsidian (`#09090B` -> `#141416` -> `#1C1C20
       "width": "fill_container",
       "height": "fill_container",
       "layout": "vertical",
-      "gap": 28,
+      "gap": 24,
       "padding": [32, 40, 40, 40],
       "children": [
         {
@@ -66,7 +66,7 @@ Key traits to imitate: True neutral obsidian (`#09090B` -> `#141416` -> `#1C1C20
               "width": "fill_container",
               "layout": "vertical",
               "gap": 8,
-              "padding": 22,
+              "padding": 16,
               "cornerRadius": 12,
               "fill": "$color-card",
               "children": [
@@ -81,7 +81,7 @@ Key traits to imitate: True neutral obsidian (`#09090B` -> `#141416` -> `#1C1C20
               "width": "fill_container",
               "layout": "vertical",
               "gap": 8,
-              "padding": 22,
+              "padding": 16,
               "cornerRadius": 12,
               "fill": "$color-card",
               "children": [

@@ -17,17 +17,6 @@
 		"mode": "smart"
 	},
 	"env": {
-		"staging": {
-			"name": "nomi-gallery-staging",
-			"vars": {
-				"FLOWS_ENV": "staging",
-				"GITHUB_REPO": "triandamai/nomi-v2",
-				"PUBLIC_APP_ORIGIN": "https://app-staging.nomi.build",
-				"PUBLIC_LANDING_ORIGIN": "https://staging.nomi.build",
-				"STAGING_FLOWS_URL": "https://nomi-gallery-staging.nomi.workers.dev/flows",
-				"PROD_FLOWS_URL": "https://nomi-gallery.nomi.workers.dev/flows"
-			}
-		},
 		"production": {
 			"name": "nomi-gallery",
 			"vars": {
@@ -35,7 +24,6 @@
 				"GITHUB_REPO": "triandamai/nomi-v2",
 				"PUBLIC_APP_ORIGIN": "https://app.nomi.build",
 				"PUBLIC_LANDING_ORIGIN": "https://nomi.build",
-				"STAGING_FLOWS_URL": "https://nomi-gallery-staging.nomi.workers.dev/flows",
 				"PROD_FLOWS_URL": "https://nomi-gallery.nomi.workers.dev/flows"
 			}
 		}

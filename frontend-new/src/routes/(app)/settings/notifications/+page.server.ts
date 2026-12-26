@@ -11,7 +11,7 @@ import type { Actions, PageServerLoad } from './$types';
  */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:notification-settings');
-	return { title: m.settings_notifications(), settings: await loadNotificationSettings(event) };
+	return { title: m.settings_notifications(), v4: true, settings: await loadNotificationSettings(event) };
 };
 
 const CHANNELS: NotificationChannel[] = ['push', 'email', 'web'];

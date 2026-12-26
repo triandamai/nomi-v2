@@ -91,6 +91,35 @@ fn select_requests(filter: &str) -> String {
     )
 }
 
+#[derive(Serialize)]
+pub struct WaitingPublish {
+    pub project_id: Uuid,
+    pub project_name: String,
+    #[serde(flatten)]
+    pub request: PublishRequestRow,
+}
+
+pub(crate) const WAITING_ON_ADMIN: &str = "FROM publish_requests r JOIN projects p ON p.id = r.project_id \
+     WHERE r.status = 'pending' \
+       AND (p.user_id = $1 \
+            OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = $1 AND pm.role = 'admin') \
+            OR EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = p.org_id AND m.user_id = $1 AND m.status = 'active' AND m.role IN ('owner', 'admin'))) \
+       AND can_open_project(p.id, $1)";
+
+pub(crate) async fn waiting_on(pool: &sqlx::PgPool, user_id: Uuid, limit: i64) -> Result<Vec<WaitingPublish>, sqlx::Error> {
+    let projects: Vec<(Uuid, Uuid, String)> =
+        sqlx::query_as(&format!("SELECT r.id, p.id, p.name {WAITING_ON_ADMIN} ORDER BY r.created_at DESC LIMIT $2")).bind(user_id).bind(limit).fetch_all(pool).await?;
+    let ids: Vec<Uuid> = projects.iter().map(|(id, _, _)| *id).collect();
+    let rows: Vec<PublishRequestRow> = sqlx::query_as(&format!("{} ORDER BY r.created_at DESC", select_requests("r.id = ANY($1) AND r.status = 'pending'"))).bind(&ids).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let (_, project_id, project_name) = projects.iter().find(|(id, _, _)| *id == row.id)?;
+            Some(WaitingPublish { project_id: *project_id, project_name: project_name.clone(), request: row.with_ask() })
+        })
+        .collect())
+}
+
 async fn one(pool: &sqlx::PgPool, project_id: Uuid, request_id: Uuid) -> Result<PublishRequestRow, ApiError> {
     sqlx::query_as(&select_requests("r.id = $1 AND r.project_id = $2"))
         .bind(request_id)
@@ -258,7 +287,8 @@ pub async fn resolve(
     }
 
     let publish_id = if req.action == Action::Approve {
-        match begin_publish(&state, project_id, claims.sub, &request.environment, None).await? {
+        match begin_publish(&state, project_id, claims.sub, &request.environment, None, &[]).await? {
+            Started::NotSafe(not_ready) => return Err((StatusCode::CONFLICT, not_ready.check.said())),
             Started::Publishing(row) => Some(row.id),
             // The app's backend is set up first; the publish follows by itself.
             Started::Preparing(_) => None,

@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "HOME-02",
   "route": "/(app)/chats",
-  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
       "id": "home-02-main",
@@ -25,6 +25,14 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chats",
+      "agents": [
+        "nomi",
+        "rena",
+        "sora",
+        "koda",
+        "iris",
+        "dana"
+      ],
       "caption": "Direct 1:1 crew cards, active multi-crew groups, and + New crew trigger.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-02/crew-desktop-dark.webp",

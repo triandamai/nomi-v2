@@ -2,28 +2,21 @@
   "version": 1,
   "storyId": "APPS-04",
   "route": "/(app)/projects/[id]",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
-      "id": "apps-04-primary",
-      "title": "APPS-04 — Check traffic, usage and problems of a live app",
+      "id": "apps-04-main",
+      "title": "APPS-04 — Traffic, Analytics & Usage",
       "frameIds": [
-        "apps-04-desktop",
-        "apps-04-mobile"
-      ]
-    },
-    {
-      "id": "apps-04-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "apps-04-empty",
-        "apps-04-error"
+        "apps-04-analytics",
+        "apps-04-seo"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-04-desktop",
-      "name": "APPS-04 / Desktop · Populated",
+      "id": "apps-04-analytics",
+      "name": "1 · App Analytics",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -31,76 +24,40 @@
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Open /projects/[id] with real Indonesian builder context."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "KPI cards, 1:1 responsive SVG chart with Chart/Table toggle, and top pages/referrers.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-04/panel-analytics-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-04/panel-analytics-light.webp"
+      }
     },
     {
-      "id": "apps-04-mobile",
-      "name": "APPS-04 / Mobile · 390px",
+      "id": "apps-04-seo",
+      "name": "2 · SEO Audit health",
       "x": 1420,
       "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Complete the primary action and review feedback."
-    },
-    {
-      "id": "apps-04-empty",
-      "name": "APPS-04 / Empty state",
-      "x": 0,
-      "y": 940,
       "width": 1280,
       "height": 800,
-      "state": "empty",
+      "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
-    },
-    {
-      "id": "apps-04-error",
-      "name": "APPS-04 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Score rings, grouped checks, and Ask Koda quick fixes.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-seo-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-seo-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "apps-04-e1",
-      "fromFrameId": "apps-04-desktop",
-      "toFrameId": "apps-04-mobile",
+      "fromFrameId": "apps-04-analytics",
+      "toFrameId": "apps-04-seo",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
+      "label": "Inspect SEO audit",
       "kind": "branch"
-    },
-    {
-      "id": "apps-04-e2",
-      "fromFrameId": "apps-04-empty",
-      "toFrameId": "apps-04-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
-      "kind": "happy"
-    },
-    {
-      "id": "apps-04-e3",
-      "fromFrameId": "apps-04-desktop",
-      "toFrameId": "apps-04-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

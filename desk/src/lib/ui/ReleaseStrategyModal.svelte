@@ -10,15 +10,17 @@
 	const TAG = 'inline-flex h-4.5 w-fit shrink-0 items-center gap-1 rounded-xs px-1.5 font-mono text-label tracking-label whitespace-nowrap uppercase';
 	const CARD = 'rounded-md border border-border bg-surface p-3.5';
 	const STEPS = [
-		{ title: 'Select app', body: 'Pick Nomi, Desk, or Native app so tags and deploy workflows stay separate.' },
-		{ title: 'Select branch', body: 'Pick Staging (staging/*) or Release (release/*) and the branch to tag.' },
+		{ title: 'Select app', body: 'Pick Nomi, Desk, Native app, Refs, or Gallery so tags and deploy workflows stay separate.' },
+		{ title: 'Select branch', body: 'Pick Staging (staging/*) or Release (release/*) and the branch to tag. Only Nomi and Native app have Staging.' },
 		{ title: 'Choose variant', body: 'Once a version is in production, pick Patch (.patchN) or Hotfix (.hotfixN). For Native, pick Release or Debug and a version.' },
 		{ title: 'Approve and publish', body: 'Review the generated notes, collect production approvals, publish, and watch the pipeline here.' },
 	];
 	const TRACKS = [
 		{ app: 'Nomi', tone: 'bg-accent-bg text-accent', staging: 'vX.Y.Z-stagingN', production: 'vX.Y.Z · .patchN · .hotfixN', workflow: 'staging.yml / release.yml', extra: 'Initial production cuts staging/X.Y.(Z+1) and is marked Latest' },
-		{ app: 'Desk', tone: 'bg-crew-tara-bg text-crew-tara-ink', staging: 'desk-vX.Y.Z-stagingN', production: 'desk-vX.Y.Z · .patchN · .hotfixN', workflow: 'desk-release.yml', extra: 'No next staging branch · never Latest' },
+		{ app: 'Desk', tone: 'bg-crew-tara-bg text-crew-tara-ink', staging: 'No staging site', production: 'desk-vX.Y.Z · .patchN · .hotfixN', workflow: 'desk-release.yml', extra: 'No next staging branch · never Latest' },
 		{ app: 'Native', tone: 'bg-crew-iris-bg text-crew-iris-ink', staging: 'native-vX.Y.Z-stagingN[-debug]', production: 'native-vX.Y.Z[-debug]', workflow: 'native-release.yml', extra: 'No next staging branch · never Latest' },
+		{ app: 'Refs', tone: 'bg-crew-sora-bg text-crew-sora-ink', staging: 'No staging site', production: 'refs-vX.Y.Z · .patchN · .hotfixN', workflow: 'refs-release.yml', extra: 'Also deployed by every Nomi production release' },
+		{ app: 'Gallery', tone: 'bg-crew-dana-bg text-crew-dana-ink', staging: 'No staging site', production: 'gallery-vX.Y.Z · .patchN · .hotfixN', workflow: 'gallery-release.yml', extra: 'Also deployed by every Nomi production release' },
 	];
 
 	function modal(d: HTMLDialogElement) {
@@ -46,13 +48,15 @@
 			<div class="flex shrink-0 items-start justify-between gap-4 border-b border-border bg-surface px-5 py-4">
 				<div class="flex min-w-0 flex-col gap-0.5">
 					<h2 id={titleId} class="text-heading font-semibold text-text">Release strategy</h2>
-					<p class="text-caption text-text-2">One monorepo, three independent release tracks managed in Desk. No manual tags, no coupled deploys.</p>
+					<p class="text-caption text-text-2">One monorepo, five release tracks managed in Desk. No manual tags.</p>
 				</div>
 				<div class="flex shrink-0 items-center gap-1.5">
 					<span class="hidden items-center gap-1.5 sm:flex">
 						<Pill tone="go" label="Nomi" />
 						<span class={[TAG, 'bg-crew-tara-bg text-crew-tara-ink']}><span aria-hidden="true" class="size-1.25 rounded-full bg-current"></span>Desk</span>
 						<span class={[TAG, 'bg-crew-iris-bg text-crew-iris-ink']}><span aria-hidden="true" class="size-1.25 rounded-full bg-current"></span>Native</span>
+						<span class={[TAG, 'bg-crew-sora-bg text-crew-sora-ink']}><span aria-hidden="true" class="size-1.25 rounded-full bg-current"></span>Refs</span>
+						<span class={[TAG, 'bg-crew-dana-bg text-crew-dana-ink']}><span aria-hidden="true" class="size-1.25 rounded-full bg-current"></span>Gallery</span>
 					</span>
 					<IconButton icon={X} label="Close" variant="ghost" onclick={onclose} />
 				</div>
@@ -89,10 +93,6 @@
 							<circle cx="290" cy="85" r="5" fill="var(--nm-accent)" />
 							<rect x="225" y="96" width="130" height="22" rx="4" fill="var(--nm-accent-bg)" stroke="var(--nm-accent)" />
 							<text x="290" y="111" text-anchor="middle" font-size="12" class="mono" fill="var(--nm-accent)">v0.1.37-staging1</text>
-							<circle cx="414" cy="85" r="5" fill="var(--crew-tara-ink)" />
-							<rect x="336" y="49" width="156" height="22" rx="4" fill="var(--crew-tara-bg)" stroke="var(--crew-tara-ink)" />
-							<text x="414" y="64" text-anchor="middle" font-size="12" class="mono" fill="var(--crew-tara-ink)">desk-v0.1.37-staging1</text>
-
 							<circle cx="504" cy="141" r="6" fill="var(--nm-accent)" />
 							<rect x="468" y="102" width="72" height="22" rx="4" fill="var(--nm-accent-bg)" stroke="var(--nm-accent)" />
 							<text x="504" y="117" text-anchor="middle" font-size="12" class="mono" font-weight="600" fill="var(--nm-accent)">v0.1.37</text>
@@ -112,34 +112,48 @@
 				</section>
 
 				<section>
-					{@render heading('02 · Pipeline routing', 'Three isolated tracks, no coupled deploys', 'Each tag prefix runs its own workflow, so a Desk or Native release never rebuilds the backend or web apps.')}
+					{@render heading('02 · Pipeline routing', 'One workflow for each tag prefix', 'A Desk, Native, Refs, or Gallery release never deploys the backend or web app. A Nomi production release deploys Refs and Gallery too. Only Nomi and Native app have a staging site.')}
 					<div class="overflow-x-auto rounded-md border border-border bg-surface p-3.5">
-						<svg class="block h-auto w-full min-w-[660px]" viewBox="0 0 760 214" role="img" aria-label="Desk releases route Nomi, Desk, and Native tags to separate workflows">
-							<rect x="12" y="18" width="136" height="182" rx="10" fill="var(--nm-surface-2)" stroke="var(--nm-border-strong)" />
-							<text x="80" y="96" text-anchor="middle" font-size="14" font-weight="600" fill="var(--nm-text)">Desk</text>
-							<text x="80" y="114" text-anchor="middle" font-size="13" font-weight="600" fill="var(--nm-text)">Releases</text>
-							<text x="80" y="132" text-anchor="middle" font-size="12" fill="var(--nm-text-3)">Tags and notes</text>
-							<path d="M 148 70 L 184 45" fill="none" stroke="var(--nm-accent)" stroke-width="2" />
+						<svg class="block h-auto w-full min-w-[660px]" viewBox="0 0 760 342" role="img" aria-label="Desk releases route Nomi, Desk, Native, Refs, and Gallery tags to separate workflows">
+							<rect x="12" y="18" width="136" height="310" rx="10" fill="var(--nm-surface-2)" stroke="var(--nm-border-strong)" />
+							<text x="80" y="160" text-anchor="middle" font-size="14" font-weight="600" fill="var(--nm-text)">Desk</text>
+							<text x="80" y="178" text-anchor="middle" font-size="13" font-weight="600" fill="var(--nm-text)">Releases</text>
+							<text x="80" y="196" text-anchor="middle" font-size="12" fill="var(--nm-text-3)">Tags and notes</text>
+							<path d="M 148 45 L 184 45" fill="none" stroke="var(--nm-accent)" stroke-width="2" />
 							<path d="M 148 109 L 184 109" fill="none" stroke="var(--crew-tara-ink)" stroke-width="2" />
-							<path d="M 148 148 L 184 173" fill="none" stroke="var(--crew-iris-ink)" stroke-width="2" />
+							<path d="M 148 173 L 184 173" fill="none" stroke="var(--crew-iris-ink)" stroke-width="2" />
+							<path d="M 148 237 L 184 237" fill="none" stroke="var(--crew-sora-ink)" stroke-width="2" />
+							<path d="M 148 301 L 184 301" fill="none" stroke="var(--crew-dana-ink)" stroke-width="2" />
 
 							<rect x="184" y="18" width="564" height="54" rx="8" fill="var(--nm-accent-bg)" stroke="var(--nm-accent)" />
 							<text x="198" y="40" font-size="13" font-weight="600" fill="var(--nm-accent)">Nomi (platform)</text>
 							<text x="198" y="58" font-size="12" class="mono" fill="var(--nm-text)">vX.Y.Z* (.patchN / .hotfixN)</text>
 							<text x="466" y="40" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">staging.yml / release.yml</text>
-							<text x="466" y="58" font-size="12" fill="var(--nm-text-2)">backend, frontend, frontend-new</text>
+							<text x="466" y="58" font-size="12" fill="var(--nm-text-2)">backend, web app (+ gallery, refs)</text>
 
 							<rect x="184" y="82" width="564" height="54" rx="8" fill="var(--crew-tara-bg)" stroke="var(--crew-tara-ink)" />
 							<text x="198" y="104" font-size="13" font-weight="600" fill="var(--crew-tara-ink)">Desk (desk)</text>
 							<text x="198" y="122" font-size="12" class="mono" fill="var(--nm-text)">desk-vX.Y.Z* (.patchN / .hotfixN)</text>
 							<text x="466" y="104" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">desk-release.yml</text>
-							<text x="466" y="122" font-size="12" fill="var(--nm-text-2)">Desk deploy only · never Latest</text>
+							<text x="466" y="122" font-size="12" fill="var(--nm-text-2)">Production only · never Latest</text>
 
 							<rect x="184" y="146" width="564" height="54" rx="8" fill="var(--crew-iris-bg)" stroke="var(--crew-iris-ink)" />
 							<text x="198" y="168" font-size="13" font-weight="600" fill="var(--crew-iris-ink)">Native app (native)</text>
 							<text x="198" y="186" font-size="12" class="mono" fill="var(--nm-text)">native-vX.Y.Z* [-debug]</text>
 							<text x="466" y="168" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">native-release.yml</text>
 							<text x="466" y="186" font-size="12" fill="var(--nm-text-2)">Release or Debug builds · never Latest</text>
+
+							<rect x="184" y="210" width="564" height="54" rx="8" fill="var(--crew-sora-bg)" stroke="var(--crew-sora-ink)" />
+							<text x="198" y="232" font-size="13" font-weight="600" fill="var(--crew-sora-ink)">Refs (refs)</text>
+							<text x="198" y="250" font-size="12" class="mono" fill="var(--nm-text)">refs-vX.Y.Z* (.patchN / .hotfixN)</text>
+							<text x="466" y="232" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">refs-release.yml</text>
+							<text x="466" y="250" font-size="12" fill="var(--nm-text-2)">Production only · never Latest</text>
+
+							<rect x="184" y="274" width="564" height="54" rx="8" fill="var(--crew-dana-bg)" stroke="var(--crew-dana-ink)" />
+							<text x="198" y="296" font-size="13" font-weight="600" fill="var(--crew-dana-ink)">Gallery (gallery)</text>
+							<text x="198" y="314" font-size="12" class="mono" fill="var(--nm-text)">gallery-vX.Y.Z* (.patchN / .hotfixN)</text>
+							<text x="466" y="296" font-size="12" class="mono" font-weight="600" fill="var(--nm-text)">gallery-release.yml</text>
+							<text x="466" y="314" font-size="12" fill="var(--nm-text-2)">Production only · never Latest</text>
 						</svg>
 					</div>
 				</section>

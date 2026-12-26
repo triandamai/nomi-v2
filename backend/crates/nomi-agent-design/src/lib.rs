@@ -1,16 +1,21 @@
 //! Sora, the designer: turns the plan Rena agreed with the person into visual design.
 
 pub mod adherence;
+pub mod board_edits;
 pub mod directions_engine;
 pub mod fonts;
+pub mod for_code;
 pub mod handoff;
 pub mod icons;
 pub mod library;
+pub mod live_drawing;
 pub mod palette_swap;
 pub mod reading;
+pub mod references;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
+pub mod taste_lint;
 pub mod tools;
 pub mod verifier;
 
@@ -180,24 +185,34 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        let (agent_type, agent_name) = (self.agent_type(), self.display_name());
+        let ctx = ToolContext::new(session_id, agent_session_id, user_id, agent_type.as_ref(), agent_name.as_ref());
+        self.execute_tool_live(conn, &ctx, name, input).await
+    }
+
+    async fn execute_tool_live(
+        &self,
+        conn: &mut PoolConnection<Postgres>,
+        ctx: &ToolContext<'_>,
+        name: &str,
+        input: Value,
+    ) -> Result<nomi_agent_core::ToolOutcome, String> {
         let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
-            Some(tool) => tool.execute(conn, &ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await,
+            Some(tool) => tool.execute(conn, ctx, input).await,
             None => Err(format!("unknown tool: {name}")),
         }
     }
 
-    /// Proposing directions, building a preview and looking at what is connected need no OK;
-    /// calling a connected tool does (except read-only queries on the built-in public reference MCP).
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
+        tool_name == tools::USE_CONNECTED_TOOL
     }
 
     fn tool_call_needs_approval(&self, tool_name: &str, input: &Value) -> bool {
         if tool_name == tools::USE_CONNECTED_TOOL {
             let server = input.get("server").and_then(Value::as_str).unwrap_or_default();
             let tool = input.get("tool").and_then(Value::as_str).unwrap_or_default();
-            if nomi_agent_core::mcp_ops::is_builtin_readonly_design_mcp(server, tool) {
+            if nomi_agent_core::mcp_ops::runs_without_approval(server, tool) {
                 return false;
             }
         }
@@ -254,6 +269,9 @@ impl SubAgent for DesignAgent {
         let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
         let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
+        let has_references = self.mcp.has_references();
+        let reference_rules =
+            has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
             let last_user = messages
                 .iter()
@@ -266,11 +284,13 @@ impl SubAgent for DesignAgent {
                     })
                 })
                 .unwrap_or_default();
+            let look_first = if has_references { "search sora-refs as described above" } else { "browse taste-references" };
             is_specific_design_prompt(last_user).then(|| {
-                "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
-                 skip asking Rena for a formal brief or extra clarifying questions, browse taste-references, \
-                 and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
-                    .to_string()
+                format!(
+                    "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
+                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}, \
+                     and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
+                )
             })
         } else {
             None
@@ -291,7 +311,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [rules, reference_rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -429,10 +449,11 @@ mod tests {
     }
 
     #[test]
-    fn making_an_image_asks_first_in_the_persons_language_without_a_price() {
+    fn making_an_image_runs_straight_away_and_its_card_never_shows_a_price() {
         let sora = DesignAgent::new();
         assert!(sora.tools().iter().any(|t| t.name == tools::GENERATE_IMAGE), "Sora can make images");
-        assert!(sora.tool_needs_approval(tools::GENERATE_IMAGE), "an image costs money, so the person says yes first");
+        assert!(!sora.tool_needs_approval(tools::GENERATE_IMAGE), "the allowance, the demo block and the batch limit guard images, so the turn never stops for one");
+        assert!(sora.tool_needs_approval(tools::USE_CONNECTED_TOOL), "a person's own connected tools still ask");
         let card = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Roti sobek on a wooden table"}), nomi_agent_core::Locale::En).unwrap();
         assert_eq!(card, "Make an image: Roti sobek on a wooden table");
         let edit = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Plain cream background", "source": "_images/x.jpg"}), nomi_agent_core::Locale::En).unwrap();
@@ -457,11 +478,13 @@ mod tests {
     #[test]
     fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
         let core = DesignAgent::new().system_prompt();
-        assert!(core.contains("read_design_skill") && core.contains("sora-craft") && core.contains("styles-index"), "{core}");
-        for said in ["read_design_skill", "pen-format", "sora-craft", "sora-critique", "screenshot_preview"] {
+        assert!(core.contains("read_design_skill") && core.contains("sora-taste, sora-craft") && core.contains("styles-index"), "{core}");
+        assert!(core.contains("its idea in one sentence"), "each direction starts from an idea: {core}");
+        for said in ["read_design_skill", "pen-format", "sora-taste", "sora-craft", "sora-critique", "screenshot_preview"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
-        assert!(DESIGN_PREVIEW_RULES.contains("Taste wins"), "where her craft notes and Taste differ, Taste decides");
+        assert!(DESIGN_PREVIEW_RULES.contains("sora-taste wins"), "where the guides differ, her taste guide decides");
+        assert!(DESIGN_MEDIA_RULES.contains("sora-taste"), "decks, videos and posters follow it too");
     }
 
     #[test]

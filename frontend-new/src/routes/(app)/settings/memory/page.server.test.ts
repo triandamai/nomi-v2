@@ -65,5 +65,20 @@ describe('Settings › Memory & context', () => {
 		expect(ok.api.calls[0]).toMatchObject({ method: 'PUT', url: 'http://api.test/api/memory/profile', body: { text: 'Mario, Jakarta.' } });
 		expect(await run('profile', { text: 'x' }, () => json({ error: 'too_long' }, 400)).result).toMatchObject({ status: 400, data: { field: 'profile', message: 'That’s longer than the profile budget. Shorten it, or raise the budget.' } });
 	});
+
+	it('brings what Sora learned about their taste, and still opens when it can’t be read', async () => {
+		const lesson = { id: 't1', summary: 'Preferred Warm Editorial', subject: 'fnb', kind: 'direction_win', created_at: '2026-12-20T00:00:00Z', direction: 'Warm Editorial', fonts: ['Fraunces'], ground: '#FAF7F2', comment: null };
+		const answer = (call: { url: string }) => (call.url.endsWith('/memory/design') ? json({ lessons: [lesson] }) : call.url.endsWith('/memory') ? json({ memories: [] }) : new Response('', { status: 500 }));
+		expect(await load(fakeEvent({ fetch: fakeBackend(answer).fetch, locals: { accessToken: 'token' } }) as never)).toMatchObject({ designTaste: [lesson] });
+		const without = (call: { url: string }) => (call.url.endsWith('/memory') ? json({ memories: [] }) : new Response('', { status: 500 }));
+		expect(await load(fakeEvent({ fetch: fakeBackend(without).fetch, locals: { accessToken: 'token' } }) as never)).toMatchObject({ designTaste: null });
+	});
+
+	it('forgets one thing Sora learned, and says plainly when it couldn’t', async () => {
+		const ok = run('forgetTaste', { id: 't 1' });
+		expect(await ok.result).toEqual({ forgotten: true });
+		expect(ok.api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/memory/design/t%201' });
+		expect(await run('forgetTaste', { id: 'gone' }, () => json({ error: 'not_found' }, 404)).result).toMatchObject({ status: 404, data: { message: 'Couldn’t forget that. Try again.' } });
+	});
 });
 

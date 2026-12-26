@@ -2,6 +2,7 @@
 //! in, the content blocks and views a tool can return, the catalog custom agents are granted
 //! tools from, and Admin → Tools switches. Depends on no agent crate.
 
+pub mod build;
 pub mod catalog;
 pub mod content_block;
 pub mod context;
@@ -44,7 +45,7 @@ mod tests {
         assert_eq!(tool.approval(), Approval::Checked);
         assert_eq!(tool.auto_offer(), AutoOffer::GrantOnly);
         assert!(tool.posts_activity());
-        let ctx = OfferContext { reminder_targets: &[], mentions_files: false, skills: &[] };
+        let ctx = OfferContext { reminder_targets: &[], mentions_files: false, skills: &[], apps: &[] };
         assert_eq!(tool.offer(&ctx).map(|d| d.name), Some("plain".to_string()));
     }
 

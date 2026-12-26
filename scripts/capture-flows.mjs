@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -25,7 +25,71 @@ const FILE_ID = '55555555-5555-4555-8555-555555555555';
 
 const API_PORT = 4391;
 const WEB_PORT = 4392;
+const STUB_PORT = 4393;
 const WEB_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
+const BUILD_WEB_PROJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const BUILD_WEB_SESSION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const BUILD_DECK_PROJECT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const BUILD_VIDEO_PROJECT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+function startBuildStubApi() {
+	const proc = spawn('node', ['e2e/stub-api.mjs'], {
+		cwd: frontendDir,
+		env: { ...process.env, STUB_API_PORT: String(STUB_PORT) },
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	return new Promise((resolveProc, rejectProc) => {
+		const timer = setTimeout(() => rejectProc(new Error('stub-api.mjs startup timeout')), 15000);
+		proc.stdout.on('data', (d) => {
+			if (String(d).includes('stub API')) {
+				clearTimeout(timer);
+				resolveProc(proc);
+			}
+		});
+		proc.stderr.on('data', (d) => process.stderr.write(d));
+	});
+}
+
+function proxyToStub(req, res) {
+	const headers = {
+		...req.headers,
+		host: `127.0.0.1:${STUB_PORT}`,
+		authorization: 'Bearer e2e-token',
+	};
+	const upstream = httpRequest(
+		{
+			hostname: '127.0.0.1',
+			port: STUB_PORT,
+			path: req.url,
+			method: req.method,
+			headers,
+		},
+		(upRes) => {
+			res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+			upRes.pipe(res, { end: true });
+		},
+	);
+	upstream.on('error', () => {
+		if (!res.headersSent) res.writeHead(502);
+		res.end();
+	});
+	req.pipe(upstream, { end: true });
+}
+
+function shouldProxyToBuildStub(path) {
+	if (path.startsWith('/api/projects')) return true;
+	if (path.startsWith('/api/design')) return true;
+	if (path.startsWith('/api/github')) return true;
+	if (path.startsWith('/api/orgs') || path.startsWith('/api/organizations')) return true;
+	if (
+		path.startsWith(`/api/sessions/${BUILD_WEB_SESSION_ID}`) ||
+		path.startsWith('/api/sessions/dddddddd-dddd-4ddd-8ddd-dddddddddddd') ||
+		path.startsWith('/api/sessions/ffffffff-ffff-4fff-8fff-ffffffffffff')
+	) {
+		return true;
+	}
+	return false;
+}
 
 const state = {
 	theme: 'dark',
@@ -55,6 +119,7 @@ function startMockApi() {
 			});
 
 		if (path === '/health') return res.writeHead(200).end('ok');
+		if (shouldProxyToBuildStub(path)) return proxyToStub(req, res);
 		if (path === '/api/maintenance') return json({ enabled: false, message: null, until: null });
 		if (path === '/api/waitlist/status') return json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' });
 		if (path === '/api/auth/providers') return json({ google: true, password: true });
@@ -209,6 +274,7 @@ function startMockApi() {
 			return json({ plan: { id: 'starter', name: 'Starter', monthly_tokens: 1_000_000, custom_quota: false }, month: '2026-12', tokens_used: 180_000, can_upgrade: true });
 		}
 		if (path === '/api/notifications/unread') return json({ unread: 2, latest: null });
+		if (path.startsWith('/api/routines')) return json({ error: 'unavailable' }, 503);
 		if (path === '/api/orgs') {
 			return json({
 				orgs: [
@@ -417,7 +483,7 @@ function startMockApi() {
 		if (path === '/api/home') {
 			return json({ since: '2026-12-16T00:00:00Z', timezone: 'Asia/Jakarta', while_you_were_out: [], today: [], plans: [], while_you_were_out_total: 0, today_total: 0, plans_total: 0 });
 		}
-		return res.writeHead(404).end();
+		return proxyToStub(req, res);
 	});
 	return new Promise((resolveServer) => server.listen(API_PORT, '127.0.0.1', () => resolveServer(server)));
 }
@@ -923,7 +989,7 @@ const CAPTURE_SPECS = [
 		auth: true,
 		path: '/',
 		act: async (page) => {
-			const wsBtn = page.getByRole('button', { name: /Personal/i });
+			const wsBtn = page.getByRole('button', { name: /Kopi Kita Studio|Personal/i });
 			if (await wsBtn.count()) await wsBtn.first().click();
 			await page.waitForTimeout(220);
 		},
@@ -1072,6 +1138,233 @@ const CAPTURE_SPECS = [
 		height: 844,
 		auth: true,
 		path: '/shared/qa-share-token',
+	},
+	{
+		key: 'APPS-01/apps-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/projects',
+	},
+	{
+		key: 'APPS-01/apps-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/projects',
+	},
+	{
+		key: 'APPS-02/apps-create',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/projects',
+		act: async (page) => {
+			const btn = page.getByRole('button', { name: /New app|Create new app/i }).first();
+			if (await btn.count()) await btn.click();
+			await page.waitForTimeout(300);
+		},
+	},
+	{
+		key: 'APPS-04/panel-analytics',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Analytics$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-01/workspace-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+	},
+	{
+		key: 'BUILD-01/workspace-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+	},
+	{
+		key: 'BUILD-02/design-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/chat/${BUILD_WEB_SESSION_ID}/design`,
+	},
+	{
+		key: 'BUILD-02/design-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/chat/${BUILD_WEB_SESSION_ID}/design`,
+	},
+	{
+		key: 'BUILD-03/deck-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_DECK_PROJECT_ID}`,
+	},
+	{
+		key: 'BUILD-04/video-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_VIDEO_PROJECT_ID}`,
+	},
+	{
+		key: 'BUILD-05/code-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const codeTab = page.getByRole('radio', { name: /Code/i }).first();
+			if (await codeTab.count()) await codeTab.click();
+			await page.waitForTimeout(400);
+			const row10 = page.locator('.cb-code-row[data-line="10"]').first();
+			if (await row10.count()) await row10.hover();
+			await page.waitForTimeout(240);
+		},
+	},
+	{
+		key: 'BUILD-05/code-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const stageTab = page.getByRole('tab', { name: /Preview|Stage|Code/i }).first();
+			if (await stageTab.count()) await stageTab.click();
+			await page.waitForTimeout(250);
+			const toolsBtn = page.getByRole('button', { name: /Tools/i }).first();
+			if (await toolsBtn.count()) {
+				await toolsBtn.click();
+				await page.waitForTimeout(250);
+				const codeItem = page.getByRole('button', { name: /^Code$/i }).first();
+				if (await codeItem.count()) await codeItem.click();
+				await page.waitForTimeout(400);
+			}
+		},
+	},
+	{
+		key: 'BUILD-06/panel-branding',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Branding$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-06/panel-seo',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^SEO$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-06/panel-domain',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Domain$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-06/panel-database',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Database$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-06/panel-skills',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Skills$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'BUILD-07/publish-dialog',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const pubBtn = page.getByRole('button', { name: /^Publish/i }).first();
+			if (await pubBtn.count()) await pubBtn.click();
+			await page.waitForTimeout(350);
+		},
+	},
+	{
+		key: 'BUILD-07/panel-deployments',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			const btn = page.locator('aside, nav').getByRole('button', { name: /^Deployments$/i }).first();
+			if (await btn.count()) {
+				await btn.scrollIntoViewIfNeeded();
+				await btn.click();
+				await page.waitForTimeout(450);
+			}
+		},
+	},
+	{
+		key: 'INBOX-03/schedule-error',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/schedule',
 	},
 ];
 
@@ -1454,6 +1747,214 @@ function buildCapturedManifests(capturedAt) {
 				{ id: 'chat-11-e1', fromFrameId: 'chat-11-offline', toFrameId: 'chat-11-retry', fromSide: 'right', toSide: 'left', label: 'Reconnect & retry', kind: 'happy' },
 			],
 		},
+		'APPS-01': {
+			version: 1,
+			storyId: 'APPS-01',
+			route: '/(app)/projects',
+			capturedAt,
+			sections: [
+				{ id: 'apps-01-main', title: 'APPS-01 — Apps Hub', frameIds: ['apps-01-desktop', 'apps-01-mobile'] },
+			],
+			frames: [
+				{ id: 'apps-01-desktop', name: '1 · Apps list (Desktop)', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/projects', caption: 'Unified v4 Apps Hub on AppShell with simplified ProjectCard grid and filter controls.', captures: cap('APPS-01/apps-desktop') },
+				{ id: 'apps-01-mobile', name: '2 · Apps list (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: '/projects', caption: '390px mobile Apps Hub with slide-push drawer and adaptive full-width card actions.', captures: cap('APPS-01/apps-mobile') },
+			],
+			edges: [
+				{ id: 'apps-01-e1', fromFrameId: 'apps-01-desktop', toFrameId: 'apps-01-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+			],
+		},
+		'APPS-02': {
+			version: 1,
+			storyId: 'APPS-02',
+			route: '/(app)/projects',
+			capturedAt,
+			sections: [
+				{ id: 'apps-02-main', title: 'APPS-02 — Create or Import App', frameIds: ['apps-02-hub', 'apps-02-create'] },
+			],
+			frames: [
+				{ id: 'apps-02-hub', name: '1 · Apps Hub entry', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/projects', caption: 'Create new app entry directly from the sidebar or hub header.', captures: cap('APPS-01/apps-desktop') },
+				{ id: 'apps-02-create', name: '2 · Create / import dialog', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/projects', caption: 'Modal dialog for starting a new app or importing from GitHub.', captures: cap('APPS-02/apps-create') },
+			],
+			edges: [
+				{ id: 'apps-02-e1', fromFrameId: 'apps-02-hub', toFrameId: 'apps-02-create', fromSide: 'right', toSide: 'left', label: 'Create new app', kind: 'happy' },
+			],
+		},
+		'APPS-03': {
+			version: 1,
+			storyId: 'APPS-03',
+			route: '/(app)/projects',
+			capturedAt,
+			sections: [
+				{ id: 'apps-03-main', title: 'APPS-03 — Manage an App', frameIds: ['apps-03-hub', 'apps-03-domain'] },
+			],
+			frames: [
+				{ id: 'apps-03-hub', name: '1 · App cards & actions', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/projects', caption: 'Open workspace, export, or manage app settings from each ProjectCard.', captures: cap('APPS-01/apps-desktop') },
+				{ id: 'apps-03-domain', name: '2 · App settings & domain', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Configure subdomain, custom domains, and workspace settings inline.', captures: cap('BUILD-06/panel-domain') },
+			],
+			edges: [
+				{ id: 'apps-03-e1', fromFrameId: 'apps-03-hub', toFrameId: 'apps-03-domain', fromSide: 'right', toSide: 'left', label: 'Manage app', kind: 'happy' },
+			],
+		},
+		'APPS-04': {
+			version: 1,
+			storyId: 'APPS-04',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'apps-04-main', title: 'APPS-04 — Traffic, Analytics & Usage', frameIds: ['apps-04-analytics', 'apps-04-seo'] },
+			],
+			frames: [
+				{ id: 'apps-04-analytics', name: '1 · App Analytics', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'KPI cards, 1:1 responsive SVG chart with Chart/Table toggle, and top pages/referrers.', captures: cap('APPS-04/panel-analytics') },
+				{ id: 'apps-04-seo', name: '2 · SEO Audit health', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Score rings, grouped checks, and Ask Koda quick fixes.', captures: cap('BUILD-06/panel-seo') },
+			],
+			edges: [
+				{ id: 'apps-04-e1', fromFrameId: 'apps-04-analytics', toFrameId: 'apps-04-seo', fromSide: 'right', toSide: 'left', label: 'Inspect SEO audit', kind: 'branch' },
+			],
+		},
+		'BUILD-01': {
+			version: 1,
+			storyId: 'BUILD-01',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-01-main', title: 'BUILD-01 — Build Workspace & Live Preview', frameIds: ['build-01-desktop', 'build-01-mobile'] },
+			],
+			frames: [
+				{ id: 'build-01-desktop', name: '1 · Build Workspace (Desktop)', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Unified v4 AppShell + collapsible Chat Pane with Aura composer + full-bleed Preview stage.', captures: cap('BUILD-01/workspace-desktop') },
+				{ id: 'build-01-mobile', name: '2 · Build Workspace (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: '2-row mobile PreviewBar with Chat | Stage toggle, Tools bottom sheet, and Publish CTA.', captures: cap('BUILD-01/workspace-mobile') },
+			],
+			edges: [
+				{ id: 'build-01-e1', fromFrameId: 'build-01-desktop', toFrameId: 'build-01-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+			],
+		},
+		'BUILD-02': {
+			version: 1,
+			storyId: 'BUILD-02',
+			route: '/(app)/chat/[id]/design',
+			capturedAt,
+			sections: [
+				{ id: 'build-02-main', title: 'BUILD-02 — Design with Sora', frameIds: ['build-02-desktop', 'build-02-mobile'] },
+			],
+			frames: [
+				{ id: 'build-02-desktop', name: '1 · Design Studio (Desktop)', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/chat/${BUILD_WEB_SESSION_ID}/design`, caption: 'Interactive artboard gallery with clickable preview cards and Sora design controls.', captures: cap('BUILD-02/design-desktop') },
+				{ id: 'build-02-mobile', name: '2 · Design Studio (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/chat/${BUILD_WEB_SESSION_ID}/design`, caption: '390px responsive Sora design review and approval.', captures: cap('BUILD-02/design-mobile') },
+			],
+			edges: [
+				{ id: 'build-02-e1', fromFrameId: 'build-02-desktop', toFrameId: 'build-02-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+			],
+		},
+		'BUILD-03': {
+			version: 1,
+			storyId: 'BUILD-03',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-03-main', title: 'BUILD-03 — Deck Studio', frameIds: ['build-03-desktop'] },
+			],
+			frames: [
+				{ id: 'build-03-desktop', name: '1 · Pitch deck studio', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_DECK_PROJECT_ID}`, caption: 'Slide review, speaker notes, and export inside the unified v4 Build Workspace.', captures: cap('BUILD-03/deck-desktop') },
+			],
+			edges: [],
+		},
+		'BUILD-04': {
+			version: 1,
+			storyId: 'BUILD-04',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-04-main', title: 'BUILD-04 — Video Studio', frameIds: ['build-04-desktop'] },
+			],
+			frames: [
+				{ id: 'build-04-desktop', name: '1 · Video timeline studio', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_VIDEO_PROJECT_ID}`, caption: 'Scene timeline playback, preview canvas, and render export.', captures: cap('BUILD-04/video-desktop') },
+			],
+			edges: [],
+		},
+		'BUILD-05': {
+			version: 1,
+			storyId: 'BUILD-05',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-05-main', title: 'BUILD-05 — Code Browser & Console', frameIds: ['build-05-desktop', 'build-05-mobile'] },
+			],
+			frames: [
+				{ id: 'build-05-desktop', name: '1 · Code view with line Ask Koda & Console', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'File tree, hover line Ask Koda cursor pill, and Code-only collapsible Console dock.', captures: cap('BUILD-05/code-desktop') },
+				{ id: 'build-05-mobile', name: '2 · Code view (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: '390px mobile Code browser with file picker and touch-safe editing.', captures: cap('BUILD-05/code-mobile') },
+			],
+			edges: [
+				{ id: 'build-05-e1', fromFrameId: 'build-05-desktop', toFrameId: 'build-05-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+			],
+		},
+		'BUILD-06': {
+			version: 1,
+			storyId: 'BUILD-06',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-06-main', title: 'BUILD-06 — App Tools, Data & Nomi Crew', frameIds: ['build-06-branding', 'build-06-seo', 'build-06-domain', 'build-06-database', 'build-06-skills'] },
+			],
+			frames: [
+				{ id: 'build-06-branding', name: '1 · Branding', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Unified Tabs primitive for Browser tab, Social media, and Built with Nomi badge.', captures: cap('BUILD-06/panel-branding') },
+				{ id: 'build-06-seo', name: '2 · SEO Audit', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Unified Tabs + score rings + grouped audit checks with Autopilot RadioGroup.', captures: cap('BUILD-06/panel-seo') },
+				{ id: 'build-06-domain', name: '3 · Domain & DNS', x: 2840, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Subdomain rename, custom domain DNS records, and calm warning pills.', captures: cap('BUILD-06/panel-domain') },
+				{ id: 'build-06-database', name: '4 · Database Studio', x: 0, y: 940, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Inline tables, schema browser, and query inspection.', captures: cap('BUILD-06/panel-database') },
+				{ id: 'build-06-skills', name: '5 · Agent Skills', x: 1420, y: 940, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Per-agent app skills with starter templates and instant enable switches.', captures: cap('BUILD-06/panel-skills') },
+			],
+			edges: [
+				{ id: 'build-06-e1', fromFrameId: 'build-06-branding', toFrameId: 'build-06-seo', fromSide: 'right', toSide: 'left', label: 'App menu', kind: 'branch' },
+				{ id: 'build-06-e2', fromFrameId: 'build-06-seo', toFrameId: 'build-06-domain', fromSide: 'right', toSide: 'left', label: 'Domain setup', kind: 'branch' },
+				{ id: 'build-06-e3', fromFrameId: 'build-06-branding', toFrameId: 'build-06-database', fromSide: 'bottom', toSide: 'top', label: 'Advanced menu', kind: 'branch' },
+				{ id: 'build-06-e4', fromFrameId: 'build-06-database', toFrameId: 'build-06-skills', fromSide: 'right', toSide: 'left', label: 'Nomi Crew menu', kind: 'branch' },
+			],
+		},
+		'BUILD-07': {
+			version: 1,
+			storyId: 'BUILD-07',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments'] },
+			],
+			frames: [
+				{ id: 'build-07-publish', name: '1 · Confirm Publish dialog', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review change summary and publish live with one click.', captures: cap('BUILD-07/publish-dialog') },
+				{ id: 'build-07-deployments', name: '2 · Deployments & Rollback', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Version timeline with live marker and one-click rollback.', captures: cap('BUILD-07/panel-deployments') },
+			],
+			edges: [
+				{ id: 'build-07-e1', fromFrameId: 'build-07-publish', toFrameId: 'build-07-deployments', fromSide: 'right', toSide: 'left', label: 'View history', kind: 'happy' },
+			],
+		},
+		'BUILD-08': {
+			version: 1,
+			storyId: 'BUILD-08',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-08-main', title: 'BUILD-08 — Teammate Presence & Cursors', frameIds: ['build-08-presence', 'build-08-code'] },
+			],
+			frames: [
+				{ id: 'build-08-presence', name: '1 · PresenceStrip in topbar', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Live teammate avatars (SW, YO) with follow popover in PreviewBar.', captures: cap('BUILD-01/workspace-desktop') },
+				{ id: 'build-08-code', name: '2 · Shared Code view', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Collaborate across files with line-level Ask Koda and live cursors.', captures: cap('BUILD-05/code-desktop') },
+			],
+			edges: [
+				{ id: 'build-08-e1', fromFrameId: 'build-08-presence', toFrameId: 'build-08-code', fromSide: 'right', toSide: 'left', label: 'Switch to Code', kind: 'branch' },
+			],
+		},
+		'BUILD-09': {
+			version: 1,
+			storyId: 'BUILD-09',
+			route: '/(app)/projects/[id]',
+			capturedAt,
+			sections: [
+				{ id: 'build-09-main', title: 'BUILD-09 — Turn Queue & Publish Requests', frameIds: ['build-09-workspace', 'build-09-publish'] },
+			],
+			frames: [
+				{ id: 'build-09-workspace', name: '1 · Collaborative chat & queue', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Shared Build Workspace chat with Koda turn coordination.', captures: cap('BUILD-01/workspace-desktop') },
+				{ id: 'build-09-publish', name: '2 · Publish approval flow', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review and approve publish changes with teammates.', captures: cap('BUILD-07/publish-dialog') },
+			],
+			edges: [
+				{ id: 'build-09-e1', fromFrameId: 'build-09-workspace', toFrameId: 'build-09-publish', fromSide: 'right', toSide: 'left', label: 'Request publish', kind: 'happy' },
+			],
+		},
 	};
 }
 
@@ -1506,16 +2007,29 @@ async function main() {
 	const args = process.argv.slice(2);
 	const filterIdx = args.indexOf('--story');
 	const onlyStory = filterIdx >= 0 ? (args[filterIdx + 1] ?? '').toUpperCase() : null;
+	const prefixesIdx = args.indexOf('--prefixes');
+	const onlyPrefixes =
+		prefixesIdx >= 0
+			? (args[prefixesIdx + 1] ?? '')
+					.split(',')
+					.map((p) => p.trim().toUpperCase())
+					.filter(Boolean)
+			: null;
+
+	const matchesFilter = (id) => {
+		if (onlyStory) return id === onlyStory;
+		if (onlyPrefixes && onlyPrefixes.length > 0) return onlyPrefixes.some((p) => id.startsWith(p));
+		return true;
+	};
 
 	mkdirSync(capturesRoot, { recursive: true });
+	const stubServer = await startBuildStubApi();
 	const apiServer = await startMockApi();
 	const webServer = await startWebServer();
 	const browser = await chromium.launch();
 
 	try {
-		const specs = onlyStory
-			? CAPTURE_SPECS.filter((s) => s.key.startsWith(`${onlyStory}/`))
-			: CAPTURE_SPECS;
+		const specs = CAPTURE_SPECS.filter((s) => matchesFilter(s.key.split('/')[0]));
 
 		for (const spec of specs) {
 			for (const theme of ['dark', 'light']) {
@@ -1554,7 +2068,7 @@ async function main() {
 		for (const file of mdFiles) {
 			const story = parseStoryMarkdown(file);
 			if (!story.id) continue;
-			if (onlyStory && story.id !== onlyStory) continue;
+			if (!matchesFilter(story.id)) continue;
 			const flowFile = file.replace(/\.md$/, '.flow.json');
 			const flowRel = `docs/ux/flows/${flowFile}`;
 			const flowAbs = join(flowsDir, flowFile);
@@ -1581,6 +2095,7 @@ async function main() {
 		await browser.close();
 		webServer.kill('SIGTERM');
 		apiServer.close();
+		stubServer.kill('SIGTERM');
 	}
 }
 

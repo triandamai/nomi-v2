@@ -110,7 +110,7 @@ describe('LiveStep', () => {
 	it('shows the real step and the time so far, with a way to stop', async () => {
 		const onstop = vi.fn();
 		const { container } = await render(LiveStep, { step: 'Writing src/routes/menu/+page.svelte', elapsed: '01:12', stopLabel: 'Stop', onstop });
-		expect(container.querySelector('svg.lucide-loader-circle')).not.toBeNull();
+		expect(container.querySelector('svg.lucide-loader-pinwheel')).not.toBeNull();
 		await expect.element(page.getByRole('status')).toHaveTextContent('Writing src/routes/menu/+page.svelte');
 		await expect.element(page.getByText('01:12')).toBeInTheDocument();
 		await page.getByRole('button', { name: 'Stop' }).click();

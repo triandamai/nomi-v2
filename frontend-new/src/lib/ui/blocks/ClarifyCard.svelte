@@ -6,6 +6,7 @@
 	import Badge from '../primitives/Badge.svelte';
 	import Button from '../primitives/Button.svelte';
 	import Dialog from '../primitives/Dialog.svelte';
+	import ClarifyChoices from './ClarifyChoices.svelte';
 
 	export type ClarifyOption = {
 		title: string;
@@ -16,6 +17,7 @@
 	export type ClarifyStep = {
 		topic?: string;
 		title: string;
+		helper?: string;
 		multiple?: boolean;
 		other?: boolean;
 		options: ClarifyOption[];
@@ -31,6 +33,10 @@
 
 	type Props = {
 		kind: 'questions' | 'decision';
+		blocking?: boolean;
+		answers?: (string[] | null)[];
+		settled?: boolean;
+		name?: string;
 		agent?: CrewId;
 		title?: string;
 		questions?: ClarifyStep[];
@@ -46,15 +52,19 @@
 		skipLabel?: string;
 		submitLabel?: string;
 		parkedActionLabel?: string;
-		onSubmit?: (answers: string[][]) => void;
+		onSubmit?: (answers: string[][]) => unknown;
 		onPickDecision?: (title: string) => void;
 		class?: string;
 	};
 
 	let {
 		kind,
+		blocking = true,
+		answers = [],
+		settled = false,
+		name = '',
 		agent = 'nomi',
-		title = 'A few quick questions',
+		title: givenTitle,
 		questions = [],
 		question = '',
 		options = [],
@@ -73,6 +83,7 @@
 		class: className = '',
 	}: Props = $props();
 
+	const title = $derived(givenTitle ?? 'A few quick questions');
 	let step = $state(0);
 	let picked = $state<Record<number, string[]>>({});
 	let otherMode = $state<Record<number, boolean>>({});
@@ -281,6 +292,8 @@
 			{/each}
 		</div>
 	</section>
+{:else if !blocking}
+	<ClarifyChoices {name} title={givenTitle} {questions} {answers} {settled} {onSubmit} class={className} />
 {:else if presentation === 'sheet'}
 	{#if !submitted}
 		<div class={`cl-flowbar ${className}`.trim()}>
@@ -354,7 +367,7 @@
 	.cl-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -412,7 +425,7 @@
 	.cl-question {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.35;
 		color: var(--nv-text);
 	}
@@ -501,7 +514,7 @@
 	}
 
 	.cl-dec-title {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.cl-opt-detail {

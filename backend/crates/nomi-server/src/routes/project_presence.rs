@@ -8,6 +8,7 @@ use axum::extract::{Path, State};
 use serde::Deserialize;
 use axum::http::StatusCode;
 use axum::Json;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -89,7 +90,7 @@ pub async fn record_heartbeat(
     // Whether they'd already counted as here, and where they were, so only an arrival or a move
     // tells the others.
     let before: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT view, path FROM project_presence WHERE project_id = $1 AND user_id = $2 \
+        "SELECT view, path FROM project_presence WHERE project_id = $1 AND user_id = $2 AND left_at IS NULL \
          AND last_seen > now() - make_interval(secs => $3)",
     )
     .bind(project_id)
@@ -99,7 +100,7 @@ pub async fn record_heartbeat(
     .await?;
     sqlx::query(
         "INSERT INTO project_presence (project_id, user_id, last_seen, view, path) VALUES ($1, $2, now(), $3, $4) \
-         ON CONFLICT (project_id, user_id) DO UPDATE SET last_seen = now(), view = COALESCE($3, project_presence.view), \
+         ON CONFLICT (project_id, user_id) DO UPDATE SET last_seen = now(), left_at = NULL, view = COALESCE($3, project_presence.view), \
          path = CASE WHEN $3 IS NULL THEN project_presence.path ELSE $4 END",
     )
     .bind(project_id)
@@ -116,13 +117,21 @@ pub async fn record_heartbeat(
 }
 
 pub async fn record_leave(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM project_presence WHERE project_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE project_presence SET last_seen = now(), left_at = now(), view = NULL, path = NULL WHERE project_id = $1 AND user_id = $2")
         .bind(project_id)
         .bind(user_id)
         .execute(pool)
         .await?;
     tell_project(project_id, &json!({ "kind": "PresenceChanged", "user_id": user_id }));
     Ok(())
+}
+
+pub async fn away_since(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uuid) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT last_seen FROM project_presence WHERE project_id = $1 AND user_id = $2 AND last_seen < now() - interval '1 hour'")
+        .bind(project_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// `POST /api/projects/:id/presence`: this person has the project open.
@@ -157,7 +166,7 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
          LEFT JOIN user_profiles up ON up.user_id = pp.user_id \
          LEFT JOIN web_credentials w ON w.user_id = pp.user_id \
          LEFT JOIN google_identities g ON g.user_id = pp.user_id \
-         WHERE pp.project_id = $1 AND pp.user_id <> $2 AND pp.last_seen > now() - make_interval(secs => $3) \
+         WHERE pp.project_id = $1 AND pp.user_id <> $2 AND pp.left_at IS NULL AND pp.last_seen > now() - make_interval(secs => $3) \
            AND can_open_project(pp.project_id, pp.user_id) \
          ORDER BY pp.last_seen"
     ))
@@ -242,6 +251,38 @@ pub struct FocusState {
     pub rx: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ry: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<ChosenPart>,
+}
+
+const PART_SELECTOR_MAX: usize = 400;
+const PART_DEPTH_MAX: usize = 200;
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct ChosenPart {
+    pub tag: String,
+    pub nth: u32,
+    pub selector: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<PartPlace>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum PartPlace {
+    Code { path: String, line: u32, column: u32 },
+    Page { page: String, nodes: Vec<u32> },
+}
+
+impl ChosenPart {
+    fn is_short(&self) -> bool {
+        let is_place_short = match &self.at {
+            None => true,
+            Some(PartPlace::Code { path, .. }) => path.len() <= PART_SELECTOR_MAX,
+            Some(PartPlace::Page { page, nodes }) => page.len() <= PART_SELECTOR_MAX && nodes.len() <= PART_DEPTH_MAX,
+        };
+        self.tag.len() <= 40 && self.selector.len() <= PART_SELECTOR_MAX && is_place_short
+    }
 }
 
 fn finite(v: Option<f64>) -> Option<f64> {
@@ -271,6 +312,7 @@ fn clean_focus(state: FocusState) -> Option<FocusState> {
         preview_path: state.preview_path.map(|p| p.chars().take(300).collect::<String>()).filter(|p| !p.is_empty()),
         rx: unit_fraction(state.rx),
         ry: unit_fraction(state.ry),
+        part: state.part.filter(ChosenPart::is_short),
     })
 }
 
@@ -334,6 +376,7 @@ mod tests {
             preview_path: Some("/pricing".into()),
             rx: Some(1.5),
             ry: Some(-0.2),
+            part: None,
         })
         .unwrap();
         assert_eq!(cleaned.pan_x, None);
@@ -361,7 +404,19 @@ mod tests {
             preview_path: None,
             rx: None,
             ry: None,
+            part: None,
         })
         .is_none());
+    }
+
+    #[test]
+    fn says_which_part_of_the_app_someone_has_chosen_and_keeps_it_short() {
+        let sent = |part: serde_json::Value| serde_json::from_value::<FocusState>(json!({ "view": "preview", "preview_path": "/", "part": part })).ok().and_then(clean_focus).and_then(|focus| focus.part);
+        let written = json!({ "tag": "h1", "nth": 2, "selector": "main > h1", "at": { "path": "src/routes/+page.svelte", "line": 12, "column": 2 } });
+        assert_eq!(serde_json::to_value(sent(written.clone()).unwrap()).unwrap(), written);
+        let plain = json!({ "tag": "p", "nth": 0, "selector": "p", "at": { "page": "/", "nodes": [0, 1] } });
+        assert_eq!(serde_json::to_value(sent(plain.clone()).unwrap()).unwrap(), plain);
+        assert!(sent(json!({ "tag": "p", "nth": 0, "selector": "x".repeat(401) })).is_none());
+        assert!(sent(json!({ "tag": "p", "nth": 0, "selector": "p", "at": { "page": "/", "nodes": vec![0; 201] } })).is_none());
     }
 }

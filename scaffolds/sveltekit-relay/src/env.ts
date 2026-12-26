@@ -11,6 +11,7 @@ export const variables = defineEnvVars({
 		public: true,
 		schema: (v) => v ?? ''
 	},
+	ADMIN_PIN: { description: 'Optional PIN protecting /admin routes when enabled.', schema: (v) => v },
 	NOMI_PREVIEW: {
 		description: 'Set by the Nomi preview runtime.',
 		schema: (v) => v

@@ -104,6 +104,25 @@ pub enum StreamEnvelope {
     /// Sora created or updated a design artifact (directions, preview, patch, or approval), so
     /// the Design Studio refreshes immediately mid-turn instead of waiting for the turn to end.
     DesignChanged { tool: String },
+    /// What Sora added to one design of preview `version` since the last look, while she is still
+    /// drawing it. `step` counts up from 1 per design; a part with an empty `path` is the whole
+    /// artboard, so a device that joined late or missed a step waits for the next one of those.
+    DesignDrawing {
+        version: i32,
+        direction_id: String,
+        screen_id: String,
+        step: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variables: Option<serde_json::Map<String, serde_json::Value>>,
+        parts: Vec<DesignPart>,
+    },
+}
+
+/// An element of an artboard and where it goes: child indexes from the artboard down.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesignPart {
+    pub path: Vec<usize>,
+    pub node: serde_json::Value,
 }
 
 /// Why a file the crew was making didn't get made.

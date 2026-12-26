@@ -1,3 +1,5 @@
+import type { BuildMode, BuildOrder, Taken } from './build';
+
 // The backend's own shapes, as the app shell reads them (backend/crates/nomi-server/src/routes).
 // Only the fields v2 uses; the adapters next to this file turn them into the design system's props.
 
@@ -139,6 +141,7 @@ export type MessageItem = {
 	versions?: number;
 	saved_memories?: MessageMemory[];
 	used_memories?: MessageMemory[];
+	project_version?: number;
 };
 
 /** A message with its markdown rendered (and sanitised) on the server. */
@@ -146,7 +149,7 @@ export type RenderedMessage = MessageItem & { content_html: string };
 
 /** `POST /api/sessions/:id/messages`: the person's message, and the supervisor's answer when it
  * was a stop (nothing is queued then). */
-export type SendResult = { user_message: MessageItem; supervisor_reply?: MessageItem };
+export type SendResult = { user_message: MessageItem; supervisor_reply?: MessageItem; taken?: Taken };
 
 /** `POST …/regenerate` and `PATCH …/messages/:id`: the latest turn running again. */
 export type RerunResult = { message_id: string; version: number; total: number; edited_at: string | null };
@@ -213,7 +216,7 @@ export type ProjectSummary = {
 	live_status?: 'up' | 'down' | null;
 };
 /** `org_id` is the workspace shown, null until one is chosen; `base_domain` where apps go live. */
-export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null };
+export type ProjectList = { org_id: string | null; projects: ProjectSummary[]; base_domain?: string | null; new_build_order?: BuildOrder };
 
 /** `GET /api/home`: what Home's Today strip sums up (each list holds at most four). */
 export type HomeSummary = {
@@ -241,27 +244,88 @@ export type NotificationPage = {
 	counts: { all: number; unread: number; read: number; promo: number };
 };
 
-/** A reminder Kala keeps (status: active, fired, done or cancelled; recurrence: daily, weekly or monthly). */
-export type ReminderItem = {
+export type RoutineRepeat = 'once' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+export type RoutineRunStatus = 'queued' | 'running' | 'waiting' | 'done' | 'quiet' | 'failed' | 'stopped';
+export type RoutineRun = { id: string; trigger: 'schedule' | 'test'; status: RoutineRunStatus; summary: string | null; created_at: string; finished_at: string | null };
+export type Routine = {
 	id: string;
 	session_id: string;
-	title: string;
-	notes: string | null;
-	due_at: string;
-	recurrence: string | null;
-	recurrence_weekday: number | null;
-	recurrence_day_of_month: number | null;
-	status: string;
-	created_by: string;
-	last_fired_at: string | null;
-	created_at: string;
+	name: string;
+	instruction: string;
+	agent: string;
+	status: 'active' | 'paused' | 'completed';
+	quiet: boolean;
+	repeat: RoutineRepeat;
+	weekday: number | null;
+	month_day: number | null;
+	date: string | null;
+	time: string;
+	next_run_at: string;
+	last_run: RoutineRun | null;
 };
+export type RoutineList = { timezone: string; routines: Routine[] };
+export type ScheduleEntry = { routine_id: string; name: string; agent: string; at: string; run: RoutineRun | null };
+export type RoutineSchedule = { timezone: string; entries: ScheduleEntry[] };
+export type OpenedRoutine = { timezone: string; routine: Routine; runs: RoutineRun[] };
 
-/** Work an agent will do later (the core scheduler), listed beside the reminders. */
-export type ScheduledTask = { id: string; label: string; run_at: string; recurrence: string | null; agent: string; session_id: string };
-
-/** `GET /api/reminders`: the person's zone, active reminders, the last 20 finished, and scheduled work. */
-export type RemindersList = { timezone: string; upcoming: ReminderItem[]; past: ReminderItem[]; scheduled_tasks: ScheduledTask[] };
+export type WaitingApproval = {
+	session_id: string;
+	message_id: string;
+	chat: string | null;
+	agent: string;
+	agent_name: string | null;
+	tool_name: string | null;
+	description: string | null;
+	input: unknown;
+	at: string;
+};
+export type WaitingPublish = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	environment: string;
+	note: string | null;
+	status: 'pending' | 'approved' | 'declined' | 'cancelled';
+	requested_by: string;
+	requested_by_name: string;
+	decided_by_name: string | null;
+	decided_at: string | null;
+	publish_id: string | null;
+	created_at: string;
+	files: string[];
+};
+export type WaitingInvite = {
+	code: string;
+	org_id: string;
+	org_name: string;
+	inviter: string;
+	role: string;
+	projects: number;
+	expires_at: string;
+	created_at: string;
+	project: { id: string; name: string } | null;
+};
+export type WaitingMove = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	from_org_id: string;
+	from_org_name: string;
+	to_org_id: string;
+	to_org_name: string;
+	requested_by: string;
+	requested_by_name: string;
+	status: string;
+	created_at: string;
+	decided_at: string | null;
+};
+export type InboxRequests = {
+	approvals: WaitingApproval[];
+	publish_requests: WaitingPublish[];
+	invites: WaitingInvite[];
+	transfers: WaitingMove[];
+	count: number;
+};
 
 /** `GET|PUT /api/notifications/preferences`: which emails the person gets. */
 export type EmailPreferences = { email_account: boolean; email_promos: boolean };
@@ -334,6 +398,7 @@ export type UsageMonth = {
 	by_day: { date: string; tokens: number; spend_usd: number }[];
 	/** source: "nomi" or "own_key". */
 	by_model: { admin_model_id: string | null; label: string; provider: string; model_id: string; source: string; tokens: number; calls: number; spend_usd: number }[];
+	by_crew?: { agent_type: string | null; tokens: number; calls: number; spend_usd: number }[];
 };
 
 /** One month of a project's tokens and spend (`GET /api/projects/:id/usage`): its own chat and the chats moved into it. */
@@ -379,6 +444,11 @@ export type PlanOffer = {
 	/** A month's price in rupiah when it can be bought; null: people join its waitlist. */
 	price_idr?: number | null;
 	promo_price_idr?: number | null;
+	max_projects?: number | null;
+	max_org_members?: number | null;
+	max_custom_crew?: number | null;
+	max_storage_mb?: number | null;
+	custom_domain?: boolean;
 };
 
 export type PlansForUser = {
@@ -395,6 +465,20 @@ export type PlansForUser = {
 
 /** A payment of the person's (`GET /api/billing/payments/:id`): pending, paid, expired, failed or cancelled. */
 export type PaymentResult = { id: string; status: string; plan_name: string; amount: number; currency: string; invoice_url: string | null; period_end: string | null };
+export type PlanPayment = PaymentResult & { term_months: number; created_at: string; paid_at: string | null; payment_method: string | null };
+export type PlanTerm = { id: string; months: number; discount_percent: number };
+export type PlanSubscription = { paid_until: string | null; auto_renew: boolean; lapsed: boolean };
+export type PlanQuote = {
+	term_months: number;
+	base_amount: number;
+	promo_discount: number;
+	term_discount: number;
+	coupon_discount: number;
+	referral_discount: number;
+	amount: number;
+	coupon_code: string | null;
+	referral_code: string | null;
+};
 
 /** One of the person's own provider keys (`GET /api/llm/connections`). */
 export type OwnConnection = { id: string; provider_id: string; label: string; auth_type: string; kind: string; base_url: string | null; api_key_masked: string | null; created_at: string };
@@ -437,6 +521,18 @@ export type MemoryItem = {
 	learned_by?: string | null;
 };
 
+export type DesignTasteLesson = {
+	id: string;
+	summary: string;
+	subject: string;
+	kind: string;
+	created_at: string;
+	direction: string | null;
+	fonts: string[];
+	ground: string | null;
+	comment: string | null;
+};
+
 /** `GET /api/memory/profile`: the summary of the person every agent reads while it's kept. */
 export type MemoryProfileData = { text: string; tokens: number; updated_at: string | null };
 
@@ -458,6 +554,8 @@ export type OrgMember = { user_id: string; name: string; email: string | null; a
 export type OrgInvite = { code: string; email: string | null; role: OrgRole; created_at: string; expires_at: string };
 export type OrgDetail = { id: string; name: string; my_role: OrgRole; me: string; members: OrgMember[]; invites: OrgInvite[] };
 
+export type BrandingThemeMode = 'system' | 'light' | 'dark';
+
 export type ProjectSeo = {
 	title: string | null;
 	description: string | null;
@@ -465,6 +563,10 @@ export type ProjectSeo = {
 	og_description: string | null;
 	og_image_url: string | null;
 	twitter_card: 'summary_large_image' | 'summary' | string;
+	favicon_url?: string | null;
+	branding_theme?: BrandingThemeMode | string;
+	branding_accent?: string | null;
+	show_nomi_badge?: boolean;
 };
 
 export type ProjectSeoInput = {
@@ -474,6 +576,16 @@ export type ProjectSeoInput = {
 	og_description?: string;
 	og_image_url?: string;
 	twitter_card?: 'summary_large_image' | 'summary';
+	favicon_url?: string;
+	branding_theme?: BrandingThemeMode;
+	branding_accent?: string;
+	show_nomi_badge?: boolean;
+};
+
+export type ProjectBrandingResponse = ProjectSeo & {
+	can_hide_badge: boolean;
+	plan_slug: string;
+	plan_name: string;
 };
 
 /** `GET /api/projects/:id`: one project, its files and its chat. */
@@ -498,6 +610,9 @@ export type ProjectDetail = {
 	open_issues: number;
 	backend: string;
 	seo?: ProjectSeo;
+	build_order?: BuildOrder;
+	chat_mode?: BuildMode;
+	away_since?: string | null;
 };
 
 /** One publish of a project (`GET /api/projects/:id/deploy`), newest first. */
@@ -549,9 +664,14 @@ export type SandboxStatus = {
 	state: string;
 	phase: 'idle' | 'waking' | 'running' | 'stopping' | 'stopped' | 'error';
 	preview_url: string | null;
+	/** Opens a private preview on its own host; the server turns it into the address and keeps it. */
+	preview_grant?: string | null;
 	error: string | null;
 	/** False while the crew hasn't finished a first build: nothing is started until it has. */
 	preview_ready?: boolean;
+	starter?: boolean;
+	preview_version?: number | null;
+	preview_ok?: boolean | null;
 };
 /** `GET /api/projects/:id/sandbox/logs?offset=`: the dev server's output from `offset` on. */
 export type SandboxLogs = { text: string; next_offset: number };
@@ -639,10 +759,162 @@ export type ProjectSecrets = { secrets: { name: string; updated_at: string; upda
 
 /** `GET /api/projects/:id/export`: what an export holds (variables by name only). */
 export type ExportSummary = { name: string; files: number; bytes: number; database: 'postgres' | 'sqlite' | 'none' | string; env: string[] };
-/** `GET /api/projects/:id/showcase`: whether the live app is on show in the community. */
-export type ProjectShowcase = { showcase: boolean; blurb: string | null; url: string | null; can_edit: boolean };
+/** One uploaded screenshot for a project's showcase page. */
+export type ShowcaseScreenshot = { id: string; url: string; alt: string | null };
+/** `GET /api/projects/:id/showcase`: whether the live app is on show in the community + showcase metadata. */
+export type ProjectShowcase = {
+	showcase: boolean;
+	blurb: string | null;
+	url: string | null;
+	can_edit: boolean;
+	remixable?: boolean;
+	name?: string;
+	subtitle?: string | null;
+	category?: string;
+	description?: string | null;
+	screenshots?: ShowcaseScreenshot[];
+	profile_url?: string | null;
+};
+export type ProjectShowcaseUpdateInput = {
+	showcase: boolean;
+	blurb?: string | null;
+	remixable?: boolean;
+	name?: string | null;
+	subtitle?: string | null;
+	category?: string | null;
+	description?: string | null;
+};
 /** One public app in `GET /api/showcase`. */
 export type ShowcaseApp = { id: string; name: string; blurb: string | null; url: string; stack: string; team: string | null; showcased_at: string };
+
+export type SeoAuditCheckStatus = 'pass' | 'warn' | 'fail' | 'info';
+export type SeoAuditCheck = {
+	id: string;
+	title: string;
+	group: 'seo' | 'accessibility' | 'performance' | 'best_practices' | string;
+	severity: 'critical' | 'high' | 'medium' | 'low' | string;
+	status: SeoAuditCheckStatus;
+	summary: string;
+	recommendation: string | null;
+	fix_prompt: string | null;
+};
+export type SeoAuditRun = {
+	id: string;
+	audit_type: 'quick' | 'standard' | 'comprehensive' | string;
+	code_version: number;
+	published_version: number | null;
+	performance_score: number | null;
+	accessibility_score: number | null;
+	best_practices_score: number | null;
+	seo_score: number | null;
+	checks_total: number;
+	checks_passed: number;
+	checks_warned: number;
+	checks_failed: number;
+	changes_summary: string;
+	checks: SeoAuditCheck[];
+	created_at: string;
+};
+export type SeoAutopilotSettings = {
+	quick_audit_enabled: boolean;
+	standard_audit_enabled: boolean;
+	comprehensive_audit_enabled: boolean;
+	auto_fix_mode: 'off' | 'critical_high' | 'all' | string;
+	auto_publish_fixes: boolean;
+};
+export type ProjectSeoAuditOverview = {
+	latest: SeoAuditRun | null;
+	history: SeoAuditRun[];
+	autopilot: SeoAutopilotSettings;
+	can_use_paid_audits: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
+
+export type ProjectMediaCategory = 'folder' | 'image' | 'document' | 'media' | 'other';
+export type ProjectMediaItem = {
+	id: string;
+	folder: string;
+	name: string;
+	is_folder: boolean;
+	content_type: string;
+	category: ProjectMediaCategory | string;
+	size_bytes: number;
+	public_url: string | null;
+	created_at: string;
+};
+export type ProjectMediaList = {
+	folder: string;
+	items: ProjectMediaItem[];
+	total_bytes: number;
+	count: number;
+};
+
+export type EmailDnsRecord = { record_type: string; host: string; value: string };
+export type EmailIdentity = {
+	id: string;
+	kind: 'address' | 'domain' | string;
+	value: string;
+	status: 'pending' | 'verified' | 'failed' | string;
+	dns_records: EmailDnsRecord[];
+	verified_at: string | null;
+	created_at: string;
+};
+export type ProjectEmailMessage = {
+	id: string;
+	from_address: string;
+	to_address: string;
+	subject: string;
+	status: 'queued' | 'delivered' | 'bounced' | 'complained' | 'suppressed' | 'failed' | string;
+	error_reason: string | null;
+	created_at: string;
+};
+export type EmailSuppression = {
+	id: string;
+	email: string;
+	reason: 'manual' | 'hard_bounce' | 'spam_complaint' | 'unsubscribe' | string;
+	created_at: string;
+};
+export type SendingReputation = {
+	sent: number;
+	delivered: number;
+	bounced: number;
+	complained: number;
+	delivery_rate: number;
+	bounce_rate: number;
+	complaint_rate: number;
+};
+export type ProjectEmailOverview = {
+	identities: EmailIdentity[];
+	messages: ProjectEmailMessage[];
+	suppressions: EmailSuppression[];
+	reputation: SendingReputation;
+};
+
+export type AnalyticsRangeKey = '24h' | '7d' | '30d' | '90d';
+export type AnalyticsSeriesPoint = {
+	timestamp: string;
+	label: string;
+	visitors: number;
+	pageviews: number;
+	bounce_rate: number;
+	avg_duration_secs: number;
+};
+export type AnalyticsPageRow = { path: string; views: number; visitors: number };
+export type AnalyticsReferrerRow = { name: string; visitors: number; share: number };
+export type ProjectAnalyticsOverview = {
+	range: AnalyticsRangeKey | string;
+	visitors: number;
+	pageviews: number;
+	bounce_rate: number;
+	avg_duration_secs: number;
+	series: AnalyticsSeriesPoint[];
+	pages: AnalyticsPageRow[];
+	referrers: AnalyticsReferrerRow[];
+	can_use_extended_ranges: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
 
 // ── Issues (`GET /api/projects/:id/board`, the old app's IssueBoard) ─────────────────────────────
 export type IssueKind = 'task' | 'enhancement' | 'bug';
@@ -669,3 +941,113 @@ export type ProjectIssue = {
 /** Backlog, Ready to dev, Done and Closed every project has (fixed); the rest are the project's own. */
 export type BoardColumn = { id: string; name: string; position: number; fixed: 'backlog' | 'ready' | 'done' | 'closed' | null; issues: ProjectIssue[] };
 export type IssueBoard = { columns: BoardColumn[] };
+
+export type RoadmapInitiativeStatus = 'draft' | 'in_progress' | 'completed' | 'archived';
+export type RoadmapMilestoneStatus = 'not_started' | 'in_progress' | 'completed';
+
+export type RoadmapMilestone = {
+	id: string;
+	initiative_id: string;
+	title: string;
+	status: RoadmapMilestoneStatus;
+	position: number;
+	created_at: string;
+	updated_at: string;
+};
+
+export type RoadmapInitiative = {
+	id: string;
+	title: string;
+	status: RoadmapInitiativeStatus;
+	product_notes: string;
+	engineering_notes: string;
+	position: number;
+	completed_count: number;
+	total_count: number;
+	milestones: RoadmapMilestone[];
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectRoadmapOverview = {
+	initiatives: RoadmapInitiative[];
+};
+
+export type PersonalizeScope = 'personal' | 'organization' | 'app';
+
+export type PersonalizeScopeState = {
+	content: string;
+	updated_at: string | null;
+};
+
+export type ProjectPersonalizeOverview = {
+	personal: PersonalizeScopeState;
+	organization: PersonalizeScopeState;
+	app: PersonalizeScopeState;
+	max_chars: number;
+	can_edit_personalize: boolean;
+	plan_slug: string;
+	plan_name: string;
+};
+
+export type MemoryDocScope = 'app' | 'organization';
+
+export type MemoryDocRecord = {
+	id: string;
+	scope: MemoryDocScope;
+	filename: string;
+	content: string;
+	line_count: number;
+	updated_at: string;
+};
+
+export type ProjectMemoryDocsOverview = {
+	docs: MemoryDocRecord[];
+	max_lines: number;
+};
+
+export type MemoryDocRevision = {
+	id: string;
+	document_id: string;
+	content: string;
+	line_count: number;
+	created_at: string;
+};
+
+export type ProjectSkillTarget = 'all' | 'koda' | 'sora' | 'dana' | 'kala';
+
+export type ProjectSkillRecord = {
+	id: string;
+	slug: string;
+	name: string;
+	description: string;
+	target_agent: ProjectSkillTarget;
+	instructions: string;
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+};
+
+export type ProjectSkillsOverview = {
+	skills: ProjectSkillRecord[];
+};
+
+export type ProjectAnalyticsMode = 'on' | 'gdpr' | 'off';
+
+export type ProjectNotificationPrefs = {
+	deploy_alerts: boolean;
+	crew_questions: boolean;
+	seo_audit_alerts: boolean;
+};
+
+export type ProjectGeneralSettings = {
+	id: string;
+	name: string;
+	slug: string;
+	show_nomi_badge: boolean;
+	can_hide_badge: boolean;
+	analytics_mode: ProjectAnalyticsMode;
+	notification_prefs: ProjectNotificationPrefs;
+	plan_slug: string;
+	plan_name: string;
+};

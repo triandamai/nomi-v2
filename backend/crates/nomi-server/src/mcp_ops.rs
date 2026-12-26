@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use nomi_agent_core::mcp_ops::{McpListing, McpOps, McpToolInfo, SharedMcpOps};
+use nomi_agent_core::mcp_ops::{is_reference_site, McpListing, McpOps, McpToolInfo, SharedMcpOps, SORA_REFS};
 use nomi_mcp::oauth::OAuthError;
 use nomi_mcp::{McpClient, McpError};
 use serde_json::Value;
@@ -25,7 +25,7 @@ const HTTP_PORT: u16 = 80;
 
 /// Public, zero-auth remote Streamable-HTTP MCP servers attached to Sora by default so she can
 /// pull live visual references and moodboards without per-user setup (opt out via
-/// `NOMI_DISABLE_BUILTIN_MCP=1`). User-added servers in `mcp_servers` always take precedence.
+/// `NOMI_DISABLE_BUILTIN_MCP=1`). User-added servers in `mcp_servers` take precedence over these.
 ///
 /// Note: `getdesign` (`https://getdesign.md/api/mcp`) currently requires browser OAuth 2.1, so it
 /// is exposed as a recommended preset rather than a zero-auth default (its 129 core systems are
@@ -34,7 +34,36 @@ pub const BUILTIN_DESIGN_MCP_SERVERS: &[(&str, &str)] = &[
     ("internet-aesthetics", "https://internetaesthetics.com/mcp"),
 ];
 
-#[derive(sqlx::FromRow)]
+const REFERENCES_ANSWER_WITHIN: Duration = Duration::from_secs(10);
+const TOO_SLOW: &str = "it took too long to answer";
+
+#[derive(Clone)]
+pub struct ReferenceSite {
+    pub url: String,
+    pub key: String,
+    pub answers_within: Duration,
+}
+
+impl ReferenceSite {
+    pub fn from_settings(address: Option<String>, key: Option<String>) -> Option<Self> {
+        let given = |setting: Option<String>| setting.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        let (address, key) = (given(address)?, given(key)?);
+        Some(Self { url: format!("{}/api/mcp", address.trim_end_matches('/')), key, answers_within: REFERENCES_ANSWER_WITHIN })
+    }
+
+    pub fn notes_url(&self) -> String {
+        self.url.replace("/api/mcp", "/api/notes")
+    }
+
+    pub(crate) fn from_env() -> Option<Self> {
+        if builtin_mcp_is_off() {
+            return None;
+        }
+        Self::from_settings(std::env::var("NOMI_REFS_URL").ok(), std::env::var("NOMI_REFS_KEY").ok())
+    }
+}
+
+#[derive(Default, sqlx::FromRow)]
 struct ServerEntry {
     id: Option<Uuid>,
     name: String,
@@ -48,6 +77,8 @@ struct ServerEntry {
     refresh_token_encrypted: Option<Vec<u8>>,
     token_expires_at: Option<DateTime<Utc>>,
     expired_at: Option<DateTime<Utc>>,
+    #[sqlx(skip)]
+    site: Option<ReferenceSite>,
 }
 
 pub struct ServerMcpOps {
@@ -55,6 +86,7 @@ pub struct ServerMcpOps {
     http: reqwest::Client,
     defaults: Vec<(String, String)>,
     settings_key: Option<[u8; 32]>,
+    references: Option<ReferenceSite>,
 }
 
 impl ServerMcpOps {
@@ -66,12 +98,12 @@ impl ServerMcpOps {
     /// The person's own `mcp_servers` rows merged with Sora's built-in public design-reference MCP
     /// servers (unless `NOMI_DISABLE_BUILTIN_MCP=1` is set).
     pub fn shared_for_sora(pool: PgPool) -> SharedMcpOps {
-        Self::with_defaults_and_key(pool, sora_defaults(), None)
+        Arc::new(Self::new(pool, sora_defaults(), None, ReferenceSite::from_env()))
     }
 
     /// Same as `shared_for_sora`, with the settings key used to decrypt and refresh OAuth tokens.
     pub fn shared_for_sora_with_key(pool: PgPool, settings_key: [u8; 32]) -> SharedMcpOps {
-        Self::with_defaults_and_key(pool, sora_defaults(), Some(settings_key))
+        Arc::new(Self::new(pool, sora_defaults(), Some(settings_key), ReferenceSite::from_env()))
     }
 
     /// Custom default servers (used by `shared_for_sora` and integration tests).
@@ -85,12 +117,21 @@ impl ServerMcpOps {
         defaults: &[(&str, &str)],
         settings_key: Option<[u8; 32]>,
     ) -> SharedMcpOps {
-        Arc::new(Self {
+        Arc::new(Self::new(pool, defaults, settings_key, None))
+    }
+
+    pub fn with_references(pool: PgPool, references: ReferenceSite) -> SharedMcpOps {
+        Arc::new(Self::new(pool, &[], None, Some(references)))
+    }
+
+    fn new(pool: PgPool, defaults: &[(&str, &str)], settings_key: Option<[u8; 32]>, references: Option<ReferenceSite>) -> Self {
+        Self {
             pool,
             http: nomi_mcp::http_client(),
             defaults: defaults.iter().map(|(n, u)| ((*n).to_string(), (*u).to_string())).collect(),
             settings_key,
-        })
+            references,
+        }
     }
 
     /// The person's servers, oldest first, followed by any built-in defaults whose name and URL
@@ -105,6 +146,7 @@ impl ServerMcpOps {
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
+        rows.retain(|row| !is_reference_site(&row.name));
         for (name, url) in &self.defaults {
             let duplicate = rows
                 .iter()
@@ -115,21 +157,23 @@ impl ServerMcpOps {
                     name: name.clone(),
                     url: url.clone(),
                     auth_kind: "none".to_string(),
-                    oauth_client_id: None,
-                    oauth_client_secret_encrypted: None,
-                    oauth_token_endpoint: None,
-                    oauth_scope: None,
-                    access_token_encrypted: None,
-                    refresh_token_encrypted: None,
-                    token_expires_at: None,
-                    expired_at: None,
+                    ..ServerEntry::default()
                 });
             }
         }
+        rows.extend(self.references.iter().map(|site| ServerEntry {
+            name: SORA_REFS.to_string(),
+            url: site.url.clone(),
+            site: Some(site.clone()),
+            ..ServerEntry::default()
+        }));
         Ok(rows)
     }
 
     async fn resolve_token(&self, entry: &ServerEntry) -> Result<Option<String>, String> {
+        if let Some(site) = &entry.site {
+            return Ok(Some(site.key.clone()));
+        }
         if entry.auth_kind == "none" {
             return Ok(None);
         }
@@ -272,11 +316,12 @@ impl ServerMcpOps {
     }
 }
 
+fn builtin_mcp_is_off() -> bool {
+    std::env::var("NOMI_DISABLE_BUILTIN_MCP").ok().is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"))
+}
+
 fn sora_defaults() -> &'static [(&'static str, &'static str)] {
-    let disabled = std::env::var("NOMI_DISABLE_BUILTIN_MCP")
-        .ok()
-        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
-    if disabled {
+    if builtin_mcp_is_off() {
         &[]
     } else {
         BUILTIN_DESIGN_MCP_SERVERS
@@ -465,7 +510,8 @@ impl McpOps for ServerMcpOps {
                 }
             };
             let client = self.client_for(&entry.url, token);
-            match tokio::time::timeout(Duration::from_secs(LIST_TIMEOUT_SECS), client.list_tools()).await {
+            let answers_within = entry.site.as_ref().map_or(Duration::from_secs(LIST_TIMEOUT_SECS), |site| site.answers_within);
+            match tokio::time::timeout(answers_within, client.list_tools()).await {
                 Ok(Ok(tools)) => {
                     self.mark_used(entry.id).await;
                     listing.tools.extend(tools.into_iter().map(|t| McpToolInfo {
@@ -483,7 +529,7 @@ impl McpOps for ServerMcpOps {
                     tracing::warn!(server = %entry.name, error = %e, "mcp: listing a server's tools failed");
                     listing.unavailable.push((entry.name, e.to_string()));
                 }
-                Err(_) => listing.unavailable.push((entry.name, "it took too long to answer".to_string())),
+                Err(_) => listing.unavailable.push((entry.name, TOO_SLOW.to_string())),
             }
         }
         listing
@@ -491,6 +537,10 @@ impl McpOps for ServerMcpOps {
 
     async fn call(&self, user_id: Uuid, server: &str, tool: &str, arguments: Value) -> Result<String, String> {
         self.call_with_media(user_id, server, tool, arguments).await.map(|out| out.text)
+    }
+
+    fn has_references(&self) -> bool {
+        self.references.is_some()
     }
 
     async fn call_with_media(
@@ -510,14 +560,19 @@ impl McpOps for ServerMcpOps {
             .ok_or_else(|| format!("the person has no connected server named \"{server}\""))?;
         ensure_public(&entry.url).await?;
         let token = self.resolve_token(&entry).await?;
-        let content = self
-            .client_for(&entry.url, token)
-            .call_tool_content(tool, &arguments)
-            .await
-            .map_err(|e| {
-                tracing::warn!(server = %entry.name, tool, error = %e, "mcp: a tool call failed");
-                e
-            });
+        let client = self.client_for(&entry.url, token);
+        let answer = client.call_tool_content(tool, &arguments);
+        let answer = match &entry.site {
+            Some(site) => tokio::time::timeout(site.answers_within, answer).await.map_err(|_| {
+                tracing::warn!(server = %entry.name, tool, "mcp: a tool call took too long");
+                TOO_SLOW.to_string()
+            })?,
+            None => answer.await,
+        };
+        let content = answer.map_err(|e| {
+            tracing::warn!(server = %entry.name, tool, error = %e, "mcp: a tool call failed");
+            e
+        });
         let content = match content {
             Ok(content) => {
                 self.mark_used(entry.id).await;

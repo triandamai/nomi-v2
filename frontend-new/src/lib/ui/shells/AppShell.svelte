@@ -1,5 +1,8 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import type { Snippet } from 'svelte';
+	import { quintOut } from 'svelte/easing';
+	import ShellMain from './ShellMain.svelte';
 
 	type Props = {
 		railOpen?: boolean;
@@ -11,7 +14,8 @@
 		rail?: Snippet;
 		topbar?: Snippet;
 		bottomBar?: Snippet;
-		children: Snippet;
+		stage?: Snippet;
+		children?: Snippet;
 	};
 
 	let {
@@ -24,8 +28,22 @@
 		rail,
 		topbar,
 		bottomBar,
+		stage,
 		children,
 	}: Props = $props();
+
+	const RAIL_MS = 280;
+
+	function slideRail(node: HTMLElement) {
+		const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const width = node.offsetWidth;
+		const floats = getComputedStyle(node).position === 'fixed';
+		return {
+			duration: still ? 0 : RAIL_MS,
+			easing: quintOut,
+			css: (shown: number) => (floats ? `opacity: ${shown}; transform: translateX(${(shown - 1) * 24}px)` : `width: ${shown * width}px`),
+		};
+	}
 </script>
 
 <div class="as-root">
@@ -37,17 +55,16 @@
 	{/if}
 	{#if rail && railOpen}
 		<div class="as-scrim" role="presentation" onpointerdown={() => onBackdropClick?.()}></div>
-		<nav class="as-rail" aria-label={railLabel}>
-			{@render rail()}
+		<nav class="as-rail" aria-label={railLabel} transition:slideRail>
+			<div class="as-rail-body">{@render rail()}</div>
 		</nav>
 	{/if}
 	<div class="as-stage" data-rail={railOpen}>
-		{#if topbar}
-			{@render topbar()}
+		{#if stage}
+			{@render stage()}
+		{:else if children}
+			<ShellMain {topbar}>{@render children()}</ShellMain>
 		{/if}
-		<main id="nv-shell-main" tabindex="-1" class="as-main">
-			{@render children()}
-		</main>
 	</div>
 	{#if bottomBar}
 		<div class="as-bottom">
@@ -76,7 +93,7 @@
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		text-decoration: none;
 		transform: translateY(-200%);
 	}
@@ -97,9 +114,15 @@
 	}
 
 	.as-rail {
-		display: flex;
 		width: 256px;
 		flex-shrink: 0;
+		overflow: clip;
+	}
+
+	.as-rail-body {
+		display: flex;
+		width: 256px;
+		height: 100%;
 		flex-direction: column;
 		padding-block: var(--nv-shell-inset);
 		padding-inline-end: 6px;
@@ -115,22 +138,25 @@
 		margin-block: var(--nv-shell-inset);
 		margin-inline-end: var(--nv-shell-inset);
 		border-radius: var(--nv-r-lg);
-		border: 1px solid transparent;
+		border: 0;
 		background: var(--nv-bg);
 		box-shadow: var(--nv-panel-shadow);
+	}
+
+	@media (forced-colors: active) {
+		.as-stage {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.as-stage[data-rail='false'] {
 		margin-inline-start: var(--nv-shell-inset);
 	}
 
-	.as-main {
-		display: flex;
-		min-height: 0;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		overflow: hidden;
+	@media (prefers-reduced-motion: no-preference) {
+		.as-stage {
+			transition: margin-inline-start var(--nv-dur-menu) var(--nv-ease-out);
+		}
 	}
 
 	.as-bottom,
@@ -145,8 +171,7 @@
 			inset: 0;
 			left: 54px;
 			z-index: 55;
-			background: oklch(0 0 0 / 0.36);
-			backdrop-filter: blur(2px);
+			background: var(--nv-scrim);
 		}
 
 		.as-rail {

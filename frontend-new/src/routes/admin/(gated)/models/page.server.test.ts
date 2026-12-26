@@ -33,6 +33,32 @@ describe('models', () => {
 		]);
 	});
 
+	it('changes what Sora designs with and what reads pictures for her', async () => {
+		const { api, event } = run({ design_id: 'm1', was_design: '', design_pictures_id: 'm4', was_design_pictures: 'm2' });
+		expect(await actions.roles(event)).toMatchObject({ action: 'roles', ok: true });
+		expect(sent(api)).toEqual([
+			['PUT', '/api/admin/settings/llm/design-model', { id: 'm1' }],
+			['PUT', '/api/admin/settings/llm/design-pictures-model', { id: 'm4' }],
+		]);
+	});
+
+	it('tests a picture with the model picked for Sora, or the one that reads files', async () => {
+		const answer = () => json({ result: 'reads', said: 'Green, black, yellow' });
+		const picked = run({ design_pictures_id: 'm4', files_id: 'm2' }, answer);
+		expect(await actions.testPicture(picked.event)).toMatchObject({ action: 'testPicture', ok: true, data: { result: 'reads' } });
+		expect(sent(picked.api)).toEqual([['POST', '/api/admin/settings/llm/models/m4/test-picture', undefined]]);
+
+		const fallback = run({ design_pictures_id: '', files_id: 'm2' }, answer);
+		await actions.testPicture(fallback.event);
+		expect(sent(fallback.api)).toEqual([['POST', '/api/admin/settings/llm/models/m2/test-picture', undefined]]);
+	});
+
+	it('asks for a model before testing a picture', async () => {
+		const { api, event } = run({ design_pictures_id: '', files_id: '' });
+		expect(await actions.testPicture(event)).toMatchObject({ status: 400, data: { action: 'testPicture' } });
+		expect(api.calls).toHaveLength(0);
+	});
+
 	it('stops at the first role the backend refuses, with its reason', async () => {
 		const { api, event } = run({ default_id: 'm2', was_default: 'm1', files_id: 'm4', was_files: '', coding_id: '', was_coding: '' }, () => json({ error: 'that model is switched off' }, 400));
 		expect(await actions.roles(event)).toMatchObject({ status: 400, data: { action: 'roles', problem: { message: 'that model is switched off' } } });

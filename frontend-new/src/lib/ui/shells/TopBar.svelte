@@ -108,7 +108,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 14px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 	}
 
 	.tb-sub {

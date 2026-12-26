@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-llm = { path = "../nomi-llm" }
+nomi-realtime = { path = "../nomi-realtime" }
 nomi-render = { path = "../nomi-render" }
 nomi-storage = { path = "../nomi-storage" }
 nomi-tools-images = { path = "../nomi-tools-images" }
@@ -22,10 +23,12 @@ ttf-parser = "0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+nomi-embedding = { path = "../nomi-embedding" }
+rumqttc = "0.25.1"
 wiremock = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }

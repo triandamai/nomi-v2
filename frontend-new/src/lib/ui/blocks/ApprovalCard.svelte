@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUpRight, Check, X } from '@lucide/svelte';
+	import { ArrowUpRight, Check, Eye, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -24,12 +24,16 @@
 		busy?: boolean;
 		approveLabel?: string;
 		denyLabel?: string;
+		reviewLabel?: string;
+		approveAriaLabel?: string;
+		denyAriaLabel?: string;
 		detailsLabel?: string;
 		statusLabel?: string;
 		resultLabel?: string;
 		rememberedLabel?: string;
 		onApprove?: () => void;
 		onDeny?: () => void;
+		onReview?: () => void;
 		class?: string;
 	};
 
@@ -46,12 +50,16 @@
 		busy = false,
 		approveLabel = 'Approve',
 		denyLabel = 'Decline',
+		reviewLabel = 'Review in preview',
+		approveAriaLabel,
+		denyAriaLabel,
 		detailsLabel = 'Review',
 		statusLabel,
 		resultLabel = 'Open result',
 		rememberedLabel = 'Saved for next time',
 		onApprove,
 		onDeny,
+		onReview,
 		class: className = '',
 	}: Props = $props();
 
@@ -122,12 +130,18 @@
 	{#if status === 'pending' || decidedAt || remembered || resultUrl}
 		<footer class="ap-foot">
 			{#if status === 'pending'}
-				<div class="ap-actions">
-					<Button variant="secondary" size="sm" disabled={busy} onclick={() => onDeny?.()}>
+				<div class="ap-actions" data-has-review={onReview ? 'true' : undefined}>
+					<Button variant="secondary" size="sm" disabled={busy} ariaLabel={denyAriaLabel} onclick={() => onDeny?.()}>
 						<Icon icon={X} size={13} />
 						<span>{denyLabel}</span>
 					</Button>
-					<Button variant="primary" size="sm" loading={busy} onclick={() => onApprove?.()}>
+					{#if onReview}
+						<Button variant="secondary" size="sm" disabled={busy} onclick={() => onReview?.()}>
+							<Icon icon={Eye} size={13} />
+							<span>{reviewLabel}</span>
+						</Button>
+					{/if}
+					<Button variant="primary" size="sm" loading={busy} ariaLabel={approveAriaLabel} class="ap-primary" onclick={() => onApprove?.()}>
 						<Icon icon={Check} size={13} />
 						<span>{approveLabel}</span>
 					</Button>
@@ -163,10 +177,15 @@
 	</dl>
 	{#snippet footer()}
 		{#if status === 'pending'}
-			<Button variant="secondary" size="sm" disabled={busy} onclick={() => { detailOpen = false; onDeny?.(); }}>
+			<Button variant="secondary" size="sm" disabled={busy} ariaLabel={denyAriaLabel} onclick={() => { detailOpen = false; onDeny?.(); }}>
 				{denyLabel}
 			</Button>
-			<Button variant="primary" size="sm" loading={busy} onclick={() => { detailOpen = false; onApprove?.(); }}>
+			{#if onReview}
+				<Button variant="secondary" size="sm" disabled={busy} onclick={() => { detailOpen = false; onReview?.(); }}>
+					{reviewLabel}
+				</Button>
+			{/if}
+			<Button variant="primary" size="sm" loading={busy} ariaLabel={approveAriaLabel} onclick={() => { detailOpen = false; onApprove?.(); }}>
 				{approveLabel}
 			</Button>
 		{/if}
@@ -221,7 +240,7 @@
 	.ap-title {
 		margin: 0;
 		font-size: var(--nv-text-title);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--nv-text);
@@ -328,8 +347,10 @@
 
 	.ap-actions {
 		display: flex;
+		flex-wrap: wrap;
 		flex-shrink: 0;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 8px;
 		margin-inline-start: auto;
 	}
@@ -383,10 +404,19 @@
 			margin-inline-start: 0;
 		}
 
+		.ap-actions[data-has-review='true'] :global(.ap-primary) {
+			grid-column: 1 / -1;
+		}
+
 		.ap-actions :global(.nv-btn) {
+			min-width: 0;
 			min-height: 44px;
+			padding-inline: 10px;
 			font-size: var(--nv-text-control);
 			border-radius: var(--nv-r-md);
+			white-space: normal;
+			line-height: 1.25;
+			text-align: center;
 		}
 	}
 </style>

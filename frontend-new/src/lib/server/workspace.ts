@@ -1,9 +1,10 @@
 import { isRedirect } from '@sveltejs/kit';
+import { m } from '$lib/paraglide/messages';
 import type { ContainerUsage, DatabaseTable, IssueBoard, DeployOverview, ExportSummary, ProjectShowcase, DomainAnswer, MetricsRange, ProjectDetail, ProjectDomain, ProjectList, ProjectMembers, ProjectMetrics, ProjectSecrets, QueryResult, SandboxLogs, SandboxStatus } from '$lib/adapters/api';
 import { apiFetch, type ApiEvent } from './api';
 import { readTable } from '$lib/projects/database';
 import type { OwnDomain } from '$lib/projects/domains';
-import type { PublishRequestRow, QueuedAsk } from '$lib/projects/asks';
+import type { AskQueue, PublishRequestRow } from '$lib/projects/asks';
 
 // A project's workspace on the server: the project (its files and chat), where it's live (the
 // list carries the address; the project itself doesn't), and finding a project by its chat.
@@ -53,10 +54,12 @@ async function post(event: ApiEvent, path: string, body?: unknown): Promise<Sent
 		if (isRedirect(error)) throw error;
 		return { ok: false, status: 503, message: '' };
 	}
-	let message = (await response.text()).trim().slice(0, 300);
+	const said = (await response.text()).trim();
+	let message = said.slice(0, 300);
 	try {
-		const parsed = JSON.parse(message);
-		if (typeof parsed?.message === 'string') message = parsed.message;
+		const parsed = JSON.parse(said);
+		if (parsed?.error === 'check_failed') message = m.publish_not_safe();
+		else if (typeof parsed?.message === 'string') message = parsed.message;
 		else if (typeof parsed?.error === 'string') message = parsed.error;
 	} catch {}
 	return response.ok ? { ok: true } : { ok: false, status: response.status, message };
@@ -174,6 +177,23 @@ export async function runDatabaseQuery(
 
 export const retryRelaySetup = (event: ApiEvent, id: string, source: 'development' | 'production') =>
 	send(event, `/api/projects/${encodeURIComponent(id)}/relay/retry?source=${source}`, 'POST');
+
+export type AutoconfigDevDbOutcome =
+	| { ok: true; connected: boolean; already_connected: boolean; url: string }
+	| { ok: false; status: number; message: string };
+
+export async function autoconfigDevDatabase(event: ApiEvent, id: string): Promise<AutoconfigDevDbOutcome> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, `/api/projects/${encodeURIComponent(id)}/relay/autoconfig`, { method: 'POST' });
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	const data = (await response.json()) as { connected: boolean; already_connected: boolean; url: string };
+	return { ok: true, ...data };
+}
 
 /** A workspace a project can move to (`/transfer/orgs?q=`); never the one it's in, nor a personal one. */
 export type TransferTarget = { id: string; name: string; is_personal: boolean; owner_name: string | null; my_role: string | null };
@@ -302,15 +322,15 @@ async function chatOf(event: ApiEvent, id: string): Promise<string | null> {
 }
 
 /** The asks waiting or running in the project's chat, in the order they'll be answered; null where it can't be read. */
-export async function loadQueue(event: ApiEvent, id: string): Promise<{ asks: QueuedAsk[] } | null> {
+export async function loadQueue(event: ApiEvent, id: string): Promise<AskQueue | null> {
 	const session = await chatOf(event, id);
 	if (!session) return null;
 	const response = await call(event, `/api/sessions/${encodeURIComponent(session)}/queue`);
-	return response.ok ? ((await response.json()) as { asks: QueuedAsk[] }) : null;
+	return response.ok ? ((await response.json()) as AskQueue) : null;
 }
 
 /** Answers this waiting ask next; the line as it is now, or why not. */
-export async function moveFirst(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & { asks: QueuedAsk[] }) | Exclude<Sent, { ok: true }>> {
+export async function moveFirst(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & AskQueue) | Exclude<Sent, { ok: true }>> {
 	const session = await chatOf(event, id);
 	if (!session) return { ok: false, status: 404, message: '' };
 	let response: Response;
@@ -321,11 +341,11 @@ export async function moveFirst(event: ApiEvent, id: string, jobId: string): Pro
 		return { ok: false, status: 503, message: '' };
 	}
 	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
-	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
+	return { ok: true, ...((await response.json()) as AskQueue) };
 }
 
 /** Removes a waiting ask from the line; the line as it is now, or why not. */
-export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & { asks: QueuedAsk[] }) | Exclude<Sent, { ok: true }>> {
+export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & AskQueue) | Exclude<Sent, { ok: true }>> {
 	const session = await chatOf(event, id);
 	if (!session) return { ok: false, status: 404, message: '' };
 	let response: Response;
@@ -336,7 +356,7 @@ export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string
 		return { ok: false, status: 503, message: '' };
 	}
 	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
-	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
+	return { ok: true, ...((await response.json()) as AskQueue) };
 }
 
 /** The project's requests to publish, open ones first; null where they can't be read. */
@@ -464,5 +484,24 @@ export async function saveProjectSeo(
 	const response = await apiFetch(event, `${at(id)}/seo`, { method: 'PUT', body: JSON.stringify(seo) });
 	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
 	return { ok: true, seo: (await response.json()) as import('$lib/adapters/api').ProjectSeo };
+}
+
+export async function loadProjectBranding(
+	event: ApiEvent,
+	id: string,
+): Promise<{ ok: true; data: import('$lib/adapters/api').ProjectBrandingResponse } | { ok: false; status: number; message: string }> {
+	const response = await call(event, `${at(id)}/branding`);
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
+	return { ok: true, data: (await response.json()) as import('$lib/adapters/api').ProjectBrandingResponse };
+}
+
+export async function saveProjectBranding(
+	event: ApiEvent,
+	id: string,
+	input: import('$lib/adapters/api').ProjectSeoInput,
+): Promise<{ ok: true; data: import('$lib/adapters/api').ProjectBrandingResponse } | { ok: false; status: number; message: string }> {
+	const response = await apiFetch(event, `${at(id)}/branding`, { method: 'PUT', body: JSON.stringify(input) });
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
+	return { ok: true, data: (await response.json()) as import('$lib/adapters/api').ProjectBrandingResponse };
 }
 

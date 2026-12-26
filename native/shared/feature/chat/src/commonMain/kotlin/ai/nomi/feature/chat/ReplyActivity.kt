@@ -199,6 +199,7 @@ fun phaseActivity(phase: String, detail: String?): String = when (phase) {
     "calling_tool" -> detail?.let(::toolActivity) ?: "using a tool"
     "running_command" -> detail?.let { "running $it" } ?: "running a command"
     "retrying" -> "trying again"
+    "slow" -> "still working on it"
     else -> "working"
 }
 

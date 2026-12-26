@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use nomi_sandbox::{PreviewUrl, ProcessHandle, SandboxError, SandboxId};
+use nomi_sandbox::{PreviewUrl, ProcessHandle, SandboxError, SandboxId, SandboxProvider};
 use uuid::Uuid;
 
 use crate::sandbox_steps::ServerSteps;
@@ -40,14 +40,20 @@ const LAST_ANSWER_CODE: u16 = 499;
 const STATIC_STACK: &str = "static";
 
 /// The command that serves a stack in development on `DEV_PORT`: `npm run dev` for the Vite and Astro stacks. `--strictPort` makes Vite fail
-/// rather than hop to the next port when a stale server still holds this one.
+/// rather than hop to the next port when a stale server still holds this one. Vite refuses a host it
+/// doesn't know; a private workspace's is named here, so a project made before it had one still opens.
 fn dev_command(stack: &str) -> String {
     if stack == STATIC_STACK {
         format!("npx --yes serve -l {DEV_PORT} .")
     } else {
-        format!("npm run dev -- --host 0.0.0.0 --port {DEV_PORT} --strictPort")
+        format!("{ALLOWED_HOST}={PRIVATE_HOSTS} npm run dev -- --host 0.0.0.0 --port {DEV_PORT} --strictPort")
     }
 }
+/// Vite's own setting for one more host than its config lists.
+const ALLOWED_HOST: &str = "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS";
+/// Fly Sprites' addresses.
+const PRIVATE_HOSTS: &str = ".sprites.app";
+
 /// What npm says when a dependency is built for another machine than the sandbox's.
 const WRONG_PLATFORM: &str = "EBADPLATFORM";
 
@@ -142,6 +148,18 @@ fn answered(stdout: &str) -> bool {
     stdout.trim().trim_matches('\'').parse::<u16>().map(|c| (FIRST_ANSWER_CODE..=LAST_ANSWER_CODE).contains(&c)).unwrap_or(false)
 }
 
+pub(crate) async fn install(provider: &dyn SandboxProvider, sandbox: &SandboxId) -> Result<(), DevServerError> {
+    let mut done = provider.exec(sandbox, &install_command(false), INSTALL_TIMEOUT).await?;
+    if needs_forced_install(done.exit_code, &format!("{}{}", done.stdout, done.stderr)) {
+        done = provider.exec(sandbox, &install_command(true), INSTALL_TIMEOUT).await?;
+    }
+    match done.exit_code {
+        Some(0) => Ok(()),
+        Some(code) => Err(DevServerError::Install(format!("npm install exited with {code}: {}", tail(&format!("{}{}", done.stdout, done.stderr))))),
+        None => Err(DevServerError::Install("npm install timed out".to_string())),
+    }
+}
+
 impl ServerSteps {
     /// Install what the project needs, start its dev server, wait until it answers and return the
     /// address its port is served at.
@@ -154,11 +172,16 @@ impl ServerSteps {
         } else {
             None
         };
+        let clickable = crate::sandbox_canvas::place(self.provider.as_ref(), sandbox).await;
         if stack != STATIC_STACK {
             self.install_if_needed(project_id, sandbox).await?;
         }
         self.stop_previous(project_id, sandbox).await?;
-        let handle = self.provider.exec_detached(sandbox, &start_command(&preview_env(access.as_ref()), &stack)).await?;
+        let mut env = preview_env(access.as_ref());
+        if clickable {
+            env.push(("NODE_OPTIONS", crate::sandbox_canvas::NODE_OPTIONS.to_string()));
+        }
+        let handle = self.provider.exec_detached(sandbox, &start_command(&env, &stack)).await?;
         {
             let mut conn = self.pool.acquire().await?;
             store::record_dev_server(&mut conn, project_id, &sandbox.0, Some(&handle.process_id)).await?;
@@ -229,17 +252,7 @@ impl ServerSteps {
         if has_modules && stored.as_deref() == Some(stamp.as_str()) {
             return Ok(false);
         }
-        let mut done = self.provider.exec(sandbox, &install_command(false), INSTALL_TIMEOUT).await?;
-        if needs_forced_install(done.exit_code, &format!("{}{}", done.stdout, done.stderr)) {
-            done = self.provider.exec(sandbox, &install_command(true), INSTALL_TIMEOUT).await?;
-        }
-        if done.exit_code != Some(0) {
-            let why = match done.exit_code {
-                Some(code) => format!("npm install exited with {code}: {}", tail(&format!("{}{}", done.stdout, done.stderr))),
-                None => "npm install timed out".to_string(),
-            };
-            return Err(DevServerError::Install(why));
-        }
+        install(self.provider.as_ref(), sandbox).await?;
         sqlx::query("UPDATE project_sandboxes SET deps_hash = $3 WHERE project_id = $1 AND sandbox_id = $2").bind(project_id).bind(&sandbox.0).bind(&stamp).execute(&self.pool).await?;
         Ok(true)
     }
@@ -325,6 +338,13 @@ mod tests {
         }
         let names: Vec<&str> = preview_env(None).iter().map(|(k, _)| *k).collect();
         assert_eq!(names, vec!["NOMI_PREVIEW", "NODE_NO_WARNINGS"]);
+    }
+
+    #[test]
+    fn vite_answers_at_a_private_workspaces_address_whatever_the_project_lists() {
+        let command = start_command(&preview_env(None), "react");
+        assert!(command.contains(" __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.sprites.app npm run dev -- "), "{command}");
+        assert!(!start_command(&preview_env(None), STATIC_STACK).contains("__VITE"));
     }
 
     #[test]

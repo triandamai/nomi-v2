@@ -45,7 +45,7 @@ async fn a_summarised_chat_is_sent_as_its_summary_and_the_newest_messages(pool: 
     sqlx::query("UPDATE messages SET summarized_by = $2 WHERE id = ANY($1)").bind(&ids[..2]).bind(summary).execute(&pool).await.unwrap();
 
     let mut conn = pool.acquire().await.unwrap();
-    let history = nomi_turn::fetch_recent_messages(&mut conn, session_id).await.unwrap();
+    let history = nomi_turn::fetch_recent_messages(&mut conn, session_id, None).await.unwrap();
     let text: String = history
         .iter()
         .flat_map(|m| m.content.iter())

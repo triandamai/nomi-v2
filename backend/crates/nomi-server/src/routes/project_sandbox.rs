@@ -85,22 +85,36 @@ pub struct SandboxResponse {
     pub phase: &'static str,
     /// Only while the sandbox is running.
     pub preview_url: Option<String>,
+    /// Opens the preview through Nomi (`routes::sandbox_preview`) when `preview_url` is private to
+    /// the provider; without it the address is opened as it is.
+    pub preview_grant: Option<String>,
     pub error: Option<String>,
     /// Whether there is a build to preview (`BuildState::ready_to_preview`). Until then the page
     /// starts neither the sandbox nor the browser's runtime.
     pub preview_ready: bool,
+    pub starter: bool,
+    pub preview_version: Option<i64>,
+    pub preview_ok: Option<bool>,
 }
 
-async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+/// The project's sandbox as `user_id` sees it; 404 for someone who can't open the project.
+pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+    load_project(state, project_id, user_id).await?;
     let config = sandbox_config().await;
-    let (found, preview_ready) = {
+    let (found, preview_ready, starter) = {
         let mut conn = state.pool.acquire().await.map_err(internal)?;
         let found = availability(&mut conn, project_id, Some(user_id), config.as_ref()).await.map_err(internal)?;
         let ready = match &found {
             Some(_) => nomi_agent_coding::runtime::build_state(&mut conn, project_id).await.map_err(internal)?.ready_to_preview(),
             None => false,
         };
-        (found, ready)
+        let starter = sqlx::query_scalar("SELECT template IS NOT NULL AND version = 0 FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(internal)?
+            .unwrap_or(false);
+        (found, ready, starter)
     };
     let Availability { runtime, status, available, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
     let sandbox_state = status.as_ref().map_or(SandboxState::None, |s| s.state);
@@ -122,25 +136,40 @@ async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<S
         available,
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
+        preview_grant: preview_url
+            .as_ref()
+            .filter(|_| super::sandbox_preview::is_private(config.as_ref()))
+            .map(|_| super::sandbox_preview::mint_grant(&state.settings_key, project_id, user_id, Utc::now().timestamp())),
         preview_url,
         error,
         preview_ready,
+        starter,
+        preview_version: status.as_ref().filter(|_| running).and_then(|s| s.answered_version),
+        preview_ok: status.as_ref().filter(|_| running).and_then(|s| s.answered_ok),
     })
 }
 
 /// `GET /api/projects/:id/sandbox`
 pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
-    load_project(&state, project_id, claims.sub).await?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
+}
+
+/// Asks the reconciler for a running sandbox with a preview. The caller has checked that it may
+/// be used now (`SandboxResponse::available` and `preview_ready`).
+pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx::Error> {
+    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
+    let mut conn = state.pool.acquire().await?;
+    store::want_running(&mut conn, project_id, provider).await?;
+    // A running sandbox whose preview failed: try the preview again.
+    store::retry_preview(&mut conn, project_id).await
 }
 
 /// `POST /api/projects/:id/sandbox/start`: asks for the sandbox to be running. Answers 409 when
 /// the project doesn't use a sandbox or the sandbox can't be used now (switch off, not in the
 /// rollout, cooling down); nothing is started then.
 pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
-    let (runtime, _) = load_project(&state, project_id, claims.sub).await?;
     let current = describe(&state, project_id, claims.sub).await?;
-    if runtime != RUNTIME_SANDBOX {
+    if current.runtime != RUNTIME_SANDBOX {
         return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
     }
     if !current.available {
@@ -150,12 +179,7 @@ pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): Au
     if !current.preview_ready {
         return Ok(Json(current));
     }
-    let mut conn = state.pool.acquire().await.map_err(internal)?;
-    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
-    store::want_running(&mut conn, project_id, provider).await.map_err(internal)?;
-    // A running sandbox whose preview failed: try the preview again.
-    store::retry_preview(&mut conn, project_id).await.map_err(internal)?;
-    drop(conn);
+    wake(&state, project_id).await.map_err(internal)?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
 

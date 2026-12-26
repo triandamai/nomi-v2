@@ -31,6 +31,40 @@ const BUILD_WORK_DIR: &str = "/tmp/nomi-cf-build";
 const BUILD_OUT_TAR: &str = "/tmp/nomi-cf-out.tar.gz";
 const DEFAULT_RUNNER_AUTO_STOP_SECS: u64 = 3600;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PackageManager {
+    Npm,
+    Pnpm,
+    Yarn,
+}
+
+fn package_manager(files: &[(String, Vec<u8>)]) -> PackageManager {
+    let has = |lock: &str| files.iter().any(|(path, _)| path.trim_start_matches('/') == lock);
+    if has("pnpm-lock.yaml") {
+        PackageManager::Pnpm
+    } else if has("yarn.lock") {
+        PackageManager::Yarn
+    } else {
+        PackageManager::Npm
+    }
+}
+
+fn install_command(files: &[(String, Vec<u8>)]) -> &'static str {
+    match package_manager(files) {
+        PackageManager::Npm if files.iter().any(|(path, _)| path.trim_start_matches('/') == "package-lock.json") => "npm ci --no-audit --no-fund",
+        PackageManager::Npm => "npm install --no-audit --no-fund",
+        PackageManager::Pnpm => "corepack pnpm install --frozen-lockfile",
+        PackageManager::Yarn => "corepack yarn install --immutable",
+    }
+}
+
+fn forced_install_command(files: &[(String, Vec<u8>)]) -> Option<&'static str> {
+    match package_manager(files) {
+        PackageManager::Npm => Some("npm install --force --no-audit --no-fund"),
+        PackageManager::Pnpm | PackageManager::Yarn => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BuildRequest {
     pub project_id: Uuid,
@@ -258,8 +292,51 @@ pub fn prepare_node_files(
     map.into_iter().collect()
 }
 
-/// Whether `files` represents a zero-build static site (stack is `"static"` and `package.json` has
-/// no `"build"` script).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TemplateValidationError {
+    #[error("production template is missing package.json")]
+    MissingPackageManifest,
+    #[error("production template has invalid package.json: {0}")]
+    InvalidPackageManifest(String),
+    #[error("production template is missing a build script")]
+    MissingBuildScript,
+    #[error("production template stack is unsupported: {0}")]
+    UnsupportedStack(String),
+    #[error("production template is missing index.html")]
+    MissingIndex,
+}
+
+/// Validate the existing scaffold contract before a production build is handed to a runner.
+/// Dependency versions remain those committed by the project; this only checks the build entry
+/// point and the stack names already supported by the repository.
+pub fn validate_production_template(
+    stack: &str,
+    files: &[(String, Vec<u8>)],
+) -> Result<(), TemplateValidationError> {
+    if stack == "static" {
+        return files.iter().any(|(path, _)| path.trim_start_matches('/') == "index.html")
+            .then_some(())
+            .ok_or(TemplateValidationError::MissingIndex);
+    }
+    if !matches!(stack, "sveltekit" | "react" | "vue" | "astro") {
+        return Err(TemplateValidationError::UnsupportedStack(stack.to_string()));
+    }
+    let package = files
+        .iter()
+        .find(|(path, _)| path.trim_start_matches('/') == "package.json")
+        .ok_or(TemplateValidationError::MissingPackageManifest)?;
+    let manifest: Value = serde_json::from_slice(&package.1)
+        .map_err(|error| TemplateValidationError::InvalidPackageManifest(error.to_string()))?;
+    let has_build = manifest
+        .pointer("/scripts/build")
+        .and_then(Value::as_str)
+        .is_some_and(|script| !script.trim().is_empty());
+    if !has_build {
+        return Err(TemplateValidationError::MissingBuildScript);
+    }
+    Ok(())
+}
+
 pub fn is_zero_build_static(stack: &str, files: &[(String, Vec<u8>)]) -> bool {
     if stack != "static" {
         return false;
@@ -383,7 +460,7 @@ async fn execute_sandbox_steps(
         let mut install = provider
             .exec(
                 sandbox_id,
-                &format!("cd {BUILD_WORK_DIR} && npm install --no-audit --no-fund"),
+                &format!("cd {BUILD_WORK_DIR} && {}", install_command(&req.files)),
                 req.timeout,
             )
             .await
@@ -391,16 +468,18 @@ async fn execute_sandbox_steps(
 
         let combined = format!("{}\n{}", install.stdout, install.stderr);
         if needs_forced_install(install.exit_code, &combined) {
-            install = provider
-                .exec(
-                    sandbox_id,
-                    &format!("cd {BUILD_WORK_DIR} && npm install --force --no-audit --no-fund"),
-                    req.timeout,
-                )
-                .await
-                .map_err(|e| {
-                    BuildError::Unavailable(format!("{runner_name} exec forced install failed: {e}"))
-                })?;
+            if let Some(command) = forced_install_command(&req.files) {
+                install = provider
+                    .exec(
+                        sandbox_id,
+                        &format!("cd {BUILD_WORK_DIR} && {command}"),
+                        req.timeout,
+                    )
+                    .await
+                    .map_err(|e| {
+                        BuildError::Unavailable(format!("{runner_name} exec forced install failed: {e}"))
+                    })?;
+            }
         }
 
         if install.exit_code != Some(0) {
@@ -553,7 +632,7 @@ async fn execute_node_sandbox_steps(
         let mut install = provider
             .exec(
                 sandbox_id,
-                &format!("cd {BUILD_WORK_DIR} && npm install --no-audit --no-fund"),
+                &format!("cd {BUILD_WORK_DIR} && {}", install_command(&req.files)),
                 req.timeout,
             )
             .await
@@ -561,16 +640,18 @@ async fn execute_node_sandbox_steps(
 
         let combined = format!("{}\n{}", install.stdout, install.stderr);
         if needs_forced_install(install.exit_code, &combined) {
-            install = provider
-                .exec(
-                    sandbox_id,
-                    &format!("cd {BUILD_WORK_DIR} && npm install --force --no-audit --no-fund"),
-                    req.timeout,
-                )
-                .await
-                .map_err(|e| {
-                    BuildError::Unavailable(format!("{runner_name} exec forced install failed: {e}"))
-                })?;
+            if let Some(command) = forced_install_command(&req.files) {
+                install = provider
+                    .exec(
+                        sandbox_id,
+                        &format!("cd {BUILD_WORK_DIR} && {command}"),
+                        req.timeout,
+                    )
+                    .await
+                    .map_err(|e| {
+                        BuildError::Unavailable(format!("{runner_name} exec forced install failed: {e}"))
+                    })?;
+            }
         }
 
         if install.exit_code != Some(0) {
@@ -939,6 +1020,7 @@ impl AppBuildRunner for FlyBuildRunner {
 pub struct ShipyardBuildRunner {
     pool: PgPool,
     http: reqwest::Client,
+    #[allow(dead_code)]
     shipyard: Option<ShipyardConfig>,
     settings_key: Option<[u8; 32]>,
     fixed_endpoint: Option<(String, String)>,
@@ -990,20 +1072,9 @@ impl ShipyardBuildRunner {
         {
             return Ok((url.trim_end_matches('/').to_string(), key));
         }
-        let Some(settings_key) = self.settings_key.as_ref() else {
-            return Err(BuildError::Unavailable(
-                "Shipyard build runner has no settings key to provision".to_string(),
-            ));
-        };
-        crate::shipyard_builder::ensure_endpoint(
-            &self.pool,
-            &self.http,
-            self.shipyard.as_ref(),
-            settings_key,
-            None,
-        )
-        .await
-        .map_err(BuildError::Unavailable)
+        Err(BuildError::Unavailable(
+            "Shipyard build runner endpoint not configured; falling back to Shipyard integration publish".to_string(),
+        ))
     }
 
     async fn invoke_build_tar(&self, req: &BuildRequest) -> Result<Vec<u8>, BuildError> {
@@ -1185,6 +1256,7 @@ impl RoutingBuildRunner {
     }
 
     pub async fn build_project(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
+        validate_production_template(&req.stack, &req.files).map_err(|error| BuildError::Unavailable(error.to_string()))?;
         if is_zero_build_static(&req.stack, &req.files) {
             let mut artifact = BuildArtifact::static_only(req.files.clone(), false)
                 .map_err(|e| BuildError::CompileFailed {
@@ -1242,6 +1314,7 @@ impl RoutingBuildRunner {
         &self,
         req: &BuildRequest,
     ) -> Result<FlyBuildArtifact, BuildError> {
+        validate_production_template(&req.stack, &req.files).map_err(|error| BuildError::Unavailable(error.to_string()))?;
         if is_zero_build_static(&req.stack, &req.files) {
             let mut artifact = FlyBuildArtifact::static_only(req.files.clone()).map_err(|e| {
                 BuildError::CompileFailed {
@@ -1305,6 +1378,27 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn production_template_validation_rejects_unsupported_and_incomplete_projects() {
+        let package = br#"{"scripts":{"build":"vite build"}}"#.to_vec();
+        assert!(validate_production_template("sveltekit", &[("package.json".into(), package)]).is_ok());
+        assert_eq!(validate_production_template("next", &[]), Err(TemplateValidationError::UnsupportedStack("next".into())));
+        assert_eq!(validate_production_template("react", &[("package.json".into(), b"{}".to_vec())]), Err(TemplateValidationError::MissingBuildScript));
+        assert_eq!(validate_production_template("static", &[]), Err(TemplateValidationError::MissingIndex));
+    }
+
+    #[test]
+    fn package_install_uses_the_committed_lockfile_manager_and_frozen_mode() {
+        assert_eq!(install_command(&[("package.json".into(), b"{}".to_vec())]), "npm install --no-audit --no-fund");
+        assert_eq!(install_command(&[("package-lock.json".into(), vec![])]), "npm ci --no-audit --no-fund");
+        assert_eq!(install_command(&[("pnpm-lock.yaml".into(), vec![])]), "corepack pnpm install --frozen-lockfile");
+        assert_eq!(install_command(&[("yarn.lock".into(), vec![])]), "corepack yarn install --immutable");
+        assert_eq!(install_command(&[("/pnpm-lock.yaml".into(), vec![])]), "corepack pnpm install --frozen-lockfile");
+        assert_eq!(forced_install_command(&[("package-lock.json".into(), vec![])]), Some("npm install --force --no-audit --no-fund"));
+        assert_eq!(forced_install_command(&[("pnpm-lock.yaml".into(), vec![])]), None);
+        assert_eq!(forced_install_command(&[("yarn.lock".into(), vec![])]), None);
+    }
 
     #[test]
     fn prepares_sveltekit_3_and_2_files_for_cloudflare_without_touching_node_only_files() {
@@ -1416,6 +1510,7 @@ mod tests {
             timeout: Duration::from_secs(60),
         };
         let artifact = runner.build(&req).await.unwrap();
+        assert!(!fake.calls().iter().any(|c| c.contains("NODE_OPTIONS") || c.contains("canvas")), "a published app has no trace of the clicking script");
         assert_eq!(artifact.runner_used.as_deref(), Some("boat"));
         assert_eq!(artifact.main_module, "_worker.js");
         assert_eq!(artifact.assets.len(), 1);
@@ -1506,6 +1601,44 @@ mod tests {
             err,
             BuildError::CompileFailed { runner: "shipyard", .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn shipyard_build_runner_without_explicit_url_returns_unavailable_without_provisioning() {
+        let shipyard_server = MockServer::start().await;
+        // Must NEVER attempt to provision nomi-build-runner during a publish fallback.
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&shipyard_server)
+            .await;
+
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://nomi:nomi@127.0.0.1:1/nomi")
+            .expect("lazy pool");
+        let runner = ShipyardBuildRunner::new(
+            pool,
+            reqwest::Client::new(),
+            Some(ShipyardConfig {
+                base_url: shipyard_server.uri(),
+                key: "ship_int_test".to_string(),
+                reveal_key: None,
+                webhook_secret: None,
+            }),
+            Some([7u8; 32]),
+        );
+        let req = BuildRequest {
+            project_id: Uuid::new_v4(),
+            stack: "react".to_string(),
+            files: vec![("package.json".to_string(), b"{}".to_vec())],
+            public_env: Vec::new(),
+            timeout: Duration::from_secs(30),
+        };
+        let err = runner.build(&req).await.unwrap_err();
+        assert!(
+            matches!(err, BuildError::Unavailable(_)),
+            "expected Unavailable when no explicit shipyard_builder_url is set, got {err:?}"
+        );
     }
 
     struct StubRunner {

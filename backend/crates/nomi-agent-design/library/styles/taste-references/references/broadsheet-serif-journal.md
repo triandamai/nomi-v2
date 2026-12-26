@@ -39,7 +39,7 @@ An inspired interpretation of this design language — a flagship technology-mag
 
 ## Do & Avoid
 - Reserve `{colors.primary}` black for the wordmark, every CTA, and the footer fill. The brand IS the strict black-on-white duet.
-- Set hero headlines in `{typography.display-hero}` (WiredDisplay 64 px weight 400). The proprietary serif IS the brand's typographic signature.
+- Set hero headlines in `{typography.display-hero}` (serif display, 64 px, weight 400). The proprietary serif IS the brand's typographic signature.
 - Use `{rounded.none}` 0 px on every button and form input. The brand reads as a printed magazine — this system corners are non-negotiable.
-- Pair WiredDisplay (serif display) with BreveText (serif body) and Apercu (sans labels). Three faces, three roles.
+- Pair a serif display with a serif body and sans labels. Three faces, three roles.
 - Render story rows with `{colors.hairline}` 1 px dividers — the brand's only elevation cue.

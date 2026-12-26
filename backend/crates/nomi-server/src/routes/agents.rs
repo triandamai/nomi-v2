@@ -59,7 +59,7 @@ pub struct CrewResponse {
 /// One-line roles for the built-ins, in the person's language. Their intent descriptions are
 /// written for the router, not for people.
 pub(crate) fn built_in_role(agent_type: &str, locale: Locale) -> Option<String> {
-    let known = ["chitchat", "money", "coding", "planning", "personality", "supervisor", "reminders", "files", "workspace"];
+    let known = ["chitchat", "money", "coding", "planning", "personality", "supervisor", "reminders", "files", "workspace", "health", "inspector", "design"];
     known.contains(&agent_type).then(|| locale.t(&format!("crew.role_{agent_type}")))
 }
 

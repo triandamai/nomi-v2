@@ -4,9 +4,11 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 use nomi_embedding::{build_embedding_provider, EmbeddingConfig, EmbeddingProvider, EmbeddingProviderKind};
+use nomi_llm::file_notes::FileNotes;
 use nomi_llm::media::{MediaRouter, MediaSupport};
 use nomi_llm::{build_provider, LlmProvider, ModelConfig, ProviderKind};
 use nomi_settings as settings;
+use nomi_settings::llm_models::ModelRole;
 use nomi_usage::{MeteredEmbeddingProvider, MeteredProvider, ModelTag};
 
 /// None for a name this build doesn't know (written by a newer version): callers fall back
@@ -30,8 +32,7 @@ fn embedding_provider_kind_from_str(s: &str) -> Result<EmbeddingProviderKind, St
 }
 
 /// What a model is wanted for: most work runs on the person's chat model; Koda builds projects
-/// with the coding model (theirs, or the one an admin picked); Sora runs with design-aware routing
-/// that avoids known `.pen`-breaking models and supports `NOMI_DESIGN_MODEL_ID`.
+/// with the coding model (theirs, or the one an admin picked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelPurpose {
     Chat,
@@ -164,31 +165,89 @@ async fn build_llm_provider(
     // Files their own model can't open (an image for a text-only model, a video for Claude) go
     // to the files model an admin picked, also counted toward the billed account's usage.
     // Past the allowance, Nomi's files model doesn't step in either.
-    let files = match settings::llm_models::get_files_admin_llm_model(pool).await {
-        Ok(Some(_)) if over_quota => None,
-        Ok(Some(model)) if Some(model.id) != primary_admin_id => {
-            let files_support = media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref());
+    if over_quota {
+        return Arc::new(MediaRouter::new(primary, support, None));
+    }
+    let reader_for = |role: ModelRole| {
+        let http_client = http_client.clone();
+        async move {
+            let model = settings::llm_models::get_admin_model_for_role(pool, role)
+                .await
+                .map_err(|e| tracing::error!(error = %e, ?role, "failed to load the model for a role"))
+                .ok()
+                .flatten()
+                .filter(|model| Some(model.id) != primary_admin_id)?;
+            let support = media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref());
             let (id, label, connection) = (model.id, model.label.clone(), admin_connection(&model));
-            admin_model_config(pool, settings_key, model).await.map(|config| {
-                let tag = tag_for(&config, Some(id), false, label, connection);
-                let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(config, http_client));
-                (
-                    Arc::new(
-                        MeteredProvider::new(provider, pool.clone(), billing_user_id, tag)
-                            .in_session(session_id)
-                            .for_actor(user_id),
-                    ) as Arc<dyn LlmProvider>,
-                    files_support,
-                )
-            })
-        }
-        Ok(_) => None,
-        Err(e) => {
-            tracing::error!(error = %e, "failed to load the files model");
-            None
+            let config = admin_model_config(pool, settings_key, model).await?;
+            let tag = tag_for(&config, Some(id), false, label, connection);
+            let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(config, http_client));
+            let metered: Arc<dyn LlmProvider> = Arc::new(
+                MeteredProvider::new(provider, pool.clone(), billing_user_id, tag)
+                    .in_session(session_id)
+                    .for_actor(user_id),
+            );
+            Some((metered, support))
         }
     };
-    Arc::new(MediaRouter::new(primary, support, files))
+    if purpose == ModelPurpose::Design {
+        let (pictures, files) = tokio::join!(reader_for(ModelRole::DesignPictures), reader_for(ModelRole::Files));
+        return Arc::new(FileNotes::new(primary, support, pictures.into_iter().chain(files).collect()));
+    }
+    Arc::new(MediaRouter::new(primary, support, reader_for(ModelRole::Files).await))
+}
+
+pub async fn build_llm_provider_for_turn(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    session_id: uuid::Uuid,
+    settings_key: &[u8; 32],
+    http_client: reqwest::Client,
+) -> Arc<dyn LlmProvider> {
+    let chat = build_llm_provider_in_session(pool, user_id, session_id, settings_key, http_client.clone(), ModelPurpose::Chat).await;
+    Arc::new(TurnProvider { chat, pool: pool.clone(), user_id, session_id, settings_key: *settings_key, http_client })
+}
+
+struct TurnProvider {
+    chat: Arc<dyn LlmProvider>,
+    pool: PgPool,
+    user_id: uuid::Uuid,
+    session_id: uuid::Uuid,
+    settings_key: [u8; 32],
+    http_client: reqwest::Client,
+}
+
+impl TurnProvider {
+    async fn builds_first(&self) -> bool {
+        match self.pool.acquire().await {
+            Ok(mut conn) => nomi_agent_core::build_flow::build_first_project(&mut conn, self.session_id).await.is_some(),
+            Err(_) => false,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl LlmProvider for TurnProvider {
+    async fn complete_stream(&self, request: nomi_llm::LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        self.chat.complete_stream(request).await
+    }
+
+    fn model_label(&self) -> Option<String> {
+        self.chat.model_label()
+    }
+
+    async fn for_agent(&self, agent_type: &str) -> Option<Arc<dyn LlmProvider>> {
+        let purpose = purpose_for_agent(agent_type);
+        let has_its_own = match purpose {
+            ModelPurpose::Design => true,
+            ModelPurpose::Coding => self.builds_first().await,
+            ModelPurpose::Chat => false,
+        };
+        if !has_its_own {
+            return None;
+        }
+        Some(build_llm_provider_in_session(&self.pool, self.user_id, self.session_id, &self.settings_key, self.http_client.clone(), purpose).await)
+    }
 }
 
 /// Whether `media_type` files can be opened for this person: by their own model, or by the
@@ -198,7 +257,7 @@ pub async fn can_open_for_user(pool: &PgPool, user_id: uuid::Uuid, settings_key:
     if support.allows(media_type) {
         return true;
     }
-    match settings::llm_models::get_files_admin_llm_model(pool).await {
+    match settings::llm_models::get_admin_model_for_role(pool, ModelRole::Files).await {
         Ok(Some(model)) => media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref()).allows(media_type),
         _ => false,
     }
@@ -308,7 +367,7 @@ pub(crate) async fn connection_model_config(
 
 /// How to run an admin model: its own key when it still has one (saved before providers were
 /// connected), else its connection's.
-async fn admin_model_config(pool: &PgPool, settings_key: &[u8; 32], model: settings::llm_models::AdminLlmModel) -> Option<ModelConfig> {
+pub(crate) async fn admin_model_config(pool: &PgPool, settings_key: &[u8; 32], model: settings::llm_models::AdminLlmModel) -> Option<ModelConfig> {
     match (&model.api_key_encrypted, model.connection_id) {
         (Some(encrypted), _) => match settings::crypto::decrypt(settings_key, encrypted) {
             Ok(api_key) => Some(ModelConfig {
@@ -501,8 +560,16 @@ async fn resolve_coding_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
     // Their pick was deleted, or they left it to Nomi: the admin's coding model.
     let model = match picked {
         Some(model) => model,
-        None => settings::llm_models::get_coding_admin_llm_model(pool).await.ok().flatten()?,
+        None => settings::llm_models::get_admin_model_for_role(pool, ModelRole::Coding).await.ok().flatten()?,
     };
+    resolved_admin_model(pool, settings_key, model).await
+}
+
+async fn resolved_admin_model(
+    pool: &PgPool,
+    settings_key: &[u8; 32],
+    model: settings::llm_models::AdminLlmModel,
+) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
     let (id, label, connection) = (model.id, model.label.clone(), admin_connection(&model));
     let support = media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref());
     let config = admin_model_config(pool, settings_key, model).await?;
@@ -510,13 +577,18 @@ async fn resolve_coding_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
     Some((config, tag, support))
 }
 
-/// The model Sora builds `.pen` designs with: honors an explicit `NOMI_DESIGN_MODEL_ID` pin when
-/// configured, and automatically upgrades away from known `.pen`-breaking models
-/// (`SoraModelTier::Avoid`, such as `GLM-5.4`, `Kimi-K2.7-Code`, or retired `gemini-3.8-flash`)
-/// to the highest-ranked enabled, plan-allowed Sora model (`Qwen4-Max` > `deepseek-v4.1-flash-fast`
-/// > `claude-sonnet-5-5`). Returns `None` to keep the person's normal chat model otherwise.
 async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
     use nomi_llm::catalog::{sora_model_tier, sora_routing_priority, SoraModelTier};
+
+    let (current, current_tag, _) = resolve_llm_model_with_media(pool, user_id, settings_key).await;
+    if current_tag.own_key {
+        return None;
+    }
+    if let Some(model) = settings::llm_models::get_admin_model_for_role(pool, ModelRole::Design).await.ok().flatten() {
+        if let Some(resolved) = resolved_admin_model(pool, settings_key, model).await {
+            return Some(resolved);
+        }
+    }
 
     let models = settings::llm_models::list_admin_llm_models(pool).await.ok()?;
     let mut allowed = Vec::new();
@@ -530,16 +602,11 @@ async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
         let pinned = pinned.trim();
         if !pinned.is_empty() {
             if let Some(model) = allowed.iter().find(|m| m.model_id.eq_ignore_ascii_case(pinned)).cloned() {
-                let (id, label, connection) = (model.id, model.label.clone(), admin_connection(&model));
-                let support = media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref());
-                let config = admin_model_config(pool, settings_key, model).await?;
-                let tag = tag_for(&config, Some(id), false, label, connection);
-                return Some((config, tag, support));
+                return resolved_admin_model(pool, settings_key, model).await;
             }
         }
     }
 
-    let (current, _, _) = resolve_llm_model_with_media(pool, user_id, settings_key).await;
     if sora_model_tier(&current.model_id) != SoraModelTier::Avoid {
         return None;
     }
@@ -549,11 +616,7 @@ async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
         .filter(|m| matches!(sora_model_tier(&m.model_id), SoraModelTier::Standard | SoraModelTier::Premium))
         .max_by_key(|m| sora_routing_priority(&m.model_id))?;
 
-    let (id, label, connection) = (best.id, best.label.clone(), admin_connection(&best));
-    let support = media_support_for(&best.provider, &best.model_id, best.media_inputs.as_deref());
-    let config = admin_model_config(pool, settings_key, best).await?;
-    let tag = tag_for(&config, Some(id), false, label, connection);
-    Some((config, tag, support))
+    resolved_admin_model(pool, settings_key, best).await
 }
 
 /// [`resolve_llm_model`], plus what that model can open besides text.

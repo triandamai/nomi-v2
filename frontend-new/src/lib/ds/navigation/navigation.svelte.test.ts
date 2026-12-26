@@ -52,7 +52,7 @@ describe('RecentRow', () => {
 		expect(getComputedStyle(page.getByText('2h').element()).fontFamily).toContain('Geist Mono');
 
 		await render(RecentRow, { href: '/projects/2', kind: 'project', title: 'salah-daily-tracker', when: '2d' });
-		expect(page.getByRole('link', { name: /salah-daily-tracker/ }).element().querySelector('svg.lucide-folder')).not.toBeNull();
+		expect(page.getByRole('link', { name: /salah-daily-tracker/ }).element().querySelector('svg.lucide-folder-kanban')).not.toBeNull();
 	});
 
 	it('keeps a long title to one line', async () => {

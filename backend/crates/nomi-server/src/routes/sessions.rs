@@ -6,6 +6,8 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use rumqttc::{AsyncClient, Event, Packet, QoS};
 use serde::{Deserialize, Serialize};
+use nomi_agent_core::build::{Delivery, Mode, Taken};
+use nomi_turn::ingest::Sent;
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -521,6 +523,33 @@ pub struct MessageItem {
     /// Files the person sent this message without, and why (the bubble's "Sent without" note).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_version: Option<i64>,
+}
+
+impl MessageItem {
+    pub fn sent(id: Uuid, content: String, left_out: Vec<LeftOut>, created_at: DateTime<Utc>) -> Self {
+        Self {
+            id,
+            sender: "user".to_string(),
+            content,
+            content_blocks: None,
+            created_at,
+            my_feedback: None,
+            agent_display_name: None,
+            memory_count: 0,
+            steps: Vec::new(),
+            sources: Vec::new(),
+            author_name: None,
+            sender_identity: None,
+            edited_at: None,
+            versions: 0,
+            saved_memories: Vec::new(),
+            used_memories: Vec::new(),
+            left_out,
+            project_version: None,
+        }
+    }
 }
 
 /// Why a file was left out of a message.
@@ -641,12 +670,13 @@ pub struct ListMessagesResponse {
 /// begins halfway through the crew's replies to one request.
 const MESSAGE_COLUMNS: &str = "m.id, m.sender_channel_identity_id, m.content, m.created_at, m.content_blocks, mf.rating, m.agent_display_name, \
      (SELECT count(*) FROM message_memory_usage u WHERE u.message_id = m.id) AS memory_count, m.edited_at, \
-     (SELECT count(*) FROM message_versions v WHERE v.message_id = m.id) AS versions, m.left_out";
+     (SELECT count(*) FROM message_versions v WHERE v.message_id = m.id) AS versions, m.left_out, \
+     (SELECT min(made.version) FROM project_versions made WHERE made.message_id = m.id) AS project_version";
 
-type MessageRow = (Uuid, Option<Uuid>, String, DateTime<Utc>, Option<serde_json::Value>, Option<String>, Option<String>, i64, Option<DateTime<Utc>>, i64, Option<serde_json::Value>);
+type MessageRow = (Uuid, Option<Uuid>, String, DateTime<Utc>, Option<serde_json::Value>, Option<String>, Option<String>, i64, Option<DateTime<Utc>>, i64, Option<serde_json::Value>, Option<i64>);
 
 fn to_message_item(
-    (id, sender, content, created_at, content_blocks, my_feedback, agent_display_name, memory_count, edited_at, versions, left_out): MessageRow,
+    (id, sender, content, created_at, content_blocks, my_feedback, agent_display_name, memory_count, edited_at, versions, left_out, project_version): MessageRow,
 ) -> MessageItem {
     MessageItem {
         id,
@@ -666,6 +696,7 @@ fn to_message_item(
         saved_memories: Vec::new(),
         used_memories: Vec::new(),
         left_out: left_out.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default(),
+        project_version,
     }
 }
 
@@ -1176,6 +1207,10 @@ pub struct SendMessageRequest {
     /// Files the person sent this without (the model they chose can't read them).
     #[serde(default)]
     pub left_out: Vec<LeftOut>,
+    #[serde(default)]
+    pub mode: Option<Mode>,
+    #[serde(default)]
+    pub when: Delivery,
 }
 
 /// The most a message's text may hold, in characters (attached files are counted by name only;
@@ -1194,6 +1229,27 @@ pub struct IngestMessageResponse {
     /// nomi_agent_supervisor::stop): its reply, already in the chat. Nothing was queued.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervisor_reply: Option<MessageItem>,
+    pub taken: Taken,
+}
+
+async fn taken(pool: &sqlx::PgPool, session_id: Uuid, turn_job_id: Uuid, when: Delivery, text: &str) -> Result<Taken, sqlx::Error> {
+    let (busy, steerable): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing')), \
+                COALESCE((SELECT kind = 'web' AND build_order = 'build_first' FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1), false) \
+                    AND (SELECT mode FROM turn_jobs WHERE id = $2) = 'build' \
+                    AND (SELECT mode FROM turn_jobs WHERE session_id = $1 AND id <> $2 AND status IN ('pending', 'processing') \
+                         ORDER BY (status = 'processing') DESC, priority DESC, created_at LIMIT 1) IS NOT DISTINCT FROM 'build'",
+    )
+    .bind(session_id)
+    .bind(turn_job_id)
+    .fetch_one(pool)
+    .await?;
+    let steerable = steerable && nomi_agent_core::steer::is_for_the_builder(text);
+    Ok(match (busy, steerable, when) {
+        (false, _, _) => Taken::Now,
+        (true, true, Delivery::Next) => Taken::Next,
+        _ => Taken::After,
+    })
 }
 
 #[tracing::instrument(skip(state, claims, req), fields(session_id = %session_id, user_id = %claims.sub, text_len = req.text.len()))]
@@ -1233,7 +1289,7 @@ pub async fn send_message(
     // records so what agents read about a file is what was really uploaded.
     let (text, attachment_ids) = crate::routes::attachments::check_message_references(&state.pool, claims.sub, &req.text).await?;
     let left_out = clean_left_out(std::mem::take(&mut req.left_out));
-    let req = SendMessageRequest { text, left_out: Vec::new() };
+    let req = SendMessageRequest { text, left_out: Vec::new(), ..req };
 
     // Someone working in a teammate's project chat may never have opened a chat of their own:
     // without their web identity, ingesting would file the message under a brand-new person.
@@ -1252,7 +1308,7 @@ pub async fn send_message(
         &claims.sub.to_string(),
         &req.text,
         Some(claims.active_org_id),
-        left_out_json.as_ref(),
+        Sent { left_out: left_out_json.as_ref(), mode: req.mode, when: req.when },
     )
     .await
     .map_err(|e| {
@@ -1285,28 +1341,14 @@ pub async fn send_message(
         })?;
 
     announce_sent(&state.pool, claims.sub, session_id, title, [ingested.user_message_id]).await;
+    let taken = taken(&state.pool, session_id, ingested.turn_job_id, req.when, &req.text).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to see when the message is taken");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to ingest message")
+    })?;
 
-    let user_message = MessageItem {
-        id: ingested.user_message_id,
-        sender: "user".to_string(),
-        content: req.text,
-        content_blocks: None,
-        created_at,
-        my_feedback: None,
-        agent_display_name: None,
-        memory_count: 0,
-        steps: Vec::new(),
-        sources: Vec::new(),
-        author_name: None,
-        sender_identity: None,
-        edited_at: None,
-        versions: 0,
-        saved_memories: Vec::new(),
-        used_memories: Vec::new(),
-        left_out,
-    };
+    let user_message = MessageItem::sent(ingested.user_message_id, req.text, left_out, created_at);
 
-    Ok((StatusCode::ACCEPTED, Json(IngestMessageResponse { user_message, supervisor_reply: None })))
+    Ok((StatusCode::ACCEPTED, Json(IngestMessageResponse { user_message, supervisor_reply: None, taken })))
 }
 
 /// What was just said in a chat reaches the person's other devices: the messages go to the
@@ -1406,25 +1448,7 @@ async fn try_stop_command(
     };
     tracing::info!(stopped = ?outcome.report.stopped, chats = outcome.report.chats, "supervisor stopped agents");
 
-    let user_message = MessageItem {
-        id: outcome.user_message_id,
-        sender: "user".to_string(),
-        content: text.to_string(),
-        content_blocks: None,
-        created_at: fetch_message_created_at(&state.pool, outcome.user_message_id).await?,
-        my_feedback: None,
-        agent_display_name: None,
-        memory_count: 0,
-        steps: Vec::new(),
-        sources: Vec::new(),
-        author_name: None,
-        sender_identity: None,
-        edited_at: None,
-        versions: 0,
-        saved_memories: Vec::new(),
-        used_memories: Vec::new(),
-        left_out: Vec::new(),
-    };
+    let user_message = MessageItem::sent(outcome.user_message_id, text.to_string(), Vec::new(), fetch_message_created_at(&state.pool, outcome.user_message_id).await?);
     // Background task cards the stop ended: every device fetches them again.
     for (session_id, message_id) in &outcome.report.updated_message_ids {
         crate::chat_events::message_updated(bootstrap.user_id, *session_id, *message_id);
@@ -1447,8 +1471,9 @@ async fn try_stop_command(
         saved_memories: Vec::new(),
         used_memories: Vec::new(),
         left_out: Vec::new(),
+        project_version: None,
     };
-    Ok(Some(IngestMessageResponse { user_message, supervisor_reply: Some(supervisor_reply) }))
+    Ok(Some(IngestMessageResponse { user_message, supervisor_reply: Some(supervisor_reply), taken: Taken::Now }))
 }
 
 const TITLE_FALLBACK_MAX_CHARS: usize = 60;
@@ -1937,6 +1962,22 @@ pub(crate) async fn relay_topic(socket: WebSocket, topic: String, broker_host: S
     relay_topics(socket, vec![topic], broker_host, broker_port, identity).await;
 }
 
+const SOCKET_KEEPALIVE: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn pong() -> Message {
+    Message::Text(serde_json::json!({ "kind": "Pong" }).to_string())
+}
+
+fn is_ping(text: &str) -> bool {
+    matches!(serde_json::from_str(text), Ok(nomi_realtime::ClientFrame::Ping))
+}
+
+fn socket_keepalive() -> tokio::time::Interval {
+    let mut keepalive = tokio::time::interval_at(tokio::time::Instant::now() + SOCKET_KEEPALIVE, SOCKET_KEEPALIVE);
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive
+}
+
 pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, broker_host: String, broker_port: u16, identity: crate::presence::RelayIdentity) {
     let (client, mut eventloop) = AsyncClient::new(identity.options(broker_host.clone(), broker_port), 16);
     for topic in &topics {
@@ -1956,9 +1997,15 @@ pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, bro
     if let Some(speaker) = &identity.presence {
         speaker.say(&client, nomi_realtime::PresenceState::Online).await;
     }
+    let mut keepalive = socket_keepalive();
 
     loop {
         tokio::select! {
+            _ = keepalive.tick() => {
+                if socket.send(pong()).await.is_err() {
+                    break;
+                }
+            }
             event = eventloop.poll() => {
                 match event {
                     Ok(Event::Incoming(Packet::Publish(publish))) => {
@@ -1996,7 +2043,12 @@ pub(crate) async fn relay_topics(mut socket: WebSocket, topics: Vec<String>, bro
                 let Some(Ok(message)) = incoming else {
                     break;
                 }; // client closed the socket
-                if let (Some(speaker), Message::Text(text)) = (&identity.presence, message) {
+                let Message::Text(text) = message else { continue };
+                if is_ping(&text) {
+                    if socket.send(pong()).await.is_err() {
+                        break;
+                    }
+                } else if let Some(speaker) = &identity.presence {
                     if let Ok(nomi_realtime::ClientFrame::Presence { state }) = serde_json::from_str(&text) {
                         speaker.say(&client, state).await;
                     }
@@ -2037,9 +2089,7 @@ pub(crate) async fn relay_project_topic(
     if let Ok(mut conn) = pool.acquire().await {
         let _ = crate::sandbox_store::touch_active(&mut conn, project_id).await;
     }
-    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(20));
-    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    keepalive.tick().await; // first tick is immediate
+    let mut keepalive = socket_keepalive();
 
     loop {
         tokio::select! {
@@ -2047,6 +2097,9 @@ pub(crate) async fn relay_project_topic(
                 let _ = crate::routes::project_presence::record_heartbeat(&pool, project_id, user_id, Default::default()).await;
                 if let Ok(mut conn) = pool.acquire().await {
                     let _ = crate::sandbox_store::touch_active(&mut conn, project_id).await;
+                }
+                if socket.send(pong()).await.is_err() {
+                    break;
                 }
             }
             event = eventloop.poll() => {
@@ -2064,7 +2117,12 @@ pub(crate) async fn relay_project_topic(
                 let Some(Ok(message)) = incoming else {
                     break;
                 };
-                if let Message::Text(text) = message {
+                let Message::Text(text) = message else { continue };
+                if is_ping(&text) {
+                    if socket.send(pong()).await.is_err() {
+                        break;
+                    }
+                } else {
                     crate::routes::project_presence::handle_ws_frame(&pool, project_id, user_id, &name, &text).await;
                 }
             }

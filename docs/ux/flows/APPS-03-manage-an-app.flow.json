@@ -2,28 +2,21 @@
   "version": 1,
   "storyId": "APPS-03",
   "route": "/(app)/projects",
+  "capturedAt": "2026-12-23T12:28:02.000Z",
   "sections": [
     {
-      "id": "apps-03-primary",
-      "title": "APPS-03 — Rename, move, transfer or delete an app",
+      "id": "apps-03-main",
+      "title": "APPS-03 — Manage an App",
       "frameIds": [
-        "apps-03-desktop",
-        "apps-03-mobile"
-      ]
-    },
-    {
-      "id": "apps-03-states",
-      "title": "Edge & Recovery States",
-      "frameIds": [
-        "apps-03-empty",
-        "apps-03-error"
+        "apps-03-hub",
+        "apps-03-domain"
       ]
     }
   ],
   "frames": [
     {
-      "id": "apps-03-desktop",
-      "name": "APPS-03 / Desktop · Populated",
+      "id": "apps-03-hub",
+      "name": "1 · App cards & actions",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -32,75 +25,39 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects",
-      "caption": "Open /projects with real Indonesian builder context."
+      "caption": "Open workspace, export, or manage app settings from each ProjectCard.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/APPS-01/apps-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/APPS-01/apps-desktop-light.webp"
+      }
     },
     {
-      "id": "apps-03-mobile",
-      "name": "APPS-03 / Mobile · 390px",
+      "id": "apps-03-domain",
+      "name": "2 · App settings & domain",
       "x": 1420,
       "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Complete the primary action and review feedback."
-    },
-    {
-      "id": "apps-03-empty",
-      "name": "APPS-03 / Empty state",
-      "x": 0,
-      "y": 940,
       "width": 1280,
       "height": 800,
-      "state": "empty",
+      "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet."
-    },
-    {
-      "id": "apps-03-error",
-      "name": "APPS-03 / Error state",
-      "x": 1420,
-      "y": 940,
-      "width": 390,
-      "height": 844,
-      "state": "error",
-      "viewport": "mobile",
-      "platform": "web",
-      "liveRoute": "/projects",
-      "caption": "Not designed yet."
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Configure subdomain, custom domains, and workspace settings inline.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-06/panel-domain-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-06/panel-domain-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "apps-03-e1",
-      "fromFrameId": "apps-03-desktop",
-      "toFrameId": "apps-03-mobile",
+      "fromFrameId": "apps-03-hub",
+      "toFrameId": "apps-03-domain",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Mobile viewport",
-      "kind": "branch"
-    },
-    {
-      "id": "apps-03-e2",
-      "fromFrameId": "apps-03-empty",
-      "toFrameId": "apps-03-desktop",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "First action completes",
+      "label": "Manage app",
       "kind": "happy"
-    },
-    {
-      "id": "apps-03-e3",
-      "fromFrameId": "apps-03-desktop",
-      "toFrameId": "apps-03-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Request fails",
-      "kind": "error"
     }
   ]
 }

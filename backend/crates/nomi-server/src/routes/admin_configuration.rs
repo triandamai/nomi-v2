@@ -279,6 +279,19 @@ pub async fn test_hosting(
                 })),
             }
         }
+        config::HostingProvider::CloudRun => {
+            let refused = |message: String| Ok(Json(TestStorageResponse { success: false, message }));
+            if let Some(Err(why)) = section.get("gcp_service_account_key").map(|key| nomi_cloudrun::ServiceAccountKey::parse(&key)) {
+                return refused(why.to_string());
+            }
+            let Some(cfg) = crate::configuration::cloud_run_from_section(&section) else {
+                return refused("A Google service account key and an Artifact Registry repository are required.".to_string());
+            };
+            match nomi_cloudrun::CloudRunClient::new(&state.http_client, &cfg).verify_access().await {
+                Ok(()) => Ok(Json(TestStorageResponse { success: true, message: format!("Connected to Cloud Run in '{}', {}.", cfg.project, cfg.region) })),
+                Err(why) => refused(why.to_string()),
+            }
+        }
         config::HostingProvider::Cloudflare => {
             let Some(cf_cfg) = crate::configuration::cloudflare_from_section(&section, false) else {
                 return Ok(Json(TestStorageResponse {

@@ -21,6 +21,7 @@ export const actions: Actions = {
 			action_url: field(form, 'action_url'),
 			sender: field(form, 'sender') === 'ceo' ? 'ceo' : 'nomi',
 			audience: audienceFrom(form),
+			opens_nomi: field(form, 'opens_nomi') === 'on',
 		};
 		if (!draft.subject) return refuse('draft', m.admin_waitlist_subject_required());
 		if (!draft.body) return refuse('draft', m.admin_waitlist_body_required());

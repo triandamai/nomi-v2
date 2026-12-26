@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '$lib/ui/scrim.css';
 	import { ArrowUpRight, Check, ChevronDown, Cpu } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Skeleton from '../primitives/Skeleton.svelte';
@@ -606,7 +607,7 @@
 		justify-content: space-between;
 		padding-inline: 8px;
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		letter-spacing: 0.03em;
 		color: var(--nv-text-3);
 	}
@@ -700,7 +701,7 @@
 
 	.mp-row-name {
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text);
 	}
 
@@ -749,7 +750,7 @@
 	}
 
 	.mp-think-label {
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-2);
 	}
 
@@ -790,7 +791,7 @@
 		background: var(--nv-surface);
 		border-color: var(--nv-border-strong);
 		color: var(--nv-text);
-		font-weight: 600;
+		font-weight: var(--nv-weight-medium, 500);
 		box-shadow: var(--nv-specular);
 	}
 
@@ -867,8 +868,7 @@
 			position: fixed;
 			inset: 0;
 			z-index: 75;
-			background: oklch(0 0 0 / 0.44);
-			backdrop-filter: blur(4px);
+			background: var(--nv-scrim);
 			transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 		}
 

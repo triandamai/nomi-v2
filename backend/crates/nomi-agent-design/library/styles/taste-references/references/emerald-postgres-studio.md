@@ -2,7 +2,7 @@
 - **Category:** Cloud & Data Infra | **Archetype:** dark-technical | **Mode:** light | **Fonts:** Plus Jakarta Sans
 - **Best For:** backend-as-a-service consoles, Postgres studio dashboards, dark neutral with emerald accent
 
-An inspired interpretation of Supabaze's design language — an open-source database platform built on a clean white-and-near-black system with a single signature emerald-green CTA, a custom humanist sans display tier, and dense product UI mockups composited...
+An open-source database platform built on a clean white-and-near-black system with a single signature emerald-green CTA, a custom humanist sans display tier, and dense product UI mockups composited...
 
 ## Measured Tokens (`:root`)
 ```css

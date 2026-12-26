@@ -167,6 +167,16 @@
 		display: block;
 	}
 
+	@media (prefers-color-scheme: dark) {
+		:global([data-nv-root][data-theme='system']) .ps-logo-light {
+			display: none;
+		}
+
+		:global([data-nv-root][data-theme='system']) .ps-logo-dark {
+			display: block;
+		}
+	}
+
 	.ps-nav {
 		display: flex;
 		min-width: 0;

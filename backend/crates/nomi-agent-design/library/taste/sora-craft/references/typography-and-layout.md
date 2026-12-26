@@ -3,11 +3,11 @@
 Distilled from Taste Skill 2.6.0 (`Leonxlnx/taste-skill`), Nomi's `better-typography`, `better-layout`, and `nomi-interface-craft` skills for `.pen`, decks, and web interfaces.
 
 ## 1. Type Scale, Width-First Fitting & Clearance
-- **Fewer fonts, sizes, and weights:** Stick to 1–2 loaded font families and at most `5–6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). Reserve serif fonts strictly for supplied brand identities or explicit user requests. Nothing people must read drops below `12px` (`15–16px` minimum for mobile body and inputs).
+- **Fewer fonts, sizes, and weights:** Stick to 1–2 loaded font families and at most `5–6` semantic steps (`display`, `heading`, `subheading`, `body`, `ui`, `caption`). A serif is right when the brand or the idea asks for it. Nothing people must read drops below `12px` (`15–16px` minimum for mobile body and inputs).
 - **Adjust width and line breaks before tightening tracking:** When a headline or label feels too wide, adjust container width (`max-width` / `width`) and intentional line breaks **first**—never crush letter-spacing just to cram oversized words onto one line. Tighten display tracking gently (`-0.02em` to `-0.03em`) only after line breaks read cleanly; keep body tracking at `0`.
-- **Check accents, descenders, and line-height gaps:** Inspect stacked display lines, diacritics, and ascenders/descenders (`g`, `j`, `p`, `q`, `y`) so tight display leading (`1.08–1.18`) never collides across lines or clips inside `overflow: hidden` / tight padding boxes.
-- **Role-based line height:** Display `1.08–1.18`, section headings `1.2–1.3`, UI labels `1.25–1.35`, body prose `1.45–1.6`.
-- **Sentence case & no uppercase mono chrome:** Keep authored headings, nav, and labels in sentence case. Skip uppercase monospace eyebrow labels (`01 // SYSTEM`) and accent italics in display headlines.
+- **Check accents, descenders, and line-height gaps:** Inspect stacked display lines, diacritics, and ascenders/descenders (`g`, `j`, `p`, `q`, `y`) so tight display leading (`1.0–1.1`) never collides across lines or clips inside `overflow: hidden` / tight padding boxes.
+- **Role-based line height:** Display `1.0–1.1`, section headings `1.2–1.3`, UI labels `1.25–1.35`, body prose `1.45–1.6`.
+- **Sentence case & no uppercase mono chrome:** Keep authored headings, nav, and labels in sentence case. Leave out uppercase monospace eyebrow labels (`01 // SYSTEM`) and accent italics unless the idea asks for them, and always inside product screens.
 - **Tabular numbers everywhere values compare or change:** Always apply `tabularNums: true` (`font-variant-numeric: tabular-nums`) on currency (`Rp 4.250.000`), deltas (`+ Rp 150.000`), timestamps, OTP slots, step counters (`2 dari 5`), KPI tiles, and tables.
 
 ## 2. Navigation, Grouping & 320px Large-Font Reflow
@@ -21,8 +21,9 @@ Distilled from Taste Skill 2.6.0 (`Leonxlnx/taste-skill`), Nomi's `better-typogr
   - Never lock a wrapping text node to a single-line fixed height; let auto-layout frames expand vertically around wrapped lines (`height: "fit_content"`).
 
 ## 3. Spatial Rhythm, Edges & Scroll Budgets
-- **Group with space, not lines:** Make the gap *between* unrelated sections `2x–3x` larger than the gap *inside* a group (`24–32px` section gap vs `8–12px` item gap). Remove horizontal dividers whenever whitespace already communicates the boundary.
-- **Align to shared edges:** Keep consistent left/right content margins (`16–20px` mobile, `24–48px` desktop) across every section. In ledgers and cart rows, keep item/merchant text left-aligned in a `fill_container` column and currency amounts right-aligned (`space-between`, `gap: 12`) in a consistent right column.
+- **Space inside boxes and between neighbours:** follow `space-and-boxes`. It holds the only table of gaps, how much space a box keeps inside, and how rows and panels fit on small screens.
+- **Group with space, not lines:** Remove horizontal dividers whenever whitespace already communicates the boundary.
+- **Align to shared edges & optical centers:** Keep consistent left/right content margins (`16–20px` mobile, `24–48px` desktop) across every section. In ledgers, catalogs, and cart rows, keep item text left-aligned in a `fill_container` column (with consistent left padding across selected and unselected rows so titles stay on one vertical line) and currency amounts pinned flush right (`textAlign: "right"`, `space-between`, `gap: 16`, `tabularNums: true`). Vertically center adjacent primary CTA pills and secondary text links along the same horizontal midline, and keep Taste 2.6 subskill discipline (`operations`: show both sides of slot moves & recompute rates from filtered counts; `data-picture`: direct end labels over legends; `photographic`: one light across a photo set, leave quiet area for type).
 - **Pair controls with what they change:** Place filters, toggles, and choice previews directly beside or above the results/totals they govern so edits show immediate visual effects.
 - **Carry a subject & vary distance:** On multi-section sites, carry one anchor subject across sections and shift visual scale midway (and change camera distance on project two in portfolios).
 - **Clean scroll clearance:** End scrollable mobile feeds cleanly above bottom tab bars or raised FABs (`>= 24px` extra clearance) so fixed chrome never slices the middle of a row or covers an action button.

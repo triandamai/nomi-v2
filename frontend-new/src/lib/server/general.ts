@@ -3,6 +3,7 @@ import type { DeviceItem, EmailPreferences, Preferences, ReminderPreferences, Si
 import { apiFetch, type ApiEvent } from './api';
 import { readApiError } from './apiError';
 import type { Outcome } from './chat';
+import { loadExport, type ExportJob } from './dataExport';
 
 // Settings › General's calls to the backend, as the person: their email, how they sign in (a
 // password, Google), their signed-in devices, their preferences and which emails they get; adding
@@ -72,3 +73,17 @@ export async function signOutDevices(event: ApiEvent, ids: string[]): Promise<Ou
 	}
 	return { ok: true, data: undefined };
 }
+
+export type AccountData = Pick<GeneralData, 'email' | 'methods' | 'devices'> & { exportJob: ExportJob };
+
+export async function loadAccount(event: ApiEvent): Promise<AccountData | null> {
+	const [profile, methods, devices, exportJob] = await Promise.all([
+		read<{ email: string }>(event, '/api/profile'),
+		read<SignInMethods>(event, '/api/auth/google'),
+		read<DeviceItem[]>(event, '/api/devices'),
+		loadExport(event),
+	]);
+	return profile && methods ? { email: profile.email, methods, devices, exportJob } : null;
+}
+
+export const signOutOthers = (event: ApiEvent, refreshToken: string) => send<void>(event, '/api/auth/sign-out-others', 'POST', false, { refresh_token: refreshToken });

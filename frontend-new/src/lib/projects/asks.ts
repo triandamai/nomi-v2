@@ -1,3 +1,4 @@
+import type { SendWhen } from '$lib/adapters/build';
 import { m } from '$lib/paraglide/messages';
 import { clock } from '$lib/chat/dates';
 import { initials, peerFor } from './peers';
@@ -8,7 +9,7 @@ import { initials, peerFor } from './peers';
 // design system's props.
 
 /** One ask in the chat's line, as `turn_queue.rs` gives it. */
-export type QueuedAsk = { id: string; text: string; who: string; mine: boolean; state: 'running' | 'next' | 'queued'; created_at: string };
+export type QueuedAsk = { id: string; text: string; who: string; mine: boolean; state: 'running' | 'next' | 'queued'; created_at: string; message_id?: string | null; when?: SendWhen; started_at?: string | null };
 
 /** A request to publish, as `publish_requests.rs` gives it. */
 export type PublishRequestRow = {
@@ -24,6 +25,9 @@ export type PublishRequestRow = {
 	created_at: string;
 };
 
+export type OwnFix = { free: boolean };
+export type AskQueue = { asks: QueuedAsk[]; ahead?: number | null; fixing?: OwnFix | null };
+
 export type LineAsk = { text: string; who: { name: string; initials: string; peer?: 1 | 2 }; state: QueuedAsk['state']; meta: string };
 
 const WHERE: Record<QueuedAsk['state'], (name: string) => string> = {
@@ -32,14 +36,19 @@ const WHERE: Record<QueuedAsk['state'], (name: string) => string> = {
 	queued: (name) => m.queue_ask_waiting({ name }),
 };
 
-/** The asks as the line shows them: the first line of each, who asked (in their colour unless it's yours) and where it is. */
 export function askLine(asks: QueuedAsk[]): LineAsk[] {
-	return asks.map((ask) => ({
-		text: ask.text.split('\n').find((line) => line.trim())?.trim() ?? '…',
-		who: { name: ask.who, initials: initials(ask.who), ...(!ask.mine && { peer: peerFor(ask.who) }) },
-		state: ask.state,
-		meta: WHERE[ask.state](ask.who),
-	}));
+	return asks.map((ask) => {
+		const who = typeof ask.who === 'string' ? ask.who : '';
+		const rawText = typeof ask.text === 'string' ? ask.text : '';
+		const state: QueuedAsk['state'] =
+			ask.state === 'running' || ask.state === 'next' ? ask.state : 'queued';
+		return {
+			text: rawText.split('\n').find((line) => line.trim())?.trim() ?? '…',
+			who: { name: who, initials: initials(who), ...(!ask.mine && { peer: peerFor(who) }) },
+			state,
+			meta: WHERE[state](who),
+		};
+	});
 }
 
 /**

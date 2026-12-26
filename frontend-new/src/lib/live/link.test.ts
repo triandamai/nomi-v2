@@ -9,7 +9,7 @@ function setup(events: Partial<LinkEvents> = {}) {
 	const opened = vi.fn<(resumed: boolean) => void>();
 	const lost = vi.fn<(code: number) => void>();
 	const message = vi.fn<(data: unknown) => void>();
-	const link = createLiveLink({ opened: events.opened ?? opened, message: events.message ?? message, lost: events.lost ?? lost }, () => {
+	const link = createLiveLink({ opened: events.opened ?? opened, message: events.message ?? message, lost: events.lost ?? lost, dropped: events.dropped }, () => {
 		const socket = new FakeSocket();
 		sockets.push(socket);
 		return socket;
@@ -45,6 +45,20 @@ describe('createLiveLink', () => {
 		expect(sockets).toHaveLength(3);
 		sockets[2].fire('open');
 		expect(opened.mock.calls).toEqual([[false], [true]]);
+	});
+
+	it('says so once when it drops, not for every failed try', () => {
+		const dropped = vi.fn();
+		const { sockets } = setup({ dropped });
+		sockets[0].fire('open');
+		sockets[0].fire('close', { code: 1006 });
+		vi.advanceTimersByTime(1250);
+		sockets[1].fire('close', { code: 1006 });
+		expect(dropped).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(2250);
+		sockets[2].fire('open');
+		sockets[2].fire('close', { code: 1006 });
+		expect(dropped).toHaveBeenCalledTimes(2);
 	});
 
 	it('starts the backoff over once a connection holds', () => {
@@ -94,5 +108,50 @@ describe('createLiveLink', () => {
 		sockets[0].fire('open');
 		expect(link.send('hi')).toBe(true);
 		expect(sockets[0].sent).toEqual(['hi']);
+	});
+
+	it('keeps the server\'s own beat to itself', () => {
+		const { sockets, message } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{ "kind": "Pong", "at": 1 }' });
+		expect(message).not.toHaveBeenCalled();
+	});
+
+	it('reconnects when a server that keeps a beat falls silent', () => {
+		const { sockets, opened } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Pong"}' });
+		vi.advanceTimersByTime(40_000);
+		sockets[0].fire('message', { data: '{"kind":"Delta"}' });
+		vi.advanceTimersByTime(49_000);
+		expect(sockets).toHaveLength(1);
+		vi.advanceTimersByTime(1_000);
+		expect(sockets[0].closed).toBe(true);
+		vi.advanceTimersByTime(1_250);
+		expect(sockets).toHaveLength(2);
+		sockets[1].fire('open');
+		expect(opened).toHaveBeenLastCalledWith(true);
+
+		sockets[0].fire('close', { code: 1006 });
+		vi.advanceTimersByTime(60_000);
+		expect(sockets, 'the silent socket closing late opens nothing more').toHaveLength(2);
+	});
+
+	it('leaves a quiet connection alone when the server keeps no beat', () => {
+		const { sockets } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Delta"}' });
+		vi.advanceTimersByTime(600_000);
+		expect(sockets).toHaveLength(1);
+		expect(sockets[0].closed).toBe(false);
+	});
+
+	it('stops listening for the beat once closed', () => {
+		const { link, sockets } = setup();
+		sockets[0].fire('open');
+		sockets[0].fire('message', { data: '{"kind":"Pong"}' });
+		link.close();
+		vi.advanceTimersByTime(120_000);
+		expect(sockets).toHaveLength(1);
 	});
 });

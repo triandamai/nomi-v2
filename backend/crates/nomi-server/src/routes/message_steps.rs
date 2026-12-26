@@ -4,6 +4,7 @@
 //! engine logs; each event belongs to the first reply after it.
 
 use chrono::{DateTime, Utc};
+use nomi_agent_core::mcp_ops::{is_reference_site, named_design};
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -102,6 +103,23 @@ pub fn step_sources(tool: &str, input: &Value, result: &str) -> Vec<Source> {
     }
 }
 
+pub fn reference_step(tool: &str, input: &Value, result: &str) -> Option<(String, Option<String>)> {
+    let field = |name: &str| input.get(name).and_then(Value::as_str).unwrap_or_default();
+    if tool != "use_connected_tool" || !is_reference_site(field("server")) {
+        return None;
+    }
+    let looked = |count: usize| {
+        let plural = if count == 1 { "" } else { "s" };
+        ("look_at_references".to_string(), (count > 0).then(|| format!("{count} design{plural}")))
+    };
+    Some(match field("tool").trim() {
+        "make_moodboard" | "change_moodboard" | "open_moodboard" => ("make_moodboard".to_string(), None),
+        "search_refs" | "open_ref" => looked(result.lines().filter_map(named_design).count()),
+        "list_categories" => looked(0),
+        _ => return None,
+    })
+}
+
 /// Fills in each assistant message's steps and sources.
 pub async fn attach_steps(pool: &PgPool, session_id: Uuid, messages: &mut [MessageItem]) -> Result<(), sqlx::Error> {
     let Some(last) = messages.iter().rev().find(|m| m.sender == "assistant") else { return Ok(()) };
@@ -134,7 +152,8 @@ pub async fn attach_steps(pool: &PgPool, session_id: Uuid, messages: &mut [Messa
         let result = payload.get("result").and_then(|v| v.as_str()).unwrap_or_default();
         let ok = !payload.get("is_error").and_then(|v| v.as_bool()).unwrap_or(false);
         if message.steps.len() < MAX_STEPS {
-            message.steps.push(Step { tool: tool.to_string(), detail: step_detail(tool, &input), ok, output: step_output(tool, result) });
+            let (shown, detail) = reference_step(tool, &input, result).unwrap_or_else(|| (tool.to_string(), step_detail(tool, &input)));
+            message.steps.push(Step { tool: shown, detail, ok, output: step_output(tool, result) });
         }
         if ok {
             for source in step_sources(tool, &input, result) {
@@ -163,6 +182,20 @@ mod tests {
         );
         assert_eq!(step_detail("read_design_skill", &json!({"topic": "taste-core"})).as_deref(), Some("taste-core"), "the skill Sora studied");
         assert_eq!(step_detail("whatever", &json!({})), None);
+    }
+
+    #[test]
+    fn looking_at_references_shows_a_real_count_and_nothing_else() {
+        let input = json!({"server": "sora-refs", "tool": "search_refs", "arguments": {"topics": "food"}});
+        let found = "40 designs fit. Page 1 of 2.\n\n1. Kopi (id 0421)\n   Type: Poster\n\n2. Fog (id r406)";
+        assert_eq!(reference_step("use_connected_tool", &input, found), Some(("look_at_references".to_string(), Some("2 designs".to_string()))));
+        assert_eq!(reference_step("use_connected_tool", &input, "No design fits this."), Some(("look_at_references".to_string(), None)));
+        let open = json!({"server": "sora-refs", "tool": "open_ref", "arguments": {"id": "0421"}});
+        assert_eq!(reference_step("use_connected_tool", &open, "Kopi (id 0421)\nType: Poster"), Some(("look_at_references".to_string(), Some("1 design".to_string()))));
+        let board = json!({"server": "sora-refs", "tool": "make_moodboard", "arguments": {}});
+        assert_eq!(reference_step("use_connected_tool", &board, "\"Warm\" (id 9f)"), Some(("make_moodboard".to_string(), None)));
+        assert_eq!(reference_step("use_connected_tool", &json!({"server": "Mine", "tool": "search_refs"}), found), None);
+        assert_eq!(reference_step("web_search", &input, found), None);
     }
 
     #[test]
