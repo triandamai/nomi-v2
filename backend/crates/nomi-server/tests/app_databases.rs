@@ -151,6 +151,9 @@ async fn a_database_that_cant_be_an_apps_own_is_refused(pool: PgPool) {
     }
     let (status, why) = put(ours.clone(), address("postgres")).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "two different databases: {why}");
+    let workspaces = address("nomi_dev_0123456789abcdef01234567");
+    let (status, why) = put(workspaces.clone(), workspaces).await;
+    assert_eq!(status, StatusCode::CONFLICT, "a workspace's development database is nobody's production: {why}");
     let nowhere = "postgres://u:hunter2@127.0.0.1:1/db".to_string();
     let (status, why) = put(nowhere.clone(), nowhere).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

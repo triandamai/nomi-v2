@@ -151,7 +151,10 @@ Koda's commands, so anything inside it can read anything else inside it. It is g
 - `NOMI_PREVIEW` and `NODE_NO_WARNINGS`;
 - for a project on Relay, the project's own **dev** backend address and anon key, and its dev
   service key (the owner's role is admin, so the owner's browser already holds the same key in
-  the WebContainer runtime). These are project-scoped app keys, never Nomi's.
+  the WebContainer runtime). These are project-scoped app keys, never Nomi's;
+- in a private (Fly) workspace, for an app that uses Postgres, the address of that app's own
+  **development** database (`workspace_database.rs`). Only the dev server gets it, not Koda's
+  commands, and it's removed from their output and from the dev server's.
 
 It is never given Nomi's own secrets: the JWT secret, the database URL, the settings encryption
 key, LLM keys, Shipyard keys or the boat API key. The environment is built from a fixed list

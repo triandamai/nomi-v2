@@ -29,6 +29,8 @@ pub struct ServerSteps {
     pub(crate) http_client: reqwest::Client,
     /// Wakes a project's sleeping Relay before its dev server starts; not woken when unset.
     pub(crate) shipyard: Option<nomi_shipyard::ShipyardConfig>,
+    /// Whether apps here work on a database of their own on the shared development server.
+    pub(crate) development_databases: bool,
     /// How long a command from Koda may run in the sandbox.
     pub(crate) run_timeout: std::time::Duration,
 }
@@ -45,6 +47,7 @@ impl ServerSteps {
             settings_key: None,
             http_client: reqwest::Client::new(),
             shipyard: None,
+            development_databases: false,
             run_timeout: crate::sandbox_runs::DEFAULT_RUN_TIMEOUT,
         }
     }
@@ -77,6 +80,12 @@ impl ServerSteps {
     /// Wake projects' sleeping Relay backends through this Shipyard.
     pub fn with_shipyard(mut self, config: Option<nomi_shipyard::ShipyardConfig>) -> Self {
         self.shipyard = config;
+        self
+    }
+
+    /// Give apps that talk to Postgres themselves a development database. For private workspaces.
+    pub fn with_development_databases(mut self, on: bool) -> Self {
+        self.development_databases = on;
         self
     }
 

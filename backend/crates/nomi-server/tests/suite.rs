@@ -191,6 +191,8 @@ mod usage_routes;
 mod user_events;
 #[path = "suite/user_llm_selection_routes.rs"]
 mod user_llm_selection_routes;
+#[path = "suite/workspace_database.rs"]
+mod workspace_database;
 #[path = "suite/workspaces_routes.rs"]
 mod workspaces_routes;
 #[path = "suite/waitlist_routes.rs"]
