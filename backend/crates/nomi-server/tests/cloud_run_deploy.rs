@@ -45,6 +45,7 @@ struct Cloud {
     refuses_to_start: bool,
     /// Google answers nothing but errors.
     down: bool,
+    log_filters: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -63,6 +64,10 @@ impl Respond for Google {
         }
         if cloud.down {
             return ResponseTemplate::new(503).set_body_json(json!({ "error": { "message": "unavailable" } }));
+        }
+        if path == "/v2/entries:list" {
+            cloud.log_filters.push(body["filter"].as_str().unwrap().to_string());
+            return ok(json!({ "entries": [{ "textPayload": "order saved" }, { "textPayload": "listening" }] }));
         }
         if let Some(app) = path.strip_prefix("/fly/v1/apps/") {
             cloud.deleted.push(format!("fly:{app}"));
@@ -406,6 +411,13 @@ async fn an_app_goes_live_moves_forward_only_when_healthy_and_goes_back(pool: Pg
     assert!(overview["publishes"][0]["can_roll_back"].as_bool().unwrap());
     let (status, usage) = world.call("GET", &format!("/api/projects/{project}/deploy/usage"), None).await;
     assert_eq!((status, &usage["services"][0]["status"]), (StatusCode::OK, &json!("running")));
+    let logs = format!("/api/projects/{project}/deploy/logs?tail=20&since=nonsense%22%20OR%20true");
+    let (status, logs) = world.call("GET", &logs, None).await;
+    assert_eq!((status, &logs["lines"]), (StatusCode::OK, &json!(["listening", "order saved"])));
+    {
+        let filter = world.cloud.lock().unwrap().log_filters.pop().unwrap();
+        assert!(filter.contains(&format!("service_name=\"{service}\"")) && !filter.contains("nonsense"), "{filter}");
+    }
     let (status, domain) = world.call("GET", &format!("/api/projects/{project}/domain"), None).await;
     assert_eq!((status, &domain["hostname"]), (StatusCode::OK, &json!(format!("{service}.apps.nomi.test"))));
 
@@ -419,6 +431,26 @@ async fn an_app_goes_live_moves_forward_only_when_healthy_and_goes_back(pool: Pg
     let cloud = world.cloud.lock().unwrap();
     assert!(cloud.services.is_empty() && cloud.secrets.is_empty(), "{:?}", cloud.deleted);
     assert!(cloud.deleted.iter().any(|gone| gone.starts_with(&cloud.identities[0])));
+}
+
+static ANNOUNCED: Mutex<Vec<(Uuid, String)>> = Mutex::new(Vec::new());
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn open_pages_hear_each_step_of_a_publish(pool: PgPool) {
+    nomi_server::project_events::observe_changes_for_test(|project, what| ANNOUNCED.lock().unwrap().push((project, what.to_string())));
+    let world = World::new(pool).await;
+    let project = world.project("Kopi Senja", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    world.register_database(project).await;
+    let (_, status, _, error, _) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    let heard = || ANNOUNCED.lock().unwrap().iter().filter(|(id, _)| *id == project).map(|(_, what)| what.clone()).collect::<Vec<_>>();
+    for _ in 0..200 {
+        if heard().iter().any(|what| what == "publish.succeeded") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(heard(), ["publish.started", "migration.completed", "publish.succeeded"]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

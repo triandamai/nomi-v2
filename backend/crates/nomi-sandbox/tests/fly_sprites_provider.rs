@@ -740,6 +740,24 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
 }
 
 #[tokio::test]
+async fn an_address_rule_keeps_the_protocol_it_needs() {
+    let server = MockServer::start().await;
+    let rules = json!([{ "address": "db.example.com", "protocol": "tcp", "port": 5432 }]);
+    Mock::given(path("/v1/sprites/s1/policy/network"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "rules": rules })))
+        .mount(&server)
+        .await;
+    let provider = provider(&server, "tok");
+    let id = SandboxId("s1".into());
+    let policy = NetworkPolicy { rules: rules.as_array().unwrap().clone() };
+    provider.set_network_policy(&id, policy.clone()).await.unwrap();
+    assert_eq!(provider.get_network_policy(&id).await.unwrap(), policy);
+    let requests = server.received_requests().await.unwrap();
+    let sent: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(sent, json!({ "rules": rules }));
+}
+
+#[tokio::test]
 async fn creating_with_network_policy_applies_policy_before_start() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

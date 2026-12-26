@@ -245,6 +245,7 @@ pub(crate) async fn start_cloud_run_publish(
     .execute(state.pool())
     .await
     .map_err(internal("failed to record the publish"))?;
+    crate::project_events::changed(target.id, "publish.started");
 
     let runner = Arc::new(RoutingBuildRunner::from_state(
         state.pool().clone(),
@@ -342,6 +343,10 @@ impl Job {
         if let Some(database) = &self.database {
             let ran = app_database::migrate(&database.direct_url, &self.files).await.map_err(|e| Stopped::at("migrations")(e.to_string()))?;
             details["database"] = json!({ "migrations_run": ran });
+            if ran > 0 {
+                tracing::info!(project_id = %self.project_id, environment = %self.environment, ran, event = "migration.completed", "the app's migrations ran");
+                crate::project_events::changed(self.project_id, "migration.completed");
+            }
         }
 
         let before = client.service(&self.service).await.map_err(Stopped::google("cloud_run_deploy"))?;
@@ -711,6 +716,23 @@ async fn within_limits(pool: &PgPool, settings_key: &[u8; 32], target: &ProjectT
         return Err((StatusCode::TOO_MANY_REQUESTS, format!("this project was published {today} times in the last day; try again later")));
     }
     Ok(())
+}
+
+/// What the running app printed.
+pub(crate) async fn cloud_run_logs(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    settings_key: Option<&[u8; 32]>,
+    target: &ProjectTarget,
+    environment: &str,
+    tail: u32,
+    since: Option<&str>,
+) -> Result<Value, ApiError> {
+    let service = published_service(target, environment)?;
+    let config = require_config(pool, settings_key).await?;
+    let since = since.and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok()).map(|at| at.to_rfc3339());
+    let lines = CloudRunClient::new(http, &config).logs(&service, tail, since.as_deref()).await.map_err(cloud_run_error)?;
+    Ok(json!({ "service": "web", "provider": PROVIDER_CLOUD_RUN, "app": service, "lines": lines }))
 }
 
 pub(crate) async fn cloud_run_usage(pool: &PgPool, http: &reqwest::Client, settings_key: Option<&[u8; 32]>, target: &ProjectTarget, environment: &str) -> Result<Value, ApiError> {

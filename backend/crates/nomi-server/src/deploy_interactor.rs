@@ -304,20 +304,14 @@ impl DeployInteractor for CloudRunDeployInteractor {
 
     async fn runtime_logs(
         &self,
-        _ctx: &DeployContext,
+        ctx: &DeployContext,
         target: &ProjectTarget,
         environment: &str,
-        service: &str,
-        _tail: u32,
-        _since: Option<&str>,
+        _service: &str,
+        tail: u32,
+        since: Option<&str>,
     ) -> Result<Value, ApiError> {
-        let app = target.cloud_run_service.as_deref().ok_or((axum::http::StatusCode::NOT_FOUND, "this project hasn't been published yet".to_string()))?;
-        Ok(json!({
-            "service": service,
-            "provider": crate::cloud_run_deploy::PROVIDER_CLOUD_RUN,
-            "app": crate::cloud_run_deploy::service_for_env(app, environment),
-            "lines": [],
-        }))
+        crate::cloud_run_deploy::cloud_run_logs(&ctx.pool, &ctx.http, ctx.settings_key.as_ref(), target, environment, tail, since).await
     }
 
     async fn usage(&self, ctx: &DeployContext, target: &ProjectTarget, environment: &str) -> Result<Value, ApiError> {

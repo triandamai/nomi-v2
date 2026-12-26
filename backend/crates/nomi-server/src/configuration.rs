@@ -175,7 +175,23 @@ pub async fn new_people_a_day() -> Option<i64> {
 /// provider is enabled, and its key is set.
 pub async fn sandbox_config() -> Option<SandboxConfig> {
     let section = config::current(&config::SANDBOX).await;
-    sandbox_from_section(&section)
+    let mut cfg = sandbox_from_section(&section)?;
+    reach_development_server(&mut cfg, &config::current(&config::SUMOPOD).await);
+    Some(cfg)
+}
+
+/// Lets workspaces with an allowlist reach the shared development server, on its database ports
+/// only. A domain rule covers web traffic, so this takes the provider's address rules.
+fn reach_development_server(cfg: &mut SandboxConfig, shared: &config::Section) {
+    let Some(policy) = cfg.network_policy.as_mut() else { return };
+    for field in ["dev_transaction_pooler_url", "dev_direct_url"] {
+        let Some(url) = shared.get(field).and_then(|raw| crate::app_database::checked(&raw)) else { continue };
+        let Some(host) = url.host_str() else { continue };
+        let rule = json!({ "address": host.to_lowercase(), "protocol": "tcp", "port": url.port().unwrap_or(5432) });
+        if !policy.rules.contains(&rule) {
+            policy.rules.push(rule);
+        }
+    }
 }
 
 fn sandbox_from_section(section: &config::Section) -> Option<SandboxConfig> {
@@ -745,6 +761,39 @@ mod tests {
                 ],
             })
         );
+    }
+
+    #[test]
+    fn a_fly_workspace_may_reach_the_shared_development_server_and_nothing_more_of_it() {
+        let fly = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
+        let shared = config::Section::from_pairs([
+            ("dev_transaction_pooler_url", "postgres://admin:pw@db.sumopod.test:6543/shared"),
+            ("dev_direct_url", "postgres://admin:pw@db.sumopod.test/shared"),
+        ]);
+        let npm = json!({ "domain": "registry.npmjs.org", "port": 443 });
+        let mut cfg = sandbox_from_section(&fly).unwrap();
+        reach_development_server(&mut cfg, &shared);
+        assert_eq!(
+            cfg.network_policy.unwrap().rules,
+            [
+                npm.clone(),
+                json!({ "address": "db.sumopod.test", "protocol": "tcp", "port": 6543 }),
+                json!({ "address": "db.sumopod.test", "protocol": "tcp", "port": 5432 }),
+            ]
+        );
+
+        let mut without = sandbox_from_section(&fly).unwrap();
+        reach_development_server(&mut without, &config::Section::default());
+        assert_eq!(without.network_policy.unwrap().rules, [npm]);
+        let mut closed = parse_sandbox(&config::Section::from_pairs([("enabled", "on"), ("provider", "fly"), ("fly_api_token", "t")])).unwrap();
+        reach_development_server(&mut closed, &shared);
+        assert!(closed.network_policy.is_none(), "it never stands in for the allowlist an operator has to save");
     }
 
     #[test]

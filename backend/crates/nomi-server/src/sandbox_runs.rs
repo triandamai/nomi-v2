@@ -135,6 +135,7 @@ impl ServerSteps {
             };
             let env = self.run_env(project_id).await;
             let (exit_code, output) = self.run_one(project_id, sandbox, &run, &env).await;
+            let output = self.without_database_login(project_id, output).await;
             match self.pool.acquire().await {
                 Ok(mut conn) => {
                     if let Err(e) = finish_run(&mut conn, project_id, run.id, exit_code, &output).await {
@@ -143,6 +144,17 @@ impl ServerSteps {
                 }
                 Err(e) => tracing::warn!(%project_id, run = %run.id, error = %e, "sandbox runs: saving the result failed"),
             }
+        }
+    }
+
+    /// Commands aren't given the development database's address, but they run beside the app that
+    /// has it, so it's taken out of what they print before Koda reads it.
+    async fn without_database_login(&self, project_id: Uuid, output: String) -> String {
+        let Some(key) = self.settings_key.as_ref().filter(|_| self.development_databases) else { return output };
+        match crate::workspace_database::current(&self.pool, key, project_id).await {
+            Ok(Some(database)) => database.scrub(&output),
+            Ok(None) => output,
+            Err(why) => format!("(the output isn't shown: {why})"),
         }
     }
 

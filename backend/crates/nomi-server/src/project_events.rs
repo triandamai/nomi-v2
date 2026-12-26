@@ -24,9 +24,22 @@ pub fn topic(project_id: Uuid) -> String {
     format!("project/{project_id}/stream")
 }
 
+type ChangeObserver = Box<dyn Fn(Uuid, &str) + Send + Sync>;
+
+static CHANGE_OBSERVER: OnceLock<ChangeObserver> = OnceLock::new();
+
+/// Has `observer` called with every change, as it's announced. For tests; set once per process.
+#[doc(hidden)]
+pub fn observe_changes_for_test(observer: impl Fn(Uuid, &str) + Send + Sync + 'static) {
+    let _ = CHANGE_OBSERVER.set(Box::new(observer));
+}
+
 /// Tells the project's open pages that its publishing changed. `what` is the Shipyard event
 /// type (`publish.succeeded`, `domain.attached`, ...) or Nomi's own reason.
 pub fn changed(project_id: Uuid, what: &str) {
+    if let Some(observer) = CHANGE_OBSERVER.get() {
+        observer(project_id, what);
+    }
     let Some(publisher) = PUBLISHER.get() else { return };
     if let Err(e) = publisher.try_publish_to(&topic(project_id), &json!({ "kind": "DeployChanged", "event": what })) {
         tracing::debug!(error = %e, %project_id, "couldn't tell the project's pages about a change");
