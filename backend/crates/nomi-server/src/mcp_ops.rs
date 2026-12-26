@@ -55,6 +55,10 @@ impl ReferenceSite {
         self.url.replace("/api/mcp", "/api/notes")
     }
 
+    pub fn picture_url(&self, design_id: &str) -> String {
+        self.url.replace("/api/mcp", &format!("/api/pictures/{design_id}"))
+    }
+
     pub(crate) fn from_env() -> Option<Self> {
         if builtin_mcp_is_off() {
             return None;

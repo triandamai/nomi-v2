@@ -86,7 +86,7 @@ async fn stop_agents_tool(conn: &mut PoolConnection<Postgres>, session_id: Uuid,
         .await
         .map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
-    let locale = nomi_agent_core::user_locale(conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, user_id, session_id).await;
     let text = stop::describe(&report, &target, target_name.as_deref(), locale);
     // What was stopped shows as a card, task by task, when anything was.
     let block = (!report.tasks.is_empty()).then(|| nomi_agent_core::content_block::ContentBlock::Stopped { tasks: report.tasks.clone() });
@@ -237,7 +237,7 @@ async fn personalize_system_prompt(conn: &mut PoolConnection<Postgres>, user_id:
     if let Some(p) = nomi_agent_core::personality::personality_for_chat(conn, user_id, session_id).await {
         system = format!("{system}\n\nAdopt this personality in your reply: {p}");
     }
-    let locale = nomi_agent_core::user_locale(conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, user_id, session_id).await;
     format!("{system}\n\n{}", locale.reply_instruction())
 }
 
@@ -264,7 +264,7 @@ pub async fn phrase_delegation_started(
          What was asked: {task}"
     );
     let system = personalize_system_prompt(conn, user_id, session_id, base).await;
-    let locale = nomi_agent_core::user_locale(conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, user_id, session_id).await;
 
     let request = nomi_llm::LlmRequest {
         system: Some(system),

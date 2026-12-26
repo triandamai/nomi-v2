@@ -435,7 +435,7 @@ async fn run_agent_turn_in_reply(
     };
 
     // Every agent answers in the person's language.
-    let locale = crate::locale::user_locale(conn, user_id).await;
+    let locale = crate::locale::chat_locale(conn, user_id, session_id).await;
     let locale_block = Some(locale.reply_instruction().to_string());
 
     let personality_block = if agent.uses_personality() {

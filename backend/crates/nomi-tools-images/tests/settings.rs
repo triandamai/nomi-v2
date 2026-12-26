@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use nomi_tool::tools as tool_settings;
-use nomi_tools_images::{is_ready, settings, ImageSettings, DEFAULT_MODEL, SECRET_NAME, TOOL_NAME};
+use nomi_tools_images::{is_ready, ready_makers, settings, ImageSettings, DEFAULT_MODEL, MUSE, NANO_BANANA, OPENROUTER_SECRET_NAME, SECRET_NAME, TOOL_NAME};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -30,6 +30,20 @@ async fn the_admins_model_size_and_key_are_read_back(pool: PgPool) {
     tool_settings::save_settings(&mut conn, TOOL_NAME, &json!({"model": "", "image_size": "8K"}), None).await.unwrap();
     let (fixed, _) = settings(&mut conn).await;
     assert_eq!((fixed.model.as_str(), fixed.image_size.as_str()), (DEFAULT_MODEL, "1K"), "nonsense falls back to the defaults");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_openrouter_key_alone_is_enough(pool: PgPool) {
+    std::env::remove_var("OPENROUTER_API_KEY");
+    std::env::remove_var("GEMINI_API_KEY");
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(!is_ready(&mut conn).await);
+    let key = tool_settings::settings_key().expect("SETTINGS_ENCRYPTION_KEY is set for the tests");
+    let secrets = tool_settings::encrypt_secrets_with(&key, &HashMap::from([(OPENROUTER_SECRET_NAME.to_string(), "saved-key".to_string())]));
+    tool_settings::save_settings(&mut conn, TOOL_NAME, &json!({}), Some(secrets)).await.unwrap();
+    assert!(is_ready(&mut conn).await);
+    let models: Vec<String> = ready_makers(&mut conn).await.into_iter().map(|maker| maker.model).collect();
+    assert_eq!(models, [MUSE, NANO_BANANA]);
 }
 
 #[test]

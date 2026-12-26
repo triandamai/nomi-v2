@@ -13,7 +13,7 @@ When your brief has an approved design, the person already chose the look with S
 In every other case the order is:
 1. What the person asked for, and the words, logo and pictures they gave.
 2. The app as it is now: its colours, fonts and parts.
-3. The design you picked when Nomi gave you some to learn from. It carries the layout; the idea still comes from these people and their work.
+3. The design you picked when Nomi gave you some to learn from. It carries the look: how strong the colour is, how big the type, what stands out. Where a rule below would make that paler, smaller or more careful, the design wins. The words, the numbers and the pictures come from these people and their work.
 4. This guide.
 
 When you work from a link or a screenshot, keep apart what you saw, what you guessed and what you replaced. Never copy scripts, trackers or font files.

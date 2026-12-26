@@ -10,6 +10,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "248a2aaefce7e331d247048a40c0f0817648e537cb889e38a45cc38ed704e4e3",
         "e172593432a00e5b1a092e2ab52f37ce96574a2638b43eb7db9f28750d77baca",
         "74cd53ff2d4ab168de6c0c348e61dad1f74290707bfa033795831513617a7c5d",
+        "b3926ce1dab12ba4793cacb12259640f4dde3169b39be61a424f1db2e5d17022",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
@@ -155,6 +156,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ("core/second-look", &[
         "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
         "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
+        "ff598cd954212a50190d49cd3adb62e8f1e1d5e3a4c079297869e0a2acba5497",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

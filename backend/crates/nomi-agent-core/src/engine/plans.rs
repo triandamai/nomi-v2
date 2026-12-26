@@ -112,7 +112,7 @@ fn page_address(said: &str) -> Option<String> {
     (!said.is_empty() && !said.contains("://") && !said.starts_with("//")).then(|| format!("/{}", said.trim_start_matches('/')))
 }
 
-pub(super) fn todo_list_display_text(items: &[crate::content_block::TodoItem]) -> String {
+pub(crate) fn todo_list_display_text(items: &[crate::content_block::TodoItem]) -> String {
     use crate::content_block::TodoStatus;
     let mut out = String::from("📋 To-do list:\n");
     for item in items {
@@ -250,6 +250,10 @@ pub(super) async fn upsert_todo_list(
         .await
         .map_err(|e| e.to_string())?,
         None => None,
+    };
+    let existing_id = match existing_id {
+        Some(message_id) => Some(message_id),
+        None => crate::page_list::message_of(conn, session_id).await.map_err(|e| e.to_string())?,
     };
 
     match existing_id {

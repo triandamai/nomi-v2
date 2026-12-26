@@ -8,7 +8,6 @@ pub struct CraftRule {
 const FOR_CODE: &[&str] = &[
     "generic_palette",
     "missing_tokens",
-    "surface_neutrality",
     "accent_overuse",
     "contrast",
     "theme_mismatch",
