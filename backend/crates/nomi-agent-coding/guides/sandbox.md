@@ -19,6 +19,9 @@ what changes, and the preview guide still says what the project may use.
   dev server itself (`npm run dev`, on port 5173), and when `package.json` changes it runs
   `npm install` and restarts the dev server on its own. Still don't start the dev server
   yourself.
+- **The code is checked when you say it's ready.** `build_ready` reads all the code in the
+  sandbox and names each wrong type, misspelled name and handler that points nowhere, with its
+  file and line. Keep `"check": "echo ok"` in `package.json`: there is no check to run yourself.
 - **When the install or dev server fails.** It comes back to you as a failed check with the
   reason, the same as in the browser. The sandbox keeps running, so your commands still work and
   you can look into it.

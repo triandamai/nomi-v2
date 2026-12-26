@@ -7,6 +7,8 @@
     const MOST_NAMED = 3;
     const LETTERS_LEFT = 3;
     const SHORTEST_NAME = 5;
+    const LONGEST_LABEL = 24;
+    const PRICES = /(?:Rp|IDR|[$€£])\s?\d[\d.,]*/g;
     const MOST_OF_THE_SCREEN = 0.6;
     const COMES_AND_GOES = '[role=status], [role=alert], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-live], [popover], dialog, vite-error-overlay';
     const FIELDS = 'input:not([type=hidden]), textarea, select';
@@ -59,6 +61,7 @@
 
     const texts = [];
     const broken_words = new Set();
+    const broken_prices = new Set();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (texts.length < MOST_TEXTS && walker.nextNode()) {
         const node = walker.currentNode;
@@ -70,6 +73,11 @@
         const words = node.data.trim().split(/\s+/);
         const letters = words.join('').length;
         if (letters >= SHORTEST_NAME && rows.length > words.length && letters / rows.length <= LETTERS_LEFT) broken_words.add(`"${short(node.data)}"`);
+        for (const price of node.data.trim().length > LONGEST_LABEL ? [] : node.data.matchAll(PRICES)) {
+            range.setStart(node, price.index);
+            range.setEnd(node, price.index + price[0].length);
+            if (new Set([...range.getClientRects()].map((row) => Math.round(row.top))).size > 1) broken_prices.add(`"${short(price[0])}"`);
+        }
         for (const whole of rows) {
             const seen = cut(whole, window_on(el));
             if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, says: `"${short(node.data)}"` });
@@ -153,6 +161,7 @@
         covered: covered.slice(0, MOST_NAMED).map(({ el, by }) => `${named(el)} under ${named(by)}`),
         twice: twice.slice(0, MOST_NAMED).map(named),
         broken_words: [...broken_words].slice(0, MOST_NAMED),
+        broken_prices: [...broken_prices].slice(0, MOST_NAMED),
         on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
         on_each_other: [...overlaps].slice(0, MOST_NAMED),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),

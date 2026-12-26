@@ -1,3 +1,5 @@
+mod picture_maker;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -138,8 +140,14 @@ impl Build {
 }
 
 fn app(menu: Vec<PageProblem>) -> AppCheck {
-    let page = |path: &str, text: &str, problems| PageCheck { path: path.into(), title: "Kasir".into(), text: text.into(), picture: Some(b"png".to_vec()), picture_on_computer: Some(b"wide".to_vec()), problems };
-    AppCheck { pages: vec![page("/menu", "Es kopi susu Rp 18.000", menu), page("/laporan", "Penjualan hari ini Rp 1.250.000", vec![])] }
+    let page = |path: &str, text: &str, problems| PageCheck { path: path.into(), title: "Kasir".into(), text: text.into(), picture: Some(b"png".to_vec()), picture_on_computer: Some(b"wide".to_vec()), problems, ..PageCheck::default() };
+    AppCheck { pages: vec![page("/menu", "Es kopi susu Rp 18.000", menu), page("/laporan", "Penjualan hari ini Rp 1.250.000", vec![])], ..AppCheck::default() }
+}
+
+fn till_without_pictures() -> AppCheck {
+    let mut till = app(vec![]);
+    till.pages[0].products_without_picture = vec!["Es kopi susu".into(), "Roti bakar".into()];
+    till
 }
 
 fn broken() -> AppCheck {
@@ -325,17 +333,18 @@ async fn a_page_with_a_script_error_is_not_ready(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn after_two_rounds_the_open_problems_are_named(pool: PgPool) {
-    let (build, _) = Build::opening(&pool, [broken(), broken(), broken(), broken()]).await;
+async fn after_three_rounds_the_open_problems_are_named(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(broken(), 5)).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
     let iris = says("OK");
-    assert!(build.says_ready(turn, &iris).await.is_err());
-    assert!(build.says_ready(turn, &iris).await.is_err());
+    for _ in 0..3 {
+        assert!(build.says_ready(turn, &iris).await.is_err());
+    }
     let posted = build.says_ready(turn, &iris).await.unwrap();
     assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"]);
     assert_eq!(build.status().await, "planning");
     let kept: Vec<(Vec<String>, bool)> = sqlx::query_as("SELECT problems, sent_back FROM app_checks WHERE project_id = $1 ORDER BY created_at").bind(build.project).fetch_all(&pool).await.unwrap();
-    assert_eq!(kept.iter().map(|(problems, back)| (problems.len(), *back)).collect::<Vec<_>>(), [(1, true), (1, true), (1, false)]);
+    assert_eq!(kept.iter().map(|(problems, back)| (problems.len(), *back)).collect::<Vec<_>>(), [(1, true), (1, true), (1, true), (1, false)]);
 
     let next = build.asks("Benerin menunya").await;
     assert!(build.says_ready(next, &iris).await.is_err(), "a new message starts over");
@@ -429,8 +438,10 @@ async fn the_line_that_loads_the_design_stays_in_the_file_koda_rewrites(pool: Pg
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn iris_names_what_lifts_the_look_and_koda_does_it_once(pool: PgPool) {
-    let (build, _) = Build::opening(&pool, [app(vec![]), app(vec![])]).await;
+async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_go(pool: PgPool) {
+    let mut in_use = app(vec![]);
+    in_use.pages[0].picture_in_use = Some(b"a full cart".to_vec());
+    let (build, _) = Build::opening(&pool, [in_use, app(vec![]), app(vec![])]).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
     let iris = says("+ Menu, HP: harga sama besar dengan nama, jadikan 20 px tebal\n+ Laporan: angka hari ini paling besar\n+ Menu: tiga\n+ Menu: empat");
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
@@ -438,12 +449,66 @@ async fn iris_names_what_lifts_the_look_and_koda_does_it_once(pool: PgPool) {
     assert!(!refused.contains("saw this"), "nothing is wrong, so nothing is called wrong: {refused}");
     assert_eq!(build.status().await, "planning");
 
-    let posted = build.says_ready(turn, &iris).await.unwrap();
+    let later = says("+ Laporan: beri warna");
+    assert!(build.says_ready(turn, &later).await.unwrap_err().contains("beri warna"));
+    let shown = format!("{:?}", later.received_requests.lock().unwrap()[0].messages);
+    assert!(shown.contains("You looked before and said") && shown.contains("jadikan 20 px tebal"), "{shown}");
+
+    let posted = build.says_ready(turn, &later).await.unwrap();
     assert!(problems_of(&posted).is_empty());
+    assert_eq!(later.received_requests.lock().unwrap().len(), 1, "she looks twice at most");
     let asked = iris.received_requests.lock().unwrap();
-    assert_eq!(asked.len(), 1, "she looks once");
+    assert!(!format!("{:?}", asked[0].messages).contains("You looked before"));
     let pictures: Vec<&str> = asked[0].messages[0].content.iter().filter_map(|block| if let Said::Media { name, .. } = block { Some(name.as_str()) } else { None }).collect();
-    assert_eq!(pictures, ["/menu on a phone", "/menu on a computer", "/laporan on a phone", "/laporan on a computer"]);
+    assert_eq!(pictures, ["/menu on a phone", "/menu on a computer", "/menu with something chosen on a phone", "/laporan on a phone", "/laporan on a computer"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_looks_once_when_nothing_is_left_to_say_or_it_is_a_later_version(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(app(vec![]), 4)).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let iris = says("OK");
+    let first = build.says_ready(turn, &iris).await.unwrap();
+    build.shows(&first).await;
+    assert_eq!(iris.received_requests.lock().unwrap().len(), 1);
+
+    build.writes(&[("src/routes/login/+page.svelte", "<h1>Masuk</h1>")]).await;
+    let later = says("+ Masuk: judul lebih besar");
+    let turn = build.asks("Tambah halaman masuk").await;
+    assert!(build.says_ready(turn, &later).await.is_err());
+    assert!(build.says_ready(turn, &later).await.is_ok(), "one round is enough for a change");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_till_without_pictures_is_sent_back_once_and_only_when_they_can_be_made(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(till_without_pictures(), 6)).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    assert!(build.says_ready(turn, &says("OK")).await.is_ok(), "nobody can make them here");
+
+    picture_maker::is_set_up(&pool).await;
+    let turn = build.asks("Bikin lagi").await;
+    let refused = build.says_ready(turn, &says("OK")).await.unwrap_err();
+    assert!(refused.contains("/menu") && refused.contains("make_pictures") && refused.contains("Es kopi susu, Roti bakar"), "{refused}");
+    assert!(build.says_ready(turn, &says("OK")).await.is_ok(), "said once");
+
+    sqlx::query("INSERT INTO app_pictures (batch_id, project_id, user_id, paid_by, path, prompt, alt, shape, state) VALUES (gen_random_uuid(), $1, $2, $2, 'static/images/kopi.jpg', 'x', 'x', '1:1', 'made')")
+        .bind(build.project)
+        .bind(build.user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(build.says_ready(build.asks("Sekali lagi").await, &says("OK")).await.is_ok(), "he already asked for some");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_mistake_in_the_code_goes_back_once_and_never_to_the_person(pool: PgPool) {
+    let wrong = |line: &str| AppCheck { code_mistakes: vec![format!("src/routes/+page.svelte line {line}: You are referencing `globalThis.onsubmit`")], ..app(vec![]) };
+    let (build, _) = Build::opening(&pool, [wrong("47"), wrong("49")]).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let refused = build.says_ready(turn, &says("OK")).await.unwrap_err();
+    assert!(refused.contains("In the code, src/routes/+page.svelte line 47: You are referencing `globalThis.onsubmit`"), "{refused}");
+    let posted = build.says_ready(turn, &says("OK")).await.unwrap();
+    assert!(problems_of(&posted).is_empty(), "the pages work, so the person isn't told anything is broken");
 }
 
 struct OnePicture;
@@ -475,31 +540,29 @@ async fn iris_puts_the_app_next_to_the_design_koda_learned_from(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn iris_looks_at_the_look_even_after_two_rounds_of_repairs(pool: PgPool) {
-    let (build, _) = Build::opening(&pool, [broken(), broken(), app(vec![]), broken(), app(vec![])]).await;
+async fn iris_looks_at_the_look_even_after_every_round_of_repairs(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, [broken(), broken(), broken(), app(vec![]), broken()]).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
     let iris = says("- Menu: harga kosong\n+ Menu: judul lebih besar");
-    assert!(build.says_ready(turn, &iris).await.is_err() && build.says_ready(turn, &iris).await.is_err());
+    for _ in 0..3 {
+        assert!(build.says_ready(turn, &iris).await.unwrap_err().contains("script error"));
+    }
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
     assert!(refused.contains("harga kosong") && refused.contains("judul lebih besar") && refused.contains("lift the look"), "{refused}");
     let posted = build.says_ready(turn, &iris).await.unwrap();
-    assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"], "the repairs had their two rounds");
+    assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"], "the repairs had their rounds");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn iris_changes_nothing(pool: PgPool) {
-    let (build, _) = Build::opening(&pool, [app(vec![]), app(vec![])]).await;
+    let (build, _) = Build::opening(&pool, [app(vec![])]).await;
     build.writes(&[("src/routes/+page.svelte", "<h1>Kasir</h1>")]).await;
     let before: (i64, i64) = sqlx::query_as("SELECT version, files_version FROM projects WHERE id = $1").bind(build.project).fetch_one(&pool).await.unwrap();
     let turn = build.asks("Bikin web kasir buat warung kopi, ada halaman stok").await;
     let iris = says("- Stok: halaman stok belum ada di mana pun\n\nSemoga membantu");
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
     assert!(refused.contains("halaman stok belum ada") && !refused.contains("Semoga"), "{refused}");
-
-    let posted = build.says_ready(turn, &iris).await.unwrap();
-    assert!(problems_of(&posted).is_empty());
     let asked = iris.received_requests.lock().unwrap();
-    assert_eq!(asked.len(), 1, "she looks once");
     assert!(asked[0].tools.is_empty());
     let shown = format!("{:?}", asked[0].messages);
     for part in ["ada halaman stok", "/menu", "Es kopi susu Rp 18.000", "Stok bahan"] {
@@ -556,7 +619,7 @@ async fn koda_can_look_at_one_page_himself(pool: PgPool) {
 const FIRST_PAGE: &str = "src/routes/(app)/kasir/+page.svelte";
 
 fn seen(problems: Vec<PageProblem>) -> PageCheck {
-    PageCheck { path: "/kasir".into(), title: "Kasir".into(), text: "Es kopi susu Rp 18.000".into(), picture: Some(b"png".to_vec()), picture_on_computer: None, problems }
+    PageCheck { path: "/kasir".into(), title: "Kasir".into(), text: "Es kopi susu Rp 18.000".into(), picture: Some(b"png".to_vec()), picture_on_computer: None, problems, ..PageCheck::default() }
 }
 
 fn does_not_open(why: &str) -> PageCheck {

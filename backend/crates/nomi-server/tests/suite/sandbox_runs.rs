@@ -425,6 +425,20 @@ async fn nomi_reads_what_the_running_app_printed_and_the_browser_never_gets_that
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_code_is_checked_in_the_sandbox_and_never_in_the_browser(pool: PgPool) {
+    let f = fixture(pool).await;
+    let asked = f.queue(nomi_agent_coding::runtime::CODE_CHECK_COMMAND, &[], 10).await;
+    let mut conn = f.pool.acquire().await.unwrap();
+    assert!(nomi_agent_coding::runtime::claim_runs(&mut conn, f.project).await.unwrap().is_empty(), "it would freeze the browser");
+    drop(conn);
+    f.steps().execute_pending(f.project, &f.sandbox).await;
+
+    assert_eq!(f.run(asked).await.0, "done");
+    let execs = f.execs();
+    assert!(execs.len() == 1 && execs[0].contains("node") && execs[0].contains("svelte-check"), "{execs:?}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn sandbox_does_not_claim_runs_while_a_browser_page_is_online(pool: PgPool) {
     let f = fixture(pool).await;
     let first = f.queue("npm", &["run", "check"], 2).await;

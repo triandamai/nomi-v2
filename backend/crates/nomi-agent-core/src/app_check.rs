@@ -46,6 +46,7 @@ pub enum LayoutFault {
     NoRoom,
     Twice,
     BrokenWords,
+    BrokenPrice,
 }
 
 impl LayoutFault {
@@ -56,6 +57,7 @@ impl LayoutFault {
             LayoutFault::NoRoom => "a list has no room left",
             LayoutFault::Twice => "the same bar is on the page twice, so draw it only in the shared layout",
             LayoutFault::BrokenWords => "a text has so little room that its words break into letters",
+            LayoutFault::BrokenPrice => "a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room",
         }
     }
 }
@@ -67,6 +69,7 @@ pub enum PageProblem {
     Empty,
     NoDesign,
     Covered { on: Viewport, what: Vec<String> },
+    DeadButton { on: Viewport, after: Vec<String>, button: String },
     DeadLink { to: String, label: String },
     WiderThanScreen { sticks_out: Vec<String> },
     Layout { fault: LayoutFault, on: Viewport, what: Vec<String> },
@@ -80,6 +83,10 @@ impl PageProblem {
             PageProblem::Empty => format!("{path} opens but shows nothing"),
             PageProblem::NoDesign => format!("{path} shows no design at all: the main CSS file isn't loaded. In SvelteKit src/routes/+layout.svelte starts with import './layout.css'"),
             PageProblem::Covered { on, what } => format!("{path} {}: a button lies under another bar, so nobody can press it: {}", on.named(), what.join("; ")),
+            PageProblem::DeadButton { on, after, button } => {
+                let after = after.iter().map(|pressed| format!("\"{pressed}\"")).collect::<Vec<_>>().join(", then ");
+                format!("{path} {}: after pressing {after}, the button \"{button}\" does nothing: nothing is sent and nothing on the page changes. Read what its onclick or the onsubmit of its form really points to", on.named())
+            }
             PageProblem::DeadLink { to, label } if label.is_empty() => format!("{path} links to {to}, which isn't there"),
             PageProblem::DeadLink { to, label } => format!("{path} links to {to} (\"{label}\"), which isn't there"),
             PageProblem::WiderThanScreen { sticks_out } if sticks_out.is_empty() => format!("{path} is wider than the screen"),
@@ -99,6 +106,7 @@ impl PageProblem {
             PageProblem::Empty => locale.tf("app_check.empty", &[("page", page)]),
             PageProblem::NoDesign => locale.tf("app_check.no_design", &[("page", page)]),
             PageProblem::Covered { .. } => locale.tf("app_check.covered", &[("page", page)]),
+            PageProblem::DeadButton { button, .. } => locale.tf("app_check.dead_button", &[("page", page), ("button", button)]),
             PageProblem::DeadLink { label, .. } if label.is_empty() => locale.tf("app_check.dead_link_without_words", &[("page", page)]),
             PageProblem::DeadLink { label, .. } => locale.tf("app_check.dead_link", &[("page", page), ("link", label)]),
             PageProblem::WiderThanScreen { .. } => locale.tf("app_check.wider_than_screen", &[("page", page)]),
@@ -119,6 +127,9 @@ pub struct PageCheck {
     pub text: String,
     pub picture: Option<Vec<u8>>,
     pub picture_on_computer: Option<Vec<u8>>,
+    pub picture_in_use: Option<Vec<u8>>,
+    pub picture_in_use_on_computer: Option<Vec<u8>>,
+    pub products_without_picture: Vec<String>,
     pub problems: Vec<PageProblem>,
 }
 
@@ -136,8 +147,13 @@ impl PageCheck {
     }
 
     pub fn on_every_screen(&self) -> impl Iterator<Item = ToolMedia> + '_ {
-        let screens = [(&self.picture, Viewport::Phone), (&self.picture_on_computer, Viewport::Desktop)];
-        screens.into_iter().filter_map(|(picture, on)| Some(as_png(picture.as_ref()?, format!("{} {}", self.path, on.named()))))
+        let screens = [
+            (&self.picture, "", Viewport::Phone),
+            (&self.picture_on_computer, "", Viewport::Desktop),
+            (&self.picture_in_use, " with something chosen", Viewport::Phone),
+            (&self.picture_in_use_on_computer, " with something chosen", Viewport::Desktop),
+        ];
+        screens.into_iter().filter_map(|(picture, when, on)| Some(as_png(picture.as_ref()?, format!("{}{when} {}", self.path, on.named()))))
     }
 
     fn for_builder(&self) -> String {
@@ -150,6 +166,7 @@ impl PageCheck {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppCheck {
     pub pages: Vec<PageCheck>,
+    pub code_mistakes: Vec<String>,
 }
 
 impl AppCheck {
@@ -206,6 +223,11 @@ mod tests {
                 "/laporan on a phone: a button lies under another bar, so nobody can press it: button \"Bayar\" under div class=\"lain\"",
                 "Ada tombol di Laporan yang tertutup bagian lain",
             ),
+            (
+                PageProblem::DeadButton { on: Viewport::Desktop, after: vec!["Kopi Susu".into(), "Bayar".into()], button: "Selesaikan".into() },
+                "/laporan on a computer: after pressing \"Kopi Susu\", then \"Bayar\", the button \"Selesaikan\" does nothing: nothing is sent and nothing on the page changes. Read what its onclick or the onsubmit of its form really points to",
+                "Tombol \"Selesaikan\" di Laporan belum berfungsi",
+            ),
         ];
         for (problem, builder, person) in problems {
             assert_eq!(problem.for_builder("/laporan"), builder);
@@ -222,6 +244,7 @@ mod tests {
             (LayoutFault::NoRoom, Viewport::Desktop, "ul class=\"flex\", 17px high", "/ on a computer: a list has no room left: ul class=\"flex\", 17px high", "squeezed_list"),
             (LayoutFault::Twice, Viewport::Phone, "header \"Kasir Menu\"", "/ on a phone: the same bar is on the page twice, so draw it only in the shared layout: header \"Kasir Menu\"", "one_shell"),
             (LayoutFault::BrokenWords, Viewport::Phone, "\"Warung Kopi\"", "/ on a phone: a text has so little room that its words break into letters: \"Warung Kopi\"", "room_for_words"),
+            (LayoutFault::BrokenPrice, Viewport::Phone, "\"Rp 7.000\"", "/ on a phone: a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room: \"Rp 7.000\"", "whole_price"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };
