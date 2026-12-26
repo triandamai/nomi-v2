@@ -234,7 +234,7 @@ pub async fn process_turn(
         Lane::Chat => turn_time_limit().await,
         Lane::Build => delegation_time_limit().await,
     };
-    let free: Option<bool> = sqlx::query_scalar("SELECT free FROM turn_jobs WHERE id = $1").bind(turn_job_id).fetch_optional(pool).await?;
+    let free = queue::is_free(pool, turn_job_id).await?;
     let mut db = Db::for_turn(pool, turn_job_id);
     let work = run_locked_turn(
         &mut db,
@@ -251,9 +251,10 @@ pub async fn process_turn(
     );
     let turn = Box::pin(nomi_agent_core::reply::continuing_reply(Some(turn_job_id), work));
     let turn = Box::pin(async move {
-        match free {
-            Some(true) => nomi_usage::not_charged(turn).await,
-            _ => turn.await,
+        if free {
+            nomi_usage::not_charged(turn).await
+        } else {
+            turn.await
         }
     });
     let result = lease.while_held(Box::pin(async { tokio::time::timeout(limit, turn).await.unwrap_or(Err(TurnError::TimedOut(limit))) })).await;

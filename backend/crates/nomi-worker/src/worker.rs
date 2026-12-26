@@ -4,7 +4,7 @@ use futures_util::FutureExt;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use nomi_server::bootstrap::build_embedding_provider_from_settings_or_env;
+use nomi_server::bootstrap::{build_embedding_provider_from_settings_or_env, Work};
 use nomi_realtime::{MqttPublisher, StreamEnvelope};
 use nomi_agent_core::{handover, TurnError};
 use nomi_turn::queue::{self, Jobs, Lane};
@@ -217,6 +217,7 @@ async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::Claime
                 session_id,
                 &turns.settings_key,
                 turns.http_client.clone(),
+                Work::AlreadyStarted,
             ),
             build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)),
         );
@@ -347,6 +348,11 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob, lease: &queue::
 
     let _ = turns.mqtt.publish(claimed.session_id, &StreamEnvelope::QueueChanged).await;
 
+    let work = match queue::is_free(&turns.pool, claimed.id).await {
+        Ok(true) => Work::Free,
+        Ok(false) if claimed.attempt <= 1 => Work::New,
+        _ => Work::AlreadyStarted,
+    };
     // The chat's own model when someone picked one in the chat, else the person's.
     let (provider, embedding_provider) = tokio::join!(
         nomi_server::bootstrap::build_llm_provider_for_turn(
@@ -355,6 +361,7 @@ async fn run_turn_job(turns: &Turns, claimed: queue::ClaimedJob, lease: &queue::
             claimed.session_id,
             &turns.settings_key,
             turns.http_client.clone(),
+            work,
         ),
         build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)),
     );

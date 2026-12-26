@@ -216,6 +216,51 @@ async fn a_promo_reaches_everyone_and_email_preferences_stick(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn work_that_has_started_is_finished_when_the_allowance_runs_out_on_the_way(pool: PgPool) {
+    use nomi_llm::{ContentBlock, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmRole};
+    use nomi_server::bootstrap::{build_llm_provider_for_turn, build_llm_provider_in_session, build_llm_provider_to_finish, ModelPurpose, Work};
+    let router = build_router(test_state(pool.clone()));
+    let boss = admin(router.clone(), &pool).await;
+    register_and_login(router.clone(), "dee@example.com").await;
+    let dee = user_id(&pool, "dee@example.com").await;
+    let free = plan_id(router.clone(), &boss, "free").await;
+    std::env::set_var("LLM_PROVIDER", "fake");
+    let chat: uuid::Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, user_id, channel, chat_id) SELECT org_id, user_id, 'web', 'kasir' FROM memberships WHERE user_id = $1 LIMIT 1 RETURNING id").bind(dee).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO projects (user_id, session_id, name, build_order) VALUES ($1, $2, 'Kasir', 'build_first')").bind(dee).bind(chat).execute(&pool).await.unwrap();
+    async fn is_stopped(provider: &dyn LlmProvider) -> bool {
+        let said = vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: "hi".into() }] }];
+        let request = LlmRequest { system: None, messages: said, tools: vec![], max_tokens: 10, enable_reasoning: false, reasoning_effort: Default::default() };
+        matches!(nomi_llm::complete(provider, request).await, Err(LlmError::QuotaExceeded))
+    }
+    let key = nomi_test_support::TEST_SETTINGS_KEY;
+    let turn = |work| build_llm_provider_for_turn(&pool, dee, chat, &key, reqwest::Client::new(), work);
+
+    let building = turn(Work::New).await;
+    assert!(!is_stopped(building.as_ref()).await);
+    json_request(router.clone(), "PUT", &format!("/api/admin/users/{dee}/subscription"), json!({ "plan_id": free, "quota_override": 0 }), Some(&boss)).await;
+
+    assert!(!is_stopped(building.as_ref()).await, "the same turn goes on");
+    assert!(!is_stopped(building.for_agent("coding").await.unwrap().as_ref()).await, "Koda finishes the app");
+    assert!(!is_stopped(build_llm_provider_to_finish(&pool, dee, chat, &key, reqwest::Client::new(), ModelPurpose::Design).await.as_ref()).await, "Sora finishes her looks");
+    assert!(!is_stopped(turn(Work::AlreadyStarted).await.as_ref()).await, "a build that waited for a yes goes on");
+
+    let repair = turn(Work::Free).await;
+    nomi_usage::not_charged(async {
+        assert!(!is_stopped(repair.as_ref()).await, "a repair by Nomi goes through");
+        assert!(!is_stopped(repair.for_agent("coding").await.unwrap().as_ref()).await);
+        nomi_usage::charge_from_here();
+        assert!(is_stopped(repair.as_ref()).await, "what the person adds to it waits for next month");
+        assert!(is_stopped(repair.for_agent("coding").await.unwrap().as_ref()).await);
+    })
+    .await;
+
+    let next = turn(Work::New).await;
+    assert!(is_stopped(next.as_ref()).await, "something new waits for next month");
+    assert!(is_stopped(next.for_agent("coding").await.unwrap().as_ref()).await);
+    assert!(is_stopped(build_llm_provider_in_session(&pool, dee, chat, &key, reqwest::Client::new(), ModelPurpose::Chat).await.as_ref()).await);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn past_the_allowance_nomi_uses_their_own_key_or_stops(pool: PgPool) {
     use nomi_llm::{ContentBlock, LlmMessage, LlmRequest, LlmRole};
     let router = build_router(test_state(pool.clone()));

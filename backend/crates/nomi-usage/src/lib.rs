@@ -46,8 +46,8 @@ pub struct ModelTag {
 }
 
 /// A provider that records each finished call's tokens for `user_id`, and on Nomi's own model
-/// refuses a call once their allowance is used up: a turn's provider is picked once, at its start,
-/// so a long tool loop would otherwise keep going well past it.
+/// refuses a call once their allowance is used up, unless the call belongs to work that started
+/// within it ([`Self::may_finish`]).
 pub struct MeteredProvider {
     inner: Arc<dyn LlmProvider>,
     pool: PgPool,
@@ -55,16 +55,22 @@ pub struct MeteredProvider {
     actor_user_id: Option<Uuid>,
     tag: Arc<ModelTag>,
     session_id: Option<Uuid>,
+    may_finish: bool,
 }
 
 impl MeteredProvider {
     pub fn new(inner: Arc<dyn LlmProvider>, pool: PgPool, user_id: Uuid, tag: ModelTag) -> Self {
-        Self { inner, pool, user_id, actor_user_id: None, tag: Arc::new(tag), session_id: None }
+        Self { inner, pool, user_id, actor_user_id: None, tag: Arc::new(tag), session_id: None, may_finish: false }
     }
 
     /// Records its calls as made in chat `session_id`, so they count toward the chat's project.
     pub fn in_session(mut self, session_id: Option<Uuid>) -> Self {
         self.session_id = session_id;
+        self
+    }
+
+    pub fn may_finish(mut self, may_finish: bool) -> Self {
+        self.may_finish = may_finish;
         self
     }
 
@@ -90,7 +96,7 @@ impl LlmProvider for MeteredProvider {
             Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the demo's tokens"),
         }
         let free = free::is_free();
-        if !self.tag.own_key && !free {
+        if !self.tag.own_key && !free && !self.may_finish {
             match allowance_used_up(&self.pool, self.user_id).await {
                 Ok(true) => return Err(LlmError::QuotaExceeded),
                 Ok(false) => {}
