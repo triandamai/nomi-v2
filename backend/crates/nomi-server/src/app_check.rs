@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use nomi_agent_coding::files::verify_project_access;
+use nomi_agent_coding::pictures::address;
 use nomi_agent_coding::runtime::{queue_and_wait_run, APP_LOG_COMMAND, CODE_CHECK_COMMAND};
 use nomi_agent_core::app_check::{page_path, AppCheck, LayoutFault, PageCheck, PageProblem, Viewport, NOT_OPENED_HERE};
 use nomi_agent_core::code_interactor::{CodeContext, CommandStatus};
@@ -146,7 +147,40 @@ impl AppPages {
         if !looks.is_empty() && looks.iter().all(|look| asks_who_you_are(look)) {
             return Err(NOT_OPENED_HERE.to_string());
         }
+        if looks.iter().any(|look| !look.missing_pictures.is_empty()) {
+            let asked = self.pictures_asked_for(project_id).await;
+            for look in &mut looks {
+                look.missing_pictures = std::mem::take(&mut look.missing_pictures).into_iter().filter_map(|missing| with_its_real_place(missing, &asked)).collect();
+            }
+        }
         Ok(judge(looks, seen_on))
+    }
+
+    async fn pictures_asked_for(&self, project_id: Uuid) -> Vec<AskedPicture> {
+        let asked = sqlx::query_as("SELECT DISTINCT ON (path) path, state FROM app_pictures WHERE project_id = $1 ORDER BY path, created_at DESC").bind(project_id).fetch_all(&self.pool).await;
+        asked.unwrap_or_else(|why| {
+            tracing::warn!(%project_id, %why, "an app's pictures weren't read");
+            Vec::new()
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AskedPicture {
+    path: String,
+    state: String,
+}
+
+fn with_its_real_place(missing: String, asked: &[AskedPicture]) -> Option<String> {
+    let file = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+    let same = asked.iter().find(|picture| address(&picture.path) == missing).or_else(|| asked.iter().find(|picture| file(&picture.path) == file(&missing)));
+    let Some(picture) = same else { return Some(missing) };
+    let real = address(&picture.path);
+    match picture.state.as_str() {
+        "failed" => Some(format!("{missing} (it couldn't be made, so do without it)")),
+        _ if real != missing => Some(format!("{missing} (it is at {real})")),
+        "made" => Some(missing),
+        _ => None,
     }
 }
 
@@ -222,6 +256,7 @@ fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &st
         (LayoutFault::Twice, new(|seen| &seen.twice)),
         (LayoutFault::BrokenWords, new(|seen| &seen.broken_words)),
         (LayoutFault::BrokenPrice, new(|seen| &seen.broken_prices)),
+        (LayoutFault::OffTheBottom, new(|seen| &seen.off_the_bottom)),
     ];
     let covered = Some(new(|seen| &seen.covered)).filter(|what| !what.is_empty()).map(|what| PageProblem::Covered { on, what });
     let badly_placed = faults.into_iter().filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what });
@@ -244,6 +279,9 @@ fn problems_on(look: &PageLook, closed: &HashMap<String, String>, seen_on: Viewp
     problems.extend(look.links.iter().filter(|link| closed.contains_key(&link.to)).map(|link| PageProblem::DeadLink { to: link.to.clone(), label: link.label.clone() }));
     if look.wider_by > A_FEW_PIXELS {
         problems.push(PageProblem::WiderThanScreen { sticks_out: look.sticks_out.clone() });
+    }
+    if !look.missing_pictures.is_empty() {
+        problems.push(PageProblem::PicturesNotThere { what: look.missing_pictures.clone() });
     }
     if look.unstyled {
         problems.push(PageProblem::NoDesign);
@@ -319,6 +357,13 @@ mod tests {
         let sale = |stuck| PageLook { pressed: Some("Kopi Susu".into()), went_on: vec!["Bayar".into(), "Selesaikan".into()], stuck, ..page("/") };
         assert!(only(sale(false)).is_empty());
         assert_eq!(only(sale(true)), [PageProblem::DeadButton { on: Viewport::Desktop, after: vec!["Kopi Susu".into(), "Bayar".into()], button: "Selesaikan".into() }]);
+    }
+
+    #[test]
+    fn a_button_off_the_bottom_is_named_once_for_the_empty_and_the_filled_order() {
+        let panel = Layout { off_the_bottom: vec!["aside with the button \"Bayar\"".into()], ..Layout::default() };
+        let look = PageLook { pressed: Some("Kopi Susu".into()), layout_on_second: panel.clone(), layout_in_use_on_second: panel.clone(), ..page("/") };
+        assert_eq!(only(look), [PageProblem::Layout { fault: LayoutFault::OffTheBottom, on: Viewport::Desktop, what: panel.off_the_bottom }]);
     }
 
     #[test]

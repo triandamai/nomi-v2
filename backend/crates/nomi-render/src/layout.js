@@ -10,6 +10,7 @@
     const LONGEST_LABEL = 24;
     const PRICES = /(?:Rp|IDR|[$€£])\s?\d[\d.,]*/g;
     const MOST_OF_THE_SCREEN = 0.6;
+    const TOP_OF_THE_SCREEN = 0.3;
     const COMES_AND_GOES = '[role=status], [role=alert], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-live], [popover], dialog, vite-error-overlay';
     const FIELDS = 'input:not([type=hidden]), textarea, select';
     const NOT_READ = 'script, style, noscript, template, option, svg, [aria-hidden="true"], [inert]';
@@ -34,11 +35,11 @@
     });
 
     const short = (text) => text.trim().replace(/\s+/g, ' ').slice(0, 40);
-    const named = (el) => {
+    const kind = (el) => {
         const classes = (el.getAttribute('class') || '').split(/\s+/).filter((word) => word && !word.startsWith('svelte-')).join(' ').slice(0, 90);
-        const words = short(el.innerText || el.placeholder || el.getAttribute('aria-label') || '');
-        return `${el.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ''} "${words}"`;
+        return `${el.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ''}`;
     };
+    const named = (el) => `${kind(el)} "${short(el.innerText || el.placeholder || el.getAttribute('aria-label') || '')}"`;
 
     const clear = (colour) => colour === 'transparent' || /[,/]\s*0\)$/.test(colour);
     const ground = remembered((el) => {
@@ -152,6 +153,14 @@
     };
     const covered = [...document.querySelectorAll(`button, a[href], ${FIELDS}`)].filter((el) => shown(el) && bar(el)).map((el) => ({ el, by: lid(el) })).filter(({ by }) => by);
 
+    const in_a_list = (el, panel) => el !== panel && (scrolls(el) || in_a_list(el.parentElement, panel));
+    const off_the_bottom = scrollY > 0 ? [] : [...document.body.querySelectorAll('*')].filter((el) => /fixed|sticky/.test(css(el).position) && shown(el)).flatMap((panel) => {
+        const { top, height } = place(panel);
+        if (top <= 0 || top > innerHeight * TOP_OF_THE_SCREEN || height < innerHeight * MOST_OF_THE_SCREEN) return [];
+        const button = [...panel.querySelectorAll('button')].find((el) => shown(el) && place(el).bottom > innerHeight && !in_a_list(el, panel));
+        return button ? [`${kind(panel)} with the button "${short(button.innerText.replace(PRICES, ''))}"`] : [];
+    });
+
     const leads_to = (el) => [...el.querySelectorAll('a[href]')].map((link) => link.href).join(' ');
     const bars = [...document.querySelectorAll('header, nav')].filter((el) => shown(el) && !el.closest('footer') && el.querySelectorAll('a[href]').length > 1);
     const again = bars.filter((el, at) => bars.slice(0, at).some((other) => other.tagName === el.tagName && !other.contains(el) && leads_to(other) === leads_to(el)));
@@ -164,6 +173,7 @@
         broken_prices: [...broken_prices].slice(0, MOST_NAMED),
         on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
         on_each_other: [...overlaps].slice(0, MOST_NAMED),
+        off_the_bottom: off_the_bottom.slice(0, MOST_NAMED),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
     };
 })()

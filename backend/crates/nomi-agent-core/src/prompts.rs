@@ -820,7 +820,7 @@ pub const PICTURE_RULES: &str = "A real photograph, natural light and true mater
 
 pub const PICTURE_IN_SIMPLE_WORDS: &str = "A calm, simple photograph of: {alt}. No people, text, letters or logos.";
 
-pub const PICTURES_BEING_MADE: &str = "These pictures are being made now and appear by themselves, so go on writing and don't wait. Put each one in its place{import}:";
+pub const PICTURES_BEING_MADE: &str = "These pictures are being made now and appear by themselves, so go on writing and don't wait. Put each one in its place{import}. Where you already wrote another address for one of them, change it to this one now, also in example data:";
 
 pub const PICTURES_LEFT_OUT: &str = "Not made, because this month's pictures are used up: {paths}. Build those places without a picture.";
 

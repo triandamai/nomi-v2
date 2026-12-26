@@ -317,6 +317,7 @@ app_check:
   no_design: "%{page} shows up without its design"
   covered: "A button on %{page} lies under something else"
   dead_button: "The \"%{button}\" button on %{page} doesn't do anything yet"
+  pictures_not_there: "A picture on %{page} doesn't show yet"
 publish_check:
   table_read: "Anyone can read the %{table} table"
   table_change: "Anyone can change the %{table} table"

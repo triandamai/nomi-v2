@@ -47,6 +47,7 @@ pub enum LayoutFault {
     Twice,
     BrokenWords,
     BrokenPrice,
+    OffTheBottom,
 }
 
 impl LayoutFault {
@@ -58,6 +59,7 @@ impl LayoutFault {
             LayoutFault::Twice => "the same bar is on the page twice, so draw it only in the shared layout",
             LayoutFault::BrokenWords => "a text has so little room that its words break into letters",
             LayoutFault::BrokenPrice => "a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room",
+            LayoutFault::OffTheBottom => "a panel starts below the header but is as high as the whole screen, so its button falls off the bottom",
         }
     }
 }
@@ -72,6 +74,7 @@ pub enum PageProblem {
     DeadButton { on: Viewport, after: Vec<String>, button: String },
     DeadLink { to: String, label: String },
     WiderThanScreen { sticks_out: Vec<String> },
+    PicturesNotThere { what: Vec<String> },
     Layout { fault: LayoutFault, on: Viewport, what: Vec<String> },
 }
 
@@ -91,6 +94,7 @@ impl PageProblem {
             PageProblem::DeadLink { to, label } => format!("{path} links to {to} (\"{label}\"), which isn't there"),
             PageProblem::WiderThanScreen { sticks_out } if sticks_out.is_empty() => format!("{path} is wider than the screen"),
             PageProblem::WiderThanScreen { sticks_out } => format!("{path} is wider than the screen; sticking out: {}", sticks_out.join(", ")),
+            PageProblem::PicturesNotThere { what } => format!("{path} shows pictures that aren't there: {}. Correct each address where the app keeps it. Example data that is already saved keeps the old address until the app changes it there too", what.join(", ")),
             PageProblem::Layout { fault, on, what } => format!("{path} {}: {}: {}", on.named(), fault.for_builder(), what.join("; ")),
         }
     }
@@ -110,6 +114,7 @@ impl PageProblem {
             PageProblem::DeadLink { label, .. } if label.is_empty() => locale.tf("app_check.dead_link_without_words", &[("page", page)]),
             PageProblem::DeadLink { label, .. } => locale.tf("app_check.dead_link", &[("page", page), ("link", label)]),
             PageProblem::WiderThanScreen { .. } => locale.tf("app_check.wider_than_screen", &[("page", page)]),
+            PageProblem::PicturesNotThere { .. } => locale.tf("app_check.pictures_not_there", &[("page", page)]),
             PageProblem::Layout { .. } => return None,
         };
         Some(said)
@@ -219,6 +224,11 @@ mod tests {
             (PageProblem::WiderThanScreen { sticks_out: vec!["table.daftar \"Es kopi\"".into()] }, "/laporan is wider than the screen; sticking out: table.daftar \"Es kopi\"", "Laporan lebih lebar dari layar HP"),
             (PageProblem::NoDesign, "/laporan shows no design at all: the main CSS file isn't loaded. In SvelteKit src/routes/+layout.svelte starts with import './layout.css'", "Laporan tampil tanpa desain"),
             (
+                PageProblem::PicturesNotThere { what: vec!["/menu/espresso.jpg (it is at /images/espresso.jpg)".into(), "/foto/warung.jpg".into()] },
+                "/laporan shows pictures that aren't there: /menu/espresso.jpg (it is at /images/espresso.jpg), /foto/warung.jpg. Correct each address where the app keeps it. Example data that is already saved keeps the old address until the app changes it there too",
+                "Ada gambar di Laporan yang belum muncul",
+            ),
+            (
                 PageProblem::Covered { on: Viewport::Phone, what: vec!["button \"Bayar\" under div class=\"lain\"".into()] },
                 "/laporan on a phone: a button lies under another bar, so nobody can press it: button \"Bayar\" under div class=\"lain\"",
                 "Ada tombol di Laporan yang tertutup bagian lain",
@@ -245,6 +255,7 @@ mod tests {
             (LayoutFault::Twice, Viewport::Phone, "header \"Kasir Menu\"", "/ on a phone: the same bar is on the page twice, so draw it only in the shared layout: header \"Kasir Menu\"", "one_shell"),
             (LayoutFault::BrokenWords, Viewport::Phone, "\"Warung Kopi\"", "/ on a phone: a text has so little room that its words break into letters: \"Warung Kopi\"", "room_for_words"),
             (LayoutFault::BrokenPrice, Viewport::Phone, "\"Rp 7.000\"", "/ on a phone: a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room: \"Rp 7.000\"", "whole_price"),
+            (LayoutFault::OffTheBottom, Viewport::Desktop, "aside with the button \"Bayar\"", "/ on a computer: a panel starts below the header but is as high as the whole screen, so its button falls off the bottom: aside with the button \"Bayar\"", "whole_panel"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };

@@ -28,6 +28,7 @@ const FOR_CODE: &[&str] = &[
     "one_shell",
     "room_for_words",
     "whole_price",
+    "whole_panel",
     "clipped",
     "sideways_scroll",
     "broken_images",
@@ -244,6 +245,11 @@ pub static RULES: &[CraftRule] = &[
         slug: "whole_price",
         lesson: "A price, a total or a time never breaks over two lines: give it `whitespace-nowrap` and let the name beside it take the second line.",
         said_by: &["a price is broken over two lines"],
+    },
+    CraftRule {
+        slug: "whole_panel",
+        lesson: "An order or cart panel beside the page ends at the bottom of the screen, its main button in sight at once: under a sticky 4rem header `sticky top-16 h-[calc(100dvh-4rem)]`, never `h-dvh`. Only its list scrolls.",
+        said_by: &["its button falls off the bottom"],
     },
 ];
 

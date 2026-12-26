@@ -317,6 +317,7 @@ app_check:
   no_design: "%{page} tampil tanpa desain"
   covered: "Ada tombol di %{page} yang tertutup bagian lain"
   dead_button: "Tombol \"%{button}\" di %{page} belum berfungsi"
+  pictures_not_there: "Ada gambar di %{page} yang belum muncul"
 publish_check:
   table_read: "Tabel %{table} bisa dibaca semua orang"
   table_change: "Tabel %{table} bisa diubah semua orang"
