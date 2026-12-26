@@ -310,6 +310,8 @@ export type SpeakSettings = {
 	models: { model_id: string; name: string }[];
 };
 
+export type PictureSettings = { model: string; models: { id: string; name: string }[]; key_source: KeySource; env_var: string };
+
 export type ToolEntry = {
 	name: string;
 	description: string;
