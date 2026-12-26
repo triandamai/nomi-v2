@@ -26,6 +26,9 @@ pub struct Extracted {
     pub needs_model: bool,
 }
 
+const GOOD_QUALITY: u8 = 82;
+const LOWER_QUALITIES: [u8; 2] = [72, 62];
+const SMALLEST_SIDE: u32 = 640;
 /// The signature of an OLE container: what a password-protected Office file is saved as.
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 /// How far back from a PDF's end its trailer is looked for.
@@ -299,9 +302,41 @@ fn spreadsheet(bytes: &[u8]) -> Result<Extracted, String> {
 }
 
 fn as_jpeg(picture: image::DynamicImage, longest_side: u32) -> Option<Vec<u8>> {
-    let resized = if picture.width().max(picture.height()) > longest_side { picture.thumbnail(longest_side, longest_side) } else { picture };
+    jpeg_of(&fitting(picture, longest_side), GOOD_QUALITY)
+}
+
+fn fitting(picture: image::DynamicImage, longest_side: u32) -> image::DynamicImage {
+    if picture.width().max(picture.height()) > longest_side { picture.thumbnail(longest_side, longest_side) } else { picture }
+}
+
+fn jpeg_of(picture: &image::DynamicImage, quality: u8) -> Option<Vec<u8>> {
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82).encode_image(&resized.to_rgb8()).ok().map(|_| jpeg)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality).encode_image(&picture.to_rgb8()).ok().map(|_| jpeg)
+}
+
+pub fn sides(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+pub fn light_jpeg(bytes: &[u8], longest_side: u32, aim_for_bytes: usize) -> Option<Vec<u8>> {
+    let mut picture = fitting(image::load_from_memory(bytes).ok()?, longest_side);
+    loop {
+        let mut lightest = jpeg_of(&picture, GOOD_QUALITY)?;
+        for quality in LOWER_QUALITIES {
+            if lightest.len() <= aim_for_bytes {
+                break;
+            }
+            lightest = jpeg_of(&picture, quality)?;
+        }
+        if lightest.len() <= aim_for_bytes {
+            return Some(lightest);
+        }
+        let side = picture.width().max(picture.height()) * 4 / 5;
+        if side < SMALLEST_SIDE {
+            return Some(lightest);
+        }
+        picture = picture.thumbnail(side, side);
+    }
 }
 
 pub fn small_jpeg(bytes: &[u8], longest_side: u32) -> Option<Vec<u8>> {

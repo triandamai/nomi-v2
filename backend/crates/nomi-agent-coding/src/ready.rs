@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -19,7 +21,7 @@ use nomi_storage::ProjectStore;
 use crate::change_size::{latest_change, ChangeSize};
 use crate::designs::{self, LearnedFrom};
 use crate::runtime::tail;
-use crate::scaffolds;
+use crate::{pictures, scaffolds};
 use crate::second_look::{self, Seen, LEARNED_FROM};
 use crate::wide_parts;
 
@@ -31,6 +33,7 @@ const MOST_ROUNDS: usize = 2;
 
 const APP_DOWN: &str = "Not yet: the app isn't running, so the person has nothing to open. Look at it with get_preview_url and ensure_dev_mode, fix what stops it, then call build_ready again. If you can't get it running, say what is broken in problems.";
 const CHECK_FAILED: &str = "Not yet: the last check of these files failed. Fix it, then call build_ready again. If you can't fix it, say what is broken in problems.";
+const LONGEST_WAIT_FOR_PICTURES: Duration = Duration::from_secs(60);
 const EMPTY_FRONT_PAGE: &str = "Not yet: the app opens on /, and that is still the empty starter page, so that is all the person would see. Put the page they use most there, or send them on to it from there, then call build_ready again.";
 const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
 const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
@@ -132,6 +135,7 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
         if scaffolds::opens_on_the_starter(conn, gate.storage, standing.id).await? {
             return Err(EMPTY_FRONT_PAGE.to_string());
         }
+        pictures::wait_for(db, standing.id, LONGEST_WAIT_FOR_PICTURES).await;
         problems = gate.look_over(db, ctx, &standing, &pages, &left_out).await?;
     }
     let conn = &mut **db.conn().await.map_err(|e| e.to_string())?;

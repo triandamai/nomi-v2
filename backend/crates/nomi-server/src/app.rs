@@ -1999,6 +1999,7 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(crate::routes::project_issues::delete_column),
         )
         .route("/api/projects/:id/edits", post(crate::routes::hand_edits::save))
+        .route("/api/projects/:id/pictures", get(crate::routes::app_pictures::list).post(crate::routes::app_pictures::ask))
         .route("/api/projects/:id/preview-shares", get(crate::routes::preview_shares::list).post(crate::routes::preview_shares::create))
         .route("/api/projects/:id/preview-shares/:share_id", axum::routing::delete(crate::routes::preview_shares::close))
         .route("/api/admin/preview-share-reports", get(crate::routes::preview_shares::admin_reports))

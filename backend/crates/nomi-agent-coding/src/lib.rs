@@ -12,6 +12,7 @@ mod first_look;
 pub mod guides;
 pub mod hand_edits;
 pub mod interactor;
+pub mod pictures;
 pub mod ready;
 pub mod relay;
 pub mod report;
@@ -44,6 +45,7 @@ use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
 use nomi_agent_core::{Db, SubAgent, Tool, ToolMedia, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
+use pictures::MAKE_PICTURES_TOOL_NAME;
 
 use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, NOT_OPENED_HERE, OPEN_APP_PAGE_TOOL_NAME};
 use ready::{build_ready_tool_definition, Gate, BUILD_READY_TOOL_NAME};
@@ -62,12 +64,13 @@ pub use interactor::{
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
-const OWN_PROJECT_TOOL_NAMES: [&str; 3] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME];
+const OWN_PROJECT_TOOL_NAMES: [&str; 4] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME, MAKE_PICTURES_TOOL_NAME];
 
 const ROOM_FOR_AN_APP_CHARS: usize = 3 * TURN_BUDGET_CHARS;
 const ONLY_LOOKING: OnlyLooking = OnlyLooking {
     moves: &[
         "write_files",
+        MAKE_PICTURES_TOOL_NAME,
         "write_file",
         "edit_file",
         "delete_file",
@@ -371,6 +374,9 @@ impl SubAgent for CodingAgent {
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
+        if name == MAKE_PICTURES_TOOL_NAME {
+            return pictures::ask(&mut **conn, &self.storage, session_id, user_id, &input).await;
+        }
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
@@ -402,6 +408,9 @@ impl SubAgent for CodingAgent {
         if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
             tools.extend([name_new_app_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
         }
+        if pictures::can_be_made(&mut **conn, session_id, user_id).await {
+            tools.push(pictures::make_pictures_tool_definition());
+        }
         tools
     }
 
@@ -415,7 +424,8 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
-        if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
+        let project = brief::project_for(conn, session_id, user_id, messages).await;
+        if let Some(project_id) = project {
             let packages = self.relay_ops.packages().await;
             let relay_sdk = Some((packages.sdk.as_str(), packages.sdk_version.as_str()));
             if let Err(e) = scaffolds::ensure_seeded_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
@@ -436,6 +446,13 @@ impl SubAgent for CodingAgent {
             self.code_interactor.as_deref(),
         )
         .await?;
+        let brief = match project {
+            Some(project_id) => pictures::bring_from_design(conn, &self.storage, session_id, user_id, project_id, brief.clone()).await.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, %project_id, "failed to copy the design's pictures into the app");
+                brief
+            }),
+            None => brief,
+        };
         // Where the build stands, so he knows what he was handed and when he is done.
         let flow = if let Some(first) = nomi_agent_core::build_flow::build_first_context(&mut **conn, session_id).await {
             Some(first)

@@ -156,7 +156,8 @@ async fn fill(pool: &PgPool, stores: &Stores, person: Uuid, org: Uuid) -> Filled
         .unwrap();
     let avatar = format!("avatars/{person}/{}.png", Uuid::new_v4());
     let orphan = format!("attachments/{person}/{}", Uuid::new_v4());
-    let blob_keys = vec![attachment_key, preview_key, voice, plan_key, avatar, orphan];
+    let media = format!("project-media/{}/kopi.jpg", Uuid::new_v4());
+    let blob_keys = vec![attachment_key, preview_key, voice, plan_key, avatar, orphan, media.clone()];
     for key in &blob_keys {
         put_blob(&stores.blobs, key).await;
     }
@@ -223,6 +224,20 @@ async fn fill(pool: &PgPool, stores: &Stores, person: Uuid, org: Uuid) -> Filled
         .await
         .unwrap();
     sqlx::query("INSERT INTO project_files (project_id, path, size_bytes) VALUES ($1, 'index.html', 6)").bind(project).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO project_media_files (project_id, folder, name, is_folder, content_type, category, size_bytes, storage_key, public_url, uploaded_by) VALUES ($1, '', 'kopi.jpg', false, 'image/jpeg', 'image', 6, $2, '/kopi.jpg', $3)")
+        .bind(project)
+        .bind(&media)
+        .bind(person)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO app_pictures (batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, state) VALUES (gen_random_uuid(), $1, $2, $3, $3, 'static/kopi.jpg', 'Es kopi susu di meja kayu', 'Es kopi susu', '4:3', 'made')")
+        .bind(project)
+        .bind(session)
+        .bind(person)
+        .execute(pool)
+        .await
+        .unwrap();
     let project_keys = vec![format!("{project}/index.html"), format!("publishes/{project}/1.zip"), format!("versions/{project}/abc")];
     for key in &project_keys {
         stores.projects.put_bytes(key, b"<h1/>".to_vec(), "text/html").await.unwrap();
@@ -440,9 +455,10 @@ async fn a_project_in_a_living_shared_workspace_stays(pool: PgPool) {
     }
     assert_eq!(count(&pool, "SELECT count(*) FROM projects WHERE id = $1", own.project).await, 0);
     // Files of erased chats go one by one (a kept file shares their folder); the avatar's folder goes whole.
-    for key in &own.blob_keys[..5] {
+    for key in own.blob_keys[..5].iter().chain(own.blob_keys.last()) {
         assert!(!exists(&stores.blobs, key).await, "{key}");
     }
+    assert_eq!(count(&pool, "SELECT count(*) FROM app_pictures WHERE project_id = $1", own.project).await, 0);
     // The channel identity his kept messages point at is stripped of the channel's id for him.
     assert_eq!(count(&pool, "SELECT count(*) FROM channel_identities WHERE id = $1 AND channel_user_id = 'erased-' || id::text", identity).await, 1);
     assert_eq!(count(&pool, "SELECT count(*) FROM organizations WHERE id = $1 AND name <> 'Closed workspace'", shared).await, 1);

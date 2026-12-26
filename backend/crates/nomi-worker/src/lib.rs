@@ -12,6 +12,7 @@ pub mod billing_worker;
 pub mod app_worker;
 pub mod attachment_worker;
 pub mod background_worker;
+pub mod picture_worker;
 pub mod sandbox_worker;
 pub mod export_worker;
 pub mod retention_worker;

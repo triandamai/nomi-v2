@@ -42,6 +42,7 @@ pub mod going_back;
 pub mod input_check;
 pub mod error;
 pub mod file_copies;
+pub use nomi_realtime as realtime;
 pub use nomi_tool::locale;
 pub mod made_files;
 pub mod memory;

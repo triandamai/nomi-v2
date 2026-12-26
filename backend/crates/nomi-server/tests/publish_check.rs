@@ -139,6 +139,28 @@ async fn a_secret_in_the_browser_code_is_found(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn it_says_how_many_pictures_are_still_examples(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    assert_eq!(shop.check().await["example_pictures"], 0);
+    for (name, state, by_hand) in [("bar", "made", false), ("kopi", "made", false), ("es-kopi", "made", false), ("teh", "failed", false), ("teras", "made", true)] {
+        sqlx::query("INSERT INTO app_pictures (batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, state, by_hand) VALUES (gen_random_uuid(), $1, $2, $3, $3, $4, 'x', 'x', '4:3', $5, $6)")
+            .bind(shop.project)
+            .bind(shop.session)
+            .bind(shop.owner.id)
+            .bind(format!("static/images/{name}.jpg"))
+            .bind(state)
+            .bind(by_hand)
+            .execute(&shop.app.pool)
+            .await
+            .unwrap();
+    }
+    shop.write("src/routes/+page.svelte", r#"<Picture src="/images/bar.jpg" /><Picture src="/images/es-kopi.jpg" /><Picture src="/images/teh.jpg" /><Picture src="/images/teras.jpg" />"#).await;
+    let check = shop.check().await;
+    assert_eq!(check["example_pictures"], 2, "the ones still on a page, not the one that was swapped and not the one the person asked for");
+    assert_eq!(check["ready"], true, "an example never stops a publish");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn menu_items_come_along_and_test_orders_do_not(pool: PgPool) {
     let shop = Shop::open(pool, LOCKED).await;
     let photo = format!("{}/storage/public/menu/kopi/es-kopi.png", shop.data.url("dev"));

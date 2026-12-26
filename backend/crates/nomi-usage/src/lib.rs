@@ -11,6 +11,7 @@ pub mod billing;
 pub mod embedding;
 pub mod entitlements;
 mod free;
+pub mod pictures;
 pub mod plans;
 pub mod playground;
 pub mod project;
@@ -176,10 +177,10 @@ pub const CACHED_INPUT_WEIGHT: f64 = 0.1;
 
 /// SQL for what one `llm_usage` row counts toward the allowance (`table` is an alias with its
 /// dot, like "l.", or ""): fresh input and output in full, cached input at
-/// [`CACHED_INPUT_WEIGHT`]. Sum it and round: `ROUND(SUM(…))::bigint`.
+/// [`CACHED_INPUT_WEIGHT`], and pictures not at all (they have their own limit). Sum it and round: `ROUND(SUM(…))::bigint`.
 pub fn counted_tokens_sql(table: &str) -> String {
     format!(
-        "({table}input_tokens - {table}cached_input_tokens + {table}output_tokens + {table}cached_input_tokens * {CACHED_INPUT_WEIGHT}::numeric)"
+        "(CASE WHEN {table}pictures > 0 THEN 0 ELSE {table}input_tokens - {table}cached_input_tokens + {table}output_tokens + {table}cached_input_tokens * {CACHED_INPUT_WEIGHT}::numeric END)"
     )
 }
 
@@ -498,8 +499,8 @@ pub async fn record_image_for_actor(
 ) -> Result<(), sqlx::Error> {
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged) \
-         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8, $9)",
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged, pictures) \
+         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8, $9, 1)",
     )
     .bind(user_id)
     .bind(actor)

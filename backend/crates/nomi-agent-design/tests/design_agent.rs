@@ -714,8 +714,13 @@ async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: P
     assert!(refused.contains("aren't available") && refused.contains("never mention keys, admins"), "{refused}");
 
     let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
-    let quota = nomi_usage::plans::subscription_for(&pool, user_id).await.unwrap().monthly_tokens;
-    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
+    let limit = nomi_usage::pictures::this_month(&mut conn, user_id).await.unwrap().left();
+    for _ in 1..limit {
+        nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", 1, 1.0).await.unwrap();
+    }
+    let too_many = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompts": ["kopi", "teh"]})).await.unwrap_err();
+    assert!(too_many.contains("you asked for 2, and the person has 1 pictures left"), "{too_many}");
+    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", 1, 1.0).await.unwrap();
     let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
     assert!(spent.contains("used up"), "{spent}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");

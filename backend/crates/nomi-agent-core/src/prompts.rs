@@ -804,8 +804,25 @@ pub const DESIGN_IMAGES_DEMO: &str = "No image made: the no-login demo makes no 
      them in one plain line that pictures come with the full Nomi.";
 
 /// When the person's allowance for the month is used up.
-pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: the person's pictures for this month are used up. Carry on with \
-     captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
+pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: you asked for {asked}, and the person has {left} pictures left this month. Ask for no more than that. \
+     When none are left they are used up: carry on with captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
+
+pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up to 6 at once, in the background, so you go on writing. Call it \
+     once, early, when you know the pages. Use the person's own photos first, then the pictures of the design they picked, and only then new ones. \
+     A café, salon, hotel or company site gets 1 large picture at the top and 2 to 4 of the place, the product or the work. A shop, menu or \
+     catalogue gets pictures of products that have no photo. A booking or invitation gets 1 to 3. Stock, reports and admin pages get none: \
+     icons are clearer there. In the first version at most 6 in all; more only when the person asks. Never a logo of a real business, a \
+     customer or team member shown as real, a certificate, or a price or any words inside a picture. To change one, give its path in change.";
+
+pub const PICTURE_RULES: &str = "A real photograph, natural light and true materials. No text, letters, logos, watermarks, borders or collage.";
+
+pub const PICTURE_IN_SIMPLE_WORDS: &str = "A calm, simple photograph of: {alt}. No people, text, letters or logos.";
+
+pub const PICTURES_BEING_MADE: &str = "These pictures are being made now and appear by themselves, so go on writing and don't wait. Put each one in its place{import}:";
+
+pub const PICTURES_LEFT_OUT: &str = "Not made, because this month's pictures are used up: {paths}. Build those places without a picture.";
+
+pub const PICTURES_USED_UP: &str = "No picture made: all {limit} pictures of this month are used. Build the look without pictures and say so once, in one plain line.";
 
 /// What a Sora tool answers when she hasn't read the skills its step follows. `{skills}` are the
 /// ones still unread.

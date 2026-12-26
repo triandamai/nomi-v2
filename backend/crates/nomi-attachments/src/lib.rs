@@ -12,7 +12,7 @@ pub mod made;
 pub mod read_result;
 pub mod reference;
 
-pub use extract::{extract, small_jpeg, Extracted};
+pub use extract::{extract, light_jpeg, sides, small_jpeg, Extracted};
 pub use kind::{sniff, Kind, Sniffed};
 pub use limits::Limits;
 pub use reference::{parse_references, write_reference, Reference};

@@ -242,8 +242,9 @@ impl Tool for GenerateImage {
         if nomi_usage::playground::is_visitor_in(&mut **conn, billing_user_id).await.unwrap_or(true) {
             return Err(DESIGN_IMAGES_DEMO.to_string());
         }
-        if nomi_usage::allowance_used_up_in(&mut **conn, billing_user_id).await.unwrap_or(false) {
-            return Err(DESIGN_IMAGES_ALLOWANCE.to_string());
+        let left = nomi_usage::pictures::this_month(&mut **conn, billing_user_id).await.map_err(|e| e.to_string())?.left();
+        if left < prompts_list.len() as i64 {
+            return Err(DESIGN_IMAGES_ALLOWANCE.replace("{asked}", &prompts_list.len().to_string()).replace("{left}", &left.to_string()));
         }
         let source_names = parse_image_sources(&input)?;
         let mut loaded_sources: Vec<(String, Vec<u8>)> = Vec::with_capacity(source_names.len());

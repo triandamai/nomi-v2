@@ -8,6 +8,7 @@ nomi-server = { path = "../nomi-server" }
 nomi-auth = { path = "../nomi-auth" }
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-agent-coding = { path = "../nomi-agent-coding" }
+nomi-tools-images = { path = "../nomi-tools-images" }
 nomi-agent-reminders = { path = "../nomi-agent-reminders" }
 nomi-agent-supervisor = { path = "../nomi-agent-supervisor" }
 nomi-turn = { path = "../nomi-turn" }

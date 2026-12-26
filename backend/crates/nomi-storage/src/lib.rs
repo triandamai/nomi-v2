@@ -396,7 +396,7 @@ impl S3Config {
 }
 
 pub use blob::UploadedPart;
-pub use project::{build_project_store, ProjectStore, ProjectStoreError};
+pub use project::{build_project_store, project_media_key, ProjectStore, ProjectStoreError};
 
 #[cfg(test)]
 mod local_fs_tests {

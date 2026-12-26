@@ -14,9 +14,10 @@ pub(super) fn card_text(block: &crate::content_block::ContentBlock) -> String {
 }
 
 pub(super) fn text_beside_card(block: &crate::content_block::ContentBlock, result: &str) -> String {
-    use crate::content_block::ContentBlock::{FileDelete, FileWrite, FileWrites};
+    use crate::content_block::ContentBlock::{AppPictures, FileDelete, FileWrite, FileWrites};
     match block {
         FileWrite { .. } | FileWrites { .. } | FileDelete { .. } => result.lines().next().unwrap_or_default().to_string(),
+        AppPictures { pictures, .. } => pictures.iter().map(|picture| picture.alt.as_str()).collect::<Vec<_>>().join(", "),
         _ => result.to_string(),
     }
 }

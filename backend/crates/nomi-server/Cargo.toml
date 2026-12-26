@@ -56,6 +56,7 @@ futures-util = "0.3.33"
 bytes = "1"
 memchr = "2"
 nomi-usage = { path = "../nomi-usage" }
+nomi-tools-images = { path = "../nomi-tools-images" }
 async-trait = "0.1"
 axum = { version = "0.7", features = ["ws"] }
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
