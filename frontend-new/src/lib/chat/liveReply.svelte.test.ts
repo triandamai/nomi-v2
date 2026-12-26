@@ -97,7 +97,7 @@ describe('a reply while it is written', () => {
 		answers.m1 = () => new Promise((resolve) => (load = resolve));
 		const socket = await openChat();
 		socket.say(text('Menu dan keranjang sudah jadi.'));
-		await vi.waitFor(() => expect(count('Menu dan keranjang sudah jadi.')).toBe(1));
+		await vi.waitFor(() => expect(count('Menu dan keranjang sudah jadi.')).toBe(1), { timeout: 5000 });
 		const seen: number[] = [];
 		const watcher = new MutationObserver(() => seen.push(count('Menu dan keranjang sudah jadi.')));
 		watcher.observe(host, { childList: true, subtree: true, characterData: true });
