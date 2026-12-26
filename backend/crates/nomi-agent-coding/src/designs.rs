@@ -4,11 +4,12 @@ use uuid::Uuid;
 
 use nomi_agent_core::brand_kit;
 use nomi_agent_core::build_flow::{app_exists, build_first_project, facts};
-use nomi_agent_core::design_library::{choose, DesignLibrary, DesignNote, TasteCard, Wanted, SCREENS, SUBJECTS};
+use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, TasteCard, Wanted, SCREENS, SUBJECTS};
 use nomi_agent_core::project_name::{IN_ENGLISH, MAIN_SCREEN, MOST_OTHER_SCREENS, OTHER_SCREENS, SUBJECT};
-use nomi_agent_core::prompts::{DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
+use nomi_agent_core::ToolMedia;
+use nomi_agent_core::prompts::{DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
 
-const FOR_THE_MAIN_SCREEN: usize = 3;
+const TO_PICK_FROM: usize = 3;
 const LAYOUT_LINES: [&str; 2] = ["Layout:", "Worth learning:"];
 const ANY_SUBJECT: &str = "other";
 
@@ -17,6 +18,12 @@ struct Asked<'a> {
     others: Vec<&'a str>,
     subject: &'static str,
     like: &'a str,
+}
+
+impl Asked<'_> {
+    fn wanted<'a>(&'a self, screen: &'a str, seen: &'a [String], project_id: Uuid) -> Wanted<'a> {
+        Wanted { screen, like: self.like, subject: self.subject, seen, project_id }
+    }
 }
 
 fn known_screen(name: &str) -> Option<&'static str> {
@@ -42,17 +49,42 @@ struct Lesson {
     text: String,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Teaches {
+    Everything,
+    TheLook,
+    TheLayout,
+}
+
+pub struct Given {
+    pub text: String,
+    with_pictures: Vec<String>,
+}
+
+pub struct LearnedFrom {
+    pub lesson: String,
+    pub picture: ToolMedia,
+}
+
 fn letter(place: usize) -> char {
     (b'A' + place as u8) as char
 }
 
-fn only_layout(note: &str) -> String {
-    note.lines().filter(|line| LAYOUT_LINES.iter().any(|kept| line.starts_with(kept))).collect::<Vec<_>>().join("\n")
+fn is_about_layout(line: &str) -> bool {
+    LAYOUT_LINES.iter().any(|kept| line.starts_with(kept))
 }
 
-fn lesson(design: &DesignNote, whole: bool) -> Lesson {
-    let mut text = if whole { design.note.clone() } else { only_layout(&design.note) };
-    if whole && !design.palette.is_empty() {
+fn lines_where(note: &str, kept: impl Fn(&str) -> bool) -> String {
+    note.lines().filter(|line| kept(line)).collect::<Vec<_>>().join("\n")
+}
+
+fn lesson(design: &DesignNote, teaches: Teaches) -> Lesson {
+    let mut text = match teaches {
+        Teaches::Everything => design.note.clone(),
+        Teaches::TheLook => format!("Look: {}\n{}", design.look, lines_where(&design.note, |line| !line.starts_with(LAYOUT_LINES[0]))),
+        Teaches::TheLayout => lines_where(&design.note, is_about_layout),
+    };
+    if teaches != Teaches::TheLayout && !design.palette.is_empty() {
         text.push_str(&format!("\nIts colours: {}", design.palette.join(", ")));
     }
     if !design.skip.is_empty() {
@@ -86,7 +118,7 @@ async fn may_be_given(conn: &mut PgConnection, session_id: Uuid, project_id: Uui
     Ok(!already_given && !app_exists(&mut *conn, project_id).await? && facts(conn, session_id).await?.approved_version.is_none())
 }
 
-pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<Option<String>, sqlx::Error> {
+pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<Option<Given>, sqlx::Error> {
     let (Some(asked), Some(project_id)) = (asked(input), build_first_project(&mut *conn, session_id).await) else { return Ok(None) };
     if !may_be_given(&mut *conn, session_id, project_id).await? {
         return Ok(None);
@@ -95,23 +127,33 @@ pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_
     let own_brand = has_own_brand(&mut *conn, project_id).await?;
     let designs = library.designs().await;
 
+    let mut groups: Vec<(String, Teaches, Vec<&DesignNote>)> = Vec::new();
+    let looks = if own_brand { Vec::new() } else { choose_looks(&designs, &asked.wanted(asked.main, &seen, project_id), TO_PICK_FROM) };
+    let (main_teaches, for_the_main_screen) = match (own_brand, looks.is_empty()) {
+        (true, _) => (Teaches::TheLayout, TO_PICK_FROM),
+        (false, true) => (Teaches::Everything, TO_PICK_FROM),
+        (false, false) => (Teaches::TheLayout, 1),
+    };
+    seen.extend(looks.iter().map(|design| design.id.clone()));
+    groups.push(("The look of the whole app: pick one".to_string(), Teaches::TheLook, looks));
+    let others = asked.others.iter().map(|screen| (*screen, "Another screen, for its layout", Teaches::TheLayout, 1));
+    for (screen, heading, teaches, count) in std::iter::once((asked.main, "The main screen", main_teaches, for_the_main_screen)).chain(others) {
+        let chosen = choose(&designs, &asked.wanted(screen, &seen, project_id), count);
+        seen.extend(chosen.iter().map(|design| design.id.clone()));
+        groups.push((format!("{heading}: {}", does(screen)), teaches, chosen));
+    }
+
+    let with_pictures: Vec<String> = groups.iter().flat_map(|(_, _, chosen)| chosen.iter().map(|design| design.id.clone())).collect();
     let mut lessons: Vec<Lesson> = Vec::new();
     let mut parts = vec![DESIGNS_TO_LEARN_FROM.to_string()];
     if own_brand {
         parts.push(DESIGNS_FOR_THE_LAYOUT_ONLY.to_string());
     }
-    let screens = std::iter::once((asked.main, FOR_THE_MAIN_SCREEN)).chain(asked.others.iter().map(|screen| (*screen, 1)));
-    for (at, (screen, count)) in screens.enumerate() {
-        let is_main = at == 0;
-        let chosen = choose(&designs, &Wanted { screen, like: asked.like, subject: asked.subject, seen: &seen, project_id }, count);
-        if chosen.is_empty() {
-            continue;
-        }
-        parts.push(format!("## {}: {}", if is_main { "The main screen" } else { "Another screen, for its layout" }, does(screen)));
+    for (heading, teaches, chosen) in groups.into_iter().filter(|(_, _, chosen)| !chosen.is_empty()) {
+        parts.push(format!("## {heading}"));
         for design in chosen {
-            let lesson = lesson(design, is_main && !own_brand);
+            let lesson = lesson(design, teaches);
             parts.push(format!("### {}\n{}", letter(lessons.len()), lesson.text));
-            seen.push(design.id.clone());
             lessons.push(lesson);
         }
     }
@@ -125,7 +167,25 @@ pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_
         parts.push(format!("Choose the fonts from this list, by what suits the app: {}.", fonts.join(", ")));
     }
     remember(conn, project_id, &lessons).await?;
-    Ok(Some(parts.join("\n\n")))
+    Ok(Some(Given { text: parts.join("\n\n"), with_pictures }))
+}
+
+impl Given {
+    pub async fn pictures(&self, library: &dyn DesignLibrary) -> Vec<(char, ToolMedia)> {
+        let asked = self.with_pictures.iter().enumerate().map(|(place, id)| async move {
+            let letter = letter(place);
+            library.picture(id, picture_name(letter)).await.map(|picture| (letter, picture))
+        });
+        futures_util::future::join_all(asked).await.into_iter().flatten().collect()
+    }
+}
+
+pub fn pictures_follow(letters: impl Iterator<Item = char>) -> String {
+    DESIGN_PICTURES_FOLLOW.replace("{letters}", &letters.map(String::from).collect::<Vec<_>>().join(", "))
+}
+
+pub async fn base(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT design_id, lesson FROM project_designs WHERE project_id = $1 AND is_base").bind(project_id).fetch_optional(conn).await
 }
 
 async fn remember(conn: &mut PgConnection, project_id: Uuid, lessons: &[Lesson]) -> Result<(), sqlx::Error> {

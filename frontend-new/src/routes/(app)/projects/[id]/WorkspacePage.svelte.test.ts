@@ -1085,6 +1085,40 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
+	it('shows the app by itself once its first version is ready, also when Sora’s looks were open', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const data = makeData({ hasDesign: true });
+		const at = (status: string) => ({ data: { ...data, project: { ...data.project, status } } as unknown as WorkspaceData });
+		const { rerender } = await render(WorkspacePage, { target: mountTarget(), props: at('building') });
+		await page.getByRole('radio', { name: 'Design' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Design' })).toBeChecked();
+		await rerender(at('ready'));
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toBeChecked();
+	});
+
+	it('leaves someone who reads the code where they are when the first version is ready', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const data = makeData({});
+		const at = (status: string) => ({ data: { ...data, project: { ...data.project, status } } as unknown as WorkspaceData });
+		const { rerender } = await render(WorkspacePage, { target: mountTarget(), props: at('building') });
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await rerender(at('ready'));
+		await expect.element(page.getByRole('radio', { name: 'Code' })).toBeChecked();
+	});
+
+	it('says on a phone where the app can be seen when only a computer can run it', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const data = makeData({ phone: true, preview: null, liveUrl: null });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, status: 'ready', stack: 'sveltekit' } } as unknown as WorkspaceData } });
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByText('Open it on a computer')).toBeVisible();
+		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
+	});
+
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();

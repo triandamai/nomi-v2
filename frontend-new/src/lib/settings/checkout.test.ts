@@ -16,6 +16,13 @@ describe('what a plan offers the person', () => {
 		expect(planChoice(plan({ price_idr: null }), ctx({ waitlist: ['pro'] }))).toBe('waiting');
 	});
 
+	it('offers every paid plan to someone on the free one, also when Free has more tokens', () => {
+		const small = plan({ monthly_tokens: 1_600_000 });
+		expect(planChoice(small, ctx({ currentTokens: 3_000_000, onFree: true }))).toBe('buy');
+		expect(planChoice(small, ctx({ currentTokens: 3_000_000, onFree: true, checkoutAvailable: false }))).toBe('closed');
+		expect(planChoice(small, ctx({ currentId: 'max', currentTokens: 3_000_000, onFree: false }))).toBe('none');
+	});
+
 	it('offers nothing for a smaller plan, or the free one', () => {
 		expect(planChoice(plan({ monthly_tokens: 500_000 }), ctx())).toBe('none');
 		expect(planChoice(plan({ is_default: true, price_idr: null, id: 'basic' }), ctx())).toBe('none');

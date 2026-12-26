@@ -9,10 +9,11 @@ pub mod extract;
 pub mod kind;
 pub mod limits;
 pub mod made;
+mod made_by_ai;
 pub mod read_result;
 pub mod reference;
 
-pub use extract::{extract, Extracted};
+pub use extract::{extract, light_jpeg, sides, small_jpeg, Extracted};
 pub use kind::{sniff, Kind, Sniffed};
 pub use limits::Limits;
 pub use reference::{parse_references, write_reference, Reference};

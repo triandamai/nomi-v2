@@ -336,6 +336,7 @@ build:
   check_stale: "%{command} dijalankan pada file lama"
   check_not_run: "%{command} belum dijalankan"
   unverified_hint: "Pengecekan berjalan saat proyek dibuka di browser kamu, dan yang gagal akan dikembalikan ke Koda."
+  front_page: "Halaman depan"
   ready: "Siap dicoba: %{pages}."
   ready_except: "%{pages} sudah bisa dibuka. Yang belum berjalan: %{problems}."
   fix_counts: "Ada error di aplikasinya, aku perbaiki dulu. Jatah 10 perbaikan gratis hari ini sudah habis, jadi yang ini memakai kuotamu."

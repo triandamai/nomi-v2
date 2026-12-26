@@ -411,7 +411,7 @@ pub async fn announce_switched_off(
     user_id: Uuid,
     member: &str,
 ) {
-    let locale = nomi_agent_core::user_locale(conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, user_id, session_id).await;
     let text = locale.tf("crew.switched_off", &[("name", member)]);
     let default_name = registry.default_agent().display_name().into_owned();
     nomi_agent_core::engine::post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, &default_name, &text, None).await;

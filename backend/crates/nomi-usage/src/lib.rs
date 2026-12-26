@@ -11,6 +11,7 @@ pub mod billing;
 pub mod embedding;
 pub mod entitlements;
 mod free;
+pub mod pictures;
 pub mod plans;
 pub mod playground;
 pub mod project;
@@ -45,8 +46,8 @@ pub struct ModelTag {
 }
 
 /// A provider that records each finished call's tokens for `user_id`, and on Nomi's own model
-/// refuses a call once their allowance is used up: a turn's provider is picked once, at its start,
-/// so a long tool loop would otherwise keep going well past it.
+/// refuses a call once their allowance is used up, unless the call belongs to work that started
+/// within it ([`Self::may_finish`]).
 pub struct MeteredProvider {
     inner: Arc<dyn LlmProvider>,
     pool: PgPool,
@@ -54,16 +55,22 @@ pub struct MeteredProvider {
     actor_user_id: Option<Uuid>,
     tag: Arc<ModelTag>,
     session_id: Option<Uuid>,
+    may_finish: bool,
 }
 
 impl MeteredProvider {
     pub fn new(inner: Arc<dyn LlmProvider>, pool: PgPool, user_id: Uuid, tag: ModelTag) -> Self {
-        Self { inner, pool, user_id, actor_user_id: None, tag: Arc::new(tag), session_id: None }
+        Self { inner, pool, user_id, actor_user_id: None, tag: Arc::new(tag), session_id: None, may_finish: false }
     }
 
     /// Records its calls as made in chat `session_id`, so they count toward the chat's project.
     pub fn in_session(mut self, session_id: Option<Uuid>) -> Self {
         self.session_id = session_id;
+        self
+    }
+
+    pub fn may_finish(mut self, may_finish: bool) -> Self {
+        self.may_finish = may_finish;
         self
     }
 
@@ -89,7 +96,7 @@ impl LlmProvider for MeteredProvider {
             Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the demo's tokens"),
         }
         let free = free::is_free();
-        if !self.tag.own_key && !free {
+        if !self.tag.own_key && !free && !self.may_finish {
             match allowance_used_up(&self.pool, self.user_id).await {
                 Ok(true) => return Err(LlmError::QuotaExceeded),
                 Ok(false) => {}
@@ -176,10 +183,10 @@ pub const CACHED_INPUT_WEIGHT: f64 = 0.1;
 
 /// SQL for what one `llm_usage` row counts toward the allowance (`table` is an alias with its
 /// dot, like "l.", or ""): fresh input and output in full, cached input at
-/// [`CACHED_INPUT_WEIGHT`]. Sum it and round: `ROUND(SUM(…))::bigint`.
+/// [`CACHED_INPUT_WEIGHT`], and pictures not at all (they have their own limit). Sum it and round: `ROUND(SUM(…))::bigint`.
 pub fn counted_tokens_sql(table: &str) -> String {
     format!(
-        "({table}input_tokens - {table}cached_input_tokens + {table}output_tokens + {table}cached_input_tokens * {CACHED_INPUT_WEIGHT}::numeric)"
+        "(CASE WHEN {table}pictures > 0 THEN 0 ELSE {table}input_tokens - {table}cached_input_tokens + {table}output_tokens + {table}cached_input_tokens * {CACHED_INPUT_WEIGHT}::numeric END)"
     )
 }
 
@@ -498,8 +505,8 @@ pub async fn record_image_for_actor(
 ) -> Result<(), sqlx::Error> {
     let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged) \
-         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8, $9)",
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id, agent_type, not_charged, pictures) \
+         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7), $8, $9, 1)",
     )
     .bind(user_id)
     .bind(actor)

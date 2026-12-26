@@ -41,6 +41,10 @@ fn disk_dir() -> PathBuf {
     std::env::var("PROJECT_FILES_DIR").unwrap_or_else(|_| "./data/projects".to_string()).into()
 }
 
+pub fn project_media_key(project_id: uuid::Uuid, media_id: uuid::Uuid, name: &str) -> String {
+    format!("project-media/{project_id}/{media_id}/{name}")
+}
+
 /// The bucket when one is configured, else disk.
 pub fn build_project_store(s3: Option<S3Config>) -> ProjectStore {
     let inner = match s3 {

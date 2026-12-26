@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,8 +9,9 @@ use uuid::Uuid;
 use nomi_agent_coding::{catalog_tools, CodingAgent};
 use nomi_agent_core::app_check::{AppCheck, LayoutFault, PageCheck, PageProblem, Viewport};
 use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
+use nomi_agent_core::design_library::{DesignLibrary, DesignNote};
 use nomi_agent_core::sandbox_ops::{SandboxOps, WakeOutcome};
-use nomi_agent_core::{ContentBlock, Db, SubAgent, ToolContext, ToolOutcome};
+use nomi_agent_core::{ContentBlock, Db, SubAgent, ToolContext, ToolMedia, ToolOutcome};
 use nomi_llm::{ContentBlock as Said, LlmProvider, LlmResponse, StopReason};
 use nomi_storage::ProjectStore;
 use nomi_test_support::FakeLlmProvider;
@@ -232,6 +234,26 @@ async fn what_still_fails_can_be_said_but_is_not_called_ready(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_app_is_not_ready_while_it_opens_on_the_empty_starter_page(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, [AppCheck::default(), AppCheck::default(), AppCheck::default()]).await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(nomi_agent_coding::scaffolds::ensure_seeded(&mut conn, &build.storage, build.project).await.unwrap());
+    sqlx::query("UPDATE projects SET name = 'Kasir Warung' WHERE id = $1").bind(build.project).execute(&pool).await.unwrap();
+    build.writes(&[("src/routes/kasir/+page.svelte", "<h1>Kasir</h1>")]).await;
+
+    let refused = build.uses("build_ready", pages()).await.unwrap_err();
+    assert!(refused.contains("still the empty starter page"), "{refused}");
+
+    build.writes(&[("src/routes/+page.server.ts", "import { redirect } from '@sveltejs/kit';\nexport const load = () => redirect(307, '/kasir');")]).await;
+    assert!(build.uses("build_ready", pages()).await.is_ok(), "a front page that sends them on is fine");
+
+    sqlx::query("DELETE FROM project_files WHERE project_id = $1 AND path = 'src/routes/+page.server.ts'").bind(build.project).execute(&pool).await.unwrap();
+    assert!(build.uses("build_ready", pages()).await.is_err());
+    build.writes(&[("src/routes/+page.svelte", "<h1>Kasir Warung</h1>")]).await;
+    assert!(build.uses("build_ready", pages()).await.is_ok());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn koda_names_the_project_himself(pool: PgPool) {
     let build = Build::new(&pool, "build_first").await;
     build.uses("rename_project", json!({ "name": "Kasir Warung Kopi" })).await.unwrap();
@@ -310,7 +332,7 @@ async fn after_two_rounds_the_open_problems_are_named(pool: PgPool) {
     assert!(build.says_ready(turn, &iris).await.is_err());
     assert!(build.says_ready(turn, &iris).await.is_err());
     let posted = build.says_ready(turn, &iris).await.unwrap();
-    assert_eq!(problems_of(&posted), ["Something breaks on Menu"]);
+    assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"]);
     assert_eq!(build.status().await, "planning");
     let kept: Vec<(Vec<String>, bool)> = sqlx::query_as("SELECT problems, sent_back FROM app_checks WHERE project_id = $1 ORDER BY created_at").bind(build.project).fetch_all(&pool).await.unwrap();
     assert_eq!(kept.iter().map(|(problems, back)| (problems.len(), *back)).collect::<Vec<_>>(), [(1, true), (1, true), (1, false)]);
@@ -390,6 +412,9 @@ async fn the_line_that_loads_the_design_stays_in_the_file_koda_rewrites(pool: Pg
     build.uses("edit_file", json!({ "project_id": build.project, "path": layout, "old_string": "\timport './layout.css';\n", "new_string": "" })).await.unwrap();
     assert!(saved(layout).await.contains("import './layout.css';"), "edited out");
 
+    build.uses("write_file", change(layout, &page("\timport '../layout.css';\n"))).await.unwrap();
+    assert_eq!(saved(layout).await, with_design, "a line that points at nothing is put right");
+
     build.writes(&[("src/app.css", "body {}")]).await;
     let another = page("\timport '../app.css';\n");
     build.uses("write_file", change(layout, &another)).await.unwrap();
@@ -421,6 +446,34 @@ async fn iris_names_what_lifts_the_look_and_koda_does_it_once(pool: PgPool) {
     assert_eq!(pictures, ["/menu on a phone", "/menu on a computer", "/laporan on a phone", "/laporan on a computer"]);
 }
 
+struct OnePicture;
+
+#[async_trait]
+impl DesignLibrary for OnePicture {
+    async fn designs(&self) -> Arc<Vec<DesignNote>> {
+        Arc::default()
+    }
+    async fn picture(&self, design_id: &str, name: String) -> Option<ToolMedia> {
+        Some(ToolMedia { media_type: "image/jpeg".into(), data: format!("picture of {design_id}"), name })
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_puts_the_app_next_to_the_design_koda_learned_from(pool: PgPool) {
+    let (mut build, app_seen) = Build::opening(&pool, [app(vec![])]).await;
+    build.koda = CodingAgent::new(build.storage.clone()).with_code_interactor(app_seen).with_design_library(Arc::new(OnePicture));
+    sqlx::query("INSERT INTO project_designs (project_id, place, design_id, lesson) VALUES ($1, 0, 'red', 'Look: red'), ($1, 1, 'blue', 'Look: one big field of blue')").bind(build.project).execute(&pool).await.unwrap();
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let iris = says("OK");
+    let mut ready = pages();
+    ready["learned_from"] = json!("B");
+    build.runs(&mut Db::for_turn(&pool, turn), build.session, build.seat, Some(&iris), "build_ready", &ready).await.unwrap().unwrap();
+    let asked = iris.received_requests.lock().unwrap();
+    let shown = &asked[0].messages[0].content;
+    assert!(matches!(shown.last(), Some(Said::Media { data, .. }) if data == "picture of blue"), "{shown:?}");
+    assert!(matches!(&shown[0], Said::Text { text } if text.contains("one big field of blue") && !text.contains("Look: red")), "{shown:?}");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn iris_looks_at_the_look_even_after_two_rounds_of_repairs(pool: PgPool) {
     let (build, _) = Build::opening(&pool, [broken(), broken(), app(vec![]), broken(), app(vec![])]).await;
@@ -430,7 +483,7 @@ async fn iris_looks_at_the_look_even_after_two_rounds_of_repairs(pool: PgPool) {
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
     assert!(refused.contains("harga kosong") && refused.contains("judul lebih besar") && refused.contains("lift the look"), "{refused}");
     let posted = build.says_ready(turn, &iris).await.unwrap();
-    assert_eq!(problems_of(&posted), ["Something breaks on Menu"], "the repairs had their two rounds");
+    assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"], "the repairs had their two rounds");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -580,4 +633,97 @@ async fn a_write_never_fails_because_the_page_could_not_be_opened(pool: PgPool) 
     assert!(written.media.is_empty());
     app.set_page(Some(seen(vec![])));
     assert_eq!(build.writes_as_koda(FIRST_PAGE).await.media.len(), 2, "it is opened as soon as it can be");
+}
+
+async fn page_lists(pool: &PgPool, session: Uuid) -> Vec<Vec<(String, String)>> {
+    let lists: Vec<Value> = sqlx::query_scalar("SELECT content_blocks->0->'items' FROM messages WHERE session_id = $1 AND content_blocks @> '[{\"kind\": \"todo_list\"}]' ORDER BY created_at")
+        .bind(session)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let said = |item: &Value, field: &str| item[field].as_str().unwrap_or_default().to_string();
+    lists.iter().map(|items| items.as_array().unwrap().iter().map(|item| (said(item, "text"), said(item, "status"))).collect()).collect()
+}
+
+fn listed(pages: &[(&str, &str)]) -> Vec<Vec<(String, String)>> {
+    vec![pages.iter().map(|(name, status)| (name.to_string(), status.to_string())).collect()]
+}
+
+async fn started(pool: &PgPool) -> Build {
+    let (build, _) = Build::opening(pool, []).await;
+    sqlx::query("INSERT INTO build_journeys (project_id) VALUES ($1)").bind(build.project).execute(pool).await.unwrap();
+    build.asks("Bikinin kasir buat warung kopi saya ya").await;
+    build
+}
+
+impl Build {
+    async fn writes_page(&self, path: &str, content: &str) {
+        self.uses("write_file", json!({ "project_id": self.project, "path": path, "content": content })).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_person_sees_a_list_of_the_pages_while_koda_writes_them(pool: PgPool) {
+    let build = started(&pool).await;
+    build.writes_page("src/lib/Struk.svelte", "<p>Struk</p>").await;
+    assert!(page_lists(&pool, build.session).await.is_empty(), "a part of a page is not a page");
+
+    build.writes_page("src/routes/+page.svelte", "<h1>Kasir</h1>").await;
+    assert_eq!(page_lists(&pool, build.session).await, listed(&[("Halaman depan", "in_progress")]));
+
+    let menu = "<svelte:head><title>Menu · Warung Kopi</title></svelte:head>";
+    let report = "<svelte:head>\n<title>\n  Laporan harian — Warung Kopi\n</title></svelte:head>";
+    let files = json!([{ "path": "src/routes/menu/+page.svelte", "content": menu }, { "path": "src/routes/laporan/+page.svelte", "content": report }]);
+    build.uses("write_files", json!({ "project_id": build.project, "files": files })).await.unwrap();
+    let written = listed(&[("Halaman depan", "done"), ("Menu", "done"), ("Laporan harian", "in_progress")]);
+    assert_eq!(page_lists(&pool, build.session).await, written);
+
+    build.writes_page("src/routes/menu/+page.svelte", menu).await;
+    assert_eq!(page_lists(&pool, build.session).await, written, "a page written again is not a new page");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_without_a_name_of_its_own_is_listed_by_its_address(pool: PgPool) {
+    let build = started(&pool).await;
+    build.writes_page("src/routes/menu/+page.svelte", "<title>Warung Kopi</title>").await;
+    build.writes_page("src/routes/laporan/+page.svelte", "<title>Warung Kopi</title>").await;
+    build.writes_page("src/routes/stok/+page.svelte", "<title>{data.title}</title>").await;
+    build.writes_page("src/routes/pesanan/[id]/+page.svelte", "<title>Pesanan</title>").await;
+    assert_eq!(page_lists(&pool, build.session).await, listed(&[("Warung Kopi", "done"), ("/laporan", "done"), ("/stok", "in_progress")]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_finished_build_ticks_every_page_with_the_name_koda_gave_it(pool: PgPool) {
+    let build = started(&pool).await;
+    build.writes_page("src/routes/menu/+page.svelte", "<title>Daftar</title>").await;
+    build.writes_page("src/routes/stok/+page.svelte", "<title>Stok</title>").await;
+    let ready = json!({ "pages": [{ "name": "Menu warung", "path": "/menu" }], "problems": ["Struk belum bisa dicetak"] });
+    build.uses("build_ready", ready).await.unwrap();
+    assert_eq!(page_lists(&pool, build.session).await, listed(&[("Menu warung", "done"), ("Stok", "done")]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn nomi_keeps_no_list_when_the_person_already_has_one(pool: PgPool) {
+    let mine = json!([{ "kind": "todo_list", "items": [{ "id": "1", "text": "Bikin kasir", "status": "in_progress" }] }]);
+    let build = started(&pool).await;
+    sqlx::query("INSERT INTO messages (session_id, content, content_blocks, agent_display_name) VALUES ($1, 'x', $2, 'Koda')").bind(build.session).bind(mine).execute(&pool).await.unwrap();
+    build.writes_page("src/routes/menu/+page.svelte", "<title>Menu</title>").await;
+    build.uses("build_ready", json!({ "pages": [{ "name": "Menu", "path": "/menu" }], "problems": ["Belum rapi"] })).await.unwrap();
+    assert_eq!(page_lists(&pool, build.session).await, listed(&[("Bikin kasir", "in_progress")]));
+
+    let planned = started(&pool).await;
+    sqlx::query("INSERT INTO agent_plans (session_id, agent_session_id, user_id, title, content, version) VALUES ($1, $2, $3, 'Rencana', 'Rencana', 1)")
+        .bind(planned.session)
+        .bind(planned.seat)
+        .bind(planned.user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    planned.writes_page("src/routes/menu/+page.svelte", "<title>Menu</title>").await;
+    assert!(page_lists(&pool, planned.session).await.is_empty(), "the plan already lists the pages");
+
+    let finished = started(&pool).await;
+    sqlx::query("UPDATE build_journeys SET first_version_at = now() WHERE project_id = $1").bind(finished.project).execute(&pool).await.unwrap();
+    finished.writes_page("src/routes/menu/+page.svelte", "<title>Menu</title>").await;
+    assert!(page_lists(&pool, finished.session).await.is_empty(), "a change to a finished app is not a build");
 }

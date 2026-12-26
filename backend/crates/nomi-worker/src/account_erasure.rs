@@ -184,6 +184,8 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("crew_memory_revisions", "saved_by", WHO_DID_IT),
     keep("crew_personalize_instructions", "updated_by", WHO_DID_IT),
     keep("project_media_files", "uploaded_by", WHO_DID_IT),
+    keep("app_pictures", "user_id", WHO_DID_IT),
+    keep("app_pictures", "paid_by", WHO_DID_IT),
     keep("project_roadmap_initiatives", "created_by", WHO_DID_IT),
     keep("project_skills", "created_by", WHO_DID_IT),
     erase("project_preview_comments", "author_id", "preview comments they wrote"),
@@ -302,6 +304,11 @@ pub const ERASE_STEPS: &[Step] = &[
          FROM messages m, regexp_matches(m.content_blocks::text, '\"/voice/([^\"]+)\"', 'g') AS v \
          WHERE m.session_id IN (SELECT id FROM erase_sessions) AND m.content_blocks IS NOT NULL \
            AND NOT EXISTS (SELECT 1 FROM messages k JOIN kept_sessions ks ON ks.id = k.session_id WHERE strpos(k.content_blocks::text, '/voice/' || v[1]) > 0)",
+    ),
+    step(
+        "erasure_cleanups",
+        "INSERT INTO erasure_cleanups (kind, target) SELECT DISTINCT 'blob', storage_key FROM project_media_files \
+         WHERE storage_key IS NOT NULL AND project_id IN (SELECT id FROM erase_projects)",
     ),
     step(
         "erasure_cleanups",

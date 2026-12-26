@@ -20,7 +20,7 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::badge;
-use crate::design_line;
+use crate::design_line::{self, DesignLine};
 use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
 
 /// Largest text file Koda or the editor may save (source files).
@@ -186,6 +186,29 @@ pub async fn bump_files_version(conn: &mut PgConnection, project_id: Uuid) -> Re
 /// restore), so the version names them.
 pub async fn bump_files_version_by(conn: &mut PgConnection, project_id: Uuid, user_id: Uuid) -> Result<i64, sqlx::Error> {
     bump_files_version_in(conn, project_id, nomi_agent_core::reply::current_reply(), Some(user_id)).await
+}
+
+pub(crate) async fn join_current_version(conn: &mut PgConnection, project_id: Uuid, path: &str) -> Result<(), sqlx::Error> {
+    let version: i64 = sqlx::query_scalar(
+        "UPDATE projects SET files_version = files_version + 1, updated_at = now(), \
+         checked_version = CASE WHEN checked_version = files_version THEN files_version + 1 ELSE checked_version END WHERE id = $1 RETURNING version",
+    )
+    .bind(project_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO project_version_files (project_id, version, path, blob_sha, content_type, size_bytes) \
+         SELECT f.project_id, v.version, f.path, f.blob_sha, f.content_type, f.size_bytes FROM project_files f \
+         JOIN project_versions v ON v.project_id = f.project_id AND v.version = $2 WHERE f.project_id = $1 AND f.path = $3 \
+         ON CONFLICT (project_id, version, path) DO UPDATE SET blob_sha = EXCLUDED.blob_sha, content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes",
+    )
+    .bind(project_id)
+    .bind(version)
+    .bind(path)
+    .execute(&mut *conn)
+    .await?;
+    let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)").bind(project_id.to_string()).execute(conn).await;
+    Ok(())
 }
 
 async fn bump_files_version_in(conn: &mut PgConnection, project_id: Uuid, reply: Option<Uuid>, user_id: Option<Uuid>) -> Result<i64, sqlx::Error> {
@@ -641,12 +664,23 @@ async fn with_what_must_stay(storage: &ProjectStore, project_id: Uuid, path: &st
     if path.ends_with(".html") {
         return Ok(badge::kept(before, after));
     }
-    let Some(lost) = design_line::lost(before, &after) else { return Ok(after) };
-    let still_there = match design_line::file_it_loads(path, lost.loads) {
-        Some(css) => read_body(storage, project_id, &css).await?.is_some(),
-        None => false,
-    };
-    Ok(if still_there { lost.put_back(path, after) } else { after })
+    let Some(kept) = DesignLine::of(before) else { return Ok(after) };
+    let now = DesignLine::of(&after);
+    if now.as_ref().is_some_and(|now| now.loads == kept.loads) || !loads_a_file(storage, project_id, path, &kept).await? {
+        return Ok(after);
+    }
+    match now {
+        None => Ok(kept.put_back(path, after)),
+        Some(now) if now.loads.starts_with('.') && !loads_a_file(storage, project_id, path, &now).await? => Ok(after.replacen(now.line, kept.line, 1)),
+        Some(_) => Ok(after),
+    }
+}
+
+async fn loads_a_file(storage: &ProjectStore, project_id: Uuid, path: &str, design: &DesignLine<'_>) -> Result<bool, String> {
+    match design_line::file_it_loads(path, design.loads) {
+        Some(css) => Ok(read_body(storage, project_id, &css).await?.is_some()),
+        None => Ok(false),
+    }
 }
 
 async fn rewritten(storage: &ProjectStore, project_id: Uuid, path: &str, content: String) -> Result<String, String> {

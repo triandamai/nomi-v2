@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBackend, fakeEvent, json, thrown, type BackendCall } from '$lib/server/testing/fakeEvent';
-import { planFromForm } from '$lib/admin/plans';
+import type { Plan } from '$lib/admin/api';
+import { planFromForm, planToInput } from '$lib/admin/plans';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
@@ -16,6 +17,7 @@ const form = {
 	slug: 'pro',
 	description: 'For a busy warung',
 	monthly_tokens: '5 000 000',
+	monthly_pictures: '100',
 	price_label: 'Rp 99.000 / month',
 	price_idr: '',
 	features: 'Everything in Free\n\nPriority answers\n',
@@ -65,6 +67,7 @@ describe('a plan', () => {
 				name: 'Pro',
 				description: 'For a busy warung',
 				monthly_tokens: 5_000_000,
+				monthly_pictures: 100,
 				price_label: 'Rp 99.000 / month',
 				price_idr: 99_000,
 				features: ['Everything in Free', 'Priority answers'],
@@ -144,6 +147,11 @@ describe('a plan', () => {
 			{ slug: 'Pro Plan' },
 			{ monthly_tokens: '0' },
 			{ monthly_tokens: 'many' },
+			{ monthly_pictures: '' },
+			{ monthly_pictures: '-1' },
+			{ monthly_pictures: 'many' },
+			{ monthly_pictures: '2.5' },
+			{ monthly_pictures: '2,5' },
 			{ price_idr: '0' },
 			{ price_idr: '-1000' },
 			{ promo_price_idr: '-1' },
@@ -158,6 +166,22 @@ describe('a plan', () => {
 			expect(await actions.save(saving)).toMatchObject({ status: 400, data: { action: 'save', ok: false } });
 			expect(api.calls).toEqual([]);
 		}
+	});
+
+	it('can leave pictures out of a plan, and says how the number is written', async () => {
+		const { api, event: saving } = event('p1', { form: { ...form, monthly_pictures: '0' }, answer: () => json(plan) });
+		expect(await actions.save(saving)).toMatchObject({ ok: true });
+		expect(api.calls[0].body).toMatchObject({ monthly_pictures: 0 });
+		const written = event('p1', { form: { ...form, monthly_pictures: '1.000' }, answer: () => json(plan) });
+		await actions.save(written.event);
+		expect(written.api.calls[0].body).toMatchObject({ monthly_pictures: 1000 });
+		const { event: empty } = event('p1', { form: { ...form, monthly_pictures: '' } });
+		expect(await actions.save(empty)).toMatchObject({ data: { problem: { message: 'Pictures a month is a whole number. 0 means none.' } } });
+	});
+
+	it('keeps the pictures when a plan is only switched on or off', () => {
+		const pro = { ...plan, monthly_pictures: 100 } as unknown as Plan;
+		expect(planToInput(pro, { is_active: false })).toMatchObject({ monthly_pictures: 100, is_active: false });
 	});
 
 	it('deletes a plan and goes back to the list, or says why it can’t', async () => {

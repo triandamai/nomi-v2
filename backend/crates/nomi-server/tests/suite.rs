@@ -65,6 +65,8 @@ mod email_unsubscribe_routes;
 mod extensions;
 #[path = "suite/free_fixes.rs"]
 mod free_fixes;
+#[path = "suite/app_pictures.rs"]
+mod app_pictures;
 #[path = "suite/hand_edits.rs"]
 mod hand_edits;
 #[path = "suite/going_back.rs"]

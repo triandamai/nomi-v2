@@ -1,6 +1,6 @@
 export type CheckItem = { id: 'tables_locked' | 'no_secret_in_code' | 'private_pages'; ok: boolean; detail: string | null };
 export type DataTable = { name: string; rows: number; suggested: boolean; cannot: 'accounts' | 'too_many' | null; needs: string[] };
-export type PublishCheck = { ready: boolean; items: CheckItem[]; data: { first_publish: boolean; tables: DataTable[] } };
+export type PublishCheck = { ready: boolean; items: CheckItem[]; data: { first_publish: boolean; tables: DataTable[] }; example_pictures?: number };
 export type PublishAnswer = { started: true } | { notSafe: PublishCheck; fixing: boolean } | { refused: string };
 
 export async function loadCheck(project: string): Promise<PublishCheck | null> {

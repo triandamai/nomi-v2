@@ -393,7 +393,7 @@ async fn in_a_chat_sora_draws_with_her_model_from_what_her_picture_model_saw(poo
     set_admin_model_role(&pool, ModelRole::Design, Some(ids[1])).await.unwrap();
     set_admin_model_role(&pool, ModelRole::DesignPictures, Some(ids[2])).await.unwrap();
 
-    let turn = nomi_server::bootstrap::build_llm_provider_for_turn(&pool, user_id, session_id, &SETTINGS_KEY, reqwest::Client::new()).await;
+    let turn = nomi_server::bootstrap::build_llm_provider_for_turn(&pool, user_id, session_id, &SETTINGS_KEY, reqwest::Client::new(), nomi_server::bootstrap::Work::New).await;
     assert!(turn.for_agent("chitchat").await.is_none());
     assert!(turn.for_agent("coding").await.is_none(), "in the old order Koda builds in the background, on his own model there");
     sqlx::query("INSERT INTO projects (user_id, session_id, name, build_order) VALUES ($1, $2, 'Kasir', 'build_first')").bind(user_id).bind(session_id).execute(&pool).await.unwrap();

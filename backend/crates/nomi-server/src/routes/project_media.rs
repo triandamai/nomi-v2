@@ -168,10 +168,6 @@ fn percent_encode_segment(input: &str) -> String {
     out
 }
 
-fn media_storage_key(project_id: Uuid, media_id: Uuid, name: &str) -> String {
-    format!("project-media/{project_id}/{media_id}/{name}")
-}
-
 /// `GET /api/projects/:id/media`
 pub async fn list_media(
     State(state): State<AppState>,
@@ -355,7 +351,7 @@ pub async fn upload_media(
     let category = classify_media_category(&effective_ct, &name).to_string();
 
     let media_id = Uuid::new_v4();
-    let storage_key = media_storage_key(project_id, media_id, &name);
+    let storage_key = nomi_storage::project_media_key(project_id, media_id, &name);
     nomi_storage::blob::attachment_store()
         .put_bytes(&storage_key, body.to_vec(), &effective_ct)
         .await

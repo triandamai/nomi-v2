@@ -42,6 +42,7 @@ pub mod going_back;
 pub mod input_check;
 pub mod error;
 pub mod file_copies;
+pub use nomi_realtime as realtime;
 pub use nomi_tool::locale;
 pub mod made_files;
 pub mod memory;
@@ -51,6 +52,7 @@ pub mod notification;
 pub mod only_looking;
 pub mod what_was_asked;
 mod when_to_think;
+pub mod page_list;
 pub mod permissions;
 pub mod personal_crew;
 pub use nomi_tools_personality::store as personality;
@@ -99,7 +101,7 @@ pub use engine::{
     UPDATE_TODOS_TOOL_NAME, WRITE_PLAN_TOOL_NAME,
 };
 pub use error::TurnError;
-pub use locale::{user_locale, Locale};
+pub use locale::{chat_locale, user_locale, Locale};
 pub use nomi_soul;
 pub use notification::{LogOnlyDelivery, NotificationDelivery};
 pub use registry::AgentRegistry;

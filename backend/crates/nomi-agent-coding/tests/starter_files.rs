@@ -122,6 +122,9 @@ async fn a_new_app_starts_with_ready_components_under_its_own_name(pool: PgPool)
     for path in files {
         let content = String::from_utf8(storage.get_bytes(&project_file_key(seeded.project_id, &path)).await.unwrap().unwrap()).unwrap();
         assert!(!content.contains("{{PROJECT_"), "{path} still has a blank to fill in");
+        if path.ends_with("ui/input/input.svelte") || path.ends_with("ui/textarea/textarea.svelte") {
+            assert!(content.contains("export const focus") && content.contains("export const select"), "{path} can't be reached with bind:this");
+        }
         if path == "src/app.html" {
             assert!(content.contains("<title>Kasir</title>"), "{content}");
         }

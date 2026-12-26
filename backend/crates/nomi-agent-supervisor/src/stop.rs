@@ -443,7 +443,7 @@ pub async fn handle_stop_message(
         _ => None,
     };
 
-    let locale = nomi_agent_core::user_locale(&mut conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(&mut conn, user_id, session_id).await;
     let mut tx = conn.begin().await?;
     let user_message_id: Uuid =
         sqlx::query_scalar("INSERT INTO messages (session_id, sender_channel_identity_id, content) VALUES ($1, $2, $3) RETURNING id")

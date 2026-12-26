@@ -20,6 +20,7 @@
 		"import": "node --env-file-if-exists=.env scripts/import.ts",
 		"write-notes": "node --env-file-if-exists=.env scripts/write-notes.ts",
 		"import-notes": "node --env-file-if-exists=.env scripts/import-notes.ts",
+		"import-levels": "node --env-file-if-exists=.env scripts/import-levels.ts",
 		"start": "node build/index.js"
 	},
 	"devDependencies": {

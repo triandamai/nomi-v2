@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use base64::Engine;
 use nomi_agent_core::design_library::DesignLibrary;
 use nomi_server::design_library::KeptDesignLibrary;
 use nomi_server::mcp_ops::ReferenceSite;
@@ -114,4 +115,29 @@ async fn without_the_library_there_are_still_the_built_in_cards_and_fonts(pool: 
     let card = library.closest_card("Kasir warung kopi", &[]).unwrap();
     assert_ne!(library.closest_card("Kasir warung kopi", std::slice::from_ref(&card.name)).unwrap().name, card.name);
     assert_eq!(library.fonts().len(), 40);
+}
+
+async fn has_a_picture(server: &MockServer, id: &str, answer: ResponseTemplate) {
+    Mock::given(method("GET")).and(path(format!("/api/pictures/{id}"))).and(header("authorization", format!("Bearer {KEY}").as_str())).respond_with(answer).mount(server).await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_design_comes_as_a_picture_every_model_can_open(pool: PgPool) {
+    let mut webp = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2000, 1000).write_to(&mut webp, image::ImageFormat::WebP).unwrap();
+    let server = MockServer::start().await;
+    has_a_picture(&server, "0001", ResponseTemplate::new(200).set_body_bytes(webp.into_inner())).await;
+    has_a_picture(&server, "0002", ResponseTemplate::new(200).set_body_string("<html>")).await;
+    has_a_picture(&server, "0003", ResponseTemplate::new(404)).await;
+    let library = nomi(&pool, &server);
+
+    let picture = library.picture("0001", "design A".into()).await.unwrap();
+    assert_eq!((picture.media_type.as_str(), picture.name.as_str()), ("image/jpeg", "design A"));
+    let jpeg = image::load_from_memory(&base64::engine::general_purpose::STANDARD.decode(picture.data).unwrap()).unwrap();
+    assert_eq!((jpeg.width(), jpeg.height()), (1024, 512));
+
+    for id in ["0002", "0003", "gone", "../notes"] {
+        assert_eq!(library.picture(id, "design B".into()).await, None, "{id}");
+    }
+    assert_eq!(KeptDesignLibrary::new(pool.clone(), None).picture("0001", "design C".into()).await, None);
 }

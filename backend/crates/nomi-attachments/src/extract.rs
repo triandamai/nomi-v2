@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 
 use serde_json::{json, Value};
 
-use crate::{Kind, Sniffed};
+use crate::{made_by_ai, Kind, Sniffed};
 
 /// Text kept per file. Beyond this an agent is told the rest was cut.
 pub const MAX_TEXT_CHARS: usize = 2_000_000;
@@ -26,6 +26,9 @@ pub struct Extracted {
     pub needs_model: bool,
 }
 
+const GOOD_QUALITY: u8 = 82;
+const LOWER_QUALITIES: [u8; 2] = [72, 62];
+const SMALLEST_SIDE: u32 = 640;
 /// The signature of an OLE container: what a password-protected Office file is saved as.
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 /// How far back from a PDF's end its trailer is looked for.
@@ -298,6 +301,50 @@ fn spreadsheet(bytes: &[u8]) -> Result<Extracted, String> {
     Ok(Extracted { text: Some(text), details: json!({ "sheets": sheets }), ..Default::default() })
 }
 
+fn as_jpeg(bytes: &[u8], picture: image::DynamicImage, longest_side: u32) -> Option<Vec<u8>> {
+    jpeg_of(&fitting(picture, longest_side), GOOD_QUALITY).map(|jpeg| made_by_ai::put_on(jpeg, made_by_ai::label_of(bytes)))
+}
+
+fn fitting(picture: image::DynamicImage, longest_side: u32) -> image::DynamicImage {
+    if picture.width().max(picture.height()) > longest_side { picture.thumbnail(longest_side, longest_side) } else { picture }
+}
+
+fn jpeg_of(picture: &image::DynamicImage, quality: u8) -> Option<Vec<u8>> {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality).encode_image(&picture.to_rgb8()).ok().map(|_| jpeg)
+}
+
+pub fn sides(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+pub fn light_jpeg(bytes: &[u8], longest_side: u32, aim_for_bytes: usize) -> Option<Vec<u8>> {
+    let mut picture = fitting(image::load_from_memory(bytes).ok()?, longest_side);
+    let label = made_by_ai::label_of(bytes);
+    let aim_for_bytes = aim_for_bytes.saturating_sub(label.len());
+    loop {
+        let mut lightest = jpeg_of(&picture, GOOD_QUALITY)?;
+        for quality in LOWER_QUALITIES {
+            if lightest.len() <= aim_for_bytes {
+                break;
+            }
+            lightest = jpeg_of(&picture, quality)?;
+        }
+        if lightest.len() <= aim_for_bytes {
+            return Some(made_by_ai::put_on(lightest, label));
+        }
+        let side = picture.width().max(picture.height()) * 4 / 5;
+        if side < SMALLEST_SIDE {
+            return Some(made_by_ai::put_on(lightest, label));
+        }
+        picture = picture.thumbnail(side, side);
+    }
+}
+
+pub fn small_jpeg(bytes: &[u8], longest_side: u32) -> Option<Vec<u8>> {
+    as_jpeg(bytes, image::load_from_memory(bytes).ok()?, longest_side)
+}
+
 fn image_preview(bytes: &[u8]) -> Extracted {
     let decoded = match image::load_from_memory(bytes) {
         Ok(image) => image,
@@ -305,12 +352,9 @@ fn image_preview(bytes: &[u8]) -> Extracted {
         Err(_) => return Extracted { details: json!({}), needs_model: true, ..Default::default() },
     };
     let (width, height) = (decoded.width(), decoded.height());
-    let resized = if width.max(height) > PREVIEW_MAX_SIDE { decoded.thumbnail(PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE) } else { decoded };
-    let mut jpeg = Vec::new();
-    let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82).encode_image(&resized.to_rgb8());
     Extracted {
         details: json!({ "width": width, "height": height }),
-        preview_jpeg: encoded.ok().map(|_| jpeg),
+        preview_jpeg: as_jpeg(bytes, decoded, PREVIEW_MAX_SIDE),
         needs_model: true,
         ..Default::default()
     }
@@ -360,6 +404,15 @@ mod tests {
         let text = out.text.unwrap();
         assert!(text.find("Second").unwrap() < text.find("Last").unwrap(), "{text}");
         assert_eq!(out.details["slides"], 2);
+    }
+
+    #[test]
+    fn a_picture_is_made_ready_for_a_model_at_the_size_asked_for() {
+        let mut webp = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(800, 1600, image::Rgb([10, 120, 80]))).write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP).unwrap();
+        let ready = image::load_from_memory(&small_jpeg(&webp, 1000).unwrap()).unwrap();
+        assert_eq!((ready.width(), ready.height()), (500, 1000));
+        assert_eq!(small_jpeg(b"no picture", 1000), None);
     }
 
     #[test]
