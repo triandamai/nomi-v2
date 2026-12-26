@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { deviceHref, DEVICE_PATHS, devicePath, diffManifest, needsForcedInstall, parentDir, previewEnv, toFileTree, wantsDevice, watchExit } from './device';
+import { deviceHref, DEVICE_PATHS, devicePath, diffManifest, needsForcedInstall, parentDir, previewEnv, runsOnDevice, toFileTree, wantsDevice, watchExit } from './device';
+
+describe('where an app runs', () => {
+	const app = { asked: false, sandbox: false, stack: 'sveltekit', phone: false };
+	it('runs in the person’s own browser without a click when there is no sandbox for it', () => {
+		expect(runsOnDevice(app)).toBe(true);
+	});
+	it('stays in the sandbox when there is one, unless the person asked for this device', () => {
+		expect(runsOnDevice({ ...app, sandbox: true })).toBe(false);
+		expect(runsOnDevice({ ...app, sandbox: true, asked: true })).toBe(true);
+	});
+	it('needs nothing running for a site of plain files', () => {
+		expect(runsOnDevice({ ...app, stack: 'static' })).toBe(false);
+	});
+	it('never on a phone, which can’t run it', () => {
+		expect(runsOnDevice({ ...app, phone: true })).toBe(false);
+	});
+});
 
 describe('device run', () => {
 	it('asks for the device run on the workspace page only', () => {

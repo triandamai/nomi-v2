@@ -2483,6 +2483,8 @@
 	"workspace_nothing_title": "Belum ada yang bisa dipratinjau",
 	"workspace_nothing_body": "Aplikasinya muncul di sini setelah Koda membangunnya dan dipublikasikan.",
 	"workspace_nothing_building": "Koda sedang membangunnya. Aplikasinya muncul di sini setelah dipublikasikan.",
+	"workspace_needs_computer_title": "Buka di komputer",
+	"workspace_needs_computer_body": "Aplikasinya sudah jadi, tapi HP tidak bisa menjalankannya di sini. Buka proyek ini di Chrome atau Edge di komputer. Atau publikasikan, nanti bisa dipakai di HP juga.",
 	"workspace_project_missing_title": "Proyek tidak ditemukan",
 	"deploy_today": "{time} hari ini",
 	"deploy_yesterday": "{time} kemarin",

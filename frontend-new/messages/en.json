@@ -2483,6 +2483,8 @@
 	"workspace_nothing_title": "Nothing to preview yet",
 	"workspace_nothing_body": "The app shows here once Koda has built it and it’s published.",
 	"workspace_nothing_building": "Koda is building it. The app shows here once it’s published.",
+	"workspace_needs_computer_title": "Open it on a computer",
+	"workspace_needs_computer_body": "The app is ready, but a phone can’t run it here. Open this project in Chrome or Edge on a computer. Or publish it, then it works on your phone too.",
 	"workspace_project_missing_title": "Project not found",
 	"deploy_today": "{time} today",
 	"deploy_yesterday": "{time} yesterday",
