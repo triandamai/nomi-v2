@@ -16,8 +16,10 @@
 	"placement": { "mode": "smart" },
 	"observability": { "enabled": true },
 	"vars": {
-		"REFS_EMAIL_DOMAIN": "nomi.build",
-		"REFS_PORTAL_URL": "https://portal.nomi.build",
-		"S3_REGION": "auto"
+ "REFS_EMAIL_DOMAIN": "nomi.build",
+    "REFS_PORTAL_URL": "https://portal.nomi.build",
+    "S3_BUCKET": "nomi-build-llv6aa",
+    "S3_ENDPOINT": "https://kencana.basic.box.cloudeka.id",
+    "S3_REGION": "kencana"
 	}
 }
