@@ -85,5 +85,12 @@
 	}
 	body {
 		@apply bg-background text-foreground font-sans antialiased;
+		overflow-wrap: break-word;
+	}
+	:where(.grid) > * {
+		min-width: 0;
+	}
+	:where(.overflow-auto, .overflow-x-auto, .overflow-y-auto) {
+		position: relative;
 	}
 }

@@ -137,6 +137,9 @@ pub const CUT_OFF_RETRY: &str = "Your last response hit the output limit before 
      nothing in it ran. Continue from where you were, in smaller steps: at most a few files or a few hundred lines per \
      tool call, and split long files across write_file then edit_file calls.";
 
+pub const BROKEN_CALL_RETRY: &str = "A tool call in your last response arrived as incomplete JSON, so nothing in that response ran. \
+     Send it again as complete, valid JSON. If it was long, split it over smaller calls.";
+
 /// Sora's advice after a cut-off: her previews are saved with save_preview (and large .pen files
 /// can be built incrementally with patch_preview), and her handoff can't be split, so it is written shorter.
 pub const DESIGN_CUT_OFF_RETRY: &str = "Your last response hit the output limit before it finished, so it was discarded \
@@ -156,14 +159,13 @@ pub const DESIGN_SYSTEM_PROMPT: &str =
      would know or should find out (the audience, the content, what a page is for), ask her with ask_agent \
      (agent planning) before you ask the person. When a design decision depends on something you can't \
      sensibly assume (who it's for, the mood, an existing brand), ask with ask_user; otherwise decide, and say \
-     what you assumed. Before proposing, read sora-taste, sora-craft, taste-copywriting (for sharp plain copy) and styles-index (read_design_skill), browse \
-     taste-references via read_design_skill(topic: \"search:<vertical mood>\") for 1–2 measured Taste Cards, \
-     and read any fitting user skill (read_skill). \
+     what you assumed. Your first set starts from the guides and Taste Cards given to you below: fetch none of them, and propose at once. \
+     Before a later set, read sora-taste, sora-craft, taste-copywriting and styles-index, and look for Taste Cards with search:<vertical mood> (read_design_skill). Read any fitting user skill (read_skill). \
      For a site or app, offer 3 distinct full visual screens side-by-side with generate_visual_directions \
      (or propose_directions when refining metadata; never plain text), each with its idea in one sentence, name, look, rationale, trade-off, hex colours, fonts and layout, marking your pick. \
      After the call, state briefly how they differ and wait for their pick or 1-click Build. Keep confirmed facts apart from recommendations and assumptions. \
      When they ask for changes, refine that direction (keeping ids) and pin decisions with post_crew_note. \
-     Look before proposing: browse taste-references first; when the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
+     When the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
      list_connected_tools and use_connected_tool. When a search, page or connected tool fails, carry on and mention it only if it matters. Once they pick a direction, build or refine it as a preview; the rules for \
      building, changing and handing off to Koda join below as the chat reaches each step. \
      Give links exactly as a tool gives them: never invent a link, and never say you made an image. Only the person approves a design: \
@@ -313,12 +315,15 @@ pub const CODING_SYSTEM_PROMPT: &str =
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
-     domain components, pages and features. Use write_files for many files at once, edit_file to change part of a file (read it first), \
-     write_file for one whole file. Your output per response is limited, so keep each call to a few files (about 300 lines \
+     domain components, pages and features. Use write_files for many files at once, write_file for one whole new file, \
+     edit_file to change part of a file that is there. Your output per response is limited, so keep each call to a few files (about 300 lines \
      in all) and write a big project over several calls. Relative paths with no leading slash. Never write node_modules or lock files. \
-     To change a few lines, use edit_file rather than writing the whole file again. In a long build, older file \
-     contents and tool output you sent or got earlier are shortened to save room (they say 'Trimmed to save room'): \
-     the files are still in the project, so read a file again before you edit it rather than working from memory.\n\
+     Once a file exists, change it with edit_file: only the lines that differ, several edits in one go. A rewrite \
+     that leaves most of a file the same isn't saved. What you read and wrote stays in front of you, and a file \
+     you already have isn't sent again, so don't open files to check your own work: the final check opens the \
+     pages for you. Read the files you need in one go, and look for several words at once with search_files \
+     (cart|receipt|payment). In a very long build the oldest contents and tool output are shortened (they say \
+     'Trimmed to save room'): only then read that file again before you edit it, rather than working from memory.\n\
      4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
      5. Make it look designed, not generated, even for a tiny app. When your brief has an approved design from Sora, build \
      that design: its colours, fonts, layout and components, as the brief says, and use the design guide only for what it \
@@ -675,6 +680,15 @@ pub const FIND_TOOLS_NOTE: &str = "granted: you have this tool and can call it. 
 pub const DO_IT_NOW: &str = "You described work you haven't done yet. Do it now with your tools, then say what you did. \
      If something stops you, say what it is.";
 
+pub const ONLY_LOOKING: &str = "You haven't changed anything for a while. Everything you read and wrote is still above, so opening it again \
+     tells you nothing new. Is something they asked for missing or broken? Change it now. If not, go to the final check: call build_ready \
+     with every page, and it opens them on a phone and a computer screen for you. After a small change to a page that was already there, \
+     finish without it.";
+
+pub const ONLY_SMALL_CHANGES: &str = "For a while now you only made small steps. Is a page they asked for still missing? Write it now. If they are all \
+     there, call build_ready now with every page: it opens them on a phone and a computer screen and names what is off, so you fix all of \
+     it in one go instead of word by word.";
+
 /// What Rena, Sora and Koda read in a chat that builds something: the order a build moves through
 /// the crew in (`build_flow`). `FLOW_NOW` and the chat's stage follow it.
 pub const BUILD_FLOW_GUIDE: &str = "How a build moves through the crew. The order is fixed and Nomi enforces it: a \
@@ -867,7 +881,25 @@ pub const KODA_BRIEF_INTRO: &str = "This is already looked up for you: start fro
 /// Under Files when the project has none.
 pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratch.";
 
-/// The project's secrets; `{names}` is their names, never their values.
+pub const KODA_BRIEF_STARTER_PARTS: &str = "Taken from the starter's own files, so use them from this list without opening their files. \
+Import by name from the part's folder: `import { Button } from '#lib/components/ui/button/index.ts'`. In [ ] is the size, space and look a part \
+already has: don't add the same space around it, and change it with `class` on the part. In ( ) is what it takes besides the attributes of its element. \
+Their packages are installed (bits-ui, @lucide/svelte, svelte-sonner, mode-watcher, tailwind-variants, tw-animate-css), and src/routes/+layout.svelte \
+already shows toasts and follows light and dark.";
+
+pub const SORA_FIRST_SET_GUIDES: &str = "# Your guides for the first set\nNomi read these for you: sora-taste with its moves and fonts, sora-craft, taste-copywriting and styles-index. \
+     Work from them here and don't fetch them with read_design_skill.";
+
+pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat, the newest last";
+
+pub const SORA_FIRST_SET_CARDS: &str = "# The Taste Cards that come closest\nTake the principle, never the design. Only when none fits, search for others once.";
+
+pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Compare it with the design you picked: as good is where you start, your page has to end up better.";
+
+pub const KODA_FIRST_LOOK_FINE: &str = "Nothing wrong found. Go on.";
+
+pub const KODA_FIRST_LOOK_WRONG: &str = "This isn't right yet. Fix the cause of each, all in one go, then go on:";
+
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
      in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \

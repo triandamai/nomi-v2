@@ -8,6 +8,8 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "2a16c2029dd78553e1620d75b88f84d012c05faac1934d57f8544dc8cf89d41c",
         "62f279f3147e83da1253cdf51a0d7be02792d49d2b79bfb4a320073eb3bc6cdb",
         "248a2aaefce7e331d247048a40c0f0817648e537cb889e38a45cc38ed704e4e3",
+        "e172593432a00e5b1a092e2ab52f37ce96574a2638b43eb7db9f28750d77baca",
+        "74cd53ff2d4ab168de6c0c348e61dad1f74290707bfa033795831513617a7c5d",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
@@ -17,6 +19,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "5b0f95a346fd546168dc9d4d15518351a663aeb608fc87a9407e785d8ca1cd37",
         "0a505fe1c54fbc2c2f9cf297dc5d3ac845e64f1517e6b3db6151a2034cfae1fe",
         "4f841e8fc32ad07de408d0e347dcb2a5762372a2415956e618c399beaa25f4f7",
+        "149edba99b37d85e3af9b29079ea243372ad5048d0a30ce8263c62cb6b0d8807",
     ]),
     ("agents/design-change-rules", &[
         "d98a1f82a8914987d223ef2ddbfd681d581d25d0e38e530bc0c0c1b44407951e",
@@ -94,6 +97,8 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "b569b19f969ad1689398a1ed534f2275be5756c4021097ca12f41473c2a625fd",
         "0d41a606b41fc2dcec4ee783df33d92110d88a6aba22db4609c96697eb96f6ff",
         "7beceb843f467be1c168bbd2fcc868b8b0ddd3c1f16a977073fa43aef3a61b83",
+        "8497d2d7a184f17ca653c1773e8a267036bc1fad17162536c4f5f4231e32cf37",
+        "523d161d7bf14f200f3438d83ed28f1d67c86a62222d02db659b68f61b3a2612",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -149,6 +154,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/second-look", &[
         "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
+        "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

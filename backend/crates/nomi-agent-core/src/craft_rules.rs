@@ -26,6 +26,8 @@ const FOR_CODE: &[&str] = &[
     "one_owner_of_space",
     "crowded_row",
     "squeezed_list",
+    "one_shell",
+    "room_for_words",
     "clipped",
     "sideways_scroll",
     "broken_images",
@@ -227,6 +229,16 @@ pub static RULES: &[CraftRule] = &[
         slug: "squeezed_list",
         lesson: "In a panel with a list, a total and a button only the list scrolls. It keeps room for two rows, and the total and the button stay in view on a low screen.",
         said_by: &["has no room left"],
+    },
+    CraftRule {
+        slug: "one_shell",
+        lesson: "The header and the menu stand in the shared layout and nowhere else. One bar is fixed to the bottom at most, so no button lies under another one.",
+        said_by: &["the same bar is on the page twice", "a button lies under another bar"],
+    },
+    CraftRule {
+        slug: "room_for_words",
+        lesson: "A name keeps the width of its longest word: give it `min-w-0` and `truncate`, or let the menu beside it shrink to icons on a phone.",
+        said_by: &["words break into letters"],
     },
 ];
 

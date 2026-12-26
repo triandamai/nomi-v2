@@ -63,6 +63,7 @@ pub mod turnstile;
 pub mod unsubscribe;
 pub mod waitlist;
 pub mod warm_sandboxes;
+pub mod workspace_database;
 pub mod user_events;
 
 /// The one place a new agent gets wired in. Adding an agent: implement `SubAgent` in its

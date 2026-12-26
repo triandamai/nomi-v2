@@ -1,8 +1,9 @@
 # App Builder integration architecture audit
 
-**Status:** Milestones 0–4 are complete in this repository. What they still need is outside it: a
-live check against Fly, Sumopod and the Shipyard registry, and the preview hosts' DNS and route
-(see [What an operator sets up](#what-an-operator-sets-up)). Milestones 5 and 6 are not started.
+**Status:** Milestones 0–6 are built in this repository. What's left is done by the owner against real
+accounts: the live check of Fly and Sumopod, the preview hosts' DNS and route, and the staging
+[rehearsal](app-builder-operations.md#rehearsal). See also
+[Differences from the brief](#differences-from-the-brief).
 
 ## Delivery tracker
 
@@ -29,6 +30,7 @@ only after its exit criteria and tests are met.
 - [x] Add the shared development connection URLs to existing Admin Configuration as encrypted secrets.
 - [x] Run the database-backed Admin persistence/redaction test.
 - [x] Add adapter coverage for Fly request mapping, idempotency, completion, error, retry-after, and egress ordering.
+- [x] Let workspaces reach the shared development server through the egress allowlist, on its database ports only.
 - [ ] Verify Fly and Sumopod connectivity against approved non-production resources (owner-run).
 
 ### Remaining phase task ledger
@@ -38,6 +40,81 @@ only after its exit criteria and tests are met.
 - **Milestone 4 — Production build:** [x] freeze a deterministic, secret-filtered source snapshot before the existing build runners execute; [x] persist its content digest in the existing publish manifest and object storage; [x] use committed lockfiles with npm ci, pnpm frozen-lockfile, or Yarn immutable installs in existing build runners; [x] define/test digest-addressed OCI image references and metadata for the future Cloud Run handoff; [x] validate and build existing pinned SSR templates for Cloud Run; [x] implement the approved Shipyard registry host/key configuration and tested OCI manifest push; [x] wire image build/push into publish; [x] persist the returned image digest; [x] verify credentials are absent from snapshots and images.
 - **Milestone 5 — Production deploy (complete):** [x] support operator-managed production database registration until Sumopod management APIs are verified; [x] run migrations with direct connections; [x] deploy and verify Cloud Run revisions; [x] promote/roll back traffic and publish the Cloudflare route.
 - **Milestone 6 — Operations:** [x] add quotas and usage accounting; [x] clean up stale workspaces/resources idempotently; [x] add monitoring and recovery procedures; [x] document the [operator runbook](app-builder-operations.md); [ ] rehearse it on staging (owner-run).
+
+### Completion review, 25 December 2026
+
+Comparing the code with the brief found parts missing behind boxes already ticked. Now done:
+
+- [x] **Development database per workspace.** The shared server's addresses were saved in Admin and used
+  by nothing, so workspaces ran on a throwaway database inside the app. Each app that talks to
+  Postgres now gets its own database and login there (`workspace_database.rs`, migration 0241). See
+  below.
+- [x] **Egress to that server.** The allowlist only covered web traffic, which would have blocked it.
+- [x] **Cloud Run logs.** The project's logs were always empty; they're read from Cloud Logging now.
+- [x] **Transaction pooler.** Koda's database guide used prepared statements, which a transaction pooler
+  can't keep. New apps turn them off. **An app made before this needs `{ prepare: false }` added to
+  its `postgres(…)` call before it's published against a pooler.**
+- [x] **Production backup and restore** procedure in the [runbook](app-builder-operations.md#back-up-and-restore-an-apps-database),
+  run once on a local server.
+- [x] **Events** `database.provisioned`, `migration.completed` and, for Cloud Run, `publish.started`, and the [list of all of them](#lifecycle-events).
+- [x] **Environment variables**, in the [runbook](app-builder-operations.md#environment-variables).
+
+**How the development database works.** When a private (Fly) workspace starts its dev server and the
+app uses Postgres, Nomi makes a database and a login on the shared server, once, and starts the app
+with `DATABASE_URL`. It's a whole database, not a schema, because Drizzle's migrations write
+`REFERENCES "public"."…"`. Other apps' logins can't open it, and its login can't make databases or
+logins. The pooler is used when it accepts the new login, otherwise the direct address. If the server
+doesn't answer, the preview still starts, on temporary data, and says so in its output. The `apps`
+worker drops the database and login after the project is deleted.
+
+The browser never gets the address. Koda's commands don't either, and it's removed from command
+output and from the dev server's output. Code in the workspace can still read it, as the app must; an
+encoded copy would not be caught. It opens that app's development data only. Fly keeps the start
+command in the workspace's `/tmp`, so a checkpoint contains it too.
+
+Apps made before this keep the database inside the app while previewing: their code checks
+`NOMI_PREVIEW` first. Boat, Nirvana and browser previews are unchanged.
+
+### Differences from the brief
+
+- **Health endpoint.** Starters have none. Nomi asks the app's front page before visitors move to a
+  new version, which also catches an app that starts but can't render.
+- **Framework version.** Not a column. It's in the app's `package.json` and lockfile, which the frozen
+  source snapshot of each publish keeps.
+- **Preview hosts** are set with `PREVIEW_HOST_SUFFIX` on the frontend, not in Admin: the Worker needs
+  it before it can ask the backend anything, and it must match a DNS record and a route.
+- **Audit.** Who published, rolled back or registered a database is in those rows; the rest is
+  structured logs. There is no separate audit table.
+- **Next and Nuxt** are left out at the code owner's direction.
+- **Fly's rule format, to check live.** Fly documents no `port` for a domain rule, and Nomi sends one
+  (443). If Fly refuses it, workspaces won't start: that's the first thing the live check shows.
+
+### Lifecycle events
+
+Sent on `project/{id}/stream`. The row is saved first and stays the truth; the event only tells open
+pages to look again.
+
+| In the brief | At Nomi | Kept in |
+| --- | --- | --- |
+| `workspace.created`, `.started` | `SandboxChanged`: `waking` | `project_sandboxes.state` |
+| `workspace.ready`, `.stopped`, `.failed` | `SandboxChanged`: `running`, `stopped`, `error` | `project_sandboxes.state` |
+| `database.provisioned` | `DeployChanged`: `database.provisioned` | `workspace_databases.ready_at` |
+| `build.started`, `deployment.started` | `DeployChanged`: `publish.started` (Cloud Run) | `project_publishes` (`running`) |
+| `migration.completed` | `DeployChanged`: `migration.completed` | the publish's `manifest.database` |
+| `build.completed`, `deployment.healthy` | no event; both come before the result | the publish's `manifest` |
+| `deployment.published` | `DeployChanged`: `publish.succeeded` | `project_publishes` (`succeeded`) |
+| `build.failed`, `deployment.failed` | `DeployChanged`: `publish.failed`, `publish.failure` | `project_publishes.error` |
+| `deployment.rolled_back` | `DeployChanged`: `publish.succeeded` | `project_publishes.rollback_of` |
+
+### What was reused and what is new
+
+**Reused:** projects, versions and file storage; the workspace reconciler, worker and Koda's tools;
+publish requests, publishes and their routing; encrypted Admin settings; project events; domains; the
+Cloudflare router; build runners.
+
+**New:** `nomi-cloudrun`; in `nomi-server`, `cloud_run_deploy`, `app_database`, `workspace_database`,
+`app_cleanup`, `oci_build`, `source_snapshot` and the workspace preview route; the `apps` worker loop;
+Admin's App databases and operations panels; migrations 0216, 0217 and 0241.
 
 ### Milestone 3 implementation note
 

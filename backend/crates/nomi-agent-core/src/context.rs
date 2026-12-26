@@ -13,7 +13,11 @@
 //! (`working_memory::RECENT_MESSAGES`, older ones as a running summary), and
 //! [`clip_older_message`] shortens long ones among those that aren't the newest few.
 
+use std::collections::HashSet;
+
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
+
+use crate::file_copies::{self, Copies, Place};
 
 /// About 30k tokens of conversation before older tool results are trimmed.
 pub const TURN_BUDGET_CHARS: usize = 120_000;
@@ -24,7 +28,7 @@ const TRIMMED_KEEP_CHARS: usize = 600;
 /// Tool results shorter than this are left alone.
 const TRIM_OVER_CHARS: usize = 1_500;
 /// The marker a trimmed result ends with (also how an already-trimmed one is recognized).
-const TRIMMED_MARK: &str = "[Trimmed to save room:";
+pub(crate) const TRIMMED_MARK: &str = "[Trimmed to save room:";
 /// A long text inside an older tool call (a file's content, a replaced block) is replaced
 /// whole when it's longer than this.
 const TRIM_INPUT_OVER_CHARS: usize = 400;
@@ -88,7 +92,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
     let Some(&kept_from) = rounds.len().checked_sub(keep_rounds).and_then(|i| rounds.get(i)) else {
         return trimmed;
     };
-    let kept_whole: std::collections::HashSet<String> = messages
+    let kept_whole: HashSet<String> = messages
         .iter()
         .flat_map(|m| &m.content)
         .filter_map(|block| match block {
@@ -96,18 +100,46 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
             _ => None,
         })
         .collect();
-    for message in &mut messages[..kept_from] {
-        for block in &mut message.content {
-            match block {
+    let copies = file_copies::copies(messages);
+    trimmed += trim_older(&mut messages[..kept_from], &kept_whole, Some(&copies));
+    if conversation_chars(messages) > budget_chars {
+        trimmed += trim_older(&mut messages[..kept_from], &kept_whole, None);
+    }
+    trimmed
+}
+
+fn trim_older(older: &mut [LlmMessage], kept_whole: &HashSet<String>, copies: Option<&Copies>) -> usize {
+    let mut trimmed = 0;
+    for (message, blocks) in older.iter_mut().map(|m| &mut m.content).enumerate() {
+        for (block, part) in blocks.iter_mut().enumerate() {
+            let is_newest = |file| copies.is_some_and(|copies| copies.newest.contains_key(&Place { message, block, file }));
+            let replaced = |file| copies.and_then(|copies| copies.older.get(&Place { message, block, file })).map(|path| file_copies::older_copy_note(path));
+            match part {
                 ContentBlock::ToolResult { tool_use_id, content, .. } => {
-                    if content.len() > TRIM_OVER_CHARS && !content.contains(TRIMMED_MARK) && !kept_whole.contains(tool_use_id) {
+                    let long = content.len() > TRIM_OVER_CHARS && !content.contains(TRIMMED_MARK) && !kept_whole.contains(tool_use_id);
+                    if let Some(note) = replaced(0) {
+                        *content = note;
+                        trimmed += 1;
+                    } else if long && !is_newest(0) {
                         *content = trim(content);
                         trimmed += 1;
                     }
                 }
-                ContentBlock::ToolUse { input, .. } => trimmed += shorten_input(input),
+                ContentBlock::ToolUse { name, input, .. } => {
+                    let mut spared = copies.is_some_and(|copies| copies.changed_later_by(message, name, input));
+                    for (file, text) in file_copies::written_texts(name, input).into_iter().enumerate() {
+                        if let Some(note) = replaced(file) {
+                            *text = note.into();
+                            trimmed += 1;
+                        }
+                        spared |= is_newest(file);
+                    }
+                    if !spared {
+                        trimmed += shorten_input(input);
+                    }
+                }
                 ContentBlock::Media { name, .. } => {
-                    *block = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
+                    *part = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
                     trimmed += 1;
                 }
                 _ => {}
@@ -247,6 +279,59 @@ mod tests {
         assert_eq!(result_of(&messages[3]).len(), 5_000);
         assert_eq!(result_of(&messages[5]).len(), 5_000, "the designs an app is built from stay in sight");
         assert!(result_of(&messages[7]).contains(TRIMMED_MARK));
+    }
+
+    #[test]
+    fn the_newest_copy_of_each_file_stays_when_older_copies_make_room() {
+        let v = |n: usize| format!("let harga = {n};\n").repeat(300);
+        let read = |id: &str, path: &str, text: String| {
+            [
+                LlmMessage { role: LlmRole::Assistant, content: vec![ContentBlock::ToolUse { id: id.into(), name: "read_file".into(), input: json!({ "path": path }), thought_signature: None }] },
+                LlmMessage { role: LlmRole::User, content: vec![ContentBlock::ToolResult { tool_use_id: id.into(), content: text, is_error: false }] },
+            ]
+        };
+        let mut messages: Vec<LlmMessage> = Vec::new();
+        messages.extend(read("a1", "src/menu.ts", v(1)));
+        messages.extend(write_round("a2", "src/menu.ts", &v(2)));
+        messages.extend(read("a3", "src/menu.ts", v(3)));
+        messages.extend(write_round("b", "src/kasir.ts", &v(4)));
+        messages.extend((0..4).flat_map(|i| round(&i.to_string(), "ok")));
+        let room = 2 * v(1).len() + 2_000;
+        assert_eq!(compact_tool_results(&mut messages, room, 4), 2, "both older copies of the menu");
+        let older = result_of(&messages[1]);
+        assert!(older.contains("src/menu.ts") && older.contains("newer copy") && !older.contains("Call the tool again"), "{older}");
+        let written = |m: &LlmMessage| match &m.content[0] {
+            ContentBlock::ToolUse { input, .. } => input["files"][0].clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(written(&messages[2])["content"].as_str().unwrap().contains("newer copy"));
+        assert_eq!(written(&messages[2])["path"], "src/menu.ts");
+        assert_eq!(result_of(&messages[5]), v(3), "the newest copy of the menu is still whole");
+        assert_eq!(written(&messages[6])["content"], v(4), "and the only copy of the till");
+        let again = messages.clone();
+        assert_eq!(compact_tool_results(&mut messages, room, 4), 0);
+        assert_eq!(again, messages);
+        assert_eq!(compact_tool_results(&mut messages, 5_000, 4), 2, "with too little room for the newest copies, they go too");
+        assert!(conversation_chars(&messages) < 5_000);
+    }
+
+    #[test]
+    fn an_edit_stays_whole_as_long_as_the_copy_it_changed_does() {
+        let page = "<li>Kopi susu</li>\n".repeat(300);
+        let edit = json!({ "path": "src/menu.ts", "old_string": "<li>Kopi susu</li>\n".repeat(30), "new_string": "<li>Es kopi susu</li>\n".repeat(30) });
+        let mut messages: Vec<LlmMessage> = write_round("w", "src/menu.ts", &page).into();
+        messages.push(LlmMessage { role: LlmRole::Assistant, content: vec![ContentBlock::ToolUse { id: "e".into(), name: "edit_file".into(), input: edit.clone(), thought_signature: None }] });
+        messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::ToolResult { tool_use_id: "e".into(), content: "Edited".into(), is_error: false }] });
+        messages.extend(round("s", &"src/menu.ts:1: match\n".repeat(200)));
+        messages.extend((0..4).flat_map(|i| round(&i.to_string(), "ok")));
+        let input_of = |m: &LlmMessage| match &m.content[0] {
+            ContentBlock::ToolUse { input, .. } => input.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(compact_tool_results(&mut messages, 9_000, 4), 1, "only the search");
+        assert_eq!(input_of(&messages[2]), edit);
+        compact_tool_results(&mut messages, 5_000, 4);
+        assert_ne!(input_of(&messages[2]), edit, "both go when even that doesn't fit");
     }
 
     #[test]

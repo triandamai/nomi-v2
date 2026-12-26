@@ -14,7 +14,7 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgConnection};
-use sqlx::{Connection, Executor, PgPool, Row};
+use sqlx::{ConnectOptions, Connection, Executor, PgPool, Row};
 use uuid::Uuid;
 
 use crate::routes::deploy::{internal, ApiError};
@@ -65,7 +65,7 @@ fn unprocessable(why: &str) -> ApiError {
 }
 
 /// `raw` when it's a PostgreSQL address with a server, a login and one database.
-fn checked(raw: &str) -> Option<Url> {
+pub(crate) fn checked(raw: &str) -> Option<Url> {
     let url = Url::parse(raw.trim()).ok()?;
     let database = url.path().trim_start_matches('/');
     let whole = matches!(url.scheme(), "postgres" | "postgresql")
@@ -83,18 +83,24 @@ fn fingerprint(url: &Url) -> String {
     hex::encode(Sha256::digest(place.as_bytes()))
 }
 
-async fn connect(url: &str) -> Option<PgConnection> {
-    let options = PgConnectOptions::from_str(url).ok()?;
+/// Its statements aren't logged: some set a password.
+pub(crate) async fn connect(url: &str) -> Option<PgConnection> {
+    let options = PgConnectOptions::from_str(url).ok()?.disable_statement_logging();
     tokio::time::timeout(CONNECT_TIMEOUT, PgConnection::connect_with(&options)).await.ok()?.ok()
 }
 
 /// The name of the database that answers at `url`. Asked without a prepared statement, which a
 /// transaction pooler can't keep.
-async fn answering(url: &str) -> Option<String> {
+pub(crate) async fn answering(url: &str) -> Option<String> {
     let mut connection = connect(url).await?;
     let row = tokio::time::timeout(CONNECT_TIMEOUT, connection.fetch_one("SELECT current_database()::text")).await.ok()?.ok()?;
     let _ = connection.close().await;
     row.try_get(0).ok()
+}
+
+/// The shared development server as Admin (or the environment) has it.
+pub(crate) async fn shared_server(pool: &PgPool, settings_key: &[u8; 32]) -> Result<config::Section, sqlx::Error> {
+    Ok(config::load(pool, Some(settings_key), &config::SUMOPOD).await?.with_env(|name| std::env::var(name).ok()))
 }
 
 pub async fn register(
@@ -121,19 +127,17 @@ pub async fn register(
     if !exists {
         return Err((StatusCode::NOT_FOUND, "project not found".to_string()));
     }
-    let shared = config::load(pool, Some(settings_key), &config::SUMOPOD)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "couldn't read the shared development database");
-            (StatusCode::INTERNAL_SERVER_ERROR, "couldn't read the configuration".to_string())
-        })?
-        .with_env(|name| std::env::var(name).ok());
+    let shared = shared_server(pool, settings_key).await.map_err(|e| {
+        tracing::error!(error = %e, "couldn't read the shared development database");
+        (StatusCode::INTERNAL_SERVER_ERROR, "couldn't read the configuration".to_string())
+    })?;
     let shared: Vec<String> = ["dev_transaction_pooler_url", "dev_direct_url"]
         .iter()
         .filter_map(|field| Some(fingerprint(&checked(&shared.get(field)?)?)))
         .collect();
     let fingerprints = [fingerprint(&direct), fingerprint(&pooler)];
-    if fingerprints.iter().any(|one| shared.contains(one)) {
+    let workspaces = [&pooler, &direct].into_iter().any(crate::workspace_database::is_workspaces);
+    if workspaces || fingerprints.iter().any(|one| shared.contains(one)) {
         return Err((StatusCode::CONFLICT, "that's the shared development database; each app needs one of its own".to_string()));
     }
     let (by_pooler, by_direct) = tokio::join!(answering(pooler.as_str()), answering(direct.as_str()));

@@ -4,7 +4,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
-use nomi_llm::{ContentBlock, LlmResponse, StopReason, ToolDefinition};
+use nomi_llm::{ContentBlock, LlmRequest, LlmResponse, StopReason, StreamEvent, ToolDefinition};
 use nomi_agent_core::{run_agent_turn, LoopOutcome, SubAgent, ToolOutcome, COMPLETE_TASK_TOOL_NAME};
 use nomi_agent_core::AgentRegistry;
 use nomi_agent_core::TurnError;
@@ -1792,6 +1792,57 @@ async fn a_tool_call_cut_off_by_the_output_limit_is_retried_in_smaller_steps(poo
     assert!(matches!(&retry.last().unwrap().content[0], ContentBlock::Text { text } if text.contains("smaller steps")));
 }
 
+struct BreaksItsFirstCalls {
+    broken: usize,
+    then: FakeLlmProvider,
+}
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for BreaksItsFirstCalls {
+    async fn complete_stream(&self, request: LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        let stream = self.then.complete_stream(request).await?;
+        if self.then.received_requests.lock().unwrap().len() > self.broken {
+            return Ok(stream);
+        }
+        let block = nomi_llm::PartialBlock::ToolUse { id: "t1".to_string(), name: "complete_task".to_string(), thought_signature: None };
+        Ok(Box::pin(futures_util::stream::iter([
+            Ok(StreamEvent::ContentBlockStart { index: 0, block }),
+            Ok(StreamEvent::ToolInputDelta { index: 0, partial_json: "{\"files\": [".to_string() }),
+            Ok(StreamEvent::ContentBlockDone { index: 0 }),
+            Ok(StreamEvent::Done { stop_reason: StopReason::ToolUse, input_tokens: 1, output_tokens: 1 }),
+        ])))
+    }
+}
+
+async fn run_with_broken_calls(pool: &PgPool, broken: usize) -> (Result<LoopOutcome, TurnError>, Vec<LlmRequest>) {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    let said = LlmResponse { content: vec![ContentBlock::Text { text: "Done.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 2, output_tokens: 2 };
+    let provider = BreaksItsFirstCalls { broken, then: FakeLlmProvider::success(said) };
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    let outcome = run_agent_turn(&mut nomi_agent_core::Db::new(pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
+    let asked = provider.then.received_requests.lock().unwrap().clone();
+    (outcome, asked)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_tool_call_that_arrives_broken_is_asked_for_again(pool: PgPool) {
+    let (outcome, asked) = run_with_broken_calls(&pool, 1).await;
+
+    assert_eq!(outcome.unwrap(), LoopOutcome::Reply { text: "Done.".to_string(), memory_ids_used: vec![], input_tokens: 2, output_tokens: 2 });
+    assert_eq!(asked.len(), 2);
+    assert!(matches!(&asked[1].messages.last().unwrap().content[0], ContentBlock::Text { text } if text == nomi_agent_core::prompts::BROKEN_CALL_RETRY));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_model_that_only_sends_broken_calls_ends_the_run_with_an_error(pool: PgPool) {
+    let (outcome, asked) = run_with_broken_calls(&pool, 100).await;
+
+    assert!(matches!(outcome, Err(TurnError::LlmCallFailed(nomi_llm::LlmError::BrokenToolCall(_)))), "{outcome:?}");
+    assert_eq!(asked.len(), 4);
+}
+
 /// TestAgent, but with its own advice for continuing after a cut-off.
 struct PiecesTestAgent;
 
@@ -2865,4 +2916,161 @@ async fn selected_gen_ui_source_is_injected_into_agent_system_prompt(pool: PgPoo
     let system = requests[0].system.as_deref().unwrap_or_default();
     assert!(system.contains("Acme UI"));
     assert!(system.contains("SuperButton"));
+}
+
+struct FilesTestAgent {
+    room: usize,
+    thinks_every_step: bool,
+}
+
+const LOOKING: nomi_agent_core::only_looking::OnlyLooking = nomi_agent_core::only_looking::OnlyLooking { moves: &["write_file"], after_steps: 2, reminder: "Go to the final check.", big_moves: &["write_file"], after_small_steps: 10, small_reminder: "No more small changes." };
+
+fn menu_page() -> String {
+    "<li>Kopi susu gula aren Rp 18.000</li>\n".repeat(60)
+}
+
+#[async_trait::async_trait]
+impl SubAgent for FilesTestAgent {
+    fn agent_type(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test prompt")
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        ["read_file", "write_file"].map(|name| ToolDefinition { name: name.to_string(), description: String::new(), input_schema: serde_json::json!({"type": "object"}) }).to_vec()
+    }
+    async fn execute_tool(
+        &self,
+        _conn: &mut PoolConnection<Postgres>,
+        _session_id: Uuid,
+        _agent_session_id: Uuid,
+        _user_id: Uuid,
+        name: &str,
+        input: serde_json::Value,
+    ) -> Result<ToolOutcome, String> {
+        if input["path"] == "missing" {
+            return Err("No such file".to_string());
+        }
+        if input["path"] == "failing check" {
+            return Ok(ToolOutcome::text("1 error".to_string()));
+        }
+        Ok(ToolOutcome::text(if name == "read_file" { menu_page() } else { "Wrote it".to_string() }))
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test agent")
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+    fn tool_needs_approval(&self, _tool_name: &str) -> bool {
+        false
+    }
+    fn working_room_chars(&self) -> usize {
+        self.room
+    }
+    fn thinks_on_every_step(&self) -> bool {
+        self.thinks_every_step
+    }
+    fn tool_output_is_failure(&self, _tool_name: &str, output: &str) -> bool {
+        output == "1 error"
+    }
+    fn when_only_looking(&self) -> Option<nomi_agent_core::only_looking::OnlyLooking> {
+        Some(LOOKING)
+    }
+}
+
+async fn what_the_model_was_sent(pool: &PgPool, agent: FilesTestAgent, calls: &[(&str, &str)]) -> Vec<Vec<nomi_llm::LlmMessage>> {
+    requests_of_a_run(pool, agent, "medium", calls).await.into_iter().map(|request| request.messages).collect()
+}
+
+async fn requests_of_a_run(pool: &PgPool, agent: FilesTestAgent, thinking_level: &str, calls: &[(&str, &str)]) -> Vec<LlmRequest> {
+    let session_id = seed_session(pool).await;
+    sqlx::query("UPDATE sessions SET thinking_level = $1 WHERE id = $2").bind(thinking_level).bind(session_id).execute(pool).await.unwrap();
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    let mut answers: Vec<LlmResponse> = calls.iter().enumerate().map(|(i, (name, path))| tool_use_response(&format!("t{i}"), name, serde_json::json!({ "path": path, "content": "" }))).collect();
+    answers.push(LlmResponse { content: vec![ContentBlock::Text { text: "Beres.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 1, output_tokens: 1 });
+    let provider = FakeLlmProvider::sequence(answers);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    run_agent_turn(&mut nomi_agent_core::Db::new(pool), None, None, &provider, &embedding_provider, &registry, &agent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
+    let requests = provider.received_requests.lock().unwrap().clone();
+    requests
+}
+
+fn told(message: &nomi_llm::LlmMessage) -> String {
+    message
+        .content
+        .iter()
+        .map(|block| match block {
+            ContentBlock::Text { text } => text.clone(),
+            ContentBlock::ToolResult { content, .. } => content.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_file_read_twice_without_a_change_reaches_the_model_once(pool: PgPool) {
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000, thinks_every_step: true }, &[("read_file", "src/menu.svelte"), ("read_file", "src/menu.svelte")]).await;
+    let last = sent.last().unwrap();
+    assert_eq!(told(&last[1]), menu_page());
+    assert!(told(&last[3]).contains("hasn't changed"), "{}", told(&last[3]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_that_only_looks_after_its_last_change_is_sent_to_the_final_check(pool: PgPool) {
+    let calls = [("read_file", "a"), ("read_file", "b"), ("write_file", "c"), ("read_file", "d"), ("read_file", "e"), ("read_file", "f")];
+    let sent = what_the_model_was_sent(&pool, FilesTestAgent { room: 1_000_000, thinks_every_step: true }, &calls).await;
+    let reminded: Vec<usize> = sent.iter().enumerate().filter(|(_, messages)| messages.last().is_some_and(|last| told(last).ends_with(LOOKING.reminder))).map(|(at, _)| at).collect();
+    assert_eq!(reminded, [5], "once, right after the second look since the change");
+}
+
+async fn trimmed_after_eight_pages(pool: &PgPool, pages_that_fit: usize) -> usize {
+    let paths: Vec<String> = (0..8).map(|i| format!("src/{i}.svelte")).collect();
+    let calls: Vec<(&str, &str)> = paths.iter().map(|path| ("read_file", path.as_str())).collect();
+    let sent = what_the_model_was_sent(pool, FilesTestAgent { room: pages_that_fit * menu_page().len(), thinks_every_step: true }, &calls).await;
+    sent.last().unwrap().iter().filter(|message| told(message).contains("Trimmed to save room")).count()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_room_for_its_work_keeps_all_of_it_in_sight(pool: PgPool) {
+    assert_eq!(trimmed_after_eight_pages(&pool, 10).await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_with_less_room_keeps_its_last_steps(pool: PgPool) {
+    assert_eq!(trimmed_after_eight_pages(&pool, 5).await, 4);
+}
+
+const A_BUILD: [(&str, &str); 7] =
+    [("read_file", "a"), ("write_file", "b"), ("read_file", "missing"), ("write_file", "c"), ("write_file", "failing check"), ("write_file", "d"), ("read_file", "e")];
+
+async fn steps_with_thinking(pool: &PgPool, thinks_every_step: bool, level: &str) -> Vec<usize> {
+    let agent = FilesTestAgent { room: 1_000_000, thinks_every_step };
+    requests_of_a_run(pool, agent, level, &A_BUILD).await.iter().enumerate().filter(|(_, request)| request.enable_reasoning).map(|(at, _)| at).collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agent_that_builds_thinks_at_the_start_and_after_a_failure(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "medium").await, [0, 3, 5]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_person_who_asks_for_more_thinking_gets_it_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "high").await.len(), A_BUILD.len() + 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_person_who_asks_for_the_most_thinking_gets_it_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, false, "max").await.len(), A_BUILD.len() + 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_other_agent_thinks_on_every_step(pool: PgPool) {
+    assert_eq!(steps_with_thinking(&pool, true, "medium").await.len(), A_BUILD.len() + 1);
 }

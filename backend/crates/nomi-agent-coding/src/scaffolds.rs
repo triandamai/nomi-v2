@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::files::{project_file_key, save_bytes, validate_path};
+use crate::files::{project_file_key, save_bytes, save_together, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
 pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
@@ -1042,17 +1042,14 @@ async fn save_starter(
 ) -> Result<bool, String> {
     let Some(starter) = load_scaffold(conn, template).await.map_err(|e| e.to_string())? else { return Ok(false) };
     let sdk = relay_sdk.filter(|_| template == SVELTEKIT_RELAY_STACK);
-    for file in &starter.files {
-        let rendered = render_file_content(&file.path, &file.content, name, sdk);
-        save_bytes(conn, storage, project_id, &file.path, rendered.as_bytes()).await?;
-    }
+    let mut files: Vec<(String, Vec<u8>)> =
+        starter.files.iter().map(|file| (file.path.clone(), render_file_content(&file.path, &file.content, name, sdk).into_bytes())).collect();
     if include_admin && ["sveltekit", SVELTEKIT_RELAY_STACK].contains(&template) {
         if let Some(admin) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE).await.map_err(|e| e.to_string())? {
-            for file in &admin.files {
-                save_bytes(conn, storage, project_id, &file.path, file.content.as_bytes()).await?;
-            }
+            files.extend(admin.files.into_iter().map(|file| (file.path, file.content.into_bytes())));
         }
     }
+    save_together(conn, storage, project_id, files).await?;
     Ok(true)
 }
 
@@ -1235,7 +1232,7 @@ mod tests {
     fn the_starters_boxes_keep_the_space_the_shared_rules_ask_for() {
         let rules = nomi_agent_design::for_code::part_for_code("sora-craft/space-and-boxes").unwrap();
         assert!(rules.contains("card and panel `16`, dialog and sheet `24`"), "{rules}");
-        let wanted: [(&str, &[&str]); 7] = [
+        let wanted: [(&str, &[&str]); 11] = [
             ("card/card", &["gap-4", "py-4"]),
             ("card/card-header", &["px-4"]),
             ("card/card-content", &["px-4"]),
@@ -1243,14 +1240,20 @@ mod tests {
             ("sheet/sheet-content", &["gap-6"]),
             ("sheet/sheet-header", &["p-6"]),
             ("dialog/dialog-content", &["gap-6", "p-6"]),
+            ("dialog/dialog-content", &["flex", "flex-col", "*:shrink-0", "max-h-[calc(100dvh-2rem)]", "overflow-y-auto"]),
+            ("dialog/dialog-footer", &["sticky", "bottom-0", "bg-background"]),
+            ("sheet/sheet-content", &["overflow-y-auto"]),
+            ("sheet/sheet-footer", &["sticky", "bottom-0", "bg-background"]),
         ];
         let with_a_card: Vec<_> = default_scaffolds().into_iter().filter(|template| template.files.iter().any(|f| f.path == "src/lib/components/ui/card/card.svelte")).collect();
         assert_eq!(with_a_card.len(), 2, "both SvelteKit starters");
         for template in with_a_card {
-            for (part, classes) in wanted {
+            let styles = template.files.iter().find(|f| f.path == "src/routes/layout.css").unwrap();
+            assert!(styles.content.contains(":where(.grid) > *") && styles.content.contains(":where(.overflow-auto, .overflow-x-auto, .overflow-y-auto)"), "{}: a wide chart scrolls in its own box, the page never does", template.stack);
+            for (part, classes) in &wanted {
                 let path = format!("src/lib/components/ui/{part}.svelte");
                 let file = template.files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{} has {path}", template.stack));
-                for class in classes {
+                for class in *classes {
                     assert!(file.content.split(|c: char| c.is_whitespace() || c == '\'').any(|word| word == *class), "{} {path} has {class}", template.stack);
                 }
             }
