@@ -10,11 +10,12 @@
 use std::time::{Duration, Instant};
 
 use nomi_agent_coding::runtime::{
-    finish_run, parse_command, ClaimedRun, APP_LOG_COMMAND, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
+    finish_run, parse_command, ClaimedRun, APP_LOG_COMMAND, CODE_CHECK_COMMAND, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
 };
 use nomi_sandbox::{ExecOutput, ProcessHandle, SandboxId};
 use uuid::Uuid;
 
+use crate::code_check;
 use crate::sandbox_devserver::{needs_forced_install, preview_env};
 use crate::sandbox_steps::ServerSteps;
 use crate::sandbox_sync::{shell_quote, PROJECT_DIR};
@@ -42,6 +43,10 @@ fn command_line(words: &[String], env: &[(&str, String)]) -> String {
     let vars: Vec<String> = env.iter().map(|(k, v)| format!("{k}={}", shell_quote(v))).collect();
     let args: Vec<String> = words[1..].iter().map(|w| shell_quote(w)).collect();
     format!("cd {PROJECT_DIR} && env {} {} {}", vars.join(" "), words[0], args.join(" "))
+}
+
+fn words_of(run: &ClaimedRun) -> Result<Vec<String>, String> {
+    if run.command == CODE_CHECK_COMMAND { Ok(code_check::command()) } else { validate(run) }
 }
 
 /// Check the stored words against the allow-list again, as a line the page's rules accept. The
@@ -206,7 +211,7 @@ impl ServerSteps {
                 Err(why) => (None, why),
             };
         }
-        let mut words = match validate(run) {
+        let mut words = match words_of(run) {
             Ok(words) => words,
             Err(why) => return (None, why),
         };

@@ -188,6 +188,16 @@ mod tests {
     }
 
     #[test]
+    fn a_chart_is_ready_in_every_starter_that_has_parts() {
+        for stack in ["sveltekit", crate::scaffolds::SVELTEKIT_RELAY_STACK] {
+            let files = default_scaffold(stack).unwrap().files;
+            let said = list(&files, &sizes(&files));
+            let bars = line_of(&said, "bars");
+            assert!(bars.contains("TimeBars") && bars.contains("TopBars") && bars.contains("(bars, label)"), "{stack}: {bars}");
+        }
+    }
+
+    #[test]
     fn a_part_comes_with_the_space_it_already_has() {
         let files = starter();
         let said = list(&files, &sizes(&files));

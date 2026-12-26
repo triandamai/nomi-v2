@@ -12,6 +12,7 @@ const PAGE_OPENS_WITHIN: Duration = Duration::from_secs(25);
 const SETTLES_ON_A_NEW_SCREEN: Duration = Duration::from_millis(250);
 const LAYOUT_JS: &str = include_str!("layout.js");
 const PRESS_JS: &str = include_str!("press.js");
+const GO_ON_JS: &str = include_str!("go_on.js");
 const HEARD_JS: &str = "[location.href, ...(window.__heard || [])]";
 
 #[derive(Debug, Clone)]
@@ -41,6 +42,16 @@ pub struct Layout {
     pub covered: Vec<String>,
     pub twice: Vec<String>,
     pub broken_words: Vec<String>,
+    pub broken_prices: Vec<String>,
+    pub off_the_bottom: Vec<String>,
+    pub cut_names: Vec<String>,
+    pub without_words: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WentOn {
+    went_on: Vec<String>,
+    stuck: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -78,6 +89,17 @@ pub struct PageLook {
     pub layout_in_use: Layout,
     #[serde(skip)]
     pub layout_in_use_on_second: Layout,
+    #[serde(skip)]
+    pub picture_in_use: Option<Vec<u8>>,
+    #[serde(skip)]
+    pub picture_in_use_on_second: Option<Vec<u8>>,
+    #[serde(skip)]
+    pub went_on: Vec<String>,
+    #[serde(skip)]
+    pub stuck: bool,
+    pub without_picture: Vec<String>,
+    pub with_picture: usize,
+    pub missing_pictures: Vec<String>,
     pub unstyled: bool,
     pub links: Vec<PageLink>,
     pub landed_on: String,
@@ -91,18 +113,48 @@ const LISTEN_JS: &str = r#"(() => {
         if (line && heard.length < 8 && !heard.includes(line)) heard.push(line);
     };
     Object.defineProperty(window, '__heard', { value: heard });
-    const withoutOurBadge = new CSSStyleSheet();
-    withoutOurBadge.replaceSync('a[href="https://nomi.build"][style*="2147483640"] { display: none !important }');
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, withoutOurBadge];
+    const withoutOurBadgeAndAnnouncements = new CSSStyleSheet();
+    withoutOurBadgeAndAnnouncements.replaceSync('a[href="https://nomi.build"][style*="2147483640"], #svelte-announcer { display: none !important }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, withoutOurBadgeAndAnnouncements];
     window.addEventListener('error', (event) => {
         if (!event.message) return;
         const file = (event.filename || '').split('?')[0].split('/').slice(3).join('/');
         add(file ? `${event.message} (${file}:${event.lineno})` : event.message);
     });
     window.addEventListener('unhandledrejection', (event) => add(event.reason && event.reason.message ? event.reason.message : event.reason));
-    window.alert = () => {};
-    window.confirm = () => false;
-    window.prompt = () => null;
+    const did = { holding: false, count: 0, dialogs: '[role=dialog], [role=alertdialog], dialog[open]' };
+    Object.defineProperty(window, '__did', { value: did });
+    const answers = (answer) => () => { did.count++; return answer; };
+    window.alert = answers(undefined);
+    window.confirm = answers(false);
+    window.prompt = answers(null);
+    window.print = answers(undefined);
+    const { open: open_window } = window;
+    window.open = (...where) => (did.holding ? answers(null)() : open_window.apply(window, where));
+    HTMLAnchorElement.prototype.click = function () { return did.holding ? answers(undefined)() : HTMLElement.prototype.click.call(this); };
+    const reads = (method) => /^(get|head|options)$/i.test(method || 'GET');
+    const { fetch: ask, navigator } = window;
+    window.fetch = (what, how) => {
+        if (!did.holding || reads(how?.method || what?.method)) return ask(what, how);
+        did.count++;
+        return new Promise(() => {});
+    };
+    const { open, send } = XMLHttpRequest.prototype;
+    XMLHttpRequest.prototype.open = function (method, ...rest) { this.only_reads = reads(method); return open.call(this, method, ...rest); };
+    XMLHttpRequest.prototype.send = function (...body) {
+        if (!did.holding || this.only_reads) return send.apply(this, body);
+        did.count++;
+    };
+    const beacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (...sent) => (did.holding ? answers(true)() : beacon(...sent));
+    const { submit } = HTMLFormElement.prototype;
+    HTMLFormElement.prototype.submit = function () { return did.holding ? answers(undefined)() : submit.call(this); };
+    window.addEventListener('submit', (event) => {
+        if (!did.holding || event.defaultPrevented) return;
+        event.preventDefault();
+        const method = event.submitter?.getAttribute('formmethod') || event.target.getAttribute('method');
+        if (!reads(method) || new URL(event.target.action, location.href).pathname !== location.pathname) did.count++;
+    });
 })();"#;
 
 const LOOK_JS: &str = r#"(async () => {
@@ -115,6 +167,8 @@ const LOOK_JS: &str = r#"(async () => {
         before = now;
         await wait(200);
     }
+    const loading = (img) => !img.complete && img.getBoundingClientRect().top < innerHeight * 2;
+    for (let at = 0; at < 10 && [...document.images].some(loading); at++) await wait(200);
     const heard = [...(window.__heard || [])];
     const overlay = document.querySelector('vite-error-overlay');
     if (overlay && overlay.shadowRoot) {
@@ -144,6 +198,27 @@ const LOOK_JS: &str = r#"(async () => {
     bare.remove();
     const look = (el) => getComputedStyle(el);
     const without_ground = (el) => look(el).backgroundColor === 'rgba(0, 0, 0, 0)' && look(el).backgroundImage === 'none';
+    const PRICE = /(?:Rp|IDR|[$€£])\s?\d/g;
+    const LONGEST_INITIALS = 2;
+    const PRODUCT_ICON = 28;
+    const products = new Map();
+    for (const el of document.querySelectorAll('button, a[href]')) {
+        const box = el.getBoundingClientRect();
+        if (box.width < 96 || box.height < 64 || (el.innerText.match(PRICE) || []).length !== 1) continue;
+        products.set(el.className, [...(products.get(el.className) || []), el]);
+    }
+    const called = (el) => {
+        const lines = el.innerText.split('\n').map((line) => line.split(PRICE)[0].trim()).filter(Boolean);
+        return (lines.find((line) => line.length > LONGEST_INITIALS) ?? lines[0] ?? '').slice(0, 40);
+    };
+    const pictured = (el) => [el, ...el.querySelectorAll('*')].some((part) => part.matches('img, picture, video, canvas') || look(part).backgroundImage.includes('url('));
+    const finished = (el) => pictured(el) || [...el.querySelectorAll('svg')].some((icon) => icon.getBoundingClientRect().width >= PRODUCT_ICON);
+    const lists = [...products.values()].filter((same) => same.length >= 3).map((same) => ({ same, shown_off: same.filter(pictured) }));
+    const plain_products = lists.flatMap(({ same, shown_off }) => (shown_off.length ? same.filter((el) => !finished(el)) : same));
+    const not_there = [...document.images].filter((img) => shown(img) && img.complete && img.naturalWidth === 0 && img.currentSrc).map((img) => {
+        const { origin, pathname } = new URL(img.currentSrc);
+        return origin === location.origin ? pathname : origin + pathname;
+    });
     const words = [...document.body.querySelectorAll('h1, h2, h3, p, span, a, li, td, label')].filter((el) => shown(el) && el.innerText.trim() && !el.closest('button'));
     return {
         status: opened && opened.responseStatus ? opened.responseStatus : null,
@@ -156,6 +231,9 @@ const LOOK_JS: &str = r#"(async () => {
         sticks_out: deepest.slice(0, 3).map(name),
         links: [...links].slice(0, 40).map(([to, label]) => ({ to, label })),
         landed_on: location.pathname,
+        with_picture: lists.reduce((all, { shown_off }) => all + shown_off.length, 0),
+        without_picture: plain_products.slice(0, 8).map(called),
+        missing_pictures: [...new Set(not_there)].slice(0, 8),
         unstyled: words.length > 0 && without_ground(document.documentElement) && without_ground(document.body) && [document.body, ...words].every((el) => look(el).fontFamily === plain),
         asks_to_sign_in: fields.some((el) => el.type === 'password') || (fields.length <= 3 && fields.some(forAnAccount) && read().length < 600),
     };
@@ -218,20 +296,41 @@ async fn heard(page: &mut CdpPage) -> Result<(String, Vec<String>), RenderError>
     Ok((said.next().unwrap_or_default(), said.collect()))
 }
 
+async fn gone_on(page: &mut CdpPage) -> WentOn {
+    let went = page.eval_json(GO_ON_JS).await.map_err(|e| e.to_string()).and_then(|went| serde_json::from_value(went).map_err(|e| e.to_string()));
+    went.unwrap_or_else(|why| {
+        tracing::info!(%why, "what was chosen on a page wasn't tried to the end");
+        WentOn::default()
+    })
+}
+
 async fn in_use(page: &mut CdpPage, visit: &AppVisit, look: PageLook) -> Result<PageLook, RenderError> {
     let (opened_at, _) = heard(page).await?;
     let Some(pressed) = page.eval_json(PRESS_JS).await?.as_str().map(str::to_string) else { return Ok(look) };
-    let (now_at, errors) = heard(page).await?;
+    let (now_at, from_choosing) = heard(page).await?;
     if now_at != opened_at {
         return Ok(look);
     }
+    let (first, pictured) = (visit.viewport, look.picture.is_some());
     let layout_in_use = measured(page).await;
-    let layout_in_use_on_second = match visit.second_viewport {
-        Some(second) => measured_on(page, second, visit.viewport, false).await?.0,
-        None => Layout::default(),
+    let picture_in_use = if pictured { page.screenshot_png_scaled(first.0, first.1, 1.0).await.ok() } else { None };
+    let (layout_in_use_on_second, picture_in_use_on_second) = match visit.second_viewport {
+        Some(second) => measured_on(page, second, first, pictured).await?,
+        None => (Layout::default(), None),
     };
-    let new: Vec<String> = errors.into_iter().filter(|error| !look.errors.contains(error)).collect();
-    Ok(PageLook { pressed: Some(pressed), layout_in_use, layout_in_use_on_second, errors: [look.errors.clone(), new].concat(), ..look })
+    let (width, height) = visit.second_viewport.unwrap_or(first);
+    page.set_viewport(width, height).await?;
+    tokio::time::sleep(SETTLES_ON_A_NEW_SCREEN).await;
+    let WentOn { went_on, stuck } = gone_on(page).await;
+    let from_going_on = heard(page).await.map(|(_, errors)| errors).unwrap_or_default();
+    page.set_viewport(first.0, first.1).await?;
+    let mut errors = look.errors.clone();
+    for error in [from_choosing, from_going_on].concat() {
+        if !errors.contains(&error) {
+            errors.push(error);
+        }
+    }
+    Ok(PageLook { pressed: Some(pressed), layout_in_use, layout_in_use_on_second, picture_in_use, picture_in_use_on_second, went_on, stuck, errors, ..look })
 }
 
 async fn look_at(page: &mut CdpPage, address: &Url, path: &str, asked_for: bool, picture: bool, visit: &AppVisit) -> Result<PageLook, RenderError> {
@@ -493,6 +592,188 @@ mod tests {
         assert!(looks[1].errors.iter().any(|error| error.contains("tambah is not defined")), "{:?}", looks[1].errors);
         assert_eq!(looks[2..].iter().map(|look| look.pressed.as_deref()).collect::<Vec<_>>(), [None, None, None], "nothing is deleted, sent or left");
         assert!(server.received_requests().await.unwrap().iter().all(|request| request.url.path() != "/simpan"), "and nothing is saved");
+    }
+
+    fn till(pays: &str) -> String {
+        let tiles = ["Kopi", "Teh", "Roti", "Susu"].map(|name| format!("<button class='petak' style='width:160px;height:88px' onclick=\"pesanan.append('{name} ')\">{name} Rp 7.000</button>")).concat();
+        format!("{KASIR}<h1>Kasir</h1>{tiles}<aside><p id='pesanan'></p>{pays}</aside><script>var pesanan = document.getElementById('pesanan')</script>")
+    }
+
+    fn till_with_a_form(form: &str) -> String {
+        let field = "<p>Total Rp 21.000</p><input name='uang' inputmode='numeric' required>";
+        till(&format!("<button onclick='bayar.showModal()'>Bayar</button><dialog id='bayar'><form {form}>{field}<button type='button'>Batal</button><button>Selesaikan</button></form></dialog>"))
+    }
+
+    #[tokio::test]
+    async fn a_sale_is_tried_to_the_end_and_nothing_is_sent() {
+        let sends = "onsubmit=\"event.preventDefault(); if (Number(uang.value) >= 21000) fetch('/simpan', {method: 'POST'})\"";
+        let only_announced = "onsubmit=\"event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p id=svelte-announcer>Kasir</p>')\"";
+        let server = app(&[
+            ("/jalan", 200, &till_with_a_form(sends)),
+            ("/kirim", 200, &till_with_a_form("method='post' action='/simpan'")),
+            ("/bawaan", 200, &till(&"<form method='post' action='/simpan'><button>Bayar</button></form>")),
+            ("/kabar", 200, &till("<button onclick=\"this.after('Pilih cara bayar dulu')\">Bayar</button>")),
+            ("/yakin", 200, &till("<button onclick=\"confirm('Yakin?')\">Bayar</button>")),
+            ("/mati", 200, &till_with_a_form("")),
+            ("/diam", 200, &till("<button>Bayar sekarang</button>")),
+            ("/belum", 200, &till("<button disabled>Bayar</button>")),
+            ("/struk", 200, &till_with_a_form(only_announced).replace("Selesaikan", "Simpan & cetak struk")),
+            ("/lain", 200, &till("<button>Order history</button> <button>Cetak struk</button> <button>Batalkan pesan</button>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/jalan", "/kirim", "/bawaan", "/kabar", "/yakin", "/mati", "/diam", "/belum", "/struk", "/lain"], 0).await else { return };
+        let went = |at: usize| (looks[at].went_on.iter().map(String::as_str).collect::<Vec<_>>(), looks[at].stuck);
+        assert_eq!(went(0), (vec!["Bayar", "Selesaikan"], false), "{:#?}", looks[0]);
+        assert_eq!(went(1), (vec!["Bayar", "Selesaikan"], false), "{:#?}", looks[1]);
+        assert!((2..5).all(|at| went(at) == (vec!["Bayar"], false)), "{looks:#?}");
+        assert_eq!(went(5), (vec!["Bayar", "Selesaikan"], true), "{:#?}", looks[5]);
+        assert_eq!(went(6), (vec!["Bayar sekarang"], true), "{:#?}", looks[6]);
+        assert_eq!(went(7), (vec![], false), "a button that is off is no use to try");
+        assert_eq!(went(8), (vec!["Bayar", "Simpan & cetak struk"], true), "{:#?}", looks[8]);
+        assert_eq!(went(9), (vec![], false), "{:#?}", looks[9]);
+        assert!(server.received_requests().await.unwrap().iter().all(|request| request.url.path() != "/simpan"), "no sale is written down");
+    }
+
+    #[tokio::test]
+    async fn a_button_that_answers_in_its_own_way_is_not_stuck() {
+        let answers = [
+            ("/wa", "<button onclick=\"window.open('https://wa.me/6281234567890')\">Pesan lewat WhatsApp</button>"),
+            ("/unduhan", "<button onclick=\"Object.assign(document.createElement('a'), {href: 'data:,x', download: 'pesanan.txt'}).click()\">Pesan</button>"),
+            ("/turun", "<button onclick='bawah.scrollIntoView()'>Pesan sekarang</button><div style='height:3000px'></div><p id='bawah'>Isi pesanan</p>"),
+            ("/isian", "<input id='nama'><button onclick='nama.focus()'>Pesan</button>"),
+            ("/kosong", "<input id='nama' value='Budi'><button onclick=\"nama.value=''\">Pesan</button>"),
+        ];
+        let pages = answers.map(|(path, button)| (path, 200, till(button)));
+        let server = app(&pages.each_ref().map(|(path, status, page)| (*path, *status, page.as_str()))).await;
+        let Some(looks) = visit(&server, &answers.map(|(path, _)| path), 0).await else { return };
+        assert!(looks.iter().all(|look| look.went_on.len() == 1 && !look.stuck), "{looks:#?}");
+    }
+
+    #[tokio::test]
+    async fn an_error_from_choosing_is_kept_when_paying_opens_another_page() {
+        let tiles = "<button class='petak' style='width:160px;height:88px' onclick='this.append(1); stok.kurang()'>Kopi</button> ".repeat(3);
+        let server = app(&[("/", 200, &format!("{KASIR}{tiles}<button onclick=\"location.href='/struk'\">Bayar</button>")), ("/struk", 200, KASIR)]).await;
+        let Some(looks) = visit(&server, &["/"], 0).await else { return };
+        assert!(looks[0].errors.iter().any(|error| error.contains("stok is not defined")), "{:#?}", looks[0]);
+    }
+
+    #[tokio::test]
+    async fn a_page_in_use_is_pictured_with_a_few_things_chosen() {
+        let page = till("<button>Lihat</button>");
+        let server = app(&[("/", 200, &page), ("/lagi", 200, &page)]).await;
+        let Some(looks) = visit(&server, &["/", "/lagi"], 0).await else { return };
+        let wide = |png: &Option<Vec<u8>>| png.as_ref().map(|png| u32::from_be_bytes(png[16..20].try_into().unwrap()));
+        assert_eq!((wide(&looks[0].picture_in_use), wide(&looks[0].picture_in_use_on_second)), (Some(390), Some(1280)));
+        assert_ne!(looks[0].picture, looks[0].picture_in_use, "it shows what was chosen");
+        assert!(looks[1].picture_in_use.is_none(), "only pages that are pictured at all");
+        assert_eq!(looks[0].pressed.as_deref(), Some("Kopi Rp 7.000"));
+    }
+
+    #[tokio::test]
+    async fn products_without_a_picture_are_named() {
+        let tiles = |inside: &str| ["Kopi", "Teh", "Roti"].map(|name| format!("<button class='petak' style='width:160px;height:120px'>{inside}<b>{name}</b> Rp 7.000</button>")).concat();
+        let photo = "<img alt='' style='width:120px;height:60px' src='data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='>";
+        let rows = ["Kopi", "Teh", "Roti"].map(|name| format!("<li style='height:80px'>{name} Rp 70.000</li>")).concat();
+        let server = app(&[
+            ("/polos", 200, &format!("{KASIR}{}", tiles("<i></i>"))),
+            ("/foto", 200, &format!("{KASIR}{}", tiles(photo))),
+            ("/laporan", 200, &format!("{KASIR}<ul>{rows}</ul>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/polos", "/foto", "/laporan"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.without_picture.clone()).collect::<Vec<_>>(), [vec!["Kopi", "Teh", "Roti"], vec![], vec![]]);
+        assert_eq!(looks.iter().map(|look| look.with_picture).collect::<Vec<_>>(), [0, 3, 0]);
+    }
+
+    #[tokio::test]
+    async fn the_products_left_without_a_picture_are_named_when_the_others_have_one() {
+        let photo = "<img alt='' style='width:120px;height:60px' src='data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='>";
+        let icon = |wide: u8| format!("<svg width='{wide}' height='{wide}'><circle r='4'/></svg>");
+        let tile = |inside: &str, name: &str| format!("<button class='petak' style='width:160px;height:120px'>{inside}<b>{name}</b> Rp 7.000</button>");
+        let page = |third: &str| format!("{KASIR}{}{}{}{}", tile(photo, "Kopi"), tile(photo, "Teh"), tile(third, "Roti"), tile(third, "Air"));
+        let server = app(&[("/huruf", 200, &page("<p>RO</p>")), ("/tambah", 200, &page(&icon(16))), ("/ikon", 200, &page(&icon(40)))]).await;
+        let Some(looks) = visit(&server, &["/huruf", "/tambah", "/ikon"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.without_picture.clone()).collect::<Vec<_>>(), [vec!["Roti", "Air"], vec!["Roti", "Air"], vec![]], "an icon of the product finishes a tile, the plus on its button doesn't");
+        assert_eq!(looks[0].with_picture, 2);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_cut_off_is_seen() {
+        let row = |style: &str, name: &str| format!("<div style='display:flex;width:170px'><p style='flex:1;min-width:0;{style}'>{name}</p><b style='flex-shrink:0'>Rp 48.000</b></div>");
+        let dots = "overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
+        let two_lines = "overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2";
+        let server = app(&[
+            ("/potong", 200, &format!("{KASIR}{}{}", row(dots, "Kopi Susu Gula Aren"), row(two_lines, "Roti Bakar Cokelat Keju Susu Spesial"))),
+            ("/utuh", 200, &format!("{KASIR}{}{}", row("", "Kopi Susu Gula Aren"), row(dots, "Teh Tarik"))),
+            ("/lain", 200, &format!("{KASIR}{}{}", row(dots, "Espresso dengan susu segar dan gula aren cair pilihan dari Lampung"), row(dots, "siti.rahayu.warungkopi@contoh.id"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/potong", "/utuh", "/lain"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.cut_names.clone()).collect::<Vec<_>>(), [vec!["\"Kopi Susu Gula Aren\"", "\"Roti Bakar Cokelat Keju Susu Spesial\""], vec![], vec![]], "a long description or an address may end in dots");
+    }
+
+    #[tokio::test]
+    async fn a_phone_menu_of_icons_without_words_is_seen() {
+        let icon = "<svg width='20' height='20'><circle r='4'/></svg>";
+        let menu = |word: &str| format!("{KASIR}<style>@media (max-width:640px){{.sembunyi{{display:none}}}}</style><nav><a href='/' aria-label='Kasir'>{icon}{word}</a><a href='/laporan' aria-label='Laporan'>{icon}{word}</a></nav>");
+        let pages = "<nav><a href='?hal=1' aria-label='Sebelumnya'>‹</a><a href='?hal=3' aria-label='Berikutnya'>›</a></nav>".replace('‹', icon).replace('›', icon);
+        let elsewhere = format!("<footer><nav><a href='/wa'>{icon}</a><a href='/ig'>{icon}</a></nav></footer>");
+        let server = app(&[
+            ("/ikon", 200, &menu("<span class='sembunyi'>Halaman</span>")),
+            ("/kata", 200, &menu("<span>Halaman</span>")),
+            ("/lain", 200, &format!("{KASIR}{pages}{elsewhere}")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/ikon", "/kata", "/lain"], 0).await else { return };
+        let bare: Vec<usize> = looks.iter().map(|look| look.layout.without_words.len()).collect();
+        assert_eq!(bare, [1, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.without_words[0].starts_with("nav") && looks[0].layout_on_second.without_words.is_empty(), "{:?}", looks[0].layout.without_words);
+    }
+
+    #[tokio::test]
+    async fn a_picture_that_isnt_there_is_named_with_its_address() {
+        let photo = |from: &str| format!("<img alt='Kopi' style='width:120px;height:80px' src='{from}'>");
+        let there = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
+        let server = app(&[
+            ("/salah", 200, &format!("{KASIR}{}{}{}", photo("/menu/espresso.jpg"), photo("/menu/espresso.jpg?try=2"), photo(there))),
+            ("/tersembunyi", 200, &format!("{KASIR}<div style='display:none'>{}</div>", photo("/menu/teh.jpg"))),
+            ("/bawah", 200, &format!("{KASIR}<p style='height:900px'>Menu</p>{}", photo("/menu/roti.jpg' loading='lazy"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/salah", "/tersembunyi", "/bawah"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.missing_pictures.clone()).collect::<Vec<_>>(), [vec!["/menu/espresso.jpg"], vec![], vec!["/menu/roti.jpg"]]);
+    }
+
+    #[tokio::test]
+    async fn a_panel_whose_button_falls_off_the_bottom_of_the_screen_is_seen() {
+        let till = |panel: &str| {
+            let order = format!("<aside class='pesanan' style='position:sticky;top:0;display:flex;flex-direction:column;width:300px;{panel}'><p style='flex:1'>Belum ada pesanan</p><button style='background:#c40;height:40px'>Bayar</button></aside>");
+            format!("{KASIR}<div style='margin:-16px'><header style='height:64px;padding:16px'>Warung Kopi</header><div style='display:flex'><main style='flex:1;height:1600px;padding:16px'>Menu</main>{order}</div></div>")
+        };
+        let server = app(&[
+            ("/lewat", 200, &till("height:100vh")),
+            ("/pas", 200, &till("height:calc(100vh - 64px)")),
+            ("/kecil", 200, &till("height:200px")),
+            ("/jauh", 200, &format!("{KASIR}<p style='height:700px'>Cerita</p>{}", till("height:100vh"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/lewat", "/pas", "/kecil", "/jauh"], 0).await else { return };
+        let below: Vec<usize> = looks.iter().map(|look| look.layout_on_second.off_the_bottom.len()).collect();
+        assert_eq!(below, [1, 0, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout_on_second.off_the_bottom[0].contains("class=\"pesanan\"") && looks[0].layout_on_second.off_the_bottom[0].contains("Bayar"), "{:?}", looks[0].layout_on_second.off_the_bottom);
+    }
+
+    #[tokio::test]
+    async fn a_price_broken_over_two_lines_is_seen() {
+        let price = |wide: &str, says: &str| format!("{KASIR}<p style='width:{wide};font-size:16px'>{says}</p>");
+        let server = app(&[
+            ("/patah", 200, &price("50px", "Rp 7.000")),
+            ("/utuh", 200, &price("200px", "Rp 7.000")),
+            ("/kalimat", 200, &price("120px", "Kopi susu gula aren hanya Rp 7.000")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/patah", "/utuh", "/kalimat"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.broken_prices.clone()).collect::<Vec<_>>(), [vec!["\"Rp 7.000\""], vec![], vec![]]);
     }
 
     #[tokio::test]

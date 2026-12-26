@@ -7,7 +7,12 @@
     const MOST_NAMED = 3;
     const LETTERS_LEFT = 3;
     const SHORTEST_NAME = 5;
+    const LONGEST_LABEL = 24;
+    const LONGEST_NAME = 40;
+    const WIDEST_PHONE = 640;
+    const PRICES = /(?:Rp|IDR|[$€£])\s?\d[\d.,]*/g;
     const MOST_OF_THE_SCREEN = 0.6;
+    const TOP_OF_THE_SCREEN = 0.3;
     const COMES_AND_GOES = '[role=status], [role=alert], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-live], [popover], dialog, vite-error-overlay';
     const FIELDS = 'input:not([type=hidden]), textarea, select';
     const NOT_READ = 'script, style, noscript, template, option, svg, [aria-hidden="true"], [inert]';
@@ -32,11 +37,11 @@
     });
 
     const short = (text) => text.trim().replace(/\s+/g, ' ').slice(0, 40);
-    const named = (el) => {
+    const kind = (el) => {
         const classes = (el.getAttribute('class') || '').split(/\s+/).filter((word) => word && !word.startsWith('svelte-')).join(' ').slice(0, 90);
-        const words = short(el.innerText || el.placeholder || el.getAttribute('aria-label') || '');
-        return `${el.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ''} "${words}"`;
+        return `${el.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ''}`;
     };
+    const named = (el) => `${kind(el)} "${short(el.innerText || el.placeholder || el.getAttribute('aria-label') || '')}"`;
 
     const clear = (colour) => colour === 'transparent' || /[,/]\s*0\)$/.test(colour);
     const ground = remembered((el) => {
@@ -59,6 +64,7 @@
 
     const texts = [];
     const broken_words = new Set();
+    const broken_prices = new Set();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (texts.length < MOST_TEXTS && walker.nextNode()) {
         const node = walker.currentNode;
@@ -70,6 +76,11 @@
         const words = node.data.trim().split(/\s+/);
         const letters = words.join('').length;
         if (letters >= SHORTEST_NAME && rows.length > words.length && letters / rows.length <= LETTERS_LEFT) broken_words.add(`"${short(node.data)}"`);
+        for (const price of node.data.trim().length > LONGEST_LABEL ? [] : node.data.matchAll(PRICES)) {
+            range.setStart(node, price.index);
+            range.setEnd(node, price.index + price[0].length);
+            if (new Set([...range.getClientRects()].map((row) => Math.round(row.top))).size > 1) broken_prices.add(`"${short(price[0])}"`);
+        }
         for (const whole of rows) {
             const seen = cut(whole, window_on(el));
             if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, says: `"${short(node.data)}"` });
@@ -144,6 +155,28 @@
     };
     const covered = [...document.querySelectorAll(`button, a[href], ${FIELDS}`)].filter((el) => shown(el) && bar(el)).map((el) => ({ el, by: lid(el) })).filter(({ by }) => by);
 
+    const in_a_list = (el, panel) => el !== panel && (scrolls(el) || in_a_list(el.parentElement, panel));
+    const off_the_bottom = scrollY > 0 ? [] : [...document.body.querySelectorAll('*')].filter((el) => /fixed|sticky/.test(css(el).position) && shown(el)).flatMap((panel) => {
+        const { top, height } = place(panel);
+        if (top <= 0 || top > innerHeight * TOP_OF_THE_SCREEN || height < innerHeight * MOST_OF_THE_SCREEN) return [];
+        const button = [...panel.querySelectorAll('button')].find((el) => shown(el) && place(el).bottom > innerHeight && !in_a_list(el, panel));
+        return button ? [`${kind(panel)} with the button "${short(button.innerText.replace(PRICES, ''))}"`] : [];
+    });
+
+    const cut_off = (el) => {
+        const { textOverflow, overflowX, webkitLineClamp } = css(el);
+        const on_one_line = textOverflow === 'ellipsis' && overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1;
+        return on_one_line || (webkitLineClamp !== 'none' && overflowX !== 'visible' && el.scrollHeight > el.clientHeight + 1);
+    };
+    const is_a_name = (text) => text.length <= LONGEST_NAME && text.includes(' ');
+    const cut_names = new Set([...document.body.querySelectorAll('*')].filter((el) => !el.matches(FIELDS) && shown(el) && cut_off(el)).map((el) => el.innerText.trim().replace(/\s+/g, ' ')).filter(is_a_name).map((name) => `"${name}"`));
+
+    const without_words = innerWidth > WIDEST_PHONE ? [] : [...document.querySelectorAll('nav')].filter((el) => {
+        if (!shown(el) || el.closest('footer')) return false;
+        const wordless = [...el.querySelectorAll('a[href]')].filter((link) => shown(link) && !link.innerText.trim());
+        return new Set(wordless.map((link) => link.pathname)).size > 1;
+    });
+
     const leads_to = (el) => [...el.querySelectorAll('a[href]')].map((link) => link.href).join(' ');
     const bars = [...document.querySelectorAll('header, nav')].filter((el) => shown(el) && !el.closest('footer') && el.querySelectorAll('a[href]').length > 1);
     const again = bars.filter((el, at) => bars.slice(0, at).some((other) => other.tagName === el.tagName && !other.contains(el) && leads_to(other) === leads_to(el)));
@@ -153,8 +186,12 @@
         covered: covered.slice(0, MOST_NAMED).map(({ el, by }) => `${named(el)} under ${named(by)}`),
         twice: twice.slice(0, MOST_NAMED).map(named),
         broken_words: [...broken_words].slice(0, MOST_NAMED),
+        broken_prices: [...broken_prices].slice(0, MOST_NAMED),
         on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
         on_each_other: [...overlaps].slice(0, MOST_NAMED),
+        off_the_bottom: off_the_bottom.slice(0, MOST_NAMED),
+        cut_names: [...cut_names].slice(0, MOST_NAMED),
+        without_words: without_words.slice(0, MOST_NAMED).map(named),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
     };
 })()

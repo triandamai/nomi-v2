@@ -3347,6 +3347,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures-util",
+ "hex",
  "image",
  "nomi-agent-core",
  "nomi-agent-design",

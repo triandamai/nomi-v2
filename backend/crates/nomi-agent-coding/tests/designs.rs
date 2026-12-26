@@ -1,3 +1,5 @@
+mod picture_maker;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -185,6 +187,14 @@ async fn koda_sees_the_designs_he_learns_from(pool: PgPool) {
     assert_eq!(seen, expected.iter().map(|(name, data)| (name.as_str(), data.as_str())).collect::<Vec<_>>());
     assert!(named.display_text.contains("in this order: A, B, C, D, E."), "{}", named.display_text);
     assert!(app.is_named().await.media.is_empty(), "naming it again shows nothing twice");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_is_told_to_ask_for_pictures_of_his_own_when_they_can_be_made(pool: PgPool) {
+    assert!(!App::new(&pool, library()).await.named().await.contains("make_pictures"));
+    picture_maker::is_set_up(&pool).await;
+    let said = App::new(&pool, library()).await.named().await;
+    assert!(said.contains("Call make_pictures as soon as you have picked a design"), "{said}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
