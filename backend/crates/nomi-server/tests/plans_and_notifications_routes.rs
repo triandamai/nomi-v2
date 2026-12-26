@@ -88,7 +88,10 @@ async fn an_admin_moves_someone_to_pro_and_they_are_told(pool: PgPool) {
 
     let (_, brief) = json_request(router.clone(), "GET", "/api/usage/brief", Value::Null, Some(&ana)).await;
     assert_eq!(brief["plan"]["id"], "free");
-    assert_eq!(brief["plan"]["monthly_tokens"], 1_000_000);
+    assert_eq!(brief["plan"]["monthly_tokens"], 3_000_000);
+    let words: Vec<(Vec<String>, String)> = sqlx::query_as("SELECT features, description FROM plans WHERE slug IN ('free', 'pro') ORDER BY sort_order").fetch_all(&pool).await.unwrap();
+    assert!(words[0].0.contains(&"3,000,000 tokens a month".to_string()), "{words:?}");
+    assert!(!words[1].1.contains("Ten times"), "Pro has just over three times the room of Free: {words:?}");
 
     // Only admins see or change plans.
     let (status, _) = json_request(router.clone(), "GET", "/api/admin/plans", Value::Null, Some(&ana)).await;
