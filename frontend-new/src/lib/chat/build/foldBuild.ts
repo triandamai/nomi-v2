@@ -5,7 +5,7 @@ type Block = { kind: string } & Record<string, unknown>;
 
 const listed = (block: Block) => block.kind === 'todo_list' && Array.isArray(block.items) && block.items.length > 0;
 const carriesItsOwnText = (block: Block) =>
-	listed(block) || block.kind === 'build_ready' || (block.kind === 'questions' && block.blocking === false) || (block.kind === 'plan' && Boolean(block.parts));
+	listed(block) || block.kind === 'build_ready' || block.kind === 'app_pictures' || (block.kind === 'questions' && block.blocking === false) || (block.kind === 'plan' && Boolean(block.parts));
 
 export const isBuildCard = (message: RenderedMessage): boolean => ((message.content_blocks ?? []) as Block[]).some(carriesItsOwnText);
 

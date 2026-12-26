@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowUpRight, Brain, ChevronDown, ChevronRight, FileText, Globe, Pause, Play, Undo2, Volume2 } from '@lucide/svelte';
+	import { ArrowUpRight, Brain, ChevronDown, ChevronRight, FileText, Globe, ImageOff, Pause, Play, Undo2, Volume2 } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '../primitives/Badge.svelte';
 	import Button from '../primitives/Button.svelte';
@@ -9,6 +9,7 @@
 		url: string;
 		aspect?: string;
 		alt?: string;
+		state?: 'waiting' | 'made' | 'failed';
 	};
 
 	export type MediaSource = {
@@ -23,6 +24,7 @@
 	type Props = {
 		kind: 'image' | 'voice' | 'sources' | 'memory';
 		images?: MediaImage[];
+		compact?: boolean;
 		audioUrl?: string;
 		transcript?: string;
 		voiceLabel?: string;
@@ -39,6 +41,7 @@
 	let {
 		kind,
 		images = [],
+		compact = false,
 		audioUrl = '',
 		transcript = '',
 		voiceLabel = 'Voice message',
@@ -93,16 +96,22 @@
 </script>
 
 {#if kind === 'image'}
-	<div class={`mb-gallery ${className}`.trim()} data-count={images.length === 1 ? 'single' : 'multi'}>
+	<div class={`mb-gallery ${className}`.trim()} data-count={images.length === 1 ? 'single' : 'multi'} data-compact={compact || undefined}>
 		{#each images as img, idx (idx)}
-			<button
-				type="button"
-				class="mb-img-btn"
-				aria-label={img.alt || `View image ${idx + 1}`}
-				onclick={() => (lightbox = img)}
-			>
-				<img src={img.url} alt={img.alt || ''} class="mb-img" loading="lazy" />
-			</button>
+			{#if img.state === 'waiting' || img.state === 'failed'}
+				<div class="mb-img-tile" role="img" aria-label={img.alt} data-state={img.state}>
+					{#if img.state === 'failed'}<Icon icon={ImageOff} size={16} />{/if}
+				</div>
+			{:else}
+				<button
+					type="button"
+					class="mb-img-btn"
+					aria-label={img.alt || `View image ${idx + 1}`}
+					onclick={() => (lightbox = img)}
+				>
+					<img src={img.url} alt={img.alt || ''} class="mb-img" loading="lazy" />
+				</button>
+			{/if}
 		{/each}
 	</div>
 	<Dialog
@@ -254,6 +263,41 @@
 		object-fit: cover;
 		outline: 1px solid var(--nv-img-outline);
 		outline-offset: -1px;
+	}
+
+	.mb-gallery[data-compact] {
+		max-width: none;
+		grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+	}
+
+	.mb-gallery[data-compact] :is(.mb-img-btn, .mb-img-tile) {
+		aspect-ratio: 4 / 3;
+		border-radius: var(--nv-r-md);
+	}
+
+	.mb-gallery[data-compact] .mb-img {
+		height: 100%;
+	}
+
+	.mb-img-tile {
+		display: grid;
+		aspect-ratio: 4 / 3;
+		place-items: center;
+		border-radius: var(--nv-r-lg);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.mb-img-tile[data-state='waiting'] {
+			animation: mb-waiting 1.6s ease-in-out infinite alternate;
+		}
+	}
+
+	@keyframes mb-waiting {
+		to {
+			opacity: 0.55;
+		}
 	}
 
 	.mb-lightbox-img {

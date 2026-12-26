@@ -1321,6 +1321,16 @@
 									description="Browse single-origin pour overs and order ahead with instant QRIS."
 								/>
 								<MediaBlock
+									kind="image"
+									compact
+									images={[
+										{ url: '/redesign/thumb-kopi-pos.jpg', alt: 'Meja bar Kopi Senja', state: 'made' },
+										{ url: '/redesign/thumb-atelier-nusa.jpg', alt: 'Kain tenun di atas meja', state: 'made' },
+										{ url: '', alt: 'Es kopi susu gula aren', state: 'waiting' },
+										{ url: '', alt: 'Croissant hangat', state: 'failed' },
+									]}
+								/>
+								<MediaBlock
 									kind="voice"
 									voiceLabel="Nomi voice summary"
 									transcript="Today’s sales reached Rp 3.2 million with 84 cups sold. Matcha Oat Latte was your top seller."

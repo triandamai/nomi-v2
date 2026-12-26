@@ -1458,7 +1458,7 @@ export class Workspace {
 	readonly canvas = new Canvas(
 		(message) => this.previewFrame?.contentWindow?.postMessage(message, '*'),
 		() => this.canvasTools,
-		{ ...editingApi(() => this.projectId), saved: (saved) => this.#onEditsSaved(saved) },
+		{ ...editingApi(() => this.projectId, (listener) => this.live?.onPictureChange(listener) ?? (() => {})), saved: (saved) => this.#onEditsSaved(saved) },
 	);
 	#returnTo: { scrollX: number; scrollY: number; path: string; tries: number } | null = null;
 	frameLoading = () => {

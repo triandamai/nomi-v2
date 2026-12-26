@@ -11,9 +11,14 @@ export type EditingApi = {
 	save: (page: string, edits: Edit[]) => Promise<SaveAnswer | { failed: number }>;
 	addPicture: (chosen: File | string, from: string) => Promise<{ src: string } | { failed: number }>;
 	pictures: () => Promise<Picture[]>;
+	shelf?: () => Promise<Shelf | null>;
+	makePicture?: (wish: Wish) => Promise<{ src: string } | { failed: number }>;
 	saved?: (saved: Saved) => void;
 };
 export type Picture = { id: string; name: string; url: string };
+export type Wish = { shows: string; like: string | null; change: boolean };
+export type Shelf = { available: boolean; left: number };
+export const NOT_MADE = 0;
 
 type Draft =
 	| { kind: 'text'; from: string; to: string; only: boolean }
@@ -97,6 +102,7 @@ export class Editing {
 	saving = $state(false);
 	problem = $state<number | null>(null);
 	adding = $state(false);
+	making = $state<string | null>(null);
 	refused = $state.raw<RefusedEdit[]>([]);
 
 	#on = false;
@@ -243,6 +249,20 @@ export class Editing {
 	};
 
 	pictures = () => this.#api.pictures();
+
+	shelf = async () => (await this.#api.shelf?.()) ?? null;
+
+	makePicture = async (shows: string, change: boolean): Promise<number | null> => {
+		const target = this.chosen;
+		if (!target || !this.look?.picture || this.making || !this.#api.makePicture) return null;
+		const like = this.picture ?? target.src;
+		this.making = target.key;
+		const made = await this.#api.makePicture({ shows, like, change });
+		this.making = null;
+		if ('failed' in made) return made.failed;
+		if (isSafeImage(made.src)) this.#push({ target, draft: { kind: 'image', from: like, to: made.src, alt: change ? null : shows }, time: Date.now() });
+		return null;
+	};
 
 	setLink = (to: string) => {
 		if (this.chosen && this.look?.link && isSafeLink(to)) this.#add({ kind: 'link', from: this.#before('link') ?? this.chosen.href, to });
