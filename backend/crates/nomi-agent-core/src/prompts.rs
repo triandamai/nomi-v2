@@ -782,7 +782,7 @@ pub const FLOW_DIRECTIONS_FIRST: &str = "Not yet: propose directions with propos
 pub const FLOW_DIRECTION_NOT_PICKED: &str = "Not yet: the person hasn't picked a direction. Say in a sentence or two how \
      the directions differ and stop; build the preview when they answer.";
 
-pub const DESIGN_GENERATE_IMAGE_DESCRIPTION: &str = "Make one image with Gemini, or change one: an image you made in this chat (source \
+pub const DESIGN_GENERATE_IMAGE_DESCRIPTION: &str = "Make one image, or change one: an image you made in this chat (source \
      _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch \
      read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then \
      batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money \
@@ -795,7 +795,6 @@ pub const DESIGN_IMAGE_MADE: &str = "Made {path} ({aspect}). Use it directly as 
      {{\"type\":\"image\",\"src\":\"{path}\"}}, or as <img src=\"{path}\"> in a deck or video of this chat. Tell the person what \
      you made in a line.";
 
-/// When there's no Gemini key.
 pub const DESIGN_IMAGES_NOT_SET_UP: &str = "No image made: images aren't available on this Nomi right now. Carry on with \
      captioned placeholders and tell the person in one plain line that you can't make pictures right now; never mention keys, \
      admins, settings or how Nomi is set up.";

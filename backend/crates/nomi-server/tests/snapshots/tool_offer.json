@@ -2368,7 +2368,7 @@
       }
     },
     "generate_image": {
-      "description": "Make one image with Gemini, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money and time, so keep to 1–3 signature hero/featured visuals per preview (never a separate image per list/menu row or QR code, and no variations to choose from). Write the prompt the way image-art-direction says (subject, lighting, lens/framing, palette matching the UI, clean negative space). The tool names the image _images/<file>: use exactly that path in a design, deck, video or asset of this chat.",
+      "description": "Make one image, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money and time, so keep to 1–3 signature hero/featured visuals per preview (never a separate image per list/menu row or QR code, and no variations to choose from). Write the prompt the way image-art-direction says (subject, lighting, lens/framing, palette matching the UI, clean negative space). The tool names the image _images/<file>: use exactly that path in a design, deck, video or asset of this chat.",
       "input_schema": {
         "properties": {
           "aspect_ratio": {

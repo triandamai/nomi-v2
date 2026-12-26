@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use nomi_agent_coding::pictures::{make_due, Maker};
+use nomi_agent_coding::pictures::make_due;
 use nomi_realtime::MqttPublisher;
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
@@ -30,7 +30,6 @@ async fn pass(pool: &PgPool, projects: &ProjectStore, mqtt: &MqttPublisher) -> R
     if !due {
         return Ok(0);
     }
-    let (_, secrets) = nomi_tools_images::settings(&mut *pool.acquire().await?).await;
-    let maker = Maker { base_url: nomi_tools_images::base_url(), key: nomi_tools_images::current_key(&secrets) };
-    make_due(pool, projects, &maker, Some(mqtt)).await
+    let makers = nomi_tools_images::ready_makers(&mut *pool.acquire().await?).await;
+    make_due(pool, projects, &makers, Some(mqtt)).await
 }

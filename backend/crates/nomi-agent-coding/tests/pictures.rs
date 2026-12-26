@@ -7,10 +7,11 @@ use uuid::Uuid;
 use wiremock::matchers::{body_string_contains, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use nomi_agent_coding::pictures::{self, Maker};
+use nomi_agent_coding::pictures;
 use nomi_agent_coding::CodingAgent;
 use nomi_agent_core::{ContentBlock, SubAgent, ToolOutcome};
 use nomi_storage::ProjectStore;
+use nomi_tools_images::{Maker, GOOGLE_MODEL, MUSE};
 
 struct App {
     pool: PgPool,
@@ -71,8 +72,8 @@ impl App {
         App { pool: pool.clone(), koda: CodingAgent::new(storage.clone()), storage, google: MockServer::start().await, user, session, project, seat }
     }
 
-    fn maker(&self) -> Maker {
-        Maker { base_url: self.google.uri(), key: Some("test-key".into()) }
+    fn google(&self) -> Maker {
+        Maker { model: GOOGLE_MODEL.into(), base_url: self.google.uri(), key: "test-key".into() }
     }
 
     async fn asks_for(&self, pictures: Value) -> Result<ToolOutcome, String> {
@@ -86,9 +87,17 @@ impl App {
     }
 
     async fn makes_all(&self) {
+        self.makes_all_with(&[self.google()]).await;
+    }
+
+    async fn makes_all_with(&self, makers: &[Maker]) {
         for _ in 0..6 {
-            pictures::make_due(&self.pool, &self.storage, &self.maker(), None).await.unwrap();
+            pictures::make_due(&self.pool, &self.storage, makers, None).await.unwrap();
         }
+    }
+
+    async fn bills(&self) -> Vec<(String, String, f64)> {
+        sqlx::query_as("SELECT provider, model_id, cost_usd::float8 FROM llm_usage ORDER BY created_at").fetch_all(&self.pool).await.unwrap()
     }
 
     async fn states(&self) -> Vec<String> {
@@ -179,6 +188,37 @@ async fn a_picture_that_fails_is_tried_once_more_in_simpler_words_and_costs_noth
     assert!(asked[1]["input"].as_str().unwrap().contains("Meja bar Kopi Teduh") && !asked[1]["input"].as_str().unwrap().contains("The counter"));
     let paid: i64 = sqlx::query_scalar("SELECT count(*) FROM llm_usage").fetch_one(&pool).await.unwrap();
     assert_eq!(paid, 0);
+}
+
+async fn muse(answer: ResponseTemplate) -> (MockServer, Maker) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(answer).mount(&server).await;
+    let maker = Maker { model: MUSE.into(), base_url: server.uri(), key: "test-key".into() };
+    (server, maker)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_bill_names_the_model_that_made_the_picture(pool: PgPool) {
+    let app = App::new(&pool).await;
+    let data = base64::engine::general_purpose::STANDARD.encode(picture(1600, 900));
+    let (_server, muse) = muse(ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "b64_json": data, "media_type": "image/png" }], "usage": { "cost": 0.01 } }))).await;
+    app.asks_for(json!([hero()])).await.unwrap();
+    app.makes_all_with(&[muse, app.google()]).await;
+    assert_eq!(app.states().await, ["made"]);
+    assert_eq!(app.bills().await, [("openrouter".into(), MUSE.into(), 0.01)]);
+    assert!(app.asked_google().await.is_empty(), "the spare isn't asked when it isn't needed");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn when_the_chosen_model_is_down_the_spare_makes_the_same_picture(pool: PgPool) {
+    let app = App::new(&pool).await;
+    app.answers(made()).await;
+    let (_server, muse) = muse(refused(502)).await;
+    app.asks_for(json!([hero()])).await.unwrap();
+    app.makes_all_with(&[muse, app.google()]).await;
+    assert_eq!(app.states().await, ["made"]);
+    assert_eq!(app.bills().await, [("google".into(), GOOGLE_MODEL.into(), 0.0504)]);
+    assert!(app.asked_google().await[0]["input"].as_str().unwrap().contains("The counter"), "in the words Koda chose, not the simpler ones");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

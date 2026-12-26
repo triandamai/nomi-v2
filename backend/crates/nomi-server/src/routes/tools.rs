@@ -12,6 +12,7 @@ use nomi_agent_core::tools::{self as tool_settings, REQUIRED_TOOLS};
 use nomi_agent_core::voice::{self, VoiceSettings};
 use nomi_agent_core::web::{self, ReadPageSettings, SearchHit, SearchProvider, WebSearchSettings, MAX_RESULTS_LIMIT};
 use nomi_auth::extractor::AuthClaims;
+use nomi_tools_images::{self as images, ImageSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -35,7 +36,6 @@ pub struct ToolEntry {
     pub agent_only: bool,
     /// Has settings an admin can edit.
     pub configurable: bool,
-    /// Usable as set up. Only `web_search` can be on but not ready (no key yet).
     pub ready: bool,
     /// Agents that have this tool (agent tools only).
     pub used_by: Vec<String>,
@@ -109,6 +109,24 @@ async fn voice_view(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(
     ))
 }
 
+const OFFERED_MODELS: [(&str, &str); 2] = [(images::MUSE, "Muse Image 2"), (images::NANO_BANANA, "Nano Banana 2.1")];
+
+async fn pictures_view(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(Value, bool), ApiError> {
+    let (settings, secrets) = images::settings_with(conn, &state.settings_key).await.map_err(db_error)?;
+    let mut models: Vec<Value> = OFFERED_MODELS.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    if OFFERED_MODELS.iter().all(|(id, _)| *id != settings.model) {
+        models.push(json!({ "id": settings.model, "name": settings.model }));
+    }
+    let ready = !images::makers(&settings, &secrets, images::server_key).is_empty();
+    let view = json!({
+        "model": settings.model,
+        "models": models,
+        "key_source": images::key_source(&secrets, images::server_key),
+        "env_var": images::OPENROUTER_ENV_API_KEY,
+    });
+    Ok((view, ready))
+}
+
 #[tracing::instrument(skip(state, claims))]
 pub async fn list_tools(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<ToolsResponse>, ApiError> {
     crate::routes::admin_access::require_admin(&claims, "tools", "view")?;
@@ -118,6 +136,7 @@ pub async fn list_tools(State(state): State<AppState>, AuthClaims(claims): AuthC
     let enabled: HashMap<String, bool> = rows.into_iter().collect();
     let (search_settings, search_ready) = web_search_view(&state, &mut conn).await?;
     let (voice_settings, voice_ready) = voice_view(&state, &mut conn).await?;
+    let (picture_settings, pictures_ready) = pictures_view(&state, &mut conn).await?;
     let row = tool_settings::load_row(&mut conn, web::READ_WEB_PAGE_TOOL_NAME).await.map_err(db_error)?;
     let read_settings: ReadPageSettings = serde_json::from_value(row.config).unwrap_or_default();
 
@@ -128,6 +147,7 @@ pub async fn list_tools(State(state): State<AppState>, AuthClaims(claims): AuthC
             web::WEB_SEARCH_TOOL_NAME => (Some(search_settings.clone()), search_ready),
             web::READ_WEB_PAGE_TOOL_NAME => (Some(json!(read_settings)), true),
             voice::SPEAK_TOOL_NAME => (Some(voice_settings.clone()), voice_ready),
+            images::TOOL_NAME => (Some(picture_settings.clone()), pictures_ready),
             _ => (None, true),
         };
         ToolEntry {
@@ -252,6 +272,15 @@ fn clean_base_url(raw: Option<String>) -> Result<Option<String>, ApiError> {
     }
 }
 
+fn changed_secrets(state: &AppState, mut secrets: HashMap<String, String>, name: &str, new_key: Option<String>, forget: bool) -> Option<Vec<u8>> {
+    match new_key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
+        Some(key) => secrets.insert(name.to_string(), key),
+        None if forget => secrets.remove(name),
+        None => return None,
+    };
+    Some(tool_settings::encrypt_secrets_with(&state.settings_key, &secrets))
+}
+
 #[tracing::instrument(skip(state, claims, body))]
 pub async fn save_tool_settings(
     State(state): State<AppState>,
@@ -270,18 +299,9 @@ pub async fn save_tool_settings(
                 max_results: req.max_results.unwrap_or(5).clamp(1, MAX_RESULTS_LIMIT),
                 base_url: clean_base_url(req.base_url)?,
             };
-            let new_key = req.api_key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-            let secrets = if new_key.is_some() || req.clear_api_key {
-                let row = tool_settings::load_row(&mut conn, &name).await.map_err(db_error)?;
-                let mut secrets = tool_settings::decrypt_secrets_with(&state.settings_key, row.secrets_encrypted.as_deref());
-                match new_key {
-                    Some(key) => secrets.insert(provider.as_str().to_string(), key),
-                    None => secrets.remove(provider.as_str()),
-                };
-                Some(tool_settings::encrypt_secrets_with(&state.settings_key, &secrets))
-            } else {
-                None
-            };
+            let row = tool_settings::load_row(&mut conn, &name).await.map_err(db_error)?;
+            let secrets = tool_settings::decrypt_secrets_with(&state.settings_key, row.secrets_encrypted.as_deref());
+            let secrets = changed_secrets(&state, secrets, provider.as_str(), req.api_key, req.clear_api_key);
             let config = serde_json::to_value(&settings).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "couldn't save settings"))?;
             tool_settings::save_settings(&mut conn, &name, &config, secrets).await.map_err(db_error)?;
         }
@@ -327,9 +347,27 @@ pub async fn save_tool_settings(
             let config = serde_json::to_value(&settings).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "couldn't save settings"))?;
             tool_settings::save_settings(&mut conn, &name, &config, secrets).await.map_err(db_error)?;
         }
+        images::TOOL_NAME => {
+            let req: PictureSettingsRequest = serde_json::from_value(body).map_err(|_| (StatusCode::BAD_REQUEST, "invalid settings"))?;
+            let (saved, secrets) = images::settings_with(&mut conn, &state.settings_key).await.map_err(db_error)?;
+            if req.model != saved.model && OFFERED_MODELS.iter().all(|(id, _)| *id != req.model) {
+                return Err((StatusCode::BAD_REQUEST, "pick a model"));
+            }
+            let secrets = changed_secrets(&state, secrets, images::OPENROUTER_SECRET_NAME, req.api_key, req.clear_api_key);
+            let config = serde_json::to_value(ImageSettings { model: req.model, ..saved }).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "couldn't save settings"))?;
+            tool_settings::save_settings(&mut conn, &name, &config, secrets).await.map_err(db_error)?;
+        }
         _ => return Err((StatusCode::NOT_FOUND, "this tool has no settings")),
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct PictureSettingsRequest {
+    pub model: String,
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
 }
 
 #[derive(Deserialize)]

@@ -9,7 +9,7 @@ use nomi_agent_core::{design_artifact, design_handoff, design_images, ContentBlo
 use nomi_llm::ToolDefinition;
 use nomi_storage::blob::attachment_store;
 use nomi_storage::{project_media_key, ProjectStore};
-use nomi_tools_images::{ImageError, ImageErrorCode, ImageSettings};
+use nomi_tools_images::{Cost, ImageError, ImageErrorCode, Made, Maker, Wish};
 use nomi_usage::pictures::PicturesThisMonth;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -33,11 +33,6 @@ const USUAL_SHAPE: &str = "4:3";
 const GIVEN_UP_AFTER_MINUTES: i32 = 5;
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const COMPONENT: [&str; 2] = ["src/lib/components/ui/picture/picture.svelte", "src/lib/components/ui/picture/index.ts"];
-
-pub struct Maker {
-    pub base_url: String,
-    pub key: Option<String>,
-}
 
 struct Wanted {
     path: String,
@@ -379,7 +374,7 @@ impl Due {
     }
 }
 
-pub async fn make_due(pool: &PgPool, storage: &ProjectStore, maker: &Maker, mqtt: Option<&MqttPublisher>) -> Result<usize, sqlx::Error> {
+pub async fn make_due(pool: &PgPool, storage: &ProjectStore, makers: &[Maker], mqtt: Option<&MqttPublisher>) -> Result<usize, sqlx::Error> {
     let due: Vec<Due> = sqlx::query_as(
         "UPDATE app_pictures SET state = 'making', tries = tries + 1, started_at = now() WHERE id IN ( \
              SELECT id FROM app_pictures WHERE state = 'waiting' OR (state = 'making' AND started_at < now() - make_interval(mins => $2)) \
@@ -390,8 +385,7 @@ pub async fn make_due(pool: &PgPool, storage: &ProjectStore, maker: &Maker, mqtt
     .bind(GIVEN_UP_AFTER_MINUTES)
     .fetch_all(pool)
     .await?;
-    let settings = nomi_tools_images::settings(&mut *pool.acquire().await?).await.0;
-    let settled = futures_util::future::join_all(due.iter().map(|picture| settle(pool, storage, maker, &settings, picture, mqtt))).await;
+    let settled = futures_util::future::join_all(due.iter().map(|picture| settle(pool, storage, makers, picture, mqtt))).await;
     for (picture, settled) in due.iter().zip(settled) {
         if let Err(why) = settled {
             tracing::warn!(picture = %picture.id, project_id = %picture.project_id, %why, "a picture couldn't be settled");
@@ -400,9 +394,9 @@ pub async fn make_due(pool: &PgPool, storage: &ProjectStore, maker: &Maker, mqtt
     Ok(due.len())
 }
 
-async fn settle(pool: &PgPool, storage: &ProjectStore, maker: &Maker, settings: &ImageSettings, picture: &Due, mqtt: Option<&MqttPublisher>) -> Result<(), String> {
-    let failed = match paint(storage, maker, settings, picture).await {
-        Ok(bytes) => keep(pool, storage, settings, picture, bytes).await.err(),
+async fn settle(pool: &PgPool, storage: &ProjectStore, makers: &[Maker], picture: &Due, mqtt: Option<&MqttPublisher>) -> Result<(), String> {
+    let failed = match paint(storage, makers, picture).await {
+        Ok((maker, bytes, cost)) => keep(pool, storage, maker, picture, bytes, cost).await.err(),
         Err(e) if e.code == ImageErrorCode::Key => Some(e.to_string()),
         Err(e) if picture.tries < MOST_TRIES => {
             tracing::info!(picture = %picture.id, error = %e, "a picture is tried once more");
@@ -421,9 +415,8 @@ async fn settle(pool: &PgPool, storage: &ProjectStore, maker: &Maker, settings: 
     Ok(())
 }
 
-async fn paint(storage: &ProjectStore, maker: &Maker, settings: &ImageSettings, picture: &Due) -> Result<Vec<u8>, ImageError> {
+async fn paint<'m>(storage: &ProjectStore, makers: &'m [Maker], picture: &Due) -> Result<(&'m Maker, Vec<u8>, Cost), ImageError> {
     let other = |detail: String| ImageError { code: ImageErrorCode::Other, detail };
-    let key = maker.key.as_deref().ok_or(ImageError { code: ImageErrorCode::Key, detail: String::new() })?;
     let source = match &picture.source_path {
         Some(path) => Some((mime_of(path), storage.get_bytes(&project_file_key(picture.project_id, path)).await.map_err(|e| other(e.to_string()))?.ok_or_else(|| other(format!("{path} is gone")))?)),
         None => None,
@@ -431,13 +424,13 @@ async fn paint(storage: &ProjectStore, maker: &Maker, settings: &ImageSettings, 
     let simple = PICTURE_IN_SIMPLE_WORDS.replace("{alt}", &picture.alt);
     let prompt = if picture.tries < MOST_TRIES || source.is_some() { picture.prompt.as_str() } else { simple.as_str() };
     let sources: Vec<(&str, &[u8])> = source.iter().map(|(mime, bytes)| (*mime, bytes.as_slice())).collect();
-    let body = nomi_tools_images::interaction_body_with_options(settings, prompt, &picture.shape, picture.size(), nomi_tools_images::OUTPUT_MIME, &sources);
-    let (_, bytes) = nomi_tools_images::generate_at(&maker.base_url, key, &body).await?;
-    let bytes = Arc::new(bytes);
-    tokio::task::spawn_blocking(move || nomi_attachments::light_jpeg(&bytes, LONGEST_SIDE, MOST_BYTES))
+    let wish = Wish { prompt, aspect: &picture.shape, size: picture.size(), mime: nomi_tools_images::OUTPUT_MIME, sources: &sources };
+    let (maker, Made { bytes, cost, .. }) = nomi_tools_images::make(makers, &wish).await?;
+    let bytes = tokio::task::spawn_blocking(move || nomi_attachments::light_jpeg(&bytes, LONGEST_SIDE, MOST_BYTES))
         .await
         .map_err(|e| other(e.to_string()))?
-        .ok_or(ImageError { code: ImageErrorCode::NoImage, detail: "it can't be opened".to_string() })
+        .ok_or(ImageError { code: ImageErrorCode::NoImage, detail: "it can't be opened".to_string() })?;
+    Ok((maker, bytes, cost))
 }
 
 fn mime_of(path: &str) -> &'static str {
@@ -448,11 +441,10 @@ fn mime_of(path: &str) -> &'static str {
     }
 }
 
-async fn keep(pool: &PgPool, storage: &ProjectStore, settings: &ImageSettings, picture: &Due, bytes: Vec<u8>) -> Result<(), String> {
+async fn keep(pool: &PgPool, storage: &ProjectStore, maker: &Maker, picture: &Due, bytes: Vec<u8>, cost: Cost) -> Result<(), String> {
     let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
-    let cost = nomi_tools_images::cost(&settings.model, picture.size());
     let asked_by = (picture.user_id != picture.paid_by).then_some(picture.user_id);
-    if let Err(e) = nomi_usage::record_image_for_actor(&mut conn, picture.paid_by, asked_by, picture.session_id, Some(crate::CODING_AGENT_TYPE), "google", &settings.model, cost.output_tokens, cost.usd).await {
+    if let Err(e) = nomi_usage::record_image_for_actor(&mut conn, picture.paid_by, asked_by, picture.session_id, Some(crate::CODING_AGENT_TYPE), maker.service().as_str(), &maker.model, cost.output_tokens, cost.usd).await {
         tracing::error!(error = %e, picture = %picture.id, "a picture's usage couldn't be recorded");
     }
     save_bytes(&mut conn, storage, picture.project_id, &picture.path, &bytes).await?;

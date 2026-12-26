@@ -28,6 +28,7 @@ use nomi_agent_core::design_directions::{self, DesignDirections, Direction};
 use nomi_agent_core::{ContentBlock, Tool, ToolMedia, ToolOutcome, View};
 use nomi_llm::ToolDefinition;
 use nomi_realtime::StreamEnvelope;
+use nomi_tools_images::{Made, Maker, Wish};
 
 use crate::directions_engine::{draw_directions, side_by_side_canvas, DirectionArtboardOutcome, DirectionsJob};
 use crate::live_drawing::DrawingUpdate;
@@ -140,13 +141,6 @@ impl Tool for ReadDesignSkill {
     }
 }
 
-/// Where images are made, when not from the admin's settings (tests, a proxy).
-#[derive(Debug, Clone)]
-pub struct ImagesConfig {
-    pub base_url: String,
-    pub key: Option<String>,
-}
-
 /// The longest image prompt taken, in characters.
 const MAX_IMAGE_PROMPT_CHARS: usize = 2_000;
 
@@ -169,14 +163,13 @@ async fn image_source(conn: &mut PoolConnection<Postgres>, session_id: Uuid, use
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("png") => "image/png",
         Some("webp") => "image/webp",
-        _ => return Err(format!("{name} isn't a picture Gemini can change (jpg, png or webp)")),
+        _ => return Err(format!("{name} isn't a picture that can be changed (jpg, png or webp)")),
     };
     Ok((mime.to_string(), bytes))
 }
 
-/// `generate_image`: makes or changes one image with Gemini and keeps it for the chat.
 pub struct GenerateImage {
-    pub config: Option<ImagesConfig>,
+    pub makers: Option<Vec<Maker>>,
 }
 
 #[async_trait]
@@ -223,7 +216,7 @@ impl Tool for GenerateImage {
     }
 
     fn keywords(&self) -> &'static [&'static str] {
-        &["image", "picture", "photo", "illustration", "gemini"]
+        &["image", "picture", "photo", "illustration"]
     }
 
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
@@ -232,12 +225,14 @@ impl Tool for GenerateImage {
         let (session_id, user_id) = (ctx.session_id, ctx.user_id);
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Image).await?;
         let prompts_list = parse_image_prompts(&input)?;
-        let (settings, secrets) = nomi_tools_images::settings(&mut **conn).await;
-        let (base_url, key) = match &self.config {
-            Some(config) => (config.base_url.clone(), config.key.clone()),
-            None => (nomi_tools_images::base_url(), nomi_tools_images::current_key(&secrets)),
+        let settings = nomi_tools_images::settings(&mut **conn).await.0;
+        let makers = match &self.makers {
+            Some(makers) => makers.clone(),
+            None => nomi_tools_images::ready_makers(&mut **conn).await,
         };
-        let key = key.ok_or(DESIGN_IMAGES_NOT_SET_UP)?;
+        if makers.is_empty() {
+            return Err(DESIGN_IMAGES_NOT_SET_UP.to_string());
+        }
         let billing_user_id = nomi_usage::billing_user_for_session_in(&mut **conn, session_id, user_id).await;
         if nomi_usage::playground::is_visitor_in(&mut **conn, billing_user_id).await.unwrap_or(true) {
             return Err(DESIGN_IMAGES_DEMO.to_string());
@@ -257,14 +252,10 @@ impl Tool for GenerateImage {
         let req_size = nomi_tools_images::image_size(input.get("image_size").and_then(Value::as_str), &settings.image_size);
         let req_mime = nomi_tools_images::output_mime(input.get("format").and_then(Value::as_str));
 
-        let bodies: Vec<Value> = prompts_list
-            .iter()
-            .map(|prompt| nomi_tools_images::interaction_body_with_options(&settings, prompt, aspect, req_size, req_mime, &source_refs))
-            .collect();
-        let results = futures::future::join_all(bodies.iter().map(|body| nomi_tools_images::generate_at(&base_url, &key, body))).await;
+        let wishes: Vec<Wish<'_>> = prompts_list.iter().map(|prompt| Wish { prompt, aspect, size: req_size, mime: req_mime, sources: &source_refs }).collect();
+        let results = futures::future::join_all(wishes.iter().map(|wish| nomi_tools_images::make(&makers, wish))).await;
 
         let is_batch = prompts_list.len() > 1;
-        let cost = nomi_tools_images::cost(&settings.model, req_size);
         let mut media = Vec::new();
         let mut saved_paths = Vec::new();
         let mut first_block = None;
@@ -272,7 +263,7 @@ impl Tool for GenerateImage {
 
         for (idx, res) in results.into_iter().enumerate() {
             match res {
-                Ok((out_mime, bytes)) => {
+                Ok((maker, Made { mime: out_mime, bytes, cost })) => {
                     let file = design_images::new_file_name(&out_mime);
                     let seen = ToolMedia { media_type: out_mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
                     nomi_storage::blob::attachment_store()
@@ -280,7 +271,7 @@ impl Tool for GenerateImage {
                         .await
                         .map_err(|e| format!("couldn't keep the image: {e}"))?;
                     let actor = (user_id != billing_user_id).then_some(user_id);
-                    if let Err(e) = nomi_usage::record_image_for_actor(&mut **conn, billing_user_id, actor, Some(session_id), Some(DESIGN_AGENT_TYPE), "google", &settings.model, cost.output_tokens, cost.usd).await {
+                    if let Err(e) = nomi_usage::record_image_for_actor(&mut **conn, billing_user_id, actor, Some(session_id), Some(DESIGN_AGENT_TYPE), maker.service().as_str(), &maker.model, cost.output_tokens, cost.usd).await {
                         tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
                     }
                     let path = design_images::path_in_version(&file);
@@ -289,7 +280,7 @@ impl Tool for GenerateImage {
                             url: design_images::url(session_id, &file),
                             aspect: aspect.to_string(),
                             size: req_size.to_string(),
-                            model: settings.model.clone(),
+                            model: maker.model.clone(),
                             usd: cost.usd,
                         });
                     }
@@ -2244,13 +2235,13 @@ pub fn own_tools(
     mcp: &SharedMcpOps,
     publisher: &SharedStaticPublisher,
     source: &SharedProjectSource,
-    images: &Option<ImagesConfig>,
+    images: &Option<Vec<Maker>>,
     direction_worker: &crate::directions_engine::SharedDirectionWorker,
 ) -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ReadDesignSkill),
         Box::new(BrowseReference),
-        Box::new(GenerateImage { config: images.clone() }),
+        Box::new(GenerateImage { makers: images.clone() }),
         Box::new(ProposeDirections { mcp: mcp.clone() }),
         Box::new(GenerateVisualDirections { worker: direction_worker.clone(), mcp: mcp.clone() }),
         Box::new(SavePreview { publisher: publisher.clone() }),
@@ -2635,7 +2626,7 @@ pub(crate) mod tests {
 
     #[test]
     fn generate_image_schema_and_batch_parsers_enforce_limits() {
-        let def = GenerateImage { config: None }.definition();
+        let def = GenerateImage { makers: None }.definition();
         let props = def.input_schema["properties"].as_object().unwrap();
         for key in ["prompt", "prompts", "aspect_ratio", "source", "sources", "format", "image_size"] {
             assert!(props.contains_key(key), "missing schema property {key}");

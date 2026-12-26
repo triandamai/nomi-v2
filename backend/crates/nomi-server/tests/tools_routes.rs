@@ -281,6 +281,41 @@ async fn voice_settings_keep_the_key_secret_and_stay_in_range(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn an_admin_saves_the_picture_key_and_it_never_comes_back(pool: PgPool) {
+    use nomi_tools_images::{GOOGLE_MODEL, MUSE, NANO_BANANA};
+    std::env::remove_var("OPENROUTER_API_KEY");
+    std::env::remove_var("GEMINI_API_KEY");
+    let router = build_router(test_state(pool.clone()));
+    let token = register_admin_and_login(router.clone(), &pool, "tools-pictures@example.com").await;
+    let pictures = || async {
+        let (_, body) = json_request(router.clone(), "GET", "/api/admin/tools", Value::Null, Some(&token)).await;
+        assert!(!body.to_string().contains("or-secret-789"), "the key never goes back to the browser");
+        find_tool(&body, "generate_image").clone()
+    };
+    let save = |settings: Value| json_request(router.clone(), "PUT", "/api/admin/tools/generate_image/settings", settings, Some(&token));
+
+    let before = pictures().await;
+    assert_eq!((&before["configurable"], &before["ready"]), (&json!(true), &json!(false)), "no key, no pictures");
+    assert_eq!((&before["settings"]["model"], &before["settings"]["key_source"]), (&json!(MUSE), &json!("missing")));
+    let offered: Vec<&str> = before["settings"]["models"].as_array().unwrap().iter().map(|model| model["id"].as_str().unwrap()).collect();
+    assert_eq!(offered, [MUSE, NANO_BANANA]);
+
+    assert_eq!(save(json!({"model": NANO_BANANA, "api_key": " or-secret-789 "})).await.0, StatusCode::NO_CONTENT);
+    let saved = pictures().await;
+    assert_eq!((&saved["ready"], &saved["settings"]["model"], &saved["settings"]["key_source"]), (&json!(true), &json!(NANO_BANANA), &json!("saved")));
+
+    save(json!({"model": MUSE})).await;
+    assert_eq!(pictures().await["ready"], true, "saving without a key keeps the saved one");
+    assert_eq!(save(json!({"model": "  "})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(save(json!({"model": "someone/else"})).await.0, StatusCode::BAD_REQUEST, "only a model Nomi knows the price of");
+
+    save(json!({"model": MUSE, "clear_api_key": true})).await;
+    assert_eq!(pictures().await["ready"], false);
+    nomi_agent_core::tools::save_settings(&mut pool.acquire().await.unwrap(), "generate_image", &json!({"model": GOOGLE_MODEL}), None).await.unwrap();
+    assert_eq!(pictures().await["settings"]["models"].as_array().unwrap().len(), 3, "a model saved earlier stays in the list");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_recording_is_served_to_signed_in_people_only(pool: PgPool) {
     std::env::set_var("ATTACHMENTS_DIR", std::env::temp_dir().join(format!("nomi-test-voice-{}", std::process::id())));
     let router = build_router(test_state(pool.clone()));
