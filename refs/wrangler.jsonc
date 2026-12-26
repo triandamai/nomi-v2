@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "nomi-refs",
+	"name": "nomi-refs-production",
 	"main": ".svelte-kit/cloudflare/_worker.js",
 	"compatibility_date": "2025-09-01",
 	"compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env", "global_fetch_strictly_public"],
@@ -16,10 +16,10 @@
 	"placement": { "mode": "smart" },
 	"observability": { "enabled": true },
 	"vars": {
- "REFS_EMAIL_DOMAIN": "nomi.build",
-    "REFS_PORTAL_URL": "https://portal.nomi.build",
-    "S3_BUCKET": "nomi-build-llv6aa",
-    "S3_ENDPOINT": "https://kencana.basic.box.cloudeka.id",
-    "S3_REGION": "kencana"
+		"REFS_EMAIL_DOMAIN": "nomi.build",
+		"REFS_PORTAL_URL": "https://portal.nomi.build",
+		"S3_BUCKET": "nomi-build-llv6aa",
+		"S3_ENDPOINT": "https://kencana.basic.box.cloudeka.id",
+		"S3_REGION": "kencana"
 	}
 }
