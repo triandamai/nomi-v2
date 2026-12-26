@@ -1362,7 +1362,7 @@ async fn session_owner_locale(conn: &mut PoolConnection<Postgres>, session_id: U
         .ok()
         .flatten();
     match owner {
-        Some(user_id) => nomi_agent_core::chat_locale(conn, user_id, session_id).await,
+        Some(user_id) => nomi_agent_core::user_locale(conn, user_id).await,
         None => nomi_agent_core::Locale::En,
     }
 }
