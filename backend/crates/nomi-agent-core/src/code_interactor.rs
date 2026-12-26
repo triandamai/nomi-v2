@@ -500,6 +500,8 @@ struct InMemoryState {
     executed_commands: Vec<String>,
     checkpoints: BTreeMap<String, BTreeMap<String, String>>,
     app_checks: VecDeque<AppCheck>,
+    page: Option<PageCheck>,
+    opened_pages: Vec<(String, Viewport)>,
 }
 
 impl InMemoryCodeInteractor {
@@ -533,6 +535,8 @@ impl InMemoryCodeInteractor {
                 executed_commands: Vec::new(),
                 checkpoints: BTreeMap::new(),
                 app_checks: VecDeque::new(),
+                page: None,
+                opened_pages: Vec::new(),
             }),
         }
     }
@@ -557,6 +561,14 @@ impl InMemoryCodeInteractor {
 
     pub fn set_app_checks(&self, checks: impl IntoIterator<Item = AppCheck>) {
         self.state.lock().unwrap().app_checks = checks.into_iter().collect();
+    }
+
+    pub fn set_page(&self, page: Option<PageCheck>) {
+        self.state.lock().unwrap().page = page;
+    }
+
+    pub fn opened_pages(&self) -> Vec<(String, Viewport)> {
+        self.state.lock().unwrap().opened_pages.clone()
     }
 
     pub fn app_checks_left(&self) -> usize {
@@ -750,6 +762,12 @@ impl AgentCodeInteractor for InMemoryCodeInteractor {
             phase: s.dev_mode.phase.clone(),
             status_note: s.dev_mode.message.clone().unwrap_or_default(),
         })
+    }
+
+    async fn open_page(&self, _ctx: CodeContext, path: &str, viewport: Viewport) -> Result<PageCheck, String> {
+        let mut s = self.state.lock().unwrap();
+        s.opened_pages.push((path.to_string(), viewport));
+        s.page.clone().ok_or_else(|| NOT_OPENED_HERE.to_string())
     }
 
     async fn check_app(&self, _ctx: CodeContext, _paths: &[String]) -> Result<AppCheck, String> {

@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 
 use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
+use crate::thinking_words::{as_it_is, first_understood, Way};
+
+const SAY_NOTHING: &[Way] = &[as_it_is];
+const WORDS_FOR_NO_THINKING: &[Way] = &[|body| body["reasoning_effort"] = json!("off"), |body| body["reasoning_effort"] = json!("none"), as_it_is];
 
 pub struct OpenAiProvider {
     client: reqwest::Client,
@@ -35,6 +39,14 @@ impl OpenAiProvider {
     #[cfg(test)]
     pub(crate) fn body_for_test(&self, request: &LlmRequest) -> serde_json::Value {
         self.build_body(request, false)
+    }
+
+    fn ways_to_ask(&self, request: &LlmRequest) -> &'static [Way] {
+        let any_service = self.path_prefix.is_empty();
+        match any_service && !request.enable_reasoning && !is_reasoning_model(&self.model) {
+            true => WORDS_FOR_NO_THINKING,
+            false => SAY_NOTHING,
+        }
     }
 
     pub fn default_base_url() -> String {
@@ -130,10 +142,6 @@ impl OpenAiProvider {
         if !tools.is_empty() {
             body["tools"] = json!(tools);
         }
-        // `reasoning_effort` is rejected with a 400 by non-reasoning models (unlike OpenRouter's
-        // tolerant unified `reasoning` param) — only send it when the model_id looks like one of
-        // OpenAI's own reasoning families, so enabling reasoning globally can't break every other
-        // OpenAI model a user might pick.
         if is_reasoning_model(&self.model) {
             // Not asked to reason: think as little as the model allows.
             // OpenAI's own scale tops out at "high"; Max asks for that and the larger budget above.
@@ -202,8 +210,11 @@ impl LlmProvider for OpenAiProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
         let body = self.build_body(&request, true);
 
-        let request = self.client.post(format!("{}{}/chat/completions", self.base_url, self.path_prefix));
-        let response = authorize(request, &self.api_key, &self.extra_headers).json(&body).send().await?;
+        let url = format!("{}{}/chat/completions", self.base_url, self.path_prefix);
+        let response = first_understood(&format!("{url} {}", self.model), self.ways_to_ask(&request), body, |body| {
+            authorize(self.client.post(&url), &self.api_key, &self.extra_headers).json(&body).send()
+        })
+        .await?;
 
         if !response.status().is_success() {
             let status = response.status();

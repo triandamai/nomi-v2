@@ -10,9 +10,9 @@
 use std::time::{Duration, Instant};
 
 use nomi_agent_coding::runtime::{
-    finish_run, parse_command, ClaimedRun, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
+    finish_run, parse_command, ClaimedRun, APP_LOG_COMMAND, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
 };
-use nomi_sandbox::{ExecOutput, SandboxId};
+use nomi_sandbox::{ExecOutput, ProcessHandle, SandboxId};
 use uuid::Uuid;
 
 use crate::sandbox_devserver::{needs_forced_install, preview_env};
@@ -188,6 +188,12 @@ impl ServerSteps {
                 .run_workspace_checkpoint(project_id, sandbox, run)
                 .await;
         }
+        if run.command == APP_LOG_COMMAND {
+            return match self.what_the_app_printed(project_id, sandbox).await {
+                Ok(printed) => (Some(0), printed),
+                Err(why) => (None, why),
+            };
+        }
         let mut words = match validate(run) {
             Ok(words) => words,
             Err(why) => return (None, why),
@@ -208,6 +214,18 @@ impl ServerSteps {
             Ok(done) => done,
             Err(e) => (None, format!("the sandbox couldn't run it: {e}")),
         }
+    }
+
+    async fn what_the_app_printed(&self, project_id: Uuid, sandbox: &SandboxId) -> Result<String, String> {
+        let process = {
+            let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
+            store::dev_server_process(&mut conn, project_id, &sandbox.0).await.map_err(|e| e.to_string())?
+        };
+        let process_id = process.ok_or("the app was never started")?;
+        let app = self.provider.process_status(sandbox, &ProcessHandle { process_id }, 0, 0).await.map_err(|e| e.to_string())?;
+        let mut printed = format!("{}{}", app.stdout, app.stderr);
+        keep_end(&mut printed);
+        Ok(printed)
     }
 
     async fn run_workspace_checkpoint(

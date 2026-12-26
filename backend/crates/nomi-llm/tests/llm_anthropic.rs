@@ -294,3 +294,60 @@ async fn the_prompt_is_marked_for_caching_and_cache_reads_are_reported() {
     // Every input token counts: uncached, written to the cache and read from it.
     assert!(events.iter().any(|e| matches!(e, nomi_llm::StreamEvent::Done { input_tokens: 5300, output_tokens: 3, .. })));
 }
+
+const DONE: &str = concat!(
+    "event: message_start\n",
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10}}}\n\n",
+    "event: message_delta\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n",
+    "event: message_stop\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+async fn thinking_sent_for(server: &MockServer, model: &str, requests: Vec<LlmRequest>) -> Vec<serde_json::Value> {
+    for request in requests {
+        let provider = AnthropicProvider::new(reqwest::Client::new(), "test-key".to_string(), model.to_string(), server.uri());
+        collect_stream(provider.complete_stream(request).await.unwrap()).await.unwrap();
+    }
+    server.received_requests().await.unwrap().iter().map(|request| request.body_json::<serde_json::Value>().unwrap()["thinking"].clone()).collect()
+}
+
+#[tokio::test]
+async fn a_newer_model_that_sets_its_own_thinking_budget_is_asked_that_way_from_then_on() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"thinking": {"type": "enabled"}})))
+        .respond_with(ResponseTemplate::new(400).set_body_string("\"thinking.type.enabled\" is not supported for this model."))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(DONE, "text/event-stream")).with_priority(2).mount(&server).await;
+    let thinks = LlmRequest { enable_reasoning: true, ..text_request() };
+
+    let sent = thinking_sent_for(&server, "claude-opus-5-6", vec![thinks.clone(), thinks]).await;
+
+    let adaptive = json!({"type": "adaptive"});
+    assert_eq!(sent, [json!({"type": "enabled", "budget_tokens": 1024}), adaptive.clone(), adaptive]);
+}
+
+#[tokio::test]
+async fn a_run_that_began_with_thinking_keeps_it_until_the_next_message() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(DONE, "text/event-stream")).mount(&server).await;
+    let mut in_the_run = text_request();
+    in_the_run.messages.push(LlmMessage {
+        role: LlmRole::Assistant,
+        content: vec![
+            ContentBlock::Thinking { text: "look first".to_string(), signature: Some("sig".to_string()) },
+            ContentBlock::ToolUse { id: "t1".to_string(), name: "read_file".to_string(), input: json!({}), thought_signature: None },
+        ],
+    });
+    in_the_run.messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::ToolResult { tool_use_id: "t1".to_string(), content: "page".to_string(), is_error: false }] });
+    let mut after_it = in_the_run.clone();
+    after_it.messages.push(LlmMessage { role: LlmRole::Assistant, content: vec![ContentBlock::Text { text: "Done.".to_string() }] });
+    after_it.messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: "thanks".to_string() }] });
+
+    let sent = thinking_sent_for(&server, "claude-haiku-4-5", vec![text_request(), in_the_run, after_it]).await;
+
+    assert_eq!(sent, [json!(null), json!({"type": "enabled", "budget_tokens": 1024}), json!(null)]);
+}

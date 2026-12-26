@@ -1,0 +1,38 @@
+<a href="https://nomi.build" target="_blank" rel="noopener noreferrer" style="position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483640;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#141412;color:#f7f7f5;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;border:1px solid rgba(255,255,255,0.14);box-shadow:0 4px 12px rgba(0,0,0,0.18)"><span style="width:8px;height:8px;border-radius:999px;background:#22c55e;display:inline-block"></span>Built with Nomi</a>
+<script>
+	(() => {
+		const badge = document.currentScript.previousElementSibling;
+		const places = [12, 76, 140].flatMap((up) => ['right', 'left'].map((side) => [up, side]));
+		const staysUnder = (el) => {
+			const says = [...el.childNodes].some((part) => part.nodeType === Node.TEXT_NODE && part.data.trim());
+			const covered = el.closest('a, button, input, select, textarea, [role=button]') ?? (says ? el : null);
+			if (!covered || badge.contains(covered)) return false;
+			for (let at = covered; at && at !== document.body; at = at.parentElement) {
+				const { position, overflowY } = getComputedStyle(at);
+				if (/fixed|sticky/.test(position)) return true;
+				if (/auto|scroll/.test(overflowY) && at.scrollHeight > at.clientHeight) return false;
+			}
+			return document.documentElement.scrollHeight <= innerHeight;
+		};
+		const isFree = ([up, side]) => {
+			badge.style.bottom = `calc(${up}px + env(safe-area-inset-bottom))`;
+			badge.style.left = side === 'left' ? '12px' : 'auto';
+			badge.style.right = side === 'right' ? '12px' : 'auto';
+			const { left, right, top, height } = badge.getBoundingClientRect();
+			const across = [left, (left + right) / 2, right - 1];
+			return !across.some((x) => document.elementsFromPoint(x, top + height / 2).some(staysUnder));
+		};
+		const place = () => {
+			const windowOpen = document.querySelector('[role=dialog]:not([data-state=closed])');
+			badge.style.visibility = !windowOpen && places.some(isFree) ? 'visible' : 'hidden';
+		};
+		let waiting = 0;
+		const soon = () => {
+			cancelAnimationFrame(waiting);
+			waiting = requestAnimationFrame(place);
+		};
+		new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+		addEventListener('resize', soon);
+		addEventListener('load', soon);
+	})();
+</script>

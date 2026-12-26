@@ -3,6 +3,7 @@
 pub mod adherence;
 pub mod board_edits;
 pub mod directions_engine;
+pub mod first_set;
 pub mod fonts;
 pub mod for_code;
 pub mod handoff;
@@ -272,6 +273,9 @@ impl SubAgent for DesignAgent {
         let has_references = self.mcp.has_references();
         let reference_rules =
             has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
+        let first_set = directions.is_none() && newest.is_none();
+        let guides = first_set.then(|| first_set::guides().to_string());
+        let start = if first_set { first_set::start(&mut **conn, session_id, !has_references).await } else { None };
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
             let last_user = messages
                 .iter()
@@ -284,7 +288,7 @@ impl SubAgent for DesignAgent {
                     })
                 })
                 .unwrap_or_default();
-            let look_first = if has_references { "search sora-refs as described above" } else { "browse taste-references" };
+            let look_first = if has_references { "search sora-refs as described above" } else { "start from the guides and Taste Cards you are given" };
             is_specific_design_prompt(last_user).then(|| {
                 format!(
                     "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
@@ -311,7 +315,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, reference_rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [rules, reference_rules, guides, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 

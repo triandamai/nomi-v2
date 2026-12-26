@@ -2,6 +2,9 @@
 //! `project_files` row per file. Every change bumps `projects.files_version`, which the open
 //! project page watches to copy the change into the running preview.
 
+use std::collections::HashMap;
+
+use regex::{Regex, RegexBuilder};
 use serde_json::{json, Value};
 use sqlx::pool::PoolConnection;
 use sqlx::{PgConnection, Postgres};
@@ -16,6 +19,8 @@ use nomi_agent_core::{ContentBlock, FileWriteEntry, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
+use crate::badge;
+use crate::design_line;
 use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
 
 /// Largest text file Koda or the editor may save (source files).
@@ -589,7 +594,7 @@ pub fn delete_file_tool_definition() -> ToolDefinition {
 pub fn search_files_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: "search_files".to_string(),
-        description: "Find text in the project's files (case-insensitive). Returns path:line: text for each match.".to_string(),
+        description: "Find text in the project's files, in capitals or not. Look for several words at once with | between them, like cart|receipt|payment, or use a regular expression. Returns path:line: text for each match.".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -602,9 +607,52 @@ pub fn search_files_tool_definition() -> ToolDefinition {
     }
 }
 
+const REWRITE_WORTH_STOPPING_LINES: usize = 60;
+
+fn lines_that_stay(before: &str, after: &str) -> (usize, usize) {
+    let mut after_lines: HashMap<&str, usize> = HashMap::new();
+    for line in after.lines().filter(|line| !line.trim().is_empty()) {
+        *after_lines.entry(line).or_default() += 1;
+    }
+    let before: Vec<&str> = before.lines().filter(|line| !line.trim().is_empty()).collect();
+    let stay = before.iter().filter(|line| after_lines.get_mut(**line).filter(|left| **left > 0).map(|left| *left -= 1).is_some()).count();
+    (stay, before.len())
+}
+
+async fn refuse_rewrite(storage: &ProjectStore, project_id: Uuid, path: &str, content: &str) -> Result<(), String> {
+    let Some(FileBody::Text(before)) = read_body(storage, project_id, path).await? else { return Ok(()) };
+    let (stay, all) = lines_that_stay(&before, content);
+    if before == content || all < REWRITE_WORTH_STOPPING_LINES || stay * 3 < all * 2 {
+        return Ok(());
+    }
+    Err(format!(
+        "Not saved: {path} already exists, and {stay} of its {all} lines would stay the same. Change only what differs with edit_file, \
+         one call for each place, all in one go. Rewriting a whole page loses details that were already right."
+    ))
+}
+
 async fn note_first_page(conn: &mut PgConnection, project_id: Uuid, paths: &[&str]) {
     if paths.iter().any(|path| nomi_agent_core::journey::is_page(path)) {
         nomi_agent_core::journey::mark(conn, project_id, nomi_agent_core::journey::Moment::FirstPage).await;
+    }
+}
+
+async fn with_what_must_stay(storage: &ProjectStore, project_id: Uuid, path: &str, before: &str, after: String) -> Result<String, String> {
+    if path.ends_with(".html") {
+        return Ok(badge::kept(before, after));
+    }
+    let Some(lost) = design_line::lost(before, &after) else { return Ok(after) };
+    let still_there = match design_line::file_it_loads(path, lost.loads) {
+        Some(css) => read_body(storage, project_id, &css).await?.is_some(),
+        None => false,
+    };
+    Ok(if still_there { lost.put_back(path, after) } else { after })
+}
+
+async fn rewritten(storage: &ProjectStore, project_id: Uuid, path: &str, content: String) -> Result<String, String> {
+    match read_body(storage, project_id, path).await? {
+        Some(FileBody::Text(before)) => with_what_must_stay(storage, project_id, path, &before, content).await,
+        _ => Ok(content),
     }
 }
 
@@ -618,7 +666,9 @@ pub async fn write_file_typed(
     verify_project_access(conn, ctx).await?;
     let mut held = hold_files(conn, ctx.project_id).await?;
     refuse_unseen(&mut held, ctx.project_id, &[path]).await?;
-    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, content).await {
+    refuse_rewrite(storage, ctx.project_id, path, content).await?;
+    let content = rewritten(storage, ctx.project_id, path, content.to_string()).await?;
+    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, &content).await {
         Ok(prev) => prev,
         Err(e) => {
             tracing::error!(project_id = %ctx.project_id, %path, error = %e, "write_file failed");
@@ -630,7 +680,7 @@ pub async fn write_file_typed(
     note_first_page(conn, ctx.project_id, &[path]).await;
     Ok(FileWriteResult {
         path: path.to_string(),
-        content: content.to_string(),
+        content,
         previous_content,
     })
 }
@@ -757,6 +807,10 @@ pub async fn write_files_typed(
         if current_count + new_count > MAX_FILES {
             return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
         }
+    }
+    for (path, content) in batch.iter_mut().filter(|(path, _)| existing.contains(path)) {
+        refuse_rewrite(storage, project_id, path, content).await?;
+        *content = rewritten(storage, project_id, path, std::mem::take(content)).await?;
     }
     for (path, content) in &batch {
         match nomi_usage::entitlements::check_file_write(&mut *held, project_id, path, content.len() as i64).await {
@@ -907,6 +961,7 @@ pub async fn edit_file_typed(
         (1, _) | (_, true) => current.replace(&req.old_string, &req.new_string),
         (n, false) => return Err(format!("old_string is in {} {n} times. Add surrounding lines to make it unique, or set replace_all.", req.path)),
     };
+    let updated = with_what_must_stay(storage, ctx.project_id, &req.path, &current, updated).await?;
     save_file(&mut held, storage, ctx.project_id, &req.path, &updated).await?;
     bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
     held.commit().await.map_err(|e| e.to_string())?;
@@ -1062,6 +1117,33 @@ pub async fn list_files(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inpu
     Ok(listing.format_for_agent())
 }
 
+struct Sought {
+    text: String,
+    pattern: Option<Regex>,
+    words: Vec<String>,
+}
+
+impl Sought {
+    fn new(query: &str) -> Result<Self, String> {
+        let words: Vec<String> = query.split('|').map(|word| word.trim().to_lowercase()).filter(|word| !word.is_empty()).collect();
+        if words.is_empty() {
+            return Err("query is empty".to_string());
+        }
+        let tidy = query.split('|').map(str::trim).filter(|word| !word.is_empty()).collect::<Vec<_>>().join("|");
+        let pattern = RegexBuilder::new(&tidy).case_insensitive(true).build().ok();
+        Ok(Self { text: query.trim().to_lowercase(), pattern, words })
+    }
+
+    fn is_in(&self, line: &str) -> bool {
+        let lower = line.to_lowercase();
+        lower.contains(&self.text)
+            || match &self.pattern {
+                Some(pattern) => pattern.is_match(line),
+                None => self.words.iter().any(|word| lower.contains(word)),
+            }
+    }
+}
+
 pub async fn search_files_typed(
     conn: &mut PgConnection,
     storage: &ProjectStore,
@@ -1071,10 +1153,7 @@ pub async fn search_files_typed(
     use futures_util::stream::{self, StreamExt};
 
     verify_project_access(conn, ctx).await?;
-    let query = req.query.to_lowercase();
-    if query.trim().is_empty() {
-        return Err("query is empty".to_string());
-    }
+    let sought = Sought::new(&req.query)?;
     let prefix = req.path_prefix.unwrap_or_default();
     let prefix = prefix.trim_end_matches('/');
     let paths: Vec<String> = sqlx::query_scalar(
@@ -1101,7 +1180,7 @@ pub async fn search_files_typed(
             continue;
         };
         for (n, line) in content.lines().enumerate() {
-            if line.to_lowercase().contains(&query) {
+            if sought.is_in(line) {
                 let line = line.trim();
                 let shown: String = line.chars().take(200).collect();
                 matches.push(SearchMatch { path: path.clone(), line: n + 1, text: shown });

@@ -4,8 +4,9 @@ use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::json;
 
-use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
+use super::types::{ContentBlock, LlmError, LlmEventStream, LlmMessage, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
+use crate::thinking_words::{as_it_is, first_understood, Way};
 
 pub struct AnthropicProvider {
     client: reqwest::Client,
@@ -49,7 +50,8 @@ impl AnthropicProvider {
         // Thinking tokens count against max_tokens, so the thinking budget is added on top of
         // the reply's own room rather than taken out of it.
         let budget = request.reasoning_effort.budget_tokens();
-        let max_tokens = if request.enable_reasoning { request.max_tokens + budget } else { request.max_tokens };
+        let thinks = request.enable_reasoning || this_run_thinks(&request.messages);
+        let max_tokens = if thinks { request.max_tokens + budget } else { request.max_tokens };
 
         let mut messages = messages;
         let mut tools = tools;
@@ -74,7 +76,7 @@ impl AnthropicProvider {
         if !tools.is_empty() {
             body["tools"] = json!(tools);
         }
-        if request.enable_reasoning {
+        if thinks {
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
         }
         body
@@ -89,6 +91,15 @@ fn mark_newest_for_cache(messages: &mut [serde_json::Value]) {
     if let Some(block) = content.iter_mut().rev().find(|b| !matches!(b.get("type").and_then(|t| t.as_str()), Some("thinking" | "redacted_thinking"))) {
         block["cache_control"] = json!({ "type": "ephemeral" });
     }
+}
+
+fn this_run_thinks(messages: &[LlmMessage]) -> bool {
+    let answers_a_tool = |message: &LlmMessage| message.content.iter().any(|block| matches!(block, ContentBlock::ToolResult { .. }));
+    messages
+        .iter()
+        .rev()
+        .take_while(|message| message.role == LlmRole::Assistant || answers_a_tool(message))
+        .any(|message| message.content.iter().any(|block| matches!(block, ContentBlock::Thinking { .. })))
 }
 
 fn role_to_str(role: &LlmRole) -> &'static str {
@@ -162,15 +173,18 @@ impl LlmProvider for AnthropicProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
         let body = self.build_body(&request, true);
 
-        let response = self
-            .client
-            .post(format!("{}/v1/messages", self.base_url))
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
-            .header("content-type", "application/json")
-            .json(&body)
-            .send()
-            .await?;
+        let ways: &[Way] = if body.get("thinking").is_some() { &[as_it_is, |body| body["thinking"] = json!({ "type": "adaptive" })] } else { &[as_it_is] };
+        let url = format!("{}/v1/messages", self.base_url);
+        let response = first_understood(&format!("{url} {}", self.model), ways, body, |body| {
+            self.client
+                .post(&url)
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+        })
+        .await?;
 
         if !response.status().is_success() {
             let status = response.status();

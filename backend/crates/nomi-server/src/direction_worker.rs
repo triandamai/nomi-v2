@@ -13,6 +13,11 @@ use crate::bootstrap::{build_llm_provider_in_session, ModelPurpose};
 
 const WORKER_MAX_TOKENS: u32 = 16_384;
 const LOOK_EVERY: Duration = Duration::from_millis(400);
+const MOST_PIECES: usize = 3;
+const SAME_START: usize = 16;
+const SHORTEST_REPEAT: usize = 8;
+const LONGEST_REPEAT: usize = 400;
+const GO_ON: &str = "Your reply was cut off there. Go on from the exact character where it stopped, so the two parts joined are one complete JSON object. Repeat nothing, explain nothing, and add no code fence.";
 
 pub struct ServerDirectionWorker {
     pool: PgPool,
@@ -53,19 +58,47 @@ impl ServerDirectionWorker {
         )
         .await;
         let failed = |e: LlmError| format!("direction worker LLM call failed: {e}");
-        let stream = nomi_llm::asked_by(nomi_agent_core::crew::DESIGN_AGENT_TYPE, provider.complete_stream(request)).await.map_err(failed)?;
-        let mut text = String::new();
-        let mut last_look: Option<Instant> = None;
-        let watched = stream.inspect(|event| {
-            let Ok(StreamEvent::TextDelta { text: piece, .. }) = event else { return };
-            text.push_str(piece);
-            if last_look.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
-                so_far(&text);
-                last_look = Some(Instant::now());
+        let mut request = request;
+        let mut written = String::new();
+        for _ in 0..MOST_PIECES {
+            let stream = nomi_llm::asked_by(nomi_agent_core::crew::DESIGN_AGENT_TYPE, provider.complete_stream(request.clone())).await.map_err(failed)?;
+            let mut piece = String::new();
+            let mut last_look: Option<Instant> = None;
+            let watched = stream.inspect(|event| {
+                let Ok(StreamEvent::TextDelta { text, .. }) = event else { return };
+                piece.push_str(text);
+                if last_look.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
+                    so_far(&joined(&written, &piece));
+                    last_look = Some(Instant::now());
+                }
+            });
+            let reply = nomi_llm::collect_stream(watched).await.map_err(failed)?;
+            written = joined(&written, &text_of(&reply));
+            if reply.stop_reason != StopReason::MaxTokens {
+                return if written.trim().is_empty() { Err("direction worker returned empty content".to_string()) } else { Ok(written) };
             }
-        });
-        artboard_reply(nomi_llm::collect_stream(watched).await.map_err(failed)?)
+            if written.trim().is_empty() {
+                break;
+            }
+            request.messages.truncate(1);
+            request.messages.extend([(LlmRole::Assistant, written.as_str()), (LlmRole::User, GO_ON)].map(|(role, text)| LlmMessage { role, content: vec![ContentBlock::Text { text: text.to_string() }] }));
+        }
+        Err("the reply was cut off before it finished".to_string())
     }
+}
+
+fn joined(written: &str, piece: &str) -> String {
+    if written.is_empty() {
+        return piece.to_string();
+    }
+    let piece = piece.trim_start().strip_prefix("```").map_or(piece, |fenced| fenced.split_once('\n').map_or("", |(_, rest)| rest));
+    let start: String = written.chars().take(SAME_START).collect();
+    if start.chars().count() == SAME_START && piece.trim_start().starts_with(&start) {
+        return piece.to_string();
+    }
+    let repeated = (SHORTEST_REPEAT..=LONGEST_REPEAT.min(piece.len())).rev().find(|&length| piece.is_char_boundary(length) && written.ends_with(&piece[..length])).unwrap_or(0);
+    let rest = &piece[repeated..];
+    format!("{written}{}", rest.trim_end().strip_suffix("```").map_or(rest, str::trim_end))
 }
 
 #[async_trait]
@@ -97,43 +130,14 @@ impl DirectionWorker for ServerDirectionWorker {
     }
 }
 
-fn artboard_reply(response: LlmResponse) -> Result<String, String> {
-    if response.stop_reason == StopReason::MaxTokens {
-        return Err("the reply was cut off before it finished".to_string());
-    }
-    let text: String = response
-        .content
-        .into_iter()
-        .filter_map(|block| match block {
-            ContentBlock::Text { text } => Some(text),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    if text.trim().is_empty() {
-        return Err("direction worker returned empty content".to_string());
-    }
-    Ok(text)
+fn text_of(reply: &LlmResponse) -> String {
+    let texts = reply.content.iter().filter_map(|block| if let ContentBlock::Text { text } = block { Some(text.as_str()) } else { None });
+    texts.collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn reply(text: &str, stop_reason: StopReason) -> LlmResponse {
-        LlmResponse { content: vec![ContentBlock::Text { text: text.to_string() }], stop_reason, input_tokens: 1, output_tokens: 1 }
-    }
-
-    #[test]
-    fn a_finished_reply_is_the_artboard() {
-        assert_eq!(artboard_reply(reply("{}", StopReason::EndTurn)), Ok("{}".to_string()));
-    }
-
-    #[test]
-    fn a_reply_cut_off_at_the_limit_is_an_error_that_says_so() {
-        let why = artboard_reply(reply("{\"version\":", StopReason::MaxTokens)).unwrap_err();
-        assert!(why.contains("cut off"), "{why}");
-    }
 
     #[test]
     fn looking_at_a_design_sends_its_picture_to_the_model() {
