@@ -1488,10 +1488,11 @@ mod tests {
     use nomi_sandbox::{FakeProvider, NetworkPolicy};
     use serde_json::json;
 
-    /// A renewal interval short enough for a test.
-    const EVERY: Duration = Duration::from_millis(10);
+    /// A renewal interval short enough for a test, and long enough that a busy machine pausing
+    /// the test for a moment doesn't look like a lost lease.
+    const EVERY: Duration = Duration::from_millis(200);
     /// A lease a few renewals long.
-    const LEASE: Duration = Duration::from_millis(35);
+    const LEASE: Duration = Duration::from_millis(700);
 
     #[tokio::test]
     async fn fly_create_and_resume_refuse_to_fall_back_without_policy_support() {

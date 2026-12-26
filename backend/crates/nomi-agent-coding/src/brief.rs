@@ -14,7 +14,7 @@ use crate::guides;
 use nomi_agent_core::prompts::{
     KODA_BRIEF_DESIGN_COMPONENTS_REACT, KODA_BRIEF_DESIGN_COMPONENTS_SVELTE, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
     KODA_BRIEF_BUILD_FIRST, KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_AGREED, KODA_BRIEF_PLAN_DONE, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
-    KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS,
+    KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS, KODA_BRIEF_STARTER_PARTS,
 };
 use nomi_agent_core::code_interactor::AgentCodeInteractor;
 use nomi_agent_core::sandbox_ops::SandboxOps;
@@ -230,18 +230,9 @@ pub(crate) fn guide_topics(stack_guide: &'static str, on_relay: bool, in_sandbox
     topics
 }
 
-fn preinstalled_ui_components(files: &[(String, i32)]) -> Vec<String> {
-    let mut names = std::collections::BTreeSet::new();
-    for (path, _) in files {
-        if let Some(rest) = path.strip_prefix("src/lib/components/ui/") {
-            if let Some((component, _)) = rest.split_once('/') {
-                if !component.is_empty() {
-                    names.insert(component.to_string());
-                }
-            }
-        }
-    }
-    names.into_iter().collect()
+async fn starter_parts(conn: &mut PoolConnection<Postgres>, template: &str, files: &[(String, i32)]) -> String {
+    let Ok(Some(starter)) = crate::scaffolds::load_scaffold(conn, template).await else { return String::new() };
+    crate::starter_parts::list(&starter.files, &files.iter().map(|(path, size)| (path.as_str(), *size)).collect())
 }
 
 pub async fn task_brief(
@@ -290,12 +281,9 @@ pub async fn task_brief_with_interactor(
                 "- Nomi Relay client is already wired at `src/lib/nomi.ts` (with `src/lib/nomi.types.ts`, `src/env.ts`, and `nomi/backend.json`). Focus on `nomi/migrations/`, `nomi/backend.json`, and `nomi/functions/`.\n",
             );
         }
-        let ui = preinstalled_ui_components(&files);
-        if !ui.is_empty() {
-            brief.push_str(&format!(
-                "- Pre-installed UI components (`#lib/components/ui/<name>/index.ts`): {}.\n",
-                ui.join(", ")
-            ));
+        let parts = starter_parts(conn, tpl, &files).await;
+        if !parts.is_empty() {
+            brief.push_str(&format!("\n### The starter's parts\n{KODA_BRIEF_STARTER_PARTS}\n{parts}\n"));
         }
         if include_admin {
             brief.push_str(

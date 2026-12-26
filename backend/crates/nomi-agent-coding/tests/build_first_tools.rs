@@ -136,7 +136,7 @@ impl Build {
 }
 
 fn app(menu: Vec<PageProblem>) -> AppCheck {
-    let page = |path: &str, text: &str, problems| PageCheck { path: path.into(), title: "Kasir".into(), text: text.into(), picture: Some(b"png".to_vec()), problems };
+    let page = |path: &str, text: &str, problems| PageCheck { path: path.into(), title: "Kasir".into(), text: text.into(), picture: Some(b"png".to_vec()), picture_on_computer: Some(b"wide".to_vec()), problems };
     AppCheck { pages: vec![page("/menu", "Es kopi susu Rp 18.000", menu), page("/laporan", "Penjualan hari ini Rp 1.250.000", vec![])] }
 }
 
@@ -338,6 +338,102 @@ async fn a_layout_mistake_goes_back_once_and_never_to_the_person(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn what_only_shows_in_a_used_app_is_checked_from_its_code(pool: PgPool) {
+    let chart = "{#if hours.length}\n\t<div class=\"flex h-44 min-w-[30rem] items-end\">\n\t\t{#each hours as hour}<i></i>{/each}\n\t</div>\n{/if}\n";
+    let (build, _) = Build::opening(&pool, [app(vec![])]).await;
+    build.writes(&[("src/routes/laporan/+page.svelte", chart), ("src/lib/components/ui/sheet/sheet-content.svelte", chart)]).await;
+    let turn = build.asks("Bikin kasir buat warung").await;
+
+    let sent_back = build.says_ready(turn, &says("OK")).await.unwrap_err();
+    assert!(sent_back.contains("src/routes/laporan/+page.svelte line 2") && sent_back.contains("min-w-[30rem]") && sent_back.contains("480px"), "{sent_back}");
+    assert!(!sent_back.contains("sheet-content"), "the starter's own parts are left alone: {sent_back}");
+    build.says_ready(turn, &says("OK")).await.expect("said once, like every layout mistake");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn nomis_badge_stays_in_the_page_koda_rewrites(pool: PgPool) {
+    let badge = "<!-- nomi:badge:start -->\n<a href=\"https://nomi.build\">Built with Nomi</a>\n<!-- nomi:badge:end -->";
+    let build = Build::new(&pool, "build_first").await;
+    let html = |inside: &str| format!("<html><body>\n<div>%sveltekit.body%</div>\n{inside}</body></html>");
+    let saved = || async { String::from_utf8(build.storage.get_bytes(&nomi_agent_coding::project_file_key(build.project, "src/app.html")).await.unwrap().unwrap()).unwrap() };
+    let change = |content: String| json!({ "project_id": build.project, "path": "src/app.html", "content": content });
+
+    build.writes(&[("src/app.html", &html(""))]).await;
+    assert_eq!(saved().await, html(""), "nothing is added to a page that had none");
+    build.writes(&[("src/app.html", &html(&format!("{badge}\n")))]).await;
+
+    build.writes(&[("src/app.html", &html(""))]).await;
+    assert_eq!(saved().await, html(&format!("{badge}\n")), "written with others");
+    build.uses("write_file", change(html("<p>Warung</p>\n"))).await.unwrap();
+    assert_eq!(saved().await, html(&format!("<p>Warung</p>\n{badge}\n")), "written alone");
+    build.uses("edit_file", json!({ "project_id": build.project, "path": "src/app.html", "old_string": format!("{badge}\n"), "new_string": "" })).await.unwrap();
+    assert_eq!(saved().await, html(&format!("<p>Warung</p>\n{badge}\n")), "edited out");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_line_that_loads_the_design_stays_in_the_file_koda_rewrites(pool: PgPool) {
+    let build = Build::new(&pool, "build_first").await;
+    let layout = "src/routes/+layout.svelte";
+    let page = |script: &str| format!("<script lang=\"ts\">\n{script}\tlet {{ children }} = $props();\n</script>\n\n{{@render children()}}\n");
+    let with_design = page("\timport './layout.css';\n");
+    let saved = |path: &'static str| {
+        let build = &build;
+        async move { String::from_utf8(build.storage.get_bytes(&nomi_agent_coding::project_file_key(build.project, path)).await.unwrap().unwrap()).unwrap() }
+    };
+    let change = |path: &str, content: &str| json!({ "project_id": build.project, "path": path, "content": content });
+
+    build.writes(&[("src/routes/layout.css", "@import 'tailwindcss';"), (layout, &with_design)]).await;
+    build.writes(&[(layout, &page(""))]).await;
+    assert_eq!(saved(layout).await, with_design, "written with others");
+    build.uses("write_file", change(layout, "<slot />\n")).await.unwrap();
+    assert_eq!(saved(layout).await, "<script>\n\timport './layout.css';\n</script>\n\n<slot />\n", "written alone, without a script");
+    build.uses("edit_file", json!({ "project_id": build.project, "path": layout, "old_string": "\timport './layout.css';\n", "new_string": "" })).await.unwrap();
+    assert!(saved(layout).await.contains("import './layout.css';"), "edited out");
+
+    build.writes(&[("src/app.css", "body {}")]).await;
+    let another = page("\timport '../app.css';\n");
+    build.uses("write_file", change(layout, &another)).await.unwrap();
+    assert_eq!(saved(layout).await, another, "another CSS file is Koda's own choice");
+    build.uses("delete_file", json!({ "project_id": build.project, "path": "src/app.css" })).await.unwrap();
+    build.uses("write_file", change(layout, &page(""))).await.unwrap();
+    assert_eq!(saved(layout).await, page(""), "a file that is gone is not loaded again");
+
+    build.writes(&[("src/index.css", "body {}"), ("src/main.tsx", "import './index.css'\nstart()\n")]).await;
+    build.uses("write_file", change("src/main.tsx", "start('kasir')\n")).await.unwrap();
+    assert_eq!(saved("src/main.tsx").await, "import './index.css'\nstart('kasir')\n", "in React too");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_names_what_lifts_the_look_and_koda_does_it_once(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, [app(vec![]), app(vec![])]).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let iris = says("+ Menu, HP: harga sama besar dengan nama, jadikan 20 px tebal\n+ Laporan: angka hari ini paling besar\n+ Menu: tiga\n+ Menu: empat");
+    let refused = build.says_ready(turn, &iris).await.unwrap_err();
+    assert!(refused.contains("lift the look") && refused.contains("jadikan 20 px tebal") && refused.contains("Menu: tiga") && !refused.contains("Menu: empat"), "{refused}");
+    assert!(!refused.contains("saw this"), "nothing is wrong, so nothing is called wrong: {refused}");
+    assert_eq!(build.status().await, "planning");
+
+    let posted = build.says_ready(turn, &iris).await.unwrap();
+    assert!(problems_of(&posted).is_empty());
+    let asked = iris.received_requests.lock().unwrap();
+    assert_eq!(asked.len(), 1, "she looks once");
+    let pictures: Vec<&str> = asked[0].messages[0].content.iter().filter_map(|block| if let Said::Media { name, .. } = block { Some(name.as_str()) } else { None }).collect();
+    assert_eq!(pictures, ["/menu on a phone", "/menu on a computer", "/laporan on a phone", "/laporan on a computer"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn iris_looks_at_the_look_even_after_two_rounds_of_repairs(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, [broken(), broken(), app(vec![]), broken(), app(vec![])]).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let iris = says("- Menu: harga kosong\n+ Menu: judul lebih besar");
+    assert!(build.says_ready(turn, &iris).await.is_err() && build.says_ready(turn, &iris).await.is_err());
+    let refused = build.says_ready(turn, &iris).await.unwrap_err();
+    assert!(refused.contains("harga kosong") && refused.contains("judul lebih besar") && refused.contains("lift the look"), "{refused}");
+    let posted = build.says_ready(turn, &iris).await.unwrap();
+    assert_eq!(problems_of(&posted), ["Something breaks on Menu"], "the repairs had their two rounds");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn iris_changes_nothing(pool: PgPool) {
     let (build, _) = Build::opening(&pool, [app(vec![]), app(vec![])]).await;
     build.writes(&[("src/routes/+page.svelte", "<h1>Kasir</h1>")]).await;
@@ -402,4 +498,86 @@ async fn koda_can_look_at_one_page_himself(pool: PgPool) {
     let input = json!({ "project_id": build.project, "path": "menu", "viewport": "phone" });
     let refused = build.uses("open_app_page", input).await.unwrap_err();
     assert!(refused.contains("can't be opened from here"), "{refused}");
+}
+
+const FIRST_PAGE: &str = "src/routes/(app)/kasir/+page.svelte";
+
+fn seen(problems: Vec<PageProblem>) -> PageCheck {
+    PageCheck { path: "/kasir".into(), title: "Kasir".into(), text: "Es kopi susu Rp 18.000".into(), picture: Some(b"png".to_vec()), picture_on_computer: None, problems }
+}
+
+fn does_not_open(why: &str) -> PageCheck {
+    PageCheck { picture: None, ..seen(vec![PageProblem::DoesNotOpen { why: why.into() }]) }
+}
+
+async fn first_page_written(pool: &PgPool, looks: PageCheck) -> (Build, Arc<InMemoryCodeInteractor>) {
+    let (build, app) = Build::opening(pool, []).await;
+    sqlx::query("INSERT INTO build_journeys (project_id) VALUES ($1)").bind(build.project).execute(pool).await.unwrap();
+    build.writes(&[("src/routes/+page.svelte", "<h1>Mulai</h1>")]).await;
+    build.writes(&[(FIRST_PAGE, "<h1>Kasir</h1>")]).await;
+    app.set_page(Some(looks));
+    (build, app)
+}
+
+impl Build {
+    async fn writes_as_koda(&self, path: &str) -> ToolOutcome {
+        self.uses("write_file", json!({ "project_id": self.project, "path": path, "content": "<h1>Kasir</h1>" })).await.unwrap()
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_sees_his_first_page_as_soon_as_it_is_written(pool: PgPool) {
+    let tight = PageProblem::Layout { fault: LayoutFault::TouchesTheEdge, on: Viewport::Phone, what: vec!["div class=\"order\" \"Pesanan\"".into()] };
+    let (build, app) = first_page_written(&pool, seen(vec![tight])).await;
+
+    let written = build.writes_as_koda(FIRST_PAGE).await;
+    assert_eq!(app.opened_pages(), [("/kasir".to_string(), Viewport::Phone), ("/kasir".to_string(), Viewport::Desktop)]);
+    assert!(written.display_text.contains("something touches the edge of its box"), "{}", written.display_text);
+    assert_eq!(written.display_text.matches("class=\"order\"").count(), 1, "the same mistake is named once");
+    assert_eq!(written.media.iter().map(|picture| picture.name.as_str()).collect::<Vec<_>>(), ["/kasir on a phone", "/kasir on a computer"]);
+    assert!(matches!(written.block, Some(ContentBlock::FileWrite { .. })), "the person sees the file as always");
+    assert!(build.koda.tool_output_is_failure("write_file", &written.display_text), "Koda thinks about what is wrong");
+
+    let next = build.writes_as_koda("src/lib/Struk.svelte").await;
+    assert!(next.media.is_empty() && !build.koda.tool_output_is_failure("write_file", &next.display_text));
+    assert_eq!(app.opened_pages().len(), 2, "only the first page is shown this way");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_first_page_that_looks_right_does_not_make_koda_stop_to_think(pool: PgPool) {
+    let (build, _) = first_page_written(&pool, seen(vec![])).await;
+    let written = build.writes_as_koda(FIRST_PAGE).await;
+    assert_eq!(written.media.len(), 2);
+    assert!(!build.koda.tool_output_is_failure("write_file", &written.display_text), "{}", written.display_text);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_still_waiting_for_one_of_its_parts_is_opened_after_the_next_file(pool: PgPool) {
+    let unfinished = does_not_open("it answers with status 500. The app printed: Failed to resolve import \"$lib/Struk.svelte\" from \"src/routes/(app)/kasir/+page.svelte\"");
+    let (build, app) = first_page_written(&pool, unfinished).await;
+    let written = build.writes_as_koda(FIRST_PAGE).await;
+    assert!(!written.display_text.contains("Failed to resolve"), "{}", written.display_text);
+
+    app.set_page(Some(seen(vec![])));
+    assert_eq!(build.writes_as_koda("src/lib/Struk.svelte").await.media.len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_first_page_that_does_not_open_says_why_at_most_six_times(pool: PgPool) {
+    let (build, _) = first_page_written(&pool, does_not_open("it answers with status 500. The app printed: no such table: menu")).await;
+    for _ in 0..6 {
+        let written = build.writes_as_koda(FIRST_PAGE).await;
+        assert!(written.display_text.contains("no such table: menu"), "{}", written.display_text);
+    }
+    assert!(!build.writes_as_koda(FIRST_PAGE).await.display_text.contains("no such table"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_write_never_fails_because_the_page_could_not_be_opened(pool: PgPool) {
+    let (build, app) = first_page_written(&pool, seen(vec![])).await;
+    app.set_page(None);
+    let written = build.writes_as_koda(FIRST_PAGE).await;
+    assert!(written.media.is_empty());
+    app.set_page(Some(seen(vec![])));
+    assert_eq!(build.writes_as_koda(FIRST_PAGE).await.media.len(), 2, "it is opened as soon as it can be");
 }

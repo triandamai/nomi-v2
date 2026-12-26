@@ -7,12 +7,8 @@ use std::collections::BTreeMap;
 
 use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
+use crate::thinking_words::{as_it_is, first_understood, Way};
 
-/// OpenRouter speaks the same chat-completions wire format as OpenAI, with two additions this
-/// module cares about: a `reasoning` request param that's safe to send regardless of whether the
-/// underlying model supports it (unlike OpenAI's own `reasoning_effort`, which 400s on
-/// non-reasoning models — see `openai.rs`), and a plain-string `reasoning` field on each delta
-/// for models that produce one.
 pub struct OpenRouterProvider {
     client: reqwest::Client,
     api_key: String,
@@ -165,13 +161,9 @@ impl LlmProvider for OpenRouterProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
         let body = self.build_body(&request, true);
 
-        let response = self
-            .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .bearer_auth(&self.api_key)
-            .json(&body)
-            .send()
-            .await?;
+        let ways: &[Way] = if request.enable_reasoning { &[as_it_is] } else { &[|body| body["reasoning"] = json!({ "enabled": false }), as_it_is] };
+        let url = format!("{}/chat/completions", self.base_url);
+        let response = first_understood(&format!("{url} {}", self.model), ways, body, |body| self.client.post(&url).bearer_auth(&self.api_key).json(&body).send()).await?;
 
         if !response.status().is_success() {
             let status = response.status();

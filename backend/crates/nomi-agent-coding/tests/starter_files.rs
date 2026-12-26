@@ -126,3 +126,33 @@ async fn a_new_app_starts_with_ready_components_under_its_own_name(pool: PgPool)
     let kept: (i64, Option<String>, bool) = sqlx::query_as("SELECT version, template, include_admin FROM projects WHERE id = $1").bind(seeded.project_id).fetch_one(&pool).await.unwrap();
     assert_eq!(kept, (0, Some("sveltekit".to_string()), true));
 }
+
+async fn first_message(pool: &PgPool, seeded: &Seeded) -> String {
+    let asks = LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: "Bikin web kasir".to_string() }] };
+    let mut conn = pool.acquire().await.unwrap();
+    CodingAgent::new(test_project_storage()).domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &[asks]).await.expect("a brief")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_gets_the_starters_parts_with_his_first_message(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    ensure_seeded(&mut pool.acquire().await.unwrap(), &test_project_storage(), seeded.project_id).await.unwrap();
+
+    let said = first_message(&pool, &seeded).await;
+    assert!(said.contains("\n- button: Button [") && said.contains("lg (h-10 rounded-md px-6)"), "{said}");
+    assert!(said.contains("use them from this list without opening their files"), "{said}");
+    assert!(!said.contains("not as the starter has it"), "{said}");
+
+    sqlx::query("UPDATE project_files SET size_bytes = size_bytes + 40 WHERE project_id = $1 AND path = 'src/lib/components/ui/card/card.svelte'").bind(seeded.project_id).execute(&pool).await.unwrap();
+    let later = first_message(&pool, &seeded).await;
+    assert!(later.contains("\n- card: not as the starter has it"), "{later}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_starter_without_parts_mentions_none(pool: PgPool) {
+    let seeded = project(&pool, "vue", "web").await;
+    ensure_seeded(&mut pool.acquire().await.unwrap(), &test_project_storage(), seeded.project_id).await.unwrap();
+
+    let said = first_message(&pool, &seeded).await;
+    assert!(said.contains("## Starter scaffold") && !said.contains("without opening their files"), "{said}");
+}

@@ -11,12 +11,14 @@ use nomi_agent_core::code_interactor::{
     ReadFileResult,
 };
 use nomi_render::pages::{AppVisit, PageLook};
+use nomi_sandbox::{CreateSpec, FakeProvider, SandboxProvider, Size, Ttl};
 use nomi_server::app_check::PageOpener;
 use nomi_server::code_interactor::{
     BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
     WebContainerInteractor,
 };
 use nomi_server::configuration::{Rollout, SandboxBackend, SandboxConfig};
+use nomi_server::sandbox_steps::ServerSteps;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -228,4 +230,54 @@ async fn the_check_only_opens_this_projects_app(pool: PgPool) {
         [("https://mine.preview.test", (390, 844), Some((1280, 640))), ("https://mine.preview.test", (1280, 800), None)],
         "the check looks on a phone and on a low laptop"
     );
+}
+
+async fn an_app_that_is_open(pool: &PgPool) -> (Uuid, CodeContext, Arc<Opened>, RoutingCodeInteractor) {
+    let app = App::new(pool.clone());
+    let owner = app.person("app-owner@test.local").await;
+    let project = app.project(&owner, "kasir").await.0;
+    sqlx::query("INSERT INTO project_sandboxes (project_id, provider, desired, state, preview_url, synced_version) SELECT id, 'boat', 'running', 'running', 'https://mine.preview.test', files_version FROM projects WHERE id = $1")
+        .bind(project)
+        .execute(pool)
+        .await
+        .unwrap();
+    let opened = Arc::new(Opened::default());
+    let router = RoutingCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage()).with_page_opener(opened.clone());
+    (project, CodeContext::new(project, owner.id), opened, router)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_that_fails_comes_with_what_the_app_printed(pool: PgPool) {
+    let (project, me, _, router) = an_app_that_is_open(&pool).await;
+    let provider = Arc::new(FakeProvider::new());
+    let sandbox = provider.create(CreateSpec { size: Size::Small, ttl: Ttl::ProviderDefault, from_snapshot: None, idempotency_key: "k".into(), labels: Default::default() }).await.unwrap().id;
+    let process = provider.exec_detached(&sandbox, "npm run dev").await.unwrap();
+    provider.set_process_logs("VITE ready\n", "\u{1b}[31mError: Can't find meta/_journal.json file\u{1b}[39m\n    at migrateDb (src/lib/server/db/index.ts:21:8)\n500 GET /stok\n");
+    sqlx::query("UPDATE project_sandboxes SET sandbox_id = $2, devserver_process = $3 WHERE project_id = $1").bind(project).bind(&sandbox.0).bind(&process.process_id).execute(&pool).await.unwrap();
+    let steps = ServerSteps::new(pool.clone(), nomi_test_support::test_project_storage(), provider);
+    let worker = tokio::spawn(async move {
+        loop {
+            steps.execute_pending(project, &sandbox).await;
+            tokio::time::sleep(FAST_POLL).await;
+        }
+    });
+
+    let page = router.open_page(me, "/stok", Viewport::Phone).await.unwrap();
+    worker.abort();
+
+    let [PageProblem::DoesNotOpen { why }] = &page.problems[..] else { panic!("{:?}", page.problems) };
+    assert_eq!(why, "it answers with status 500. The app printed: Error: Can't find meta/_journal.json file, at migrateDb (src/lib/server/db/index.ts:21:8)");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_is_opened_once_the_app_has_the_newest_files(pool: PgPool) {
+    let (project, me, opened, router) = an_app_that_is_open(&pool).await;
+    sqlx::query("UPDATE projects SET files_version = files_version + 1 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+
+    let looking = tokio::spawn(async move { router.open_page(me, "/", Viewport::Phone).await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(opened.0.lock().unwrap().is_empty(), "the app still shows the files from before");
+
+    sqlx::query("UPDATE project_sandboxes SET synced_version = synced_version + 1 WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    assert!(looking.await.unwrap().unwrap().ok());
 }

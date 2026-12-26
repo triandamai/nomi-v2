@@ -546,10 +546,11 @@ async fn run_agent_turn_in_reply(
     let mut progressing = false;
     let mut last_calls: Vec<String> = Vec::new();
     let budget = agent.max_tool_turns();
+    let run_starts_at = messages.len();
     // How often each tool call has failed which way, for repeated_failure_limit.
     let mut failures: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
 
-    for turn_idx in 0..budget * (1 + MAX_CONTINUATIONS) {
+    'steps: for turn_idx in 0..budget * (1 + MAX_CONTINUATIONS) {
         if turn_idx > 0 && turn_idx % budget == 0 {
             if !progressing {
                 break;
@@ -561,9 +562,11 @@ async fn run_agent_turn_in_reply(
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
         }
+        let mut heard_the_person = false;
         if building {
             let run = crate::steer::Run { session_id, job_id: turn_job_id, first_step: turn_idx == 0 };
             if crate::steer::into_this_step(conn, &run, &mut messages, worklog.as_deref_mut()).await? {
+                heard_the_person = true;
                 if let Some((publisher, _)) = mqtt {
                     let _ = publisher.publish(session_id, &StreamEnvelope::QueueChanged).await;
                 }
@@ -581,17 +584,18 @@ async fn run_agent_turn_in_reply(
         );
 
         // A long tool loop resends every earlier result: past the budget, older ones are trimmed.
-        let trimmed = crate::context::compact_tool_results(&mut messages, crate::context::TURN_BUDGET_CHARS, crate::context::KEEP_RECENT_ROUNDS);
+        let trimmed = crate::context::compact_tool_results(&mut messages, agent.working_room_chars(), crate::context::KEEP_RECENT_ROUNDS);
         if trimmed > 0 {
             tracing::debug!(%session_id, trimmed, "trimmed older tool results to keep the request small");
         }
 
+        let step = crate::when_to_think::Step { agent, part, effort: reasoning_effort, first: turn_idx == 0, heard_the_person, messages: &messages };
         let request = LlmRequest {
             system: Some(system_prompt.clone()),
             messages: messages.clone(),
             tools: tools.clone(),
             max_tokens,
-            enable_reasoning: true,
+            enable_reasoning: step.needs_thinking(),
             reasoning_effort,
         };
 
@@ -690,6 +694,12 @@ async fn run_agent_turn_in_reply(
                     attempt += 1;
                     update_agent_phase(db.conn().await?, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None).await;
                     db.rest();
+                }
+                Err(nomi_llm::LlmError::BrokenToolCall(why)) if cut_off_retries < MAX_CUT_OFF_RETRIES => {
+                    tracing::warn!(%session_id, %agent_session_id, agent = %agent_type, %why, "a tool call arrived broken; asking for it again");
+                    cut_off_retries += 1;
+                    messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: crate::prompts::BROKEN_CALL_RETRY.to_string() }] });
+                    continue 'steps;
                 }
                 Err(e) => return Err(TurnError::LlmCallFailed(e)),
             }
@@ -896,7 +906,7 @@ async fn run_agent_turn_in_reply(
                 tracing::info!(%session_id, %agent_session_id, to_agent = %target_agent, %task, "agent handed off task");
                 return Ok(LoopOutcome::HandOff { target_agent, task });
             }
-            ToolBatchOutcome::Resolved(tool_results) => {
+            ToolBatchOutcome::Resolved(mut tool_results) => {
                 if let Some(stuck) = repeated_failure(agent, &pending_tool_use_blocks, &tool_results, &mut failures) {
                     update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
                     return Err(stuck);
@@ -912,6 +922,10 @@ async fn run_agent_turn_in_reply(
                 let failed = tool_results.iter().any(|r| matches!(r, ContentBlock::ToolResult { is_error: true, .. }));
                 progressing = !failed && calls != last_calls;
                 last_calls = calls;
+                crate::file_copies::leave_out_unchanged(&messages, &mut tool_results);
+                if let Some(reminder) = agent.when_only_looking().and_then(|looking| looking.due(&messages[run_starts_at..])) {
+                    tool_results.push(ContentBlock::Text { text: reminder.to_string() });
+                }
                 messages.push(LlmMessage { role: LlmRole::User, content: tool_results });
             }
         }

@@ -4431,7 +4431,7 @@
       }
     },
     "search_files": {
-      "description": "Find text in the project's files (case-insensitive). Returns path:line: text for each match.",
+      "description": "Find text in the project's files, in capitals or not. Look for several words at once with | between them, like cart|receipt|payment, or use a regular expression. Returns path:line: text for each match.",
       "input_schema": {
         "properties": {
           "path_prefix": {

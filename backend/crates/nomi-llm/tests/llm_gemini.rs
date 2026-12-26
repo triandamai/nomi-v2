@@ -235,23 +235,38 @@ async fn enabling_reasoning_sets_thinking_config_on_the_request() {
 }
 
 #[tokio::test]
-async fn without_reasoning_the_answer_still_has_room_beside_default_thinking() {
-    // Gemini 2.5/3 think even when not asked to, and that counts against maxOutputTokens: a short
-    // call (memory extraction) used to spend its whole limit thinking and come back empty.
+async fn without_reasoning_a_model_stops_thinking_and_one_that_cannot_still_has_room_for_the_answer() {
     let server = MockServer::start().await;
     let sse_body = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+    Mock::given(method("POST"))
+        .and(path_regex(r"^/v1beta/models/gemini-2.5-pro:streamGenerateContent$"))
+        .and(body_string_contains("\"thinkingBudget\":0"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("Budget 0 is invalid. This model only works in thinking mode."))
+        .with_priority(1)
+        .mount(&server)
+        .await;
     Mock::given(method("POST"))
         .and(path_regex(r"^/v1beta/models/.*:streamGenerateContent$"))
         .and(body_string_contains("\"maxOutputTokens\":8292"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .with_priority(2)
         .mount(&server)
         .await;
 
-    let provider = GeminiProvider::new(reqwest::Client::new(), "test-key".to_string(), "gemini-2.5-pro".to_string(), server.uri());
-    let stream = provider.complete_stream(text_request()).await.unwrap();
-    collect_stream(stream).await.unwrap();
-    let sent: serde_json::Value = server.received_requests().await.unwrap()[0].body_json().unwrap();
-    assert!(sent["generationConfig"].get("thinkingConfig").is_none());
+    for model in ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-pro"] {
+        let provider = GeminiProvider::new(reqwest::Client::new(), "test-key".to_string(), model.to_string(), server.uri());
+        collect_stream(provider.complete_stream(text_request()).await.unwrap()).await.unwrap();
+    }
+
+    let sent: Vec<serde_json::Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.body_json::<serde_json::Value>().unwrap()["generationConfig"]["thinkingConfig"].clone())
+        .collect();
+    let off = json!({"thinkingBudget": 0});
+    assert_eq!(sent, [off.clone(), off, json!(null), json!(null)]);
 }
 
 #[tokio::test]

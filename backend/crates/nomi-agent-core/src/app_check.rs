@@ -31,7 +31,7 @@ impl Viewport {
         }
     }
 
-    fn named(self) -> &'static str {
+    pub fn named(self) -> &'static str {
         match self {
             Viewport::Phone => "on a phone",
             Viewport::Desktop => "on a computer",
@@ -44,6 +44,8 @@ pub enum LayoutFault {
     TouchesTheEdge,
     LiesOnTop,
     NoRoom,
+    Twice,
+    BrokenWords,
 }
 
 impl LayoutFault {
@@ -52,6 +54,8 @@ impl LayoutFault {
             LayoutFault::TouchesTheEdge => "something touches the edge of its box, so give that box space inside",
             LayoutFault::LiesOnTop => "one text lies on top of another",
             LayoutFault::NoRoom => "a list has no room left",
+            LayoutFault::Twice => "the same bar is on the page twice, so draw it only in the shared layout",
+            LayoutFault::BrokenWords => "a text has so little room that its words break into letters",
         }
     }
 }
@@ -61,6 +65,8 @@ pub enum PageProblem {
     DoesNotOpen { why: String },
     ScriptError { error: String },
     Empty,
+    NoDesign,
+    Covered { on: Viewport, what: Vec<String> },
     DeadLink { to: String, label: String },
     WiderThanScreen { sticks_out: Vec<String> },
     Layout { fault: LayoutFault, on: Viewport, what: Vec<String> },
@@ -72,6 +78,8 @@ impl PageProblem {
             PageProblem::DoesNotOpen { why } => format!("{path} doesn't open: {why}"),
             PageProblem::ScriptError { error } => format!("{path} has a script error: {error}"),
             PageProblem::Empty => format!("{path} opens but shows nothing"),
+            PageProblem::NoDesign => format!("{path} shows no design at all: the main CSS file isn't loaded. In SvelteKit src/routes/+layout.svelte starts with import './layout.css'"),
+            PageProblem::Covered { on, what } => format!("{path} {}: a button lies under another bar, so nobody can press it: {}", on.named(), what.join("; ")),
             PageProblem::DeadLink { to, label } if label.is_empty() => format!("{path} links to {to}, which isn't there"),
             PageProblem::DeadLink { to, label } => format!("{path} links to {to} (\"{label}\"), which isn't there"),
             PageProblem::WiderThanScreen { sticks_out } if sticks_out.is_empty() => format!("{path} is wider than the screen"),
@@ -89,6 +97,8 @@ impl PageProblem {
             PageProblem::DoesNotOpen { .. } => locale.tf("app_check.does_not_open", &[("page", page)]),
             PageProblem::ScriptError { .. } => locale.tf("app_check.script_error", &[("page", page)]),
             PageProblem::Empty => locale.tf("app_check.empty", &[("page", page)]),
+            PageProblem::NoDesign => locale.tf("app_check.no_design", &[("page", page)]),
+            PageProblem::Covered { .. } => locale.tf("app_check.covered", &[("page", page)]),
             PageProblem::DeadLink { label, .. } if label.is_empty() => locale.tf("app_check.dead_link_without_words", &[("page", page)]),
             PageProblem::DeadLink { label, .. } => locale.tf("app_check.dead_link", &[("page", page), ("link", label)]),
             PageProblem::WiderThanScreen { .. } => locale.tf("app_check.wider_than_screen", &[("page", page)]),
@@ -98,12 +108,17 @@ impl PageProblem {
     }
 }
 
+fn as_png(picture: &[u8], name: String) -> ToolMedia {
+    ToolMedia { media_type: "image/png".to_string(), data: base64::engine::general_purpose::STANDARD.encode(picture), name }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageCheck {
     pub path: String,
     pub title: String,
     pub text: String,
     pub picture: Option<Vec<u8>>,
+    pub picture_on_computer: Option<Vec<u8>>,
     pub problems: Vec<PageProblem>,
 }
 
@@ -112,9 +127,17 @@ impl PageCheck {
         self.problems.is_empty()
     }
 
+    pub fn does_not_open(&self) -> bool {
+        self.problems.iter().any(|problem| matches!(problem, PageProblem::DoesNotOpen { .. }))
+    }
+
     pub fn as_media(&self) -> Option<ToolMedia> {
-        let picture = self.picture.as_ref()?;
-        Some(ToolMedia { media_type: "image/png".to_string(), data: base64::engine::general_purpose::STANDARD.encode(picture), name: format!("{} on screen", self.path) })
+        Some(as_png(self.picture.as_ref()?, format!("{} on screen", self.path)))
+    }
+
+    pub fn on_every_screen(&self) -> impl Iterator<Item = ToolMedia> + '_ {
+        let screens = [(&self.picture, Viewport::Phone), (&self.picture_on_computer, Viewport::Desktop)];
+        screens.into_iter().filter_map(|(picture, on)| Some(as_png(picture.as_ref()?, format!("{} {}", self.path, on.named()))))
     }
 
     fn for_builder(&self) -> String {
@@ -177,6 +200,12 @@ mod tests {
             (PageProblem::DeadLink { to: "/stok".into(), label: "Stok".into() }, "/laporan links to /stok (\"Stok\"), which isn't there", "Tautan \"Stok\" di Laporan belum membuka apa-apa"),
             (PageProblem::DeadLink { to: "/stok".into(), label: String::new() }, "/laporan links to /stok, which isn't there", "Ada tautan di Laporan yang belum membuka apa-apa"),
             (PageProblem::WiderThanScreen { sticks_out: vec!["table.daftar \"Es kopi\"".into()] }, "/laporan is wider than the screen; sticking out: table.daftar \"Es kopi\"", "Laporan lebih lebar dari layar HP"),
+            (PageProblem::NoDesign, "/laporan shows no design at all: the main CSS file isn't loaded. In SvelteKit src/routes/+layout.svelte starts with import './layout.css'", "Laporan tampil tanpa desain"),
+            (
+                PageProblem::Covered { on: Viewport::Phone, what: vec!["button \"Bayar\" under div class=\"lain\"".into()] },
+                "/laporan on a phone: a button lies under another bar, so nobody can press it: button \"Bayar\" under div class=\"lain\"",
+                "Ada tombol di Laporan yang tertutup bagian lain",
+            ),
         ];
         for (problem, builder, person) in problems {
             assert_eq!(problem.for_builder("/laporan"), builder);
@@ -191,6 +220,8 @@ mod tests {
             (LayoutFault::TouchesTheEdge, Viewport::Desktop, "div class=\"flex p-0\" \"Pesanan\"", "/ on a computer: something touches the edge of its box, so give that box space inside: div class=\"flex p-0\" \"Pesanan\"", "space_inside"),
             (LayoutFault::LiesOnTop, Viewport::Phone, "\"Rp 8.000\" and \"Lima potong\"", "/ on a phone: one text lies on top of another: \"Rp 8.000\" and \"Lima potong\"", "crowded_row"),
             (LayoutFault::NoRoom, Viewport::Desktop, "ul class=\"flex\", 17px high", "/ on a computer: a list has no room left: ul class=\"flex\", 17px high", "squeezed_list"),
+            (LayoutFault::Twice, Viewport::Phone, "header \"Kasir Menu\"", "/ on a phone: the same bar is on the page twice, so draw it only in the shared layout: header \"Kasir Menu\"", "one_shell"),
+            (LayoutFault::BrokenWords, Viewport::Phone, "\"Warung Kopi\"", "/ on a phone: a text has so little room that its words break into letters: \"Warung Kopi\"", "room_for_words"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };
