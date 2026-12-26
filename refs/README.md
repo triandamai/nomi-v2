@@ -78,6 +78,7 @@ There is no limit on calls. Agents that can only sign in with OAuth, such as con
 | `src/server/agent-keys.ts` | The keys agents use |
 | `src/server/import-refs.ts` | The import |
 | `src/server/notes.ts` | Notes for Koda; `picture-note.ts` has the question and checks the answer |
+| `src/server/levels.ts` | How strong each design looks, 1 to 3, and why. Koda learns the look of an app from the strongest. `npm run import-levels -- <levels.jsonl>` writes them |
 | `src/server/pictures.ts` | Pictures in a folder, or in an S3-compatible bucket |
 | `src/hooks.server.ts` | The sign-in wall in front of every page and picture |
 | `migrations/` | The database, applied on the first request |
