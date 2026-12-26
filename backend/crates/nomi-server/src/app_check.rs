@@ -240,6 +240,7 @@ fn page_check(look: PageLook, closed: &HashMap<String, String>, seen_on: Viewpor
         picture_in_use: look.picture_in_use,
         picture_in_use_on_computer: look.picture_in_use_on_second,
         products_without_picture: look.without_picture,
+        products_with_picture: look.with_picture,
         problems,
     }
 }
@@ -257,6 +258,8 @@ fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &st
         (LayoutFault::BrokenWords, new(|seen| &seen.broken_words)),
         (LayoutFault::BrokenPrice, new(|seen| &seen.broken_prices)),
         (LayoutFault::OffTheBottom, new(|seen| &seen.off_the_bottom)),
+        (LayoutFault::CutName, new(|seen| &seen.cut_names)),
+        (LayoutFault::WithoutWords, new(|seen| &seen.without_words)),
     ];
     let covered = Some(new(|seen| &seen.covered)).filter(|what| !what.is_empty()).map(|what| PageProblem::Covered { on, what });
     let badly_placed = faults.into_iter().filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what });

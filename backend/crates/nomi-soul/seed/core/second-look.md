@@ -28,6 +28,7 @@ Then, how it looks. Judge this only from the pictures; when you get none, or can
 - empty areas nobody planned, and rows or blocks that are too crowded or not on one line
 - a page that could belong to any business, because nothing on it comes from this person's work
 - how the app shows what is chosen, empty or finished
+- a report of only numbers and tables: its busy hours, its days and its best sellers belong in bars
 
 When the last picture is a design Koda learned from, put the app next to it. The app has to be at least as strong: as much colour, as clear a difference between big and small, letters with as much character. Where the app came out paler, flatter or more careful, that is the first thing to name. Say which part becomes a full area of colour, how big the biggest thing gets, what goes away. Only the strength counts: never ask for its logo, its words or its pictures, and never compare what the two are about.
 

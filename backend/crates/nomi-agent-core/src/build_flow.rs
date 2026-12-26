@@ -297,6 +297,12 @@ mod tests {
     use super::*;
     use chrono::Duration;
 
+    #[test]
+    fn he_hears_about_the_bars_of_a_report_before_he_writes_one() {
+        let guide = nomi_soul::body(nomi_soul::ids::BUILD_FIRST);
+        assert!(guide.contains("TimeBars") && guide.contains("TopBars"), "{guide}");
+    }
+
     fn at(minutes: i64) -> Option<DateTime<Utc>> {
         Some(DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap() + Duration::minutes(minutes))
     }

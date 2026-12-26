@@ -48,6 +48,8 @@ pub enum LayoutFault {
     BrokenWords,
     BrokenPrice,
     OffTheBottom,
+    CutName,
+    WithoutWords,
 }
 
 impl LayoutFault {
@@ -60,6 +62,8 @@ impl LayoutFault {
             LayoutFault::BrokenWords => "a text has so little room that its words break into letters",
             LayoutFault::BrokenPrice => "a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room",
             LayoutFault::OffTheBottom => "a panel starts below the header but is as high as the whole screen, so its button falls off the bottom",
+            LayoutFault::CutName => "a name is cut off with dots, so let it take a second line",
+            LayoutFault::WithoutWords => "the menu shows icons without words, so give every page its word under the icon",
         }
     }
 }
@@ -135,6 +139,7 @@ pub struct PageCheck {
     pub picture_in_use: Option<Vec<u8>>,
     pub picture_in_use_on_computer: Option<Vec<u8>>,
     pub products_without_picture: Vec<String>,
+    pub products_with_picture: usize,
     pub problems: Vec<PageProblem>,
 }
 
@@ -256,6 +261,8 @@ mod tests {
             (LayoutFault::BrokenWords, Viewport::Phone, "\"Warung Kopi\"", "/ on a phone: a text has so little room that its words break into letters: \"Warung Kopi\"", "room_for_words"),
             (LayoutFault::BrokenPrice, Viewport::Phone, "\"Rp 7.000\"", "/ on a phone: a price is broken over two lines, so keep it on one with whitespace-nowrap and give it the room: \"Rp 7.000\"", "whole_price"),
             (LayoutFault::OffTheBottom, Viewport::Desktop, "aside with the button \"Bayar\"", "/ on a computer: a panel starts below the header but is as high as the whole screen, so its button falls off the bottom: aside with the button \"Bayar\"", "whole_panel"),
+            (LayoutFault::CutName, Viewport::Phone, "\"Kopi Susu Gula Aren\"", "/ on a phone: a name is cut off with dots, so let it take a second line: \"Kopi Susu Gula Aren\"", "whole_name"),
+            (LayoutFault::WithoutWords, Viewport::Phone, "nav class=\"flex\"", "/ on a phone: the menu shows icons without words, so give every page its word under the icon: nav class=\"flex\"", "named_menu"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };

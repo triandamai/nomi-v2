@@ -44,6 +44,8 @@ pub struct Layout {
     pub broken_words: Vec<String>,
     pub broken_prices: Vec<String>,
     pub off_the_bottom: Vec<String>,
+    pub cut_names: Vec<String>,
+    pub without_words: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -96,6 +98,7 @@ pub struct PageLook {
     #[serde(skip)]
     pub stuck: bool,
     pub without_picture: Vec<String>,
+    pub with_picture: usize,
     pub missing_pictures: Vec<String>,
     pub unstyled: bool,
     pub links: Vec<PageLink>,
@@ -196,14 +199,22 @@ const LOOK_JS: &str = r#"(async () => {
     const look = (el) => getComputedStyle(el);
     const without_ground = (el) => look(el).backgroundColor === 'rgba(0, 0, 0, 0)' && look(el).backgroundImage === 'none';
     const PRICE = /(?:Rp|IDR|[$€£])\s?\d/g;
+    const LONGEST_INITIALS = 2;
+    const PRODUCT_ICON = 28;
     const products = new Map();
     for (const el of document.querySelectorAll('button, a[href]')) {
         const box = el.getBoundingClientRect();
         if (box.width < 96 || box.height < 64 || (el.innerText.match(PRICE) || []).length !== 1) continue;
         products.set(el.className, [...(products.get(el.className) || []), el]);
     }
+    const called = (el) => {
+        const lines = el.innerText.split('\n').map((line) => line.split(PRICE)[0].trim()).filter(Boolean);
+        return (lines.find((line) => line.length > LONGEST_INITIALS) ?? lines[0] ?? '').slice(0, 40);
+    };
     const pictured = (el) => [el, ...el.querySelectorAll('*')].some((part) => part.matches('img, picture, video, canvas') || look(part).backgroundImage.includes('url('));
-    const plain_products = [...products.values()].filter((same) => same.length >= 3 && !same.some(pictured)).flat();
+    const finished = (el) => pictured(el) || [...el.querySelectorAll('svg')].some((icon) => icon.getBoundingClientRect().width >= PRODUCT_ICON);
+    const lists = [...products.values()].filter((same) => same.length >= 3).map((same) => ({ same, shown_off: same.filter(pictured) }));
+    const plain_products = lists.flatMap(({ same, shown_off }) => (shown_off.length ? same.filter((el) => !finished(el)) : same));
     const not_there = [...document.images].filter((img) => shown(img) && img.complete && img.naturalWidth === 0 && img.currentSrc).map((img) => {
         const { origin, pathname } = new URL(img.currentSrc);
         return origin === location.origin ? pathname : origin + pathname;
@@ -220,7 +231,8 @@ const LOOK_JS: &str = r#"(async () => {
         sticks_out: deepest.slice(0, 3).map(name),
         links: [...links].slice(0, 40).map(([to, label]) => ({ to, label })),
         landed_on: location.pathname,
-        without_picture: plain_products.slice(0, 3).map((el) => el.innerText.trim().split('\n')[0].split(PRICE)[0].trim().slice(0, 40)),
+        with_picture: lists.reduce((all, { shown_off }) => all + shown_off.length, 0),
+        without_picture: plain_products.slice(0, 8).map(called),
         missing_pictures: [...new Set(not_there)].slice(0, 8),
         unstyled: words.length > 0 && without_ground(document.documentElement) && without_ground(document.body) && [document.body, ...words].every((el) => look(el).fontFamily === plain),
         asks_to_sign_in: fields.some((el) => el.type === 'password') || (fields.length <= 3 && fields.some(forAnAccount) && read().length < 600),
@@ -670,6 +682,52 @@ mod tests {
         .await;
         let Some(looks) = visit(&server, &["/polos", "/foto", "/laporan"], 0).await else { return };
         assert_eq!(looks.iter().map(|look| look.without_picture.clone()).collect::<Vec<_>>(), [vec!["Kopi", "Teh", "Roti"], vec![], vec![]]);
+        assert_eq!(looks.iter().map(|look| look.with_picture).collect::<Vec<_>>(), [0, 3, 0]);
+    }
+
+    #[tokio::test]
+    async fn the_products_left_without_a_picture_are_named_when_the_others_have_one() {
+        let photo = "<img alt='' style='width:120px;height:60px' src='data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='>";
+        let icon = |wide: u8| format!("<svg width='{wide}' height='{wide}'><circle r='4'/></svg>");
+        let tile = |inside: &str, name: &str| format!("<button class='petak' style='width:160px;height:120px'>{inside}<b>{name}</b> Rp 7.000</button>");
+        let page = |third: &str| format!("{KASIR}{}{}{}{}", tile(photo, "Kopi"), tile(photo, "Teh"), tile(third, "Roti"), tile(third, "Air"));
+        let server = app(&[("/huruf", 200, &page("<p>RO</p>")), ("/tambah", 200, &page(&icon(16))), ("/ikon", 200, &page(&icon(40)))]).await;
+        let Some(looks) = visit(&server, &["/huruf", "/tambah", "/ikon"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.without_picture.clone()).collect::<Vec<_>>(), [vec!["Roti", "Air"], vec!["Roti", "Air"], vec![]], "an icon of the product finishes a tile, the plus on its button doesn't");
+        assert_eq!(looks[0].with_picture, 2);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_cut_off_is_seen() {
+        let row = |style: &str, name: &str| format!("<div style='display:flex;width:170px'><p style='flex:1;min-width:0;{style}'>{name}</p><b style='flex-shrink:0'>Rp 48.000</b></div>");
+        let dots = "overflow:hidden;white-space:nowrap;text-overflow:ellipsis";
+        let two_lines = "overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2";
+        let server = app(&[
+            ("/potong", 200, &format!("{KASIR}{}{}", row(dots, "Kopi Susu Gula Aren"), row(two_lines, "Roti Bakar Cokelat Keju Susu Spesial"))),
+            ("/utuh", 200, &format!("{KASIR}{}{}", row("", "Kopi Susu Gula Aren"), row(dots, "Teh Tarik"))),
+            ("/lain", 200, &format!("{KASIR}{}{}", row(dots, "Espresso dengan susu segar dan gula aren cair pilihan dari Lampung"), row(dots, "siti.rahayu.warungkopi@contoh.id"))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/potong", "/utuh", "/lain"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.cut_names.clone()).collect::<Vec<_>>(), [vec!["\"Kopi Susu Gula Aren\"", "\"Roti Bakar Cokelat Keju Susu Spesial\""], vec![], vec![]], "a long description or an address may end in dots");
+    }
+
+    #[tokio::test]
+    async fn a_phone_menu_of_icons_without_words_is_seen() {
+        let icon = "<svg width='20' height='20'><circle r='4'/></svg>";
+        let menu = |word: &str| format!("{KASIR}<style>@media (max-width:640px){{.sembunyi{{display:none}}}}</style><nav><a href='/' aria-label='Kasir'>{icon}{word}</a><a href='/laporan' aria-label='Laporan'>{icon}{word}</a></nav>");
+        let pages = "<nav><a href='?hal=1' aria-label='Sebelumnya'>‹</a><a href='?hal=3' aria-label='Berikutnya'>›</a></nav>".replace('‹', icon).replace('›', icon);
+        let elsewhere = format!("<footer><nav><a href='/wa'>{icon}</a><a href='/ig'>{icon}</a></nav></footer>");
+        let server = app(&[
+            ("/ikon", 200, &menu("<span class='sembunyi'>Halaman</span>")),
+            ("/kata", 200, &menu("<span>Halaman</span>")),
+            ("/lain", 200, &format!("{KASIR}{pages}{elsewhere}")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/ikon", "/kata", "/lain"], 0).await else { return };
+        let bare: Vec<usize> = looks.iter().map(|look| look.layout.without_words.len()).collect();
+        assert_eq!(bare, [1, 0, 0], "{looks:#?}");
+        assert!(looks[0].layout.without_words[0].starts_with("nav") && looks[0].layout_on_second.without_words.is_empty(), "{:?}", looks[0].layout.without_words);
     }
 
     #[tokio::test]

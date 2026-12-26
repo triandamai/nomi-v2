@@ -8,6 +8,8 @@
     const LETTERS_LEFT = 3;
     const SHORTEST_NAME = 5;
     const LONGEST_LABEL = 24;
+    const LONGEST_NAME = 40;
+    const WIDEST_PHONE = 640;
     const PRICES = /(?:Rp|IDR|[$€£])\s?\d[\d.,]*/g;
     const MOST_OF_THE_SCREEN = 0.6;
     const TOP_OF_THE_SCREEN = 0.3;
@@ -161,6 +163,20 @@
         return button ? [`${kind(panel)} with the button "${short(button.innerText.replace(PRICES, ''))}"`] : [];
     });
 
+    const cut_off = (el) => {
+        const { textOverflow, overflowX, webkitLineClamp } = css(el);
+        const on_one_line = textOverflow === 'ellipsis' && overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1;
+        return on_one_line || (webkitLineClamp !== 'none' && overflowX !== 'visible' && el.scrollHeight > el.clientHeight + 1);
+    };
+    const is_a_name = (text) => text.length <= LONGEST_NAME && text.includes(' ');
+    const cut_names = new Set([...document.body.querySelectorAll('*')].filter((el) => !el.matches(FIELDS) && shown(el) && cut_off(el)).map((el) => el.innerText.trim().replace(/\s+/g, ' ')).filter(is_a_name).map((name) => `"${name}"`));
+
+    const without_words = innerWidth > WIDEST_PHONE ? [] : [...document.querySelectorAll('nav')].filter((el) => {
+        if (!shown(el) || el.closest('footer')) return false;
+        const wordless = [...el.querySelectorAll('a[href]')].filter((link) => shown(link) && !link.innerText.trim());
+        return new Set(wordless.map((link) => link.pathname)).size > 1;
+    });
+
     const leads_to = (el) => [...el.querySelectorAll('a[href]')].map((link) => link.href).join(' ');
     const bars = [...document.querySelectorAll('header, nav')].filter((el) => shown(el) && !el.closest('footer') && el.querySelectorAll('a[href]').length > 1);
     const again = bars.filter((el, at) => bars.slice(0, at).some((other) => other.tagName === el.tagName && !other.contains(el) && leads_to(other) === leads_to(el)));
@@ -174,6 +190,8 @@
         on_the_edge: [...edges.values()].slice(0, MOST_NAMED),
         on_each_other: [...overlaps].slice(0, MOST_NAMED),
         off_the_bottom: off_the_bottom.slice(0, MOST_NAMED),
+        cut_names: [...cut_names].slice(0, MOST_NAMED),
+        without_words: without_words.slice(0, MOST_NAMED).map(named),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
     };
 })()

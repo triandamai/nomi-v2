@@ -47,6 +47,13 @@ The list counts only when there is no approved design.
   </Card.Root>
   ```
 - **Rows:** `min-w-0 flex-1` on the text, `shrink-0` on the price and the controls, `tabular-nums` on every number people compare.
+- **A report** opens with its largest number. Then bars show when it happened and what sold most, before any table. Give every hour and every day its place, also the ones with nothing, and before the first sale say in words what will stand there. A comparison with yesterday says more than one more box with a number.
+  ```svelte
+  import { TimeBars, TopBars } from '#lib/components/ui/bars/index.ts';
+
+  <TimeBars label="Penjualan per jam" bars={hours.map((h) => ({ label: h.hour, value: h.total, says: rupiah(h.total) }))} />
+  <TopBars label="Menu terlaris" bars={best.map((m) => ({ label: m.name, value: m.sold, says: `${m.sold}×` }))} />
+  ```
 - **Phones:** `min-h-11` on what people tap, `text-base` in fields so the screen doesn't zoom, `100dvh` instead of `100vh`, and `env(safe-area-inset-bottom)` under a bar that is fixed to the bottom.
 - **Every page has its empty, loading and error state.** Empty says what belongs there and offers the first action. Loading shows rows shaped like the content. An error says what happened and the smallest next step.
 - **Stand still first, then move.** When the page is right without motion, make every tab, slider, switch and fold-out really work, also from the keyboard and without the page jumping. Then hover, press and focus: named properties (never `transition: all`), the focus ring at once, nothing that moves under `prefers-reduced-motion: reduce`. CSS does this; don't add an animation library.

@@ -100,6 +100,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "7beceb843f467be1c168bbd2fcc868b8b0ddd3c1f16a977073fa43aef3a61b83",
         "8497d2d7a184f17ca653c1773e8a267036bc1fad17162536c4f5f4231e32cf37",
         "523d161d7bf14f200f3438d83ed28f1d67c86a62222d02db659b68f61b3a2612",
+        "db77f0d7b58794c53c6794bf5aff41bd87c2f652fbd466112a56c5d6132e72d3",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -158,6 +159,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
         "ff598cd954212a50190d49cd3adb62e8f1e1d5e3a4c079297869e0a2acba5497",
         "480e49987bd0fd485c7a19ae1e47b98ea3f64870ec5ecabd3fd31e8e16e63698",
+        "96e49dd38679030326b94ec419daaa9e113c0bd9df3aef2b7c9a60592a0f1d76",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

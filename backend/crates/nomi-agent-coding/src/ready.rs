@@ -38,6 +38,7 @@ const LONGEST_WAIT_FOR_PICTURES: Duration = Duration::from_secs(60);
 const EMPTY_FRONT_PAGE: &str = "Not yet: the app opens on /, and that is still the empty starter page, so that is all the person would see. Put the page they use most there, or send them on to it from there, then call build_ready again.";
 const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, its buttons were tried to the end without saving anything, the code was read, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
 const PRODUCTS_WITHOUT_PICTURE: &str = "people choose products here and none of them shows a picture: {names}. Ask for them now with make_pictures, one of exactly each product, put each on its own tile, and keep the example list as long as there are pictures";
+const PRODUCTS_LEFT_WITHOUT_PICTURE: &str = "{count} products show a picture and these don't: {names}. Take the ones you made up yourself out of the example list, also where it is already saved. For one the person named, ask for its picture with make_pictures. When none are left, its tile gets a large icon of what it is, never letters";
 const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
 
@@ -225,6 +226,18 @@ fn listed(intro: &str, problems: &[String]) -> String {
     format!("{intro}\n{}", problems.iter().map(|problem| format!("- {problem}")).collect::<Vec<_>>().join("\n"))
 }
 
+fn each_once<'a>(problems: Vec<(&'a str, &'a PageProblem)>) -> Vec<(&'a str, &'a PageProblem)> {
+    let mut said: Vec<&PageProblem> = Vec::new();
+    problems
+        .into_iter()
+        .filter(|(_, problem)| {
+            let new = !said.contains(problem);
+            said.push(problem);
+            new
+        })
+        .collect()
+}
+
 fn named_for_the_person(app: &AppCheck, pages: &[BuiltPage], locale: Locale) -> Vec<String> {
     let mut named: Vec<String> = Vec::new();
     for page in &app.pages {
@@ -241,8 +254,13 @@ fn named_for_the_person(app: &AppCheck, pages: &[BuiltPage], locale: Locale) -> 
 
 async fn products_without_picture(conn: &mut PgConnection, ctx: &ToolContext<'_>, standing: &Standing, app: &AppCheck) -> Result<Option<String>, sqlx::Error> {
     let Some(page) = app.pages.iter().find(|page| standing.first && !page.products_without_picture.is_empty()) else { return Ok(None) };
+    let names = page.products_without_picture.join(", ");
+    if page.products_with_picture > 0 {
+        let said = PRODUCTS_LEFT_WITHOUT_PICTURE.replace("{count}", &page.products_with_picture.to_string()).replace("{names}", &names);
+        return Ok(Some(format!("{}: {said}", page.path)));
+    }
     let may_be_asked_for = pictures::could_still_be_asked_for(conn, standing.id, ctx.session_id, ctx.user_id).await?;
-    Ok(may_be_asked_for.then(|| format!("{}: {}", page.path, PRODUCTS_WITHOUT_PICTURE.replace("{names}", &page.products_without_picture.join(", ")))))
+    Ok(may_be_asked_for.then(|| format!("{}: {}", page.path, PRODUCTS_WITHOUT_PICTURE.replace("{names}", &names))))
 }
 
 impl Gate<'_> {
@@ -266,7 +284,7 @@ impl Gate<'_> {
         let without_picture = products_without_picture(conn, ctx, standing, &app).await.map_err(|e| e.to_string())?;
         let in_the_code = app.code_mistakes.iter().take(MOST_LINES).map(|mistake| format!("In the code, {mistake}"));
         let on_the_pages = |problems: Vec<(&str, &PageProblem)>| problems.into_iter().map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect::<Vec<_>>();
-        let found: Vec<String> = on_the_pages(broken).into_iter().chain(without_picture).chain(in_the_code).chain(on_the_pages(layout)).chain(once_in_use.into_iter().take(MOST_LINES)).collect();
+        let found: Vec<String> = on_the_pages(broken).into_iter().chain(without_picture).chain(in_the_code).chain(on_the_pages(each_once(layout))).chain(once_in_use.into_iter().take(MOST_LINES)).collect();
         let sent_back = rounds.sends_back(&found, works);
         rounds.note(conn, LookedBy::Browser, &found, sent_back).await.map_err(|e| e.to_string())?;
         if sent_back {

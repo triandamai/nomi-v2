@@ -480,6 +480,27 @@ async fn iris_looks_once_when_nothing_is_left_to_say_or_it_is_a_later_version(po
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn products_left_without_a_picture_next_to_others_are_sent_back_even_when_none_are_left(pool: PgPool) {
+    let mut till = till_without_pictures();
+    till.pages[0].products_with_picture = 8;
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(till, 2)).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let refused = build.says_ready(turn, &says("OK")).await.unwrap_err();
+    assert!(refused.contains("/menu: 8 products show a picture and these don't: Es kopi susu, Roti bakar") && refused.contains("out of the example list"), "{refused}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_mistake_in_the_menu_of_every_page_is_said_once(pool: PgPool) {
+    let bare = PageProblem::Layout { fault: LayoutFault::WithoutWords, on: Viewport::Phone, what: vec!["nav \"Menu\"".into()] };
+    let mut every_page = app(vec![bare.clone()]);
+    every_page.pages[1].problems = vec![bare];
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(every_page, 2)).await;
+    let turn = build.asks("Bikin web kasir buat warung kopi").await;
+    let refused = build.says_ready(turn, &says("OK")).await.unwrap_err();
+    assert_eq!(refused.matches("icons without words").count(), 1, "{refused}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_till_without_pictures_is_sent_back_once_and_only_when_they_can_be_made(pool: PgPool) {
     let (build, _) = Build::opening(&pool, std::iter::repeat_n(till_without_pictures(), 6)).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
