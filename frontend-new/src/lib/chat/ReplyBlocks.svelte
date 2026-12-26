@@ -14,6 +14,7 @@
 	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
 	import DataViewCard from '$lib/ui/blocks/DataViewCard.svelte';
 	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
+	import PictureLine from '$lib/chat/build/PictureLine.svelte';
 	import MediaBlock, { type MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
 	import MessageArtifactCard from '$lib/ui/blocks/MessageArtifactCard.svelte';
 	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
@@ -356,6 +357,8 @@
 				<CodeDiffCard kind="shell" command={block.command} output={block.output} exitCode={block.exitCode} cwd={block.cwd} />
 			{:else if block.kind === 'sources'}
 				<MediaBlock kind="sources" sources={block.sources} onOpenFile={onOpenSourceFile} />
+			{:else if block.kind === 'pictures'}
+				<PictureLine pictures={block.pictures} />
 			{:else if block.kind === 'image'}
 				<MediaBlock kind="image" images={[{ url: block.url, aspect: block.aspect }]} />
 			{:else if block.kind === 'voice'}

@@ -20,6 +20,26 @@ describe('reply blocks', () => {
 		expect(block).toMatchObject({ questions: [{ helper: 'Decides whether it needs accounts.', options: [{ title: 'Only me', recommended: true }, { title: 'A team' }] }] });
 	});
 
+	it('shows the pictures Koda is making, each with how far it is', () => {
+		const pictures = [
+			{ path: 'static/images/bar kopi.jpg', alt: 'Meja bar Kopi Teduh', shape: '16:9', state: 'made' },
+			{ path: 'static/images/es-kopi.jpg', alt: 'Es kopi susu', shape: '4:5', state: 'waiting' },
+			{ path: 'static/images/teh.jpg', alt: 'Teh tarik', shape: '4:5', state: 'failed' },
+			{ alt: 'Tanpa tempat' },
+		];
+		expect(replyBlocks(reply([{ kind: 'app_pictures', project_id: 'p1', batch_id: 'b1', pictures }]), { language: 'id' })).toEqual([
+			{
+				kind: 'pictures',
+				key: 'm1-0',
+				pictures: [
+					{ url: '/projects/p1/pictures/static/images/bar%20kopi.jpg', alt: 'Meja bar Kopi Teduh', state: 'made' },
+					{ url: '/projects/p1/pictures/static/images/es-kopi.jpg', alt: 'Es kopi susu', state: 'waiting' },
+					{ url: '/projects/p1/pictures/static/images/teh.jpg', alt: 'Teh tarik', state: 'failed' },
+				],
+			},
+		]);
+	});
+
 	it('shows a project made from the chat, a web app unless it says otherwise', () => {
 		const made = replyBlocks(reply([{ kind: 'project_link', project_id: 'p1', session_id: 's1', name: 'Booking page' }, { kind: 'project_link', project_id: 'p2', session_id: 's2', name: 'Pitch deck', project_type: 'presentation' }]), { language: 'en' });
 		expect(made).toEqual([

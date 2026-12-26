@@ -65,6 +65,16 @@ describe('PublishDialog', () => {
 		expect(publish).toHaveBeenCalledExactlyOnceWith(['category', 'orders', 'product']);
 	});
 
+	it('says how many pictures are still examples, and stays quiet when none are', async () => {
+		await draw({}, [{ ...safe, example_pictures: 3 }]);
+		await expect.element(page.getByText('3 pictures are still examples made by Nomi')).toBeVisible();
+		await expect.element(button('Publish')).toBeEnabled();
+		document.body.replaceChildren();
+		await draw({}, [{ ...safe, example_pictures: 0 }]);
+		await expect.element(button('Publish')).toBeEnabled();
+		await expect.element(page.getByText(/still examples/)).not.toBeInTheDocument();
+	});
+
 	it('what a table needs is ticked and unticked with it', async () => {
 		await draw();
 		await page.getByText('category', { exact: true }).click();

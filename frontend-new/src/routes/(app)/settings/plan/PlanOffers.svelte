@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Folder, Gauge, Globe, Layers, UserPlus, Users } from '@lucide/svelte';
+	import { Check, Folder, Gauge, Globe, Image, Layers, UserPlus, Users } from '@lucide/svelte';
 	import { settingsAction } from '$lib/settings/action';
 	import { m } from '$lib/paraglide/messages';
 	import type { PlanOffer, PlansForUser, PlanTerm } from '$lib/adapters/api';
@@ -16,7 +16,7 @@
 	type Props = { offers: PlansForUser; plans: PlanOffer[]; terms: PlanTerm[]; onpick: (plan: PlanOffer, months: string) => void };
 	let { offers, plans, terms, onpick }: Props = $props();
 
-	const ICONS: Record<PlanLine['kind'], typeof Check> = { tokens: Gauge, projects: Layers, storage: Folder, people: Users, crew: UserPlus, domain: Globe, extra: Check };
+	const ICONS: Record<PlanLine['kind'], typeof Check> = { tokens: Gauge, pictures: Image, projects: Layers, storage: Folder, people: Users, crew: UserPlus, domain: Globe, extra: Check };
 	const CREWS: CrewId[][] = [['nomi'], ['koda', 'nomi', 'sora'], ['dana', 'koda', 'nomi', 'sora', 'kala']];
 	const ONE_MONTH: PlanTerm = { id: 'month', months: 1, discount_percent: 0 };
 

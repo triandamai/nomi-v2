@@ -72,6 +72,19 @@ describe('tools', () => {
 		expect(await actions.saveVoice(wrong.event)).toMatchObject({ status: 400 });
 	});
 
+	it('saves which model makes the pictures, and its key', async () => {
+		const { api, event: saving } = event({ model: 'meta/muse-image-2', api_key: 'or-new' }, () => new Response(null, { status: 204 }));
+		expect(await actions.savePictures(saving)).toMatchObject({ action: 'savePictures', ok: true });
+		expect(api.calls[0]).toMatchObject({
+			method: 'PUT',
+			url: 'http://api.test/api/admin/tools/generate_image/settings',
+			body: { model: 'meta/muse-image-2', api_key: 'or-new', clear_api_key: false },
+		});
+		const forgetting = event({ model: 'meta/muse-image-2', api_key: '', clear_api_key: 'on' }, () => new Response(null, { status: 204 }));
+		await actions.savePictures(forgetting.event);
+		expect(forgetting.api.calls[0].body).toEqual({ model: 'meta/muse-image-2', api_key: null, clear_api_key: true });
+	});
+
 	it('tries web search with a question and shows what came back', async () => {
 		const { api, event: testing } = event({ query: 'harga cabai hari ini' }, () => json({ ok: true, provider: 'tavily', results: [{ title: 'Harga', url: 'https://x.id', snippet: '…' }], error: null }));
 		expect(await actions.testSearch(testing)).toMatchObject({ action: 'testSearch', ok: true, data: { ok: true, results: [{ title: 'Harga' }] } });

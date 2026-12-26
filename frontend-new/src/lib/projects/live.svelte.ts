@@ -51,6 +51,7 @@ export class ProjectLive {
 	#deployListeners = new Set<(event: string) => void>();
 	#sandboxListeners = new Set<(phase: string) => void>();
 	#previewListeners = new Set<(event: PreviewReadyEvent) => void>();
+	#pictureListeners = new Set<(id: string) => void>();
 	#followSyncListeners = new Set<() => void>();
 
 	constructor(projectId: string, openSocket: (url: string) => LinkSocket = (url) => new WebSocket(url)) {
@@ -67,6 +68,7 @@ export class ProjectLive {
 					this.#sendWhere();
 					for (const listener of this.#deployListeners) listener('');
 					for (const listener of this.#sandboxListeners) listener('');
+					for (const listener of this.#pictureListeners) listener('');
 				},
 				message: (data) => this.#handle(String(data)),
 				lost: () => {},
@@ -118,6 +120,11 @@ export class ProjectLive {
 		return () => this.#previewListeners.delete(listener);
 	}
 
+	onPictureChange(listener: (id: string) => void): () => void {
+		this.#pictureListeners.add(listener);
+		return () => this.#pictureListeners.delete(listener);
+	}
+
 	onFollowSyncRequest(listener: () => void): () => void {
 		this.#followSyncListeners.add(listener);
 		return () => this.#followSyncListeners.delete(listener);
@@ -159,6 +166,7 @@ export class ProjectLive {
 	#handle(data: string) {
 		let event: {
 			kind?: string;
+			id?: string;
 			user_id?: string;
 			target_user_id?: string;
 			name?: string;
@@ -178,6 +186,7 @@ export class ProjectLive {
 		if (answered) for (const listener of this.#previewListeners) listener(answered);
 		if (event.kind === 'PresenceChanged' && event.user_id !== this.me) void this.refresh();
 		if (event.kind === 'DeployChanged') for (const listener of this.#deployListeners) listener(typeof event.event === 'string' ? event.event : '');
+		if (event.kind === 'PictureChanged') for (const listener of this.#pictureListeners) listener(typeof event.id === 'string' ? event.id : '');
 		if (event.kind === 'SandboxChanged') {
 			const phase = typeof event.phase === 'string' ? event.phase : '';
 			for (const listener of this.#sandboxListeners) listener(phase);

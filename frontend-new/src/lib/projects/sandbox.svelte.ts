@@ -13,6 +13,8 @@ import { appendOutput, capLog } from './terminal';
 const BEAT_MS = 20_000;
 /** The backend's phases for a sandbox that isn't running or on its way up: opening the workspace wakes it. */
 const AT_REST = ['idle', 'stopped', 'stopping'];
+const RESTARTS = 2;
+const STAYS_UP_MS = 60_000;
 
 export class SandboxRuntime {
 	phase = $state<SandboxPhase>('loading');
@@ -35,6 +37,10 @@ export class SandboxRuntime {
 	#reading = false;
 	#timers: ReturnType<typeof setInterval>[] = [];
 	#unlisten: (() => void) | null = null;
+	#opened = false;
+	#restarts = 0;
+	#refused = false;
+	#upSince: number | null = null;
 
 	constructor(projectId: string) {
 		this.#base = `/projects/${encodeURIComponent(projectId)}/sandbox`;
@@ -45,13 +51,17 @@ export class SandboxRuntime {
 		this.#started = true;
 		void this.#beat();
 		this.#timers = [setInterval(() => void this.#beat(), BEAT_MS)];
+		document.addEventListener('visibilitychange', this.#lookedAtAgain);
 		const status = await this.#refresh();
 		// Nothing to preview until the crew's first build: the reads below start it once there is.
 		if (status?.preview_ready === false) {
 			this.#awaitingBuild = true;
+			this.#opened = true;
 			return;
 		}
 		if (status) await this.#wake(status);
+		this.#opened = true;
+		await this.#keepUp();
 	}
 
 	/**
@@ -85,17 +95,41 @@ export class SandboxRuntime {
 		this.#started = false;
 		for (const timer of this.#timers) clearInterval(timer);
 		this.#timers = [];
+		document.removeEventListener('visibilitychange', this.#lookedAtAgain);
 		this.#unlisten?.();
 		this.#unlisten = null;
 	}
 
-	/** Starts the sandbox again after it failed. */
 	async retry() {
 		if (!this.#started) return;
+		this.#restarts = 0;
+		this.#refused = false;
+		await this.#startAgain();
+	}
+
+	async #startAgain() {
 		this.error = null;
 		this.phase = 'waking';
 		await this.#command('start');
 	}
+
+	async #keepUp() {
+		if (!this.#started || this.#asked || this.#awaitingBuild) return;
+		if (this.phase === 'running') {
+			this.#upSince ??= Date.now();
+			return;
+		}
+		if (this.#upSince !== null && Date.now() - this.#upSince >= STAYS_UP_MS) this.#restarts = 0;
+		if (this.phase !== 'stopped' && this.phase !== 'failed') return;
+		this.#upSince = null;
+		if (this.#refused || this.#restarts >= RESTARTS || document.hidden) return;
+		this.#restarts += 1;
+		await this.#startAgain();
+	}
+
+	#lookedAtAgain = () => {
+		if (!document.hidden) void this.#keepUp();
+	};
 
 	async #command(action: 'start' | 'stop') {
 		this.#asked = action === 'start';
@@ -104,6 +138,8 @@ export class SandboxRuntime {
 		if (!response?.ok) {
 			this.phase = 'failed';
 			this.error = response ? (await response.text()).trim() : '';
+			this.#asked = false;
+			this.#refused = response !== null && response.status < 500;
 			return;
 		}
 		await this.#refresh();
@@ -131,7 +167,7 @@ export class SandboxRuntime {
 		if (this.#awaitingBuild && status.preview_ready !== false) {
 			this.#awaitingBuild = false;
 			await this.#wake(status);
-		}
+		} else if (this.#opened) await this.#keepUp();
 		return status;
 	}
 

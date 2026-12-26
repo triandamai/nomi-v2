@@ -33,6 +33,13 @@ describe('plan cards', () => {
 		expect(planIncludes(pro).map((line) => line.text)).toEqual(['1.6M tokens a month', '15 projects', '2 GB of storage', '5 people per workspace', '5 crew of your own', 'Your own domain', 'The whole crew']);
 	});
 
+	it('says how many pictures a month come with a plan, right after its tokens', () => {
+		const lines = (monthly_pictures?: number) => planIncludes({ ...pro, monthly_pictures }).map((line) => line.text);
+		expect(lines(100).slice(0, 3)).toEqual(['1.6M tokens a month', '100 AI pictures a month', '15 projects']);
+		expect(lines(1)).toContain('1 AI picture a month');
+		for (const none of [lines(0), lines()]) expect(none.join()).not.toContain('picture');
+	});
+
 	it('leaves out what a small plan doesn’t have, and says what has no limit', () => {
 		const repeated = { ...pro, features: ['The whole crew', 'The whole crew'] };
 		expect(planIncludes(repeated).map((line) => line.key)).toContain('0:The whole crew');

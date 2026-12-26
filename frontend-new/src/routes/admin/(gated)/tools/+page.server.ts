@@ -71,6 +71,15 @@ export const actions: Actions = {
 		});
 	},
 
+	savePictures: async (event) => {
+		const form = await event.request.formData();
+		return act(event, 'savePictures', '/api/admin/tools/generate_image/settings', 'PUT', {
+			model: field(form, 'model'),
+			api_key: field(form, 'api_key') || null,
+			clear_api_key: form.get('clear_api_key') === 'on',
+		});
+	},
+
 	testSearch: async (event) => {
 		const query = field(await event.request.formData(), 'query');
 		return act<SearchTest>(event, 'testSearch', '/api/admin/tools/web_search/test', 'POST', { query: query || null });
