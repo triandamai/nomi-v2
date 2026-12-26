@@ -1325,7 +1325,7 @@
 									compact
 									images={[
 										{ url: '/redesign/thumb-kopi-pos.jpg', alt: 'Meja bar Kopi Senja', state: 'made' },
-										{ url: '/redesign/thumb-atelier-nusa.jpg', alt: 'Kain tenun di atas meja', state: 'made' },
+										{ url: '/redesign/thumb-bima-portfolio.jpg', alt: 'Halaman depan portofolio Bima', state: 'made' },
 										{ url: '', alt: 'Es kopi susu gula aren', state: 'waiting' },
 										{ url: '', alt: 'Croissant hangat', state: 'failed' },
 									]}

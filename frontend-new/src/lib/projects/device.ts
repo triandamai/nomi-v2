@@ -19,7 +19,8 @@ export function wantsDevice(url: URL): boolean {
 	return /^\/projects\/[^/]+\/?$/.test(url.pathname) && url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE;
 }
 
-export const runsOnDevice = ({ asked, sandbox, stack, phone }: { asked: boolean; sandbox: boolean; stack: string; phone: boolean }) => asked || (!sandbox && stack !== 'static' && !phone);
+export const runsOnDevice = ({ asked, sandbox, stack, phone, built = true }: { asked: boolean; sandbox: boolean; stack: string; phone: boolean; built?: boolean }) =>
+	asked || (built && !sandbox && stack !== 'static' && !phone);
 
 /** The backend paths the device runtime may reach through the workspace (nothing else is proxied). */
 export const DEVICE_PATHS = /^(snapshot|manifest|files\/.+|runtime|runtime\/check|runtime\/runs\/[\w-]+|relay\/preview)$/;

@@ -64,6 +64,21 @@ describe('a project’s workspace', () => {
 		expect(Boolean(event.locals.isolated)).toBe(runs);
 	});
 
+	it.each([
+		[{ status: 'planning', version: 0 }, false],
+		[{ status: 'building', version: 0 }, false],
+		[{ status: 'building', version: 1 }, true],
+		[{ status: 'ready', version: 0 }, true],
+	])('opens a project without starting it until there is something to run (%o)', async (made, runs) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [{ path: 'package.json' }], stack: 'sveltekit', ...made });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect((await load(event as never)) as object).toMatchObject({ deviceRun: runs });
+		expect(Boolean(event.locals.isolated)).toBe(runs);
+	});
+
 	it('opens a presentation in Presentation Studio, with its chat and its newest deck', async () => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Pitch deck', kind: 'presentation', session_id: 's1', files: [], stack: 'static' });

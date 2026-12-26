@@ -53,7 +53,8 @@ export const load: PageServerLoad = async (event) => {
 	const { headers } = event.request;
 	const phone = looksLikePhone(headers.get('user-agent') ?? '', headers.get('sec-ch-ua-mobile'));
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
-	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: loaded.project.stack, phone });
+	const built = loaded.project.version !== 0 || loaded.project.status === 'ready';
+	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: loaded.project.stack, phone, built });
 	event.locals.isolated = deviceRun;
 	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
 };

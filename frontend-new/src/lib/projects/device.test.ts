@@ -13,6 +13,10 @@ describe('where an app runs', () => {
 	it('needs nothing running for a site of plain files', () => {
 		expect(runsOnDevice({ ...app, stack: 'static' })).toBe(false);
 	});
+	it('waits for a first version, so a new project has nothing to start', () => {
+		expect(runsOnDevice({ ...app, built: false })).toBe(false);
+		expect(runsOnDevice({ ...app, built: false, asked: true })).toBe(true);
+	});
 	it('never on a phone, which can’t run it', () => {
 		expect(runsOnDevice({ ...app, phone: true })).toBe(false);
 	});
