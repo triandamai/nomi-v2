@@ -15,6 +15,7 @@
 
 use std::collections::HashSet;
 
+use crate::design_library::is_to_learn_from;
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 
 use crate::file_copies::{self, Copies, Place};
@@ -47,7 +48,7 @@ pub fn conversation_chars(messages: &[LlmMessage]) -> usize {
             ContentBlock::ToolResult { content, .. } => content.len(),
             ContentBlock::ToolUse { input, .. } => input.to_string().len(),
             ContentBlock::Thinking { text, .. } => text.len(),
-            ContentBlock::Media { data, .. } => data.len().min(40_000),
+            ContentBlock::Media { data, name, .. } => data.len().min(if is_to_learn_from(name) { 4_000 } else { 40_000 }),
         })
         .sum()
 }
@@ -79,6 +80,9 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
             }
             for block in &mut message.content {
                 if let ContentBlock::Media { name, .. } = block {
+                    if is_to_learn_from(name) {
+                        continue;
+                    }
                     *block = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
                     trimmed += 1;
                 }
@@ -200,6 +204,16 @@ mod tests {
             ContentBlock::ToolResult { content, .. } => content,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_designs_to_learn_from_stay_in_sight_while_other_pictures_go() {
+        let mut messages: Vec<LlmMessage> = (0..5).flat_map(|at| round(&format!("t{at}"), "seen")).collect();
+        let picture = |name: &str| ContentBlock::Media { media_type: "image/jpeg".into(), data: "A".repeat(60_000), name: name.into() };
+        messages[1].content.extend([picture(&crate::design_library::picture_name('A')), picture("/ on a phone")]);
+        assert_eq!(compact_tool_results(&mut messages, 20_000, 4), 1, "only the picture of the page");
+        assert!(matches!(&messages[1].content[1], ContentBlock::Media { .. }));
+        assert!(matches!(&messages[1].content[2], ContentBlock::Text { .. }));
     }
 
     #[test]

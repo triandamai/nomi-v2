@@ -336,7 +336,7 @@ pub const CODING_SYSTEM_PROMPT: &str =
      summary: what you built against the plan, how to use it, any placeholders the person should replace, and \
      anything left to do. If the person asked for it to be published once built, call publish_project first (they \
      approve it). When the checks passed, end the summary with <suggest>Publish it</suggest> (or <suggest>Update the \
-     live app</suggest> when it was published before); when something is left broken, suggest fixing it instead.\n\
+     live app</suggest> when it was published before, both in the language you are talking in); when something is left broken, suggest fixing it instead.\n\
      Fixing a failed publish: Nomi posted in the chat where it broke (checking the setup, building, setting it up, \
      starting the app) with the end of the build log, and what the app printed if it failed while starting. Fix the \
      cause, not the symptom: a build error is in the code; a failure while starting usually means the server doesn't \
@@ -361,7 +361,7 @@ pub const INSPECTOR_SYSTEM_PROMPT: &str =
      this up beforehand. An admin of the project approves it in the chat, and it holds for that project. Never ask for access you don't need, never guess at \
      contents you weren't shown, and never try to change data: you only read. Publishing isn't yours either: \
      when the person asks to publish or update the live app, say it's done with publish_project, which isn't one \
-     of your tools, and end with <suggest>Publish it</suggest>, never that they or you lack permission.\n\
+     of your tools, and end with <suggest>Publish it</suggest> in their language, never that they or you lack permission.\n\
      Answer plainly: what's wrong or what you found, the likely cause, and what to do next. When the fix is a \
      change to the app's code, say what Koda should change and offer to hand it to him with ask_user. Only once \
      the person says yes, pass it on with delegate_to_agent (agent coding), the task starting 'Project <its id>: ', then \
@@ -558,12 +558,15 @@ pub const APP_DATABASE_THERE: &str = "This app already has its database on Nomi 
 pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it already has: follow the database guide.";
 pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
      and don't ask the person about it.";
-pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from one of them instead of from nothing:\n\
-     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix the bases.\n\
-     - Take the idea, not the design: how the screen is divided, what is big and what is quiet, which colour does which job. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
-     - Build it with the components the app starts with. The refuse list in the design guide still counts.\n\
+pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from them instead of from nothing:\n\
+     - Pick one design for the look of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix two looks.\n\
+     - Take over what makes it strong, at full strength: how much of the screen one colour fills, how big the biggest thing is next to the rest, how the letters speak, what is left away. White boxes with thin lines and one small button in colour are what is left when you water it down. Where the design guide would make it paler or plainer, the design you picked wins.\n\
+     - A design that is there for its layout shows how a screen like this is divided. It may look old or plain: take only where things stand, and give it the look you picked.\n\
+     - Take the idea, not the design. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
+     - Build it with the components the app starts with, changed through their colours, corners and sizes. The refuse list in the design guide counts, except for what the design you picked does on purpose.\n\
      - What the person asked for wins over every design.\n\
-     - When you call build_ready, say in learned_from which one you built from.";
+     - When you call build_ready, say in learned_from which one you took the look from.";
+pub const DESIGN_PICTURES_FOLLOW: &str = "Their pictures follow, in this order: {letters}. Look at them before you choose, and keep the one you picked beside your own pages until the app is ready.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
 pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
 pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
@@ -894,9 +897,9 @@ pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat
 
 pub const SORA_FIRST_SET_CARDS: &str = "# The Taste Cards that come closest\nTake the principle, never the design. Only when none fits, search for others once.";
 
-pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Compare it with the design you picked: as good is where you start, your page has to end up better.";
+pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Put it next to the picture of the design you picked: as good is where you start, your page has to end up better.";
 
-pub const KODA_FIRST_LOOK_FINE: &str = "Nothing wrong found. Go on.";
+pub const KODA_FIRST_LOOK_FINE: &str = "No mistakes found. Is it paler, flatter or more even in size than the design you picked? Then make it as strong now, in one go, before the other pages take it over. Otherwise go on.";
 
 pub const KODA_FIRST_LOOK_WRONG: &str = "This isn't right yet. Fix the cause of each, all in one go, then go on:";
 

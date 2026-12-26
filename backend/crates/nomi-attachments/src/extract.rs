@@ -298,6 +298,16 @@ fn spreadsheet(bytes: &[u8]) -> Result<Extracted, String> {
     Ok(Extracted { text: Some(text), details: json!({ "sheets": sheets }), ..Default::default() })
 }
 
+fn as_jpeg(picture: image::DynamicImage, longest_side: u32) -> Option<Vec<u8>> {
+    let resized = if picture.width().max(picture.height()) > longest_side { picture.thumbnail(longest_side, longest_side) } else { picture };
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82).encode_image(&resized.to_rgb8()).ok().map(|_| jpeg)
+}
+
+pub fn small_jpeg(bytes: &[u8], longest_side: u32) -> Option<Vec<u8>> {
+    as_jpeg(image::load_from_memory(bytes).ok()?, longest_side)
+}
+
 fn image_preview(bytes: &[u8]) -> Extracted {
     let decoded = match image::load_from_memory(bytes) {
         Ok(image) => image,
@@ -305,12 +315,9 @@ fn image_preview(bytes: &[u8]) -> Extracted {
         Err(_) => return Extracted { details: json!({}), needs_model: true, ..Default::default() },
     };
     let (width, height) = (decoded.width(), decoded.height());
-    let resized = if width.max(height) > PREVIEW_MAX_SIDE { decoded.thumbnail(PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE) } else { decoded };
-    let mut jpeg = Vec::new();
-    let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82).encode_image(&resized.to_rgb8());
     Extracted {
         details: json!({ "width": width, "height": height }),
-        preview_jpeg: encoded.ok().map(|_| jpeg),
+        preview_jpeg: as_jpeg(decoded, PREVIEW_MAX_SIDE),
         needs_model: true,
         ..Default::default()
     }
@@ -360,6 +367,15 @@ mod tests {
         let text = out.text.unwrap();
         assert!(text.find("Second").unwrap() < text.find("Last").unwrap(), "{text}");
         assert_eq!(out.details["slides"], 2);
+    }
+
+    #[test]
+    fn a_picture_is_made_ready_for_a_model_at_the_size_asked_for() {
+        let mut webp = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(800, 1600, image::Rgb([10, 120, 80]))).write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP).unwrap();
+        let ready = image::load_from_memory(&small_jpeg(&webp, 1000).unwrap()).unwrap();
+        assert_eq!((ready.width(), ready.height()), (500, 1000));
+        assert_eq!(small_jpeg(b"no picture", 1000), None);
     }
 
     #[test]

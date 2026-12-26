@@ -6,7 +6,9 @@ use nomi_agent_core::app_check::{page_path, AppCheck};
 use nomi_agent_core::build::BuiltPage;
 use nomi_agent_core::code_interactor::{AgentCodeInteractor, CodeContext};
 use nomi_agent_core::crew::INSPECTOR_AGENT_TYPE;
+use nomi_agent_core::design_library::DesignLibrary;
 use nomi_agent_core::journey::{self, Moment};
+use nomi_agent_core::page_list;
 use nomi_agent_core::locale::Locale;
 use nomi_agent_core::personal_crew;
 use nomi_agent_core::sandbox_ops::SandboxOps;
@@ -15,9 +17,10 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::change_size::{latest_change, ChangeSize};
-use crate::designs;
+use crate::designs::{self, LearnedFrom};
 use crate::runtime::tail;
-use crate::second_look::{self, Seen};
+use crate::scaffolds;
+use crate::second_look::{self, Seen, LEARNED_FROM};
 use crate::wide_parts;
 
 pub const BUILD_READY_TOOL_NAME: &str = "build_ready";
@@ -28,6 +31,7 @@ const MOST_ROUNDS: usize = 2;
 
 const APP_DOWN: &str = "Not yet: the app isn't running, so the person has nothing to open. Look at it with get_preview_url and ensure_dev_mode, fix what stops it, then call build_ready again. If you can't get it running, say what is broken in problems.";
 const CHECK_FAILED: &str = "Not yet: the last check of these files failed. Fix it, then call build_ready again. If you can't fix it, say what is broken in problems.";
+const EMPTY_FRONT_PAGE: &str = "Not yet: the app opens on /, and that is still the empty starter page, so that is all the person would see. Put the page they use most there, or send them on to it from there, then call build_ready again.";
 const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
 const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
@@ -93,6 +97,7 @@ pub struct Gate<'a> {
     pub sandbox: &'a dyn SandboxOps,
     pub interactor: Option<&'a dyn AgentCodeInteractor>,
     pub storage: &'a ProjectStore,
+    pub library: &'a dyn DesignLibrary,
 }
 
 async fn standing(conn: &mut PgConnection, session_id: Uuid) -> Result<Standing, String> {
@@ -112,13 +117,20 @@ async fn standing(conn: &mut PgConnection, session_id: Uuid) -> Result<Standing,
 pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
     let pages = pages(input)?;
     let (left_out, mut problems) = (lines(input, "left_out"), lines(input, "problems"));
-    let standing = standing(&mut **db.conn().await.map_err(|e| e.to_string())?, ctx.session_id).await?;
+    let conn = &mut **db.conn().await.map_err(|e| e.to_string())?;
+    let standing = standing(conn, ctx.session_id).await?;
+    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
+        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
+    }
     if problems.is_empty() {
         if gate.sandbox.uses_sandbox(standing.id).await && !standing.preview_up {
             return Err(APP_DOWN.to_string());
         }
         if standing.check_failed {
             return Err(format!("{CHECK_FAILED}\n{}", tail(standing.check_output.as_deref().unwrap_or_default().trim_end(), CHECK_OUTPUT)));
+        }
+        if scaffolds::opens_on_the_starter(conn, gate.storage, standing.id).await? {
+            return Err(EMPTY_FRONT_PAGE.to_string());
         }
         problems = gate.look_over(db, ctx, &standing, &pages, &left_out).await?;
     }
@@ -127,10 +139,10 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
         sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1 AND status IN ('planning', 'building')").bind(standing.id).execute(&mut *conn).await.map_err(|e| e.to_string())?;
         journey::mark(conn, standing.id, Moment::FirstVersion).await;
     }
-    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
-        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
+    if let Err(why) = page_list::finished(conn, ctx, pages.iter().map(|page| (page.path.as_str(), page.name.as_str()))).await {
+        tracing::warn!(project_id = %standing.id, %why, "couldn't tick the pages in the person's list");
     }
-    let locale = nomi_agent_core::user_locale(conn, ctx.user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, ctx.user_id, ctx.session_id).await;
     let names = pages.iter().map(|page| page.name.as_str()).collect::<Vec<_>>().join(", ");
     let display_text = locale.tf(if problems.is_empty() { "build.ready" } else { "build.ready_except" }, &[("pages", &names), ("problems", &problems.join(", "))]);
     let block = ContentBlock::BuildReady { version: standing.version, first: standing.first, pages, left_out, problems };
@@ -236,7 +248,7 @@ impl Gate<'_> {
             return Err(listed(PAGES_NOT_RIGHT, &found));
         }
         if !works {
-            return Ok(named_for_the_person(&app, pages, nomi_agent_core::user_locale(conn, ctx.user_id).await));
+            return Ok(named_for_the_person(&app, pages, nomi_agent_core::chat_locale(conn, ctx.user_id, ctx.session_id).await));
         }
         let seen = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
         if seen.is_empty() { Ok(Vec::new()) } else { Err(what_iris_said(&seen)) }
@@ -250,8 +262,13 @@ impl Gate<'_> {
             return Ok(Seen::default());
         }
         let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
+        let base = designs::base(conn, standing.id).await?;
         db.rest();
-        let seen = second_look::look(provider, &asked, left_out, app).await;
+        let learned_from = match base {
+            Some((design_id, lesson)) => self.library.picture(&design_id, LEARNED_FROM.to_string()).await.map(|picture| LearnedFrom { lesson, picture }),
+            None => None,
+        };
+        let seen = second_look::look(provider, &asked, left_out, app, learned_from).await;
         rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &[&seen.wrong[..], &seen.lifts].concat(), !seen.is_empty()).await?;
         Ok(seen)
     }

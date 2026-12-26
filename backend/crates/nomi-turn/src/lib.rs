@@ -738,7 +738,7 @@ async fn follow_hand_offs(
         tracing::info!(%session_id, from_agent = %agent.agent_type(), to_agent = %target_agent, %task, "following agent handoff");
         let target = if hand_offs < MAX_HAND_OFFS { resolve_agent(conn, ctx.registry, ctx.catalog, &target_agent).await } else { None };
         let Some(target) = target else {
-            let locale = nomi_agent_core::user_locale(conn, ctx.user_id).await;
+            let locale = nomi_agent_core::chat_locale(conn, ctx.user_id, session_id).await;
             let ack = nomi_agent_core::delegation::create_delegation(conn, mqtt, session_id, agent.agent_type().as_ref(), &target_agent, &task, ctx.user_id)
                 .await
                 .map(|_| locale.tf("turn.handed_off", &[("agent", &capitalize(&target_agent))]))
@@ -1361,7 +1361,7 @@ async fn session_owner_locale(conn: &mut PoolConnection<Postgres>, session_id: U
         .ok()
         .flatten();
     match owner {
-        Some(user_id) => nomi_agent_core::user_locale(conn, user_id).await,
+        Some(user_id) => nomi_agent_core::chat_locale(conn, user_id, session_id).await,
         None => nomi_agent_core::Locale::En,
     }
 }

@@ -41,7 +41,7 @@ use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, APPLY_MIGRATIONS_TO
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
 #[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
-use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, Tool, ToolMedia, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
@@ -258,6 +258,29 @@ impl CodingAgent {
         self
     }
 
+    async fn name_project(&self, conn: &mut PoolConnection<Postgres>, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<(String, Option<designs::Given>), String> {
+        let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, input).await?.ok_or("this chat has no project to rename")?;
+        let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
+            Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
+            _ => None,
+        };
+        let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, input).await.map_err(|e| e.to_string())?;
+        let said = [Some(renamed), database, designs.as_ref().map(|given| given.text.clone())];
+        Ok((said.into_iter().flatten().collect::<Vec<_>>().join("\n\n"), designs))
+    }
+
+    async fn name_project_and_show_designs(&self, db: &mut Db, ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let conn = db.conn().await.map_err(|e| e.to_string())?;
+        let (said, designs) = self.name_project(conn, ctx.session_id, ctx.user_id, input).await?;
+        let Some(designs) = designs else { return Ok(ToolOutcome::text(said)) };
+        db.rest();
+        let (letters, pictures): (Vec<char>, Vec<ToolMedia>) = designs.pictures(self.design_library.as_ref()).await.into_iter().unzip();
+        if pictures.is_empty() {
+            return Ok(ToolOutcome::text(said));
+        }
+        Ok(ToolOutcome::text(format!("{said}\n\n{}", designs::pictures_follow(letters.into_iter()))).with_media(pictures))
+    }
+
     /// Publishing (`publish_project`) through the server's Shipyard access.
     pub fn with_project_ops(mut self, project_ops: SharedProjectOps) -> Self {
         self.project_ops = project_ops;
@@ -292,7 +315,7 @@ impl SubAgent for CodingAgent {
             return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
         }
         if name == BUILD_READY_TOOL_NAME {
-            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage };
+            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage, library: self.design_library.as_ref() };
             return Some(ready::build_ready(&gate, db, ctx, input).await);
         }
         if name == OPEN_APP_PAGE_TOOL_NAME {
@@ -301,6 +324,9 @@ impl SubAgent for CodingAgent {
                 Some(interactor) => open_app_page(interactor.as_ref(), ctx.user_id, input).await,
                 None => Err(NOT_OPENED_HERE.to_string()),
             });
+        }
+        if name == RENAME_PROJECT_TOOL_NAME {
+            return Some(self.name_project_and_show_designs(db, ctx, input).await);
         }
         if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
             return None;
@@ -341,13 +367,7 @@ impl SubAgent for CodingAgent {
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
         if name == RENAME_PROJECT_TOOL_NAME {
-            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?.ok_or("this chat has no project to rename")?;
-            let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
-                Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
-                _ => None,
-            };
-            let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, &input).await.map_err(|e| e.to_string())?;
-            return Ok(ToolOutcome::text([Some(renamed), database, designs].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
+            return self.name_project(conn, session_id, user_id, &input).await.map(|(said, _)| ToolOutcome::text(said));
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;

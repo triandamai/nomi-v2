@@ -20,7 +20,7 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::badge;
-use crate::design_line;
+use crate::design_line::{self, DesignLine};
 use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
 
 /// Largest text file Koda or the editor may save (source files).
@@ -641,12 +641,23 @@ async fn with_what_must_stay(storage: &ProjectStore, project_id: Uuid, path: &st
     if path.ends_with(".html") {
         return Ok(badge::kept(before, after));
     }
-    let Some(lost) = design_line::lost(before, &after) else { return Ok(after) };
-    let still_there = match design_line::file_it_loads(path, lost.loads) {
-        Some(css) => read_body(storage, project_id, &css).await?.is_some(),
-        None => false,
-    };
-    Ok(if still_there { lost.put_back(path, after) } else { after })
+    let Some(kept) = DesignLine::of(before) else { return Ok(after) };
+    let now = DesignLine::of(&after);
+    if now.as_ref().is_some_and(|now| now.loads == kept.loads) || !loads_a_file(storage, project_id, path, &kept).await? {
+        return Ok(after);
+    }
+    match now {
+        None => Ok(kept.put_back(path, after)),
+        Some(now) if now.loads.starts_with('.') && !loads_a_file(storage, project_id, path, &now).await? => Ok(after.replacen(now.line, kept.line, 1)),
+        Some(_) => Ok(after),
+    }
+}
+
+async fn loads_a_file(storage: &ProjectStore, project_id: Uuid, path: &str, design: &DesignLine<'_>) -> Result<bool, String> {
+    match design_line::file_it_loads(path, design.loads) {
+        Some(css) => Ok(read_body(storage, project_id, &css).await?.is_some()),
+        None => Ok(false),
+    }
 }
 
 async fn rewritten(storage: &ProjectStore, project_id: Uuid, path: &str, content: String) -> Result<String, String> {

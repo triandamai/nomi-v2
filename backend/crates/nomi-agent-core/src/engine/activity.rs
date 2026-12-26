@@ -13,6 +13,14 @@ pub(super) fn card_text(block: &crate::content_block::ContentBlock) -> String {
     }
 }
 
+pub(super) fn text_beside_card(block: &crate::content_block::ContentBlock, result: &str) -> String {
+    use crate::content_block::ContentBlock::{FileDelete, FileWrite, FileWrites};
+    match block {
+        FileWrite { .. } | FileWrites { .. } | FileDelete { .. } => result.lines().next().unwrap_or_default().to_string(),
+        _ => result.to_string(),
+    }
+}
+
 pub(super) async fn log_tool_call(
     conn: &mut PoolConnection<Postgres>,
     session_id: Uuid,
@@ -247,5 +255,20 @@ mod card_text_tests {
         assert_eq!(card_text(&image), "An image (4:5)");
         let project = ContentBlock::ProjectLink { project_id: uuid::Uuid::nil(), session_id: uuid::Uuid::nil(), name: "Deck".into(), project_type: "presentation".into() };
         assert_eq!(card_text(&project), "It's a project now, so you can find it in Projects.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::content_block::ContentBlock;
+
+    #[test]
+    fn a_file_card_says_what_was_written_and_keeps_the_notes_for_the_agent_to_itself() {
+        let file: ContentBlock = serde_json::from_value(serde_json::json!({ "kind": "file_write", "project_id": uuid::Uuid::nil(), "previous_content": null, "path": "src/routes/+page.svelte", "content": "<h1>Kasir</h1>" })).unwrap();
+        let result = "📝 Wrote `src/routes/+page.svelte`\n\nNomi opened / for you. This isn't right yet.";
+        assert_eq!(super::text_beside_card(&file, result), "📝 Wrote `src/routes/+page.svelte`");
+
+        let code: ContentBlock = serde_json::from_value(serde_json::json!({ "kind": "reasoning", "text": "x" })).unwrap();
+        assert_eq!(super::text_beside_card(&code, "$ npm run check\nexit code 0"), "$ npm run check\nexit code 0", "other cards keep all of their text");
     }
 }
