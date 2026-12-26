@@ -515,4 +515,21 @@
 			grid-template-columns: 208px minmax(0, 1fr);
 		}
 	}
+
+	@media (max-width: 767.98px) {
+		.sp-root {
+			padding: 0;
+		}
+
+		.sp {
+			height: 100%;
+			grid-template-columns: minmax(0, 1fr);
+			border: 0;
+			border-radius: 0;
+		}
+
+		.sp-nav {
+			display: none;
+		}
+	}
 </style>
