@@ -20,7 +20,7 @@ async fn a_request_from_a_normal_chat_goes_straight_to_koda_in_a_new_project(poo
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
     let words = "Bikin aplikasi kasir buat warung kopi aku";
     let outcome = handle_inbound_message(&pool, None, &provider, &embedder, &registry, &catalog, "web", "dm", "home", "budi", words, None).await.unwrap();
-    assert_eq!(outcome.reply, "I started a project for this. Koda is building it now.");
+    assert_eq!(outcome.reply, "Proyeknya sudah aku buat. Koda sedang mengerjakannya.");
     let (order, asked, mode): (String, String, String) =
         sqlx::query_as("SELECT p.build_order, j.text, j.mode FROM projects p JOIN turn_jobs j ON j.session_id = p.session_id").fetch_one(&pool).await.unwrap();
     assert_eq!((order.as_str(), asked.as_str(), mode.as_str()), ("build_first", words, "build"));
@@ -36,7 +36,7 @@ async fn asking_for_a_plan_first_starts_with_rena(pool: PgPool) {
     let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
     let words = "Bikin aplikasi kasir buat warung kopi aku, tapi buat rencananya dulu";
     let outcome = handle_inbound_message(&pool, None, &provider, &embedder, &registry, &catalog, "web", "dm", "home", "budi", words, None).await.unwrap();
-    assert_eq!(outcome.reply, "I started a project for this. Rena is planning it now.");
+    assert_eq!(outcome.reply, "Proyeknya sudah aku buat. Rena sedang menyusun rencananya.");
     let modes: (String, String) = sqlx::query_as("SELECT p.chat_mode, j.mode FROM projects p JOIN turn_jobs j ON j.session_id = p.session_id").fetch_one(&pool).await.unwrap();
     assert_eq!(modes, ("plan".to_string(), "plan".to_string()));
 }

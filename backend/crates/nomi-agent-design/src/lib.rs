@@ -109,7 +109,7 @@ pub struct DesignAgent {
     mcp: SharedMcpOps,
     publisher: SharedStaticPublisher,
     source: SharedProjectSource,
-    images: Option<tools::ImagesConfig>,
+    images: Option<Vec<nomi_tools_images::Maker>>,
     direction_worker: directions_engine::SharedDirectionWorker,
 }
 
@@ -142,8 +142,7 @@ impl DesignAgent {
         self
     }
 
-    /// Where images are made instead of the admin's Gemini settings (tests, a proxy).
-    pub fn with_images(mut self, images: tools::ImagesConfig) -> Self {
+    pub fn with_images(mut self, images: Vec<nomi_tools_images::Maker>) -> Self {
         self.images = Some(images);
         self
     }

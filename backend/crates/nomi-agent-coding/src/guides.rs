@@ -117,6 +117,14 @@ mod tests {
     }
 
     #[test]
+    fn a_report_is_drawn_with_the_starters_own_bars() {
+        let guide = design_guide();
+        for wanted in ["#lib/components/ui/bars/index.ts", "TimeBars", "TopBars", "says:"] {
+            assert!(guide.contains(wanted), "{wanted}");
+        }
+    }
+
+    #[test]
     fn koda_has_no_styles_fonts_or_colours_of_his_own_to_fall_back_on() {
         let both = design_guide() + &read_guide(&json!({ "topic": "components" })).unwrap();
         for own in ["Swiss utility", "Soft tactile", "Bold graphic", "Fraunces", "Inter Tight", "oklch(98.5% 0.008 85)", "~8 distinct sections"] {

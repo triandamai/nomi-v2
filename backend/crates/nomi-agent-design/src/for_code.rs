@@ -24,7 +24,7 @@ const CANVAS_WORDS: &[(&str, &str)] = &[
     ("$radius-", "`rounded-*`"),
     (".pen", "the page you write"),
     ("_images/", "a picture in the project"),
-    ("generate_image", "you can't make pictures yet: use the ones the person gave, or a layout that needs none"),
+    ("generate_image", "`make_pictures` when you have that tool, else the pictures the person gave or a layout that needs none"),
     ("browse_reference", "Sora's step, skip it"),
     ("propose_directions", "Sora's step, skip it"),
     ("save_preview", "writing the page"),

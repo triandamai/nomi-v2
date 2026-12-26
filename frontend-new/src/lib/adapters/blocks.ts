@@ -68,7 +68,10 @@ export type ReplyBlock =
 	| { kind: 'memory_saved'; key: string; facts: string[]; ids: string[] }
 	| { kind: 'project'; key: string; projectId: string; sessionId: string; name: string; type: 'web' | 'presentation' | 'video' }
 	| { kind: 'image'; key: string; url: string; aspect: string; size: string; model: string; usd: number }
+	| { kind: 'pictures'; key: string; pictures: AppPicture[] }
 	| { kind: 'unsupported'; key: string; view: string };
+
+export type AppPicture = { url: string; alt: string; state: 'waiting' | 'made' | 'failed' };
 
 export type FormField = { key: string; label: string; type: 'text' | 'textarea' | 'number' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox'; required: boolean; options: string[]; placeholder?: string; initial?: Scalar };
 
@@ -576,6 +579,14 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 			case 'voice':
 				items.push({ kind: 'voice', key, url: String(block.url ?? ''), text: String(block.text ?? '') });
 				break;
+			case 'app_pictures': {
+				const home = `/projects/${encodeURIComponent(String(block.project_id ?? ''))}/pictures`;
+				const pictures = list<{ path?: unknown; alt?: unknown; state?: unknown }>(block.pictures).flatMap(({ path, alt, state }): AppPicture[] =>
+					str(path) ? [{ url: `${home}/${str(path)!.split('/').map(encodeURIComponent).join('/')}`, alt: str(alt) ?? '', state: state === 'made' || state === 'failed' ? state : 'waiting' }] : [],
+				);
+				if (pictures.length) items.push({ kind: 'pictures', key, pictures });
+				break;
+			}
 			case 'image':
 				items.push({ kind: 'image', key, url: String(block.url ?? ''), aspect: String(block.aspect ?? ''), size: String(block.size ?? ''), model: String(block.model ?? ''), usd: Number(block.usd ?? 0) });
 				break;

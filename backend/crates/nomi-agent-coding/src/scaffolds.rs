@@ -5,6 +5,7 @@
 //! from scratch and can focus directly on UI, pages, and features.
 
 use chrono::{DateTime, Utc};
+use nomi_agent_core::journey::page_address;
 use nomi_storage::ProjectStore;
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
@@ -1083,7 +1084,7 @@ pub fn render_file_content(
     let trimmed = project_name.trim();
     let display = if trimmed.is_empty() { "App" } else { trimmed };
     let mut out = content
-        .replace("{{PROJECT_NAME}}", display)
+        .replace(PROJECT_NAME_BLANK, display)
         .replace("{{PROJECT_SLUG}}", &slug);
     if let Some((sdk, sdk_version)) = relay_sdk {
         if path == "package.json" {
@@ -1099,6 +1100,38 @@ pub fn render_file_content(
         }
     }
     out
+}
+
+const PROJECT_NAME_BLANK: &str = "{{PROJECT_NAME}}";
+const SENDS_THEM_ON: [&str; 4] = ["src/routes/+page.ts", "src/routes/+page.server.ts", "src/routes/+page.js", "src/routes/+page.server.js"];
+
+pub(crate) async fn opens_on_the_starter(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) -> Result<bool, String> {
+    let template: Option<String> = sqlx::query_scalar(
+        "SELECT p.template FROM projects p WHERE p.id = $1 AND NOT EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id AND f.path = ANY($2))",
+    )
+    .bind(project_id)
+    .bind(SENDS_THEM_ON.map(str::to_string).to_vec())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?
+    .flatten();
+    let Some(template) = template else { return Ok(false) };
+    let Some(starter) = load_scaffold(conn, &template).await.map_err(|e| e.to_string())? else { return Ok(false) };
+    let Some(front) = front_page(&starter.files) else { return Ok(false) };
+    let now = storage.get_object(&project_file_key(project_id, &front.path)).await.map_err(|e| e.to_string())?;
+    Ok(now.is_some_and(|now| is_filled_in_from(&front.content, &now)))
+}
+
+fn front_page(files: &[ScaffoldFile]) -> Option<&ScaffoldFile> {
+    let opens_first = |file: &&ScaffoldFile| page_address(&file.path).as_deref() == Some("/");
+    files.iter().filter(opens_first).min_by_key(|file| file.path.ends_with(".html"))
+}
+
+fn is_filled_in_from(blank: &str, page: &str) -> bool {
+    match blank.split_once(PROJECT_NAME_BLANK) {
+        Some((before, after)) => page.strip_prefix(before).and_then(|rest| rest.strip_suffix(after)).is_some_and(|name| !name.contains('<')),
+        None => page == blank,
+    }
 }
 
 pub(crate) async fn add_relay_files(

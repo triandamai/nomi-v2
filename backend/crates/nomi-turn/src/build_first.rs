@@ -214,7 +214,7 @@ async fn who_waits_for_an_answer(
 }
 
 async fn announce_not_here(conn: &mut PoolConnection<Postgres>, mqtt: Mqtt<'_>, session_id: Uuid, user_id: Uuid, name: &str, helper: &str) {
-    let locale = nomi_agent_core::user_locale(conn, user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, user_id, session_id).await;
     let text = locale.tf("crew.not_in_project", &[("name", name), ("helper", helper)]);
     nomi_agent_core::engine::post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, helper, &text, None).await;
 }

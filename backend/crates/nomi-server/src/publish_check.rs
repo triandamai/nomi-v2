@@ -7,6 +7,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use nomi_agent_coding::pictures::address;
 use nomi_agent_core::build::BuiltPage;
 use nomi_agent_core::code_interactor::CodeContext;
 use nomi_agent_core::user_locale;
@@ -57,6 +58,7 @@ pub struct PublishCheck {
     pub ready: bool,
     pub items: Vec<Item>,
     pub data: Data,
+    pub example_pictures: usize,
 }
 
 impl PublishCheck {
@@ -119,14 +121,26 @@ pub(crate) async fn check(state: &impl ShipyardAccess, project_id: Uuid, user_id
         _ => Vec::new(),
     };
     let mut items = Vec::new();
+    let mut example_pictures = 0;
     if guarded {
         let locale = user_locale(&mut *pool.acquire().await.map_err(internal("failed to reach the database"))?, user_id).await;
         let files = project_files(state, project_id).await?;
+        example_pictures = still_examples(pool, project_id, &files).await?;
         items.push(tables_locked(test_data.as_ref(), &files, locale));
         items.push(no_secret_in_code(state, project_id, &files, locale).await?);
         items.extend(private_pages(&AppPages::new(pool.clone()), pool, CodeContext::new(project_id, user_id), session_id, locale).await?);
     }
-    Ok(PublishCheck { ready: items.iter().all(|item| item.ok), items, data: Data { first_publish, tables } })
+    Ok(PublishCheck { ready: items.iter().all(|item| item.ok), items, data: Data { first_publish, tables }, example_pictures })
+}
+
+async fn still_examples(pool: &PgPool, project_id: Uuid, files: &[(String, Vec<u8>)]) -> Result<usize, ApiError> {
+    let made: Vec<String> = sqlx::query_scalar("SELECT DISTINCT path FROM app_pictures WHERE project_id = $1 AND state = 'made' AND NOT by_hand")
+        .bind(project_id)
+        .fetch_all(pool)
+        .await
+        .map_err(internal("failed to read the app's pictures"))?;
+    let texts: Vec<&str> = files.iter().filter_map(|(_, bytes)| std::str::from_utf8(bytes).ok()).collect();
+    Ok(made.iter().filter(|path| texts.iter().any(|text| text.contains(address(path)))).count())
 }
 
 fn tables_locked(data: Option<&TestData>, files: &[(String, Vec<u8>)], locale: Locale) -> Item {

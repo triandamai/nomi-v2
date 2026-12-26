@@ -279,6 +279,10 @@ pub async fn mark_completed(pool: &PgPool, job_id: Uuid, attempt: i32) -> Result
     Ok(ended.rows_affected() == 1)
 }
 
+pub async fn is_free(pool: &PgPool, job: Uuid) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query_scalar("SELECT free FROM turn_jobs WHERE id = $1").bind(job).fetch_optional(pool).await?.unwrap_or(false))
+}
+
 pub async fn mark_failed(pool: &PgPool, job_id: Uuid, attempt: i32, error: &str) -> Result<bool, TurnError> {
     let ended = sqlx::query("UPDATE turn_jobs SET status = 'failed', completed_at = now(), error = $3 WHERE id = $1 AND attempts = $2 AND status <> 'pending'")
         .bind(job_id)

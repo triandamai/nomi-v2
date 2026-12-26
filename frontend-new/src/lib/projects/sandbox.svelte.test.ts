@@ -64,10 +64,6 @@ describe('the sandbox runtime', () => {
 			status = { ...status, state: 'running', phase: 'running', preview_url: SECRET };
 			await runtime.onSandboxChange();
 			expect(runtime.phase, phase).toBe('running');
-			// Stopped later (it idled out): that is shown as it is, not as waking.
-			status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
-			await runtime.onSandboxChange();
-			expect(runtime.phase, phase).toBe('stopped');
 			runtime.stop();
 		}
 	});
@@ -104,15 +100,67 @@ describe('the sandbox runtime', () => {
 		runtime.stop();
 	});
 
-	it('says why it failed, and tries again when asked', async () => {
+	const goes = async (runtime: SandboxRuntime, phase: string, more: Partial<Status> = {}) => {
+		status = { ...status, state: phase, phase, preview_url: phase === 'running' ? SECRET : null, error: null, ...more };
+		await runtime.onSandboxChange();
+	};
+
+	it('starts a stopped app again by itself while the workspace is open', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		await goes(runtime, 'stopped');
+		expect(count('start', 'POST')).toBe(1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('leaves a stopped app asleep while nobody looks at the tab, and wakes it when they are back', async () => {
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		await goes(runtime, 'stopped');
+		expect(count('start', 'POST')).toBe(0);
+		expect(runtime.phase).toBe('stopped');
+		hidden.mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(count('start', 'POST')).toBe(1);
+		runtime.stop();
+		hidden.mockRestore();
+	});
+
+	it('tries twice before it says why the app failed, then again when asked', async () => {
 		status = { ...status, state: 'error', phase: 'error', preview_url: null, error: 'npm install failed' };
 		const runtime = new SandboxRuntime('p1');
 		await runtime.start();
+		await goes(runtime, 'waking');
+		expect(runtime.phase).toBe('waking');
+		await goes(runtime, 'error', { error: 'npm install failed' });
+		expect(count('start', 'POST')).toBe(2);
+		await goes(runtime, 'waking');
+		await goes(runtime, 'error', { error: 'npm install failed' });
+		expect(count('start', 'POST'), 'twice is enough: now the person sees the reason').toBe(2);
 		expect([runtime.phase, runtime.error]).toEqual(['failed', 'npm install failed']);
 		status = { ...status, state: 'running', phase: 'running', preview_url: SECRET, error: null };
 		await runtime.retry();
-		expect(count('start', 'POST')).toBe(1);
+		expect(count('start', 'POST')).toBe(3);
 		expect([runtime.phase, runtime.error]).toEqual(['running', null]);
+		runtime.stop();
+	});
+
+	it('counts again from zero once the app has run for a while', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		for (let night = 1; night <= 4; night++) {
+			await vi.advanceTimersByTimeAsync(60_000);
+			await goes(runtime, 'stopped');
+			expect(count('start', 'POST')).toBe(night);
+			await goes(runtime, 'running');
+		}
+		await goes(runtime, 'stopped');
+		await goes(runtime, 'running');
+		await goes(runtime, 'stopped');
+		expect(runtime.phase, 'it stops as soon as it runs: starting it for ever helps nobody').toBe('stopped');
 		runtime.stop();
 	});
 

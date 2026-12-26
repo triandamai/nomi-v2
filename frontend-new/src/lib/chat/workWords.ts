@@ -30,6 +30,7 @@ const VERBS: Record<string, () => string> = {
 	post_crew_note: m.work_crew_note,
 	add_attachment: m.work_adding_file,
 	generate_image: m.work_making_image,
+	make_pictures: m.work_making_pictures,
 	make_file: m.work_making_file,
 	show: m.work_showing,
 	complete_task: m.work_closing_task,

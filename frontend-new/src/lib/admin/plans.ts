@@ -24,6 +24,7 @@ export type PlanInput = {
 	promo_ends_at: string | null;
 	is_active: boolean;
 	sort_order: number;
+	monthly_pictures?: number;
 	max_projects?: number | null;
 	max_orgs?: number | null;
 	max_org_members?: number | null;
@@ -59,6 +60,7 @@ export function planToInput(plan: Plan, over: Partial<PlanInput> = {}): PlanInpu
 		promo_ends_at: plan.promo_ends_at,
 		is_active: plan.is_active,
 		sort_order: plan.sort_order,
+		...(plan.monthly_pictures !== undefined ? { monthly_pictures: plan.monthly_pictures } : {}),
 		...(plan.max_projects !== undefined ? { max_projects: plan.max_projects } : {}),
 		...(plan.max_orgs !== undefined ? { max_orgs: plan.max_orgs } : {}),
 		...(plan.max_org_members !== undefined ? { max_org_members: plan.max_org_members } : {}),
@@ -77,6 +79,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 	const name = text(form, 'name');
 	const slug = text(form, 'slug').toLowerCase();
 	const tokens = digits(form, 'monthly_tokens');
+	const pictures = text(form, 'monthly_pictures');
 	const priceIdrRaw = digits(form, 'price_idr');
 	const promoPriceIdrRaw = digits(form, 'promo_price_idr');
 	const tone = text(form, 'card_tone');
@@ -97,6 +100,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 	if (!name) return { ok: false, message: m.admin_plan_name_required() };
 	if (!/^[a-z0-9-]+$/.test(slug)) return { ok: false, message: m.admin_plan_slug_invalid() };
 	if (!/^\d+$/.test(tokens) || Number(tokens) <= 0) return { ok: false, message: m.admin_plan_tokens_invalid() };
+	if (!/^(\d+|\d{1,3}([.,]\d{3})+)$/.test(pictures)) return { ok: false, message: m.admin_plan_pictures_invalid() };
 	if (priceIdrRaw && (!/^\d+$/.test(priceIdrRaw) || Number(priceIdrRaw) <= 0)) return { ok: false, message: m.admin_plan_price_idr_invalid() };
 	if (promoPriceIdrRaw && !/^\d+$/.test(promoPriceIdrRaw)) return { ok: false, message: m.admin_plan_promo_price_idr_invalid() };
 	if (!(CARD_TONES as readonly string[]).includes(tone)) return { ok: false, message: m.admin_plan_tone_invalid() };
@@ -138,6 +142,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			promo_ends_at: promoEndsAt,
 			is_active: form.get('is_active') === 'on',
 			sort_order: order ? Number(order) : 0,
+			monthly_pictures: Number(pictures.replace(/[.,]/g, '')),
 			max_projects: maxProjects.value,
 			max_orgs: maxOrgs.value,
 			max_org_members: maxOrgMembers.value,

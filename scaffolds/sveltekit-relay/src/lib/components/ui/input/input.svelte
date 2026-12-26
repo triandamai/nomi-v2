@@ -8,7 +8,10 @@
 		class: className,
 		type = 'text',
 		...restProps
-	}: WithElementRef<HTMLInputAttributes> = $props();
+	}: WithElementRef<HTMLInputAttributes, HTMLInputElement> = $props();
+
+	export const focus = () => ref?.focus();
+	export const select = () => ref?.select();
 </script>
 
 <input

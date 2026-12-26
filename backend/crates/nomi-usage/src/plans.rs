@@ -38,6 +38,7 @@ pub struct PlanRow {
     pub price_idr: Option<i64>,
     /// A cheaper monthly price in rupiah, while `promo_ends_at` is in the future (or unset).
     pub promo_price_idr: Option<i64>,
+    pub monthly_pictures: i32,
 }
 
 impl PlanRow {
@@ -58,7 +59,7 @@ pub const CURRENCY: &str = "IDR";
 const PLAN_COLUMNS: &str = "id, slug, name, description, monthly_tokens, price_label, features, card_tone, promo_label, \
      promo_price_label, promo_ends_at, is_default, is_active, sort_order, max_projects, max_orgs, max_org_members, \
      max_custom_crew, max_storage_mb, custom_domain, sandbox_size, all_models, \
-     price_idr, promo_price_idr, \
+     price_idr, promo_price_idr, monthly_pictures, \
      ARRAY(SELECT model_id FROM plan_models WHERE plan_id = plans.id ORDER BY model_id) AS model_ids";
 
 /// What an admin fills in for a plan.
@@ -105,6 +106,8 @@ pub struct PlanInput {
     pub price_idr: Option<i64>,
     #[serde(default)]
     pub promo_price_idr: Option<i64>,
+    #[serde(default)]
+    pub monthly_pictures: Option<i32>,
 }
 
 fn default_tone() -> String {
@@ -142,6 +145,7 @@ impl PlanInput {
         let negative = |v: Option<i64>| v.is_some_and(|n| n < 0);
         if [self.max_projects, self.max_orgs, self.max_org_members, self.max_custom_crew].into_iter().any(|v| negative(v.map(i64::from)))
             || negative(self.max_storage_mb)
+            || negative(self.monthly_pictures.map(i64::from))
         {
             return Err("limits can't be negative");
         }
@@ -192,8 +196,8 @@ pub async fn create_plan(pool: &PgPool, input: &PlanInput) -> Result<PlanRow, sq
         "INSERT INTO plans (slug, name, description, monthly_tokens, price_label, features, card_tone, promo_label, \
                             promo_price_label, promo_ends_at, is_active, sort_order, max_projects, max_orgs, max_org_members, \
                             max_custom_crew, max_storage_mb, custom_domain, sandbox_size, all_models, \
-                            price_idr, promo_price_idr) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id",
+                            price_idr, promo_price_idr, monthly_pictures) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, COALESCE($23, 10)) RETURNING id",
     )
     .bind(&input.slug)
     .bind(&input.name)
@@ -217,6 +221,7 @@ pub async fn create_plan(pool: &PgPool, input: &PlanInput) -> Result<PlanRow, sq
     .bind(input.all_models)
     .bind(input.price_idr)
     .bind(input.promo_price_idr)
+    .bind(input.monthly_pictures)
     .fetch_one(&mut *tx)
     .await?;
     save_models(&mut tx, id, &input.model_ids).await?;
@@ -231,7 +236,7 @@ pub async fn update_plan(pool: &PgPool, id: Uuid, input: &PlanInput) -> Result<O
              card_tone = $8, promo_label = $9, promo_price_label = $10, promo_ends_at = $11, \
              is_active = $12 OR is_default, sort_order = $13, max_projects = $14, max_orgs = $15, max_org_members = $16, \
              max_custom_crew = $17, max_storage_mb = $18, custom_domain = $19, sandbox_size = $20, all_models = $21, \
-             price_idr = $22, promo_price_idr = $23, updated_at = now() \
+             price_idr = $22, promo_price_idr = $23, monthly_pictures = COALESCE($24, monthly_pictures), updated_at = now() \
          WHERE id = $1",
     )
     .bind(id)
@@ -257,6 +262,7 @@ pub async fn update_plan(pool: &PgPool, id: Uuid, input: &PlanInput) -> Result<O
     .bind(input.all_models)
     .bind(input.price_idr)
     .bind(input.promo_price_idr)
+    .bind(input.monthly_pictures)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -504,6 +510,7 @@ mod tests {
             model_ids: vec![],
             price_idr: None,
             promo_price_idr: None,
+            monthly_pictures: None,
         }
     }
 

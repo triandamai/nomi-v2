@@ -4,14 +4,15 @@ import { m } from '$lib/paraglide/messages';
 
 const MB_PER_GB = 1024;
 
-export type PlanLine = { kind: 'tokens' | 'projects' | 'storage' | 'people' | 'crew' | 'domain' | 'extra'; text: string; key?: string };
+export type PlanLine = { kind: 'tokens' | 'pictures' | 'projects' | 'storage' | 'people' | 'crew' | 'domain' | 'extra'; text: string; key?: string };
 
 const storage = (mb: number) => (mb >= MB_PER_GB ? `${Math.floor((mb / MB_PER_GB) * 10) / 10} GB` : `${mb} MB`);
 
 export function planIncludes(plan: PlanOffer): PlanLine[] {
-	const { max_projects: projects, max_storage_mb: room, max_org_members: people, max_custom_crew: crew } = plan;
+	const { monthly_pictures: pictures = 0, max_projects: projects, max_storage_mb: room, max_org_members: people, max_custom_crew: crew } = plan;
 	const lines: (PlanLine | null)[] = [
 		{ kind: 'tokens', text: m.plan_tokens_month({ allowance: formatTokens(plan.monthly_tokens) }) },
+		pictures > 0 ? { kind: 'pictures', text: pictures === 1 ? m.plan_has_picture() : m.plan_has_pictures({ count: pictures }) } : null,
 		{ kind: 'projects', text: projects == null ? m.plan_has_projects_any() : projects === 1 ? m.plan_has_project() : m.plan_has_projects({ count: projects }) },
 		room == null ? null : { kind: 'storage', text: m.plan_has_storage({ size: storage(room) }) },
 		people == null ? { kind: 'people', text: m.plan_has_people_any() } : people > 1 ? { kind: 'people', text: m.plan_has_people({ count: people }) } : null,

@@ -5,6 +5,8 @@
 //! What the crew writes is the model's own text: [`Locale::reply_instruction`] tells it which
 //! language to answer in.
 
+mod written_in;
+
 use std::borrow::Cow;
 
 rust_i18n::i18n!("locales", fallback = "en");
@@ -59,8 +61,9 @@ impl Locale {
             }
         };
         format!(
-            "The person's app language is {name}. Write every reply to them in {name}, including headings, \
-             lists, plans and questions. If they write to you in a different language, answer in theirs instead.{tone}"
+            "You talk with this person in {name}. Everything they can read is in {name}: replies, headings, \
+             lists, to-do items, plans, questions and suggested next steps. Only when their newest message is \
+             clearly in another language, use that one instead.{tone}"
         )
     }
 
@@ -91,6 +94,24 @@ mod tests {
         assert_eq!(Locale::from_code_or_default(Some("ID")), Locale::Id);
         assert_eq!(Locale::from_code_or_default(Some("fr")), Locale::En);
         assert_eq!(Locale::from_code_or_default(None), Locale::En);
+    }
+
+    #[test]
+    fn a_message_tells_which_language_someone_writes_in() {
+        for (text, expected) in [
+            ("Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian", Some(Locale::Id)),
+            ("tolong tombolnya dibikin lebih besar ya", Some(Locale::Id)),
+            ("Buatkan landing page untuk brand Kopi Teduh dengan warna hijau", Some(Locale::Id)),
+            ("Make a landing page for my coffee shop Kopi Teduh, with a menu", Some(Locale::En)),
+            ("can you make the buttons bigger", Some(Locale::En)),
+            ("ok", None),
+            ("Publish it", None),
+            ("https://kopiteduh.id/menu", None),
+            ("Kopi Gayo 250 gram", None),
+            ("", None),
+        ] {
+            assert_eq!(Locale::written_in(text), expected, "{text}");
+        }
     }
 
     #[test]

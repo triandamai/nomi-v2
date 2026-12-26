@@ -2,14 +2,45 @@
 	import { ImagePlus } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import { m } from '$lib/paraglide/messages';
-	import type { Editing, Picture } from '../editing.svelte';
+	import type { Editing, Picture, Shelf } from '../editing.svelte';
 
 	let { editing }: { editing: Editing } = $props();
 
 	let problem = $state<string | null>(null);
 	let pictures = $state.raw<Picture[] | null>(null);
 	let isChoosing = $state(false);
+	let shelf = $state.raw<Shelf | null>(null);
+	let wish = $state<'new' | 'change' | null>(null);
+	let shows = $state('');
+
+	const WORDS_MAX = 400;
+	const isInTheApp = $derived(/^\/(?!\/)/.test(editing.picture ?? editing.chosen?.src ?? ''));
+
+	$effect(() => {
+		void editing.shelf().then((now) => (shelf = now));
+	});
+
+	const start = (kind: 'new' | 'change') => {
+		problem = null;
+		wish = wish === kind ? null : kind;
+	};
+
+	const writeHere = (form: HTMLFormElement) => form.querySelector('textarea')?.focus({ preventScroll: true });
+
+	async function make(event: SubmitEvent) {
+		event.preventDefault();
+		const words = shows.trim();
+		if (!words || !wish) return;
+		problem = null;
+		const making = editing.makePicture(words, wish === 'change');
+		wish = null;
+		const failed = await making;
+		shelf = await editing.shelf();
+		if (failed === null) shows = '';
+		else problem = failed === 402 ? m.canvas_picture_used_up() : failed === 404 ? m.canvas_picture_elsewhere() : m.canvas_picture_not_made();
+	}
 
 	async function add(chosen: File | string) {
 		problem = null;
@@ -32,6 +63,31 @@
 
 <div class="pf">
 	<span class="pf-label">{m.canvas_picture()}</span>
+	{#if shelf?.available}
+		{#if editing.making}
+			<p class="pf-note" role="status">{m.canvas_picture_making()}</p>
+		{:else if shelf.left === 0}
+			<p class="pf-note">{m.canvas_picture_used_up()}</p>
+		{:else}
+			<Button width="full" size="sm" onclick={() => start('new')}>{m.canvas_picture_new()}</Button>
+			{#if isInTheApp}
+				<Button width="full" size="sm" onclick={() => start('change')}>{m.canvas_picture_change()}</Button>
+			{/if}
+			{#if wish}
+				<form class="pf-wish" onsubmit={make} {@attach writeHere}>
+					<Textarea
+						label={wish === 'new' ? m.canvas_picture_new_label() : m.canvas_picture_change_label()}
+						placeholder={wish === 'new' ? m.canvas_picture_new_example() : m.canvas_picture_change_example()}
+						rows={3}
+						maxlength={WORDS_MAX}
+						bind:value={shows}
+					/>
+					<Button type="submit" variant="primary" width="full" size="sm" disabled={!shows.trim()}>{m.canvas_picture_make()}</Button>
+					<p class="pf-note pf-left">{m.canvas_picture_left({ count: String(shelf.left) })}</p>
+				</form>
+			{/if}
+		{/if}
+	{/if}
 	<label class="pf-upload" aria-busy={editing.adding}>
 		<Icon icon={ImagePlus} size={15} />
 		<span>{m.canvas_picture_upload()}</span>
@@ -95,6 +151,17 @@
 		width: 100%;
 		cursor: pointer;
 		opacity: 0;
+	}
+
+	.pf-wish {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding-block: 4px 8px;
+	}
+
+	.pf-left {
+		font-variant-numeric: tabular-nums;
 	}
 
 	.pf-pictures {

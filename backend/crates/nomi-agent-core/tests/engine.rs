@@ -440,6 +440,55 @@ async fn the_crew_answers_in_the_persons_language(pool: PgPool) {
     assert_eq!(reply_of(&outcome), "Maaf, aku belum berhasil menyusun jawabannya. Boleh ditanyakan sekali lagi?");
 }
 
+async fn answered_in(pool: &PgPool, app_language: Option<&str>, says: &[&str]) -> (String, String) {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    if let Some(language) = app_language {
+        sqlx::query("INSERT INTO user_preferences (user_id, language) VALUES ($1, $2)").bind(user_id).bind(language).execute(pool).await.unwrap();
+    }
+    for (at, text) in says.iter().enumerate() {
+        sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content, created_at) VALUES ($1, (SELECT id FROM channel_identities WHERE user_id = $2), $3, now() - make_interval(mins => $4))")
+            .bind(session_id)
+            .bind(user_id)
+            .bind(text)
+            .bind((says.len() - at) as i32)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO messages (session_id, content, agent_display_name) VALUES ($1, 'I will make the page for you and tell you when it is there.', 'Koda')").bind(session_id).execute(pool).await.unwrap();
+    let provider = FakeLlmProvider::sequence(vec![thinking_only(), thinking_only()]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    let outcome = run_agent_turn(
+        &mut nomi_agent_core::Db::new(pool), None, None, &provider, &FakeEmbeddingProvider::success(vec![0.0; 1536]), &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+    )
+    .await
+    .unwrap();
+    let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
+    (system, reply_of(&outcome).to_string())
+}
+
+const SORRY_IN_INDONESIAN: &str = "Maaf, aku belum berhasil menyusun jawabannya. Boleh ditanyakan sekali lagi?";
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn agents_and_nomi_use_the_language_the_person_writes_in(pool: PgPool) {
+    let (system, reply) = answered_in(&pool, None, &["Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian"]).await;
+    assert!(system.contains("Indonesian (Bahasa Indonesia)"), "{system}");
+    assert_eq!(reply, SORRY_IN_INDONESIAN);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_button_or_a_short_yes_does_not_change_the_language(pool: PgPool) {
+    let (_, reply) = answered_in(&pool, Some("en"), &["Bikin web kasir buat warung kopi aku", "Publish it", "ok"]).await;
+    assert_eq!(reply, SORRY_IN_INDONESIAN);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn someone_who_changes_language_is_followed(pool: PgPool) {
+    let (system, _) = answered_in(&pool, Some("id"), &["Bikin web kasir buat warung kopi aku", "can you make the buttons on this page bigger"]).await;
+    assert!(system.contains("You talk with this person in English"), "{system}");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn agents_see_the_chats_running_summary(pool: PgPool) {
     let session_id = seed_session(&pool).await;
@@ -1193,6 +1242,23 @@ async fn a_deny_rule_blocks_the_tool_but_lets_the_turn_continue(pool: PgPool) {
     let requests = provider.received_requests.lock().unwrap();
     let second_request_text = format!("{:?}", requests[1].messages);
     assert!(second_request_text.contains("The user denied this action."));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn update_todos_takes_over_the_list_of_pages_nomi_kept(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let pages = serde_json::json!([{"kind": "todo_list", "items": [{"id": "page:/menu", "text": "Menu", "status": "in_progress", "path": "/menu"}]}]);
+    sqlx::query("INSERT INTO messages (session_id, content, content_blocks, agent_display_name) VALUES ($1, 'x', $2, 'Koda')").bind(session_id).bind(pages).execute(&pool).await.unwrap();
+
+    let todos = serde_json::json!({"items": [{"id": "1", "text": "Bikin struk", "status": "pending"}]});
+    let provider = FakeLlmProvider::sequence(vec![tool_use_response("t1", "update_todos", todos), text_response("ok", StopReason::EndTurn)]);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    run_agent_turn(&mut nomi_agent_core::Db::new(&pool), None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
+
+    let lists: Vec<String> = sqlx::query_scalar("SELECT content_blocks->0->'items'->0->>'text' FROM messages WHERE session_id = $1 AND content_blocks @> '[{\"kind\": \"todo_list\"}]'").bind(session_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(lists, ["Bikin struk"], "one list, not two");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

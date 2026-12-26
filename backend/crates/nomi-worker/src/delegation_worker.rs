@@ -223,7 +223,7 @@ async fn give_up(ctx: &Delegations, job: queue::LostJob) {
         sqlx::query_as("SELECT user_id, target_agent_type FROM agent_delegations WHERE id = $1").bind(job.id).fetch_one(&ctx.pool).await;
     let Ok((user_id, agent_type)) = owner else { return };
     if let Ok(mut conn) = ctx.pool.acquire().await {
-        let locale = nomi_agent_core::user_locale(&mut conn, user_id).await;
+        let locale = nomi_agent_core::chat_locale(&mut conn, user_id, job.session_id).await;
         let author = ctx.registry.find(&agent_type).map(|agent| agent.display_name().into_owned()).unwrap_or(agent_type);
         let failed = TurnError::Interrupted;
         let retry = failed.notice_blocks(Some(RetryTarget::Delegation { delegation_id: job.id }));
@@ -269,7 +269,7 @@ async fn run_delegation(ctx: &Delegations, claimed: ClaimedDelegation, lease: &q
         }
     };
 
-    let locale = nomi_agent_core::user_locale(&mut conn, claimed.user_id).await;
+    let locale = nomi_agent_core::chat_locale(&mut conn, claimed.user_id, claimed.session_id).await;
     // Instant localized notice instead of burning an extra synchronous LLM round-trip before starting work.
     let started_message = locale.tf("turn.working_with", &[("agent", agent.display_name().as_ref())]);
 

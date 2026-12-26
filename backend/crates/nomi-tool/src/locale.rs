@@ -1,6 +1,3 @@
-//! The language each person picked (Account → Language), for everything the backend writes to
-//! them. See `nomi_i18n` for the texts themselves.
-
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -15,4 +12,22 @@ pub async fn user_locale(conn: &mut PgConnection, user_id: Uuid) -> Locale {
         .ok()
         .flatten();
     Locale::from_code_or_default(code.as_deref())
+}
+
+const MESSAGES_READ: i64 = 6;
+
+pub async fn chat_locale(conn: &mut PgConnection, user_id: Uuid, session_id: Uuid) -> Locale {
+    let said: Vec<String> = sqlx::query_scalar(
+        "SELECT content FROM messages WHERE session_id = $1 AND sender_channel_identity_id IS NOT NULL AND agent_display_name IS NULL AND NOT is_notice \
+         ORDER BY created_at DESC LIMIT $2",
+    )
+    .bind(session_id)
+    .bind(MESSAGES_READ)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap_or_default();
+    match said.iter().find_map(|text| Locale::written_in(text)) {
+        Some(written_in) => written_in,
+        None => user_locale(conn, user_id).await,
+    }
 }

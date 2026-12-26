@@ -7,14 +7,14 @@ export type PlanChoice = 'theirs' | 'buy' | 'closed' | 'waitlist' | 'waiting' | 
 /** What a plan offers the person: theirs, buying it, its waitlist, or nothing (a smaller or free plan). */
 export function planChoice(
 	plan: { id: string; is_default: boolean; monthly_tokens: number; price_idr: number | null },
-	ctx: { currentId: string | null; currentTokens: number | null; waitlist: string[]; checkoutAvailable: boolean },
+	ctx: { currentId: string | null; currentTokens: number | null; onFree?: boolean; waitlist: string[]; checkoutAvailable: boolean },
 ): PlanChoice {
 	if (plan.id === ctx.currentId) return 'theirs';
 	if (plan.price_idr === null) {
 		if (plan.is_default) return 'none';
 		return ctx.waitlist.includes(plan.id) ? 'waiting' : 'waitlist';
 	}
-	if (ctx.currentTokens !== null && plan.monthly_tokens <= ctx.currentTokens) return 'none';
+	if (!ctx.onFree && ctx.currentTokens !== null && plan.monthly_tokens <= ctx.currentTokens) return 'none';
 	return ctx.checkoutAvailable ? 'buy' : 'closed';
 }
 

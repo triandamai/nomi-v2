@@ -1,8 +1,11 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use chrono::{DateTime, Utc};
 use nomi_agent_core::design_library::{DesignLibrary, DesignNote, SharedDesignLibrary, TasteCard};
+use nomi_agent_core::ToolMedia;
 use nomi_agent_design::library::{closest_reference, taste_fonts, Mode};
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use reqwest::StatusCode;
@@ -14,6 +17,7 @@ use crate::mcp_ops::ReferenceSite;
 
 const LOOK_AGAIN_AFTER_MINUTES: i32 = 60;
 const TRY_AGAIN_AFTER_MINUTES: i32 = 5;
+const PICTURE_SIDE: u32 = 1024;
 
 type Designs = Arc<Vec<DesignNote>>;
 
@@ -94,11 +98,23 @@ impl KeptDesignLibrary {
         Ok(Some((designs, etag)))
     }
 
+    async fn ask_for_picture(&self, site: &ReferenceSite, design_id: &str) -> Result<Vec<u8>, String> {
+        let request = self.http.get(site.picture_url(design_id)).bearer_auth(&site.key).timeout(site.answers_within);
+        let response = request.send().await.and_then(|response| response.error_for_status()).map_err(|e| e.without_url().to_string())?;
+        let bytes = response.bytes().await.map_err(|e| e.without_url().to_string())?;
+        let made_ready = tokio::task::spawn_blocking(move || nomi_attachments::small_jpeg(&bytes, PICTURE_SIDE)).await.map_err(|e| e.to_string())?;
+        made_ready.ok_or_else(|| "it is not a picture".to_string())
+    }
+
     async fn look_again_or_say_why(&self) {
         if let Err(problem) = self.look_again().await {
             tracing::warn!(%problem, "the design library could not be copied");
         }
     }
+}
+
+fn is_design_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
 }
 
 #[async_trait]
@@ -129,5 +145,16 @@ impl DesignLibrary for KeptDesignLibrary {
 
     fn fonts(&self) -> Vec<String> {
         taste_fonts()
+    }
+
+    async fn picture(&self, design_id: &str, name: String) -> Option<ToolMedia> {
+        let site = self.site.as_ref().filter(|_| is_design_id(design_id))?;
+        match self.ask_for_picture(site, design_id).await {
+            Ok(jpeg) => Some(ToolMedia { media_type: "image/jpeg".to_string(), data: STANDARD.encode(jpeg), name }),
+            Err(problem) => {
+                tracing::warn!(%design_id, %problem, "a design came without its picture");
+                None
+            }
+        }
     }
 }

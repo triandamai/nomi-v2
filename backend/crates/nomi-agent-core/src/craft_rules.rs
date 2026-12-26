@@ -8,7 +8,6 @@ pub struct CraftRule {
 const FOR_CODE: &[&str] = &[
     "generic_palette",
     "missing_tokens",
-    "surface_neutrality",
     "accent_overuse",
     "contrast",
     "theme_mismatch",
@@ -28,6 +27,10 @@ const FOR_CODE: &[&str] = &[
     "squeezed_list",
     "one_shell",
     "room_for_words",
+    "whole_name",
+    "named_menu",
+    "whole_price",
+    "whole_panel",
     "clipped",
     "sideways_scroll",
     "broken_images",
@@ -237,8 +240,28 @@ pub static RULES: &[CraftRule] = &[
     },
     CraftRule {
         slug: "room_for_words",
-        lesson: "A name keeps the width of its longest word: give it `min-w-0` and `truncate`, or let the menu beside it shrink to icons on a phone.",
+        lesson: "A name keeps the width of its longest word: give it that room before the buttons and the menu beside it get theirs.",
         said_by: &["words break into letters"],
+    },
+    CraftRule {
+        slug: "whole_name",
+        lesson: "A name people read or choose by is always whole: `min-w-0` and a second line, never `truncate`. When the row is narrow, the price and the buttons go on a line of their own under it.",
+        said_by: &["a name is cut off"],
+    },
+    CraftRule {
+        slug: "named_menu",
+        lesson: "On a phone every page in the menu keeps its word, under its icon, in one bar at the bottom of the screen. What a page needs down there too, like an order's total with its pay button, sits on top of that same bar.",
+        said_by: &["icons without words"],
+    },
+    CraftRule {
+        slug: "whole_price",
+        lesson: "A price, a total or a time never breaks over two lines: give it `whitespace-nowrap` and let the name beside it take the second line.",
+        said_by: &["a price is broken over two lines"],
+    },
+    CraftRule {
+        slug: "whole_panel",
+        lesson: "An order or cart panel beside the page ends at the bottom of the screen, its main button in sight at once: under a sticky 4rem header `sticky top-16 h-[calc(100dvh-4rem)]`, never `h-dvh`. Only its list scrolls.",
+        said_by: &["its button falls off the bottom"],
     },
 ];
 
@@ -252,6 +275,13 @@ mod tests {
         assert_eq!(rules.lines().count(), super::FOR_CODE.len(), "every rule he is given exists");
         assert!(!rules.contains("fit_content") && !rules.contains("canvas"), "nothing that only makes sense on her canvas");
         assert!(rules.contains("the edge of every box") && rules.contains("It keeps room for two rows"), "{rules}");
+    }
+
+    #[test]
+    fn no_rule_asks_for_cut_names_or_icons_without_words() {
+        let rules = super::for_code();
+        assert!(!rules.contains("and `truncate`") && !rules.contains("shrink to icons"), "{rules}");
+        assert!(rules.contains("never `truncate`") && rules.contains("keeps its word"), "{rules}");
     }
 
     use super::*;

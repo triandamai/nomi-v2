@@ -50,6 +50,41 @@ async fn handed_over(pool: &PgPool, seeded: &Seeded) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn the_pictures_of_an_approved_design_come_along_into_the_app(pool: PgPool) {
+    use nomi_agent_core::{design_artifact, design_images};
+    let kept_in = std::env::temp_dir().join(format!("nomi-design-pictures-{}", Uuid::new_v4()));
+    std::env::set_var("ATTACHMENTS_DIR", &kept_in);
+    let seeded = seed(&pool).await;
+    design(&pool, true).await;
+    handed_over(&pool, &seeded).await;
+    let here = design_images::new_file_name("image/jpeg");
+    let gone = design_images::new_file_name("image/jpeg");
+    nomi_storage::blob::attachment_store().put_bytes(&design_images::key(seeded.session_id, &here), b"a loaf of bread".to_vec(), "image/jpeg").await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let version = design_artifact::latest(&mut conn, seeded.session_id).await.unwrap().unwrap().0;
+    sqlx::query("UPDATE design_artifact_files f SET content = content || $3 FROM design_artifacts a WHERE a.id = f.artifact_id AND a.session_id = $1 AND a.version = $2 AND f.path = 'index.html'")
+        .bind(seeded.session_id)
+        .bind(version)
+        .bind(format!("<img src=\"_images/{here}\"><img src=\"_images/{gone}\">"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let koda = agent();
+    let messages = vec![said(&format!("Project {}: build the approved design", seeded.project_id))];
+    let brief = koda.domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &messages).await.expect("a brief");
+    let in_the_app: Vec<String> = sqlx::query_scalar("SELECT path FROM project_files WHERE project_id = $1 AND path LIKE '%images/%'").bind(seeded.project_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(in_the_app, [format!("static/images/{here}")]);
+    assert!(brief.contains(&format!("src=\"/images/{here}\"")), "Koda reads the address it has in the app");
+    assert!(brief.contains(&format!("_images/{gone}")), "a picture that's gone isn't promised");
+
+    let version = |pool: PgPool| async move { sqlx::query_scalar::<_, i64>("SELECT files_version FROM projects WHERE id = $1").bind(seeded.project_id).fetch_one(&pool).await.unwrap() };
+    let before = version(pool.clone()).await;
+    koda.domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &messages).await.expect("a brief");
+    assert_eq!(version(pool.clone()).await, before, "they are copied once");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn an_approved_design_is_in_the_brief_where_design_is_rolled_out(pool: PgPool) {
     let seeded = seed(&pool).await;
     plan(&pool, &seeded, seeded.rena, "Bakery site", 1, BAKERY_PLAN).await;

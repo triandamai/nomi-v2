@@ -6,7 +6,8 @@ use uuid::Uuid;
 
 use nomi_agent_core::app_check::{PageCheck, PageProblem, Viewport};
 use nomi_agent_core::code_interactor::{AgentCodeInteractor, CodeContext};
-use nomi_agent_core::journey::{self, Moment};
+use nomi_agent_core::journey::{self, page_address, Moment};
+use nomi_agent_core::page_list::{self, WrittenPage};
 use nomi_agent_core::prompts::{KODA_FIRST_LOOK, KODA_FIRST_LOOK_FINE, KODA_FIRST_LOOK_WRONG};
 use nomi_agent_core::{Db, ToolContext, ToolOutcome};
 
@@ -24,6 +25,9 @@ pub(crate) fn found_something_wrong(tool_name: &str, output: &str) -> bool {
 
 pub(crate) async fn after_write(interactor: &dyn AgentCodeInteractor, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value, outcome: ToolOutcome) -> ToolOutcome {
     let Some(project_id) = WRITES.contains(&name).then(|| parse_project_id(input).ok()).flatten() else { return outcome };
+    if let Err(why) = list_pages(db, ctx, project_id, input).await {
+        tracing::warn!(%project_id, %why, "couldn't list the pages for the person");
+    }
     match look(interactor, db, ctx, project_id).await {
         Ok(Some(seen)) => ToolOutcome { display_text: format!("{}\n\n{}", outcome.display_text, seen.display_text), media: seen.media, ..outcome },
         Ok(None) => outcome,
@@ -32,6 +36,13 @@ pub(crate) async fn after_write(interactor: &dyn AgentCodeInteractor, db: &mut D
             outcome
         }
     }
+}
+
+async fn list_pages(db: &mut Db, ctx: &ToolContext<'_>, project_id: Uuid, input: &Value) -> Result<(), String> {
+    let several = input.get("files").and_then(Value::as_array).into_iter().flatten();
+    let text = |file: &Value, field: &str| file.get(field).and_then(Value::as_str).map(str::to_string);
+    let pages = std::iter::once(input).chain(several).filter_map(|file| Some(WrittenPage { address: page_address(&text(file, "path")?)?, content: text(file, "content")? }));
+    page_list::written(db.conn().await.map_err(|e| e.to_string())?, ctx, project_id, pages.collect()).await
 }
 
 async fn look(interactor: &dyn AgentCodeInteractor, db: &mut Db, ctx: &ToolContext<'_>, project_id: Uuid) -> Result<Option<ToolOutcome>, String> {

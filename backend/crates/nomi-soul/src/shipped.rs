@@ -10,6 +10,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "248a2aaefce7e331d247048a40c0f0817648e537cb889e38a45cc38ed704e4e3",
         "e172593432a00e5b1a092e2ab52f37ce96574a2638b43eb7db9f28750d77baca",
         "74cd53ff2d4ab168de6c0c348e61dad1f74290707bfa033795831513617a7c5d",
+        "b3926ce1dab12ba4793cacb12259640f4dde3169b39be61a424f1db2e5d17022",
     ]),
     ("agents/coding-design-rules", &[
         "018bd009fc917704dfdf3ba263316f3595545c83c56032ebe579d3b4bcfe2c6a",
@@ -99,6 +100,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "7beceb843f467be1c168bbd2fcc868b8b0ddd3c1f16a977073fa43aef3a61b83",
         "8497d2d7a184f17ca653c1773e8a267036bc1fad17162536c4f5f4231e32cf37",
         "523d161d7bf14f200f3438d83ed28f1d67c86a62222d02db659b68f61b3a2612",
+        "db77f0d7b58794c53c6794bf5aff41bd87c2f652fbd466112a56c5d6132e72d3",
     ]),
     ("core/build-flow-guide", &[
         "e5d0e4d99a85131cf634cb66cd98803073e6d5d72fb23daf8d02bce7470c73e5",
@@ -155,6 +157,9 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ("core/second-look", &[
         "c39bf7892f8a5db1b2ea3374c2c0ec112e8a7aa265cb5c4a9e06a7860e7fcb6d",
         "c024e9b52249adfeebd0b68ae272fad931f785605e91f63260a239f1d95c3633",
+        "ff598cd954212a50190d49cd3adb62e8f1e1d5e3a4c079297869e0a2acba5497",
+        "480e49987bd0fd485c7a19ae1e47b98ea3f64870ec5ecabd3fd31e8e16e63698",
+        "96e49dd38679030326b94ec419daaa9e113c0bd9df3aef2b7c9a60592a0f1d76",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

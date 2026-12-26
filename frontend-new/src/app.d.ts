@@ -15,6 +15,7 @@ declare global {
 			refreshing?: Promise<string | null>;
 			/** Request-scoped platform access check, avoiding duplicate /api/platform/access calls. */
 			access?: Promise<import('$lib/server/platform').Access | null>;
+			isolated?: boolean;
 		}
 		interface PageState {
 			search?: boolean;

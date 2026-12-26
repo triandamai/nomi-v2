@@ -149,7 +149,7 @@ pub async fn move_to_new_project_with_mode(
     queue::enqueue(&mut tx, project_session_id, sender_channel_identity_id, text, Some(org_id)).await?;
 
     let block = RichBlock::ProjectLink { project_id, session_id: project_session_id, name: name.clone(), project_type: "web".to_string() };
-    let reply = nomi_agent_core::user_locale(&mut tx, user_id).await.t(lead.started());
+    let reply = nomi_agent_core::chat_locale(&mut tx, user_id, project_session_id).await.t(lead.started());
     let message_id: Uuid = sqlx::query_scalar(
         "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, agent_display_name) \
          VALUES ($1, NULL, $2, $3, $4) RETURNING id",

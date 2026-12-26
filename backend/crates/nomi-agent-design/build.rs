@@ -39,7 +39,9 @@ fn main() {
             println!("cargo:rerun-if-changed={}", skill_md.display());
             let mut references = String::new();
             let refs = skill.join("references");
-            println!("cargo:rerun-if-changed={}", refs.display());
+            if refs.is_dir() {
+                println!("cargo:rerun-if-changed={}", refs.display());
+            }
             for reference in markdown_files(&refs) {
                 println!("cargo:rerun-if-changed={}", reference.display());
                 write!(references, "Reference {{ name: {:?}, text: include_str!({:?}) }}, ", name(&reference), reference.display().to_string()).unwrap();

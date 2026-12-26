@@ -9,7 +9,7 @@ use nomi_llm::{ContentBlock, LlmError, LlmMessage, LlmRequest, LlmResponse, LlmR
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::bootstrap::{build_llm_provider_in_session, ModelPurpose};
+use crate::bootstrap::{build_llm_provider_to_finish, ModelPurpose};
 
 const WORKER_MAX_TOKENS: u32 = 16_384;
 const LOOK_EVERY: Duration = Duration::from_millis(400);
@@ -48,7 +48,7 @@ fn design_request(system_prompt: String, user_prompt: String, picture: Option<To
 
 impl ServerDirectionWorker {
     async fn ask(&self, session_id: Uuid, user_id: Uuid, request: LlmRequest, so_far: &TextSoFar<'_>) -> Result<String, String> {
-        let provider = build_llm_provider_in_session(
+        let provider = build_llm_provider_to_finish(
             &self.pool,
             user_id,
             session_id,

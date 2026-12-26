@@ -75,7 +75,7 @@ pub async fn queue_a_fix(conn: &mut PoolConnection<Postgres>, publisher: Option<
         return Ok(false);
     }
     if !free {
-        let text = crate::locale::user_locale(conn, user_id).await.t("build.fix_counts");
+        let text = crate::locale::chat_locale(conn, user_id, session_id).await.t("build.fix_counts");
         let koda = crate::crew::display_name_for(crate::crew::CODING_AGENT_TYPE);
         crate::engine::post_activity_message(conn, publisher, session_id, &koda, &text, None).await;
     }

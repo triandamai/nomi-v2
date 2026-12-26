@@ -3,6 +3,7 @@ pub mod configuration;
 pub mod data_export;
 pub mod app;
 pub mod app_check;
+mod code_check;
 pub mod app_cleanup;
 pub mod app_database;
 pub mod ask_built;

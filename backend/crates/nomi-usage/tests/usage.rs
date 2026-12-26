@@ -284,7 +284,7 @@ async fn each_call_keeps_how_its_connections_key_fared(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn an_image_counts_its_tokens_and_cost_against_the_allowance(pool: PgPool) {
+async fn an_image_counts_as_a_picture_and_never_as_tokens(pool: PgPool) {
     let ada = person(&pool, "Asia/Jakarta").await;
     let mut conn = pool.acquire().await.unwrap();
     assert!(!nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
@@ -296,12 +296,13 @@ async fn an_image_counts_its_tokens_and_cost_against_the_allowance(pool: PgPool)
     assert!((cost - 0.0336).abs() < 1e-9, "the image's own price: {cost}");
 
     let month = nomi_usage::month(&pool, ada, None).await.unwrap();
-    assert_eq!(month.tokens_used, 1120, "the image's tokens count toward this month");
+    assert_eq!(month.tokens_used, 0, "building goes on, whatever the pictures used");
+    let pictures = nomi_usage::pictures::this_month(&mut conn, ada).await.unwrap();
+    assert_eq!((pictures.used, pictures.left()), (1, i64::from(pictures.limit) - 1));
 
-    // A month's whole allowance spent on images stops the next one.
     let quota = nomi_usage::plans::subscription_for(&pool, ada).await.unwrap().monthly_tokens;
     nomi_usage::record_image(&mut conn, ada, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
-    assert!(nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
+    assert!(!nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
     assert_eq!(nomi_usage::allowance_used_up(&pool, ada).await.unwrap(), nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap(), "both ways of asking agree");
 }
 

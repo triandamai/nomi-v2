@@ -11,7 +11,7 @@ use nomi_agent_core::code_interactor::{
     ReadFileResult,
 };
 use nomi_render::pages::{AppVisit, PageLook};
-use nomi_sandbox::{CreateSpec, FakeProvider, SandboxProvider, Size, Ttl};
+use nomi_sandbox::{CreateSpec, ExecOutput, FakeProvider, SandboxProvider, Size, Ttl};
 use nomi_server::app_check::PageOpener;
 use nomi_server::code_interactor::{
     BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
@@ -246,6 +246,34 @@ async fn an_app_that_is_open(pool: &PgPool) -> (Uuid, CodeContext, Arc<Opened>, 
     (project, CodeContext::new(project, owner.id), opened, router)
 }
 
+struct WithoutItsPictures;
+
+#[async_trait::async_trait]
+impl PageOpener for WithoutItsPictures {
+    async fn open(&self, _: AppVisit) -> Result<Vec<PageLook>, String> {
+        let missing_pictures = ["/menu/espresso.jpg", "/images/teh.jpg", "/images/roti.jpg", "/foto/warung.jpg"].map(String::from).to_vec();
+        Ok(vec![PageLook { path: "/".into(), asked_for: true, status: Some(200), text: "Kasir".into(), missing_pictures, ..PageLook::default() }])
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_picture_that_doesnt_show_comes_with_where_it_really_is(pool: PgPool) {
+    let (project, me, _, router) = an_app_that_is_open(&pool).await;
+    for (name, state) in [("espresso", "made"), ("teh", "making"), ("roti", "failed")] {
+        sqlx::query("INSERT INTO app_pictures (batch_id, project_id, user_id, paid_by, path, prompt, alt, shape, state) VALUES (gen_random_uuid(), $1, $2, $2, $3, 'x', 'x', '1:1', $4)")
+            .bind(project)
+            .bind(me.user_id)
+            .bind(format!("static/images/{name}.jpg"))
+            .bind(state)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let check = router.with_page_opener(Arc::new(WithoutItsPictures)).check_app(me, &["/".into()]).await.unwrap();
+    let what = ["/menu/espresso.jpg (it is at /images/espresso.jpg)", "/images/roti.jpg (it couldn't be made, so do without it)", "/foto/warung.jpg"];
+    assert_eq!(check.pages[0].problems, [PageProblem::PicturesNotThere { what: what.map(String::from).to_vec() }], "one that is still being made is not a mistake");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_page_that_fails_comes_with_what_the_app_printed(pool: PgPool) {
     let (project, me, _, router) = an_app_that_is_open(&pool).await;
@@ -254,6 +282,8 @@ async fn a_page_that_fails_comes_with_what_the_app_printed(pool: PgPool) {
     let process = provider.exec_detached(&sandbox, "npm run dev").await.unwrap();
     provider.set_process_logs("VITE ready\n", "\u{1b}[31mError: Can't find meta/_journal.json file\u{1b}[39m\n    at migrateDb (src/lib/server/db/index.ts:21:8)\n500 GET /stok\n");
     sqlx::query("UPDATE project_sandboxes SET sandbox_id = $2, devserver_process = $3 WHERE project_id = $1").bind(project).bind(&sandbox.0).bind(&process.process_id).execute(&pool).await.unwrap();
+    let found = "WRONG {\"file\":\"src/routes/+page.svelte\",\"line\":47,\"says\":\"You are referencing `globalThis.onsubmit`\"}\n";
+    provider.on_exec("svelte-check", ExecOutput { exit_code: Some(0), stdout: found.into(), stderr: String::new() });
     let steps = ServerSteps::new(pool.clone(), nomi_test_support::test_project_storage(), provider);
     let worker = tokio::spawn(async move {
         loop {
@@ -263,7 +293,9 @@ async fn a_page_that_fails_comes_with_what_the_app_printed(pool: PgPool) {
     });
 
     let page = router.open_page(me, "/stok", Viewport::Phone).await.unwrap();
+    let app = router.check_app(me, &["/".into()]).await.unwrap();
     worker.abort();
+    assert_eq!(app.code_mistakes, ["src/routes/+page.svelte line 47: You are referencing `globalThis.onsubmit`"]);
 
     let [PageProblem::DoesNotOpen { why }] = &page.problems[..] else { panic!("{:?}", page.problems) };
     assert_eq!(why, "it answers with status 500. The app printed: Error: Can't find meta/_journal.json file, at migrateDb (src/lib/server/db/index.ts:21:8)");
