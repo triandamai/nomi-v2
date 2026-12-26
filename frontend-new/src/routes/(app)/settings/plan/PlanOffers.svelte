@@ -37,7 +37,7 @@
 				price: planPrice(plan, term),
 				choice: planChoice(
 					{ ...plan, price_idr: plan.price_idr ?? null },
-					{ currentId: offers.current_plan_id, currentTokens: theirs?.monthly_tokens ?? null, waitlist: [...(offers.waitlist ?? []), ...joined], checkoutAvailable: offers.checkout_available ?? false },
+					{ currentId: offers.current_plan_id, currentTokens: theirs?.monthly_tokens ?? null, onFree: theirs?.is_default ?? false, waitlist: [...(offers.waitlist ?? []), ...joined], checkoutAvailable: offers.checkout_available ?? false },
 				),
 			})),
 	);
