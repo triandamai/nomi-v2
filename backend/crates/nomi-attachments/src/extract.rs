@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 
 use serde_json::{json, Value};
 
-use crate::{Kind, Sniffed};
+use crate::{made_by_ai, Kind, Sniffed};
 
 /// Text kept per file. Beyond this an agent is told the rest was cut.
 pub const MAX_TEXT_CHARS: usize = 2_000_000;
@@ -301,8 +301,8 @@ fn spreadsheet(bytes: &[u8]) -> Result<Extracted, String> {
     Ok(Extracted { text: Some(text), details: json!({ "sheets": sheets }), ..Default::default() })
 }
 
-fn as_jpeg(picture: image::DynamicImage, longest_side: u32) -> Option<Vec<u8>> {
-    jpeg_of(&fitting(picture, longest_side), GOOD_QUALITY)
+fn as_jpeg(bytes: &[u8], picture: image::DynamicImage, longest_side: u32) -> Option<Vec<u8>> {
+    jpeg_of(&fitting(picture, longest_side), GOOD_QUALITY).map(|jpeg| made_by_ai::put_on(jpeg, made_by_ai::label_of(bytes)))
 }
 
 fn fitting(picture: image::DynamicImage, longest_side: u32) -> image::DynamicImage {
@@ -320,6 +320,8 @@ pub fn sides(bytes: &[u8]) -> Option<(u32, u32)> {
 
 pub fn light_jpeg(bytes: &[u8], longest_side: u32, aim_for_bytes: usize) -> Option<Vec<u8>> {
     let mut picture = fitting(image::load_from_memory(bytes).ok()?, longest_side);
+    let label = made_by_ai::label_of(bytes);
+    let aim_for_bytes = aim_for_bytes.saturating_sub(label.len());
     loop {
         let mut lightest = jpeg_of(&picture, GOOD_QUALITY)?;
         for quality in LOWER_QUALITIES {
@@ -329,18 +331,18 @@ pub fn light_jpeg(bytes: &[u8], longest_side: u32, aim_for_bytes: usize) -> Opti
             lightest = jpeg_of(&picture, quality)?;
         }
         if lightest.len() <= aim_for_bytes {
-            return Some(lightest);
+            return Some(made_by_ai::put_on(lightest, label));
         }
         let side = picture.width().max(picture.height()) * 4 / 5;
         if side < SMALLEST_SIDE {
-            return Some(lightest);
+            return Some(made_by_ai::put_on(lightest, label));
         }
         picture = picture.thumbnail(side, side);
     }
 }
 
 pub fn small_jpeg(bytes: &[u8], longest_side: u32) -> Option<Vec<u8>> {
-    as_jpeg(image::load_from_memory(bytes).ok()?, longest_side)
+    as_jpeg(bytes, image::load_from_memory(bytes).ok()?, longest_side)
 }
 
 fn image_preview(bytes: &[u8]) -> Extracted {
@@ -352,7 +354,7 @@ fn image_preview(bytes: &[u8]) -> Extracted {
     let (width, height) = (decoded.width(), decoded.height());
     Extracted {
         details: json!({ "width": width, "height": height }),
-        preview_jpeg: as_jpeg(decoded, PREVIEW_MAX_SIDE),
+        preview_jpeg: as_jpeg(bytes, decoded, PREVIEW_MAX_SIDE),
         needs_model: true,
         ..Default::default()
     }

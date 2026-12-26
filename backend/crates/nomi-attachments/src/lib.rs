@@ -9,6 +9,7 @@ pub mod extract;
 pub mod kind;
 pub mod limits;
 pub mod made;
+mod made_by_ai;
 pub mod read_result;
 pub mod reference;
 
