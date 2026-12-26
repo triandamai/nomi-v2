@@ -189,6 +189,7 @@ export type Plan = {
 	is_default: boolean;
 	is_active: boolean;
 	sort_order: number;
+	monthly_pictures?: number;
 	max_projects?: number | null;
 	max_orgs?: number | null;
 	max_org_members?: number | null;
