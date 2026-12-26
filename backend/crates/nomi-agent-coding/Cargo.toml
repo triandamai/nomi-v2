@@ -29,3 +29,4 @@ serde_json = "1"
 nomi-settings = { path = "../nomi-settings" }
 tokio = { version = "1", features = ["full"] }
 nomi-test-support = { path = "../nomi-test-support" }
+wiremock = "0.6"

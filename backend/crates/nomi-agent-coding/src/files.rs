@@ -31,6 +31,7 @@ pub const MAX_BINARY_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILES: i64 = 600;
 /// Most files one write_files call may write.
 const MAX_BATCH: usize = 40;
+const FILES_AT_ONCE: usize = 16;
 /// How much of a file read_file returns before cutting it off.
 const READ_LIMIT: usize = 120 * 1024;
 const SEARCH_MAX_MATCHES: usize = 80;
@@ -274,7 +275,7 @@ pub async fn keep_blobs(conn: &mut PgConnection, storage: &ProjectStore, project
             }
             Some((path, sha))
         })
-        .buffer_unordered(16)
+        .buffer_unordered(FILES_AT_ONCE)
         .filter_map(|item| async move { item })
         .collect()
         .await;
@@ -381,6 +382,79 @@ pub async fn save_bytes(
     .map_err(|e| e.to_string())?;
     keep_blobs(conn, storage, project_id).await;
     Ok(previous)
+}
+
+pub async fn save_together(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    files: impl IntoIterator<Item = (String, Vec<u8>)>,
+) -> Result<(), String> {
+    use futures_util::stream::{self, StreamExt, TryStreamExt};
+
+    let files: std::collections::BTreeMap<String, Vec<u8>> = files.into_iter().collect();
+    for (path, content) in &files {
+        validate_path(path)?;
+        if content.len() > MAX_BINARY_FILE_BYTES {
+            return Err(format!("{path} is {} MB; files can be at most {} MB", content.len().div_ceil(1024 * 1024), MAX_BINARY_FILE_BYTES / (1024 * 1024)));
+        }
+    }
+    let paths: Vec<String> = files.keys().cloned().collect();
+    let (kept, replaced, replaced_bytes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE path <> ALL($2)), count(*) FILTER (WHERE path = ANY($2)), \
+                COALESCE(sum(size_bytes) FILTER (WHERE path = ANY($2)), 0)::bigint \
+         FROM project_files WHERE project_id = $1",
+    )
+    .bind(project_id)
+    .bind(&paths)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    if paths.len() as i64 > replaced && kept + paths.len() as i64 > MAX_FILES {
+        return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
+    }
+    let bytes: i64 = files.values().map(|content| content.len() as i64).sum();
+    if let Err(hit) = nomi_usage::entitlements::check_project_storage_in(&mut *conn, project_id, bytes - replaced_bytes).await.map_err(|e| e.to_string())? {
+        return Err(hit.message());
+    }
+
+    let saved: Vec<(String, &'static str, i32, String)> = stream::iter(files)
+        .map(|(path, content)| async move {
+            let content_type = guess_content_type(&path);
+            let sha = content_sha(&content);
+            let size = content.len() as i32;
+            let (key, version_key) = (project_file_key(project_id, &path), version_blob_key(project_id, &sha));
+            futures_util::try_join!(storage.put_bytes(&key, content.clone(), content_type), storage.put_bytes(&version_key, content.clone(), content_type)).map_err(|e| {
+                tracing::error!(%project_id, %path, error = %e, "failed to save file to project storage");
+                format!("failed to save {path} to storage: {e}")
+            })?;
+            Ok::<_, String>((path, content_type, size, sha))
+        })
+        .buffer_unordered(FILES_AT_ONCE)
+        .try_collect()
+        .await?;
+    let mut rows: (Vec<String>, Vec<&'static str>, Vec<i32>, Vec<String>) = Default::default();
+    for (path, content_type, size, sha) in saved {
+        rows.0.push(path);
+        rows.1.push(content_type);
+        rows.2.push(size);
+        rows.3.push(sha);
+    }
+    sqlx::query(
+        "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) \
+         SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::int[], $5::text[]) \
+         ON CONFLICT (project_id, path) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, \
+         blob_sha = EXCLUDED.blob_sha, updated_at = now()",
+    )
+    .bind(project_id)
+    .bind(&rows.0)
+    .bind(&rows.1)
+    .bind(&rows.2)
+    .bind(&rows.3)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Deletes one file and its row, without bumping the version. False when there was no such file.
@@ -796,7 +870,7 @@ pub async fn write_files_typed(
             }
             Ok(StagedWrite { path, content, content_type, sha, previous_content })
         })
-        .buffered(16)
+        .buffered(FILES_AT_ONCE)
         .collect()
         .await;
 
