@@ -253,14 +253,24 @@ async fn a_month_has_so_many_pictures_and_no_tokens_go_to_them(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn the_first_version_has_at_most_six_pictures(pool: PgPool) {
+async fn the_first_version_has_at_most_eight_pictures(pool: PgPool) {
     let app = App::new(&pool).await;
     app.limit(100).await;
-    assert!(app.asks_for(json!((0..7).map(|n| cup(&format!("kopi-{n}"))).collect::<Vec<_>>())).await.is_err());
-    app.asks_for(json!((0..6).map(|n| cup(&format!("kopi-{n}"))).collect::<Vec<_>>())).await.unwrap();
+    assert!(app.asks_for(json!((0..9).map(|n| cup(&format!("kopi-{n}"))).collect::<Vec<_>>())).await.is_err());
+    app.asks_for(json!((0..8).map(|n| cup(&format!("kopi-{n}"))).collect::<Vec<_>>())).await.unwrap();
     assert!(app.asks_for(json!([cup("satu-lagi")])).await.unwrap_err().contains("first version"));
     sqlx::query("UPDATE build_journeys SET first_version_at = now()").execute(&pool).await.unwrap();
     assert!(app.asks_for(json!([cup("satu-lagi")])).await.is_ok(), "more when the person asks for it later");
+}
+
+#[test]
+fn a_kasir_gets_a_picture_on_every_product_and_no_more_products_than_pictures() {
+    let told = pictures::make_pictures_tool_definition();
+    let most = told.input_schema["properties"]["pictures"]["maxItems"].to_string();
+    assert_eq!(most, "8", "two full rows of four on a laptop");
+    for says in ["kasir", "till", "every product", &format!("write {most} example products"), &format!("up to {most} at once"), "never an empty box"] {
+        assert!(told.description.contains(says), "{says}: {}", told.description);
+    }
 }
 
 #[sqlx::test(migrations = "../../migrations")]

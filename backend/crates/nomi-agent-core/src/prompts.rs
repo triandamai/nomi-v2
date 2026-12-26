@@ -567,6 +567,7 @@ pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them 
      - What the person asked for wins over every design.\n\
      - When you call build_ready, say in learned_from which one you took the look from.";
 pub const DESIGN_PICTURES_FOLLOW: &str = "Their pictures follow, in this order: {letters}. Look at them before you choose, and keep the one you picked beside your own pages until the app is ready.";
+pub const DESIGN_NEEDS_OWN_PICTURES: &str = "Where these designs show a photo or a drawing, it carries the look, and this app has none yet. Call make_pictures as soon as you have picked a design, before you write the first page, and build the tiles around the pictures you get.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
 pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
 pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
@@ -806,11 +807,13 @@ pub const DESIGN_IMAGES_DEMO: &str = "No image made: the no-login demo makes no 
 pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: you asked for {asked}, and the person has {left} pictures left this month. Ask for no more than that. \
      When none are left they are used up: carry on with captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
 
-pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up to 6 at once, in the background, so you go on writing. Call it \
+pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up to 8 at once, in the background, so you go on writing. Call it \
      once, early, when you know the pages. Use the person's own photos first, then the pictures of the design they picked, and only then new ones. \
-     A café, salon, hotel or company site gets 1 large picture at the top and 2 to 4 of the place, the product or the work. A shop, menu or \
-     catalogue gets pictures of products that have no photo. A booking or invitation gets 1 to 3. Stock, reports and admin pages get none: \
-     icons are clearer there. In the first version at most 6 in all; more only when the person asks. Never a logo of a real business, a \
+     A kasir, till, menu, shop or catalogue: every product people tap or choose shows a picture of exactly that product, so write 8 example products \
+     and ask for 8 pictures. When the person gave a longer list, their best sellers get the pictures and every other product a tile that looks just as \
+     finished, in the app's colours with an icon of what it is, never an empty box. A café, salon, hotel or company site gets 1 large picture at the \
+     top and 2 to 4 of the place, the product or the work. A booking or invitation gets 1 to 3. Lists of stock, reports and settings get none: \
+     icons are clearer there. In the first version at most 8 in all; more only when the person asks. Never a logo of a real business, a \
      customer or team member shown as real, a certificate, or a price or any words inside a picture. To change one, give its path in change.";
 
 pub const PICTURE_RULES: &str = "A real photograph, natural light and true materials. No text, letters, logos, watermarks, borders or collage.";
