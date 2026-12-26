@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::sandbox_steps::ServerSteps;
 use crate::sandbox_store as store;
 use crate::sandbox_sync::{shell_quote, PROJECT_DIR};
+use crate::workspace_database::{self, DevelopmentDatabase};
 
 /// The port every dev server listens on inside the sandbox.
 pub const DEV_PORT: u16 = 5173;
@@ -76,6 +77,9 @@ const DEPENDENCY_FILES: &[&str] = &["package.json", "package-lock.json", "pnpm-l
 
 /// What the browser runtime sets for every preview.
 const BASE_ENV: &[(&str, &str)] = &[("NOMI_PREVIEW", "1"), ("NODE_NO_WARNINGS", "1")];
+
+/// Put in the dev server's output when the app has to make do without its database.
+const NO_DATABASE_NOTE: &str = "Nomi couldn't reach this app's development database, so what it saves now is temporary. It's tried again the next time the preview starts.\n";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DevServerError {
@@ -181,13 +185,28 @@ impl ServerSteps {
         if clickable {
             env.push(("NODE_OPTIONS", crate::sandbox_canvas::NODE_OPTIONS.to_string()));
         }
+        let database = self.development_database(project_id).await;
+        if let Ok(Some(database)) = &database {
+            env.push(("DATABASE_URL", database.url().to_string()));
+        }
         let handle = self.provider.exec_detached(sandbox, &start_command(&env, &stack)).await?;
         {
             let mut conn = self.pool.acquire().await?;
             store::record_dev_server(&mut conn, project_id, &sandbox.0, Some(&handle.process_id)).await?;
+            if let Err(why) = &database {
+                tracing::warn!(%project_id, %why, "sandbox dev server: no development database");
+                store::append_log(&mut conn, project_id, NO_DATABASE_NOTE, LOG_KEPT).await?;
+            }
         }
-        self.wait_until_ready(project_id, sandbox, &handle).await?;
+        self.wait_until_ready(project_id, sandbox, &handle, database.ok().flatten().as_ref()).await?;
         Ok(self.provider.expose_port(sandbox, DEV_PORT).await?)
+    }
+
+    async fn development_database(&self, project_id: Uuid) -> Result<Option<DevelopmentDatabase>, String> {
+        match &self.settings_key {
+            Some(key) if self.development_databases => workspace_database::assign(&self.pool, &self.storage, key, project_id).await,
+            _ => Ok(None),
+        }
     }
 
     /// Wake the project's own Relay if it sleeps, and wait for it (the same wait the browser's
@@ -277,7 +296,7 @@ impl ServerSteps {
     }
 
     /// Poll until the dev server answers on its port; on failure the error carries its output.
-    async fn wait_until_ready(&self, project_id: Uuid, sandbox: &SandboxId, handle: &ProcessHandle) -> Result<(), DevServerError> {
+    async fn wait_until_ready(&self, project_id: Uuid, sandbox: &SandboxId, handle: &ProcessHandle, database: Option<&DevelopmentDatabase>) -> Result<(), DevServerError> {
         let check = ready_check();
         let started = Instant::now();
         let (mut stdout_next, mut stderr_next) = (0, 0);
@@ -287,6 +306,7 @@ impl ServerSteps {
             stdout_next = status.stdout_next;
             stderr_next = status.stderr_next;
             let printed = format!("{}{}", status.stdout, status.stderr);
+            let printed = database.map_or(printed.clone(), |d| d.scrub(&printed));
             append_log(&mut log, &printed);
             {
                 let mut conn = self.pool.acquire().await?;

@@ -59,6 +59,7 @@ import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
 import { projectModes, type BuildMode } from '$lib/adapters/build';
 import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
+import { loadsAgainIsolated } from '$lib/projects/isolation';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
@@ -164,7 +165,7 @@ export class Workspace {
 		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
-			if (!this.sandboxOn) return;
+			if (!this.sandboxOn || (this.onDevice && loadsAgainIsolated(this.projectId))) return;
 			const one = this.onDevice ? new DeviceRuntime(this.projectId) : new SandboxRuntime(this.projectId);
 			this.runtime = one;
 			void one.start();
@@ -172,6 +173,14 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			const { id, status } = this.project;
+			untrack(() => {
+				const before = this.#wasAt;
+				this.#wasAt = { id, status };
+				if (before?.id === id && before.status !== 'ready' && status === 'ready') this.#showFirstVersion();
+			});
 		});
 		$effect(() => {
 			if (!this.sandboxOn || this.onDevice || this.viewer) return;
@@ -519,6 +528,12 @@ export class Workspace {
 				}
 			: null,
 	);
+	#wasAt: { id: string; status: string } | null = null;
+	#showFirstVersion() {
+		if (this.view === 'code' || this.view === 'terminal') return;
+		this.view = 'preview';
+		if (this.stacked && this.currentPreviewPath !== '/') this.frames.open('/');
+	}
 	openPage = (path: string) => {
 		this.view = 'preview';
 		this.workspaceView = 'pane';
@@ -527,12 +542,13 @@ export class Workspace {
 		this.frames.open(path);
 	};
 	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	readonly needsComputer = $derived(Boolean(this.data.phone) && !this.sandboxOn && !this.frame && this.project.stack !== 'static' && this.project.status === 'ready');
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
 	 */
 	readonly deviceLink = $derived(
-		this.onDevice ? null : !this.data.sandbox ? (this.frame ? null : deviceHref(this.projectId)) : this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped' ? deviceHref(this.projectId) : null,
+		this.onDevice || this.needsComputer ? null : !this.data.sandbox ? (this.frame ? null : deviceHref(this.projectId)) : this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped' ? deviceHref(this.projectId) : null,
 	);
 	/** Leaving the sandbox for the device stops it, so it doesn't keep running (and billing) beside it; best effort. */
 	useDevice = () => {
@@ -1308,7 +1324,10 @@ export class Workspace {
 				this.view = 'design';
 			}
 			void invalidate('app:workspace-project');
-		} else if (event.kind === 'ChatSettled') void invalidate('app:workspace-project');
+		} else if (event.kind === 'ChatSettled') {
+			void invalidate('app:workspace-project');
+			if (this.sandboxPhase === 'stopped' || this.sandboxPhase === 'failed') void this.runtime?.retry();
+		}
 	};
 	handleChatResumed = () => {
 		this.soraTracker = createSoraTracker();
@@ -1439,7 +1458,7 @@ export class Workspace {
 	readonly canvas = new Canvas(
 		(message) => this.previewFrame?.contentWindow?.postMessage(message, '*'),
 		() => this.canvasTools,
-		{ ...editingApi(() => this.projectId), saved: (saved) => this.#onEditsSaved(saved) },
+		{ ...editingApi(() => this.projectId, (listener) => this.live?.onPictureChange(listener) ?? (() => {})), saved: (saved) => this.#onEditsSaved(saved) },
 	);
 	#returnTo: { scrollX: number; scrollY: number; path: string; tries: number } | null = null;
 	frameLoading = () => {

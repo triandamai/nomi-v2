@@ -4,7 +4,7 @@
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
-	import type { KeySource, ReadPageSettings, SearchTest, SpeakSettings, ToolEntry, WebSearchSettings } from '$lib/admin/api';
+	import type { KeySource, PictureSettings, ReadPageSettings, SearchTest, SpeakSettings, ToolEntry, WebSearchSettings } from '$lib/admin/api';
 	import { full } from '$lib/admin/format';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
@@ -32,6 +32,7 @@
 	const search = $derived(tool('web_search')?.settings as WebSearchSettings | undefined);
 	const reading = $derived(tool('read_web_page')?.settings as ReadPageSettings | undefined);
 	const voice = $derived(tool('speak')?.settings as SpeakSettings | undefined);
+	const pictures = $derived(tool('generate_image')?.settings as PictureSettings | undefined);
 
 	const keyStatus = (source: KeySource, env: string) => (source === 'saved' ? m.admin_key_saved() : source === 'env' ? m.admin_key_env({ env }) : m.admin_key_missing({ env }));
 
@@ -245,6 +246,27 @@
 				{#if heard}<audio controls autoplay src={heard} aria-label={m.admin_voice_recording()}></audio>{/if}
 			</div>
 		{/if}
+	{/if}
+
+	{#if pictures}
+		<form method="POST" action="?/savePictures" use:enhance={() => ({ update }) => update({ reset: false })}>
+			<FormSection title={m.admin_pictures_section()} description={m.admin_pictures_desc()} footer={canWrite ? save : undefined}>
+				<div class="grid gap-4 sm:grid-cols-2">
+					<Select label={m.admin_pictures_model()} name="model" value={pictures.model} options={pictures.models.map((one) => ({ value: one.id, label: one.name }))} helper={m.admin_pictures_model_helper()} disabled={!canWrite} />
+					<div class="sm:col-span-2">
+						<SecretField
+							label={m.admin_pictures_key()}
+							name="api_key"
+							set={pictures.key_source !== 'missing'}
+							status={keyStatus(pictures.key_source, pictures.env_var)}
+							forget={pictures.key_source === 'saved' ? { name: 'clear_api_key', label: m.admin_key_forget() } : undefined}
+							disabled={!canWrite}
+						/>
+					</div>
+				</div>
+				<Outcome {form} action="savePictures" done={m.admin_pictures_saved()} failed={m.admin_pictures_failed()} />
+			</FormSection>
+		</form>
 	{/if}
 {:else}
 	<LoadFailed title={m.admin_tools_failed()} problem={data.tools.problem} />

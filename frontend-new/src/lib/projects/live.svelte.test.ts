@@ -97,6 +97,19 @@ describe('a project’s live link', () => {
 		live.stop();
 	});
 
+	it('hands on which picture is ready, and on (re)opening', () => {
+		const { live, socket } = opened();
+		const heard: string[] = [];
+		const stop = live.onPictureChange((id) => heard.push(id));
+		socket.fire('message', { data: JSON.stringify({ kind: 'PictureChanged', id: 'p-1', path: 'static/images/kopi.jpg', state: 'made' }) });
+		socket.fire('message', { data: JSON.stringify({ kind: 'DeployChanged' }) });
+		socket.fire('open');
+		stop();
+		socket.fire('message', { data: JSON.stringify({ kind: 'PictureChanged', id: 'p-2' }) });
+		expect(heard).toEqual(['p-1', '']);
+		live.stop();
+	});
+
 	it('hands on what changed about the sandbox, and on (re)opening', () => {
 		const { live, socket } = opened();
 		const heard: string[] = [];

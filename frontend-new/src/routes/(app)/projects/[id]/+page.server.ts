@@ -9,7 +9,8 @@ import * as tools from '$lib/server/workspace';
 import { changeDomain, loadDeploy, loadDomain, loadProject, rollBack, takeDown, transfer } from '$lib/server/workspace';
 import { deleteProject, renameProject } from '$lib/server/projects';
 import { usesSandbox } from '$lib/projects/sandbox';
-import { DEVICE_PARAM, DEVICE_VALUE } from '$lib/projects/device';
+import { DEVICE_PARAM, DEVICE_VALUE, runsOnDevice } from '$lib/projects/device';
+import { looksLikePhone } from '$lib/phone';
 import { sealPreview } from '$lib/server/previewGrant';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -49,8 +50,13 @@ export const load: PageServerLoad = async (event) => {
 	// workspace proxy keeps Fly's private Sprite credential on the server, never in the browser.
 	const token = event.locals.accessToken;
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
+	const { headers } = event.request;
+	const phone = looksLikePhone(headers.get('user-agent') ?? '', headers.get('sec-ch-ua-mobile'));
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
-	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
+	const built = loaded.project.version !== 0 || loaded.project.status === 'ready';
+	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: loaded.project.stack, phone, built });
+	event.locals.isolated = deviceRun;
+	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });

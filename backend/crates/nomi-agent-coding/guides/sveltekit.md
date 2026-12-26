@@ -251,7 +251,7 @@ components guide says how.
 ## Database
 
 Read the `database` guide. In short: schema in `src/lib/server/db/schema.ts`, connection in
-`src/lib/server/db/index.ts` that uses the in-browser database when `NOMI_PREVIEW` is set,
+`src/lib/server/db/index.ts` that uses the in-browser database when there is no server for it,
 migrations generated with `npm run db:generate` and applied by `migrateDb()` in the `init` hook.
 
 ## Node environment & Docker

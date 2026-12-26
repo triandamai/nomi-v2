@@ -26,12 +26,12 @@ export async function importNotes(db: postgres.Sql, notes: readonly SavedNote[])
 	});
 }
 
-export type AgentNote = SavedNote & { title: string; kind: string; subject: string; character: string; styles: string[]; topics: string[]; skip: string; palette: string[] };
+export type AgentNote = SavedNote & { title: string; kind: string; subject: string; character: string; styles: string[]; topics: string[]; skip: string; palette: string[]; level: number; look: string };
 
 export async function notesForAgents(): Promise<AgentNote[]> {
 	return [
 		...(await sql()<AgentNote[]>`
-			SELECT id, title, kind, subject, character, styles, topics, uses, readable, note, skip, palette
+			SELECT id, title, kind, subject, character, styles, topics, uses, readable, note, skip, palette, level, look
 			FROM refs WHERE state = 'live' AND readable IN ('yes', 'partly') AND note <> '' ORDER BY id`),
 	];
 }

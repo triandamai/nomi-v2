@@ -86,15 +86,9 @@ const noStalePages: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
-/**
- * A workspace asked to run its project on this device (`?run=device`) runs it in WebContainer,
- * which needs the page cross-origin isolated. Only that page load gets these headers: elsewhere
- * they'd break sign-in popups and the sandbox's own preview frame. `credentialless` still lets
- * the page load other sites' images and fonts (without cookies).
- */
 const deviceIsolation: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
-	if (wantsDevice(event.url) && response.headers.get('content-type')?.startsWith('text/html')) {
+	if ((wantsDevice(event.url) || event.locals.isolated) && response.headers.get('content-type')?.startsWith('text/html')) {
 		response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
 		response.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
 	}

@@ -267,3 +267,68 @@ async fn a_reply_that_changes_many_files_is_one_version(pool: PgPool) {
     execute(&mut conn, &store, user_id, "write_file", json!({ "project_id": pid, "path": "src/e.ts", "content": "e" })).await.unwrap();
     assert_eq!(version(&pool, project_id).await, 3);
 }
+
+async fn with_files(pool: &PgPool, files: serde_json::Value) -> (Uuid, String, ProjectStore) {
+    let (user_id, _, project_id) = seed(pool).await;
+    let store = storage();
+    let pid = project_id.to_string();
+    let mut conn = pool.acquire().await.unwrap();
+    execute(&mut conn, &store, user_id, "write_files", json!({ "project_id": pid, "files": files })).await.unwrap();
+    (user_id, pid, store)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_search_finds_several_words_at_once(pool: PgPool) {
+    let (user_id, pid, store) = with_files(
+        &pool,
+        json!([
+            { "path": "src/kasir.svelte", "content": "import { cart } from './cart';\nlet Receipt = $state(null);\n{#if open}<p>items[0]</p>{/if}\n" },
+            { "path": "src/env.ts", "content": "import { env } from '$app/env/private';\nexport const a = fail(400);\n" }
+        ]),
+    )
+    .await;
+    let mut conn = pool.acquire().await.unwrap();
+    for (query, lines) in [
+        ("cart|receipt|payment", &["src/kasir.svelte:1", "src/kasir.svelte:2"][..]),
+        (r"\$app/env/private", &["src/env.ts:1"]),
+        ("$app/env/private", &["src/env.ts:1"]),
+        ("{#if|{#each|{/each", &["src/kasir.svelte:3"]),
+        ("fail(", &["src/env.ts:2"]),
+        ("items[0]", &["src/kasir.svelte:3"]),
+        (r"let \w+ = \$state", &["src/kasir.svelte:2"]),
+        ("cart | receipt", &["src/kasir.svelte:1", "src/kasir.svelte:2"]),
+    ] {
+        let found = execute(&mut conn, &store, user_id, "search_files", json!({ "project_id": pid, "query": query })).await.unwrap().display_text;
+        let found: Vec<String> = found.lines().map(|line| line.splitn(3, ':').take(2).collect::<Vec<_>>().join(":")).collect();
+        assert_eq!(found, lines, "{query}");
+    }
+    let none = execute(&mut conn, &store, user_id, "search_files", json!({ "project_id": pid, "query": "diskon|promo" })).await.unwrap();
+    assert_eq!(none.display_text, "no matches");
+    for blank in ["", "  ", "|", " | "] {
+        assert!(execute(&mut conn, &store, user_id, "search_files", json!({ "project_id": pid, "query": blank })).await.is_err(), "{blank:?} would match every line");
+    }
+}
+
+fn menu_page(rows: std::ops::Range<usize>, price: usize) -> String {
+    rows.map(|i| format!("<li class=\"p-4\">Menu {i} Rp {price}</li>\n")).collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_that_stays_mostly_the_same_is_changed_with_small_edits(pool: PgPool) {
+    let page = menu_page(0..100, 18_000);
+    let (user_id, pid, store) = with_files(&pool, json!([{ "path": "src/menu.svelte", "content": page }, { "path": "src/small.ts", "content": menu_page(0..20, 1) }])).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let nearly = format!("{}{}", menu_page(0..90, 18_000), menu_page(90..100, 20_000));
+
+    let refused = execute(&mut conn, &store, user_id, "write_file", json!({ "project_id": pid, "path": "src/menu.svelte", "content": nearly })).await.unwrap_err();
+    assert!(refused.contains("src/menu.svelte") && refused.contains("90 of its 100 lines") && refused.contains("edit_file"), "{refused}");
+    let refused = execute(&mut conn, &store, user_id, "write_files", json!({ "project_id": pid, "files": [{ "path": "src/new.ts", "content": "1" }, { "path": "src/menu.svelte", "content": nearly }] })).await.unwrap_err();
+    assert!(refused.contains("src/menu.svelte") && refused.contains("edit_file"), "{refused}");
+    let still = execute(&mut conn, &store, user_id, "read_file", json!({ "project_id": pid, "path": "src/menu.svelte" })).await.unwrap();
+    assert_eq!(still.display_text, page);
+    assert!(execute(&mut conn, &store, user_id, "read_file", json!({ "project_id": pid, "path": "src/new.ts" })).await.unwrap().display_text.contains("not found"), "a refused batch saves nothing");
+
+    for (path, content) in [("src/menu.svelte", menu_page(60..160, 20_000)), ("src/small.ts", menu_page(0..19, 1)), ("src/laporan.svelte", nearly.clone())] {
+        execute(&mut conn, &store, user_id, "write_file", json!({ "project_id": pid, "path": path, "content": content })).await.unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+}

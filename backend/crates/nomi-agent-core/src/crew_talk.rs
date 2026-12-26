@@ -180,7 +180,7 @@ pub async fn ask(
     if let Some(board) = notes_board(&mut **conn, session_id).await {
         system.push_str(&format!("\n\n{board}"));
     }
-    let locale = crate::locale::user_locale(conn, user_id).await;
+    let locale = crate::locale::chat_locale(conn, user_id, session_id).await;
     system.push_str(&format!(
         "\n\nRight now {asker_name}, a crew member working in this chat, is asking you something to make sure before \
          going on. Answer in a few sentences, from this chat, the plan and your own work. Don't use tools and don't \

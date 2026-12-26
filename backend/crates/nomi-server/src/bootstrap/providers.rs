@@ -40,6 +40,33 @@ pub enum ModelPurpose {
     Design,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    OneCall,
+    New,
+    AlreadyStarted,
+    Free,
+}
+
+impl Work {
+    fn starts_past_the_allowance(self) -> bool {
+        matches!(self, Work::AlreadyStarted | Work::Free)
+    }
+
+    fn may_finish(self) -> bool {
+        matches!(self, Work::New | Work::AlreadyStarted)
+    }
+
+    fn of_the_crew(self) -> Self {
+        match self {
+            Work::New => Work::AlreadyStarted,
+            same => same,
+        }
+    }
+}
+
+struct UsedUp;
+
 /// The purpose an agent's runs are for.
 pub fn purpose_for_agent(agent_type: &str) -> ModelPurpose {
     if agent_type == nomi_agent_coding::CODING_AGENT_TYPE {
@@ -86,7 +113,7 @@ pub async fn build_llm_provider_for(
     http_client: reqwest::Client,
     purpose: ModelPurpose,
 ) -> Arc<dyn LlmProvider> {
-    build_llm_provider(pool, user_id, None, settings_key, http_client, purpose).await
+    build_llm_provider(pool, user_id, None, settings_key, http_client, purpose, Work::OneCall).await.unwrap_or_else(|UsedUp| crate::quota::blocked())
 }
 
 /// [`build_llm_provider_for`] for a turn in `session_id`: it runs on the model picked for that
@@ -99,7 +126,18 @@ pub async fn build_llm_provider_in_session(
     http_client: reqwest::Client,
     purpose: ModelPurpose,
 ) -> Arc<dyn LlmProvider> {
-    build_llm_provider(pool, user_id, Some(session_id), settings_key, http_client, purpose).await
+    build_llm_provider(pool, user_id, Some(session_id), settings_key, http_client, purpose, Work::OneCall).await.unwrap_or_else(|UsedUp| crate::quota::blocked())
+}
+
+pub async fn build_llm_provider_to_finish(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    session_id: uuid::Uuid,
+    settings_key: &[u8; 32],
+    http_client: reqwest::Client,
+    purpose: ModelPurpose,
+) -> Arc<dyn LlmProvider> {
+    build_llm_provider(pool, user_id, Some(session_id), settings_key, http_client, purpose, Work::AlreadyStarted).await.unwrap_or_else(|UsedUp| crate::quota::blocked())
 }
 
 async fn build_llm_provider(
@@ -109,7 +147,8 @@ async fn build_llm_provider(
     settings_key: &[u8; 32],
     http_client: reqwest::Client,
     purpose: ModelPurpose,
-) -> Arc<dyn LlmProvider> {
+    work: Work,
+) -> Result<Arc<dyn LlmProvider>, UsedUp> {
     let billing_user_id = match session_id {
         Some(sid) => nomi_usage::billing_user_for_session(pool, sid, user_id).await,
         None => user_id,
@@ -121,7 +160,7 @@ async fn build_llm_provider(
                 .in_session(session_id)
                 .for_actor(user_id),
         );
-        return Arc::new(MediaRouter::new(metered, support, None));
+        return Ok(Arc::new(MediaRouter::new(metered, support, None)));
     }
     let (mut model_config, mut tag, mut support) =
         resolve_regular_with_billing(pool, user_id, billing_user_id, session_id, settings_key, purpose).await;
@@ -144,7 +183,8 @@ async fn build_llm_provider(
                             (model_config, tag, support) = own;
                             over_quota = true;
                         }
-                        None => return crate::quota::blocked(),
+                        None if work.starts_past_the_allowance() => {}
+                        None => return Err(UsedUp),
                     }
                 }
             }
@@ -159,14 +199,15 @@ async fn build_llm_provider(
     let primary: Arc<dyn LlmProvider> = Arc::new(
         MeteredProvider::new(provider, pool.clone(), meter_user, tag)
             .in_session(session_id)
-            .for_actor(user_id),
+            .for_actor(user_id)
+            .may_finish(work.may_finish()),
     );
 
     // Files their own model can't open (an image for a text-only model, a video for Claude) go
     // to the files model an admin picked, also counted toward the billed account's usage.
     // Past the allowance, Nomi's files model doesn't step in either.
     if over_quota {
-        return Arc::new(MediaRouter::new(primary, support, None));
+        return Ok(Arc::new(MediaRouter::new(primary, support, None)));
     }
     let reader_for = |role: ModelRole| {
         let http_client = http_client.clone();
@@ -185,16 +226,17 @@ async fn build_llm_provider(
             let metered: Arc<dyn LlmProvider> = Arc::new(
                 MeteredProvider::new(provider, pool.clone(), billing_user_id, tag)
                     .in_session(session_id)
-                    .for_actor(user_id),
+                    .for_actor(user_id)
+                    .may_finish(work.may_finish()),
             );
             Some((metered, support))
         }
     };
     if purpose == ModelPurpose::Design {
         let (pictures, files) = tokio::join!(reader_for(ModelRole::DesignPictures), reader_for(ModelRole::Files));
-        return Arc::new(FileNotes::new(primary, support, pictures.into_iter().chain(files).collect()));
+        return Ok(Arc::new(FileNotes::new(primary, support, pictures.into_iter().chain(files).collect())));
     }
-    Arc::new(MediaRouter::new(primary, support, reader_for(ModelRole::Files).await))
+    Ok(Arc::new(MediaRouter::new(primary, support, reader_for(ModelRole::Files).await)))
 }
 
 pub async fn build_llm_provider_for_turn(
@@ -203,13 +245,18 @@ pub async fn build_llm_provider_for_turn(
     session_id: uuid::Uuid,
     settings_key: &[u8; 32],
     http_client: reqwest::Client,
+    work: Work,
 ) -> Arc<dyn LlmProvider> {
-    let chat = build_llm_provider_in_session(pool, user_id, session_id, settings_key, http_client.clone(), ModelPurpose::Chat).await;
-    Arc::new(TurnProvider { chat, pool: pool.clone(), user_id, session_id, settings_key: *settings_key, http_client })
+    let (chat, work_of_the_crew) = match build_llm_provider(pool, user_id, Some(session_id), settings_key, http_client.clone(), ModelPurpose::Chat, work).await {
+        Ok(chat) => (chat, work.of_the_crew()),
+        Err(UsedUp) => (crate::quota::blocked(), Work::OneCall),
+    };
+    Arc::new(TurnProvider { chat, work_of_the_crew, pool: pool.clone(), user_id, session_id, settings_key: *settings_key, http_client })
 }
 
 struct TurnProvider {
     chat: Arc<dyn LlmProvider>,
+    work_of_the_crew: Work,
     pool: PgPool,
     user_id: uuid::Uuid,
     session_id: uuid::Uuid,
@@ -246,7 +293,8 @@ impl LlmProvider for TurnProvider {
         if !has_its_own {
             return None;
         }
-        Some(build_llm_provider_in_session(&self.pool, self.user_id, self.session_id, &self.settings_key, self.http_client.clone(), purpose).await)
+        let provider = build_llm_provider(&self.pool, self.user_id, Some(self.session_id), &self.settings_key, self.http_client.clone(), purpose, self.work_of_the_crew).await;
+        Some(provider.unwrap_or_else(|UsedUp| crate::quota::blocked()))
     }
 }
 

@@ -2,13 +2,17 @@
 //! SvelteKit first) from his guides, writes the code into the project's storage, and runs
 //! commands in the project's live preview in the user's browser.
 
+pub mod badge;
 pub mod brief;
 pub mod change_size;
+mod design_line;
 pub mod designs;
 pub mod files;
+mod first_look;
 pub mod guides;
 pub mod hand_edits;
 pub mod interactor;
+pub mod pictures;
 pub mod ready;
 pub mod relay;
 pub mod report;
@@ -16,6 +20,8 @@ pub mod runtime;
 pub mod scaffolds;
 pub mod seat;
 pub mod second_look;
+pub mod starter_parts;
+mod wide_parts;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -27,16 +33,19 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
+use nomi_agent_core::context::TURN_BUDGET_CHARS;
 use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
+use nomi_agent_core::only_looking::OnlyLooking;
 use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
-use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
+use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, APPLY_MIGRATIONS_TOOL_NAME, DEPLOY_FUNCTIONS_TOOL_NAME, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
 #[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
-use nomi_agent_core::{Db, SubAgent, Tool, ToolOutcome};
+use nomi_agent_core::{Db, SubAgent, Tool, ToolMedia, ToolOutcome};
 use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
+use pictures::MAKE_PICTURES_TOOL_NAME;
 
 use nomi_agent_core::app_check::{open_app_page, open_app_page_tool_definition, NOT_OPENED_HERE, OPEN_APP_PAGE_TOOL_NAME};
 use ready::{build_ready_tool_definition, Gate, BUILD_READY_TOOL_NAME};
@@ -55,7 +64,28 @@ pub use interactor::{
 };
 
 pub const CODING_AGENT_TYPE: &str = "coding";
-const OWN_PROJECT_TOOL_NAMES: [&str; 3] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME];
+const OWN_PROJECT_TOOL_NAMES: [&str; 4] = [RENAME_PROJECT_TOOL_NAME, BUILD_READY_TOOL_NAME, OPEN_APP_PAGE_TOOL_NAME, MAKE_PICTURES_TOOL_NAME];
+
+const ROOM_FOR_AN_APP_CHARS: usize = 3 * TURN_BUDGET_CHARS;
+const ONLY_LOOKING: OnlyLooking = OnlyLooking {
+    moves: &[
+        "write_files",
+        MAKE_PICTURES_TOOL_NAME,
+        "write_file",
+        "edit_file",
+        "delete_file",
+        "add_attachment",
+        APPLY_MIGRATIONS_TOOL_NAME,
+        DEPLOY_FUNCTIONS_TOOL_NAME,
+        RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME,
+        BUILD_READY_TOOL_NAME,
+    ],
+    after_steps: 6,
+    reminder: nomi_agent_core::prompts::ONLY_LOOKING,
+    big_moves: &["write_files", "write_file", APPLY_MIGRATIONS_TOOL_NAME, DEPLOY_FUNCTIONS_TOOL_NAME, RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME, BUILD_READY_TOOL_NAME],
+    after_small_steps: 10,
+    small_reminder: nomi_agent_core::prompts::ONLY_SMALL_CHANGES,
+};
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
 pub const TOOL_NAMES: &[&str] = &[
@@ -231,6 +261,29 @@ impl CodingAgent {
         self
     }
 
+    async fn name_project(&self, conn: &mut PoolConnection<Postgres>, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<(String, Option<designs::Given>), String> {
+        let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, input).await?.ok_or("this chat has no project to rename")?;
+        let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
+            Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
+            _ => None,
+        };
+        let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, input).await.map_err(|e| e.to_string())?;
+        let said = [Some(renamed), database, designs.as_ref().map(|given| given.text.clone())];
+        Ok((said.into_iter().flatten().collect::<Vec<_>>().join("\n\n"), designs))
+    }
+
+    async fn name_project_and_show_designs(&self, db: &mut Db, ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let conn = db.conn().await.map_err(|e| e.to_string())?;
+        let (said, designs) = self.name_project(conn, ctx.session_id, ctx.user_id, input).await?;
+        let Some(designs) = designs else { return Ok(ToolOutcome::text(said)) };
+        db.rest();
+        let (letters, pictures): (Vec<char>, Vec<ToolMedia>) = designs.pictures(self.design_library.as_ref()).await.into_iter().unzip();
+        if pictures.is_empty() {
+            return Ok(ToolOutcome::text(said));
+        }
+        Ok(ToolOutcome::text(format!("{said}\n\n{}", designs::pictures_follow(letters.into_iter()))).with_media(pictures))
+    }
+
     /// Publishing (`publish_project`) through the server's Shipyard access.
     pub fn with_project_ops(mut self, project_ops: SharedProjectOps) -> Self {
         self.project_ops = project_ops;
@@ -265,7 +318,7 @@ impl SubAgent for CodingAgent {
             return Some(publish_from_tool(self.project_ops.as_ref(), ctx.user_id, &self.display_name(), input).await.map(ToolOutcome::text));
         }
         if name == BUILD_READY_TOOL_NAME {
-            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage };
+            let gate = Gate { sandbox: self.sandbox_ops.as_ref(), interactor: self.code_interactor.as_deref(), storage: &self.storage, library: self.design_library.as_ref() };
             return Some(ready::build_ready(&gate, db, ctx, input).await);
         }
         if name == OPEN_APP_PAGE_TOOL_NAME {
@@ -274,6 +327,9 @@ impl SubAgent for CodingAgent {
                 Some(interactor) => open_app_page(interactor.as_ref(), ctx.user_id, input).await,
                 None => Err(NOT_OPENED_HERE.to_string()),
             });
+        }
+        if name == RENAME_PROJECT_TOOL_NAME {
+            return Some(self.name_project_and_show_designs(db, ctx, input).await);
         }
         if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
             return None;
@@ -297,10 +353,11 @@ impl SubAgent for CodingAgent {
             Ok(outcome) => outcome,
             Err(e) => return Some(Err(e)),
         };
-        Some(match db.conn().await {
-            Ok(conn) => Ok(relay::after_write(conn, &self.storage, self.relay_ops.as_ref(), ctx.user_id, name, input, outcome).await),
-            Err(e) => Err(e.to_string()),
-        })
+        let outcome = match db.conn().await {
+            Ok(conn) => relay::after_write(conn, &self.storage, self.relay_ops.as_ref(), ctx.user_id, name, input, outcome).await,
+            Err(e) => return Some(Err(e.to_string())),
+        };
+        Some(Ok(first_look::after_write(interactor.as_ref(), db, ctx, name, input, outcome).await))
     }
 
     async fn execute_tool(
@@ -313,16 +370,13 @@ impl SubAgent for CodingAgent {
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
         if name == RENAME_PROJECT_TOOL_NAME {
-            let renamed = nomi_agent_core::project_name::rename(&mut **conn, session_id, user_id, &input).await?.ok_or("this chat has no project to rename")?;
-            let database = match input.get(NEEDS_DATABASE).and_then(Value::as_bool) {
-                Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
-                _ => None,
-            };
-            let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, &input).await.map_err(|e| e.to_string())?;
-            return Ok(ToolOutcome::text([Some(renamed), database, designs].into_iter().flatten().collect::<Vec<_>>().join("\n\n")));
+            return self.name_project(conn, session_id, user_id, &input).await.map(|(said, _)| ToolOutcome::text(said));
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;
+        if name == MAKE_PICTURES_TOOL_NAME {
+            return pictures::ask(&mut **conn, &self.storage, session_id, user_id, &input).await;
+        }
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
@@ -354,6 +408,9 @@ impl SubAgent for CodingAgent {
         if nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await.is_some() {
             tools.extend([name_new_app_tool_definition(), build_ready_tool_definition(), open_app_page_tool_definition()]);
         }
+        if pictures::can_be_made(&mut **conn, session_id, user_id).await {
+            tools.push(pictures::make_pictures_tool_definition());
+        }
         tools
     }
 
@@ -367,7 +424,8 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
-        if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
+        let project = brief::project_for(conn, session_id, user_id, messages).await;
+        if let Some(project_id) = project {
             let packages = self.relay_ops.packages().await;
             let relay_sdk = Some((packages.sdk.as_str(), packages.sdk_version.as_str()));
             if let Err(e) = scaffolds::ensure_seeded_with_relay(&mut **conn, &self.storage, project_id, relay_sdk).await {
@@ -388,6 +446,13 @@ impl SubAgent for CodingAgent {
             self.code_interactor.as_deref(),
         )
         .await?;
+        let brief = match project {
+            Some(project_id) => pictures::bring_from_design(conn, &self.storage, session_id, user_id, project_id, brief.clone()).await.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, %project_id, "failed to copy the design's pictures into the app");
+                brief
+            }),
+            None => brief,
+        };
         // Where the build stands, so he knows what he was handed and when he is done.
         let flow = if let Some(first) = nomi_agent_core::build_flow::build_first_context(&mut **conn, session_id).await {
             Some(first)
@@ -458,12 +523,24 @@ impl SubAgent for CodingAgent {
         Some(3)
     }
 
-    /// run_command reports a command that ran and failed as output ("exit code 1"), not an error.
+    fn working_room_chars(&self) -> usize {
+        ROOM_FOR_AN_APP_CHARS
+    }
+
+    fn when_only_looking(&self) -> Option<OnlyLooking> {
+        Some(ONLY_LOOKING)
+    }
+
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn tool_output_is_failure(&self, tool_name: &str, output: &str) -> bool {
-        tool_name == "run_command"
-            && output.lines().nth(1).is_some_and(|line| {
-                line.strip_prefix("exit code ").is_some_and(|code| code.trim() != "0") || line.starts_with("stopped waiting after")
-            })
+        let command_failed = || {
+            let line = output.lines().nth(1).unwrap_or_default();
+            line.strip_prefix("exit code ").is_some_and(|code| code.trim() != "0") || line.starts_with("stopped waiting after")
+        };
+        first_look::found_something_wrong(tool_name, output) || tool_name == "run_command" && command_failed()
     }
 
     fn validate_delegation_task(&self, task: &str) -> Result<(), String> {
@@ -502,6 +579,32 @@ mod tests {
         assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
         assert!(!step.contains("Either way"), "{step}");
         assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
+    }
+
+    #[test]
+    fn koda_is_reminded_of_the_final_check_by_tools_he_really_has() {
+        let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
+        let looking = koda.when_only_looking().unwrap();
+        assert!(looking.big_moves.iter().all(|tool| looking.moves.contains(tool)) && !looking.big_moves.contains(&"edit_file"));
+        assert!(looking.small_reminder.contains(BUILD_READY_TOOL_NAME));
+        for tool in looking.moves {
+            assert!(TOOL_NAMES.contains(tool) || RELAY_TOOL_NAMES.contains(tool) || OWN_PROJECT_TOOL_NAMES.contains(tool), "{tool}");
+        }
+        for looks in ["read_file", "search_files", "list_files", "run_command"] {
+            assert!(!looking.moves.contains(&looks), "{looks} changes nothing");
+        }
+        assert!(looking.reminder.contains(BUILD_READY_TOOL_NAME), "{}", looking.reminder);
+    }
+
+    #[test]
+    fn koda_does_not_think_on_every_small_step() {
+        assert!(!CodingAgent::new(ProjectStore::at(std::env::temp_dir())).thinks_on_every_step());
+    }
+
+    #[test]
+    fn a_whole_app_fits_in_what_koda_keeps_in_sight() {
+        let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
+        assert!(koda.working_room_chars() >= 300_000, "the recorded kasir builds needed 210,000 to 310,000");
     }
 
     #[test]

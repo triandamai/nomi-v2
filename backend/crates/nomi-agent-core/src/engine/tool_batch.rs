@@ -202,7 +202,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
 ) -> Result<ToolBatchOutcome, TurnError> {
     let turn_job_id = db.turn_job_id();
     let conn = db.conn().await?;
-    let locale = crate::locale::user_locale(conn, user_id).await;
+    let locale = crate::locale::chat_locale(conn, user_id, session_id).await;
     let filled = with_chat_project(conn, agent, session_id, user_id, tool_use_blocks, conversation_so_far).await;
     let tool_use_blocks = filled.as_deref().unwrap_or(tool_use_blocks);
     // What the person lets this member do (Settings › Crew › Permissions), by tool.
@@ -541,7 +541,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 || (agent.surfaces_activity() && !is_quiet(registry.tool_catalog().map(|c| c.as_ref()), name));
             if should_post {
                 // A card's message says what the card shows; the result text is a note for the agent.
-                let shown = posted_text.or_else(|| rich_block.as_ref().map(card_text).filter(|text| !text.is_empty())).unwrap_or_else(|| result_text.clone());
+                let shown = posted_text.or_else(|| rich_block.as_ref().map(card_text).filter(|text| !text.is_empty())).unwrap_or_else(|| rich_block.as_ref().map_or_else(|| result_text.clone(), |block| text_beside_card(block, &result_text)));
                 post_activity_message(conn, mqtt.map(|(p, _)| p), session_id, agent.display_name().as_ref(), &shown, rich_block.as_ref()).await;
             }
 

@@ -2,6 +2,8 @@
 
 Every project ships with a deliberate look, even an app of two screens. Someone who opens it should not be able to tell it was generated. Settle the idea before the first component, set it as colours, fonts and corners in the CSS, then build every screen from those.
 
+Free of mistakes is where an app starts, not where it ends. The last app you made is the one to beat: every new one has to look better. When a page works, ask what someone in this trade would show to a friend, and make that part stronger.
+
 Taste, space and the refuse list below come from the design library you share with Sora. You are held to the same words she is.
 
 ## What wins when two things disagree
@@ -11,7 +13,7 @@ When your brief has an approved design, the person already chose the look with S
 In every other case the order is:
 1. What the person asked for, and the words, logo and pictures they gave.
 2. The app as it is now: its colours, fonts and parts.
-3. The design you picked when Nomi gave you some to learn from. It carries the layout; the idea still comes from these people and their work.
+3. The design you picked when Nomi gave you some to learn from. It carries the look: how strong the colour is, how big the type, what stands out. Where a rule below would make that paler, smaller or more careful, the design wins. The words, the numbers and the pictures come from these people and their work.
 4. This guide.
 
 When you work from a link or a screenshot, keep apart what you saw, what you guessed and what you replaced. Never copy scripts, trackers or font files.
@@ -45,6 +47,13 @@ The list counts only when there is no approved design.
   </Card.Root>
   ```
 - **Rows:** `min-w-0 flex-1` on the text, `shrink-0` on the price and the controls, `tabular-nums` on every number people compare.
+- **A report** opens with its largest number. Then bars show when it happened and what sold most, before any table. Give every hour and every day its place, also the ones with nothing, and before the first sale say in words what will stand there. A comparison with yesterday says more than one more box with a number.
+  ```svelte
+  import { TimeBars, TopBars } from '#lib/components/ui/bars/index.ts';
+
+  <TimeBars label="Penjualan per jam" bars={hours.map((h) => ({ label: h.hour, value: h.total, says: rupiah(h.total) }))} />
+  <TopBars label="Menu terlaris" bars={best.map((m) => ({ label: m.name, value: m.sold, says: `${m.sold}×` }))} />
+  ```
 - **Phones:** `min-h-11` on what people tap, `text-base` in fields so the screen doesn't zoom, `100dvh` instead of `100vh`, and `env(safe-area-inset-bottom)` under a bar that is fixed to the bottom.
 - **Every page has its empty, loading and error state.** Empty says what belongs there and offers the first action. Loading shows rows shaped like the content. An error says what happened and the smallest next step.
 - **Stand still first, then move.** When the page is right without motion, make every tab, slider, switch and fold-out really work, also from the keyboard and without the page jumping. Then hover, press and focus: named properties (never `transition: all`), the focus ring at once, nothing that moves under `prefers-reduced-motion: reduce`. CSS does this; don't add an animation library.

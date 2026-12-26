@@ -5,7 +5,7 @@ use nomi_agent_coding::{files, scaffolds};
 use nomi_agent_core::build::{Delivery, Mode, Origin, PlanParts};
 use nomi_agent_core::build_flow::{app_exists, build_first_project};
 use nomi_agent_core::plan_parts::{self, CurrentPlan, Edit, Refused, PLAN_FILE};
-use nomi_agent_core::{project_name, user_locale, Locale};
+use nomi_agent_core::{chat_locale, project_name, Locale};
 use nomi_auth::extractor::AuthClaims;
 use nomi_storage::ProjectStore;
 use nomi_turn::queue::{enqueue_ask, Ask};
@@ -59,7 +59,7 @@ pub async fn edit(
 ) -> Result<Json<MessageItem>, ApiError> {
     may_change(&state, claims.sub, session_id).await?;
     let mut conn = state.pool.acquire().await.map_err(failed)?;
-    let locale = user_locale(&mut conn, claims.sub).await;
+    let locale = chat_locale(&mut conn, claims.sub, session_id).await;
     let edit = Edit { session_id, user_id: claims.sub, version: request.version, title: request.title, parts: request.parts, locale };
     let message_id = plan_parts::edit(&mut conn, edit).await.map_err(refused)?.ok_or_else(|| refused(Refused::NoPlan))?;
     drop(conn);
@@ -81,7 +81,7 @@ pub async fn build(
     if let Some(started) = already_started(&mut tx, &plan).await.map_err(failed)? {
         return Ok((StatusCode::ACCEPTED, Json(started)));
     }
-    let locale = user_locale(&mut tx, claims.sub).await;
+    let locale = chat_locale(&mut tx, claims.sub, session_id).await;
     if !app_exists(&mut tx, project_id).await.map_err(failed)? {
         project_name::rename(&mut tx, session_id, claims.sub, &serde_json::json!({ "name": plan.title })).await.map_err(failed)?;
     }

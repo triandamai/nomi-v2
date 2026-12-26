@@ -155,3 +155,36 @@ async fn non_success_status_is_returned_before_any_stream_is_produced() {
     let result = provider.complete_stream(text_request()).await;
     assert!(matches!(result, Err(LlmError::ProviderError(_))));
 }
+
+#[tokio::test]
+async fn a_request_without_thinking_turns_it_off_and_a_model_that_must_think_still_answers() {
+    let sse_body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"model": "must/think", "reasoning": {"enabled": false}})))
+        .respond_with(ResponseTemplate::new(400).set_body_string("Reasoning is mandatory for this endpoint and cannot be disabled."))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream")).with_priority(2).mount(&server).await;
+
+    for model in ["can/stop", "must/think", "must/think"] {
+        let provider = OpenRouterProvider::new(reqwest::Client::new(), "test-key".to_string(), model.to_string(), server.uri());
+        collect_stream(provider.complete_stream(text_request()).await.unwrap()).await.unwrap();
+    }
+
+    let sent: Vec<(String, serde_json::Value)> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.body_json::<serde_json::Value>().unwrap())
+        .map(|body| (body["model"].as_str().unwrap().to_string(), body["reasoning"].clone()))
+        .collect();
+    let off = json!({"enabled": false});
+    assert_eq!(sent, [("can/stop".into(), off.clone()), ("must/think".into(), off), ("must/think".into(), json!(null)), ("must/think".into(), json!(null))]);
+}

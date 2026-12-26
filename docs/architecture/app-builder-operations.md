@@ -10,7 +10,7 @@ staging before pointing production at Cloud Run.
 ## Set up Cloud Run
 
 1. **Google Cloud project.** Use one that holds nothing else. Turn on the Cloud Run Admin, Secret
-   Manager, IAM and Artifact Registry APIs.
+   Manager, IAM, Artifact Registry and Cloud Logging APIs.
 2. **Artifact Registry.** Cloud Run can't pull from the Shipyard registry, so put a repository in
    front of it: format Docker, mode Remote, custom upstream `https://<registry host>`, with a
    Shipyard registry key that can read. Same region as Cloud Run.
@@ -23,6 +23,7 @@ staging before pointing production at Cloud Run.
    | Service Account User | Running an app as its identity |
    | Secret Manager Admin | Storing secrets and letting one app read its own |
    | Artifact Registry Reader | Checking images |
+   | Logs Viewer | Showing a project what its app printed |
 
    Cloud Run's own service agent needs Artifact Registry Reader too if the repository is in another
    project.
@@ -37,6 +38,26 @@ staging before pointing production at Cloud Run.
      provider.
 
 Projects already published elsewhere move on their next publish.
+
+## Set up development databases
+
+Private workspaces give each app that uses Postgres a database of its own on one shared server.
+
+1. At Sumopod, create a server for development only. Nothing else belongs on it.
+2. Use a login that can create databases and logins (`CREATEDB CREATEROLE`). It doesn't have to be a
+   superuser. PostgreSQL 13 or newer.
+3. Admin → Configuration → App databases: the shared development direct address, and the pooler's if
+   there is one.
+   The server needs a public IPv4 address or name; workspaces are allowed to reach it by themselves.
+4. Start a workspace with an app that uses Postgres. `SELECT name, server, ready_at FROM
+   workspace_databases;` shows its database.
+
+New logins can still connect to the server's own `postgres` database, which is empty. To close it too:
+`REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;`.
+
+Changing the server gives every app a new, empty database at its next start. Databases on the old
+server are not dropped; delete that server at Sumopod, then
+`DELETE FROM workspace_databases WHERE server = '<old host:port>';`.
 
 ## Give an app its database
 
@@ -59,6 +80,31 @@ in one transaction and are written down where Drizzle does, so the app doesn't r
 
 A migration that ran stays when a later step fails, and a rollback doesn't undo one. Migrations that
 remove or rename something should ship one publish after the code stopped using it.
+
+## Back up and restore an app's database
+
+Sumopod documents no way to do this from outside its dashboard, so check what your plan backs up by
+itself, and take your own copy before a risky publish. Use the **direct** address and a `pg_dump` at
+least as new as the server. Copies hold people's data: keep them encrypted and delete old ones.
+
+```sh
+pg_dump --format=custom --no-owner --no-privileges --file=app.dump "$DIRECT_URL"
+```
+
+To restore, never write over the live database:
+
+1. At Sumopod, create a new empty database and login.
+2. Restore into it. All or nothing:
+
+   ```sh
+   pg_restore --no-owner --no-privileges --exit-on-error --single-transaction \
+     --dbname="$NEW_DIRECT_URL" app.dump
+   ```
+3. Admin → Configuration → App databases: add the same app again with the new addresses.
+4. Publish the app. It uses the new database from then on. The record of migrations is in the copy, so
+   they don't run twice.
+5. What was saved between the copy and the publish is only in the old database. Keep it until nobody
+   needs that, then delete it at Sumopod.
 
 ## Limits
 
@@ -118,16 +164,46 @@ don't use it. For an app's own secret, save the new value and publish.
 the region setting affects the next publish of each app, which makes a second service there. The old
 region's service then has to be deleted by hand.
 
+**A preview says it couldn't reach its development database.** The shared server didn't answer or
+refused; the worker's log line `workspace: the shared development server refused` names the step. Fix
+it, then restart the preview. Until then the app runs on temporary data.
+
+## Environment variables
+
+Everything can be saved in Admin instead, which wins and is encrypted. Use these when a deployment has
+to work before anyone signs in.
+
+| Variable | Admin → Configuration |
+| --- | --- |
+| `FLY_SPRITES_API_TOKEN`, `FLY_SPRITES_API_BASE` | Sandbox |
+| `SUMOPOD_DEV_DIRECT_URL`, `SUMOPOD_DEV_TRANSACTION_POOLER_URL` | App databases |
+| `SHIPYARD_REGISTRY_URL`, `SHIPYARD_REGISTRY_KEY` | Build Runner |
+| `APP_HOSTING_PROVIDER` | App hosting, active provider |
+| `GCP_APPS_SERVICE_ACCOUNT_KEY`, `GCP_APPS_REGION`, `GCP_APPS_IMAGE_REPOSITORY` | App hosting, Google Cloud Run |
+| `GCP_APPS_MEMORY_MB`, `GCP_APPS_MAX_INSTANCES`, `GCP_APPS_RUNTIME_IMAGE`, `GCP_APPS_API_BASE` | App hosting, Google Cloud Run (optional) |
+| `CF_APPS_ACCOUNT_ID`, `CF_APPS_API_TOKEN`, `CF_APPS_KV_NAMESPACE_ID`, `CF_APPS_ZONE_ID` | App hosting, Cloudflare |
+
+`PREVIEW_HOST_SUFFIX` is set on the frontend only ([steps](../cloudflare-deployment.md#preview-hosts)).
+The Fly egress allowlist, registry repository and limits can only be saved in Admin.
+
+An app itself gets `DATABASE_URL`, `PORT` and `NODE_ENV` from Nomi, and its own secrets by name.
+`NOMI_PREVIEW` is set in previews only.
+
 ## Rehearsal
 
 On staging, with a throwaway project and Sumopod database. Note the date and what surprised you in
 the ledger.
 
+- [ ] Start a private workspace with an app that uses Postgres. The workspace starts, the app saves
+      something, and it's still there after a stop and a start.
+- [ ] Delete that project. Its row leaves `workspace_databases` within a minute or two.
 - [ ] Test connection succeeds for Google Cloud Run.
 - [ ] Publish an app without data. The address answers through Cloudflare, and the image digest in
       Google matches the publish's.
 - [ ] Add a database, publish an app with a migration, and see its table.
 - [ ] Publish a version that fails to start. The earlier one stays live.
+- [ ] The project's logs show what the app printed.
+- [ ] Back up the app's database, restore it into a new one, register that and publish.
 - [ ] Roll back. Take offline. Publish again.
 - [ ] Restart Nomi during a publish. It is closed after 30 minutes and the next one works.
 - [ ] Take Secret Manager Admin away, delete the project, and see it listed as failing. Give the role

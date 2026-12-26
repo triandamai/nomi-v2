@@ -45,6 +45,9 @@ impl SubAgent for Member {
     fn tool_needs_approval(&self, _: &str) -> bool {
         false
     }
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
     async fn execute_tool(&self, _: &mut sqlx::pool::PoolConnection<sqlx::Postgres>, session_id: Uuid, _: Uuid, user_id: Uuid, _: &str, input: Value) -> Result<ToolOutcome, String> {
         for said in input["meanwhile"].as_array().into_iter().flatten() {
             let when = if said["when"] == "after" { Delivery::After } else { Delivery::Next };
@@ -84,6 +87,7 @@ struct Chat {
 
 struct Ran {
     steps: Vec<Vec<LlmMessage>>,
+    thought: Vec<bool>,
     tools: Vec<ToolDefinition>,
 }
 
@@ -127,7 +131,7 @@ impl Chat {
         nomi_turn::process_turn(&self.pool, &mqtt, None, &provider, &embedder, &self.registry, &catalog, job.id, self.session, job.sender_channel_identity_id, user, &job.text).await.unwrap();
         mark_completed(&self.pool, job.id, job.attempt).await.unwrap();
         let requests = provider.received_requests.lock().unwrap();
-        Ran { steps: requests.iter().map(|r| r.messages.clone()).collect(), tools: requests[0].tools.clone() }
+        Ran { steps: requests.iter().map(|r| r.messages.clone()).collect(), thought: requests.iter().map(|r| r.enable_reasoning).collect(), tools: requests[0].tools.clone() }
     }
 
     async fn waiting(&self) -> Vec<String> {
@@ -188,6 +192,15 @@ async fn a_message_sent_while_koda_works_is_in_his_next_step(pool: PgPool) {
     assert!(ran.heard_at(1).contains("tombolnya lebih besar"), "{}", ran.heard_at(1));
     assert_eq!(ran.times_heard(2, "tombolnya lebih besar"), 1, "he is told once");
     assert!(chat.waiting().await.is_empty(), "it doesn't come back as a turn of its own");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_thinks_about_what_he_is_told_while_he_works(pool: PgPool) {
+    let chat = Chat::open(&pool).await;
+    chat.says("budi", "Bikin web kasir").await;
+    let meanwhile = json!({ "meanwhile": [{ "who": "budi", "text": "tombolnya lebih besar" }] });
+    let ran = chat.next_turn(vec![uses("work", json!({})), uses("work", meanwhile), uses("work", json!({})), reply("Sudah jadi.")]).await;
+    assert_eq!(ran.thought, [true, false, true, false]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

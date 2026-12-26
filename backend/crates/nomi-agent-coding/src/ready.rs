@@ -1,12 +1,16 @@
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use nomi_agent_core::app_check::{page_path, AppCheck};
+use nomi_agent_core::app_check::{page_path, AppCheck, PageProblem};
 use nomi_agent_core::build::BuiltPage;
 use nomi_agent_core::code_interactor::{AgentCodeInteractor, CodeContext};
 use nomi_agent_core::crew::INSPECTOR_AGENT_TYPE;
+use nomi_agent_core::design_library::DesignLibrary;
 use nomi_agent_core::journey::{self, Moment};
+use nomi_agent_core::page_list;
 use nomi_agent_core::locale::Locale;
 use nomi_agent_core::personal_crew;
 use nomi_agent_core::sandbox_ops::SandboxOps;
@@ -15,19 +19,27 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::change_size::{latest_change, ChangeSize};
-use crate::designs;
+use crate::designs::{self, LearnedFrom};
 use crate::runtime::tail;
-use crate::second_look;
+use crate::{pictures, scaffolds};
+use crate::second_look::{self, Seen, Shown, LEARNED_FROM};
+use crate::wide_parts;
 
 pub const BUILD_READY_TOOL_NAME: &str = "build_ready";
 const MOST_PAGES: usize = 24;
 const MOST_LINES: usize = 12;
 const CHECK_OUTPUT: usize = 1_500;
-const MOST_ROUNDS: usize = 2;
+const MOST_ROUNDS: usize = 3;
+const MOST_LOOKS_AT_A_FIRST_VERSION: usize = 2;
 
 const APP_DOWN: &str = "Not yet: the app isn't running, so the person has nothing to open. Look at it with get_preview_url and ensure_dev_mode, fix what stops it, then call build_ready again. If you can't get it running, say what is broken in problems.";
 const CHECK_FAILED: &str = "Not yet: the last check of these files failed. Fix it, then call build_ready again. If you can't fix it, say what is broken in problems.";
-const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
+const LONGEST_WAIT_FOR_PICTURES: Duration = Duration::from_secs(60);
+const EMPTY_FRONT_PAGE: &str = "Not yet: the app opens on /, and that is still the empty starter page, so that is all the person would see. Put the page they use most there, or send them on to it from there, then call build_ready again.";
+const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, its buttons were tried to the end without saving anything, the code was read, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
+const PRODUCTS_WITHOUT_PICTURE: &str = "people choose products here and none of them shows a picture: {names}. Ask for them now with make_pictures, one of exactly each product, put each on its own tile, and keep the example list as long as there are pictures";
+const PRODUCTS_LEFT_WITHOUT_PICTURE: &str = "{count} products show a picture and these don't: {names}. Take the ones you made up yourself out of the example list, also where it is already saved. For one the person named, ask for its picture with make_pictures. When none are left, its tile gets a large icon of what it is, never letters";
+const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
 
 pub fn build_ready_tool_definition() -> ToolDefinition {
@@ -91,6 +103,7 @@ pub struct Gate<'a> {
     pub sandbox: &'a dyn SandboxOps,
     pub interactor: Option<&'a dyn AgentCodeInteractor>,
     pub storage: &'a ProjectStore,
+    pub library: &'a dyn DesignLibrary,
 }
 
 async fn standing(conn: &mut PgConnection, session_id: Uuid) -> Result<Standing, String> {
@@ -110,7 +123,11 @@ async fn standing(conn: &mut PgConnection, session_id: Uuid) -> Result<Standing,
 pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
     let pages = pages(input)?;
     let (left_out, mut problems) = (lines(input, "left_out"), lines(input, "problems"));
-    let standing = standing(&mut **db.conn().await.map_err(|e| e.to_string())?, ctx.session_id).await?;
+    let conn = &mut **db.conn().await.map_err(|e| e.to_string())?;
+    let standing = standing(conn, ctx.session_id).await?;
+    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
+        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
+    }
     if problems.is_empty() {
         if gate.sandbox.uses_sandbox(standing.id).await && !standing.preview_up {
             return Err(APP_DOWN.to_string());
@@ -118,6 +135,10 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
         if standing.check_failed {
             return Err(format!("{CHECK_FAILED}\n{}", tail(standing.check_output.as_deref().unwrap_or_default().trim_end(), CHECK_OUTPUT)));
         }
+        if scaffolds::opens_on_the_starter(conn, gate.storage, standing.id).await? {
+            return Err(EMPTY_FRONT_PAGE.to_string());
+        }
+        pictures::wait_for(db, standing.id, LONGEST_WAIT_FOR_PICTURES).await;
         problems = gate.look_over(db, ctx, &standing, &pages, &left_out).await?;
     }
     let conn = &mut **db.conn().await.map_err(|e| e.to_string())?;
@@ -125,10 +146,10 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
         sqlx::query("UPDATE projects SET status = 'ready' WHERE id = $1 AND status IN ('planning', 'building')").bind(standing.id).execute(&mut *conn).await.map_err(|e| e.to_string())?;
         journey::mark(conn, standing.id, Moment::FirstVersion).await;
     }
-    if let Some(letter) = input.get("learned_from").and_then(Value::as_str) {
-        designs::built_from(conn, standing.id, letter).await.map_err(|e| e.to_string())?;
+    if let Err(why) = page_list::finished(conn, ctx, pages.iter().map(|page| (page.path.as_str(), page.name.as_str()))).await {
+        tracing::warn!(project_id = %standing.id, %why, "couldn't tick the pages in the person's list");
     }
-    let locale = nomi_agent_core::user_locale(conn, ctx.user_id).await;
+    let locale = nomi_agent_core::chat_locale(conn, ctx.user_id, ctx.session_id).await;
     let names = pages.iter().map(|page| page.name.as_str()).collect::<Vec<_>>().join(", ");
     let display_text = locale.tf(if problems.is_empty() { "build.ready" } else { "build.ready_except" }, &[("pages", &names), ("problems", &problems.join(", "))]);
     let block = ContentBlock::BuildReady { version: standing.version, first: standing.first, pages, left_out, problems };
@@ -136,7 +157,7 @@ pub async fn build_ready(gate: &Gate<'_>, db: &mut Db, ctx: &ToolContext<'_>, in
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum LookedBy {
+pub(crate) enum LookedBy {
     Browser,
     Inspector,
 }
@@ -150,30 +171,40 @@ impl LookedBy {
     }
 }
 
-struct Rounds {
+fn same_problem(one: &str, other: &str) -> bool {
+    let without_numbers = |problem: &str| problem.replace(|letter: char| letter.is_ascii_digit(), "");
+    without_numbers(one) == without_numbers(other)
+}
+
+pub(crate) struct Rounds {
     project_id: Uuid,
     turn_job_id: Option<Uuid>,
-    sent_back: usize,
-    inspector_looked: bool,
+    repairs_asked: usize,
+    already_said: Vec<String>,
+    inspector_looks: Vec<Vec<String>>,
 }
 
 impl Rounds {
-    async fn of(conn: &mut PgConnection, project_id: Uuid, turn_job_id: Option<Uuid>) -> Result<Self, sqlx::Error> {
-        let (sent_back, inspector_looked): (i64, bool) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE sent_back), COALESCE(bool_or(looked_by = 'inspector'), false) FROM app_checks WHERE project_id = $1 AND turn_job_id IS NOT DISTINCT FROM $2",
-        )
-        .bind(project_id)
-        .bind(turn_job_id)
-        .fetch_one(conn)
-        .await?;
-        Ok(Self { project_id, turn_job_id, sent_back: sent_back as usize, inspector_looked })
+    pub(crate) async fn of(conn: &mut PgConnection, project_id: Uuid, turn_job_id: Option<Uuid>) -> Result<Self, sqlx::Error> {
+        let looks: Vec<(String, Vec<String>, bool)> =
+            sqlx::query_as("SELECT looked_by, problems, sent_back FROM app_checks WHERE project_id = $1 AND turn_job_id IS NOT DISTINCT FROM $2 ORDER BY created_at").bind(project_id).bind(turn_job_id).fetch_all(conn).await?;
+        let (by_the_inspector, by_the_browser): (Vec<_>, Vec<_>) = looks.into_iter().partition(|(looked_by, _, _)| looked_by == LookedBy::Inspector.name());
+        let repairs: Vec<Vec<String>> = by_the_browser.into_iter().filter(|(_, _, sent_back)| *sent_back).map(|(_, problems, _)| problems).collect();
+        Ok(Self { project_id, turn_job_id, repairs_asked: repairs.len(), already_said: repairs.concat(), inspector_looks: by_the_inspector.into_iter().map(|(_, problems, _)| problems).collect() })
     }
 
-    fn may_send_back(&self) -> bool {
-        self.sent_back < MOST_ROUNDS
+    fn sends_back(&self, found: &[String], works: bool) -> bool {
+        self.repairs_asked < MOST_ROUNDS && found.iter().any(|problem| !works || !self.already_said.iter().any(|said| same_problem(said, problem)))
     }
 
-    async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
+    fn inspector_may_look(&self, first_version: bool) -> bool {
+        match self.inspector_looks.last() {
+            None => true,
+            Some(said) => first_version && !said.is_empty() && self.inspector_looks.len() < MOST_LOOKS_AT_A_FIRST_VERSION,
+        }
+    }
+
+    pub(crate) async fn note(&self, conn: &mut PgConnection, looked_by: LookedBy, problems: &[String], sent_back: bool) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO app_checks (project_id, turn_job_id, looked_by, problems, sent_back) VALUES ($1, $2, $3, $4, $5)")
             .bind(self.project_id)
             .bind(self.turn_job_id)
@@ -186,8 +217,25 @@ impl Rounds {
     }
 }
 
+fn what_iris_said(seen: &Seen) -> String {
+    let parts = [(IRIS_SAW, &seen.wrong), (IRIS_LIFTS, &seen.lifts)];
+    parts.into_iter().filter(|(_, lines)| !lines.is_empty()).map(|(intro, lines)| listed(intro, lines)).collect::<Vec<_>>().join("\n\n")
+}
+
 fn listed(intro: &str, problems: &[String]) -> String {
     format!("{intro}\n{}", problems.iter().map(|problem| format!("- {problem}")).collect::<Vec<_>>().join("\n"))
+}
+
+fn each_once<'a>(problems: Vec<(&'a str, &'a PageProblem)>) -> Vec<(&'a str, &'a PageProblem)> {
+    let mut said: Vec<&PageProblem> = Vec::new();
+    problems
+        .into_iter()
+        .filter(|(_, problem)| {
+            let new = !said.contains(problem);
+            said.push(problem);
+            new
+        })
+        .collect()
 }
 
 fn named_for_the_person(app: &AppCheck, pages: &[BuiltPage], locale: Locale) -> Vec<String> {
@@ -202,6 +250,17 @@ fn named_for_the_person(app: &AppCheck, pages: &[BuiltPage], locale: Locale) -> 
     }
     named.truncate(MOST_LINES);
     named
+}
+
+async fn products_without_picture(conn: &mut PgConnection, ctx: &ToolContext<'_>, standing: &Standing, app: &AppCheck) -> Result<Option<String>, sqlx::Error> {
+    let Some(page) = app.pages.iter().find(|page| standing.first && !page.products_without_picture.is_empty()) else { return Ok(None) };
+    let names = page.products_without_picture.join(", ");
+    if page.products_with_picture > 0 {
+        let said = PRODUCTS_LEFT_WITHOUT_PICTURE.replace("{count}", &page.products_with_picture.to_string()).replace("{names}", &names);
+        return Ok(Some(format!("{}: {said}", page.path)));
+    }
+    let may_be_asked_for = pictures::could_still_be_asked_for(conn, standing.id, ctx.session_id, ctx.user_id).await?;
+    Ok(may_be_asked_for.then(|| format!("{}: {}", page.path, PRODUCTS_WITHOUT_PICTURE.replace("{names}", &names))))
 }
 
 impl Gate<'_> {
@@ -221,30 +280,40 @@ impl Gate<'_> {
         let rounds = Rounds::of(conn, standing.id, turn_job_id).await.map_err(|e| e.to_string())?;
         let (layout, broken): (Vec<_>, Vec<_>) = app.problems().partition(|(_, problem)| problem.is_layout());
         let works = broken.is_empty();
-        let found: Vec<String> = broken.into_iter().chain(layout).map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect();
-        let sent_back = !found.is_empty() && if works { rounds.sent_back == 0 } else { rounds.may_send_back() };
+        let once_in_use = wide_parts::in_app(conn, self.storage, standing.id).await.map_err(|e| e.to_string())?;
+        let without_picture = products_without_picture(conn, ctx, standing, &app).await.map_err(|e| e.to_string())?;
+        let in_the_code = app.code_mistakes.iter().take(MOST_LINES).map(|mistake| format!("In the code, {mistake}"));
+        let on_the_pages = |problems: Vec<(&str, &PageProblem)>| problems.into_iter().map(|(path, problem)| problem.for_builder(path)).take(MOST_LINES).collect::<Vec<_>>();
+        let found: Vec<String> = on_the_pages(broken).into_iter().chain(without_picture).chain(in_the_code).chain(on_the_pages(each_once(layout))).chain(once_in_use.into_iter().take(MOST_LINES)).collect();
+        let sent_back = rounds.sends_back(&found, works);
         rounds.note(conn, LookedBy::Browser, &found, sent_back).await.map_err(|e| e.to_string())?;
         if sent_back {
             return Err(listed(PAGES_NOT_RIGHT, &found));
         }
         if !works {
-            return Ok(named_for_the_person(&app, pages, nomi_agent_core::user_locale(conn, ctx.user_id).await));
+            return Ok(named_for_the_person(&app, pages, nomi_agent_core::chat_locale(conn, ctx.user_id, ctx.session_id).await));
         }
-        let missing = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
-        if missing.is_empty() { Ok(Vec::new()) } else { Err(listed(IRIS_SAW, &missing)) }
+        let seen = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
+        if seen.is_empty() { Ok(Vec::new()) } else { Err(what_iris_said(&seen)) }
     }
 
-    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Vec<String>, sqlx::Error> {
-        let Some(provider) = ctx.provider.filter(|_| rounds.may_send_back() && !rounds.inspector_looked) else { return Ok(Vec::new()) };
+    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Seen, sqlx::Error> {
+        let Some(provider) = ctx.provider.filter(|_| rounds.inspector_may_look(standing.first)) else { return Ok(Seen::default()) };
         let conn = &mut **db.conn().await?;
         let worth_a_look = standing.first || latest_change(conn, self.storage, standing.id).await? == ChangeSize::Large;
         if !worth_a_look || !personal_crew::is_enabled(conn, ctx.user_id, INSPECTOR_AGENT_TYPE).await {
-            return Ok(Vec::new());
+            return Ok(Seen::default());
         }
-        let asked = second_look::what_was_asked(conn, ctx.session_id).await?;
+        let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
+        let base = designs::base(conn, standing.id).await?;
         db.rest();
-        let missing = second_look::look(provider, &asked, left_out, app).await;
-        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &missing, !missing.is_empty()).await?;
-        Ok(missing)
+        let learned_from = match base {
+            Some((design_id, lesson)) => self.library.picture(&design_id, LEARNED_FROM.to_string()).await.map(|picture| LearnedFrom { lesson, picture }),
+            None => None,
+        };
+        let said_before = rounds.inspector_looks.last().map(Vec::as_slice).unwrap_or_default();
+        let seen = second_look::look(provider, &Shown { asked: &asked, left_out, said_before, app, learned_from }).await;
+        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &[&seen.wrong[..], &seen.lifts].concat(), !seen.is_empty()).await?;
+        Ok(seen)
     }
 }

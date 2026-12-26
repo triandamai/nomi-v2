@@ -5,10 +5,12 @@ Only add a database when the app keeps data on a server. Drizzle is the only ORM
 - **Postgres** for real, multi-user apps (accounts, shared data, anything that grows).
 - **SQLite** for small, single-user or personal tools.
 
-The Nomi preview runs in the browser (WebContainer): there is no database server and native
-modules can't load. So the app connects to the in-browser version of its database when the
-`NOMI_PREVIEW` environment variable is set, and to the real one otherwise. Same schema, same
-queries.
+The Nomi preview often runs in the browser (WebContainer): there is no database server and native
+modules can't load. A Postgres app therefore uses `DATABASE_URL` when it's set, and Postgres inside
+the app (PGlite) when it isn't. Nomi sets it where the app has a server: once published, and in a
+private workspace, where the app gets a development database of its own. SQLite looks at
+`NOMI_PREVIEW` instead. Same schema, same queries. Never print, log or return `DATABASE_URL`, and
+never ask for it: your commands don't have it, only the running app does.
 
 ## Schema
 
@@ -71,21 +73,22 @@ import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import * as schema from './schema.ts';
-import { DATABASE_URL, NOMI_PREVIEW } from '$app/env/private';
+import { DATABASE_URL } from '$app/env/private';
 
-// The Nomi preview has no Postgres server: PGlite runs Postgres in WebAssembly.
-const preview = Boolean(NOMI_PREVIEW) || !DATABASE_URL;
+// Without a Postgres server (the preview in a browser), PGlite runs Postgres in WebAssembly.
+const embedded = !DATABASE_URL;
 
 function pglite() {
 	mkdirSync('./.data', { recursive: true });
 	return new PGlite('./.data/pglite');
 }
 
-export const db = preview ? drizzlePglite(pglite(), { schema }) : drizzlePostgres(postgres(DATABASE_URL!), { schema });
+// `prepare: false`: a transaction pooler, which Nomi may put in between, can't keep prepared statements.
+export const db = embedded ? drizzlePglite(pglite(), { schema }) : drizzlePostgres(postgres(DATABASE_URL!, { prepare: false }), { schema });
 
 export async function migrateDb() {
 	const migrationsFolder = './drizzle';
-	if (preview) await migratePglite(db as ReturnType<typeof drizzlePglite<typeof schema>>, { migrationsFolder });
+	if (embedded) await migratePglite(db as ReturnType<typeof drizzlePglite<typeof schema>>, { migrationsFolder });
 	else await migratePostgres(db as ReturnType<typeof drizzlePostgres<typeof schema>>, { migrationsFolder });
 }
 ```
@@ -120,6 +123,6 @@ export async function migrateDb() {
 }
 ```
 In the preview, SQLite data lasts until the preview restarts; Postgres (PGlite) data lasts for
-the browser session. Seed demo data in `migrateDb()` when a table is empty if the app needs it.
+the browser session, and in a private workspace's development database until the project is deleted. Seed demo data in `migrateDb()` when a table is empty if the app needs it.
 
 Never use `better-sqlite3`, `pg`, `mysql2` or Docker: they can't run in the preview.

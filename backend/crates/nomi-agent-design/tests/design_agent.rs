@@ -158,6 +158,47 @@ async fn read_skills(pool: &PgPool, session_id: Uuid, topics: &[&str]) {
     }
 }
 
+async fn says(pool: &PgPool, session_id: Uuid, user_id: Uuid, text: &str) {
+    sqlx::query(
+        "WITH who AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($2, 'web', gen_random_uuid()::text) RETURNING id) \
+         INSERT INTO messages (session_id, sender_channel_identity_id, content) SELECT $1, id, $3 FROM who",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(text)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_has_all_she_needs_for_the_first_set_in_front_of_her(pool: PgPool) {
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Warung Budi') RETURNING id").fetch_one(&pool).await.unwrap();
+    let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, user_id, channel, chat_id) VALUES ($1, $2, 'web', $3) RETURNING id").bind(org_id).bind(user_id).bind(Uuid::new_v4().to_string()).fetch_one(&pool).await.unwrap();
+    says(&pool, session_id, user_id, "Bikin web kasir buat warung kopi aku, ada menu, keranjang, sama laporan harian").await;
+    says(&pool, session_id, user_id, "Coba lihat 3 tampilan lain dari Sora").await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+
+    let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    for (topic, reference) in [("sora-taste", None), ("sora-taste", Some("moves")), ("sora-taste", Some("fonts")), ("sora-craft", None), ("taste-copywriting", None), ("styles-index", None)] {
+        let mut input = json!({ "topic": topic });
+        if let Some(reference) = reference {
+            input["reference"] = json!(reference);
+        }
+        let guide = nomi_agent_design::library::read_design_skill(&input).unwrap();
+        assert!(context.contains(guide.trim()), "{topic} {reference:?}");
+    }
+    assert!(context.contains("Bikin web kasir buat warung kopi aku"), "what they asked, so she doesn't open the chat's history");
+    let cards = context.matches("# Taste Card:").count();
+    assert!((3..=4).contains(&cards) && context.contains("cashier") && context.contains("coffee"), "{cards} cards");
+
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    let after = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    assert!(!after.contains("# Taste Card:") && !after.contains("# Styles Index"), "only while the first set is still to come");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
     let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Acme') RETURNING id").fetch_one(&pool).await.unwrap();
@@ -170,6 +211,7 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
     let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.expect("the first set needs no reading: its guides are in front of her");
 
     let early = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
     assert!(
@@ -614,12 +656,39 @@ async fn gemini() -> wiremock::MockServer {
     server
 }
 
+fn google(server: &wiremock::MockServer) -> nomi_tools_images::Maker {
+    nomi_tools_images::Maker { model: nomi_tools_images::GOOGLE_MODEL.into(), base_url: server.uri(), key: "test-key".into() }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_pays_what_the_model_that_made_her_picture_costs(pool: PgPool) {
+    use nomi_tools_images::{Maker, MUSE};
+    use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let spare = gemini().await;
+    let muse = MockServer::start().await;
+    Mock::given(path("/images"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [{"b64_json": "aW1n", "media_type": "image/jpeg"}], "usage": {"cost": 0.0101}})))
+        .up_to_n_times(1)
+        .mount(&muse)
+        .await;
+    Mock::given(path("/images")).respond_with(ResponseTemplate::new(502)).mount(&muse).await;
+    let sora = DesignAgent::new().with_images(vec![Maker { model: MUSE.into(), base_url: muse.uri(), key: "test-key".into() }, google(&spare)]);
+    for _ in 0..2 {
+        sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Roti sobek"})).await.unwrap();
+    }
+    let bills: Vec<(String, String, f64)> =
+        sqlx::query_as("SELECT provider, model_id, cost_usd::float8 FROM llm_usage WHERE user_id = $1 ORDER BY created_at").bind(user_id).fetch_all(&pool).await.unwrap();
+    assert_eq!(bills, [("openrouter".into(), MUSE.into(), 0.0101), ("google".into(), nomi_tools_images::GOOGLE_MODEL.into(), 0.0336)]);
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn sora_makes_an_image_keeps_it_for_the_chat_and_counts_what_it_cost(pool: PgPool) {
     let server = gemini().await;
     let (session_id, user_id) = chat(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
-    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+    let sora = DesignAgent::new().with_images(vec![google(&server)]);
 
     let made = sora
         .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Roti sobek on a wooden table", "aspect_ratio": "4:5"}))
@@ -667,13 +736,18 @@ async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: P
     let (session_id, user_id) = chat(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
 
-    let keyless = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: None });
+    let keyless = DesignAgent::new().with_images(Vec::new());
     let refused = keyless.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
     assert!(refused.contains("aren't available") && refused.contains("never mention keys, admins"), "{refused}");
 
-    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
-    let quota = nomi_usage::plans::subscription_for(&pool, user_id).await.unwrap().monthly_tokens;
-    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
+    let sora = DesignAgent::new().with_images(vec![google(&server)]);
+    let limit = nomi_usage::pictures::this_month(&mut conn, user_id).await.unwrap().left();
+    for _ in 1..limit {
+        nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", 1, 1.0).await.unwrap();
+    }
+    let too_many = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompts": ["kopi", "teh"]})).await.unwrap_err();
+    assert!(too_many.contains("you asked for 2, and the person has 1 pictures left"), "{too_many}");
+    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", 1, 1.0).await.unwrap();
     let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
     assert!(spent.contains("used up"), "{spent}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
@@ -685,7 +759,7 @@ async fn the_no_login_demo_makes_no_pictures(pool: PgPool) {
     let (session_id, user_id) = chat(&pool).await;
     sqlx::query("UPDATE users SET is_playground = true WHERE id = $1").bind(user_id).execute(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+    let sora = DesignAgent::new().with_images(vec![google(&server)]);
     let refused = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
     assert!(refused.contains("demo"), "{refused}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");

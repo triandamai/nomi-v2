@@ -3,6 +3,7 @@ pub mod configuration;
 pub mod data_export;
 pub mod app;
 pub mod app_check;
+mod code_check;
 pub mod app_cleanup;
 pub mod app_database;
 pub mod ask_built;
@@ -63,6 +64,7 @@ pub mod turnstile;
 pub mod unsubscribe;
 pub mod waitlist;
 pub mod warm_sandboxes;
+pub mod workspace_database;
 pub mod user_events;
 
 /// The one place a new agent gets wired in. Adding an agent: implement `SubAgent` in its

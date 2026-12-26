@@ -22,6 +22,7 @@
 
 	let { data, form } = $props();
 
+	const NEW_PLAN_PICTURES = 10;
 	const language = getLocale();
 	const canWrite = $derived(can(data.access, 'plans', 'write'));
 	const existing = $derived(data.plan?.ok ? data.plan.data : null);
@@ -94,6 +95,7 @@
 				/>
 				<TextField label={m.admin_plan_slug()} name="slug" bind:value={slug} helper={m.admin_plan_slug_helper()} mono required disabled={!canWrite} autocomplete="off" oninput={() => (slugTyped = true)} />
 				<TextField label={m.admin_plan_tokens()} name="monthly_tokens" value={existing ? String(existing.monthly_tokens) : ''} helper={m.admin_plan_tokens_helper()} mono required disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_pictures()} name="monthly_pictures" value={String(existing?.monthly_pictures ?? NEW_PLAN_PICTURES)} helper={m.admin_plan_pictures_helper()} mono required disabled={!canWrite} autocomplete="off" />
 				<TextField label={m.admin_plan_price()} name="price_label" bind:value={priceLabel} helper={m.admin_plan_price_helper()} disabled={!canWrite} autocomplete="off" />
 				<TextField
 					label={m.admin_plan_price_idr()}

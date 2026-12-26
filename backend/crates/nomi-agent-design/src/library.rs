@@ -202,7 +202,7 @@ fn telling_words(text: &str) -> HashSet<String> {
     let words: HashSet<String> = text
         .split(|c: char| !c.is_alphanumeric())
         .map(str::to_lowercase)
-        .filter(|word| word.len() >= LONG_ENOUGH_TO_MEAN_SOMETHING && !JOINING_WORDS.contains(&word.as_str()))
+        .filter(|word| (word.len() >= LONG_ENOUGH_TO_MEAN_SOMETHING || !expand_query_synonyms(word).is_empty()) && !JOINING_WORDS.contains(&word.as_str()))
         .collect();
     let related: Vec<String> = words.iter().flat_map(|word| expand_query_synonyms(word)).map(|word| word.to_string()).collect();
     words.into_iter().chain(related).collect()

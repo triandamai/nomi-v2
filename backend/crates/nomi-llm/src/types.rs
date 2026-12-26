@@ -126,6 +126,8 @@ pub enum LlmError {
     ProviderError(String),
     #[error("failed to parse provider response: {}", crate::redact::redacted(.0))]
     ParseError(String),
+    #[error("a tool call in the reply wasn't complete: {0}")]
+    BrokenToolCall(String),
     /// The person has used their plan's monthly allowance on Nomi's models and has no key of
     /// their own to fall back on.
     #[error("monthly token quota used up")]
@@ -158,7 +160,7 @@ impl LlmError {
                     .and_then(|code| code.parse::<u16>().ok())
                     .is_some_and(retryable_status)
             }
-            LlmError::ParseError(_) | LlmError::QuotaExceeded | LlmError::BetaClosed | LlmError::PlaygroundUsedUp => false,
+            LlmError::ParseError(_) | LlmError::BrokenToolCall(_) | LlmError::QuotaExceeded | LlmError::BetaClosed | LlmError::PlaygroundUsedUp => false,
         }
     }
 }

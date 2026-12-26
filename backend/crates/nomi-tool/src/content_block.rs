@@ -86,6 +86,32 @@ pub struct QuestionOption {
     pub recommended: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureState {
+    Waiting,
+    Made,
+    Failed,
+}
+
+impl PictureState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PictureState::Waiting => "waiting",
+            PictureState::Made => "made",
+            PictureState::Failed => "failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppPicture {
+    pub path: String,
+    pub alt: String,
+    pub shape: String,
+    pub state: PictureState,
+}
+
 /// One file of a [`ContentBlock::FileWrites`] batch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileWriteEntry {
@@ -277,6 +303,11 @@ pub enum ContentBlock {
         size: String,
         model: String,
         usd: f64,
+    },
+    AppPictures {
+        project_id: Uuid,
+        batch_id: Uuid,
+        pictures: Vec<AppPicture>,
     },
     /// A view (a list, a timeline, a chart, a form…; see `crate::views`), from the `show` tool or
     /// an agent's own tool. Stored flat: `{"kind": "view", "view": "timeline", "events": [...]}`.

@@ -132,9 +132,11 @@ impl MediaSupport {
     }
 }
 
-/// Images for models whose name marks them as vision models; nothing else.
+const NAMED_AFTER_THEIR_EYES: [&str; 3] = ["vision", "-vl", "llava"];
+const KNOWN_TO_SEE: [&str; 3] = ["pixtral", "gemma-3", "deepseek-v4.1"];
+
 fn vision_guess(model: &str) -> MediaSupport {
-    if ["vision", "-vl", "pixtral", "llava", "gemma-3"].iter().any(|m| model.contains(m)) {
+    if NAMED_AFTER_THEIR_EYES.iter().chain(&KNOWN_TO_SEE).any(|name| model.contains(name)) {
         MediaSupport { image: true, ..MediaSupport::NONE }
     } else {
         MediaSupport::NONE
@@ -335,6 +337,8 @@ mod tests {
         assert!(MediaSupport::infer(&ProviderKind::OpenRouter, "google/gemini-2.5-flash").video);
         assert!(MediaSupport::infer(&ProviderKind::OpenRouter, "anthropic/claude-sonnet-4").image);
         assert!(!MediaSupport::infer(&ProviderKind::DeepSeek, "deepseek-chat").image);
+        assert!(MediaSupport::infer(&ProviderKind::OpenAiCompatible, "deepseek/deepseek-v4.1-flash").image);
+        assert!(!MediaSupport::infer(&ProviderKind::OpenAiCompatible, "deepseek/deepseek-v3.2").image);
         let listed = MediaSupport::from_list(&ProviderKind::Gemini, &["image".into(), "video".into()]);
         assert!(listed.image && listed.video && !listed.pdf);
     }

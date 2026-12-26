@@ -190,6 +190,15 @@ async fn the_fourth_attempt_fails_with_a_message_instead_of_looping(pool: PgPool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_failed_turn_is_explained_in_the_language_the_app_is_set_to(pool: PgPool) {
+    let asked = ingest_inbound_message(&pool, "telegram", "dm", "chat-1", "tg-1", "tolong potong tiga papan untuk meja ini", None).await.unwrap();
+    let failed = run(pool.clone(), asked.turn_job_id, Arc::new(FakeLlmProvider::failure("simulated")), Saw::default()).await;
+    assert!(failed.is_err());
+    let notice: String = sqlx::query_scalar("SELECT content FROM messages WHERE session_id = $1 AND is_notice").bind(asked.session_id).fetch_one(&pool).await.unwrap();
+    assert!(notice.starts_with("Something went wrong talking to"), "{notice}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_background_build_waiting_for_a_yes_is_never_taken_for_lost(pool: PgPool) {
     let asked = asked(&pool).await;
     let build = |lease: &'static str| {

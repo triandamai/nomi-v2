@@ -1,7 +1,5 @@
-//! Making and editing images with Google's Gemini image models (the Interactions API), for
-//! Sora. The admin's key and choices live in Admin → Tools (`tool_settings` row `generate_image`);
-//! the server's `GEMINI_API_KEY` is the fallback. A failure is worded for the agent, and says
-//! whether it was the key, the quota or the request.
+pub mod maker;
+pub mod openrouter;
 
 use std::collections::HashMap;
 
@@ -12,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 
+pub use maker::{key_source, make, makers, KeySource, Made, Maker, Service, Wish, OPENROUTER_ENV_API_KEY};
+
 /// The tool's name, and its row in `tool_settings`.
 pub const TOOL_NAME: &str = "generate_image";
 /// The server's fallback key.
@@ -21,8 +21,11 @@ pub const SECRET_NAME: &str = "api_key";
 pub const BASE_URL: &str = "https://generativelanguage.googleapis.com";
 /// Overrides `BASE_URL` (tests, a proxy).
 pub const ENV_BASE_URL: &str = "GEMINI_BASE_URL";
-/// Google's recommended image model (Nano Banana 2.1).
-pub const DEFAULT_MODEL: &str = "gemini-nano-banana-2.1";
+pub const GOOGLE_MODEL: &str = "gemini-nano-banana-2.1";
+pub const MUSE: &str = "meta/muse-image-2";
+pub const NANO_BANANA: &str = "google/gemini-nano-banana-2.1";
+pub const DEFAULT_MODEL: &str = MUSE;
+pub const OPENROUTER_SECRET_NAME: &str = "openrouter_api_key";
 /// The sizes asked for; 1K is about 1024 px on the long side.
 pub const IMAGE_SIZES: [&str; 3] = ["1K", "2K", "4K"];
 /// Tool-level sizes exposed to Sora so 4K admin-only settings aren't inadvertently triggered.
@@ -33,6 +36,7 @@ pub const IMAGE_FORMATS: [&str; 2] = ["jpeg", "png"];
 pub const ASPECT_RATIOS: [&str; 10] = ["1:1", "4:5", "5:4", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
 /// What a generated image is asked to come back as.
 pub const OUTPUT_MIME: &str = "image/jpeg";
+const MOST_SOURCES: usize = 4;
 /// How long a call may take, in seconds.
 const TIMEOUT_SECS: u64 = 120;
 
@@ -71,24 +75,23 @@ pub async fn settings(conn: &mut PgConnection) -> (ImageSettings, HashMap<String
     (settings.clamped(), tool_settings::decrypt_secrets(row.secrets_encrypted.as_deref()))
 }
 
-/// The saved key, else the server's (`env`, normally `GEMINI_API_KEY`).
-pub fn api_key(secrets: &HashMap<String, String>, env: Option<&str>) -> Option<String> {
-    secrets
-        .get(SECRET_NAME)
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-        .or_else(|| env.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string))
+pub async fn settings_with(conn: &mut PgConnection, key: &[u8; 32]) -> Result<(ImageSettings, HashMap<String, String>), sqlx::Error> {
+    let row = tool_settings::load_row(conn, TOOL_NAME).await?;
+    let settings: ImageSettings = serde_json::from_value(row.config).unwrap_or_default();
+    Ok((settings.clamped(), tool_settings::decrypt_secrets_with(key, row.secrets_encrypted.as_deref())))
 }
 
-/// The key to use now.
-pub fn current_key(secrets: &HashMap<String, String>) -> Option<String> {
-    api_key(secrets, std::env::var(ENV_API_KEY).ok().as_deref())
+pub fn server_key(variable: &str) -> Option<String> {
+    std::env::var(variable).ok()
 }
 
-/// Whether images can be made: there is a key.
+pub async fn ready_makers(conn: &mut PgConnection) -> Vec<Maker> {
+    let (settings, secrets) = settings(conn).await;
+    makers(&settings, &secrets, server_key)
+}
+
 pub async fn is_ready(conn: &mut PgConnection) -> bool {
-    let (_, secrets) = settings(conn).await;
-    current_key(&secrets).is_some()
+    !ready_makers(conn).await.is_empty()
 }
 
 /// A shape Sora asked for, or a square when it isn't one the model takes.
@@ -115,7 +118,7 @@ pub fn image_size<'a>(asked: Option<&str>, fallback: &'a str) -> &'a str {
 
 /// The Interactions API request with explicit image size, output MIME type, and 0..=4 reference images.
 pub fn interaction_body_with_options(
-    settings: &ImageSettings,
+    model: &str,
     prompt: &str,
     aspect: &str,
     size: &str,
@@ -126,13 +129,13 @@ pub fn interaction_body_with_options(
         json!(prompt)
     } else {
         let mut parts = vec![json!({"type": "text", "text": prompt})];
-        for (src_mime, bytes) in sources.iter().take(4) {
+        for (src_mime, bytes) in sources.iter().take(MOST_SOURCES) {
             parts.push(json!({"type": "image", "mime_type": src_mime, "data": BASE64.encode(bytes)}));
         }
         Value::Array(parts)
     };
     json!({
-        "model": settings.model,
+        "model": model,
         "input": input,
         "response_format": {"type": "image", "aspect_ratio": aspect, "image_size": size, "mime_type": mime}
     })
@@ -141,7 +144,7 @@ pub fn interaction_body_with_options(
 /// The Interactions API request: a prompt, or a prompt with the image to change.
 pub fn interaction_body(settings: &ImageSettings, prompt: &str, aspect: &str, source: Option<(&str, &[u8])>) -> Value {
     let list: Vec<(&str, &[u8])> = source.into_iter().collect();
-    interaction_body_with_options(settings, prompt, aspect, &settings.image_size, OUTPUT_MIME, &list)
+    interaction_body_with_options(&settings.model, prompt, aspect, &settings.image_size, OUTPUT_MIME, &list)
 }
 
 /// What went wrong, for the agent.
@@ -149,7 +152,6 @@ pub fn interaction_body(settings: &ImageSettings, prompt: &str, aspect: &str, so
 pub enum ImageErrorCode {
     /// The key is missing, wrong or not allowed this model.
     Key,
-    /// Google's rate or spend limit.
     Quota,
     /// The request was refused (content policy, a bad prompt or image).
     Refused,
@@ -167,11 +169,11 @@ pub struct ImageError {
 impl std::fmt::Display for ImageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match self.code {
-            ImageErrorCode::Key => "the Gemini key was refused",
-            ImageErrorCode::Quota => "Gemini's limit was reached; try again later",
-            ImageErrorCode::Refused => "Gemini refused the request",
-            ImageErrorCode::NoImage => "Gemini answered without an image",
-            ImageErrorCode::Other => "Gemini couldn't make the image",
+            ImageErrorCode::Key => "the picture service refused the key",
+            ImageErrorCode::Quota => "the picture service's limit was reached; try again later",
+            ImageErrorCode::Refused => "the picture service refused the request",
+            ImageErrorCode::NoImage => "the picture service answered without a picture",
+            ImageErrorCode::Other => "the picture service couldn't make the picture",
         };
         if self.detail.is_empty() {
             write!(f, "{what}")
@@ -220,34 +222,47 @@ pub fn image_from(answer: &Value) -> Result<(String, Vec<u8>), ImageError> {
     Err(ImageError { code: ImageErrorCode::NoImage, detail: said.join(" ").trim().to_string() })
 }
 
-/// What one image costs: its output tokens and dollars, from Google's prices (Standard tier).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cost {
     pub output_tokens: i64,
     pub usd: f64,
 }
 
-/// `(model, size, output tokens, USD)`, Google's price list (Nov 2026).
-const PRICES: &[(&str, &str, i64, f64)] = &[
-    ("gemini-nano-banana-2.1", "1K", 1120, 0.0336),
-    ("gemini-nano-banana-2.1", "2K", 1680, 0.0504),
-    ("gemini-nano-banana-2.1", "4K", 3780, 0.113),
-    ("gemini-3.1-flash-lite-image", "1K", 1120, 0.0336),
-    ("gemini-3.1-flash-image", "1K", 1120, 0.067),
-    ("gemini-3.1-flash-image", "2K", 1680, 0.101),
-    ("gemini-3.1-flash-image", "4K", 2520, 0.151),
-    ("gemini-3-pro-image", "1K", 1120, 0.134),
-    ("gemini-3-pro-image", "2K", 1680, 0.134),
-    ("gemini-3-pro-image", "4K", 2000, 0.24),
+struct Price {
+    model: &'static str,
+    size: &'static str,
+    output_tokens: i64,
+    usd: f64,
+}
+
+const fn price(model: &'static str, size: &'static str, output_tokens: i64, usd: f64) -> Price {
+    Price { model, size, output_tokens, usd }
+}
+
+const PRICES: &[Price] = &[
+    price(MUSE, "1K", 0, 0.01),
+    price(MUSE, "2K", 0, 0.01),
+    price(MUSE, "4K", 0, 0.01),
+    price("gemini-nano-banana-2.1", "1K", 1120, 0.0336),
+    price("gemini-nano-banana-2.1", "2K", 1680, 0.0504),
+    price("gemini-nano-banana-2.1", "4K", 3780, 0.113),
+    price("gemini-3.1-flash-lite-image", "1K", 1120, 0.0336),
+    price("gemini-3.1-flash-image", "1K", 1120, 0.067),
+    price("gemini-3.1-flash-image", "2K", 1680, 0.101),
+    price("gemini-3.1-flash-image", "4K", 2520, 0.151),
+    price("gemini-3-pro-image", "1K", 1120, 0.134),
+    price("gemini-3-pro-image", "2K", 1680, 0.134),
+    price("gemini-3-pro-image", "4K", 2000, 0.24),
 ];
 
 /// What an image of `model` at `size` costs; a model the list doesn't know is priced at the
 /// dearest, so it's never counted as free.
 pub fn cost(model: &str, size: &str) -> Cost {
-    if let Some((_, _, tokens, usd)) = PRICES.iter().find(|(m, s, _, _)| *m == model && *s == size) {
-        return Cost { output_tokens: *tokens, usd: *usd };
+    let model = model.strip_prefix("google/").unwrap_or(model);
+    if let Some(listed) = PRICES.iter().find(|price| price.model == model && price.size == size) {
+        return Cost { output_tokens: listed.output_tokens, usd: listed.usd };
     }
-    let dearest = PRICES.iter().map(|(_, _, _, usd)| *usd).fold(0.0, f64::max);
+    let dearest = PRICES.iter().map(|price| price.usd).fold(0.0, f64::max);
     Cost { output_tokens: 2520, usd: dearest }
 }
 
@@ -310,9 +325,9 @@ mod tests {
 
     #[test]
     fn a_prompt_asks_for_one_image_of_the_chosen_shape_and_size() {
-        let settings = ImageSettings::default();
+        let settings = ImageSettings { model: GOOGLE_MODEL.into(), ..ImageSettings::default() };
         let body = interaction_body(&settings, "Roti sobek on a wooden table, morning light", "4:5", None);
-        assert_eq!(body["model"], DEFAULT_MODEL);
+        assert_eq!(body["model"], GOOGLE_MODEL);
         assert_eq!(body["input"], "Roti sobek on a wooden table, morning light");
         assert_eq!(body["response_format"], json!({"type": "image", "aspect_ratio": "4:5", "image_size": "1K", "mime_type": "image/jpeg"}));
     }
@@ -357,19 +372,18 @@ mod tests {
 
     #[test]
     fn an_image_costs_what_its_model_and_size_cost() {
-        assert_eq!(cost(DEFAULT_MODEL, "1K"), Cost { output_tokens: 1120, usd: 0.0336 });
-        assert_eq!(cost(DEFAULT_MODEL, "2K"), Cost { output_tokens: 1680, usd: 0.0504 });
+        assert_eq!(cost(GOOGLE_MODEL, "1K"), Cost { output_tokens: 1120, usd: 0.0336 });
+        assert_eq!(cost(GOOGLE_MODEL, "2K"), Cost { output_tokens: 1680, usd: 0.0504 });
+        assert_eq!(cost(NANO_BANANA, "2K"), cost(GOOGLE_MODEL, "2K"));
+        assert_eq!((cost(MUSE, "1K").usd, cost(MUSE, "2K").usd), (0.01, 0.01));
         assert_eq!(cost("gemini-3-pro-image", "1K").usd, 0.134);
         assert!(cost("some-new-model", "1K").usd >= 0.134, "an unknown model is priced at the dearest, never as free");
     }
 
     #[test]
-    fn the_saved_key_comes_before_the_servers() {
-        let saved = HashMap::from([(SECRET_NAME.to_string(), "saved-key".to_string())]);
-        assert_eq!(api_key(&saved, Some("env-key")).as_deref(), Some("saved-key"));
-        assert_eq!(api_key(&HashMap::new(), Some(" env-key ")).as_deref(), Some("env-key"));
-        assert_eq!(api_key(&HashMap::new(), Some("  ")), None);
-        assert_eq!(api_key(&HashMap::new(), None), None);
+    fn an_empty_key_is_no_key() {
+        let blank = HashMap::from([(SECRET_NAME.to_string(), "  ".to_string())]);
+        assert!(makers(&ImageSettings::default(), &blank, |_| Some(" ".to_string())).is_empty());
     }
 
     #[tokio::test]
@@ -410,14 +424,13 @@ mod tests {
         assert_eq!(image_size(Some("2K"), "1K"), "2K");
         assert_eq!(image_size(Some("4K"), "1K"), "1K");
 
-        let settings = ImageSettings::default();
         let src1 = b"img1".as_slice();
         let src2 = b"img2".as_slice();
         let src3 = b"img3".as_slice();
         let src4 = b"img4".as_slice();
         let src5 = b"img5".as_slice();
         let body = interaction_body_with_options(
-            &settings,
+            GOOGLE_MODEL,
             "Combine references",
             "16:9",
             "2K",

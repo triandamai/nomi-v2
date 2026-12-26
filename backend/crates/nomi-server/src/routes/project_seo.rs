@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use nomi_agent_coding::badge::{BADGE_END, BADGE_START};
 use nomi_auth::extractor::AuthClaims;
 
 use crate::app::AppState;
@@ -25,8 +26,6 @@ const ALLOWED_TWITTER_CARDS: [&str; 2] = ["summary_large_image", "summary"];
 const ALLOWED_BRANDING_THEMES: [&str; 3] = ["system", "light", "dark"];
 const SEO_START_MARKER: &str = "<!-- nomi:seo:start -->";
 const SEO_END_MARKER: &str = "<!-- nomi:seo:end -->";
-const BADGE_START_MARKER: &str = "<!-- nomi:badge:start -->";
-const BADGE_END_MARKER: &str = "<!-- nomi:badge:end -->";
 
 fn default_branding_theme() -> String {
     "system".to_string()
@@ -844,18 +843,16 @@ pub fn build_seo_meta_block(
 }
 
 fn build_nomi_badge_block() -> String {
-    format!(
-        "{BADGE_START_MARKER}\n<a href=\"https://nomi.build\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"position:fixed;right:12px;bottom:12px;z-index:2147483640;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#141412;color:#f7f7f5;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;border:1px solid rgba(255,255,255,0.14);box-shadow:0 4px 12px rgba(0,0,0,0.18)\"><span style=\"width:8px;height:8px;border-radius:999px;background:#22c55e;display:inline-block\"></span>Built with Nomi</a>\n{BADGE_END_MARKER}"
-    )
+    format!("{BADGE_START}\n{}\n{BADGE_END}", include_str!("nomi_badge.html").trim_end())
 }
 
 fn sync_nomi_badge(html: String, show_badge: bool) -> String {
-    let cleaned = if let (Some(start), Some(end)) = (html.find(BADGE_START_MARKER), html.find(BADGE_END_MARKER)) {
+    let cleaned = if let (Some(start), Some(end)) = (html.find(BADGE_START), html.find(BADGE_END)) {
         if end >= start {
-            let end_after = end + BADGE_END_MARKER.len();
+            let end_after = end + BADGE_END.len();
             let mut stripped = String::with_capacity(html.len());
             stripped.push_str(html[..start].trim_end_matches('\n'));
-            stripped.push_str(&html[end_after..]);
+            stripped.push_str(html[end_after..].trim_start_matches('\n'));
             stripped
         } else {
             html
@@ -1084,7 +1081,11 @@ mod tests {
         assert!(html.contains("<link rel=\"icon\" href=\"https://app.nomi.build/hooks/sites/11111111-1111-1111-1111-111111111111/favicon/33333333-3333-3333-3333-333333333333.ico\" />"));
         assert!(html.contains("<meta name=\"color-scheme\" content=\"dark\" />"));
         assert!(html.contains("<meta name=\"theme-color\" content=\"#16a34a\" />"));
-        assert!(html.contains("Built with Nomi"));
+        assert!(html.contains("Built with Nomi") && html.contains("z-index:2147483640"));
+        assert!(html.contains("[role=dialog]") && html.contains("fixed|sticky"), "it steps aside for a menu or a window of the app");
+        let once = html.clone();
+        with_seo_meta(&mut files, &branding, "Fallback", None, None, Some("https://app.nomi.build"));
+        assert_eq!(String::from_utf8(files[0].1.clone()).unwrap(), once, "it is there once");
 
         let hidden = ProjectSeo {
             show_nomi_badge: false,
@@ -1093,7 +1094,7 @@ mod tests {
         with_seo_meta(&mut files, &hidden, "Fallback", None, None, Some("https://app.nomi.build"));
         let stripped = String::from_utf8(files[0].1.clone()).unwrap();
         assert!(!stripped.contains("Built with Nomi"));
-        assert_eq!(stripped.matches(BADGE_START_MARKER).count(), 0);
+        assert_eq!(stripped.matches(BADGE_START).count(), 0);
     }
 
     #[test]

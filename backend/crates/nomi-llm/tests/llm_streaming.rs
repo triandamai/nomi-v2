@@ -65,7 +65,7 @@ async fn collect_stream_assembles_interleaved_text_and_tool_use_blocks_in_index_
 }
 
 #[tokio::test]
-async fn collect_stream_rejects_invalid_tool_input_json() {
+async fn a_tool_call_that_arrives_as_broken_json_is_told_apart_from_other_errors() {
     let events = stream_of(vec![
         Ok(StreamEvent::ContentBlockStart {
             index: 0,
@@ -77,7 +77,7 @@ async fn collect_stream_rejects_invalid_tool_input_json() {
     ]);
 
     let result = collect_stream(events).await;
-    assert!(matches!(result, Err(LlmError::ParseError(_))));
+    assert!(matches!(result, Err(LlmError::BrokenToolCall(_))));
 }
 
 #[tokio::test]

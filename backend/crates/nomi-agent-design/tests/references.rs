@@ -209,6 +209,7 @@ async fn sora_reads_how_to_look_at_references_for_as_long_as_she_can_use_them(po
 
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(rules), "{context}");
+    assert!(context.contains("# Sora's Taste") && !context.contains("# Taste Card:"), "the reference library takes the place of the Taste Cards");
     for said in [SORA_REFS, "list_categories", "search_refs", "open_ref", "make_moodboard", "Search in English", "warung", "never the person's name"] {
         assert!(rules.contains(said), "the rules say {said:?}");
     }

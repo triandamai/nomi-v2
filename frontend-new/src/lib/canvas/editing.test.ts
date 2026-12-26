@@ -208,6 +208,29 @@ describe('changing the app by hand', () => {
 		expect(items()).toEqual([expect.objectContaining({ values: { src: '/images/es-kopi.png', srcset: null } })]);
 	});
 
+	it('a picture that takes a while still lands on the part it was asked for', async () => {
+		let arrive = (_: { src: string }) => {};
+		const asked: unknown[] = [];
+		const makePicture = (wish: unknown) => (asked.push(wish), new Promise<{ src: string }>((resolve) => (arrive = resolve)));
+		editing = new Editing((message) => void sent.push(message), { look: async () => ({ ...look, picture: true }), theme: async () => null, save, addPicture: async () => ({ src: '' }), pictures: async () => [], makePicture });
+		await choose('k-1', { tag: 'img', kind: 'image', src: '/images/kopi.png' });
+		const making = editing.makePicture('Es kopi di meja kayu', false);
+		expect(editing.making).toBe('k-1');
+		editing.hear(picked('k-2', { tag: 'img', kind: 'image', src: '/images/teh.png' }));
+		arrive({ src: '/images/es-kopi-di-meja-kayu.jpg' });
+		expect(await making).toBeNull();
+		expect(asked).toEqual([{ shows: 'Es kopi di meja kayu', like: '/images/kopi.png', change: false }]);
+		expect(items()).toEqual([expect.objectContaining({ key: 'k-1', values: { src: '/images/es-kopi-di-meja-kayu.jpg', srcset: null, alt: 'Es kopi di meja kayu' } })]);
+		expect(editing.making).toBeNull();
+	});
+
+	it('what to change about a picture is not what it shows', async () => {
+		editing = new Editing((message) => void sent.push(message), { look: async () => ({ ...look, picture: true }), theme: async () => null, save, addPicture: async () => ({ src: '' }), pictures: async () => [], makePicture: async () => ({ src: '/images/lebih-terang.jpg' }) });
+		await choose('k-1', { tag: 'img', kind: 'image', src: '/images/kopi.png' });
+		await editing.makePicture('Lebih terang', true);
+		expect(items()).toEqual([expect.objectContaining({ values: { src: '/images/lebih-terang.jpg', srcset: null } })]);
+	});
+
 	it('removing, copying and dragging are changes too', async () => {
 		await choose();
 		editing.hear({ type: 'nomi:dragged', key: 'k-1', steps: 2 });

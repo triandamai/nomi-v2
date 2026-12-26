@@ -87,3 +87,108 @@ async fn native_openai_still_adds_its_version_path() {
     let provider = build_provider(config, reqwest::Client::new());
     collect_stream(provider.complete_stream(hello()).await.unwrap()).await.unwrap();
 }
+
+async fn asked_for(server: &MockServer) -> Vec<serde_json::Value> {
+    server.received_requests().await.unwrap().iter().map(|request| request.body_json::<serde_json::Value>().unwrap()["reasoning_effort"].clone()).collect()
+}
+
+async fn answers(server: &MockServer, effort: Option<&'static str>) {
+    Mock::given(method("POST"))
+        .and(move |request: &wiremock::Request| request.body_json::<serde_json::Value>().unwrap().get("reasoning_effort").and_then(|effort| effort.as_str()) == effort)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("{\"error\":{\"param\":\"reasoning_effort\"}}"))
+        .with_priority(2)
+        .mount(server)
+        .await;
+}
+
+async fn ask(server: &MockServer, model: &str, thinking: bool) -> Result<(), nomi_llm::LlmError> {
+    let provider = build_provider(ModelConfig { model_id: model.to_string(), ..compatible(server.uri(), vec![]) }, reqwest::Client::new());
+    collect_stream(provider.complete_stream(LlmRequest { enable_reasoning: thinking, ..hello() }).await?).await.map(|_| ())
+}
+
+#[tokio::test]
+async fn a_request_without_thinking_says_so() {
+    let server = MockServer::start().await;
+    answers(&server, Some("off")).await;
+
+    ask(&server, "some/model", false).await.unwrap();
+
+    assert_eq!(asked_for(&server).await, ["off"]);
+}
+
+#[tokio::test]
+async fn a_request_that_thinks_leaves_the_setting_to_the_service() {
+    let server = MockServer::start().await;
+    answers(&server, None).await;
+
+    ask(&server, "some/model", true).await.unwrap();
+
+    assert_eq!(asked_for(&server).await, [serde_json::Value::Null]);
+}
+
+#[tokio::test]
+async fn a_service_with_another_word_for_no_thinking_is_asked_in_that_word_from_then_on() {
+    let server = MockServer::start().await;
+    answers(&server, Some("none")).await;
+
+    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "some/model", false).await.unwrap();
+
+    assert_eq!(asked_for(&server).await, ["off", "none", "none"]);
+}
+
+#[tokio::test]
+async fn a_service_that_does_not_know_the_setting_still_answers() {
+    let server = MockServer::start().await;
+    answers(&server, None).await;
+
+    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "some/model", false).await.unwrap();
+
+    let sent = asked_for(&server).await;
+    assert_eq!(sent, [serde_json::json!("off"), serde_json::json!("none"), serde_json::Value::Null, serde_json::Value::Null]);
+}
+
+#[tokio::test]
+async fn each_model_of_a_service_learns_its_own_word() {
+    let server = MockServer::start().await;
+    answers(&server, Some("none")).await;
+
+    ask(&server, "one/model", false).await.unwrap();
+    ask(&server, "other/model", false).await.unwrap();
+
+    assert_eq!(asked_for(&server).await, ["off", "none", "off", "none"]);
+}
+
+#[tokio::test]
+async fn a_request_that_is_wrong_for_another_reason_teaches_nothing() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("the conversation is too long"))
+        .up_to_n_times(3)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream")).with_priority(2).mount(&server).await;
+
+    let error = ask(&server, "some/model", false).await.unwrap_err();
+    assert!(error.to_string().contains("too long"), "{error}");
+    ask(&server, "some/model", false).await.unwrap();
+
+    assert_eq!(asked_for(&server).await.last().unwrap(), "off");
+}
+
+#[tokio::test]
+async fn a_busy_or_refusing_service_is_not_asked_three_times() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(429).set_body_string("slow down")).mount(&server).await;
+
+    ask(&server, "some/model", false).await.unwrap_err();
+
+    assert_eq!(asked_for(&server).await, ["off"]);
+}

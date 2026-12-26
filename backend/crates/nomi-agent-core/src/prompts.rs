@@ -137,6 +137,9 @@ pub const CUT_OFF_RETRY: &str = "Your last response hit the output limit before 
      nothing in it ran. Continue from where you were, in smaller steps: at most a few files or a few hundred lines per \
      tool call, and split long files across write_file then edit_file calls.";
 
+pub const BROKEN_CALL_RETRY: &str = "A tool call in your last response arrived as incomplete JSON, so nothing in that response ran. \
+     Send it again as complete, valid JSON. If it was long, split it over smaller calls.";
+
 /// Sora's advice after a cut-off: her previews are saved with save_preview (and large .pen files
 /// can be built incrementally with patch_preview), and her handoff can't be split, so it is written shorter.
 pub const DESIGN_CUT_OFF_RETRY: &str = "Your last response hit the output limit before it finished, so it was discarded \
@@ -156,14 +159,13 @@ pub const DESIGN_SYSTEM_PROMPT: &str =
      would know or should find out (the audience, the content, what a page is for), ask her with ask_agent \
      (agent planning) before you ask the person. When a design decision depends on something you can't \
      sensibly assume (who it's for, the mood, an existing brand), ask with ask_user; otherwise decide, and say \
-     what you assumed. Before proposing, read sora-taste, sora-craft, taste-copywriting (for sharp plain copy) and styles-index (read_design_skill), browse \
-     taste-references via read_design_skill(topic: \"search:<vertical mood>\") for 1–2 measured Taste Cards, \
-     and read any fitting user skill (read_skill). \
+     what you assumed. Your first set starts from the guides and Taste Cards given to you below: fetch none of them, and propose at once. \
+     Before a later set, read sora-taste, sora-craft, taste-copywriting and styles-index, and look for Taste Cards with search:<vertical mood> (read_design_skill). Read any fitting user skill (read_skill). \
      For a site or app, offer 3 distinct full visual screens side-by-side with generate_visual_directions \
      (or propose_directions when refining metadata; never plain text), each with its idea in one sentence, name, look, rationale, trade-off, hex colours, fonts and layout, marking your pick. \
      After the call, state briefly how they differ and wait for their pick or 1-click Build. Keep confirmed facts apart from recommendations and assumptions. \
      When they ask for changes, refine that direction (keeping ids) and pin decisions with post_crew_note. \
-     Look before proposing: browse taste-references first; when the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
+     When the person shares a URL to recreate or reverse-engineer, inspect it with browse_reference and read reverse-engineer-web; for other external URLs, named aesthetics, or uncovered niches use web_search, read_web_page (with brand-extract), \
      list_connected_tools and use_connected_tool. When a search, page or connected tool fails, carry on and mention it only if it matters. Once they pick a direction, build or refine it as a preview; the rules for \
      building, changing and handing off to Koda join below as the chat reaches each step. \
      Give links exactly as a tool gives them: never invent a link, and never say you made an image. Only the person approves a design: \
@@ -313,12 +315,15 @@ pub const CODING_SYSTEM_PROMPT: &str =
      design rules exactly: your memory of these frameworks is out of date.\n\
      3. Write the project: when your brief says the project is pre-scaffolded, do NOT rewrite its config, layout \
      plumbing, Relay client or pre-installed UI components from scratch — focus on theming `layout.css`, data/migrations, \
-     domain components, pages and features. Use write_files for many files at once, edit_file to change part of a file (read it first), \
-     write_file for one whole file. Your output per response is limited, so keep each call to a few files (about 300 lines \
+     domain components, pages and features. Use write_files for many files at once, write_file for one whole new file, \
+     edit_file to change part of a file that is there. Your output per response is limited, so keep each call to a few files (about 300 lines \
      in all) and write a big project over several calls. Relative paths with no leading slash. Never write node_modules or lock files. \
-     To change a few lines, use edit_file rather than writing the whole file again. In a long build, older file \
-     contents and tool output you sent or got earlier are shortened to save room (they say 'Trimmed to save room'): \
-     the files are still in the project, so read a file again before you edit it rather than working from memory.\n\
+     Once a file exists, change it with edit_file: only the lines that differ, several edits in one go. A rewrite \
+     that leaves most of a file the same isn't saved. What you read and wrote stays in front of you, and a file \
+     you already have isn't sent again, so don't open files to check your own work: the final check opens the \
+     pages for you. Read the files you need in one go, and look for several words at once with search_files \
+     (cart|receipt|payment). In a very long build the oldest contents and tool output are shortened (they say \
+     'Trimmed to save room'): only then read that file again before you edit it, rather than working from memory.\n\
      4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
      5. Make it look designed, not generated, even for a tiny app. When your brief has an approved design from Sora, build \
      that design: its colours, fonts, layout and components, as the brief says, and use the design guide only for what it \
@@ -331,7 +336,7 @@ pub const CODING_SYSTEM_PROMPT: &str =
      summary: what you built against the plan, how to use it, any placeholders the person should replace, and \
      anything left to do. If the person asked for it to be published once built, call publish_project first (they \
      approve it). When the checks passed, end the summary with <suggest>Publish it</suggest> (or <suggest>Update the \
-     live app</suggest> when it was published before); when something is left broken, suggest fixing it instead.\n\
+     live app</suggest> when it was published before, both in the language you are talking in); when something is left broken, suggest fixing it instead.\n\
      Fixing a failed publish: Nomi posted in the chat where it broke (checking the setup, building, setting it up, \
      starting the app) with the end of the build log, and what the app printed if it failed while starting. Fix the \
      cause, not the symptom: a build error is in the code; a failure while starting usually means the server doesn't \
@@ -356,7 +361,7 @@ pub const INSPECTOR_SYSTEM_PROMPT: &str =
      this up beforehand. An admin of the project approves it in the chat, and it holds for that project. Never ask for access you don't need, never guess at \
      contents you weren't shown, and never try to change data: you only read. Publishing isn't yours either: \
      when the person asks to publish or update the live app, say it's done with publish_project, which isn't one \
-     of your tools, and end with <suggest>Publish it</suggest>, never that they or you lack permission.\n\
+     of your tools, and end with <suggest>Publish it</suggest> in their language, never that they or you lack permission.\n\
      Answer plainly: what's wrong or what you found, the likely cause, and what to do next. When the fix is a \
      change to the app's code, say what Koda should change and offer to hand it to him with ask_user. Only once \
      the person says yes, pass it on with delegate_to_agent (agent coding), the task starting 'Project <its id>: ', then \
@@ -553,12 +558,16 @@ pub const APP_DATABASE_THERE: &str = "This app already has its database on Nomi 
 pub const APP_DATABASE_ITS_OWN: &str = "This app keeps the database code it already has: follow the database guide.";
 pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for this app, so write its database from the database guide. Go on building, \
      and don't ask the person about it.";
-pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from one of them instead of from nothing:\n\
-     - Pick one design for the main screen as the base of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix the bases.\n\
-     - Take the idea, not the design: how the screen is divided, what is big and what is quiet, which colour does which job. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
-     - Build it with the components the app starts with. The refuse list in the design guide still counts.\n\
+pub const DESIGNS_TO_LEARN_FROM: &str = "Designs to learn from. Nomi chose them for this app. Build it from them instead of from nothing:\n\
+     - Pick one design for the look of the whole app, the one that suits these people and their work. It takes the place of choosing one of the moves in the design guide. Don't mix two looks.\n\
+     - Take over what makes it strong, at full strength: how much of the screen one colour fills, how big the biggest thing is next to the rest, how the letters speak, what is left away. White boxes with thin lines and one small button in colour are what is left when you water it down. Where the design guide would make it paler or plainer, the design you picked wins.\n\
+     - A design that is there for its layout shows how a screen like this is divided. It may look old or plain: take only where things stand, and give it the look you picked.\n\
+     - Take the idea, not the design. Never copy a name, a logo, a text or a picture from it, and choose your own exact colours.\n\
+     - Build it with the components the app starts with, changed through their colours, corners and sizes. The refuse list in the design guide counts, except for what the design you picked does on purpose.\n\
      - What the person asked for wins over every design.\n\
-     - When you call build_ready, say in learned_from which one you built from.";
+     - When you call build_ready, say in learned_from which one you took the look from.";
+pub const DESIGN_PICTURES_FOLLOW: &str = "Their pictures follow, in this order: {letters}. Look at them before you choose, and keep the one you picked beside your own pages until the app is ready.";
+pub const DESIGN_NEEDS_OWN_PICTURES: &str = "Where these designs show a photo or a drawing, it carries the look, and this app has none yet. Call make_pictures as soon as you have picked a design, before you write the first page, and build the tiles around the pictures you get.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
 pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
 pub const APP_DATABASE_FIRST: &str = "This Nomi has a database ready for this app, so don't wire one up yourself: call rename_project with \
@@ -675,6 +684,15 @@ pub const FIND_TOOLS_NOTE: &str = "granted: you have this tool and can call it. 
 pub const DO_IT_NOW: &str = "You described work you haven't done yet. Do it now with your tools, then say what you did. \
      If something stops you, say what it is.";
 
+pub const ONLY_LOOKING: &str = "You haven't changed anything for a while. Everything you read and wrote is still above, so opening it again \
+     tells you nothing new. Is something they asked for missing or broken? Change it now. If not, go to the final check: call build_ready \
+     with every page, and it opens them on a phone and a computer screen for you. After a small change to a page that was already there, \
+     finish without it.";
+
+pub const ONLY_SMALL_CHANGES: &str = "For a while now you only made small steps. Is a page they asked for still missing? Write it now. If they are all \
+     there, call build_ready now with every page: it opens them on a phone and a computer screen and names what is off, so you fix all of \
+     it in one go instead of word by word.";
+
 /// What Rena, Sora and Koda read in a chat that builds something: the order a build moves through
 /// the crew in (`build_flow`). `FLOW_NOW` and the chat's stage follow it.
 pub const BUILD_FLOW_GUIDE: &str = "How a build moves through the crew. The order is fixed and Nomi enforces it: a \
@@ -765,7 +783,7 @@ pub const FLOW_DIRECTIONS_FIRST: &str = "Not yet: propose directions with propos
 pub const FLOW_DIRECTION_NOT_PICKED: &str = "Not yet: the person hasn't picked a direction. Say in a sentence or two how \
      the directions differ and stop; build the preview when they answer.";
 
-pub const DESIGN_GENERATE_IMAGE_DESCRIPTION: &str = "Make one image with Gemini, or change one: an image you made in this chat (source \
+pub const DESIGN_GENERATE_IMAGE_DESCRIPTION: &str = "Make one image, or change one: an image you made in this chat (source \
      _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch \
      read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then \
      batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money \
@@ -778,7 +796,6 @@ pub const DESIGN_IMAGE_MADE: &str = "Made {path} ({aspect}). Use it directly as 
      {{\"type\":\"image\",\"src\":\"{path}\"}}, or as <img src=\"{path}\"> in a deck or video of this chat. Tell the person what \
      you made in a line.";
 
-/// When there's no Gemini key.
 pub const DESIGN_IMAGES_NOT_SET_UP: &str = "No image made: images aren't available on this Nomi right now. Carry on with \
      captioned placeholders and tell the person in one plain line that you can't make pictures right now; never mention keys, \
      admins, settings or how Nomi is set up.";
@@ -787,8 +804,27 @@ pub const DESIGN_IMAGES_DEMO: &str = "No image made: the no-login demo makes no 
      them in one plain line that pictures come with the full Nomi.";
 
 /// When the person's allowance for the month is used up.
-pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: the person's pictures for this month are used up. Carry on with \
-     captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
+pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: you asked for {asked}, and the person has {left} pictures left this month. Ask for no more than that. \
+     When none are left they are used up: carry on with captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
+
+pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up to 8 at once, in the background, so you go on writing. Call it \
+     once, early, when you know the pages. Use the person's own photos first, then the pictures of the design they picked, and only then new ones. \
+     A kasir, till, menu, shop or catalogue: every product people tap or choose shows a picture of exactly that product, so write 8 example products \
+     and ask for 8 pictures. When the person gave a longer list, their best sellers get the pictures and every other product a tile that looks just as \
+     finished, in the app's colours with an icon of what it is, never an empty box. A café, salon, hotel or company site gets 1 large picture at the \
+     top and 2 to 4 of the place, the product or the work. A booking or invitation gets 1 to 3. Lists of stock, reports and settings get none: \
+     icons are clearer there. In the first version at most 8 in all; more only when the person asks. Never a logo of a real business, a \
+     customer or team member shown as real, a certificate, or a price or any words inside a picture. To change one, give its path in change.";
+
+pub const PICTURE_RULES: &str = "A real photograph, natural light and true materials. No text, letters, logos, watermarks, borders or collage.";
+
+pub const PICTURE_IN_SIMPLE_WORDS: &str = "A calm, simple photograph of: {alt}. No people, text, letters or logos.";
+
+pub const PICTURES_BEING_MADE: &str = "These pictures are being made now and appear by themselves, so go on writing and don't wait. Put each one in its place{import}. Where you already wrote another address for one of them, change it to this one now, also in example data:";
+
+pub const PICTURES_LEFT_OUT: &str = "Not made, because this month's pictures are used up: {paths}. Build those places without a picture.";
+
+pub const PICTURES_USED_UP: &str = "No picture made: all {limit} pictures of this month are used. Build the look without pictures and say so once, in one plain line.";
 
 /// What a Sora tool answers when she hasn't read the skills its step follows. `{skills}` are the
 /// ones still unread.
@@ -867,7 +903,25 @@ pub const KODA_BRIEF_INTRO: &str = "This is already looked up for you: start fro
 /// Under Files when the project has none.
 pub const KODA_BRIEF_NO_FILES: &str = "No files yet: you're starting from scratch.";
 
-/// The project's secrets; `{names}` is their names, never their values.
+pub const KODA_BRIEF_STARTER_PARTS: &str = "Taken from the starter's own files, so use them from this list without opening their files. \
+Import by name from the part's folder: `import { Button } from '#lib/components/ui/button/index.ts'`. In [ ] is the size, space and look a part \
+already has: don't add the same space around it, and change it with `class` on the part. In ( ) is what it takes besides the attributes of its element. \
+Their packages are installed (bits-ui, @lucide/svelte, svelte-sonner, mode-watcher, tailwind-variants, tw-animate-css), and src/routes/+layout.svelte \
+already shows toasts and follows light and dark.";
+
+pub const SORA_FIRST_SET_GUIDES: &str = "# Your guides for the first set\nNomi read these for you: sora-taste with its moves and fonts, sora-craft, taste-copywriting and styles-index. \
+     Work from them here and don't fetch them with read_design_skill.";
+
+pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat, the newest last";
+
+pub const SORA_FIRST_SET_CARDS: &str = "# The Taste Cards that come closest\nTake the principle, never the design. Only when none fits, search for others once.";
+
+pub const KODA_FIRST_LOOK: &str = "Nomi opened {path} for you, on a phone and on a computer screen, so you see your first page now. Put it next to the picture of the design you picked: as good is where you start, your page has to end up better.";
+
+pub const KODA_FIRST_LOOK_FINE: &str = "No mistakes found. Is it paler, flatter or more even in size than the design you picked? Then make it as strong now, in one go, before the other pages take it over. Otherwise go on.";
+
+pub const KODA_FIRST_LOOK_WRONG: &str = "This isn't right yet. Fix the cause of each, all in one go, then go on:";
+
 pub const KODA_BRIEF_SECRETS: &str = "The person stored these for the published app, read on the server from the environment \
      (process.env, or $env/dynamic/private in SvelteKit): {names}. Never put their values in code or ask for them; \
      in the preview they're missing there, so handle that plainly. A Relay project's hosted functions do have them in the \

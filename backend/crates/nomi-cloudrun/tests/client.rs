@@ -304,3 +304,37 @@ fn shipyards_image_is_read_through_googles_copy_of_the_registry() {
     );
     assert!(image_path("repo", "registry.example/nomi/apps:latest").is_none());
 }
+
+#[tokio::test]
+async fn what_an_app_printed_reads_oldest_first() {
+    let server = signed_in().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/entries:list"))
+        .and(body_partial_json(json!({ "resourceNames": ["projects/nomi-prod"], "orderBy": "timestamp desc", "pageSize": 1000 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "entries": [
+            { "timestamp": "2026-12-25T08:00:03Z", "httpRequest": { "requestMethod": "GET", "requestUrl": "https://kopi.run.app/", "status": 200 } },
+            { "timestamp": "2026-12-25T08:00:02Z", "jsonPayload": { "message": "order saved" } },
+            { "timestamp": "2026-12-25T08:00:01Z", "textPayload": "listening on 8080\n" },
+            { "timestamp": "2026-12-25T08:00:00Z", "protoPayload": { "methodName": "CreateService" } },
+        ] })))
+        .mount(&server)
+        .await;
+    let config = config(&server);
+    let http = reqwest::Client::new();
+    let lines = CloudRunClient::new(&http, &config).logs("kopi-1a2b3c4d", 5000, Some("2026-12-25T07:00:00Z")).await.unwrap();
+    assert_eq!(lines, ["listening on 8080", "order saved", "GET https://kopi.run.app/ 200"]);
+    let asked = requests_to(&server, "POST", "/v2/entries:list").await;
+    let filter = asked[0]["filter"].as_str().unwrap();
+    for part in ["resource.labels.service_name=\"kopi-1a2b3c4d\"", "resource.labels.location=\"asia-southeast2\"", "timestamp>=\"2026-12-25T07:00:00Z\""] {
+        assert!(filter.contains(part), "{filter}");
+    }
+}
+
+#[tokio::test]
+async fn an_app_that_printed_nothing_has_no_lines() {
+    let server = signed_in().await;
+    Mock::given(path("/v2/entries:list")).respond_with(ResponseTemplate::new(200).set_body_json(json!({}))).mount(&server).await;
+    let config = config(&server);
+    let http = reqwest::Client::new();
+    assert!(CloudRunClient::new(&http, &config).logs("kopi-1a2b3c4d", 10, None).await.unwrap().is_empty());
+}

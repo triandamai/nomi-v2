@@ -348,6 +348,7 @@ mod tests {
             model_ids: vec![],
             price_idr: None,
             promo_price_idr: None,
+            monthly_pictures: 10,
         }
     }
 

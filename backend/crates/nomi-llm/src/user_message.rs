@@ -88,7 +88,7 @@ impl LlmError {
             LlmError::QuotaExceeded => return locale.t("error.quota_used_up"),
             LlmError::BetaClosed => return locale.t("error.beta_closed"),
             LlmError::PlaygroundUsedUp => return locale.t("error.playground_used_up"),
-            LlmError::ParseError(_) => return locale.t("error.llm_unreadable"),
+            LlmError::ParseError(_) | LlmError::BrokenToolCall(_) => return locale.t("error.llm_unreadable"),
             LlmError::ProviderError(text) => text,
         };
         let (provider, status) = provider_and_status(text);
@@ -177,7 +177,7 @@ impl LlmError {
             LlmError::QuotaExceeded => return FailureDetails { kind: "quota_used_up", status: None, provider: None, provider_message: None },
             LlmError::BetaClosed => return FailureDetails { kind: "beta_closed", status: None, provider: None, provider_message: None },
             LlmError::PlaygroundUsedUp => return FailureDetails { kind: "playground_used_up", status: None, provider: None, provider_message: None },
-            LlmError::ParseError(_) => return FailureDetails { kind: "unreadable", status: None, provider: None, provider_message: None },
+            LlmError::ParseError(_) | LlmError::BrokenToolCall(_) => return FailureDetails { kind: "unreadable", status: None, provider: None, provider_message: None },
             LlmError::ProviderError(text) => text,
         };
         let (_, status) = provider_and_status(text);

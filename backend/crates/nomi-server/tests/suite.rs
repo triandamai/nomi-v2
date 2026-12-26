@@ -65,6 +65,8 @@ mod email_unsubscribe_routes;
 mod extensions;
 #[path = "suite/free_fixes.rs"]
 mod free_fixes;
+#[path = "suite/app_pictures.rs"]
+mod app_pictures;
 #[path = "suite/hand_edits.rs"]
 mod hand_edits;
 #[path = "suite/going_back.rs"]
@@ -191,6 +193,8 @@ mod usage_routes;
 mod user_events;
 #[path = "suite/user_llm_selection_routes.rs"]
 mod user_llm_selection_routes;
+#[path = "suite/workspace_database.rs"]
+mod workspace_database;
 #[path = "suite/workspaces_routes.rs"]
 mod workspaces_routes;
 #[path = "suite/waitlist_routes.rs"]

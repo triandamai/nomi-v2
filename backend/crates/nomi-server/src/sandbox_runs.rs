@@ -10,11 +10,12 @@
 use std::time::{Duration, Instant};
 
 use nomi_agent_coding::runtime::{
-    finish_run, parse_command, ClaimedRun, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
+    finish_run, parse_command, ClaimedRun, APP_LOG_COMMAND, CODE_CHECK_COMMAND, OUTPUT_KEPT, WORKSPACE_CHECKPOINT_COMMAND,
 };
-use nomi_sandbox::{ExecOutput, SandboxId};
+use nomi_sandbox::{ExecOutput, ProcessHandle, SandboxId};
 use uuid::Uuid;
 
+use crate::code_check;
 use crate::sandbox_devserver::{needs_forced_install, preview_env};
 use crate::sandbox_steps::ServerSteps;
 use crate::sandbox_sync::{shell_quote, PROJECT_DIR};
@@ -42,6 +43,10 @@ fn command_line(words: &[String], env: &[(&str, String)]) -> String {
     let vars: Vec<String> = env.iter().map(|(k, v)| format!("{k}={}", shell_quote(v))).collect();
     let args: Vec<String> = words[1..].iter().map(|w| shell_quote(w)).collect();
     format!("cd {PROJECT_DIR} && env {} {} {}", vars.join(" "), words[0], args.join(" "))
+}
+
+fn words_of(run: &ClaimedRun) -> Result<Vec<String>, String> {
+    if run.command == CODE_CHECK_COMMAND { Ok(code_check::command()) } else { validate(run) }
 }
 
 /// Check the stored words against the allow-list again, as a line the page's rules accept. The
@@ -135,6 +140,7 @@ impl ServerSteps {
             };
             let env = self.run_env(project_id).await;
             let (exit_code, output) = self.run_one(project_id, sandbox, &run, &env).await;
+            let output = self.without_database_login(project_id, output).await;
             match self.pool.acquire().await {
                 Ok(mut conn) => {
                     if let Err(e) = finish_run(&mut conn, project_id, run.id, exit_code, &output).await {
@@ -143,6 +149,17 @@ impl ServerSteps {
                 }
                 Err(e) => tracing::warn!(%project_id, run = %run.id, error = %e, "sandbox runs: saving the result failed"),
             }
+        }
+    }
+
+    /// Commands aren't given the development database's address, but they run beside the app that
+    /// has it, so it's taken out of what they print before Koda reads it.
+    async fn without_database_login(&self, project_id: Uuid, output: String) -> String {
+        let Some(key) = self.settings_key.as_ref().filter(|_| self.development_databases) else { return output };
+        match crate::workspace_database::current(&self.pool, key, project_id).await {
+            Ok(Some(database)) => database.scrub(&output),
+            Ok(None) => output,
+            Err(why) => format!("(the output isn't shown: {why})"),
         }
     }
 
@@ -188,7 +205,13 @@ impl ServerSteps {
                 .run_workspace_checkpoint(project_id, sandbox, run)
                 .await;
         }
-        let mut words = match validate(run) {
+        if run.command == APP_LOG_COMMAND {
+            return match self.what_the_app_printed(project_id, sandbox).await {
+                Ok(printed) => (Some(0), printed),
+                Err(why) => (None, why),
+            };
+        }
+        let mut words = match words_of(run) {
             Ok(words) => words,
             Err(why) => return (None, why),
         };
@@ -208,6 +231,18 @@ impl ServerSteps {
             Ok(done) => done,
             Err(e) => (None, format!("the sandbox couldn't run it: {e}")),
         }
+    }
+
+    async fn what_the_app_printed(&self, project_id: Uuid, sandbox: &SandboxId) -> Result<String, String> {
+        let process = {
+            let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
+            store::dev_server_process(&mut conn, project_id, &sandbox.0).await.map_err(|e| e.to_string())?
+        };
+        let process_id = process.ok_or("the app was never started")?;
+        let app = self.provider.process_status(sandbox, &ProcessHandle { process_id }, 0, 0).await.map_err(|e| e.to_string())?;
+        let mut printed = format!("{}{}", app.stdout, app.stderr);
+        keep_end(&mut printed);
+        Ok(printed)
     }
 
     async fn run_workspace_checkpoint(

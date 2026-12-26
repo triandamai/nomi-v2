@@ -53,6 +53,9 @@ pub async fn read_in(conn: &mut PgConnection, session_id: Uuid) -> Result<HashSe
 }
 
 pub async fn check(conn: &mut PgConnection, session_id: Uuid, step: Step) -> Result<(), String> {
+    if step == Step::Directions && crate::first_set::is_next(conn, session_id).await.unwrap_or(true) {
+        return Ok(());
+    }
     match read_in(conn, session_id).await {
         Ok(read) => missing(step, &read).map_or(Ok(()), Err),
         Err(e) => {

@@ -41,7 +41,7 @@ export async function askPortal({ address, key }: Portal, email: string, passwor
 	try {
 		const response = await fetch(address, {
 			method: 'POST',
-			redirect: 'error',
+			redirect: 'manual',
 			headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
 			body: JSON.stringify({ email, password }),
 			signal: AbortSignal.timeout(ANSWERS_WITHIN_MS),

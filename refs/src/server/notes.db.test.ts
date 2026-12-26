@@ -85,6 +85,8 @@ suite('notes', () => {
 			note: 'Layout: Corrected by Mario.',
 			skip: 'Many equal boxes.',
 			palette: [],
+			level: 0,
+			look: '',
 		});
 	});
 });

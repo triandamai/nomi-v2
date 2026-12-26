@@ -10,6 +10,7 @@
 		"dev": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js dev --port 5190 --strictPort",
 		"build": "vite build",
 		"build:worker": "DEPLOY_TARGET=cloudflare vite build",
+		"check:worker": "node scripts/check-worker.ts",
 		"worker": "wrangler dev --port 5191",
 		"deploy": "npm run build:worker && wrangler deploy",
 		"preview": "PORT=5190 BODY_SIZE_LIMIT=16M node --env-file=.env build/index.js",
@@ -19,6 +20,7 @@
 		"import": "node --env-file-if-exists=.env scripts/import.ts",
 		"write-notes": "node --env-file-if-exists=.env scripts/write-notes.ts",
 		"import-notes": "node --env-file-if-exists=.env scripts/import-notes.ts",
+		"import-levels": "node --env-file-if-exists=.env scripts/import-levels.ts",
 		"start": "node build/index.js"
 	},
 	"devDependencies": {

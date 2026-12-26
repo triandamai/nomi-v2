@@ -572,7 +572,10 @@ fn normalize_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
                 let mut normalized = rule.clone();
                 if let Some(fields) = normalized.as_object_mut() {
                     fields.remove("action");
-                    fields.remove("protocol");
+                    // Fly's default for a domain, but part of what an address rule says.
+                    if !fields.contains_key("address") {
+                        fields.remove("protocol");
+                    }
                 }
                 normalized
             })

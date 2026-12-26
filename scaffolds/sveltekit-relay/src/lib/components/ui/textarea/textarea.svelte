@@ -7,7 +7,10 @@
 		value = $bindable(),
 		class: className,
 		...restProps
-	}: WithoutChildren<WithElementRef<HTMLTextareaAttributes>> = $props();
+	}: WithoutChildren<WithElementRef<HTMLTextareaAttributes, HTMLTextAreaElement>> = $props();
+
+	export const focus = () => ref?.focus();
+	export const select = () => ref?.select();
 </script>
 
 <textarea

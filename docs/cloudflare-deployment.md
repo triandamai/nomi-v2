@@ -105,7 +105,7 @@ Add the following under **GitHub Repo → Settings → Secrets and variables →
 Cloudflare Workers deployment is integrated directly into Nomi's tag-driven release workflows (cut from Desk Releases):
 - `v*.*.*-staging*` ([staging.yml](../.github/workflows/staging.yml)) → deploys backend (Shipyard), then `frontend-new` (`nomi-web-staging`, with baked `RELEASE_NOTES`) to Cloudflare Workers
 - `v*.*.*` / `.patchN` / `.hotfixN` ([release.yml](../.github/workflows/release.yml)) → deploys backend (Shipyard), then `frontend-new` (`nomi-web`, with baked `RELEASE_NOTES`) + `gallery` (`nomi-gallery`) + `refs` (`nomi-refs`) to Cloudflare Workers
-- `refs-v*.*.*` ([refs-release.yml](../.github/workflows/refs-release.yml)) → deploys only `refs` (`nomi-refs`, `refs.nomi.build`). Production only. The Worker's own secrets must be set once first: [refs/README.md](../refs/README.md#put-it-online)
+- `refs-v*.*.*` ([refs-release.yml](../.github/workflows/refs-release.yml)) → deploys only `refs` (`nomi-refs-production`, `refs.nomi.build`). Production only. The Worker's own secrets must be set once first: [refs/README.md](../refs/README.md#put-it-online)
 - `gallery-v*.*.*` ([gallery-release.yml](../.github/workflows/gallery-release.yml)) → deploys only `gallery` (`nomi-gallery`). Production only
 - `desk-v*.*.*` ([desk-release.yml](../.github/workflows/desk-release.yml)) → builds and pushes `desk/Dockerfile` to Shipyard and triggers the Shipyard deploy webhook (`SHIPYARD_DESK_DEPLOY_HOOK`)
 

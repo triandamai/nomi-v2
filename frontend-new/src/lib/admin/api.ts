@@ -189,6 +189,7 @@ export type Plan = {
 	is_default: boolean;
 	is_active: boolean;
 	sort_order: number;
+	monthly_pictures?: number;
 	max_projects?: number | null;
 	max_orgs?: number | null;
 	max_org_members?: number | null;
@@ -309,6 +310,8 @@ export type SpeakSettings = {
 	env_var: string;
 	models: { model_id: string; name: string }[];
 };
+
+export type PictureSettings = { model: string; models: { id: string; name: string }[]; key_source: KeySource; env_var: string };
 
 export type ToolEntry = {
 	name: string;

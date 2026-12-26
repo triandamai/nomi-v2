@@ -59,6 +59,7 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/toasts';
+	import { leavesByFullLoad } from '$lib/projects/isolation';
 	import { fromChat } from '$lib/projects/fromChat';
 	import { terminalLines } from '$lib/projects/terminal';
 	import { initials as initialsOf, whereLabel } from '$lib/projects/peers';
@@ -1075,7 +1076,11 @@
 	let isLeaving = false;
 
 	beforeNavigate((navigation) => {
-		if (isLeaving || ws.canvas.edit.count === 0 || navigation.to?.url.pathname === page.url.pathname) return;
+		if (navigation.to?.url.pathname === page.url.pathname) return;
+		if (isLeaving || ws.canvas.edit.count === 0) {
+			leavesByFullLoad(navigation, page.url.pathname);
+			return;
+		}
 		navigation.cancel();
 		if (!navigation.willUnload) leaving = navigation.to?.url ?? null;
 	});
@@ -1918,9 +1923,8 @@
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
 						followSync={previewFollowSync}
-						emptyDetail={ws.project.status === 'building'
-							? m.workspace_nothing_building()
-							: m.workspace_nothing_body()}
+						emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
+						emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 						onReload={() => void reloadPreview()}
 						onRetry={() => void ws.runtime?.retry()}
 						onAskToFix={() => {
@@ -4460,9 +4464,8 @@
 												deviceLink={ws.deviceLink}
 												cursors={stageCursors}
 												followSync={previewFollowSync}
-												emptyDetail={ws.project.status === 'building'
-													? m.workspace_nothing_building()
-													: m.workspace_nothing_body()}
+												emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
+												emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 												onReload={() => void reloadPreview()}
 												onRetry={() => void ws.runtime?.retry()}
 												onAskToFix={ws.askToFix}

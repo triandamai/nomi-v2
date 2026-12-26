@@ -47,6 +47,7 @@
 
 	const busy = $derived(Boolean(running));
 	const tables = $derived(check?.data.first_publish ? check.data.tables : []);
+	const examples = $derived(check?.ready ? (check.example_pictures ?? 0) : 0);
 	const rows = ({ rows: count }: DataTable) => (count === 1 ? m.publish_rows_one() : m.publish_rows({ count: new Intl.NumberFormat(language).format(count) }));
 
 	async function look() {
@@ -144,6 +145,14 @@
 				<section>
 					<h3>{m.publish_data()}</h3>
 					<p class="pd-text">{m.publish_data_same()}</p>
+				</section>
+			{/if}
+
+			{#if examples}
+				<section>
+					<h3>{m.publish_pictures()}</h3>
+					<p class="pd-text">{examples === 1 ? m.publish_pictures_examples_one() : m.publish_pictures_examples({ count: String(examples) })}</p>
+					<p class="pd-note">{m.publish_pictures_note()}</p>
 				</section>
 			{/if}
 

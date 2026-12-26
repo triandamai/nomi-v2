@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
+use crate::thinking_words::{as_it_is, first_understood, Way};
 
 pub struct GeminiProvider {
     client: reqwest::Client,
@@ -355,13 +356,8 @@ impl LlmProvider for GeminiProvider {
             self.base_url, self.model
         );
 
-        let response = self
-            .client
-            .post(url)
-            .header("x-goog-api-key", &self.api_key)
-            .json(&body)
-            .send()
-            .await?;
+        let ways: &[Way] = if request.enable_reasoning { &[as_it_is] } else { &[|body| body["generationConfig"]["thinkingConfig"] = json!({ "thinkingBudget": 0 }), as_it_is] };
+        let response = first_understood(&url, ways, body, |body| self.client.post(&url).header("x-goog-api-key", &self.api_key).json(&body).send()).await?;
 
         if !response.status().is_success() {
             let status = response.status();

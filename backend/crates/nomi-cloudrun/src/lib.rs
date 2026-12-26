@@ -16,6 +16,9 @@ use tokio::sync::OnceCell;
 const RUN_API: &str = "https://run.googleapis.com";
 const SECRETS_API: &str = "https://secretmanager.googleapis.com";
 const IAM_API: &str = "https://iam.googleapis.com";
+const LOGGING_API: &str = "https://logging.googleapis.com";
+/// Google's own limit for one page.
+const MOST_LOG_LINES: u32 = 1000;
 const TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
 const TOKEN_LIFE_SECS: u64 = 3600;
@@ -104,6 +107,7 @@ pub struct CloudRunConfig {
     run_api: String,
     secrets_api: String,
     iam_api: String,
+    logging_api: String,
     poll_every: Duration,
     give_up_after: Duration,
 }
@@ -122,6 +126,7 @@ impl CloudRunConfig {
             run_api: RUN_API.into(),
             secrets_api: SECRETS_API.into(),
             iam_api: IAM_API.into(),
+            logging_api: LOGGING_API.into(),
             poll_every: POLL_EVERY,
             give_up_after: GIVE_UP_AFTER,
         }
@@ -131,7 +136,8 @@ impl CloudRunConfig {
         let base = base.into().trim_end_matches('/').to_string();
         self.run_api = base.clone();
         self.secrets_api = base.clone();
-        self.iam_api = base;
+        self.iam_api = base.clone();
+        self.logging_api = base;
         self
     }
 
@@ -254,6 +260,19 @@ impl Service {
 #[derive(Deserialize)]
 struct Token {
     access_token: String,
+}
+
+/// One log entry as a line, or `None` for Google's own bookkeeping.
+fn log_line(entry: &Value) -> Option<String> {
+    if let Some(text) = entry["textPayload"].as_str() {
+        return Some(text.trim_end().to_string());
+    }
+    if let Some(printed) = entry.get("jsonPayload") {
+        return Some(printed["message"].as_str().map_or_else(|| printed.to_string(), |said| said.trim_end().to_string()));
+    }
+    let request = entry.get("httpRequest")?;
+    let part = |field: &str| request[field].as_str().unwrap_or_default().to_string();
+    Some(format!("{} {} {}", part("requestMethod"), part("requestUrl"), request["status"]))
 }
 
 /// Signs in once, on the first request; made for one piece of work, not kept.
@@ -408,6 +427,28 @@ impl<'a> CloudRunClient<'a> {
             Some(found) => serde_json::from_value(found).map(Some).map_err(|_| CloudRunError::Unavailable("it answered in a shape Nomi doesn't know".into())),
             None => Ok(None),
         }
+    }
+
+    /// The newest `tail` lines the service printed or answered, oldest first. `since` is an
+    /// RFC 3339 time the caller has checked.
+    pub async fn logs(&self, service: &str, tail: u32, since: Option<&str>) -> Result<Vec<String>, CloudRunError> {
+        let mut filter = format!(
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\" AND resource.labels.location=\"{}\"",
+            self.config.region
+        );
+        if let Some(since) = since {
+            filter.push_str(&format!(" AND timestamp>=\"{since}\""));
+        }
+        let wanted = json!({
+            "resourceNames": [format!("projects/{}", self.config.project)],
+            "filter": filter,
+            "orderBy": "timestamp desc",
+            "pageSize": tail.clamp(1, MOST_LOG_LINES),
+        });
+        let found = self.send(self.http.post(format!("{}/v2/entries:list", self.config.logging_api)).json(&wanted)).await?;
+        let mut lines: Vec<String> = found["entries"].as_array().into_iter().flatten().filter_map(log_line).collect();
+        lines.reverse();
+        Ok(lines)
     }
 
     pub async fn delete_service(&self, service: &str) -> Result<(), CloudRunError> {
