@@ -418,9 +418,11 @@ export class MemberStore {
 		this.streaming = true;
 		this.submitError = null;
 		if (kind === 'web') opening.text = prompt;
-		const opened = await this.#openStarted(body);
-		opening.text = null;
-		return opened;
+		try {
+			return await this.#openStarted(body);
+		} finally {
+			opening.text = null;
+		}
 	}
 
 	async #openStarted(body: FormData): Promise<boolean> {
@@ -434,8 +436,11 @@ export class MemberStore {
 			this.submitError = { kind: 'offline', title: m.projects_start_failed(), detail: m.home_start_offline() };
 			return false;
 		}
-		const result = deserialize(await response.text());
-		if (result.type === 'redirect') {
+		const result = await response
+			.text()
+			.then((text) => deserialize(text))
+			.catch(() => null);
+		if (result?.type === 'redirect') {
 			this.uploads.clear();
 			await goto(result.location);
 			return true;
