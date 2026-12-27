@@ -20,6 +20,7 @@ import {
 	partitionHostingFields,
 	partitionSandboxFields,
 	parseAllowedDomains,
+	sandboxFieldsMissing,
 	sandboxProviderEnabled,
 	sandboxProviderLabel,
 	sectionHref,
@@ -120,6 +121,30 @@ describe('sandbox configuration helpers', () => {
 		map.set('fly_enabled', field('fly_enabled', { source: 'saved', value: 'off', set: true }));
 		expect(sandboxProviderEnabled(map, 'nirvana')).toBe(false);
 		expect(sandboxProviderEnabled(map, 'fly')).toBe(false);
+	});
+});
+
+describe('sandbox provider setup', () => {
+	const mapOf = (...fields: ConfigField[]) => new Map(fields.map((item) => [item.name, item]));
+
+	it('keeps the sites Sprites may reach with the other Fly.io fields', () => {
+		const partitioned = partitionSandboxFields([field('fly_api_token', { kind: 'secret' }), field('fly_egress_domains'), field('size')]);
+		expect(partitioned.providers[2].fields.map((f) => f.name)).toEqual(['fly_api_token', 'fly_egress_domains']);
+		expect(partitioned.shared.map((f) => f.name)).toEqual(['size']);
+		expect(fieldLabel('sandbox', 'fly_egress_domains')).toBe('Sites Sprites can reach (required)');
+	});
+
+	it('names what a provider still needs before it can start a sandbox', () => {
+		const token = field('fly_api_token', { kind: 'secret', source: 'saved', set: true });
+		const empty = field('fly_egress_domains');
+		expect(sandboxFieldsMissing(mapOf(field('fly_api_token', { kind: 'secret' }), empty), 'fly')).toEqual(['fly_api_token', 'fly_egress_domains']);
+		expect(sandboxFieldsMissing(mapOf(token, empty), 'fly')).toEqual(['fly_egress_domains']);
+		expect(sandboxFieldsMissing(mapOf(token, field('fly_egress_domains', { source: 'saved', value: 'registry.npmjs.org', set: true })), 'fly')).toEqual([]);
+		expect(sandboxFieldsMissing(mapOf(field('nirvana_api_key', { kind: 'secret', set: true }), field('nirvana_vm_id')), 'nirvana')).toEqual(['nirvana_vm_id']);
+	});
+
+	it('does not ask for a field this backend does not have', () => {
+		expect(sandboxFieldsMissing(mapOf(field('fly_api_token', { kind: 'secret', set: true })), 'fly')).toEqual([]);
 	});
 });
 

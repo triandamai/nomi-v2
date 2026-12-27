@@ -212,6 +212,7 @@ export type SandboxProviderSpec = {
 	enabledField: string;
 	credentialField: string;
 	fieldNames: readonly string[];
+	requiredFields: readonly string[];
 };
 
 export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec> = {
@@ -220,18 +221,21 @@ export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec
 		enabledField: 'boat_enabled',
 		credentialField: 'api_key',
 		fieldNames: ['api_base', 'api_key'],
+		requiredFields: ['api_key'],
 	},
 	nirvana: {
 		id: 'nirvana',
 		enabledField: 'nirvana_enabled',
 		credentialField: 'nirvana_api_key',
 		fieldNames: ['nirvana_api_base', 'nirvana_api_key', 'nirvana_vm_id', 'nirvana_image'],
+		requiredFields: ['nirvana_api_key', 'nirvana_vm_id'],
 	},
 	fly: {
 		id: 'fly',
 		enabledField: 'fly_enabled',
 		credentialField: 'fly_api_token',
-		fieldNames: ['fly_api_base', 'fly_api_token', 'fly_image'],
+		fieldNames: ['fly_api_base', 'fly_api_token', 'fly_egress_domains', 'fly_image'],
+		requiredFields: ['fly_api_token', 'fly_egress_domains'],
 	},
 };
 
@@ -248,6 +252,10 @@ export function sandboxProviderEnabled(fields: Map<string, ConfigField>, provide
 	const toggle = fields.get(spec.enabledField);
 	if (toggle?.source === 'saved') return toggle.value === 'on';
 	return Boolean(fields.get(spec.credentialField)?.set);
+}
+
+export function sandboxFieldsMissing(fields: Map<string, ConfigField>, provider: SandboxProvider): string[] {
+	return SANDBOX_PROVIDER_SPECS[provider].requiredFields.filter((name) => fields.get(name)?.set === false);
 }
 
 export type SandboxProviderFields = {

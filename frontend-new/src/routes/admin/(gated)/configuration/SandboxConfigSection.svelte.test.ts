@@ -29,6 +29,7 @@ function sandboxSection(overrides: Record<string, Partial<ConfigField>> = {}): C
 		field('fly_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'off', set: true, source: 'saved' }),
 		field('fly_api_base', { env: 'FLY_SPRITES_API_BASE', value: null, set: false, source: 'none' }),
 		field('fly_api_token', { kind: 'secret', env: 'FLY_SPRITES_API_TOKEN', set: false, source: 'none' }),
+		field('fly_egress_domains', { value: null, set: false, source: 'none' }),
 		field('fly_image', { value: null, set: false, source: 'none' }),
 		field('size', { kind: 'choice', choices: ['small', 'default', 'large'], value: 'small', set: true, source: 'saved' }),
 	];
@@ -107,5 +108,31 @@ describe('SandboxConfigSection', () => {
 		await expect.element(page.getByRole('tab', { name: 'Fly.io' })).not.toBeInTheDocument();
 		await expect.element(page.getByRole('tab', { name: 'boat.dev' })).toBeVisible();
 		await expect.element(page.getByRole('tab', { name: 'Nirvana' })).toBeVisible();
+	});
+
+	const flyOn = {
+		provider: { value: 'fly' },
+		fly_enabled: { value: 'on' },
+		fly_api_token: { set: true, source: 'saved' },
+	} satisfies Record<string, Partial<ConfigField>>;
+
+	it('says what Fly.io still needs instead of calling it on', async () => {
+		await render(SandboxConfigSection, { section: sandboxSection(flyOn), canManage: true, feedback: null });
+
+		await expect.element(page.getByText('Not set up · Fly.io')).toBeVisible();
+		await expect.element(page.getByText('On · Fly.io')).not.toBeInTheDocument();
+		await expect.element(page.getByText(/Fly\.io can’t start sandboxes yet/)).toBeVisible();
+		await expect.element(page.getByRole('status').getByText('Sites Sprites can reach (required)')).toBeVisible();
+	});
+
+	it('calls Fly.io on once everything it needs is saved', async () => {
+		await render(SandboxConfigSection, {
+			section: sandboxSection({ ...flyOn, fly_egress_domains: { value: 'registry.npmjs.org', set: true, source: 'saved' } }),
+			canManage: true,
+			feedback: null,
+		});
+
+		await expect.element(page.getByText('On · Fly.io')).toBeVisible();
+		await expect.element(page.getByText(/can’t start sandboxes yet/)).not.toBeInTheDocument();
 	});
 });

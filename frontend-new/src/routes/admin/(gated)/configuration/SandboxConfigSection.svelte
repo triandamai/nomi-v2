@@ -6,6 +6,7 @@
 		fieldLabel,
 		isSandboxProvider,
 		partitionSandboxFields,
+		sandboxFieldsMissing,
 		sandboxProviderEnabled,
 		sandboxProviderLabel,
 		sectionLabel,
@@ -45,7 +46,13 @@
 		nirvana: sandboxProviderEnabled(fieldsByName, 'nirvana'),
 		fly: sandboxProviderEnabled(fieldsByName, 'fly'),
 	});
-	const savedLive = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
+	const savedOn = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
+	const savedStatus = $derived.by(() => {
+		const provider = sandboxProviderLabel(savedProvider);
+		if (!savedOn) return { kind: 'idle' as const, label: m.admin_cfg_sandbox_status_off() };
+		if (sandboxFieldsMissing(fieldsByName, savedProvider).length > 0) return { kind: 'attention' as const, label: m.admin_cfg_sandbox_status_not_set_up({ provider }) };
+		return { kind: 'live' as const, label: m.admin_cfg_sandbox_status_on({ provider }) };
+	});
 
 	const initialEnabled = () => section.fields.find((field) => field.name === 'enabled')?.value === 'on';
 	const initialProvider = (): SandboxProvider => {
@@ -65,6 +72,8 @@
 	let activeProvider = $state<SandboxProvider>(initialProvider());
 	let selectedProvider = $state<SandboxProvider>(initialProvider());
 	let providerEnabled = $state<Record<SandboxProvider, boolean>>(initialProviderEnabled());
+
+	const activeMissing = $derived(sandboxFieldsMissing(fieldsByName, activeProvider).map((name) => fieldLabel(section.name, name)));
 
 	const visibleProviders = $derived.by(() => {
 		const supported = partitioned.providers.filter((group) => group.enabledField !== undefined || group.fields.length > 0);
@@ -143,10 +152,7 @@
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
 		{#snippet aside()}
-			<Status
-				kind={savedLive ? 'live' : 'idle'}
-				label={savedLive ? m.admin_cfg_sandbox_status_on({ provider: sandboxProviderLabel(savedProvider) }) : m.admin_cfg_sandbox_status_off()}
-			/>
+			<Status kind={savedStatus.kind} label={savedStatus.label} />
 		{/snippet}
 
 		<div class="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-border bg-surface p-3.5">
@@ -175,6 +181,8 @@
 
 		{#if sandboxEnabled && !providerEnabled[activeProvider]}
 			<Notice kind="info" text={m.admin_cfg_sandbox_active_disabled_warning({ provider: sandboxProviderLabel(activeProvider) })} />
+		{:else if sandboxEnabled && activeMissing.length > 0}
+			<Notice kind="warning" text={m.admin_cfg_sandbox_missing({ provider: sandboxProviderLabel(activeProvider) })} detail={activeMissing.join('\n')} />
 		{/if}
 
 		<div class="flex flex-col gap-4">
