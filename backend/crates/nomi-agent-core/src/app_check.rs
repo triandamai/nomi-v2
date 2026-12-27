@@ -50,6 +50,7 @@ pub enum LayoutFault {
     OffTheBottom,
     CutName,
     WithoutWords,
+    WeakText,
 }
 
 impl LayoutFault {
@@ -64,6 +65,7 @@ impl LayoutFault {
             LayoutFault::OffTheBottom => "a panel starts below the header but is as high as the whole screen, so its button falls off the bottom",
             LayoutFault::CutName => "a name is cut off with dots, so let it take a second line",
             LayoutFault::WithoutWords => "the menu shows icons without words, so give every page its word under the icon",
+            LayoutFault::WeakText => "a text is hard to read on what lies behind it, so change how light or dark it is: 4.5:1 for normal text, 3:1 for large text",
         }
     }
 }
@@ -263,6 +265,7 @@ mod tests {
             (LayoutFault::OffTheBottom, Viewport::Desktop, "aside with the button \"Bayar\"", "/ on a computer: a panel starts below the header but is as high as the whole screen, so its button falls off the bottom: aside with the button \"Bayar\"", "whole_panel"),
             (LayoutFault::CutName, Viewport::Phone, "\"Kopi Susu Gula Aren\"", "/ on a phone: a name is cut off with dots, so let it take a second line: \"Kopi Susu Gula Aren\"", "whole_name"),
             (LayoutFault::WithoutWords, Viewport::Phone, "nav class=\"flex\"", "/ on a phone: the menu shows icons without words, so give every page its word under the icon: nav class=\"flex\"", "named_menu"),
+            (LayoutFault::WeakText, Viewport::Phone, "\"Laporan\" 2.9:1", "/ on a phone: a text is hard to read on what lies behind it, so change how light or dark it is: 4.5:1 for normal text, 3:1 for large text: \"Laporan\" 2.9:1", "contrast"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };

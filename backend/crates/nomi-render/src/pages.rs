@@ -46,6 +46,7 @@ pub struct Layout {
     pub off_the_bottom: Vec<String>,
     pub cut_names: Vec<String>,
     pub without_words: Vec<String>,
+    pub weak_text: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -728,6 +729,34 @@ mod tests {
         let bare: Vec<usize> = looks.iter().map(|look| look.layout.without_words.len()).collect();
         assert_eq!(bare, [1, 0, 0], "{looks:#?}");
         assert!(looks[0].layout.without_words[0].starts_with("nav") && looks[0].layout_on_second.without_words.is_empty(), "{:?}", looks[0].layout.without_words);
+    }
+
+    #[tokio::test]
+    async fn a_text_that_is_hard_to_read_is_named() {
+        let photo = "<img alt='' style='position:absolute;inset:0;width:300px;height:60px' src='data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='>";
+        let server = app(&[
+            ("/pudar", 200, &format!("{KASIR}<div style='background:#f99b03;padding:20px'><p style='color:#c8630a'>Stok tinggal sedikit</p><p style='color:#942f12;font-size:32px'>Besar</p><p style='color:#3b1405'>Jelas</p></div>")),
+            ("/tembus", 200, &format!("{KASIR}<div style='background:#3b1405;padding:20px'><p style='color:rgb(255 255 255 / 0.3)'>Belum lunas</p></div>")),
+            ("/bawah", 200, &format!("{KASIR}<div style='height:2400px'></div><p style='background:#f99b03;color:#c8630a'>Jauh di bawah</p>")),
+            ("/lain", 200, &format!("{KASIR}<button disabled style='color:#ccc;background:#ddd'>Bayar</button><div style='position:relative;height:60px'>{photo}<p style='position:relative;color:#fff'>Di atas foto</p></div><div style='position:relative;height:60px'><i style='position:absolute;inset:0;background:#222'></i><p style='position:relative;color:#fff'>Di atas kotak</p></div>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/pudar", "/tembus", "/bawah", "/lain"], 0).await else { return };
+        let weak: Vec<&[String]> = looks.iter().map(|look| look.layout.weak_text.as_slice()).collect();
+        assert_eq!(weak, [&["\"Stok tinggal sedikit\" 1.9:1".to_string()][..], &["\"Belum lunas\" 2.6:1".to_string()][..], &["\"Jauh di bawah\" 1.9:1".to_string()][..], &[]], "{looks:#?}");
+    }
+
+    #[tokio::test]
+    async fn text_that_is_faded_is_measured_as_people_see_it() {
+        let server = app(&[
+            ("/pudar", 200, &format!("{KASIR}<p style='opacity:0.4;color:#222'>Stok 12</p><div style='opacity:0.9'><p style='color:#222'>Masih jelas</p></div>")),
+            ("/muncul", 200, &format!("{KASIR}<style>@keyframes muncul {{ from {{ opacity: 0.1 }} to {{ opacity: 0.2 }} }}</style><p style='animation:muncul 60s;color:#222'>Sedang muncul</p>")),
+            ("/habis", 200, &format!("{KASIR}<div style='opacity:0.4;background:#222;padding:8px'><p style='color:#fff'>Kotak ikut pudar</p></div><button disabled style='opacity:0.3;color:#222'>Bayar</button>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/pudar", "/muncul", "/habis"], 0).await else { return };
+        let weak: Vec<&[String]> = looks.iter().map(|look| look.layout.weak_text.as_slice()).collect();
+        assert_eq!(weak, [&["\"Stok 12\" 2.4:1".to_string()][..], &[], &[]], "{looks:#?}");
     }
 
     #[tokio::test]
