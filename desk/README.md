@@ -82,11 +82,11 @@ you edit them, then publish creates the tag and the GitHub release:
   Builds on your machine read the backend from `nomi.apiUrl=https://…` in `~/.gradle/gradle.properties`.
 
 Production needs 2 approvals from people other than its creator, on the exact commit. When anyone but
-the founder created the release, one approval must come from the founder or the CTO and the other from
-a co-founder (anyone marked Founder on the Team page; the founder and the CTO count). The founder's own
-releases take any 2 other people. The founder or the CTO can also publish any production release
-without approvals. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account emails; until
-both are set, nothing can be published to production. If the branch moves, publishing is blocked until
+the founder created the release, one approval must come from the founder or a CTO and the other from
+a co-founder (anyone marked Founder on the Team page; the founder and the CTOs count). The founder's own
+releases take any 2 other people. The founder or any CTO can also publish any production release
+without approvals. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account emails, with
+commas between several CTOs; until both are set, nothing can be published to production. If the branch moves, publishing is blocked until
 someone uses "Use latest commit" to point the release at the new head; that clears the approvals, so
 the new commit needs 2 approvals again. Each release shows its pipeline job by job, refreshed every
 10 s while it runs and every 30 s otherwise.
