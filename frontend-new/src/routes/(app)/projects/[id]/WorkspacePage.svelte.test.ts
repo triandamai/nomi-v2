@@ -8,6 +8,7 @@ import '$lib/ui/tokens.css';
 
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
 const invalidated = vi.hoisted(() => [] as unknown[]);
+const projectFeeds = vi.hoisted(() => new Set<(event: string) => void>());
 
 const mockLiveState = vi.hoisted(() => ({
 	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
@@ -48,8 +49,9 @@ vi.mock('$lib/projects/live.svelte', () => {
 		point() {}
 		sendFocus() {}
 		requestFollowSync() {}
-		onDeployChange() {
-			return () => {};
+		onDeployChange(listener: (event: string) => void) {
+			projectFeeds.add(listener);
+			return () => projectFeeds.delete(listener);
 		}
 		onSandboxChange() {
 			return () => {};
@@ -1085,6 +1087,52 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
+	const tellPage = (event: string) => projectFeeds.forEach((listener) => listener(event));
+
+	it('loads the project again when someone else changes it, once for a burst of changes', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		projectFeeds.clear();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ hasDesign: true }) } });
+		await vi.waitFor(() => expect(projectFeeds.size).toBe(1));
+		invalidated.length = 0;
+
+		tellPage('');
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(invalidated).toEqual([]);
+
+		tellPage('design.changed');
+		tellPage('design.approved');
+		await vi.waitFor(() => expect(invalidated).toEqual(['app:workspace-project']));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(invalidated).toHaveLength(1);
+
+		tellPage('');
+		await vi.waitFor(() => expect(invalidated).toHaveLength(2));
+	});
+
+	it('says who approved the design, to everyone but them', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const show = vi.spyOn(toasts, 'show');
+		onTestFinished(() => show.mockRestore());
+		const said = () => show.mock.calls.map(([toast]) => toast.title);
+		const data = makeData({ hasDesign: true });
+		const approvedBy = (user_id: string, created_at: string) => ({ ...data, design: { ...data.design!, approval: { version: 2, note: null, user_id, created_at } } }) as WorkspaceData;
+		const [me, other] = [data.people!.me, data.people!.people.find((one) => one.user_id !== data.people!.me)!];
+
+		const { rerender } = await render(WorkspacePage, { target: mountTarget(), props: { data: approvedBy(other.user_id, '2026-12-27T01:00:00Z') } });
+		await tick();
+		expect(said()).not.toContain(`${other.name} approved version 2 of the design`);
+
+		await rerender({ data: approvedBy(me, '2026-12-27T02:00:00Z') });
+		await tick();
+		expect(said().filter((title) => title.includes('approved version'))).toEqual([]);
+
+		await rerender({ data: approvedBy(other.user_id, '2026-12-27T03:00:00Z') });
+		await vi.waitFor(() => expect(said()).toContain(`${other.name} approved version 2 of the design`));
+	});
+
 	it('shows the app by itself once its first version is ready, also when Sora’s looks were open', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
@@ -1656,6 +1704,25 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		window.dispatchEvent(new MessageEvent('message', { data: message }));
 		await tick();
 		await expect.element(page.getByText('Button “Palsu”')).not.toBeInTheDocument();
+	});
+
+	it('reads only the comments again when a teammate comments, once they have been opened', async () => {
+		projectFeeds.clear();
+		await openApp(1280, 800, false);
+		await vi.waitFor(() => expect(projectFeeds.size).toBe(1));
+		const reads = () => fetchSpy.mock.calls.filter(([url, init]: unknown[]) => String(url).endsWith('/comments') && !(init as RequestInit | undefined)?.method).length;
+		const hear = async () => {
+			projectFeeds.forEach((listener) => listener('comments.changed'));
+			await new Promise((resolve) => setTimeout(resolve, 600));
+		};
+		invalidated.length = 0;
+		await hear();
+		expect(reads()).toBe(0);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Comment' }).click();
+		await vi.waitFor(() => expect(reads()).toBe(1));
+		await hear();
+		expect(reads()).toBe(2);
+		expect(invalidated).toEqual([]);
 	});
 
 	it('leaves a comment where the person clicks', async () => {

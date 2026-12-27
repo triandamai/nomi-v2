@@ -358,3 +358,30 @@ async fn attachments_are_accessible_to_project_members_in_shared_chat(pool: PgPo
     };
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+static HEARD: std::sync::Mutex<Vec<(Uuid, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn open_pages_hear_when_people_or_access_change(pool: PgPool) {
+    nomi_server::project_events::observe_changes_for_test(|project, what| HEARD.lock().unwrap().push((project, what.to_string())));
+    let t = team(&pool).await;
+    let ben_id = user_id(&pool, "ben@acme.test").await;
+    let member = format!("/api/projects/{}/members/{ben_id}", t.project_id);
+    let access = format!("/api/projects/{}/access", t.project_id);
+    let heard = || HEARD.lock().unwrap().iter().filter(|(id, what)| *id == t.project_id && what == "members.changed").count();
+
+    for (n, (method, uri, body)) in [
+        ("PUT", &member, Some(json!({ "role": "viewer" }))),
+        ("PUT", &access, Some(json!({ "access": "members" }))),
+        ("DELETE", &member, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, said) = request(t.router.clone(), method, uri, Some(&t.ana), body).await;
+        assert_eq!(status, StatusCode::OK, "{method} {uri}: {said}");
+        assert_eq!(heard(), n + 1, "{method} {uri}");
+    }
+    let (status, _) = request(t.router.clone(), "PUT", &member, Some(&t.ana), Some(json!({ "role": "owner" }))).await;
+    assert_eq!((status, heard()), (StatusCode::BAD_REQUEST, 3), "a refused change is no news");
+}

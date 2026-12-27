@@ -14,6 +14,8 @@ use nomi_auth::extractor::AuthClaims;
 use crate::app::AppState;
 use crate::routes::deploy::{internal, project_role, require_admin, ApiError};
 
+const MEMBERS_CHANGED: &str = "members.changed";
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct ProjectPerson {
     pub user_id: Uuid,
@@ -112,6 +114,7 @@ pub async fn set_access(
         .map_err(internal("failed to change access"))?;
     }
     tx.commit().await.map_err(internal("failed to change access"))?;
+    crate::project_events::changed(project_id, MEMBERS_CHANGED);
     Ok(Json(load(&state, project_id, claims.sub).await?))
 }
 
@@ -158,6 +161,7 @@ pub async fn put_member(
     .fetch_one(&state.pool)
     .await
     .map_err(internal("failed to add member"))?;
+    crate::project_events::changed(project_id, MEMBERS_CHANGED);
     let members = load(&state, project_id, claims.sub).await?;
     if joined {
         let name = |id: Uuid| members.people.iter().find(|p| p.user_id == id).map(|p| p.name.clone()).unwrap_or_default();
@@ -186,6 +190,7 @@ pub async fn remove_member(
         .execute(&state.pool)
         .await
         .map_err(internal("failed to remove member"))?;
+    crate::project_events::changed(project_id, MEMBERS_CHANGED);
     if user_id == claims.sub && project_role(&state.pool, project_id, claims.sub).await.is_err() {
         // They left a project limited to its members: nothing more for them to see.
         return Err((StatusCode::NOT_FOUND, "project not found".to_string()));

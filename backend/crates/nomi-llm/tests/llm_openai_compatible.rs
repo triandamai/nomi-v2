@@ -192,3 +192,54 @@ async fn a_busy_or_refusing_service_is_not_asked_three_times() {
 
     assert_eq!(asked_for(&server).await, ["off"]);
 }
+
+const ONLY_THOUGHTS: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"let me look\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+    "data: [DONE]\n\n",
+);
+
+fn room(request: &wiremock::Request) -> u64 {
+    request.body_json::<serde_json::Value>().unwrap()["max_tokens"].as_u64().unwrap()
+}
+
+#[tokio::test]
+async fn a_model_that_thinks_without_being_asked_still_has_room_to_answer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| room(request) > 4_000)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(ONLY_THOUGHTS, "text/event-stream")).with_priority(2).mount(&server).await;
+
+    let provider = build_provider(compatible(server.uri(), vec![]), reqwest::Client::new());
+    let response = collect_stream(provider.complete_stream(hello()).await.unwrap()).await.unwrap();
+
+    assert_eq!(response.content, vec![ContentBlock::Text { text: "hi".to_string() }]);
+}
+
+#[tokio::test]
+async fn a_service_with_a_lower_limit_gets_the_smaller_one_from_then_on() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| room(request) <= 4_096)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("max_tokens is too large: this model supports at most 4096"))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+
+    ask(&server, "some/model", false).await.unwrap();
+    let first = server.received_requests().await.unwrap().len();
+    ask(&server, "some/model", false).await.unwrap();
+
+    let sent = server.received_requests().await.unwrap();
+    assert_eq!(sent.len(), first + 1);
+    assert_eq!(room(sent.last().unwrap()), 100);
+}
