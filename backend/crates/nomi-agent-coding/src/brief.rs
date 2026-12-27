@@ -637,12 +637,6 @@ mod design_tests {
     }
 
     #[test]
-    fn the_design_wins_over_the_design_guides_list() {
-        let section = design_section("# Design handoff (version 1)", 1, &[], "sveltekit");
-        assert!(section.contains("It wins over the design guide too, its refuse list included"), "{section}");
-    }
-
-    #[test]
     fn a_sveltekit_or_react_build_of_the_design_is_pointed_at_the_components_guide() {
         for stack in ["sveltekit", "react"] {
             let section = design_section("# Design handoff (version 1)", 1, &[], stack);

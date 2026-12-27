@@ -5,7 +5,7 @@
 //! emits an SVG, and rasterizes it to PNG via `resvg` so Sora can visually inspect every screen,
 //! component, or element she creates before showing it to the user.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -97,10 +97,8 @@ pub fn render_pen_screenshot_with_assets(
     images: &HashMap<String, String>,
     fontdb: Arc<usvg::fontdb::Database>,
 ) -> Result<RenderedScreenshot, String> {
-    let (laid_out_screens, mut diagnostics, reference_mode) = layout_pen_screens(files, theme_override, images, &fontdb)?;
-
-    // Automated taste & anti-slop checks (contrast, type hierarchy, border soup, slop colors, placeholders).
-    audit_taste_diagnostics(&laid_out_screens, reference_mode, &mut diagnostics);
+    let (laid_out_screens, mut diagnostics) = layout_pen_screens(files, theme_override, images, &fontdb)?;
+    find_what_is_broken(&laid_out_screens, &mut diagnostics);
 
     let balance: Vec<String> = laid_out_screens.iter().filter(|screen| !is_design_system(&screen.id, &screen.name)).flat_map(balance_of).collect();
 
@@ -168,7 +166,7 @@ pub fn render_pen_pdf_with_assets(
     use flate2::Compression;
     use std::io::Write as _;
 
-    let (laid_out_screens, _, _) = layout_pen_screens(files, theme_override, images, &fontdb)?;
+    let (laid_out_screens, _) = layout_pen_screens(files, theme_override, images, &fontdb)?;
     let requested = target.map(str::trim).filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("all"));
     let svgs: Vec<(String, f64, f64)> = match requested {
         None => laid_out_screens
@@ -299,10 +297,9 @@ fn layout_pen_screens(
     theme_override: Option<&str>,
     images: &HashMap<String, String>,
     fontdb: &Arc<usvg::fontdb::Database>,
-) -> Result<(Vec<LaidOutScreen>, Vec<String>, bool), String> {
+) -> Result<(Vec<LaidOutScreen>, Vec<String>), String> {
     let doc = MergedPen::parse(files)?;
     let mut diagnostics = Vec::new();
-    let chosen_colours: HashSet<String> = doc.variables.values().filter(|variable| crate::taste_lint::serves_an_idea(variable)).flat_map(variable_colours).collect();
 
     // Lay out every top-level frame, carrying theme forward as OpenPencil does.
     let mut active_theme = "light".to_string();
@@ -340,7 +337,6 @@ fn layout_pen_screens(
             x: screen_x,
             y: screen_y,
             theme: screen_theme,
-            chosen_colours: chosen_colours.clone(),
             node,
         });
     }
@@ -363,7 +359,7 @@ fn layout_pen_screens(
         }
     }
 
-    Ok((laid_out_screens, diagnostics, doc.reference_mode))
+    Ok((laid_out_screens, diagnostics))
 }
 
 fn find_screen<'a>(screens: &'a [LaidOutScreen], query: &str) -> Option<&'a LaidOutScreen> {
@@ -591,7 +587,6 @@ struct MergedPen {
     variables: BTreeMap<String, Value>,
     components: HashMap<String, Value>,
     children: Vec<Value>,
-    reference_mode: bool,
 }
 
 impl MergedPen {
@@ -604,12 +599,8 @@ impl MergedPen {
 
         let mut variables = BTreeMap::new();
         let mut children = Vec::new();
-        let mut reference_mode = false;
         for (path, content) in pen_files {
             let parsed: Value = serde_json::from_str(content).map_err(|e| format!("{path} is not valid JSON: {e}"))?;
-            if parsed.get("referenceMode").and_then(Value::as_bool).unwrap_or(false) {
-                reference_mode = true;
-            }
             if let Some(vars) = parsed.get("variables").and_then(Value::as_object) {
                 for (k, v) in vars {
                     variables.insert(k.clone(), v.clone());
@@ -625,7 +616,7 @@ impl MergedPen {
             index_reusable(child, &mut components);
         }
 
-        Ok(Self { variables, components, children, reference_mode })
+        Ok(Self { variables, components, children })
     }
 }
 
@@ -1125,7 +1116,6 @@ struct LaidOutNode {
     opacity: f64,
     rotation: f64,
     clip: bool,
-    serves_an_idea: bool,
     fills: Vec<ResolvedFill>,
     radii: [f64; 4],
     stroke: Option<StrokeSpec>,
@@ -1141,7 +1131,6 @@ struct LaidOutScreen {
     x: f64,
     y: f64,
     theme: String,
-    chosen_colours: HashSet<String>,
     node: LaidOutNode,
 }
 
@@ -1158,7 +1147,6 @@ fn layout_node(
     let opacity = raw.get("opacity").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 1.0);
     let rotation = raw.get("rotation").and_then(Value::as_f64).unwrap_or(0.0);
     let clip = raw.get("clip").and_then(Value::as_bool).unwrap_or(false);
-    let serves_an_idea = crate::taste_lint::serves_an_idea(raw);
     let fills = resolve_fills(raw.get("fill"), ctx, diagnostics);
     let radii = parse_radii(raw.get("cornerRadius"), ctx, diagnostics);
     let stroke = parse_stroke(raw.get("stroke"), ctx, diagnostics);
@@ -1236,7 +1224,6 @@ fn layout_node(
             opacity,
             rotation,
             clip,
-            serves_an_idea,
             fills: Vec::new(),
             radii,
             stroke: Some(icon_stroke),
@@ -1357,7 +1344,6 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
-                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -1400,7 +1386,6 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
-                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -1475,7 +1460,6 @@ fn layout_node(
                     opacity,
                     rotation,
                     clip,
-                    serves_an_idea,
                     fills,
                     radii,
                     stroke,
@@ -1654,7 +1638,6 @@ fn layout_node(
                 opacity,
                 rotation,
                 clip,
-                serves_an_idea,
                 fills,
                 radii,
                 stroke,
@@ -2340,10 +2323,6 @@ fn escape_xml(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-// -----------------------------------------------------------------------------
-// Automated taste & anti-slop diagnostics
-// -----------------------------------------------------------------------------
-
 fn parse_rgb_alpha(color: &str) -> Option<([f64; 3], f64)> {
     let (hex, alpha) = split_hex_alpha(color);
     let h = hex.strip_prefix('#')?;
@@ -2393,61 +2372,14 @@ fn contrast_ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-pub(crate) const DEFAULT_PURPLES: &[&str] = &["#6366f1", "#4f46e5", "#8b5cf6"];
-
-pub(crate) fn variable_colours(variable: &Value) -> Vec<String> {
-    let value = variable.get("value").unwrap_or(&Value::Null);
-    let per_theme = value.as_array().into_iter().flatten().filter_map(|entry| entry.get("value"));
-    per_theme.chain([value]).filter_map(Value::as_str).filter_map(canonical_hex6).collect()
-}
-
-pub(crate) fn canonical_hex6(color: &str) -> Option<String> {
-    let (hex, _) = split_hex_alpha(color);
-    let h = hex.strip_prefix('#')?;
-    if h.len() == 6 {
-        Some(format!("#{}", h.to_ascii_lowercase()))
-    } else if h.len() == 3 {
-        let cs: Vec<char> = h.chars().collect();
-        Some(
-            format!("#{}{}{}{}{}{}", cs[0], cs[0], cs[1], cs[1], cs[2], cs[2]).to_ascii_lowercase(),
-        )
-    } else {
-        None
-    }
-}
-
-fn rgb_chroma_hsl(rgb: [f64; 3]) -> (f64, f64, f64) {
-    let max = rgb[0].max(rgb[1]).max(rgb[2]);
-    let min = rgb[0].min(rgb[1]).min(rgb[2]);
-    let chroma = max - min;
-    let light = (max + min) / 2.0;
-    let sat = if chroma <= 1e-6 || light <= 0.0 || light >= 1.0 {
-        0.0
-    } else {
-        chroma / (1.0 - (2.0 * light - 1.0).abs())
-    };
-    (chroma, sat, light)
-}
-
-struct ScreenTasteStats<'a> {
-    font_sizes: Vec<f64>,
-    total_frames: usize,
-    stroked_frames: usize,
-    nested_stroked_pairs: Vec<(String, String)>,
+#[derive(Default)]
+struct ScreenFaults {
     low_contrast_texts: Vec<String>,
-    slop_color_nodes: Vec<String>,
-    neon_nodes: Vec<String>,
-    root_tinted_surface: Option<String>,
-    tinted_surface_nodes: Vec<String>,
-    accent_fill_nodes: usize,
-    accent_fill_area: f64,
-    dark_screen_light_leaks: Vec<String>,
     photo_placeholders: usize,
     real_images: usize,
-    chosen_colours: &'a HashSet<String>,
 }
 
-pub(crate) const MISSING_PHOTOS: &str = "Taste (imagery)";
+pub(crate) const MISSING_PHOTOS: &str = "Layout (missing photos)";
 
 fn is_photo_placeholder(text: &str) -> bool {
     const LABEL_WORDS: usize = 3;
@@ -2462,141 +2394,21 @@ fn is_photo_placeholder(text: &str) -> bool {
     }
 }
 
-fn walk_taste(
-    node: &LaidOutNode,
-    parent_bg: [f64; 3],
-    parent_stroked_id: Option<&str>,
-    is_root: bool,
-    root_is_dark: bool,
-    stats: &mut ScreenTasteStats,
-) {
+fn walk_faults(node: &LaidOutNode, parent_bg: [f64; 3], faults: &mut ScreenFaults) {
     let mut effective_bg = parent_bg;
-    let has_image_or_grad = node
-        .fills
-        .iter()
-        .any(|f| !matches!(f, ResolvedFill::Solid(_)));
-
+    let has_image_or_grad = node.fills.iter().any(|fill| !matches!(fill, ResolvedFill::Solid(_)));
     for fill in &node.fills {
-        match fill {
-            ResolvedFill::Solid(raw) => {
-                if let Some((rgb, raw_alpha)) = parse_rgb_alpha(raw) {
-                    let alpha = raw_alpha * node.opacity;
-                    let (chroma, sat, light) = rgb_chroma_hsl(rgb);
-
-                    if !is_root
-                        && relative_luminance(parent_bg) < 0.15
-                        && alpha >= 0.7
-                        && sat >= 0.78
-                        && light >= 0.48
-                        && chroma >= 0.55
-                        && stats.neon_nodes.len() < 3
-                    {
-                        stats.neon_nodes.push(format!("`{}` (`{raw}`)", node.id));
-                    }
-
-                    if !has_image_or_grad
-                        && node.kind != "text"
-                        && alpha >= 0.7
-                        && (is_root || (node.w >= 160.0 && node.h >= 80.0))
-                    {
-                        let is_warm_paper =
-                            rgb[0] >= rgb[1] && rgb[1] >= rgb[2] && chroma < 0.14;
-                        let light_tinted = light >= 0.65
-                            && !is_warm_paper
-                            && (chroma >= 0.09 || (sat >= 0.45 && chroma >= 0.06));
-                        let dark_tinted = light <= 0.22 && sat >= 0.35 && chroma >= 0.05;
-                        if light_tinted || dark_tinted {
-                            if is_root {
-                                if stats.root_tinted_surface.is_none() {
-                                    stats.root_tinted_surface = Some(raw.clone());
-                                }
-                            } else if stats.tinted_surface_nodes.len() < 3 {
-                                stats
-                                    .tinted_surface_nodes
-                                    .push(format!("`{}` (`{raw}`)", node.id));
-                            }
-                        }
-                    }
-
-                    if !is_root
-                        && node.kind != "text"
-                        && alpha >= 0.8
-                        && chroma >= 0.25
-                        && node.w >= 24.0
-                        && node.h >= 24.0
-                    {
-                        stats.accent_fill_nodes += 1;
-                        stats.accent_fill_area += node.w * node.h;
-                    }
-
-                    if root_is_dark
-                        && !is_root
-                        && node.kind != "text"
-                        && !has_image_or_grad
-                        && alpha >= 0.85
-                        && node.w >= 48.0
-                        && node.h >= 24.0
-                        && relative_luminance(rgb) > 0.85
-                        && stats.dark_screen_light_leaks.len() < 3
-                    {
-                        stats
-                            .dark_screen_light_leaks
-                            .push(format!("`{}` (`{raw}`)", node.id));
-                    }
-
-                    if node.kind != "text" {
-                        effective_bg = blend_rgb(rgb, alpha, effective_bg);
-                    }
-                }
-                if let Some(hex6) = canonical_hex6(raw) {
-                    const DEAD_GREYS: &[&str] = &["#cccccc", "#d1d5db", "#e5e7eb", "#9ca3af"];
-                    let is_divider = node.w <= 3.0 || node.h <= 3.0;
-                    if DEFAULT_PURPLES.contains(&hex6.as_str()) {
-                        if !node.serves_an_idea && !stats.chosen_colours.contains(&hex6) && stats.slop_color_nodes.len() < 3 {
-                            stats.slop_color_nodes.push(format!(
-                                "`{}` uses default AI-slop indigo/violet `{hex6}`",
-                                node.id
-                            ));
-                        }
-                    } else if node.kind != "text"
-                        && !is_divider
-                        && DEAD_GREYS.contains(&hex6.as_str())
-                        && stats.slop_color_nodes.len() < 3
-                    {
-                        stats.slop_color_nodes.push(format!(
-                            "`{}` uses dead neutral grey `{hex6}` (tint it toward the palette hue)",
-                            node.id
-                        ));
-                    }
-                }
-            }
-            ResolvedFill::LinearGradient { stops, .. }
-            | ResolvedFill::RadialGradient { stops, .. } => {
-                if let Some((_, first_hex)) = stops.first() {
-                    if let Some((rgb, alpha)) = parse_rgb_alpha(first_hex) {
-                        effective_bg = blend_rgb(rgb, alpha * node.opacity, effective_bg);
-                    }
-                }
-            }
+        let painted = match fill {
+            ResolvedFill::Solid(hex) if node.kind != "text" => Some(hex),
+            ResolvedFill::Solid(_) => None,
+            ResolvedFill::LinearGradient { stops, .. } | ResolvedFill::RadialGradient { stops, .. } => stops.first().map(|(_, hex)| hex),
             ResolvedFill::Image { .. } => {
-                stats.real_images += 1;
+                faults.real_images += 1;
+                None
             }
-        }
-    }
-
-    let is_uniform_stroked_frame = !is_root
-        && node.kind == "frame"
-        && node.stroke.as_ref().is_some_and(|s| s.uniform && s.top >= 0.5);
-
-    if !is_root && node.kind == "frame" {
-        stats.total_frames += 1;
-        if is_uniform_stroked_frame {
-            stats.stroked_frames += 1;
-            if let Some(pid) = parent_stroked_id {
-                if stats.nested_stroked_pairs.len() < 3 {
-                    stats.nested_stroked_pairs.push((pid.to_string(), node.id.clone()));
-                }
-            }
+        };
+        if let Some((rgb, alpha)) = painted.and_then(|hex| parse_rgb_alpha(hex)) {
+            effective_bg = blend_rgb(rgb, alpha * node.opacity, effective_bg);
         }
     }
 
@@ -2604,9 +2416,8 @@ fn walk_taste(
         let joined = td.lines.join(" ");
         let trimmed = joined.trim();
         if !trimmed.is_empty() {
-            stats.font_sizes.push(td.font_size);
             if is_photo_placeholder(trimmed) {
-                stats.photo_placeholders += 1;
+                faults.photo_placeholders += 1;
             }
             if !has_image_or_grad {
                 let text_hex = node
@@ -2619,8 +2430,8 @@ fn walk_taste(
                     let ratio = contrast_ratio(composited_fg, effective_bg);
                     let is_large = td.font_size >= 24.0 || (td.font_size >= 18.66 && td.font_weight >= 700);
                     let min_ratio = if is_large { 3.0 } else { 4.5 };
-                    if ratio < min_ratio && stats.low_contrast_texts.len() < 3 {
-                        stats.low_contrast_texts.push(format!(
+                    if ratio < min_ratio && faults.low_contrast_texts.len() < 3 {
+                        faults.low_contrast_texts.push(format!(
                             "`{}` ({:.1}:1, needs ≥{min_ratio:.1}:1)",
                             node.id, ratio
                         ));
@@ -2633,8 +2444,8 @@ fn walk_taste(
             if let Some((fg_rgb, fg_alpha)) = parse_rgb_alpha(&stroke.color) {
                 let composited_fg = blend_rgb(fg_rgb, fg_alpha * node.opacity, effective_bg);
                 let ratio = contrast_ratio(composited_fg, effective_bg);
-                if ratio < 3.0 && stats.low_contrast_texts.len() < 3 {
-                    stats.low_contrast_texts.push(format!(
+                if ratio < 3.0 && faults.low_contrast_texts.len() < 3 {
+                    faults.low_contrast_texts.push(format!(
                         "`{}` icon ({:.1}:1, needs ≥3.0:1)",
                         node.id, ratio
                     ));
@@ -2643,14 +2454,8 @@ fn walk_taste(
         }
     }
 
-    let next_stroked_parent = if is_uniform_stroked_frame {
-        Some(node.id.as_str())
-    } else {
-        parent_stroked_id
-    };
-
     for child in &node.children {
-        walk_taste(child, effective_bg, next_stroked_parent, false, root_is_dark, stats);
+        walk_faults(child, effective_bg, faults);
     }
 }
 
@@ -2659,145 +2464,25 @@ fn is_design_system(id: &str, name: &str) -> bool {
     ["design-system", "design_system", "tokens"].iter().any(|word| id.contains(word)) || name.to_ascii_lowercase().contains("design system")
 }
 
-fn audit_taste_diagnostics(screens: &[LaidOutScreen], reference_mode: bool, diagnostics: &mut Vec<String>) {
+fn find_what_is_broken(screens: &[LaidOutScreen], diagnostics: &mut Vec<String>) {
     for screen in screens {
         let is_ds = is_design_system(&screen.id, &screen.name);
-        let may_use_strong_colour = reference_mode || screen.node.serves_an_idea;
+        let default_bg = if screen.theme == "dark" { [0.09, 0.09, 0.11] } else { [1.0, 1.0, 1.0] };
+        let mut faults = ScreenFaults::default();
+        walk_faults(&screen.node, default_bg, &mut faults);
 
-        let default_bg = if screen.theme == "dark" {
-            [0.09, 0.09, 0.11]
-        } else {
-            [1.0, 1.0, 1.0]
-        };
-
-        let root_lum = screen
-            .node
-            .fills
-            .first()
-            .and_then(ResolvedFill::solid_hex)
-            .and_then(parse_rgb_alpha)
-            .map(|(rgb, _)| relative_luminance(rgb))
-            .unwrap_or_else(|| if screen.theme == "dark" { 0.01 } else { 1.0 });
-        let root_is_dark = root_lum < 0.15;
-
-        let mut stats = ScreenTasteStats {
-            font_sizes: Vec::new(),
-            total_frames: 0,
-            stroked_frames: 0,
-            nested_stroked_pairs: Vec::new(),
-            low_contrast_texts: Vec::new(),
-            slop_color_nodes: Vec::new(),
-            neon_nodes: Vec::new(),
-            root_tinted_surface: None,
-            tinted_surface_nodes: Vec::new(),
-            accent_fill_nodes: 0,
-            accent_fill_area: 0.0,
-            dark_screen_light_leaks: Vec::new(),
-            photo_placeholders: 0,
-            real_images: 0,
-            chosen_colours: &screen.chosen_colours,
-        };
-
-        walk_taste(&screen.node, default_bg, None, true, root_is_dark, &mut stats);
-
-        if !stats.low_contrast_texts.is_empty() {
+        if !faults.low_contrast_texts.is_empty() {
             diagnostics.push(format!(
-                "Taste (contrast) on `{}`: low WCAG contrast on {} — darken/lighten text or surface.",
+                "Layout (contrast) on `{}`: low WCAG contrast on {} — darken/lighten text or surface.",
                 screen.id,
-                stats.low_contrast_texts.join(", ")
+                faults.low_contrast_texts.join(", ")
             ));
         }
 
-        if !is_ds && stats.font_sizes.len() >= 3 {
-            let mut sorted = stats.font_sizes.clone();
-            sorted.sort_by(|a, b| a.total_cmp(b));
-            let median = sorted[sorted.len() / 2].max(1.0);
-            let max_sz = *sorted.last().unwrap_or(&median);
-            if max_sz / median < 2.0 {
-                diagnostics.push(format!(
-                    "Taste (type hierarchy) on `{}`: display-to-body ratio is only {:.2}x (max {:.0}px vs median {:.0}px) — push the hero/title to ≥2.2x body size.",
-                    screen.id,
-                    max_sz / median,
-                    max_sz,
-                    median
-                ));
-            }
-        }
-
-        if !is_ds && !stats.nested_stroked_pairs.is_empty() {
-            let pairs = stats
-                .nested_stroked_pairs
-                .iter()
-                .map(|(p, c)| format!("`{c}` inside `{p}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
+        if !is_ds && faults.photo_placeholders >= 2 && faults.real_images == 0 {
             diagnostics.push(format!(
-                "Taste (nested borders) on `{}`: stroked frame nested inside stroked frame ({pairs}) — use tonal background contrast or spacing instead of cards-in-cards.",
-                screen.id
-            ));
-        }
-
-        if !is_ds
-            && stats.stroked_frames >= 5
-            && (stats.stroked_frames as f64 / stats.total_frames.max(1) as f64) > 0.45
-        {
-            diagnostics.push(format!(
-                "Taste (border soup) on `{}`: {}/{} frames have uniform borders — remove most borders and separate sections with whitespace and subtle tonal shifts (or `{{\"bottom\": 1}}` hairlines).",
-                screen.id, stats.stroked_frames, stats.total_frames
-            ));
-        }
-
-        if !may_use_strong_colour && !stats.neon_nodes.is_empty() {
-            diagnostics.push(format!(
-                "Taste (neon) on `{}`: high-saturation neon on dark background ({}) — use clean neutral dark grounds (#09090B–#18181B) and a restrained accent.",
-                screen.id,
-                stats.neon_nodes.join(", ")
-            ));
-        }
-
-        if !may_use_strong_colour && !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
-            let mut places = Vec::new();
-            if let Some(hex) = &stats.root_tinted_surface {
-                places.push(format!("root canvas (`{hex}`)"));
-            }
-            places.extend(stats.tinted_surface_nodes.iter().cloned());
-            diagnostics.push(format!(
-                "Taste (surface neutrality) on `{}`: overly tinted chrome surfaces ({}) — keep 90–95% of app surfaces clean neutral white/grey (light) or neutral charcoal (dark).",
-                screen.id,
-                places.join(", ")
-            ));
-        }
-
-        let screen_area = (screen.node.w * screen.node.h).max(1.0);
-        if !is_ds
-            && !screen.node.serves_an_idea
-            && (stats.accent_fill_nodes >= 6
-                || (stats.accent_fill_nodes >= 4 && stats.accent_fill_area / screen_area > 0.15))
-        {
-            diagnostics.push(format!(
-                "Taste (accent overuse) on `{}`: {} filled accent elements ({:.0}% of screen area) — reserve the accent fill for the single primary CTA and use neutral ink contrast for tabs and pills.",
-                screen.id,
-                stats.accent_fill_nodes,
-                (stats.accent_fill_area / screen_area) * 100.0
-            ));
-        }
-
-        if !is_ds && stats.dark_screen_light_leaks.len() >= 2 {
-            diagnostics.push(format!(
-                "Taste (theme mismatch) on `{}`: hardcoded bright light fills inside a dark frame ({}) — bind every card, pill, and badge to themed `$color-*` tokens so themes never mix.",
-                screen.id,
-                stats.dark_screen_light_leaks.join(", ")
-            ));
-        }
-
-        for msg in stats.slop_color_nodes {
-            diagnostics.push(format!("Taste (palette) on `{}`: {msg}.", screen.id));
-        }
-
-        if !is_ds && stats.photo_placeholders >= 2 && stats.real_images == 0 {
-            diagnostics.push(format!(
-                "{MISSING_PHOTOS} on `{}`: {} `Photo · ...` text placeholders and 0 real images — generate 1–2 bespoke visuals with `generate_image` and apply them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
-                screen.id, stats.photo_placeholders
+                "{MISSING_PHOTOS} on `{}`: {} `Photo · ...` text placeholders and 0 real images — make them with `generate_image` and place them via `{{\"type\":\"image\",\"src\":\"_images/...\"}}`.",
+                screen.id, faults.photo_placeholders
             ));
         }
 
@@ -3225,155 +2910,24 @@ mod tests {
     }
 
     #[test]
-    fn flags_slop_taste_diagnostics() {
-        let pen = json!({
-            "version": "1.0",
-            "children": [
-                {
-                    "type": "frame",
-                    "id": "slop-home",
-                    "name": "Home",
-                    "x": 0,
-                    "y": 0,
-                    "width": 400,
-                    "height": 600,
-                    "layout": "vertical",
-                    "padding": 20,
-                    "gap": 12,
-                    "fill": "#FFFFFF",
-                    "children": [
-                        { "type": "text", "id": "t1", "content": "Dashboard", "fontSize": 18, "fill": "#D4D4D4" },
-                        { "type": "text", "id": "t2", "content": "Photo · Coffee cup", "fontSize": 14, "fill": "#111111" },
-                        { "type": "text", "id": "t3", "content": "Photo · Interior", "fontSize": 14, "fill": "#111111" },
-                        {
-                            "type": "frame",
-                            "id": "outer-card",
-                            "width": "fill_container",
-                            "height": 120,
-                            "fill": "#E5E7EB",
-                            "stroke": { "thickness": 1, "fill": "#CBD5E1" },
-                            "children": [
-                                {
-                                    "type": "frame",
-                                    "id": "inner-card",
-                                    "width": 120,
-                                    "height": 40,
-                                    "fill": "#6366F1",
-                                    "stroke": { "thickness": 1, "fill": "#4F46E5" }
-                                }
-                            ]
-                        }
-                    ]
-                }
-            ]
-        })
-        .to_string();
-
-        let shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("slop-home"), None).unwrap();
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (contrast)")));
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (type hierarchy)")));
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (nested borders)")));
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (palette)") && d.contains("#6366f1")));
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (palette)") && d.contains("#e5e7eb")));
-        assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (imagery)")));
-    }
-
-    #[test]
-    fn flags_neon_tinted_chrome_accent_spam_and_theme_mismatch() {
-        let pen = json!({
-            "version": "1.0",
-            "themes": { "theme": ["light", "dark"] },
-            "children": [
-                {
-                    "type": "frame",
-                    "id": "swamp-dark-pos",
-                    "name": "Dark POS",
-                    "x": 0,
-                    "y": 0,
-                    "width": 1000,
-                    "height": 640,
-                    "layout": "vertical",
-                    "padding": 24,
-                    "gap": 12,
-                    "theme": { "theme": "dark" },
-                    "fill": "#0B1A13",
-                    "children": [
-                        { "type": "text", "id": "pos-h1", "content": "Kasir", "fontSize": 36, "fontWeight": 700, "fill": "#F3F6FA" },
-                        {
-                            "type": "frame",
-                            "id": "neon-cta",
-                            "width": 220,
-                            "height": 48,
-                            "fill": "#2CE89A",
-                            "children": [
-                                { "type": "text", "id": "neon-cta-lbl", "content": "Bayar", "fontSize": 15, "fontWeight": 600, "fill": "#062016" }
-                            ]
-                        },
-                        {
-                            "type": "frame",
-                            "id": "pill-row",
-                            "width": 900,
-                            "height": 56,
-                            "layout": "horizontal",
-                            "gap": 10,
-                            "children": [
-                                { "type": "frame", "id": "p1", "width": 120, "height": 40, "fill": "#0D7A5F" },
-                                { "type": "frame", "id": "p2", "width": 120, "height": 40, "fill": "#0D7A5F" },
-                                { "type": "frame", "id": "p3", "width": 120, "height": 40, "fill": "#0D7A5F" },
-                                { "type": "frame", "id": "p4", "width": 120, "height": 40, "fill": "#0D7A5F" },
-                                { "type": "frame", "id": "p5", "width": 120, "height": 40, "fill": "#0D7A5F" }
-                            ]
-                        },
-                        {
-                            "type": "frame",
-                            "id": "light-leak-card",
-                            "width": 320,
-                            "height": 48,
-                            "fill": "#FFFFFF",
-                            "children": [
-                                { "type": "text", "id": "ll-txt", "content": "Leaked white card", "fontSize": 14, "fill": "#111111" }
-                            ]
-                        },
-                        {
-                            "type": "frame",
-                            "id": "pink-leak-alert",
-                            "width": 320,
-                            "height": 48,
-                            "fill": "#FEF2F2",
-                            "children": [
-                                { "type": "text", "id": "pl-txt", "content": "Leaked pink box", "fontSize": 14, "fill": "#7F1D1D" }
-                            ]
-                        }
-                    ]
-                },
-                {
-                    "type": "frame",
-                    "id": "mint-light-pos",
-                    "name": "Mint POS",
-                    "x": 1120,
-                    "y": 0,
-                    "width": 800,
-                    "height": 500,
-                    "layout": "vertical",
-                    "padding": 24,
-                    "theme": { "theme": "light" },
-                    "fill": "#DCFCE7",
-                    "children": [
-                        { "type": "text", "id": "mint-h1", "content": "Menu", "fontSize": 32, "fill": "#14532D" }
-                    ]
-                }
-            ]
-        })
-        .to_string();
-
-        let dark_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("swamp-dark-pos"), None).unwrap();
-        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (neon)")), "{:?}", dark_shot.diagnostics);
-        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", dark_shot.diagnostics);
-        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (accent overuse)")), "{:?}", dark_shot.diagnostics);
-        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (theme mismatch)")), "{:?}", dark_shot.diagnostics);
-
-        let light_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("mint-light-pos"), None).unwrap();
-        assert!(light_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", light_shot.diagnostics);
+    fn faint_text_and_words_in_the_place_of_a_picture_are_broken() {
+        let screen = |ink: &str, picture: Value| {
+            let pen = json!({"version": "1.0", "children": [{
+                "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 400, "height": 240, "layout": "vertical", "padding": 20, "gap": 12, "fill": "#FFFFFF",
+                "children": [
+                    {"type": "text", "id": "judul", "content": "Dashboard", "fontSize": 18, "fill": ink},
+                    {"type": "text", "id": "cup", "content": "Photo · Coffee cup", "fontSize": 14, "fill": "#111111"},
+                    {"type": "text", "id": "ruang", "content": "Photo · Interior", "fontSize": 14, "fill": "#111111"},
+                    {"type": "frame", "id": "slot", "width": 200, "height": 80, "fill": picture}
+                ]
+            }]})
+            .to_string();
+            render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("home"), None).unwrap().diagnostics
+        };
+        let broken = screen("#D4D4D4", json!("#6366F1"));
+        assert!(broken.iter().any(|d| d.starts_with("Layout (contrast)") && d.contains("judul")), "{broken:?}");
+        assert!(broken.iter().any(|d| d.starts_with(MISSING_PHOTOS)), "{broken:?}");
+        assert_eq!(screen("#111111", json!({"type": "image", "src": "data:image/png;base64,iVBORw0KGgo="})), Vec::<String>::new());
     }
 
     fn balance_problems(screen: Value) -> Vec<String> {
@@ -3430,183 +2984,6 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("`short`") && found[0].contains("stretched"), "{}", found[0]);
         assert_eq!(balance_problems(row_of_cards(json!("fit_content"))), Vec::<String>::new());
-    }
-
-    #[test]
-    fn clean_neutral_app_screens_pass_taste_diagnostics() {
-        let pen = r##"{
-            "version": "1.0",
-            "themes": { "theme": ["light", "dark"] },
-            "children": [
-                {
-                    "type": "frame",
-                    "id": "clean-light-pos",
-                    "name": "Clean Light POS",
-                    "x": 0,
-                    "y": 0,
-                    "width": 1200,
-                    "height": 680,
-                    "layout": "horizontal",
-                    "padding": 24,
-                    "gap": 24,
-                    "theme": { "theme": "light" },
-                    "fill": "#FFFFFF",
-                    "children": [
-                        {
-                            "type": "frame",
-                            "id": "pos-catalog",
-                            "width": "fill_container",
-                            "height": "fill_container",
-                            "layout": "vertical",
-                            "gap": 16,
-                            "fill": "#F8F9FA",
-                            "padding": 20,
-                            "children": [
-                                { "type": "text", "id": "pos-title", "content": "Kahwa Counter", "fontSize": 32, "fontWeight": 600, "fill": "#18181B" },
-                                {
-                                    "type": "frame",
-                                    "id": "row-1",
-                                    "width": "fill_container",
-                                    "height": 52,
-                                    "layout": "horizontal",
-                                    "justifyContent": "space-between",
-                                    "alignItems": "center",
-                                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "#E4E4E7" },
-                                    "children": [
-                                        { "type": "text", "id": "item-1", "content": "Kopi Susu Arena", "fontSize": 14, "fill": "#18181B" },
-                                        { "type": "text", "id": "price-1", "content": "Rp 28.000", "fontSize": 14, "fill": "#52525B" }
-                                    ]
-                                },
-                                {
-                                    "type": "frame",
-                                    "id": "row-2",
-                                    "width": "fill_container",
-                                    "height": 52,
-                                    "layout": "horizontal",
-                                    "justifyContent": "space-between",
-                                    "alignItems": "center",
-                                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "#E4E4E7" },
-                                    "children": [
-                                        { "type": "text", "id": "item-2", "content": "Matcha Latte", "fontSize": 14, "fill": "#18181B" },
-                                        { "type": "text", "id": "price-2", "content": "Rp 34.000", "fontSize": 14, "fill": "#52525B" }
-                                    ]
-                                }
-                            ]
-                        },
-                        {
-                            "type": "frame",
-                            "id": "pos-ticket",
-                            "width": 340,
-                            "height": "fill_container",
-                            "layout": "vertical",
-                            "justifyContent": "space-between",
-                            "padding": 20,
-                            "fill": "#F4F4F5",
-                            "children": [
-                                { "type": "text", "id": "ticket-total", "content": "Rp 114.000", "fontSize": 32, "fontWeight": 600, "fill": "#18181B" },
-                                {
-                                    "type": "frame",
-                                    "id": "pay-btn",
-                                    "width": "fill_container",
-                                    "height": 48,
-                                    "cornerRadius": 10,
-                                    "fill": "#0F766E",
-                                    "layout": "horizontal",
-                                    "justifyContent": "center",
-                                    "alignItems": "center",
-                                    "children": [
-                                        { "type": "text", "id": "pay-txt", "content": "Charge Rp 114.000", "fontSize": 15, "fontWeight": 600, "fill": "#FFFFFF" }
-                                    ]
-                                }
-                            ]
-                        }
-                    ]
-                },
-                {
-                    "type": "frame",
-                    "id": "clean-dark-app",
-                    "name": "Clean Dark App",
-                    "x": 1320,
-                    "y": 0,
-                    "width": 900,
-                    "height": 600,
-                    "layout": "vertical",
-                    "padding": 28,
-                    "gap": 20,
-                    "theme": { "theme": "dark" },
-                    "fill": "#09090B",
-                    "children": [
-                        { "type": "text", "id": "dark-h1", "content": "Daily Close", "fontSize": 36, "fontWeight": 600, "fill": "#F4F4F5" },
-                        {
-                            "type": "frame",
-                            "id": "dark-panel",
-                            "width": "fill_container",
-                            "height": 180,
-                            "layout": "vertical",
-                            "padding": 20,
-                            "gap": 10,
-                            "fill": "#18181B",
-                            "children": [
-                                { "type": "text", "id": "dark-sub", "content": "Net Revenue", "fontSize": 14, "fill": "#A1A1AA" },
-                                { "type": "text", "id": "dark-val", "content": "Rp 4.820.000", "fontSize": 28, "fill": "#F4F4F5" },
-                                { "type": "text", "id": "dark-meta", "content": "42 settled orders today", "fontSize": 14, "fill": "#A1A1AA" }
-                            ]
-                        },
-                        {
-                            "type": "frame",
-                            "id": "dark-cta",
-                            "width": 200,
-                            "height": 44,
-                            "cornerRadius": 8,
-                            "fill": "#10B981",
-                            "layout": "horizontal",
-                            "justifyContent": "center",
-                            "alignItems": "center",
-                            "children": [
-                                { "type": "text", "id": "dark-cta-lbl", "content": "Close Shift", "fontSize": 14, "fontWeight": 600, "fill": "#052E24" }
-                            ]
-                        }
-                    ]
-                },
-                {
-                    "type": "frame",
-                    "id": "clean-warm-editorial",
-                    "name": "Warm Editorial Roastery",
-                    "x": 2340,
-                    "y": 0,
-                    "width": 900,
-                    "height": 600,
-                    "layout": "vertical",
-                    "padding": 28,
-                    "gap": 20,
-                    "theme": { "theme": "light" },
-                    "fill": "#F7F1E7",
-                    "children": [
-                        { "type": "text", "id": "ed-h1", "content": "Senja Roastery", "fontSize": 40, "fontWeight": 600, "fill": "#221A14" },
-                        {
-                            "type": "frame",
-                            "id": "ed-card",
-                            "width": "fill_container",
-                            "height": 160,
-                            "layout": "vertical",
-                            "padding": 20,
-                            "gap": 8,
-                            "fill": "#EFE6D8",
-                            "children": [
-                                { "type": "text", "id": "ed-sub", "content": "Gayo Lues, Aceh", "fontSize": 16, "fontWeight": 600, "fill": "#221A14" },
-                                { "type": "text", "id": "ed-body", "content": "Disangrai tiap Kamis di Kemang.", "fontSize": 14, "fill": "#5C4D40" }
-                            ]
-                        }
-                    ]
-                }
-            ]
-        }"##;
-
-        for target in ["clean-light-pos", "clean-dark-app", "clean-warm-editorial"] {
-            let shot = render_pen_screenshot(&[("canvas.pen", pen)], Some(target), None).unwrap();
-            let taste_warnings: Vec<_> = shot.diagnostics.iter().filter(|d| d.starts_with("Taste (")).collect();
-            assert!(taste_warnings.is_empty(), "{target} unexpected taste diagnostics: {taste_warnings:?}");
-        }
     }
 
     #[test]
@@ -3680,7 +3057,7 @@ mod tests {
         let ctx = ResolveCtx { vars: &doc.variables, components: &doc.components, theme: "light", images: &empty, fontdb: db.as_ref() };
         let mut diag = Vec::new();
         let node = layout_node(&doc.children[0], &ctx, None, None, None, &mut diag);
-        let screen = LaidOutScreen { id: "primitives-screen".into(), name: "Primitives".into(), x: 0.0, y: 0.0, theme: "light".into(), chosen_colours: HashSet::new(), node };
+        let screen = LaidOutScreen { id: "primitives-screen".into(), name: "Primitives".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
         let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
         assert!(svg.contains("<radialGradient"), "expected <radialGradient> in {svg}");
         assert!(svg.contains("<feMerge>"), "expected <feMerge> for multi-layer shadows in {svg}");
@@ -3743,7 +3120,7 @@ mod tests {
         let ellipsis_node = node.children[0].text.as_ref().unwrap();
         assert_eq!(ellipsis_node.lines.len(), 1);
         assert!(ellipsis_node.lines[0].ends_with('…'), "expected ellipsis in {:?}", ellipsis_node.lines);
-        let screen = LaidOutScreen { id: "type-screen".into(), name: "Typography".into(), x: 0.0, y: 0.0, theme: "light".into(), chosen_colours: HashSet::new(), node };
+        let screen = LaidOutScreen { id: "type-screen".into(), name: "Typography".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
         let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
         assert!(svg.contains(r#"font-variant-numeric="tabular-nums""#), "expected tabular-nums in {svg}");
     }
@@ -3926,162 +3303,6 @@ mod tests {
     }
 
     #[test]
-    fn a_purple_part_is_a_cliche_until_it_says_which_idea_it_serves() {
-        let flagged = |on_part: &str, on_screen: &str| {
-            let pen = json!({"version": "1.0", "children": [{
-                "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900, "fill": "#FFFFFF", "context": on_screen,
-                "children": [{"type": "frame", "id": "ube", "width": 200, "height": 48, "fill": "#6366F1", "context": on_part}]
-            }]})
-            .to_string();
-            let found = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("home"), None).unwrap().diagnostics;
-            found.iter().any(|d| d.contains("Taste (palette)"))
-        };
-        assert!(flagged("", ""));
-        assert!(!flagged("idea: the colour of the ube filling", ""));
-        assert!(flagged("", "idea: a bakery seen from inside the oven"), "an idea for the whole screen doesn't explain a stray purple");
-    }
-
-    #[test]
-    fn a_purple_variable_that_says_its_idea_is_never_a_cliche_wherever_it_is_used() {
-        let flagged = |variable: Value| {
-            let pen = json!({"version": "1.0", "variables": {"brand": variable}, "children": [{
-                "type": "frame", "id": "home", "name": "Home", "x": 0, "y": 0, "width": 1280, "height": 900, "fill": "#FFFFFF",
-                "children": [
-                    {"type": "frame", "id": "by-name", "width": 200, "height": 48, "fill": "$brand"},
-                    {"type": "frame", "id": "by-hex", "width": 200, "height": 48, "fill": "#6366f1"}
-                ]
-            }]})
-            .to_string();
-            let found = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("home"), None).unwrap().diagnostics;
-            found.iter().filter(|d| d.contains("Taste (palette)")).count()
-        };
-        assert_eq!(flagged(json!({"type": "color", "value": "#6366F1"})), 2);
-        assert_eq!(flagged(json!({"type": "color", "value": "#6366F1", "context": "idea: the brand's own violet"})), 0);
-        assert_eq!(flagged(json!({"type": "color", "value": [{"value": "#6366F1", "theme": {"theme": "light"}}], "context": "idea: the brand's own violet"})), 0);
-    }
-
-    #[test]
-    fn a_screen_that_says_its_idea_keeps_a_strong_colour_but_not_an_unreadable_one() {
-        let screen = |context: Option<&str>, ink: &str| {
-            let block = |n: u32| json!({"type": "rectangle", "id": format!("block-{n}"), "width": 200, "height": 100, "fill": "#FF1F3D"});
-            let mut frame = json!({
-                "type": "frame", "id": "poster", "name": "Poster", "x": 0, "y": 0, "width": 1280, "height": 1800,
-                "layout": "vertical", "padding": 24, "gap": 16, "fill": "#0B1F4B",
-                "children": [
-                    {"type": "text", "id": "title", "content": "Pesta rakyat", "fontSize": 96, "fill": ink},
-                    block(1), block(2), block(3), block(4), block(5), block(6)
-                ]
-            });
-            if let Some(context) = context {
-                frame["context"] = json!(context);
-            }
-            let pen = json!({"version": "1.0", "children": [frame]}).to_string();
-            render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("poster"), None).unwrap().diagnostics
-        };
-        let strong_colour = ["Taste (neon)", "Taste (surface neutrality)", "Taste (accent overuse)"];
-        let flagged = |found: &[String], check: &str| found.iter().any(|d| d.contains(check));
-
-        let without_a_reason = screen(None, "#FFFFFF");
-        let with_a_reason = screen(Some("idea: the red flags over the square"), "#FFFFFF");
-        for check in strong_colour {
-            assert!(flagged(&without_a_reason, check), "{check}: {without_a_reason:?}");
-            assert!(!flagged(&with_a_reason, check), "{check}: {with_a_reason:?}");
-        }
-        let unreadable = screen(Some("idea: the red flags over the square"), "#14285A");
-        assert!(flagged(&unreadable, "Taste (contrast)"), "{unreadable:?}");
-    }
-
-    #[test]
-    fn reference_mode_preserves_observed_brand_palette_while_enforcing_contrast_and_layout() {
-        let base_doc = |reference_mode: bool, text_color: &str| {
-            let mut doc = json!({
-                "version": "1.0",
-                "themes": { "theme": ["dark"] },
-                "children": [
-                    {
-                        "type": "frame",
-                        "id": "brand-hero",
-                        "name": "Brand Hero",
-                        "x": 0,
-                        "y": 0,
-                        "width": 390,
-                        "height": 400,
-                        "layout": "vertical",
-                        "padding": 24,
-                        "gap": 12,
-                        "theme": { "theme": "dark" },
-                        "fill": "#031323",
-                        "children": [
-                            {
-                                "type": "ellipse",
-                                "id": "dot-blue",
-                                "width": 16,
-                                "height": 16,
-                                "fill": "#4285F4"
-                            },
-                            {
-                                "type": "ellipse",
-                                "id": "dot-gold",
-                                "width": 16,
-                                "height": 16,
-                                "fill": "#FBBC05"
-                            },
-                            {
-                                "type": "text",
-                                "id": "hero-title",
-                                "content": "Observed Brand Headline",
-                                "fontSize": 28,
-                                "fontWeight": 700,
-                                "fill": text_color
-                            }
-                        ]
-                    }
-                ]
-            });
-            if reference_mode {
-                doc.as_object_mut()
-                    .unwrap()
-                    .insert("referenceMode".to_string(), json!(true));
-            }
-            doc.to_string()
-        };
-
-        let ref_ok_pen = base_doc(true, "#FFFFFF");
-        let ref_ok = render_pen_screenshot(&[("canvas.pen", ref_ok_pen.as_str())], Some("brand-hero"), None).unwrap();
-        assert!(
-            !ref_ok.diagnostics.iter().any(|d| d.contains("Taste (neon)")),
-            "referenceMode should suppress Taste (neon), got: {:?}",
-            ref_ok.diagnostics
-        );
-        assert!(
-            !ref_ok.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "referenceMode should suppress Taste (surface neutrality), got: {:?}",
-            ref_ok.diagnostics
-        );
-
-        let default_pen = base_doc(false, "#FFFFFF");
-        let default_shot = render_pen_screenshot(&[("canvas.pen", default_pen.as_str())], Some("brand-hero"), None).unwrap();
-        assert!(
-            default_shot.diagnostics.iter().any(|d| d.contains("Taste (neon)")),
-            "expected Taste (neon) when referenceMode is omitted, got: {:?}",
-            default_shot.diagnostics
-        );
-        assert!(
-            default_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "expected Taste (surface neutrality) when referenceMode is omitted, got: {:?}",
-            default_shot.diagnostics
-        );
-
-        let low_contrast_pen = base_doc(true, "#1A1D27");
-        let low_contrast = render_pen_screenshot(&[("canvas.pen", low_contrast_pen.as_str())], Some("brand-hero"), None).unwrap();
-        assert!(
-            low_contrast.diagnostics.iter().any(|d| d.contains("Taste (contrast)")),
-            "referenceMode must still emit Taste (contrast) for low-contrast text, got: {:?}",
-            low_contrast.diagnostics
-        );
-    }
-
-    #[test]
     fn rounded_rect_path_uses_true_circular_arcs_not_quadratic_parabolas() {
         let pill = rounded_rect_path(0.0, 0.0, 120.0, 36.0, [999.0; 4]);
         assert!(
@@ -4105,7 +3326,7 @@ mod tests {
             ] }] })
             .to_string();
             let fontdb = crate::fonts::FontCache::global().current_db();
-            let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+            let (screens, _) = layout_pen_screens(&[("canvas.pen", doc.as_str())], None, &HashMap::new(), &fontdb).unwrap();
             let (svg, _, _, _, _, _, _) = render_screen_svg(&screens[0]);
             let text = &svg[svg.find("<text").expect("the label should be drawn")..];
             let y = &text[text.find(" y=\"").unwrap() + 4..];
@@ -4146,7 +3367,7 @@ mod tests {
         });
         let doc_str = doc.to_string();
         let fontdb = crate::fonts::FontCache::global().current_db();
-        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let (screens, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
         let svg = render_screen_svg(&screens[0]).0;
         let y_start = svg.find("<text ").and_then(|t| svg[t..].find(" y=\"").map(|y| t + y + 4)).expect("svg text y attribute");
         let y_end = svg[y_start..].find('"').unwrap() + y_start;
@@ -4199,7 +3420,7 @@ mod tests {
         });
         let doc_str = doc.to_string();
         let fontdb = crate::fonts::FontCache::global().current_db();
-        let (screens, _, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
+        let (screens, _) = layout_pen_screens(&[("canvas.pen", doc_str.as_str())], None, &HashMap::new(), &fontdb).unwrap();
         let svg = render_screen_svg(&screens[0]).0;
         assert!(
             svg.contains(r#"x="384.0" y=""#) || svg.contains(r#"text-anchor="end""#),

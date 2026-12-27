@@ -139,12 +139,7 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
     (session_id, user_id)
 }
 
-/// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 12] = [
-    "sora-taste", "sora-craft", "sora-critique", "styles-index", "pen-format",
-    "visual-assets", "decks-html-ppt", "video-composition", "video-motion-craft",
-    "components-handoff", "starter-systems", "image-art-direction",
-];
+const EVERY_REQUIRED_SKILL: [&str; 3] = ["pen-format", "decks-html-ppt", "video-composition"];
 
 /// Sora read `topics` with read_design_skill in this chat, as the engine logs it.
 async fn read_skills(pool: &PgPool, session_id: Uuid, topics: &[&str]) {
@@ -172,7 +167,7 @@ async fn says(pool: &PgPool, session_id: Uuid, user_id: Uuid, text: &str) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn sora_has_all_she_needs_for_the_first_set_in_front_of_her(pool: PgPool) {
+async fn what_the_person_asked_is_in_front_of_sora_until_the_first_set_is_there(pool: PgPool) {
     let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Warung Budi') RETURNING id").fetch_one(&pool).await.unwrap();
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
     let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, user_id, channel, chat_id) VALUES ($1, $2, 'web', $3) RETURNING id").bind(org_id).bind(user_id).bind(Uuid::new_v4().to_string()).fetch_one(&pool).await.unwrap();
@@ -182,25 +177,15 @@ async fn sora_has_all_she_needs_for_the_first_set_in_front_of_her(pool: PgPool) 
     let sora = DesignAgent::new();
 
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
-    for (topic, reference) in [("sora-taste", None), ("sora-taste", Some("moves")), ("sora-taste", Some("fonts")), ("sora-craft", None), ("taste-copywriting", None), ("styles-index", None)] {
-        let mut input = json!({ "topic": topic });
-        if let Some(reference) = reference {
-            input["reference"] = json!(reference);
-        }
-        let guide = nomi_agent_design::library::read_design_skill(&input).unwrap();
-        assert!(context.contains(guide.trim()), "{topic} {reference:?}");
-    }
     assert!(context.contains("Bikin web kasir buat warung kopi aku"), "what they asked, so she doesn't open the chat's history");
-    let cards = context.matches("# Taste Card:").count();
-    assert!((3..=4).contains(&cards) && context.contains("cashier") && context.contains("coffee"), "{cards} cards");
 
     sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
     let after = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
-    assert!(!after.contains("# Taste Card:") && !after.contains("# Styles Index"), "only while the first set is still to come");
+    assert!(!after.contains("Bikin web kasir buat warung kopi aku"), "{after}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
+async fn sora_reads_a_steps_guide_before_she_does_it(pool: PgPool) {
     let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Acme') RETURNING id").fetch_one(&pool).await.unwrap();
     let session_id: Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'telegram', $2) RETURNING id")
         .bind(org_id)
@@ -211,35 +196,25 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
     let sora = DesignAgent::new();
-    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.expect("the first set needs no reading: its guides are in front of her");
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.expect("directions need no reading");
+    picked(&pool, session_id, user_id).await;
+    let mut save = async || sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", preview("editorial", "<h1 data-design-id=\"hero\">Hi</h1>")).await.err().unwrap_or_default();
 
-    let early = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
-    assert!(
-        early.contains("sora-taste")
-            && early.contains("sora-craft")
-            && early.contains("styles-index")
-            && early.contains("read_design_skill"),
-        "{early}"
-    );
+    let early = save().await;
+    assert!(early.contains("pen-format") && early.contains("read_design_skill"), "{early}");
 
-    // A read that failed, or one made in another chat, doesn't count.
     sqlx::query("INSERT INTO agent_events (session_id, agent_type, event_type, payload) VALUES ($1, 'design', 'ToolCalled', $2)")
         .bind(session_id)
-        .bind(json!({"tool_name": "read_design_skill", "input": {"topic": "styles-index"}, "result": "no", "is_error": true}))
+        .bind(json!({"tool_name": "read_design_skill", "input": {"topic": "pen-format"}, "result": "no", "is_error": true}))
         .execute(&pool)
         .await
         .unwrap();
     let (elsewhere, _) = chat(&pool).await;
     assert_ne!(elsewhere, session_id);
-    read_skills(&pool, session_id, &["Sora-Taste", "Sora-Craft"]).await;
-    let half = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
-    assert!(
-        half.contains("styles-index") && !half.contains("sora-craft"),
-        "only what's still unread, any case: {half}"
-    );
+    assert!(save().await.contains("pen-format"), "a read that failed or was made in another chat doesn't count");
 
-    read_skills(&pool, session_id, &["styles-index"]).await;
-    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    read_skills(&pool, session_id, &["Pen-Format"]).await;
+    assert!(!save().await.contains("read_design_skill"));
 }
 
 /// The person answers the directions in the chat (their pick), which is what lets Sora build

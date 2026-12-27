@@ -205,7 +205,7 @@ async fn the_database_guide_points_at_the_one_that_is_ready(pool: PgPool) {
     let ready = App::new(&pool, FakeRelay::default()).await;
     let guide = ready.uses("read_guide", json!({ "topic": "database" })).await;
     assert!(guide.starts_with("This Nomi has a database ready") && guide.contains("needs_database"), "{}", &guide[..200]);
-    assert!(!ready.uses("read_guide", json!({ "topic": "design" })).await.contains("needs_database"));
+    assert!(!ready.uses("read_guide", json!({ "topic": "components" })).await.contains("needs_database"));
 
     let without = App::new(&pool, FakeRelay { missing: true, ..Default::default() }).await;
     assert!(!without.uses("read_guide", json!({ "topic": "database" })).await.contains("needs_database"));

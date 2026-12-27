@@ -26,10 +26,6 @@ const HTTP_PORT: u16 = 80;
 /// Public, zero-auth remote Streamable-HTTP MCP servers attached to Sora by default so she can
 /// pull live visual references and moodboards without per-user setup (opt out via
 /// `NOMI_DISABLE_BUILTIN_MCP=1`). User-added servers in `mcp_servers` take precedence over these.
-///
-/// Note: `getdesign` (`https://getdesign.md/api/mcp`) currently requires browser OAuth 2.1, so it
-/// is exposed as a recommended preset rather than a zero-auth default (its 129 core systems are
-/// already compiled into Sora's Local Taste Library).
 pub const BUILTIN_DESIGN_MCP_SERVERS: &[(&str, &str)] = &[
     ("internet-aesthetics", "https://internetaesthetics.com/mcp"),
 ];

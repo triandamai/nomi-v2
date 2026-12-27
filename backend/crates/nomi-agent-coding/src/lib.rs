@@ -585,23 +585,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_approved_design_is_matched_not_replaced_by_a_new_look() {
-        let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).and_then(|rest| rest.split("\n").next()).unwrap();
-        let approved = step.find("approved design").expect("step 5 says what to do with an approved design");
-        let pick = step.find("write the app's idea in one sentence").expect("and still needs an idea without one");
-        assert!(approved < pick, "the approved design comes first: {step}");
-        assert!(step.contains("keep space inside every box"), "{step}");
-        assert!(step.contains("Otherwise"), "his own idea is only for when there is no approved design: {step}");
-    }
-
-    #[test]
-    fn the_generic_look_bans_apply_only_without_an_approved_design() {
-        let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).and_then(|rest| rest.split("\n").next()).unwrap();
-        let otherwise = step.find("Otherwise").unwrap();
-        let bans = step.find("never ship the generic AI look").expect("still bans the generic look");
-        assert!(otherwise < bans, "the bans are part of the no-design branch: {step}");
-        assert!(!step.contains("Either way"), "{step}");
-        assert!(step.contains("the design wins over the design guide, its refuse list included"), "{step}");
+    fn koda_builds_an_approved_design_and_brings_no_design_rules_of_his_own() {
+        for prompt in [CODING_SYSTEM_PROMPT.to_string(), nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::CODING), nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::BUILD_FIRST)] {
+            for rule in ["design guide", "refuse list", "generic AI look", "purple", "look better", "lifts the look"] {
+                assert!(!prompt.contains(rule), "{rule}: {prompt}");
+            }
+        }
+        let step = CODING_SYSTEM_PROMPT.split("\n5. ").nth(1).or_else(|| CODING_SYSTEM_PROMPT.split("\n     5. ").nth(1)).and_then(|rest| rest.split('\n').next()).unwrap();
+        assert!(step.contains("approved design from Sora, build that design") && step.contains("work on a phone"), "{step}");
     }
 
     #[test]

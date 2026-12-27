@@ -8,9 +8,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_agent_coding::CodingAgent;
-use nomi_agent_core::design_library::{picture_name, DesignLibrary, DesignNote, TasteCard};
+use nomi_agent_core::design_library::{picture_name, DesignLibrary, DesignNote};
 use nomi_agent_core::{Db, SubAgent, ToolContext, ToolMedia, ToolOutcome};
-use nomi_storage::ProjectStore;
 use nomi_test_support::test_project_storage;
 
 struct Library {
@@ -22,12 +21,6 @@ struct Library {
 impl DesignLibrary for Library {
     async fn designs(&self) -> Arc<Vec<DesignNote>> {
         self.designs.clone()
-    }
-    fn closest_card(&self, about: &str, _: &[String]) -> Option<TasteCard> {
-        Some(TasteCard { name: "coffee-card".into(), text: format!("A card for {about}") })
-    }
-    fn fonts(&self) -> Vec<String> {
-        vec!["Onest".into(), "Newsreader".into()]
     }
     async fn picture(&self, design_id: &str, name: String) -> Option<ToolMedia> {
         (!self.without_picture.contains(&design_id)).then(|| ToolMedia { media_type: "image/jpeg".into(), data: format!("picture of {design_id}"), name })
@@ -66,7 +59,6 @@ fn rated_library() -> Vec<DesignNote> {
 struct App {
     pool: PgPool,
     koda: CodingAgent,
-    storage: ProjectStore,
     user: Uuid,
     org: Uuid,
     session: Uuid,
@@ -101,9 +93,8 @@ impl App {
                 .fetch_one(pool)
                 .await
                 .unwrap();
-        let storage = test_project_storage();
-        let koda = CodingAgent::new(storage.clone()).with_design_library(Arc::new(Library { designs: Arc::new(designs), without_picture: vec!["stock"] }));
-        App { pool: pool.clone(), koda, storage, user, org, session, project }
+        let koda = CodingAgent::new(test_project_storage()).with_design_library(Arc::new(Library { designs: Arc::new(designs), without_picture: vec!["stock"] }));
+        App { pool: pool.clone(), koda, user, org, session, project }
     }
 
     async fn another(&self) -> App {
@@ -160,7 +151,6 @@ async fn naming_the_app_answers_with_three_designs_and_one_for_each_other_screen
     assert!(said.contains(&format!("Colour: {} is green.", given[0])) && said.contains("Its colours: #0a7d4f"), "{said}");
     assert!(said.contains(&format!("Leave out: the photo of {}", given[0])));
     assert!(said.contains("Layout: report has") && said.contains("Worth learning: report keeps") && !said.contains("Colour: report"), "a second screen is there for its layout: {said}");
-    assert!(said.contains("Onest, Newsreader"), "{said}");
     assert!(!said.contains("Title of"), "a design's name isn't Koda's to use: {said}");
 }
 
@@ -194,7 +184,7 @@ async fn koda_is_told_to_ask_for_pictures_of_his_own_when_they_can_be_made(pool:
     assert!(!App::new(&pool, library()).await.named().await.contains("make_pictures"));
     picture_maker::is_set_up(&pool).await;
     let said = App::new(&pool, library()).await.named().await;
-    assert!(said.contains("Call make_pictures as soon as you have picked a design"), "{said}");
+    assert!(said.contains("make_pictures can make them"), "{said}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -231,7 +221,7 @@ async fn a_workspace_with_its_own_brand_only_takes_the_layout(pool: PgPool) {
     sqlx::query("INSERT INTO workspace_brand_kits (org_id, name, is_default) VALUES ($1, 'Warung Budi', TRUE)").bind(app.org).execute(&pool).await.unwrap();
     let said = app.named().await;
     assert!(said.contains("take only the layout") && said.contains("Layout: till-"), "{said}");
-    assert!(!said.contains("Colour: till-") && !said.contains("Its colours") && !said.contains("Onest"), "{said}");
+    assert!(!said.contains("Colour: till-") && !said.contains("Its colours"), "{said}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -250,12 +240,10 @@ async fn an_app_with_a_look_of_its_own_gets_no_designs(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn without_a_library_the_built_in_card_helps(pool: PgPool) {
+async fn without_a_library_koda_gets_no_designs(pool: PgPool) {
     let app = App::new(&pool, Vec::new()).await;
     let named = app.is_named().await;
     let said = &named.display_text;
-    assert!(named.media.is_empty() && !said.contains("in this order"), "{said}");
-    assert!(said.contains("### A\nA card for coffee shop till"), "{said}");
-    assert_eq!(app.given().await, ["coffee-card"]);
-    assert!(app.storage.get_object("nothing").await.unwrap().is_none());
+    assert!(named.media.is_empty() && !said.contains("in this order") && !said.contains("### A"), "{said}");
+    assert!(app.given().await.is_empty());
 }

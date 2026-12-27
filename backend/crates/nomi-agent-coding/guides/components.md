@@ -47,8 +47,7 @@ yourself with `write_files`, as below.
    ```
 
 3. The theme in `src/routes/layout.css`. The components read these variables, so **they are the
-   design tokens**: fill them from the approved design (or from your own idea, as the design guide
-   says), never with shadcn's default neutral greys. Mind the names: shadcn's `--primary` is the
+   design tokens**: when there is an approved design, fill them from it. Mind the names: shadcn's `--primary` is the
    brand/accent colour (main button, links, selection); its `--accent` is only the quiet hover and
    highlight background.
    ```css
@@ -65,7 +64,7 @@ yourself with `write_files`, as below.
      --card-foreground: ...;
      --popover: ...;
      --popover-foreground: ...;
-     --primary: ...;              /* the one strong colour */
+     --primary: ...;              /* main button, links, selection */
      --primary-foreground: ...;
      --secondary: ...;
      --secondary-foreground: ...;
@@ -84,8 +83,8 @@ yourself with `write_files`, as below.
    }
 
    @theme {
-     --font-display: '<the font that speaks>', ui-sans-serif, sans-serif;
-     --font-sans: '<the font that explains>', ui-sans-serif, system-ui, sans-serif;
+     --font-display: '<font for titles>', ui-sans-serif, sans-serif;
+     --font-sans: '<font for text>', ui-sans-serif, system-ui, sans-serif;
    }
 
    @theme inline {
@@ -120,7 +119,8 @@ yourself with `write_files`, as below.
    ```
    Add `--chart-1`…`--chart-5` with Chart and the `--sidebar-*` set with Sidebar (each mapped in
    `@theme inline` the same way). Any other token the design has (a success colour, a second
-   surface) is named and mapped the same way.
+   surface) is named and mapped the same way. Fonts load with one `<link>` to
+   `https://fonts.googleapis.com/css2?...&display=swap` in `src/app.html`, with only the weights you use.
 
 4. `src/routes/+layout.svelte`: `<ModeWatcher />` puts the `.dark` class on when the system is dark
    (the components' `dark:` styles need it), and `<Toaster />` once with Sonner:
@@ -213,7 +213,6 @@ and Sora names them `<Area> / <Thing> / <State>` with shadcn's names: `Checkout 
 |---|---|
 | Button, icon button | `button` (`variant`, `size`) |
 | Card | `card` (`Card.Root`, `Header`, `Title`, `Description`, `Action`, `Content`, `Footer`) |
-| Any box: panel, tile, empty state | `card` too, so its parts keep the space inside; never a `div` with its own border |
 | Dialog, modal / confirm | `dialog` / `alert-dialog` |
 | Sheet, side panel / bottom sheet | `sheet` (`side="left"`…) / `drawer` |
 | Input, text field, textarea | `input`, `textarea`, with `label` and `field` |
@@ -233,12 +232,21 @@ and Sora names them `<Area> / <Thing> / <State>` with shadcn's names: `Checkout 
 A part the kit doesn't have is built the same way in `src/lib/components/`: `tv()` for its
 variants, `cn()` for classes, the theme's colour utilities only.
 
-## The look is the design's, not shadcn's
+## With an approved design
 
-The registry's default look (neutral greys, `rounded-md`, `shadow-xs`) is the stock shadcn look.
 Set the variables from the design first; then, where Sora's design differs from a component
 (radius, border, shadow, height, spacing), change that component's classes or add the variant the
 design names. The approved design wins over the registry's defaults.
+
+## Bars for a report
+
+The starter has two parts for this. Each bar is `{ label, value, says }`:
+```svelte
+import { TimeBars, TopBars } from '#lib/components/ui/bars/index.ts';
+
+<TimeBars label="Penjualan per jam" bars={hours.map((h) => ({ label: h.hour, value: h.total, says: rupiah(h.total) }))} />
+<TopBars label="Menu terlaris" bars={best.map((m) => ({ label: m.name, value: m.sold, says: `${m.sold}×` }))} />
+```
 
 ## Not these
 

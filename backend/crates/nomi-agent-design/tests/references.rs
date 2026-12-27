@@ -57,9 +57,6 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
         .await
         .unwrap();
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
-    for topic in ["sora-taste", "sora-craft", "styles-index"] {
-        log(pool, session_id, json!({"tool_name": "read_design_skill", "input": {"topic": topic}, "result": "# …", "is_error": false})).await;
-    }
     (session_id, user_id)
 }
 
@@ -132,20 +129,6 @@ async fn too_few_designs_to_go_round_do_not_hold_a_design_up(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_direction_with_references_is_not_drawn_from_a_taste_card_too(pool: PgPool) {
-    let (session_id, user_id) = chat(&pool).await;
-    let mut conn = pool.acquire().await.unwrap();
-    searched(&pool, session_id, 3, Ok(FOUND)).await;
-    let worker = Arc::new(KeepsPrompts::default());
-    let sora = DesignAgent::new().with_mcp_ops(site()).with_direction_worker(worker.clone());
-    let mut input = directions(picks());
-    input["directions"][0]["taste_card_slug"] = json!("warm-cream-payment-rail");
-
-    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", input).await.unwrap();
-    assert!(!worker.of("loud").contains("## Taste Card Reference"));
-}
-
-#[sqlx::test(migrations = "../../migrations")]
 async fn without_a_reference_site_nothing_changes(pool: PgPool) {
     let (session_id, user_id) = chat(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
@@ -173,7 +156,6 @@ async fn each_direction_is_drawn_from_its_own_references(pool: PgPool) {
     assert!(fog.contains("Edges that fade") && fog.contains("so the text feels near") && fog.contains("#DDE3E0"), "the opened notes are fuller: {fog}");
     for prompt in [&loud, &fog] {
         assert!(prompt.contains("never the design"), "{prompt}");
-        assert!(!prompt.contains("## Taste Card Reference"), "its own references replace the closest card");
         for private in ["Warkop Pagi", "Kabut", "kabut.example"] {
             assert!(!prompt.contains(private), "{private} stays out of the drawing");
         }
@@ -209,7 +191,6 @@ async fn sora_reads_how_to_look_at_references_for_as_long_as_she_can_use_them(po
 
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(rules), "{context}");
-    assert!(context.contains("# Sora's Taste") && !context.contains("# Taste Card:"), "the reference library takes the place of the Taste Cards");
     for said in [SORA_REFS, "list_categories", "search_refs", "open_ref", "make_moodboard", "Search in English", "warung", "never the person's name"] {
         assert!(rules.contains(said), "the rules say {said:?}");
     }

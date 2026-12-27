@@ -1544,7 +1544,7 @@
       }
     },
     "browse_reference": {
-      "description": "Inspect a public inspiration URL (SSRF-safe) and extract its palette hexes, CSS custom properties, Google Fonts, layout landmarks, and heading rhythm so you can distill structural craft into an original direction without copying third-party branding.",
+      "description": "Inspect a public inspiration URL (SSRF-safe) and extract its palette hexes, CSS custom properties, Google Fonts, layout landmarks, and heading rhythm so you can work from it in an original direction without copying third-party branding.",
       "input_schema": {
         "properties": {
           "url": {
@@ -2368,7 +2368,7 @@
       }
     },
     "generate_image": {
-      "description": "Make one image, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money and time, so keep to 1–3 signature hero/featured visuals per preview (never a separate image per list/menu row or QR code, and no variations to choose from). Write the prompt the way image-art-direction says (subject, lighting, lens/framing, palette matching the UI, clean negative space). The tool names the image _images/<file>: use exactly that path in a design, deck, video or asset of this chat.",
+      "description": "Make one image, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Make all the images of a preview in ONE single turn. It costs money and time, so keep to 1–3 per preview, with no variations to choose from. The tool names the image _images/<file>: use exactly that path in a design, deck, video or asset of this chat.",
       "input_schema": {
         "properties": {
           "aspect_ratio": {
@@ -2432,11 +2432,11 @@
       }
     },
     "generate_visual_directions": {
-      "description": "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type 'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps. When the screens show food, products, places or people, first read image-art-direction and make the photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos.",
+      "description": "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. Saves both the structured direction set and a side-by-side .pen canvas preview, repairs what is broken on each artboard, and attaches the overview screenshot. Use screen_type 'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps. When the screens show food, products, places or people, first make the photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos.",
       "input_schema": {
         "properties": {
           "directions": {
-            "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include taste_card_slug and inline pen JSON",
+            "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include inline pen JSON",
             "items": {
               "properties": {
                 "id": {
@@ -2491,10 +2491,6 @@
                   "type": "boolean"
                 },
                 "summary": {
-                  "type": "string"
-                },
-                "taste_card_slug": {
-                  "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used",
                   "type": "string"
                 },
                 "trade_offs": {
@@ -3606,7 +3602,7 @@
       }
     },
     "patch_preview": {
-      "description": "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after inspecting the rendered PNG, user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen and automatically attaches the updated overview PNG screenshot with layout and taste diagnostics inline.",
+      "description": "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after inspecting the rendered PNG, user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen and automatically attaches the updated overview PNG screenshot with layout diagnostics inline.",
       "input_schema": {
         "properties": {
           "ops": {
@@ -3906,15 +3902,15 @@
       }
     },
     "read_design_skill": {
-      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills, or search:<keywords> to find Taste References):\ntaste (4): sora-taste (the idea, 26 ways to build a design, 40 fonts), then Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, DS v4 precision) and taste-copywriting plain UI copy\nstyles (3): eight curated 2026 directions, starter token systems, and Local Taste Library (447 product cards + 168 named Internet Aesthetics via search:<keywords>)\ncanvas (3): OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)\ncomponents (1): Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)\ndecks (2): studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs\nvideo (2): Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (2): screen and document architecture for marketing websites and Indonesian business docs\n\nStart with:\n- sora-taste: Read first, before every other guide: Sora's taste. One idea from the brief carries the whole design, every choice needs a reason, and the details meet the standard of a designer with 5 to 10 years of experience. Holds 26 ways to build a design and 40 fonts with character.\n- sora-craft: Read after sora-taste: Nomi's unified craft rulebook blending Taste Skill 2.6.0, Impeccable, Interface Design, Emil Kowalski, Tactile Design, and DS v4 Interface Craft — 3-second opening clarity, Operate/Persuade/Read modes, building a palette from one colour, looks that need a reason, tactile layering, and collision-free .pen execution.\n- sora-critique: Unified render-as-evidence visual audit blending Taste Skill 2.6.0 (image-text, tracking, covered hit-test, 320px reflow, peer comparison), REA-Web ui-review rubric, Impeccable, Tactile Design, What-is-NOT-Slop restraint filter, Hard Refuse list, and surgical patch_preview moves.\n- styles-index: Eight 2026 visual archetypes with example grounds, accents and surface recipes, used to check that 2-4 directions are genuinely distinct after each has its own idea.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
+      "description": "Read one of your guides: how a canvas, a slide deck or a video works in Nomi. Read the one a step needs before you do it, and read it again when an older read was trimmed. There are:\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- decks-html-ppt: How an HTML slide deck works in Nomi: the runtime files under _runtime/html-ppt/, the slide markup, the 1920x1080 canvas, the themes that can be linked, and speaker notes.\n- video-composition: How a video works in Nomi for kind: video previews and MP4 export: the root element's data attributes, deterministic window.__nomiSeek(t_ms), CSS @keyframes or WAAPI, and the areas each app covers on the screen.",
       "input_schema": {
         "properties": {
           "reference": {
-            "description": "One of the skill's references, by name",
+            "description": "One of the guide's references, by name, when it names any",
             "type": "string"
           },
           "topic": {
-            "description": "A skill's name, index:<area> for an area's skills, or index for the areas",
+            "description": "A guide's name, or index for all of them",
             "type": "string"
           }
         },
@@ -3943,17 +3939,12 @@
       }
     },
     "read_guide": {
-      "description": "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, the design guide and (in SvelteKit or React) the components guide before writing any UI, and the database guide before adding a database. Guides: sveltekit: SvelteKit 3 + Svelte 5: full-stack apps (the default); design: How every project should look: taste, space and boxes, what never to do, how that is built in code, and what else is in the library (an approved design from Sora wins over it); components: Building the UI with shadcn-svelte (shadcn/ui in React): setup, theming from the design tokens, adding components without the CLI, and Sora's component names; database: Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay); relay: Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay); payments-id: Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in; staff-roles: Owner and cashier or other staff (projects on Relay): who may see and change what, kept in the data rules and not only hidden on the screen; own-data: Turning the menu photo, price list, Excel or CSV the person attached into the app's first real rows, and saying what couldn't be read; preview: How Nomi runs the project in the browser, and what can't run there; sandbox: How it differs when the project runs in a sandbox on Nomi's servers; react: React 19 + Vite single-page apps; vue: Vue 3 + Vite single-page apps; astro: Astro 7 content sites with Svelte islands. The design library you share with Sora opens here too: components-handoff, starter-systems, taste-references, sora-craft, sora-critique, sora-taste, taste-copywriting, templates-documents, templates-web. The design guide says when each of them helps; some hold more parts, opened with reference.",
+      "description": "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, (in SvelteKit or React) the components guide before writing any UI, and the database guide before adding a database. Guides: sveltekit: SvelteKit 3 + Svelte 5: full-stack apps (the default); components: Building the UI with shadcn-svelte (shadcn/ui in React): setup, theming from the design tokens, adding components without the CLI, and Sora's component names; database: Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay); relay: Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay); payments-id: Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in; staff-roles: Owner and cashier or other staff (projects on Relay): who may see and change what, kept in the data rules and not only hidden on the screen; own-data: Turning the menu photo, price list, Excel or CSV the person attached into the app's first real rows, and saying what couldn't be read; preview: How Nomi runs the project in the browser, and what can't run there; sandbox: How it differs when the project runs in a sandbox on Nomi's servers; react: React 19 + Vite single-page apps; vue: Vue 3 + Vite single-page apps; astro: Astro 7 content sites with Svelte islands.",
       "input_schema": {
         "properties": {
-          "reference": {
-            "description": "Only for the design library: one part of that guide by its name, or search:<words> in taste-references",
-            "type": "string"
-          },
           "topic": {
             "enum": [
               "sveltekit",
-              "design",
               "components",
               "database",
               "relay",
@@ -3964,16 +3955,7 @@
               "sandbox",
               "react",
               "vue",
-              "astro",
-              "components-handoff",
-              "starter-systems",
-              "taste-references",
-              "sora-craft",
-              "sora-critique",
-              "sora-taste",
-              "taste-copywriting",
-              "templates-documents",
-              "templates-web"
+              "astro"
             ],
             "type": "string"
           }
@@ -4249,7 +4231,7 @@
       }
     },
     "save_preview": {
-      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). For .pen previews, save_preview automatically renders and attaches the overview PNG screenshot together with layout and taste diagnostics inline so you can visually inspect immediately without an extra screenshot_preview round-trip. A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
+      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). For .pen previews, save_preview automatically renders and attaches the overview PNG screenshot together with layout diagnostics inline so you can visually inspect immediately without an extra screenshot_preview round-trip. A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
       "input_schema": {
         "properties": {
           "direction_id": {

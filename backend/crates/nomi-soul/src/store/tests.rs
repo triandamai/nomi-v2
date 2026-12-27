@@ -37,7 +37,7 @@ async fn a_prompt_saved_before_records_existed_moves_to_the_new_default() {
     assert_eq!(report.updated_defaults, 1);
     let sora = store.get(ids::DESIGN).unwrap();
     assert!(!sora.customized);
-    assert!(sora.doc.body.contains("taste-copywriting"));
+    assert!(sora.doc.body.contains("anything else you need from outside"));
     let on_disk = std::fs::read_to_string(dir.path().join("agents/design.md")).unwrap();
     assert_eq!(on_disk.trim(), seed(ids::DESIGN).trim());
 }
@@ -82,7 +82,7 @@ async fn a_prompt_an_admin_edited_is_left_alone() {
 
     assert_eq!(report.updated_defaults, 0);
     assert_eq!(store.body(ids::MONEY).as_deref(), Some("You are Dana, our way."));
-    assert!(!store.body(ids::DESIGN).unwrap().contains("taste-copywriting"), "an admin chose the older text");
+    assert!(!store.body(ids::DESIGN).unwrap().contains("anything else you need from outside"), "an admin chose the older text");
 }
 
 #[tokio::test]
@@ -179,8 +179,8 @@ mod in_shared_storage {
         let (store, report) = started_with(second.path(), Some(s3)).await;
 
         assert_eq!(report.updated_defaults, 1);
-        assert!(store.body(ids::DESIGN).unwrap().contains("taste-copywriting"));
-        assert!(bucket.text("souls/agents/design.md").contains("taste-copywriting"));
+        assert!(store.body(ids::DESIGN).unwrap().contains("anything else you need from outside"));
+        assert!(bucket.text("souls/agents/design.md").contains("anything else you need from outside"));
         assert_eq!(store.body(ids::MONEY).as_deref(), Some("You are Dana, our way."));
     }
 
@@ -212,7 +212,7 @@ mod in_shared_storage {
         let (store, report) = started_with(elsewhere.path(), Some(s3)).await;
 
         assert_eq!(report.updated_defaults, 0);
-        assert!(!store.body(ids::DESIGN).unwrap().contains("taste-copywriting"), "an admin chose the older text");
+        assert!(!store.body(ids::DESIGN).unwrap().contains("anything else you need from outside"), "an admin chose the older text");
         assert!(!bucket.objects.lock().unwrap().keys().any(|key| key.ends_with(".defaults/agents/money.txt")));
     }
 
