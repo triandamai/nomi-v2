@@ -62,3 +62,18 @@ describe('canPublish when the founder or CTO publishes', () => {
 	it('still needs approvals for anyone else', () => expect(canPublish(byAzdi, 'abc', leaders, 'brama@nomi.build')).toBe('Needs approvals from the founder or CTO and from a co-founder.'));
 	it('still needs both variables set', () => expect(canPublish(byAzdi, 'abc', { ...leaders, ctoEmail: '' }, 'mario@nomi.build')).toBe('Set DESK_CTO_EMAIL on the server to publish to production.'));
 });
+
+describe('canPublish with several CTOs', () => {
+	const several: Leaders = { ...leaders, ctoEmail: 'Trian@nomi.build, azdi@nomi.build,' };
+	it('lets every CTO publish without approvals', () => {
+		expect(canPublish(byBrama, 'abc', several, 'trian@nomi.build')).toBeNull();
+		expect(canPublish(byBrama, 'abc', several, 'AZDI@nomi.build')).toBeNull();
+	});
+	it('takes any CTO and a co-founder', () => expect(canPublish({ ...base, createdBy: 4, createdByEmail: 'alfi@nomi.build', approvals: [azdi, brama] }, 'abc', several)).toBeNull());
+	it('still needs approvals for anyone else', () => expect(canPublish(byBrama, 'abc', several, 'alfi@nomi.build')).toBe('Needs approvals from the founder or CTO and from a co-founder.'));
+	it('never takes the whole list or part of an email for a person', () => {
+		expect(canPublish(byBrama, 'abc', several, several.ctoEmail)).not.toBeNull();
+		expect(canPublish(byBrama, 'abc', several, 'di@nomi.build')).not.toBeNull();
+	});
+	it('counts a list without any email as not set', () => expect(canPublish(byAzdi, 'abc', { ...leaders, ctoEmail: ' , ' }, 'mario@nomi.build')).toBe('Set DESK_CTO_EMAIL on the server to publish to production.'));
+});
