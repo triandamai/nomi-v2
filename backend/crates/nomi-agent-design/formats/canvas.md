@@ -1,12 +1,6 @@
----
-name: pen-format
-description: "Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits."
-license: "Written for Nomi"
-source: "@open-pencil/pen 0.16 and Nomi design_artifact.rs"
----
-# The Canvas Format (.pen)
+# The canvas format (.pen)
 
-Read this before your first `save_preview` for `kind: design` or `kind: asset`. Write only documented properties; unknown keys (`background`, `bg`, `color` on frames) silently draw nothing.
+For `kind: design` and `kind: asset`. Write only documented properties; unknown keys (`background`, `bg`, `color` on frames) silently draw nothing.
 
 ## Document Schema
 ```json
@@ -34,7 +28,7 @@ Every node requires `"type"` and `"id"` (unique lowercase letters, digits, dashe
 | `"ellipse"` | Circle or oval (avatar, status dot) | `fill`, `stroke` |
 | `"text"` | Text run or paragraph | `content`, `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `textAlign`, `textAlignVertical`, `textGrowth`, `fill` |
 | `"path"` | Vector SVG icon or logo mark | `geometry` (SVG path string), `fill`, `stroke` |
-| `"icon"` | Built-in 24×24 Lucide stroke icon (`arrow-right`, `check`, `search`, `menu`, `shopping-bag`, `star`, `clock`, `sparkles`, …) | `icon`, `fill`/`stroke`, `strokeWidth` |
+| `"icon"` | Built-in 24×24 Lucide stroke icon (`arrow-right`, `check`, `search`, `menu`, `shopping-bag`, `star`, `clock`, …) | `icon`, `fill`/`stroke`, `strokeWidth` |
 | `"ref"` | Instance of a `reusable: true` component frame | `ref` (component id), `descendants` (child overrides) |
 
 Standard Lucide names also work on `icon_font`; unknown icon names still need a raw `"path"` node (`stroke` with `cap: "round"`, `join: "round"`, no `fill`).
@@ -62,7 +56,7 @@ Standard Lucide names also work on `icon_font`; unknown icon names still need a 
 - Set `"textGrowth": "fixed-width"` and explicit `width` (`"fill_container"` or px) on every paragraph so text wraps cleanly; add `textOverflow: "ellipsis" | "clip"` + `maxLines` to clamp titles; set `tabularNums: true` on prices, metrics, and counters.
 - On button, pill, and badge labels, set `"textAlign": "center"` and `"width": "fit_content"` (inside a `"layout": "horizontal"`, `"justifyContent": "center"`, `"alignItems": "center"` container) for zero left bias; pair multi-line KPI/metric containers with `"height": "fit_content"`.
 - `fontFamily`: Google Font name or `"$font-…"`.
-- `lineHeight`: `< 5` is a multiplier (`1.1` display, `1.5` body); `>= 5` is px.
+- `lineHeight`: `< 5` is a multiplier; `>= 5` is px.
 - `fill` sets the text color.
 
 ## Themes & Reusable Components

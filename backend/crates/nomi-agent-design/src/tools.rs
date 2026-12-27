@@ -110,15 +110,15 @@ impl Tool for ReadDesignSkill {
         ToolDefinition {
             name: READ_DESIGN_SKILL.to_string(),
             description: format!(
-                "Read one of your guides: how a canvas, a slide deck or a video works in Nomi. Read the one a step needs \
-                 before you do it, and read it again when an older read was trimmed. There are:\n{}",
+                "Read one of your design skills. Read the one a step needs before you do it, and read it again when an \
+                 older read was trimmed. There are:\n{}",
                 crate::library::tool_index()
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "topic": {"type": "string", "description": "A guide's name, or index for all of them"},
-                    "reference": {"type": "string", "description": "One of the guide's references, by name, when it names any"}
+                    "topic": {"type": "string", "description": "A skill's name, or index for all of them"},
+                    "reference": {"type": "string", "description": "One of the skill's references, by name, when it names any"}
                 },
                 "required": ["topic"]
             }),
@@ -130,7 +130,7 @@ impl Tool for ReadDesignSkill {
     }
 
     fn keywords(&self) -> &'static [&'static str] {
-        &["design", "canvas", "deck", "video", "guide"]
+        &["design", "skill", "guide"]
     }
 
     async fn execute(&self, _conn: &mut PoolConnection<Postgres>, _ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
@@ -1006,7 +1006,7 @@ impl Tool for SavePreview {
             name: SAVE_PREVIEW.to_string(),
             description: format!(
                 "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph ({PEN_ENTRY}) \
-                 as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. \
+                 as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html in the slide deck or video format. \
                  For {PEN_ENTRY} v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen \
                  with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across \
                  screens that share the element) — then append every extra screen (mobile, secondary views) via {PATCH_PREVIEW} (op: \"insert\", parent_id: \"root\"). \
@@ -1036,7 +1036,6 @@ impl Tool for SavePreview {
         if !design && input.get("direction_id").and_then(Value::as_str).is_none_or(|id| id.trim().is_empty()) {
             input["direction_id"] = Value::String(kind.name().to_string());
         }
-        crate::reading::check(&mut **conn, session_id, kind).await?;
         let sent = design_artifact::parse_file_list(&input)?;
         let remove = design_artifact::removals(&input)?;
         let finished = input.get("finished").and_then(Value::as_bool).unwrap_or(true);
@@ -2212,8 +2211,7 @@ pub fn own_tools(
     images: &Option<Vec<Maker>>,
     direction_worker: &crate::directions_engine::SharedDirectionWorker,
 ) -> Vec<Box<dyn Tool>> {
-    vec![
-        Box::new(ReadDesignSkill),
+    let mut own: Vec<Box<dyn Tool>> = vec![
         Box::new(BrowseReference),
         Box::new(GenerateImage { makers: images.clone() }),
         Box::new(ProposeDirections { mcp: mcp.clone() }),
@@ -2227,7 +2225,11 @@ pub fn own_tools(
         Box::new(ReviewBuild { source: source.clone() }),
         Box::new(ListConnectedTools { mcp: mcp.clone() }),
         Box::new(UseConnectedTool { mcp: mcp.clone() }),
-    ]
+    ];
+    if !crate::library::LIBRARY.is_empty() {
+        own.insert(0, Box::new(ReadDesignSkill));
+    }
+    own
 }
 
 #[cfg(test)]
@@ -2680,7 +2682,7 @@ pub(crate) mod tests {
         let source: SharedProjectSource = std::sync::Arc::new(nomi_agent_core::design_review::NoProjectSource);
         let worker: crate::directions_engine::SharedDirectionWorker = std::sync::Arc::new(crate::directions_engine::NoDirectionWorker);
         let tools = own_tools(&mcp, &publisher, &source, &None, &worker);
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 13);
         for tool in &tools {
             assert_eq!(tool.group(), GROUP);
             assert!(!tool.keywords().is_empty());

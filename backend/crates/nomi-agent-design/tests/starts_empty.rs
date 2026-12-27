@@ -1,8 +1,8 @@
-use nomi_agent_core::design_artifact::Kind;
 use nomi_agent_core::design_directions::{Colour, Direction, Typography};
+use nomi_agent_core::SubAgent;
 use nomi_agent_design::directions_engine::{drawing_briefs, looking_prompts, measured_problems, DirectionsJob, ScreenType};
 use nomi_agent_design::library::LIBRARY;
-use nomi_agent_design::reading::required;
+use nomi_agent_design::{stage_rules, DesignAgent};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -26,18 +26,19 @@ fn direction() -> Direction {
 }
 
 #[test]
-fn sora_keeps_only_the_guides_that_say_how_her_formats_work() {
-    let names: Vec<&str> = LIBRARY.iter().map(|skill| skill.name).collect();
-    assert_eq!(names, ["pen-format", "decks-html-ppt", "video-composition"]);
-    assert!(LIBRARY.iter().all(|skill| skill.references.is_empty()), "no example screens to copy from");
-}
-
-#[test]
-fn a_preview_asks_only_for_the_guide_of_its_format() {
-    assert_eq!(required(Kind::Design), "pen-format");
-    assert_eq!(required(Kind::Asset), "pen-format");
-    assert_eq!(required(Kind::Deck), "decks-html-ppt");
-    assert_eq!(required(Kind::Video), "video-composition");
+fn sora_has_no_design_skill_and_is_never_sent_to_read_one() {
+    let sora = DesignAgent::new();
+    assert_eq!(LIBRARY.len(), 0);
+    assert!(sora.tools().iter().all(|tool| tool.name != "read_design_skill"));
+    let mut told = vec![sora.system_prompt().into_owned()];
+    told.extend(stage_rules(true, true, true, false));
+    told.extend(stage_rules(false, false, false, true));
+    told.extend(sora.tools().into_iter().map(|tool| tool.description));
+    for text in told {
+        for skill in ["read_design_skill", "pen-format", "decks-html-ppt", "video-composition", "deck or video skills"] {
+            assert!(!text.contains(skill), "{skill} is still in: {text}");
+        }
+    }
 }
 
 #[test]
@@ -63,7 +64,7 @@ fn a_design_is_drawn_and_looked_at_without_design_rules() {
             assert!(!told.contains(rule), "{rule:?} is still in: {told}");
         }
     }
-    assert!(brief.system.contains("The Canvas Format") && brief.prompt.contains("The oven is the clock of the street."));
+    assert!(brief.system.contains("The canvas format") && brief.prompt.contains("The oven is the clock of the street."));
 }
 
 #[test]

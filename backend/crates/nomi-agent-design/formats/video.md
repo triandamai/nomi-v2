@@ -1,12 +1,6 @@
----
-name: video-composition
-description: "How a video works in Nomi for kind: video previews and MP4 export: the root element's data attributes, deterministic window.__nomiSeek(t_ms), CSS @keyframes or WAAPI, and the areas each app covers on the screen."
-license: "Written for Nomi"
-source: "Nomi Design Library and backend/crates/nomi-render/src/video.rs"
----
-# Video Composition (Nomi Runtime)
+# The video format
 
-Read this before every `save_preview` with `kind: "video"`. Nomi renders the HTML composition frame by frame in headless Chromium and encodes it to MP4 with `ffmpeg`.
+For `kind: "video"`. Nomi renders the HTML composition frame by frame in headless Chromium and encodes it to MP4 with `ffmpeg`.
 
 ## Runtime contract
 1. **One self-contained `index.html`** (inline `<style>` and `<script>`) with a root element that has `data-composition-id`, `data-start="0"`, `data-width`, `data-height` and `data-duration` in seconds, e.g. `data-composition-id="main" data-start="0" data-width="1080" data-height="1920" data-duration="12"`. `save_preview` rejects a video without them.

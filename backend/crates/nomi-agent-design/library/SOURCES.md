@@ -1,15 +1,14 @@
-# Where Sora's design library comes from
+# Sora's design skills, and where they come from
 
-The library holds only the guides that say how her formats work. This file isn't served to Sora
-(`read_design_skill` reads only `<area>/<skill>/SKILL.md`); it records each source and its licence.
-Keep it up to date when a guide is added or changed.
+She has none at the moment. A new one is a folder here, `<area>/<skill>/SKILL.md`: it is compiled in and offered to
+her by itself. Add a row for each with its source and licence. This file isn't served to Sora.
 
-| Folder / topic | Source | Version read | Licence | How we use it |
+| What | Source | Version read | Licence | How we use it |
 |---|---|---|---|---|
-| `canvas/pen-format` | `@open-pencil/pen` 0.16 (what the Design Studio parses) and Nomi's own `design_artifact.rs` | 0.16.0 | Written for Nomi | The canvas format |
-| `decks/decks-html-ppt` | [lewislulu/html-ppt-skill](https://github.com/lewislulu/html-ppt-skill) | `fd16290` | MIT, Copyright (c) 2026 lewis | Adapted; runtime notes consolidated into `decks-html-ppt`, and runtime assets served with this notice |
+| `../formats/canvas.md` | `@open-pencil/pen` 0.16 (what the Design Studio parses) and Nomi's own `design_artifact.rs` | 0.16.0 | Written for Nomi | How the canvas file works |
+| `../formats/deck.md` | [lewislulu/html-ppt-skill](https://github.com/lewislulu/html-ppt-skill) | `fd16290` | MIT, Copyright (c) 2026 lewis | Adapted: how a slide deck works |
 | Deck runtime (`backend/crates/nomi-agent-core/assets/deck-runtime/html-ppt/`: runtime.js, base.css, animations.css, 10 curated themes) | [lewislulu/html-ppt-skill](https://github.com/lewislulu/html-ppt-skill) `fd16290` | `fd16290` | MIT, Copyright (c) 2026 lewis; its LICENSE is served and published with every deck | Runtime copied unchanged, plus Nomi's `nomi-bridge.css` and 10 curated studio themes; served beside each preview under `_runtime/html-ppt/` |
-| `video/video-composition` | Nomi's own renderer, `backend/crates/nomi-render/src/video.rs` | Dec 2026 | Written for Nomi | How a video composition is played and exported |
+| `../formats/video.md` | Nomi's own renderer, `backend/crates/nomi-render/src/video.rs` | Dec 2026 | Written for Nomi | How a video is played and exported |
 
 ## The MIT notice
 

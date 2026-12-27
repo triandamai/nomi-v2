@@ -6,8 +6,7 @@
     "vertical": "indonesian-cafe-pos",
     "fast": true,
     "indonesian": true,
-    "prompt": "Desainin aplikasi kasir (POS) untuk kedai kopi kami 'Kopi Teduh' di Bandung. Light mode bersih dan cepat dipakai barista: kategori menu (Kopi, Non-Kopi, Pastry), daftar item dengan foto & harga Rupiah, keranjang pesanan di kanan dengan pembayaran QRIS/Tunai, plus tampilan mobile untuk owner cek omzet harian.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Desainin aplikasi kasir (POS) untuk kedai kopi kami 'Kopi Teduh' di Bandung. Light mode bersih dan cepat dipakai barista: kategori menu (Kopi, Non-Kopi, Pastry), daftar item dengan foto & harga Rupiah, keranjang pesanan di kanan dengan pembayaran QRIS/Tunai, plus tampilan mobile untuk owner cek omzet harian."
   },
   {
     "id": "APP-02",
@@ -16,8 +15,7 @@
     "vertical": "developer-saas-observability",
     "fast": true,
     "indonesian": false,
-    "prompt": "Design a dark-mode observability & API billing dashboard for 'Layar', a Jakarta cloud infrastructure startup. Needs crisp neutral dark surfaces (no neon), real-time latency/error KPIs, request volume chart, recent deployments table, and empty/error states.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Design a dark-mode observability & API billing dashboard for 'Layar', a Jakarta cloud infrastructure startup. Needs crisp neutral dark surfaces (no neon), real-time latency/error KPIs, request volume chart, recent deployments table, and empty/error states."
   },
   {
     "id": "APP-03",
@@ -26,8 +24,7 @@
     "vertical": "indonesian-editorial-roastery",
     "fast": false,
     "indonesian": true,
-    "prompt": "Bikinin website profil & pemesanan ruang untuk 'Senja Roastery' di Kemang, Jakarta Selatan. Mau nuansa warm editorial yang berkelas (bukan template generic), tampilkan signature beans, cerita roastery, lokasi & jam buka, dan reservasi cupping session.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Bikinin website profil & pemesanan ruang untuk 'Senja Roastery' di Kemang, Jakarta Selatan. Mau nuansa warm editorial yang berkelas (bukan template generic), tampilkan signature beans, cerita roastery, lokasi & jam buka, dan reservasi cupping session."
   },
   {
     "id": "APP-04",
@@ -36,8 +33,7 @@
     "vertical": "consumer-mobile-fintech",
     "fast": false,
     "indonesian": true,
-    "prompt": "Desainin aplikasi mobile (390px) untuk 'Patungan', app patungan tagihan & kas grup anak muda Indonesia. Layar Home saldo & grup aktif, layar detail split bill makan malam di Blok M dengan status sudah/belum bayar, dan layar kosong untuk grup baru.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Desainin aplikasi mobile (390px) untuk 'Patungan', app patungan tagihan & kas grup anak muda Indonesia. Layar Home saldo & grup aktif, layar detail split bill makan malam di Blok M dengan status sudah/belum bayar, dan layar kosong untuk grup baru."
   },
   {
     "id": "APP-05",
@@ -46,8 +42,7 @@
     "vertical": "dental-clinic-booking",
     "fast": false,
     "indonesian": false,
-    "prompt": "Design a clean appointment booking web app for 'Klinik Gigi Rapi' in Surabaya. Service catalog with transparent Rupiah pricing, doctor selection with real availability slots, and booking confirmation state.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Design a clean appointment booking web app for 'Klinik Gigi Rapi' in Surabaya. Service catalog with transparent Rupiah pricing, doctor selection with real availability slots, and booking confirmation state."
   },
   {
     "id": "APP-06",
@@ -56,8 +51,7 @@
     "vertical": "artisan-ecommerce-pdp",
     "fast": false,
     "indonesian": true,
-    "prompt": "Desainin halaman produk (PDP) untuk brand tas kulit lokal Bandung 'Karya Kulit' — produk Weekender Bag Rp 1.850.000. Fokus ke fotografi produk, pemilihan warna, spesifikasi bahan, ulasan pembeli nyata, dan tombol beli yang tegas tanpa berantakan.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Desainin halaman produk (PDP) untuk brand tas kulit lokal Bandung 'Karya Kulit' — produk Weekender Bag Rp 1.850.000. Fokus ke fotografi produk, pemilihan warna, spesifikasi bahan, ulasan pembeli nyata, dan tombol beli yang tegas tanpa berantakan."
   },
   {
     "id": "REA-01",
@@ -66,8 +60,7 @@
     "vertical": "fintech-saas-reverse-engineer",
     "fast": false,
     "indonesian": false,
-    "prompt": "Recreate https://stripe.com as an accurate .pen canvas using browse_reference and reverse-engineer-web, tagging Observed/Inferred/Substituted tokens and landmarks for desktop (1440px) and mobile (390px) without inventing an unrequested redesign.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Recreate https://stripe.com as an accurate .pen canvas using browse_reference, tagging Observed/Inferred/Substituted tokens and landmarks for desktop (1440px) and mobile (390px) without inventing an unrequested redesign."
   },
   {
     "id": "DECK-01",
@@ -76,8 +69,7 @@
     "vertical": "cold-chain-logistics-pitch",
     "fast": true,
     "indonesian": true,
-    "prompt": "Buatin pitch deck 8 slide untuk seed fundraising 'KirimCepat', platform logistik cold-chain UMKM kuliner Indonesia. Target raise $1.5M. Sertakan problem, solusi, traksi (GMV Rp 4,2M/bulan, 380 merchant aktif), model bisnis, kompetitor, tim, dan penggunaan dana.",
-    "expected_skills": ["decks-html-ppt"]
+    "prompt": "Buatin pitch deck 8 slide untuk seed fundraising 'KirimCepat', platform logistik cold-chain UMKM kuliner Indonesia. Target raise $1.5M. Sertakan problem, solusi, traksi (GMV Rp 4,2M/bulan, 380 merchant aktif), model bisnis, kompetitor, tim, dan penggunaan dana."
   },
   {
     "id": "DECK-02",
@@ -86,8 +78,7 @@
     "vertical": "matcha-franchise-proposal",
     "fast": true,
     "indonesian": true,
-    "prompt": "Bikinin presentasi proposal kemitraan 7 slide untuk 'Matcha Karsa', brand matcha bar modern di Jakarta. Nuansa hangat, editorial, estetik — tampilkan konsep brand, menu unggulan, paket investasi Rp 350jt, proyeksi BEP 14 bulan, dan langkah bergabung.",
-    "expected_skills": ["decks-html-ppt"]
+    "prompt": "Bikinin presentasi proposal kemitraan 7 slide untuk 'Matcha Karsa', brand matcha bar modern di Jakarta. Nuansa hangat, editorial, estetik — tampilkan konsep brand, menu unggulan, paket investasi Rp 350jt, proyeksi BEP 14 bulan, dan langkah bergabung."
   },
   {
     "id": "DECK-03",
@@ -96,8 +87,7 @@
     "vertical": "b2b-saas-qbr",
     "fast": false,
     "indonesian": false,
-    "prompt": "Create a crisp 7-slide Q3 2026 executive QBR deck for a B2B SaaS company ('NusaHR', 1,240 SME clients, Rp 1,8M MRR, 94% net retention). Emphasize clean KPI hierarchy, churn root-cause table, and Q4 roadmap.",
-    "expected_skills": ["decks-html-ppt"]
+    "prompt": "Create a crisp 7-slide Q3 2026 executive QBR deck for a B2B SaaS company ('NusaHR', 1,240 SME clients, Rp 1,8M MRR, 94% net retention). Emphasize clean KPI hierarchy, churn root-cause table, and Q4 roadmap."
   },
   {
     "id": "DECK-04",
@@ -106,8 +96,7 @@
     "vertical": "developer-keynote-launch",
     "fast": false,
     "indonesian": true,
-    "prompt": "Buatin keynote launch deck 6 slide bertema dark mode elegan untuk rilis 'Nomi 2.0' — AI app builder untuk kreator & UMKM Indonesia. Satu ide besar per slide, tipografi kuat, minim teks.",
-    "expected_skills": ["decks-html-ppt"]
+    "prompt": "Buatin keynote launch deck 6 slide bertema dark mode elegan untuk rilis 'Nomi 2.0' — AI app builder untuk kreator & UMKM Indonesia. Satu ide besar per slide, tipografi kuat, minim teks."
   },
   {
     "id": "VID-01",
@@ -116,8 +105,7 @@
     "vertical": "coffee-reels-promo",
     "fast": true,
     "indonesian": true,
-    "prompt": "Buatin video promo vertikal 9:16 (12 detik) untuk Instagram Reels peluncuran menu musiman 'Es Kopi Gula Aren Oat' Rp 34.000 dari Kopi Teduh. Hook cepat 2 detik pertama, teks aman dari UI Reels, transisi mulus, diakhiri promo grand opening di Jl. Braga Bandung.",
-    "expected_skills": ["video-composition"]
+    "prompt": "Buatin video promo vertikal 9:16 (12 detik) untuk Instagram Reels peluncuran menu musiman 'Es Kopi Gula Aren Oat' Rp 34.000 dari Kopi Teduh. Hook cepat 2 detik pertama, teks aman dari UI Reels, transisi mulus, diakhiri promo grand opening di Jl. Braga Bandung."
   },
   {
     "id": "VID-02",
@@ -126,8 +114,7 @@
     "vertical": "saas-feature-launch-video",
     "fast": false,
     "indonesian": false,
-    "prompt": "Create a 15-second 16:9 product launch video for 'Layar Logs' — instant live log filtering for Indonesian engineering teams. Crisp dark UI reveal, bold kinetic typography beats, and clean CTA end card.",
-    "expected_skills": ["video-composition"]
+    "prompt": "Create a 15-second 16:9 product launch video for 'Layar Logs' — instant live log filtering for Indonesian engineering teams. Crisp dark UI reveal, bold kinetic typography beats, and clean CTA end card."
   },
   {
     "id": "VID-03",
@@ -136,8 +123,7 @@
     "vertical": "artisan-flash-sale-ad",
     "fast": false,
     "indonesian": true,
-    "prompt": "Buatin video iklan persegi 1:1 (10 detik) untuk promo gajian 'Karya Kulit' — diskon 20% dompet & cardholder kulit asli, 25-30 Jul 2026. Estetik hangat, bukan gaya diskon pasar murah.",
-    "expected_skills": ["video-composition"]
+    "prompt": "Buatin video iklan persegi 1:1 (10 detik) untuk promo gajian 'Karya Kulit' — diskon 20% dompet & cardholder kulit asli, 25-30 Jul 2026. Estetik hangat, bukan gaya diskon pasar murah."
   },
   {
     "id": "VID-04",
@@ -146,8 +132,7 @@
     "vertical": "architectural-logo-sting",
     "fast": false,
     "indonesian": false,
-    "prompt": "Create a sleek 5-second kinetic typography brand intro sting for 'Atelier Nusa — Architectural Studio Jakarta'. Minimal monochrome motion with crisp easing.",
-    "expected_skills": ["video-composition"]
+    "prompt": "Create a sleek 5-second kinetic typography brand intro sting for 'Atelier Nusa — Architectural Studio Jakarta'. Minimal monochrome motion with crisp easing."
   },
   {
     "id": "ASSET-01",
@@ -156,8 +141,7 @@
     "vertical": "coffee-ig-carousel",
     "fast": true,
     "indonesian": true,
-    "prompt": "Desainin 3 slide Instagram Carousel (4:5, 1080x1350) untuk 'Kopi Teduh' berjudul 'Kenapa Kopi Manual Brew Rasanya Lebih Bersih?'. Slide 1 cover editorial kuat dengan foto kopi, Slide 2 tiga faktor utama (gilingan, suhu 92°C, rasio 1:15), Slide 3 ajakan mampir ke kedai.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Desainin 3 slide Instagram Carousel (4:5, 1080x1350) untuk 'Kopi Teduh' berjudul 'Kenapa Kopi Manual Brew Rasanya Lebih Bersih?'. Slide 1 cover editorial kuat dengan foto kopi, Slide 2 tiga faktor utama (gilingan, suhu 92°C, rasio 1:15), Slide 3 ajakan mampir ke kedai."
   },
   {
     "id": "ASSET-02",
@@ -166,8 +150,7 @@
     "vertical": "swiss-event-poster",
     "fast": false,
     "indonesian": true,
-    "prompt": "Desainin poster acara 'Jakarta Design & Builders Night' — Sabtu, 26 Jul 2026, 18.30 WIB di M Bloc Space. Gaya Swiss editorial modern, hirarki tanggal/lokasi jelas, QR/link daftar rapi.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Desainin poster acara 'Jakarta Design & Builders Night' — Sabtu, 26 Jul 2026, 18.30 WIB di M Bloc Space. Gaya Swiss editorial modern, hirarki tanggal/lokasi jelas, QR/link daftar rapi."
   },
   {
     "id": "ASSET-03",
@@ -176,8 +159,7 @@
     "vertical": "marketplace-product-hero",
     "fast": false,
     "indonesian": true,
-    "prompt": "Bikinin gambar hero produk 1:1 untuk marketplace Tokopedia: 'Biji Kopi Arabika Gayo Natural 250g — Rp 115.000' oleh Senja Roastery. Bersih, premium, foto produk menonjol, badge tasting notes rapi tanpa stiker diskon norak.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Bikinin gambar hero produk 1:1 untuk marketplace Tokopedia: 'Biji Kopi Arabika Gayo Natural 250g — Rp 115.000' oleh Senja Roastery. Bersih, premium, foto produk menonjol, badge tasting notes rapi tanpa stiker diskon norak."
   },
   {
     "id": "ASSET-04",
@@ -186,8 +168,7 @@
     "vertical": "developer-social-announcement",
     "fast": false,
     "indonesian": false,
-    "prompt": "Design a crisp 16:9 X/LinkedIn announcement card for Nomi: 'Export Your Full Repo Anytime — Zero Lock-In'. Dark neutral surface, clean UI preview graphic, sharp typography.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Design a crisp 16:9 X/LinkedIn announcement card for Nomi: 'Export Your Full Repo Anytime — Zero Lock-In'. Dark neutral surface, clean UI preview graphic, sharp typography."
   },
   {
     "id": "HANDOFF-01",
@@ -196,7 +177,6 @@
     "vertical": "design-system-handoff",
     "fast": false,
     "indonesian": false,
-    "prompt": "Produce a complete .pen -> Koda handoff Package for an approved multi-step fintech onboarding flow with typed primitive/composite specs, semantic CSS tokens, 3-layer motion table, and verify built frontend files with scan_build_adherence.",
-    "expected_skills": ["pen-format"]
+    "prompt": "Produce a complete .pen -> Koda handoff Package for an approved multi-step fintech onboarding flow with typed primitive/composite specs, semantic CSS tokens, 3-layer motion table, and verify built frontend files with scan_build_adherence."
   }
 ]

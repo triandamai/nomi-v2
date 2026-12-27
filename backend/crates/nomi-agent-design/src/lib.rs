@@ -5,12 +5,12 @@ pub mod board_edits;
 pub mod directions_engine;
 pub mod first_set;
 pub mod fonts;
+pub mod formats;
 pub mod handoff;
 pub mod icons;
 pub mod library;
 pub mod live_drawing;
 pub mod palette_swap;
-pub mod reading;
 pub mod references;
 pub mod reference_browser;
 pub mod render;
@@ -230,9 +230,6 @@ impl SubAgent for DesignAgent {
         Some(format!("Use {} on {}", text("tool")?, text("server")?))
     }
 
-    /// The rules for the steps this chat has reached (`stage_rules`), then the chat's newest design
-    /// brief, when Rena saved one, the directions already proposed, the preview built last, the
-    /// feedback still waiting on a new version and what the person approved.
     async fn domain_context(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -311,7 +308,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, reference_rules, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(formats::all()), rules, reference_rules, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -445,7 +442,7 @@ mod tests {
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
         let sora = DesignAgent::new();
         let names: Vec<String> = sora.tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert_eq!(names, [tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
         assert!(!sora.tool_needs_approval(tools::GENERATE_VISUAL_DIRECTIONS), "visual direction exploration needs no approval card");
         assert!(!sora.tool_needs_approval(tools::BROWSE_REFERENCE), "SSRF-safe read-only reference inspection needs no approval card");
         assert!(sora.uses_design_memory(), "Sora recalls verified design RAG memory");
@@ -470,27 +467,16 @@ mod tests {
     }
 
     #[test]
-    fn sora_reads_her_guides_without_asking() {
-        let sora = DesignAgent::new();
-        assert!(!sora.tool_needs_approval(tools::READ_DESIGN_SKILL), "reading a guide changes nothing");
-        let tool = sora.tools().into_iter().find(|t| t.name == tools::READ_DESIGN_SKILL).unwrap();
-        assert!(tool.description.contains(&library::tool_index()), "the tool lists every guide");
-        assert!(tool.input_schema["properties"]["reference"].is_object(), "she can read one reference of a guide");
-    }
-
-    #[test]
-    fn sora_reads_the_canvas_format_before_drawing() {
+    fn sora_starts_from_an_idea_and_checks_what_she_drew() {
         let core = DesignAgent::new().system_prompt();
         assert!(core.contains("its idea in one sentence"), "each direction starts from an idea: {core}");
-        for said in ["read_design_skill", "pen-format", "screenshot_preview"] {
-            assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
-        }
+        assert!(DESIGN_PREVIEW_RULES.contains("screenshot_preview"), "she looks at what she drew");
     }
 
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
         let rules = DESIGN_MEDIA_RULES;
-        for said in ["kind", "deck", "decks-html-ppt", "video", "video-composition", "__nomiSeek", "@keyframes", "pen-format"] {
+        for said in ["kind", "deck", "video", "poster", "__nomiSeek", "@keyframes"] {
             assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");

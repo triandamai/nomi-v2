@@ -1,12 +1,6 @@
----
-name: decks-html-ppt
-description: "How an HTML slide deck works in Nomi: the runtime files under _runtime/html-ppt/, the slide markup, the 1920x1080 canvas, the themes that can be linked, and speaker notes."
-license: "MIT (adapted from lewislulu/html-ppt-skill for Nomi)"
-source: "Nomi Design Library (adapted from github.com/lewislulu/html-ppt-skill)"
----
-# HTML Slide Decks (`_runtime/html-ppt/`)
+# The slide deck format (`_runtime/html-ppt/`)
 
-Read this before calling `save_preview` with `kind: "deck"`. Link the runtime by these exact paths, relative to `index.html`; never copy or inline its source.
+For `kind: "deck"`. Link the runtime by these exact paths, relative to `index.html`; never copy or inline its source.
 
 ## Runtime files
 - `_runtime/html-ppt/base.css` (`1920x1080` fixed canvas, `--deck-scale`, layout utilities, print rules)

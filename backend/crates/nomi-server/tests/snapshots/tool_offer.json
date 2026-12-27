@@ -321,7 +321,6 @@
         ]
       },
       "own": [
-        "read_design_skill",
         "browse_reference",
         "generate_image",
         "propose_directions",
@@ -345,7 +344,6 @@
         "list_connected_tools": false,
         "patch_preview": false,
         "propose_directions": false,
-        "read_design_skill": false,
         "read_preview": false,
         "review_build": false,
         "save_preview": false,
@@ -3901,25 +3899,6 @@
         "type": "object"
       }
     },
-    "read_design_skill": {
-      "description": "Read one of your guides: how a canvas, a slide deck or a video works in Nomi. Read the one a step needs before you do it, and read it again when an older read was trimmed. There are:\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- decks-html-ppt: How an HTML slide deck works in Nomi: the runtime files under _runtime/html-ppt/, the slide markup, the 1920x1080 canvas, the themes that can be linked, and speaker notes.\n- video-composition: How a video works in Nomi for kind: video previews and MP4 export: the root element's data attributes, deterministic window.__nomiSeek(t_ms), CSS @keyframes or WAAPI, and the areas each app covers on the screen.",
-      "input_schema": {
-        "properties": {
-          "reference": {
-            "description": "One of the guide's references, by name, when it names any",
-            "type": "string"
-          },
-          "topic": {
-            "description": "A guide's name, or index for all of them",
-            "type": "string"
-          }
-        },
-        "required": [
-          "topic"
-        ],
-        "type": "object"
-      }
-    },
     "read_file": {
       "description": "Read the current content of a file in the project.",
       "input_schema": {
@@ -3939,13 +3918,12 @@
       }
     },
     "read_guide": {
-      "description": "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, (in SvelteKit or React) the components guide before writing any UI, and the database guide before adding a database. Guides: sveltekit: SvelteKit 3 + Svelte 5: full-stack apps (the default); components: Building the UI with shadcn-svelte (shadcn/ui in React): setup, theming from the design tokens, adding components without the CLI, and Sora's component names; database: Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay); relay: Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay); payments-id: Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in; staff-roles: Owner and cashier or other staff (projects on Relay): who may see and change what, kept in the data rules and not only hidden on the screen; own-data: Turning the menu photo, price list, Excel or CSV the person attached into the app's first real rows, and saying what couldn't be read; preview: How Nomi runs the project in the browser, and what can't run there; sandbox: How it differs when the project runs in a sandbox on Nomi's servers; react: React 19 + Vite single-page apps; vue: Vue 3 + Vite single-page apps; astro: Astro 7 content sites with Svelte islands.",
+      "description": "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, and the database guide before adding a database. Guides: sveltekit: SvelteKit 3 + Svelte 5: full-stack apps (the default); database: Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay); relay: Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay); payments-id: Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in; staff-roles: Owner and cashier or other staff (projects on Relay): who may see and change what, kept in the data rules and not only hidden on the screen; own-data: Turning the menu photo, price list, Excel or CSV the person attached into the app's first real rows, and saying what couldn't be read; preview: How Nomi runs the project in the browser, and what can't run there; sandbox: How it differs when the project runs in a sandbox on Nomi's servers; react: React 19 + Vite single-page apps; vue: Vue 3 + Vite single-page apps; astro: Astro 7 content sites with Svelte islands.",
       "input_schema": {
         "properties": {
           "topic": {
             "enum": [
               "sveltekit",
-              "components",
               "database",
               "relay",
               "payments-id",
@@ -4231,7 +4209,7 @@
       }
     },
     "save_preview": {
-      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). For .pen previews, save_preview automatically renders and attaches the overview PNG screenshot together with layout diagnostics inline so you can visually inspect immediately without an extra screenshot_preview round-trip. A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
+      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html in the slide deck or video format. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). For .pen previews, save_preview automatically renders and attaches the overview PNG screenshot together with layout diagnostics inline so you can visually inspect immediately without an extra screenshot_preview round-trip. A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
       "input_schema": {
         "properties": {
           "direction_id": {
@@ -5154,10 +5132,6 @@
     },
     "read_attachment": {
       "gateable": false,
-      "quiet": false
-    },
-    "read_design_skill": {
-      "gateable": true,
       "quiet": false
     },
     "read_file": {

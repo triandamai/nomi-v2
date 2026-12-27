@@ -622,10 +622,9 @@ mod tests {
     }
 
     #[test]
-    fn koda_builds_ui_with_shadcn_svelte_from_the_components_guide() {
-        let step = CODING_SYSTEM_PROMPT.split("\n2. ").nth(1).and_then(|rest| rest.split("\n3. ").next()).unwrap();
-        assert!(step.contains("components guide"), "{step}");
-        assert!(CODING_SYSTEM_PROMPT.contains("shadcn-svelte") && CODING_SYSTEM_PROMPT.contains("shadcn/ui"));
+    fn koda_uses_the_starters_components_and_writes_others_himself() {
+        assert!(!CODING_SYSTEM_PROMPT.contains("components guide"));
+        assert!(CODING_SYSTEM_PROMPT.contains("The UI components your brief lists") && CODING_SYSTEM_PROMPT.contains("don't come back into the project"));
     }
 
     #[test]

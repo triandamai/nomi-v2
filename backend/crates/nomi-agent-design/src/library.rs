@@ -55,6 +55,9 @@ fn description(skill: &Skill) -> String {
 }
 
 fn names() -> String {
+    if LIBRARY.is_empty() {
+        return "none yet".to_string();
+    }
     LIBRARY.iter().map(|skill| skill.name).collect::<Vec<_>>().join(", ")
 }
 
@@ -82,11 +85,11 @@ pub fn read_skill(skill: &Skill, reference: Option<&str>) -> Result<String, Stri
 
 pub fn read_design_skill(input: &Value) -> Result<String, String> {
     let text = |field: &str| input.get(field).and_then(Value::as_str).map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
-    let topic = text("topic").ok_or_else(|| format!("topic is required: one of {}", names()))?;
+    let topic = text("topic").ok_or_else(|| format!("topic is required. Design skills: {}", names()))?;
     if topic == "index" {
         return Ok(tool_index());
     }
-    let skill = LIBRARY.iter().find(|s| s.name == topic).ok_or_else(|| format!("there is no guide \"{topic}\": there are {}", names()))?;
+    let skill = LIBRARY.iter().find(|s| s.name == topic).ok_or_else(|| format!("there is no design skill \"{topic}\". Design skills: {}", names()))?;
     read_skill(skill, text("reference").as_deref())
 }
 
@@ -137,9 +140,9 @@ mod tests {
 
     #[test]
     fn frontmatter_is_read_from_the_lines_between_the_dashes() {
-        let text = "---\nname: pen-format\ndescription: \"Read first: the format.\"\nlicense: MIT\nsource: https://example.com/a\n---\n# Canvas\n\nBody";
+        let text = "---\nname: demo\ndescription: \"Read first: the format.\"\nlicense: MIT\nsource: https://example.com/a\n---\n# Canvas\n\nBody";
         let (meta, body) = frontmatter(text).unwrap();
-        assert_eq!(meta.name, "pen-format");
+        assert_eq!(meta.name, "demo");
         assert_eq!(meta.description, "Read first: the format.", "a colon inside the value and quotes around it are fine");
         assert_eq!(meta.license, "MIT");
         assert_eq!(meta.source, "https://example.com/a");
@@ -149,18 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn a_guide_fits_in_one_read() {
+    fn a_skill_fits_in_one_read() {
         for skill in LIBRARY {
             assert!(skill.text.len() <= MAX_SKILL_BYTES, "{} is {} bytes", skill.name, skill.text.len());
         }
-    }
-
-    #[test]
-    fn reading_a_guide_gives_its_body_without_the_frontmatter() {
-        let guide = LIBRARY.iter().find(|s| s.name == "pen-format").unwrap();
-        let read = read_design_skill(&json!({"topic": " Pen-Format "})).unwrap();
-        assert!(read.starts_with("# "), "{}", &read[..40]);
-        assert_eq!(read, frontmatter(guide.text).unwrap().1.trim());
     }
 
     #[test]
@@ -174,37 +169,16 @@ mod tests {
     #[test]
     fn an_unknown_or_missing_topic_says_what_there_is() {
         for refused in [json!({"topic": "sora-taste"}), json!({})] {
-            assert!(read_design_skill(&refused).unwrap_err().contains("pen-format, decks-html-ppt, video-composition"), "{refused}");
+            assert!(read_design_skill(&refused).unwrap_err().ends_with(&names()), "{refused}");
         }
         assert_eq!(read_design_skill(&json!({"topic": "index"})).unwrap(), tool_index());
     }
 
     #[test]
-    fn the_tool_lists_every_guide_with_what_it_is_for() {
+    fn the_tool_lists_every_skill_with_what_it_is_for() {
         for skill in LIBRARY {
             assert!(tool_index().contains(&format!("- {}: {}", skill.name, description(skill))), "{}", skill.name);
         }
     }
 
-    #[test]
-    fn the_canvas_format_guide_says_what_the_studio_can_draw() {
-        let pen = read_design_skill(&json!({"topic": "pen-format"})).unwrap();
-        for said in [
-            "\"type\": \"frame\"", "rectangle", "ellipse", "\"text\"", "path", "\"ref\"", "reusable", "descendants",
-            "fill_container", "fit_content", "justifyContent", "alignItems", "space-between", "padding", "gap",
-            "cornerRadius", "stroke", "shadow", "textGrowth", "fixed-width", "lineHeight", "themes", "\"theme\"",
-            "solid", "lowercase", "1500", "canvas.pen",
-        ] {
-            assert!(pen.contains(said), "the format guide says {said:?}");
-        }
-    }
-
-    #[test]
-    fn the_sources_name_every_guide_and_its_licence() {
-        let sources = std::fs::read_to_string(library_dir().join("SOURCES.md")).unwrap();
-        for skill in LIBRARY {
-            assert!(sources.contains(&format!("`{}/{}`", skill.area, skill.name)), "{}", skill.name);
-        }
-        assert!(sources.contains("html-ppt-skill") && sources.contains("## The MIT notice"));
-    }
 }

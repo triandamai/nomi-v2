@@ -12,7 +12,7 @@ use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 
 use crate::guides;
 use nomi_agent_core::prompts::{
-    KODA_BRIEF_DESIGN_COMPONENTS_REACT, KODA_BRIEF_DESIGN_COMPONENTS_SVELTE, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
+    KODA_BRIEF_DESIGN_COMPONENTS, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
     KODA_BRIEF_BUILD_FIRST, KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_AGREED, KODA_BRIEF_PLAN_DONE, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
     KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS, KODA_BRIEF_STARTER_PARTS,
 };
@@ -186,12 +186,7 @@ fn clip(text: &str, max: usize) -> &str {
 /// The approved design as Koda starts from it: Sora's handoff, then the approved preview's own
 /// files (pages first) for the exact markup and styles.
 fn design_section(handoff: &str, artifact_version: i32, files: &[nomi_agent_core::design_artifact::ArtifactFile], stack_guide: &str) -> String {
-    // Named, not inlined: the components guide is long and only needed once he writes UI.
-    let components = match stack_guide {
-        "sveltekit" => format!(" {KODA_BRIEF_DESIGN_COMPONENTS_SVELTE}"),
-        "react" => format!(" {KODA_BRIEF_DESIGN_COMPONENTS_REACT}"),
-        _ => String::new(),
-    };
+    let components = if stack_guide == "sveltekit" { format!(" {KODA_BRIEF_DESIGN_COMPONENTS}") } else { String::new() };
     let mut section = format!(
         "## The approved design\n{KODA_BRIEF_DESIGN_INTRO}{components}\n\n{}\n\n### The approved preview's files (version {artifact_version})\n",
         handoff.trim()
@@ -637,16 +632,12 @@ mod design_tests {
     }
 
     #[test]
-    fn a_sveltekit_or_react_build_of_the_design_is_pointed_at_the_components_guide() {
-        for stack in ["sveltekit", "react"] {
-            let section = design_section("# Design handoff (version 1)", 1, &[], stack);
-            let note = section.find("read_guide components").unwrap_or_else(|| panic!("{stack}: {section}"));
-            assert!(note < section.find("# Design handoff").unwrap(), "before the handoff it explains: {section}");
-        }
-        assert!(design_section("# Design handoff (version 1)", 1, &[], "sveltekit").contains("shadcn-svelte"));
-        assert!(design_section("# Design handoff (version 1)", 1, &[], "react").contains("shadcn/ui"));
-        for stack in ["vue", "astro"] {
-            assert!(!design_section("# Design handoff (version 1)", 1, &[], stack).contains("read_guide components"), "{stack} has no kit");
+    fn a_design_is_built_from_the_starters_own_parts_where_it_has_them() {
+        let section = design_section("# Design handoff (version 1)", 1, &[], "sveltekit");
+        let note = section.find("starter parts listed above").unwrap_or_else(|| panic!("{section}"));
+        assert!(note < section.find("# Design handoff").unwrap(), "before the handoff it explains: {section}");
+        for stack in ["react", "vue", "astro"] {
+            assert!(!design_section("# Design handoff (version 1)", 1, &[], stack).contains("starter parts"), "{stack} has none");
         }
     }
 

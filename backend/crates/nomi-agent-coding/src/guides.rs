@@ -9,7 +9,6 @@ use nomi_llm::ToolDefinition;
 /// (topic, what it covers, content).
 pub const GUIDES: &[(&str, &str, &str)] = &[
     ("sveltekit", "SvelteKit 3 + Svelte 5: full-stack apps (the default)", include_str!("../guides/sveltekit.md")),
-    ("components", "Building the UI with shadcn-svelte (shadcn/ui in React): setup, theming from the design tokens, adding components without the CLI, and Sora's component names", include_str!("../guides/components.md")),
     ("database", "Drizzle with Postgres or SQLite, and how the preview runs them (projects not on Relay)", include_str!("../guides/database.md")),
     ("relay", "Nomi Relay: migrations with row-level security, the nomi-relay client, sign-in, files, live changes and hosted functions (projects on Relay)", include_str!("../guides/relay.md")),
     ("payments-id", "Getting paid in Indonesia (projects on Relay): QRIS with the business's own Midtrans account, test mode first, what to do when the payment message never comes, and a WhatsApp button with the order filled in", include_str!("../guides/payments-id.md")),
@@ -39,7 +38,7 @@ pub fn read_guide_tool_definition() -> ToolDefinition {
     ToolDefinition {
         name: "read_guide".to_string(),
         description: format!(
-            "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, (in SvelteKit or React) the components guide before writing any UI, and the database guide before adding a database. Guides: {listing}."
+            "Read one of your coding guides: exact package versions, config files and conventions that are known to work in Nomi. Read the stack's guide before writing a project's first files, and the database guide before adding a database. Guides: {listing}."
         ),
         input_schema: json!({
             "type": "object",
@@ -77,18 +76,11 @@ mod tests {
         let tool = read_guide_tool_definition();
         let topics: Vec<&str> = tool.input_schema["properties"]["topic"]["enum"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert_eq!(topics, GUIDES.iter().map(|(topic, _, _)| *topic).collect::<Vec<_>>());
-        assert!(!topics.contains(&"design") && !tool.description.contains("design guide") && !tool.description.contains("design library"), "{}", tool.description);
+        assert!(!topics.contains(&"design") && !topics.contains(&"components"));
+        assert!(!["design guide", "design library", "components guide"].iter().any(|named| tool.description.contains(named)), "{}", tool.description);
         assert!(tool.input_schema["properties"].get("reference").is_none());
         for (topic, _, guide) in GUIDES {
-            assert!(!guide.contains("design guide") && !guide.contains("refuse list"), "{topic}");
-        }
-    }
-
-    #[test]
-    fn the_components_guide_says_how_fonts_and_the_starters_bars_are_used() {
-        let guide = read_guide(&json!({ "topic": "components" })).unwrap();
-        for wanted in ["fonts.googleapis.com", "#lib/components/ui/bars/index.ts", "TimeBars", "TopBars", "says:"] {
-            assert!(guide.contains(wanted), "{wanted}");
+            assert!(!["design guide", "components guide", "refuse list"].iter().any(|named| guide.contains(named)), "{topic}");
         }
     }
 
@@ -101,37 +93,6 @@ mod tests {
         assert!(guide.contains("back to the browser"), "the preview guide's rules still hold: {guide}");
         let preview = read_guide(&json!({ "topic": "preview" })).unwrap();
         assert!(preview.contains("sandbox guide"), "the preview guide points at it: {preview}");
-    }
-
-    #[test]
-    fn the_components_guide_builds_with_shadcn_svelte_and_says_how_to_add_its_parts() {
-        let guide = read_guide(&json!({ "topic": "components" })).unwrap();
-        assert!(guide.contains("shadcn-svelte") && guide.contains("shadcn/ui"), "{guide}");
-        assert!(guide.contains("npx shadcn-svelte@latest init") && guide.contains("npx shadcn-svelte@latest add"), "names the real CLI: {guide}");
-        assert!(guide.contains("don't come back into the project"), "says why the CLI isn't used in Nomi: {guide}");
-        assert!(guide.contains("https://shadcn-svelte.com/registry/") && guide.contains("write_files"), "and how to add components instead: {guide}");
-        assert!(guide.contains("#lib/components/ui/button/index.ts") && guide.contains("#lib/utils.ts"), "with SvelteKit 3's #lib imports: {guide}");
-        assert!(guide.contains("@theme inline") && guide.contains("--primary-foreground"), "themed from the design tokens: {guide}");
-    }
-
-    #[test]
-    fn the_components_guide_maps_soras_component_names_and_keeps_off_rare_ui_and_beui() {
-        let guide = read_guide(&json!({ "topic": "components" })).unwrap();
-        assert!(guide.contains("<Area> / <Thing> / <State>") && guide.contains("data-design-id"), "{guide}");
-        for name in ["Button", "Card", "Dialog", "Sheet", "Sonner", "Tabs", "Select", "Table", "Badge", "Avatar"] {
-            assert!(guide.contains(name), "maps {name}: {guide}");
-        }
-        assert!(guide.contains("variant=\"outline\"") && guide.contains("destructive") && guide.contains("ghost"), "{guide}");
-        assert!(guide.contains("rare-ui") && guide.contains("beUI") && guide.contains("Commons Clause"), "{guide}");
-    }
-
-    #[test]
-    fn koda_is_told_to_read_the_components_guide_and_the_preview_guide_allows_it() {
-        let tool = read_guide_tool_definition();
-        assert!(tool.description.contains("the components guide before writing any UI"), "{}", tool.description);
-        let preview = read_guide(&json!({ "topic": "preview" })).unwrap();
-        assert!(!preview.contains("No other CSS frameworks or component kits"), "{preview}");
-        assert!(preview.contains("components guide"), "{preview}");
     }
 
     #[test]

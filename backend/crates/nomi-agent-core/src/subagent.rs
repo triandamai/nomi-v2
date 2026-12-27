@@ -195,8 +195,6 @@ pub trait SubAgent: Send + Sync {
         false
     }
 
-    /// The skills compiled into this member (SKILL.md, like Sora's library). A person's own skills
-    /// for it come on top, from Settings › Crew; `read_skill` reads both.
     fn builtin_skills(&self) -> &'static [nomi_skills::BuiltinSkill] {
         &[]
     }

@@ -38,7 +38,6 @@ fn strip_frontmatter(text: &str) -> &str {
     text.trim()
 }
 
-/// Loads Sora's prompt markdown from `worktree/backend/crates/nomi-soul/seed/agents/design*.md`.
 pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String> {
     let stage_norm = stage.trim().to_ascii_lowercase();
     let files: &[&str] = match stage_norm.as_str() {
@@ -62,8 +61,17 @@ pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String
         }
     };
 
+    let mut parts = Vec::new();
+    let formats: &[&str] = match stage_norm.as_str() {
+        "preview" => &["canvas.md"],
+        "media" | "all" | "" => &["canvas.md", "deck.md", "video.md"],
+        _ => &[],
+    };
+    for file in formats {
+        let path = worktree.join("backend/crates/nomi-agent-design/formats").join(file);
+        parts.push(std::fs::read_to_string(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?);
+    }
     let agents_dir = worktree.join("backend/crates/nomi-soul/seed/agents");
-    let mut parts = Vec::with_capacity(files.len());
     for file in files {
         let path = agents_dir.join(file);
         let raw = std::fs::read_to_string(&path)
@@ -1704,6 +1712,9 @@ mod tests {
         let all = load_prompt_bundle(&root, "all").unwrap();
         assert!(all.contains("Sora"));
         assert!(all.contains("Decks, videos and assets"));
+        assert!(all.contains("# The canvas format") && all.contains("# The slide deck format") && all.contains("# The video format"));
+        assert!(all.starts_with("# The canvas format"), "the formats come first, as in a real chat");
+        assert!(!core.contains("# The canvas format"));
 
         assert!(load_prompt_bundle(&root, "preview").is_ok());
         assert!(load_prompt_bundle(&root, "change").is_ok());
@@ -1713,33 +1724,30 @@ mod tests {
     }
 
     #[test]
-    fn reads_skills_with_worktree_override_and_compiled_fallback() {
-        let root = workspace_root();
-        let compiled_index = read_skill(&root, "index", None).unwrap();
-        assert!(compiled_index.contains("pen-format"));
+    fn a_new_skill_is_read_from_the_worktree_and_an_unknown_one_is_refused() {
+        assert_eq!(read_skill(&workspace_root(), "index", None).unwrap(), "");
 
         let fake_wt = tempdir().unwrap();
         let skill_dir = fake_wt
             .path()
-            .join("backend/crates/nomi-agent-design/library/canvas/pen-format");
+            .join("backend/crates/nomi-agent-design/library/canvas/demo");
         std::fs::create_dir_all(skill_dir.join("references")).unwrap();
         std::fs::write(
             skill_dir.join("SKILL.md"),
-            "---\nname: pen-format\ndescription: Custom override\nlicense: MIT\nsource: test\n---\n# Override Format\n\nHot-reloaded body.",
+            "---\nname: demo\ndescription: Custom override\nlicense: MIT\nsource: test\n---\n# Override Format\n\nHot-reloaded body.",
         )
         .unwrap();
         std::fs::write(skill_dir.join("references/checklist.md"), "# Checklist\n\nItem 1").unwrap();
 
-        let body = read_skill(fake_wt.path(), "pen-format", None).unwrap();
+        let body = read_skill(fake_wt.path(), "demo", None).unwrap();
         assert!(body.starts_with("# Override Format"));
         assert!(body.contains("checklist"));
 
-        let ref_body = read_skill(fake_wt.path(), "pen-format", Some("checklist")).unwrap();
+        let ref_body = read_skill(fake_wt.path(), "demo", Some("checklist")).unwrap();
         assert_eq!(ref_body, "# Checklist\n\nItem 1");
-        assert!(read_skill(fake_wt.path(), "pen-format", Some("missing")).is_err());
+        assert!(read_skill(fake_wt.path(), "demo", Some("missing")).is_err());
 
-        let fallback = read_skill(fake_wt.path(), "decks-html-ppt", None).unwrap();
-        assert!(fallback.starts_with("# "));
+        assert!(read_skill(fake_wt.path(), "sora-taste", None).unwrap_err().contains("none yet"));
     }
 
     #[test]
@@ -1909,11 +1917,11 @@ mod tests {
             "--worktree".into(),
             root.to_string_lossy().into_owned(),
             "--topic".into(),
-            "pen-format".into(),
+            "index".into(),
         ])
         .await
         .unwrap();
-        assert!(!skill_out.is_empty());
+        assert_eq!(skill_out, "");
 
         let dir_file = tmp.path().join("dirs.json");
         std::fs::write(&dir_file, sample_directions_json()).unwrap();

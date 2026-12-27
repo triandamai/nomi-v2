@@ -184,7 +184,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_read_skill",
-            "description": "Read a Sora design skill or reference from the candidate worktree (falling back to compiled library).",
+            "description": "Read a Sora design skill or reference from the candidate worktree, or topic index for all of them. Empty while she has none.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -830,12 +830,11 @@ mod tests {
             "jsonrpc": "2.0",
             "id": 11,
             "method": "tools/call",
-            "params": { "name": "sora_read_skill", "arguments": { "topic": "pen-format" } }
+            "params": { "name": "sora_read_skill", "arguments": { "topic": "index" } }
         })
         .to_string();
         let skill_resp: Value = serde_json::from_str(&handle_rpc_line(&skill_call, &root).await.unwrap()).unwrap();
         assert_eq!(skill_resp["result"]["isError"], false);
-        assert!(!skill_resp["result"]["content"][0]["text"].as_str().unwrap().is_empty());
 
         let render_call = json!({
             "jsonrpc": "2.0",

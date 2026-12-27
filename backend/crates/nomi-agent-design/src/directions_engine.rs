@@ -10,6 +10,7 @@ use nomi_agent_core::ToolMedia;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
+use crate::formats::CANVAS;
 use crate::live_drawing::{LiveArtboard, LiveUpdates};
 use crate::tools::{apply_pen_patch, picture_of};
 
@@ -536,10 +537,6 @@ fn needs_a_new_photo(diagnostic: &str) -> bool {
     diagnostic.starts_with(crate::render::MISSING_PHOTOS)
 }
 
-fn pen_guide() -> String {
-    crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap_or_default()
-}
-
 fn idea_line(dir: &Direction) -> String {
     dir.idea.as_ref().map(|idea| format!("Idea: {idea}\n")).unwrap_or_default()
 }
@@ -565,7 +562,6 @@ fn build_worker_prompts(
     rag_memory: Option<&str>,
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
-    let pen_guide = pen_guide();
 
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
@@ -578,7 +574,7 @@ fn build_worker_prompts(
          - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
          - Set space with the parent's `gap` and `padding`.\n\
          - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
-         ## OpenPencil Format Reference\n{pen_guide}"
+         ## OpenPencil Format Reference\n{CANVAS}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {
         system.push_str("\n\n");
@@ -665,7 +661,7 @@ async fn repaired_artboard(
     to_fix: &[String],
     (slot, dir, screen_type): (usize, &Direction, ScreenType),
 ) -> Option<Artboard> {
-    let system = format!("{REPAIR_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let system = format!("{REPAIR_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{CANVAS}");
     let prompt = format!(
         "Your previous `.pen` draft triggered these layout/contrast diagnostics:\n- {}\n\n## Draft\n{}",
         to_fix.join("\n- "),
@@ -680,7 +676,7 @@ async fn repaired_artboard(
 }
 
 pub fn looking_prompts(dir: &Direction, screen_type: ScreenType, artboard: &str, measured_problems: &[String]) -> (String, String) {
-    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{CANVAS}");
     let palette: Vec<String> = dir.palette.iter().map(|c| format!("{}={}", c.name, c.hex)).collect();
     let problems = match measured_problems {
         [] => "none".to_string(),
@@ -1281,11 +1277,9 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_reads_the_whole_canvas_guide() {
+    fn a_worker_is_given_the_whole_canvas_format() {
         let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
-        let guide = crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap();
-        assert!(guide.contains("## Text") && guide.contains("## Limits"), "the guide has the sections this test looks for");
-        assert!(system.contains(guide.trim()), "no section of the canvas guide is cut from the worker's prompt");
+        assert!(system.contains(CANVAS), "no section of the canvas format is cut from the worker's prompt");
     }
 
     fn direction_with_an_idea() -> Direction {

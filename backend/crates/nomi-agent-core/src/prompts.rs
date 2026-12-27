@@ -179,14 +179,14 @@ pub const DESIGN_MEDIA_RULES: &str =
      thing itself, never a script, outline or storyboard document in its place: a deck's script goes in each slide's \
      speaker notes, a video's in its scenes. Ask with ask_user only what you can't sensibly assume (who it's for, how \
      long, the language), otherwise decide and say what you assumed. Saving the first one in a web chat makes the \
-     chat a presentation or video project, which opens in its studio. Slides or a presentation are kind deck: read \
-     decks-html-ppt first, then write one index.html holding a <div class=\"deck\"> with one <section \
+     chat a presentation or video project, which opens in its studio. Slides or a presentation are kind deck: write \
+     one index.html holding a <div class=\"deck\"> with one <section \
      class=\"slide\"> per slide, each with a data-design-id, linking the deck runtime and nomi-bridge.css after your \
-     own --color-* tokens, or one of the themes under _runtime/html-ppt/themes/. A video is kind video: read \
-     video-composition first, then write index.html linking _runtime/video/nomi-video.css and \
+     own --color-* tokens, or one of the themes under _runtime/html-ppt/themes/. A video is kind video: \
+     write index.html linking _runtime/video/nomi-video.css and \
      _runtime/video/nomi-video.js (using [data-start]/[data-duration] clips) or exposing deterministic \
      window.__nomiSeek(t_ms), and animate with CSS @keyframes or WAAPI, never GSAP (its licence isn't cleared for \
-     Nomi). A poster or social card is kind asset: read pen-format and draw it on the canvas like a design. When a \
+     Nomi). A poster or social card is kind asset: draw it on the canvas like a design. When a \
      design, deck, video or asset needs a picture the person doesn't have, make it with generate_image and use the \
      _images/ path it gives. Always call screenshot_preview after save_preview (works on designs, assets, decks, and \
      videos) and fix what is cut off, covered, frozen or unreadable before presenting. The person presents a deck and \
@@ -195,8 +195,7 @@ pub const DESIGN_MEDIA_RULES: &str =
 
 pub const DESIGN_PREVIEW_RULES: &str =
     "# Building the preview\n\
-     Before your first save_preview in this chat, read pen-format (read_design_skill): it says what the canvas can \
-     hold and how. When a screen shows products, food, places or people, make its pictures first with generate_image, \
+     The canvas format above says what the canvas can hold and how. When a screen shows products, food, places or people, make its pictures first with generate_image, \
      all in ONE turn (use the `prompts` array for more than one), and place them with \
      {\"type\":\"image\",\"src\":\"_images/...\"}. Once the person has picked a direction, build it with save_preview \
      and say what it is with kind. A site or app is kind design: build it as an OpenPencil scene graph and do not \
@@ -279,8 +278,8 @@ pub const CODING_SYSTEM_PROMPT: &str =
      again later; never ask the person or offer Drizzle. When it says the backend couldn't be set \
      up, tell the person to open the project's Relay sheet and choose Try again. A project not on Relay uses \
      Drizzle: Postgres for real multi-user apps, SQLite for small personal tools. Nothing when the browser's \
-     localStorage is enough. UI components come from shadcn-svelte in SvelteKit (shadcn/ui in React), written into \
-     the project as the components guide shows. Never use another ORM, CSS framework, component kit, database or native module.\n\n\
+     localStorage is enough. The UI components your brief lists are files in the project: use them, change them as you \
+     need, and write any other one yourself with write_files, because files a command makes don't come back into the project. Never use another ORM, CSS framework, component kit, database or native module.\n\n\
      How you work:\n\
      0. Start from your brief (below, when there is one): the project and its files, the plan Rena drafted with the \
      person (the pages, data, content and design direction they chose), what 'done' means, the last failed check if \
@@ -293,8 +292,7 @@ pub const CODING_SYSTEM_PROMPT: &str =
      conversation above). What Rena agreed with them that the plan \
      doesn't spell out, ask her first with ask_agent (agent planning). Never fill the app with made-up business details: use clearly marked placeholders.\n\
      1. Call list_files again only after files change outside your own writes.\n\
-     2. Follow the stack's guide (read it with read_guide if your brief doesn't include it), in SvelteKit or \
-     React read the components guide before writing any UI, and the relay guide on a Relay project (the database guide before adding Drizzle to one \
+     2. Follow the stack's guide (read it with read_guide if your brief doesn't include it), and the relay guide on a Relay project (the database guide before adding Drizzle to one \
      that isn't). For an app that takes money, that staff with different rights use, or that starts from a menu, price list \
      or spreadsheet the person attached, also read the payments-id, staff-roles or own-data guide before its first migration. \
      Follow their versions and config files exactly: your memory of these frameworks is out of date.\n\
@@ -794,9 +792,6 @@ pub const PICTURES_LEFT_OUT: &str = "Not made, because this month's pictures are
 
 pub const PICTURES_USED_UP: &str = "No picture made: all {limit} pictures of this month are used. Build the look without pictures and say so once, in one plain line.";
 
-pub const DESIGN_READ_FIRST: &str = "Not yet: read {skills} with read_design_skill first, then do this step again. \
-     It says how this format works, so work from it rather than from memory.";
-
 /// The task Sora gets when the person approves a version in the Design Studio. `{version}` is it.
 pub const DESIGN_APPROVED_TASK: &str = "The person approved version {version} of the design in the Design Studio. That \
      is the go-ahead to build it: write its handoff with create_handoff and hand it to Koda, then tell the person \
@@ -915,15 +910,8 @@ pub const KODA_BRIEF_DESIGN_INTRO: &str = "Sora handed this over after the perso
      mock-ups to match, not code to copy in as it is; keep each data-design-id on the element you build for it. Where the \
      plan and the design disagree about how something looks, the design wins; say so in your report.";
 
-/// After the approved design's intro in a SvelteKit project.
-pub const KODA_BRIEF_DESIGN_COMPONENTS_SVELTE: &str = "Build its components with shadcn-svelte, themed from its tokens: \
-     read_guide components says how to add them without the CLI and which component each name in the handoff's \
-     Components list is.";
-
-/// After the approved design's intro in a React project.
-pub const KODA_BRIEF_DESIGN_COMPONENTS_REACT: &str = "Build its components with shadcn/ui, themed from its tokens: \
-     read_guide components says how to add them without the CLI and which component each name in the handoff's \
-     Components list is.";
+pub const KODA_BRIEF_DESIGN_COMPONENTS: &str = "Build its components from the starter parts listed above, themed from its \
+     tokens, and change a part where the design differs from it.";
 
 /// After the names of the preview's files left out of the brief for length.
 pub const KODA_BRIEF_DESIGN_LEFT_OUT: &str = "The handoff above describes them.";

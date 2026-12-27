@@ -80,7 +80,7 @@ function cmdCorpus(flags) {
 	console.log(`Sora Lab Corpus (${filtered.length} scenario(s))`);
 	for (const s of filtered) {
 		const tag = s.fast ? ' [FAST]' : '';
-		console.log(`- ${s.id} (${s.split} | ${s.modality} | ${s.vertical})${tag}: ${s.expected_skills.join(', ')}`);
+		console.log(`- ${s.id} (${s.split} | ${s.modality} | ${s.vertical})${tag}`);
 	}
 	return 0;
 }

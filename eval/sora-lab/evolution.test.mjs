@@ -55,8 +55,6 @@ describe('sora-lab corpus integrity', () => {
 
 			assert.equal(typeof entry.prompt, 'string');
 			assert.ok(entry.prompt.length > 20, `prompt too short on ${entry.id}`);
-
-			assert.ok(Array.isArray(entry.expected_skills) && entry.expected_skills.length > 0, `missing expected_skills on ${entry.id}`);
 		}
 
 		for (const requiredModality of ['design', 'deck', 'video', 'asset', 'handoff']) {
