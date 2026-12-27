@@ -245,7 +245,7 @@ export type AdminModel = {
 	enabled: boolean;
 };
 
-export type PictureTest = { result: 'reads' | 'cannot_read' | 'connection_cannot_send' | 'failed'; said: string | null };
+export type PictureTest = { result: 'reads' | 'cannot_read' | 'no_answer' | 'connection_cannot_send' | 'failed'; said: string | null };
 
 export type CatalogProvider = {
 	id: string;

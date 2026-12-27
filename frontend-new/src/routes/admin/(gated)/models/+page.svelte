@@ -53,6 +53,7 @@
 	const PICTURE_NOTES: Record<PictureTest['result'], { tone: NoteTone; text: () => string }> = {
 		reads: { tone: 'ok', text: m.admin_models_picture_reads },
 		cannot_read: { tone: 'warn', text: m.admin_models_picture_cannot_read },
+		no_answer: { tone: 'warn', text: m.admin_models_picture_no_answer },
 		connection_cannot_send: { tone: 'warn', text: m.admin_models_picture_connection },
 		failed: { tone: 'danger', text: m.admin_models_picture_failed },
 	};
