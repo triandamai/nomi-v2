@@ -13,8 +13,10 @@ export type PictureStore = {
 
 export const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex').slice(0, 24);
 
+export const isRefId = (id: string) => /^[a-zA-Z0-9-]+$/.test(id);
+
 export function pictureKey(id: string, size: PictureSize): string {
-	if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error(`"${id}" is not a reference id.`);
+	if (!isRefId(id)) throw new Error(`"${id}" is not a reference id.`);
 	return `${id}/${size}.webp`;
 }
 
