@@ -8,6 +8,7 @@ import {
 	isHostingProvider,
 	SECTION_NAME,
 	TESTABLE,
+	sandboxTestNotice,
 	authAccessToggleOn,
 	buildRunnerEnabled,
 	buildRunnerLabel,
@@ -145,6 +146,34 @@ describe('sandbox provider setup', () => {
 
 	it('does not ask for a field this backend does not have', () => {
 		expect(sandboxFieldsMissing(mapOf(field('fly_api_token', { kind: 'secret', set: true })), 'fly')).toEqual([]);
+	});
+});
+
+describe('sandboxTestNotice', () => {
+	const failed = { success: false, message: '', provider: 'fly' as const };
+
+	it('names the empty fields when the provider is not set up', () => {
+		const notice = sandboxTestNotice({ ...failed, reason: 'not_set_up', missing: ['fly_egress_domains'] });
+		expect(notice.kind).toBe('error');
+		expect(notice.detail).toContain('Sites Sprites can reach (required)');
+	});
+
+	it('has a cause to show for every reason and step', () => {
+		for (const step of ['create', 'start', 'command', 'packages'] as const) {
+			for (const reason of ['refused', 'billing', 'no_room', 'rate_limited', 'unreachable', 'too_slow', 'command_failed', 'other'] as const) {
+				const notice = sandboxTestNotice({ ...failed, step, reason });
+				expect(notice.text).toContain('test sandbox');
+				expect(notice.detail).toBeTruthy();
+			}
+		}
+	});
+
+	it('falls back to a plain failure for an answer it does not know', () => {
+		expect(sandboxTestNotice({ success: false, message: 'x' }).text).toBe('It doesn’t work');
+	});
+
+	it('warns when the sandbox worked but was left behind', () => {
+		expect(sandboxTestNotice({ success: true, message: '', provider: 'fly', left_behind: 'nomi-x' }).kind).toBe('warning');
 	});
 });
 

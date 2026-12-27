@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import type { ConfigField, ConfigSection } from '$lib/admin/api';
+import type { SandboxTestFeedback } from '$lib/admin/configuration';
 import SandboxConfigSection from './SandboxConfigSection.svelte';
 
 const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField => ({
@@ -134,5 +135,57 @@ describe('SandboxConfigSection', () => {
 
 		await expect.element(page.getByText('On · Fly.io')).toBeVisible();
 		await expect.element(page.getByText(/can’t start sandboxes yet/)).not.toBeInTheDocument();
+	});
+
+	const flyReady = { ...flyOn, fly_egress_domains: { value: 'registry.npmjs.org', set: true, source: 'saved' } } satisfies Record<string, Partial<ConfigField>>;
+	const showTest = (testFeedback: SandboxTestFeedback, canManage = true) =>
+		render(SandboxConfigSection, { section: sandboxSection(flyReady), canManage, feedback: null, testFeedback });
+
+	it('sends the form to the test action, not to save', async () => {
+		const { container } = await showTest(null);
+		const form = container.querySelector('form')!;
+		const sent: { action: string | null | undefined; provider: FormDataEntryValue | null }[] = [];
+		form.addEventListener(
+			'submit',
+			(event) => {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				sent.push({ action: (event as SubmitEvent).submitter?.getAttribute('formaction'), provider: new FormData(form).get('value_provider') });
+			},
+			{ capture: true },
+		);
+
+		await expect.element(page.getByText(/makes a real sandbox, runs a command in it, then deletes it/)).toBeVisible();
+		await page.getByRole('button', { name: 'Test sandbox' }).click();
+
+		expect(sent).toEqual([{ action: '?/test', provider: 'fly' }]);
+	});
+
+	it('says the test sandbox worked and is gone', async () => {
+		await showTest({ ok: true, result: { success: true, message: '', provider: 'fly' } });
+
+		await expect.element(page.getByText('Fly.io works. The test sandbox started, ran a command and was deleted.')).toBeVisible();
+	});
+
+	it('says which step failed, why, and what the provider answered', async () => {
+		await showTest({ ok: true, result: { success: false, message: '', provider: 'fly', step: 'create', reason: 'refused', said: 'invalid network rule' } });
+
+		const alert = page.getByRole('alert');
+		await expect.element(alert.getByText('Fly.io couldn’t create the test sandbox.')).toBeVisible();
+		await expect.element(alert.getByText(/refused the request/)).toBeVisible();
+		await expect.element(alert.getByText(/invalid network rule/)).toBeVisible();
+	});
+
+	it('names a test sandbox that could not be deleted, even when the rest worked', async () => {
+		await showTest({ ok: true, result: { success: true, message: '', provider: 'fly', left_behind: 'nomi-sandbox-test-x' } });
+
+		await expect.element(page.getByText(/nomi-sandbox-test-x/)).toBeVisible();
+		await expect.element(page.getByText(/was deleted\./)).not.toBeInTheDocument();
+	});
+
+	it('does not offer the test to someone who can only look', async () => {
+		await showTest(null, false);
+
+		await expect.element(page.getByRole('button', { name: 'Test sandbox' })).not.toBeInTheDocument();
 	});
 });

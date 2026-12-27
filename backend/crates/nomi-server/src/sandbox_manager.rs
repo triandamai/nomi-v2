@@ -232,7 +232,7 @@ fn db<T>(result: Result<T, sqlx::Error>) -> Result<T, Exit> {
     result.map_err(|e| ReconcileOutcome::Failed(format!("database: {e}")))
 }
 
-fn network_policy_for_backend<'a>(
+pub(crate) fn network_policy_for_backend<'a>(
     backend: &SandboxBackend,
     policy: Option<&'a NetworkPolicy>,
 ) -> Result<Option<&'a NetworkPolicy>, SandboxError> {
@@ -244,7 +244,7 @@ fn network_policy_for_backend<'a>(
     Ok(policy)
 }
 
-async fn create_provider_sandbox(
+pub(crate) async fn create_provider_sandbox(
     provider: &dyn SandboxProvider,
     spec: CreateSpec,
     policy: Option<&NetworkPolicy>,

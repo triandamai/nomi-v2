@@ -459,6 +459,26 @@ export type ShipyardBuilderStatus = {
 
 export type TestResult = { success: boolean; message: string };
 
+export type SandboxTestStep = 'create' | 'start' | 'command' | 'packages';
+export type SandboxTestReason =
+	| 'not_set_up'
+	| 'refused'
+	| 'billing'
+	| 'no_room'
+	| 'rate_limited'
+	| 'unreachable'
+	| 'too_slow'
+	| 'command_failed'
+	| 'other';
+export type SandboxTestResult = TestResult & {
+	provider?: string;
+	step?: SandboxTestStep | null;
+	reason?: SandboxTestReason | null;
+	said?: string | null;
+	missing?: string[];
+	left_behind?: string | null;
+};
+
 // Integrations: Shipyard (deploy.rs, admin_shipyard.rs) ------------------------------------------
 
 export type ShipyardStatus = {

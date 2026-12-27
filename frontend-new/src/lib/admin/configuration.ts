@@ -1,5 +1,5 @@
 import { m } from '$lib/paraglide/messages';
-import type { ConfigField, ConfigSection } from './api';
+import type { ConfigField, ConfigSection, SandboxTestReason, SandboxTestResult, SandboxTestStep } from './api';
 
 const messages = m as unknown as Record<string, (() => string) | undefined>;
 const humanize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
@@ -105,7 +105,7 @@ export function sectionLabel(section: string): { title: string; description: str
 
 export const fieldLabel = (section: string, field: string): string => messages[`admin_cfg_${section}_${field}`]?.() ?? humanize(field);
 
-export const TESTABLE = ['storage', 'hosting', 'xendit', 'doku'];
+export const TESTABLE = ['storage', 'hosting', 'sandbox', 'xendit', 'doku'];
 
 export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'fly', 'shipyard'] as const;
 export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
@@ -287,4 +287,49 @@ export function partitionSandboxFields(fields: ConfigField[]): PartitionedSandbo
 	});
 	const shared = fields.filter((field) => !owned.has(field.name));
 	return { enabled: byName.get('enabled'), provider: byName.get('provider'), providers, shared };
+}
+
+export type SandboxTestFeedback = { ok: true; result: SandboxTestResult } | { ok: false; detail?: string } | null;
+
+const SANDBOX_TEST_STEP: Record<SandboxTestStep, (inputs: { provider: string }) => string> = {
+	create: m.admin_cfg_sandbox_test_step_create,
+	start: m.admin_cfg_sandbox_test_step_start,
+	command: m.admin_cfg_sandbox_test_step_command,
+	packages: m.admin_cfg_sandbox_test_step_packages,
+};
+
+const SANDBOX_TEST_REASON: Record<Exclude<SandboxTestReason, 'not_set_up'>, (inputs: { provider: string }) => string> = {
+	refused: m.admin_cfg_sandbox_test_why_refused,
+	billing: m.admin_cfg_sandbox_test_why_billing,
+	no_room: m.admin_cfg_sandbox_test_why_no_room,
+	rate_limited: m.admin_cfg_sandbox_test_why_rate_limited,
+	unreachable: m.admin_cfg_sandbox_test_why_unreachable,
+	too_slow: m.admin_cfg_sandbox_test_why_too_slow,
+	command_failed: m.admin_cfg_sandbox_test_why_command_failed,
+	other: m.admin_cfg_sandbox_test_why_other,
+};
+
+export function sandboxTestNotice(result: SandboxTestResult): { kind: 'success' | 'warning' | 'error'; text: string; detail?: string } {
+	const provider = isSandboxProvider(result.provider) ? sandboxProviderLabel(result.provider) : m.admin_cfg_sandbox();
+	const leftBehind = result.left_behind ? m.admin_cfg_sandbox_test_left_behind({ provider, name: result.left_behind }) : null;
+	if (result.success) {
+		return leftBehind
+			? { kind: 'warning', text: m.admin_cfg_sandbox_test_ok_left_behind({ provider }), detail: leftBehind }
+			: { kind: 'success', text: m.admin_cfg_sandbox_test_ok({ provider }) };
+	}
+	if (result.reason === 'not_set_up') {
+		return {
+			kind: 'error',
+			text: m.admin_cfg_sandbox_test_not_set_up({ provider }),
+			detail: (result.missing ?? []).map((name) => fieldLabel('sandbox', name)).join('\n') || undefined,
+		};
+	}
+	const step = result.step ? SANDBOX_TEST_STEP[result.step] : undefined;
+	const why = result.reason ? SANDBOX_TEST_REASON[result.reason] : undefined;
+	const said = result.said ? m.admin_cfg_sandbox_test_said({ said: result.said }) : null;
+	return {
+		kind: 'error',
+		text: step ? step({ provider }) : m.admin_config_test_failed(),
+		detail: [why?.({ provider }), said, leftBehind].filter(Boolean).join('\n') || undefined,
+	};
 }

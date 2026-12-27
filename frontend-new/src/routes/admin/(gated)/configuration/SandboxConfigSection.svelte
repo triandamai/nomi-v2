@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlugZap } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import type { ConfigField, ConfigSection } from '$lib/admin/api';
@@ -9,8 +10,10 @@
 		sandboxFieldsMissing,
 		sandboxProviderEnabled,
 		sandboxProviderLabel,
+		sandboxTestNotice,
 		sectionLabel,
 		type SandboxProvider,
+		type SandboxTestFeedback,
 	} from '$lib/admin/configuration';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
@@ -30,8 +33,12 @@
 		section: ConfigSection;
 		canManage: boolean;
 		feedback: SaveFeedback;
+		testFeedback?: SandboxTestFeedback;
 	};
-	let { section, canManage, feedback }: Props = $props();
+	let { section, canManage, feedback, testFeedback = null }: Props = $props();
+
+	let testing = $state(false);
+	const testNotice = $derived(testFeedback?.ok ? sandboxTestNotice(testFeedback.result) : null);
 
 	const label = $derived(sectionLabel(section.name));
 	const fieldsByName = $derived(new Map(section.fields.map((field) => [field.name, field])));
@@ -142,13 +149,34 @@
 {/snippet}
 
 {#snippet footer()}
-	<Button label={m.admin_save()} variant="inverse" type="submit" />
+	<Button
+		label={testing ? m.admin_cfg_sandbox_test_running() : m.admin_cfg_sandbox_test()}
+		variant="secondary"
+		iconStart={PlugZap}
+		loading={testing}
+		onclick={(event) => {
+			const owner = (event.currentTarget as HTMLElement).closest('form');
+			owner?.requestSubmit(owner.querySelector<HTMLButtonElement>('button[data-test]'));
+		}}
+	/>
+	<Button label={m.admin_save()} variant="inverse" type="submit" disabled={testing} />
 {/snippet}
 
-<form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
+<form
+	method="POST"
+	action="?/save"
+	use:enhance={({ action }) => {
+		testing = action.search === '?/test';
+		return async ({ update }) => {
+			await update({ reset: false });
+			testing = false;
+		};
+	}}
+>
 	<input type="hidden" name="section" value={section.name} />
 	<input type="hidden" name="value_enabled" value={sandboxEnabled ? 'on' : 'off'} />
 	<input type="hidden" name="value_provider" value={activeProvider} />
+	<button type="submit" formaction="?/test" data-test hidden tabindex="-1" aria-hidden="true"></button>
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
 		{#snippet aside()}
@@ -235,12 +263,22 @@
 			</div>
 		{/if}
 
+		{#if canManage}
+			<p class="text-caption text-text-2">{m.admin_cfg_sandbox_test_hint()}</p>
+		{/if}
+
 		{#if feedback}
 			<Notice
 				kind={feedback.ok ? 'success' : 'error'}
 				text={feedback.ok ? m.admin_config_saved() : m.admin_config_save_failed()}
 				detail={!feedback.ok ? feedback.detail : undefined}
 			/>
+		{:else if testing}
+			<Notice kind="info" text={m.admin_cfg_sandbox_test_wait()} />
+		{:else if testNotice}
+			<Notice kind={testNotice.kind} text={testNotice.text} detail={testNotice.detail} />
+		{:else if testFeedback && !testFeedback.ok}
+			<Notice kind="error" text={m.admin_config_test_failed()} detail={testFeedback.detail} />
 		{/if}
 	</FormSection>
 </form>

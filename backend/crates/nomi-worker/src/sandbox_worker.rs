@@ -12,15 +12,12 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::stream::{self, StreamExt};
 use futures_util::FutureExt;
-use nomi_sandbox::{
-    BoatConfig, BoatProvider, FlySpritesConfig, FlySpritesProvider, NirvanaConfig, NirvanaProvider,
-    NetworkPolicy, SandboxId, SandboxProvider,
-};
+use nomi_sandbox::{NetworkPolicy, SandboxId};
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use nomi_server::configuration::{sandbox_config, sandbox_credentials, ReaperMode, SandboxBackend, SandboxConfig, DEFAULT_LANES};
+use nomi_server::configuration::{build_sandbox_provider, sandbox_config, sandbox_credentials, ReaperMode, SandboxBackend, SandboxConfig, DEFAULT_LANES};
 use crate::sandbox_cleanup::{self, REAP_INTERVAL};
 use nomi_server::sandbox_manager::{ReconcileOutcome, SandboxManager};
 use nomi_server::sandbox_runs::RUN_LEASE;
@@ -377,24 +374,6 @@ fn signature(cfg: &SandboxConfig) -> Signature {
     )
 }
 
-fn build_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> Arc<dyn SandboxProvider> {
-    match &cfg.backend {
-        SandboxBackend::Boat => Arc::new(BoatProvider::new(BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone())),
-        SandboxBackend::Nirvana { vm_id, image } => Arc::new(NirvanaProvider::new(
-            NirvanaConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone(), sandbox_vm_id: vm_id.clone(), image: image.clone() },
-            http_client.clone(),
-        )),
-        SandboxBackend::Fly { image } => Arc::new(FlySpritesProvider::new(
-            FlySpritesConfig {
-                base_url: cfg.api_base.clone(),
-                api_token: cfg.api_key.clone(),
-                image: image.clone(),
-            },
-            http_client.clone(),
-        )),
-    }
-}
-
 /// Run until the process ends (like the other background workers). The admin switch is read on
 /// every pass, so turning it off stops new work without a restart. Wakes immediately on Postgres
 /// `sandbox_events_channel` NOTIFY (with `POLL_INTERVAL` fallback) so Koda's file writes and
@@ -448,7 +427,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         let sig = signature(&cfg);
         if current.as_ref().map(|(s, _)| s) != Some(&sig) {
             tracing::info!(provider = cfg.backend.name(), mode = ?mode, "sandbox worker: configured");
-            let provider = build_provider(&cfg, &http_client);
+            let provider = build_sandbox_provider(&cfg, &http_client);
             let steps = Arc::new(ServerSteps::new(pool.clone(), project_storage.clone(), provider.clone()).with_relay_access(Some(settings_key), http_client.clone()).with_shipyard(shipyard.clone()).with_development_databases(matches!(cfg.backend, SandboxBackend::Fly { .. })));
             let manager = Arc::new(SandboxManager::new(provider, steps.clone(), pool.clone(), cfg.clone()));
             current = Some((sig, SandboxWorker::new(pool.clone(), manager, cfg.idle_stop_secs).with_runs(steps).with_lanes(cfg.lanes as usize).with_reaper_mode(cfg.reaper_mode)));

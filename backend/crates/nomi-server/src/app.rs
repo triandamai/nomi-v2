@@ -883,6 +883,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::admin_configuration::test_hosting),
         )
         .route(
+            "/api/admin/configuration/sandbox/test",
+            post(crate::routes::admin_configuration::test_sandbox),
+        )
+        .route(
             "/api/admin/configuration/build_runner/shipyard",
             get(crate::routes::admin_configuration::get_shipyard_builder),
         )
