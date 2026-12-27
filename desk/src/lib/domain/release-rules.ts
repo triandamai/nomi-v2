@@ -3,6 +3,7 @@ import type { Approval, Release, ReleaseStatus } from './types';
 export const REQUIRED_APPROVALS = 2;
 const SHORT_SHA_LENGTH = 7;
 
+/** [ctoEmail] holds one email, or several separated by commas. */
 export type Leaders = { founderEmail: string; ctoEmail: string };
 
 type Approvable = Pick<Release, 'environment' | 'createdBy' | 'commitSha' | 'approvals'> & { status?: ReleaseStatus };
@@ -10,13 +11,15 @@ type Publishable = Pick<Release, 'environment' | 'branch' | 'createdBy' | 'creat
 
 const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+const ctoEmails = (leaders: Leaders) => leaders.ctoEmail.split(',').filter((email) => email.trim());
+
 export function leadersProblem(leaders: Leaders): string | null {
-	const missing = [!leaders.founderEmail.trim() && 'DESK_FOUNDER_EMAIL', !leaders.ctoEmail.trim() && 'DESK_CTO_EMAIL'].filter(Boolean);
+	const missing = [!leaders.founderEmail.trim() && 'DESK_FOUNDER_EMAIL', !ctoEmails(leaders).length && 'DESK_CTO_EMAIL'].filter(Boolean);
 	return missing.length ? `Set ${missing.join(' and ')} on the server to publish to production.` : null;
 }
 
 const isFounder = (email: string, leaders: Leaders) => sameEmail(email, leaders.founderEmail);
-const isLead = (email: string, leaders: Leaders) => isFounder(email, leaders) || sameEmail(email, leaders.ctoEmail);
+const isLead = (email: string, leaders: Leaders) => isFounder(email, leaders) || ctoEmails(leaders).some((cto) => sameEmail(email, cto));
 
 export function validApprovals(r: Pick<Release, 'createdBy' | 'commitSha' | 'approvals'>): Approval[] {
 	return r.approvals.filter((a) => a.commitSha === r.commitSha && a.userId !== r.createdBy);
@@ -45,7 +48,7 @@ export function canApprove(r: Approvable, userId: number): string | null {
 	return null;
 }
 
-/** Whether [email] is the founder's or the CTO's. They publish production without approvals. */
+/** Whether [email] is the founder's or a CTO's. They publish production without approvals. */
 export const isLeader = (email: string | null | undefined, leaders: Leaders): boolean => !!email?.trim() && !leadersProblem(leaders) && isLead(email, leaders);
 
 export function canPublish(r: Publishable, headSha: string, leaders: Leaders, publisherEmail?: string): string | null {
