@@ -3416,6 +3416,7 @@
 	"studio_compare_frame": "Versi {version}: {title}",
 	"studio_approve": "Setujui versi ini",
 	"studio_approved": "Disetujui",
+	"studio_approved_by": "{name} menyetujui versi {version} desainnya",
 	"studio_approve_question": "Setujui versi {version} sebagai desain yang akan dibangun?",
 	"studio_approve_explain": "Sora menyerahkan versi yang disetujui ke Koda untuk dibangun. Anda bisa menyetujui versi lain nanti.",
 	"studio_approve_waiting": "Masukan yang masih menunggu: {count}",

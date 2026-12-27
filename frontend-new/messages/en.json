@@ -3416,6 +3416,7 @@
 	"studio_compare_frame": "Version {version}: {title}",
 	"studio_approve": "Approve this version",
 	"studio_approved": "Approved",
+	"studio_approved_by": "{name} approved version {version} of the design",
 	"studio_approve_question": "Approve version {version} as the design to build?",
 	"studio_approve_explain": "Sora hands the approved version to Koda to build. You can approve another version later.",
 	"studio_approve_waiting": "Feedback still waiting: {count}",

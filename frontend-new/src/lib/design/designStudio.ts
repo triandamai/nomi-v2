@@ -65,7 +65,9 @@ export type StudioFeedback = {
 	resolved_at: string | null;
 };
 /** The version the person said is the design to build. */
-export type StudioApproval = { version: number; note: string | null; created_at: string };
+export type StudioApproval = { version: number; note: string | null; user_id?: string; created_at: string };
+export const newerApproval = (here: StudioApproval | null, saved: StudioApproval | null): StudioApproval | null =>
+	here && saved ? (Date.parse(saved.created_at) > Date.parse(here.created_at) ? saved : here) : (here ?? saved);
 export type StudioSelectAndBuildOutcome = {
 	approval: StudioApproval;
 	handoff_version: number;

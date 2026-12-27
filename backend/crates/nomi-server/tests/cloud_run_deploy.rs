@@ -454,6 +454,21 @@ async fn open_pages_hear_each_step_of_a_publish(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn open_pages_hear_when_a_secret_is_saved_or_removed(pool: PgPool) {
+    nomi_server::project_events::observe_changes_for_test(|project, what| ANNOUNCED.lock().unwrap().push((project, what.to_string())));
+    let world = World::new(pool).await;
+    let project = world.project("Kopi Senja", &[PACKAGE]).await;
+    let heard = || ANNOUNCED.lock().unwrap().iter().filter(|(id, what)| *id == project && what == "secrets.changed").count();
+    let secret = format!("/api/projects/{project}/secrets/STRIPE_KEY");
+    let (status, said) = world.call("PUT", &secret, Some(json!({ "value": "" }))).await;
+    assert_eq!((status, heard()), (StatusCode::BAD_REQUEST, 0), "{said}");
+    let (status, said) = world.call("PUT", &secret, Some(json!({ "value": "sk_live_very_secret" }))).await;
+    assert_eq!((status, heard()), (StatusCode::NO_CONTENT, 1), "{said}");
+    let (status, said) = world.call("DELETE", &secret, None).await;
+    assert_eq!((status, heard()), (StatusCode::NO_CONTENT, 2), "{said}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn an_app_that_keeps_data_waits_for_its_own_database(pool: PgPool) {
     let world = World::new(pool.clone()).await;
     let project = world.project("Data", &[PACKAGE, DRIZZLE]).await;
