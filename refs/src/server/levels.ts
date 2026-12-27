@@ -1,4 +1,5 @@
 import type postgres from 'postgres';
+import { WrongRow } from './wrong-row.ts';
 
 export type Level = { id: string; level: number; look?: string };
 export type LevelsResult = { written: number; unknown: number };
@@ -13,7 +14,7 @@ function levelProblem({ level, look }: Level): string | null {
 export async function importLevels(db: postgres.Sql, levels: readonly Level[]): Promise<LevelsResult> {
 	for (const level of levels) {
 		const problem = levelProblem(level);
-		if (problem) throw new Error(`${level.id}: ${problem}`);
+		if (problem) throw new WrongRow(`${level.id}: ${problem}`);
 	}
 	return db.begin(async (tx) => {
 		let written = 0;

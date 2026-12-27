@@ -1,0 +1,1 @@
+ALTER TABLE agent_keys ADD COLUMN can_fill BOOLEAN NOT NULL DEFAULT false;
