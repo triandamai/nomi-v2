@@ -44,8 +44,9 @@ export const actions: Actions = {
 		const person = signedIn(locals);
 		const form = await readForm(request);
 		const agent = form.text('agent');
-		const answer = await makeKey(agent, person, form.text('can-add') === 'yes');
-		return 'problem' in answer ? fail(400, { agent, agentProblem: answer.problem }) : { key: answer.key };
+		const canFill = form.text('can-fill') === 'yes';
+		const answer = await makeKey(agent, person, form.text('can-add') === 'yes', canFill);
+		return 'problem' in answer ? fail(400, { agent, agentProblem: answer.problem }) : { key: answer.key, canFill };
 	},
 	disconnect: async ({ request, locals }) => {
 		const person = signedIn(locals);

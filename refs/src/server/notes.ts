@@ -1,6 +1,7 @@
 import type postgres from 'postgres';
 import { labelProblem, noteProblem, type PictureNote } from '../lib/ref-labels.ts';
 import { sql } from './db.ts';
+import { WrongRow } from './wrong-row.ts';
 
 export type SavedNote = PictureNote & { id: string };
 export type NotesResult = { written: number; kept: number; unknown: number };
@@ -8,7 +9,7 @@ export type NotesResult = { written: number; kept: number; unknown: number };
 function checkNotes(notes: readonly SavedNote[]): void {
 	for (const note of notes) {
 		const problem = labelProblem({ uses: note.uses }) ?? noteProblem(note);
-		if (problem) throw new Error(`${note.id}: ${problem}`);
+		if (problem) throw new WrongRow(`${note.id}: ${problem}`);
 	}
 }
 

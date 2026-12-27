@@ -8,15 +8,18 @@
 	import { waysToConnect } from '$refs/connect-agent';
 	import type { AgentKey } from '$server/agent-keys';
 
-	type Props = { keys: AgentKey[]; address: string; name?: string; problem?: string };
-	let { keys, address, name, problem }: Props = $props();
+	type Props = { keys: AgentKey[]; address: string; isAdmin: boolean; name?: string; problem?: string };
+	let { keys, address, isAdmin, name, problem }: Props = $props();
 
 	let newKey = $state('');
+	let newKeyFills = $state(false);
 	let tool = $state('claude');
 	let canAdd = $state(true);
+	let canFill = $state(false);
 
 	const ways = $derived(newKey ? waysToConnect(address, newKey) : []);
 	const way = $derived(ways.find(({ value }) => value === tool));
+	const rightsOf = (key: AgentKey) => (key.canFill ? 'Fills the library' : key.canAdd ? 'Searches and adds' : 'Searches only');
 	const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 	function statusOf({ off, lastUsedAt, uses }: AgentKey): string {
@@ -41,13 +44,22 @@
 		onresult={(result) => {
 			if (result.type !== 'success') return;
 			newKey = result.data?.key;
+			newKeyFills = result.data?.canFill;
 			canAdd = true;
+			canFill = false;
 		}}
 	>
 		<Checkbox name="can-add" value="yes" label="Can add designs. Each one waits for your check." bind:checked={canAdd} />
+		{#if isAdmin}
+			<Checkbox name="can-fill" value="yes" label="Can fill the library from a computer. Nothing waits for a check." bind:checked={canFill} />
+		{/if}
 	</OneFieldForm>
 
-	{#if way}
+	{#if newKeyFills}
+		<CopyBox code={`REFS_FILL_KEY=${newKey}`} button="Copy line">
+			<p role="status">Put this line in the settings file on your computer. It is shown only once.</p>
+		</CopyBox>
+	{:else if way}
 		<CopyBox code={way.code}>
 			<p role="status">Copy this now, because the key inside is shown only once.</p>
 			<Segmented options={ways} bind:value={tool} ariaLabel="Where the agent runs" size="sm" />
@@ -61,7 +73,7 @@
 				<li>
 					<div>
 						<strong>{key.name}</strong>
-						<span>{key.madeBy} · {key.canAdd ? 'Searches and adds' : 'Searches only'} · {statusOf(key)}</span>
+						<span>{key.madeBy} · {rightsOf(key)} · {statusOf(key)}</span>
 					</div>
 					{#if !key.off}
 						<form method="POST" action="?/disconnect" use:enhance>
