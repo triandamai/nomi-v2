@@ -24,6 +24,15 @@ describe('a project file for the code view', () => {
 		expect(tokens.find((token) => token.text === '249000')?.kind).toBe('number');
 	});
 
+	it('leaves the colouring to a browser that asks for the text alone, on reading and on saving', async () => {
+		projectFile.mockResolvedValue({ path: 'src/lib/total.ts', content: 'const price = 249000;', binary: false });
+		const read = await GET({ url: new URL('http://localhost/projects/p1/file?path=src/lib/total.ts&plain=1'), params: { id: 'p1' } } as never);
+		expect(await read.json()).toEqual({ path: 'src/lib/total.ts', content: 'const price = 249000;', binary: false });
+		saveProjectFile.mockResolvedValue({ ok: true });
+		const request = new Request('http://localhost/projects/p1/file', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: 'src/app.ts', content: 'let a;', plain: true }) });
+		expect(await (await PUT({ request, params: { id: 'p1' } } as never)).json()).toEqual({ ok: true, path: 'src/app.ts', content: 'let a;' });
+	});
+
 	it('sends a binary file without lines', async () => {
 		projectFile.mockResolvedValue({ path: 'logo.png', binary: true });
 		expect((await (await get('logo.png')).json()).lines).toBeUndefined();

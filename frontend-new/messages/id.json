@@ -2481,6 +2481,7 @@
 	"workspace_desktop": "Desktop",
 	"workspace_phone": "Ponsel",
 	"workspace_reload": "Muat ulang",
+	"preview_page_address": "Alamat halaman",
 	"workspace_open_tab": "Buka di tab baru",
 	"workspace_close_preview": "Tutup pratinjau",
 	"workspace_preview_no_address": "Pratinjau belum punya alamat. Minta admin Nomi menyelesaikan pengaturannya.",

@@ -16,6 +16,8 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 - Unified v4 layout on `$lib/ui/shells/AppShell.svelte`: `54px` primary spine + `256px` workspace sidebar + resizable Chat Pane (`270–620px` via keyboard-operable `role="separator"`) + unified inline Workspace Stage (no legacy `40px` tool rail and no floating scrim drawers).
 - Each prompt produces a new version (`vN`) with a short summary in `MilestoneCard` and a confirmation `Toast`.
 - The live preview runs the real app inside `PreviewStage` with desktop/phone frame switching and collapsed-by-default `BuildConsole`.
+- The preview's address bar shows the page on screen and can be edited: type a path and press Enter to open it, Escape to leave it as it was. It follows the app as it moves, but never over what is being typed.
+- Code in chat and in the Code view is coloured in the browser as it comes on screen; the words are readable before the colours arrive.
 - On mobile (`390×844` / `320px`), a 2-row `PreviewBar` hosts a `Chat | Stage` toggle and opens all tools from a bottom sheet.
 
 ## Happy path

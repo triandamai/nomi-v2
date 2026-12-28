@@ -16,11 +16,14 @@ export function outsideDocs(file: string, routes: string): boolean {
 
 export function docsOnlyRoutes(root = process.cwd()): Plugin {
 	const routes = resolve(root, 'src/routes') + sep;
+	// The docs' own code comes coloured, and the worker that colours a chat's is dozens of files.
+	const colouring = resolve(root, 'src/lib/code/colour.ts');
 	return {
 		name: 'docs-only-routes',
 		enforce: 'pre',
 		load(id) {
 			const file = id.split('?')[0];
+			if (file === colouring) return 'export const colourCode = () => undefined;\nexport const colourFile = async () => null;';
 			if (id.includes('?') || !outsideDocs(file, routes)) return;
 			if (file.endsWith('.svelte')) return '<script lang="ts"></script>';
 			if (/\.(ts|js)$/.test(file)) return 'export {};';

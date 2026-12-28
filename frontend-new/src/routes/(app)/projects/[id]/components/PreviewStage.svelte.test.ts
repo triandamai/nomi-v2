@@ -402,3 +402,65 @@ describe('the app stays on screen while Koda builds', () => {
 		expect(host.textContent).not.toMatch(/sandbox|terminal/i);
 	});
 });
+
+describe('the page address', () => {
+	const address = () => page.getByRole('textbox', { name: m.preview_page_address() });
+	const show = async (props: Record<string, unknown> = {}, width = 840) => {
+		await page.viewport(Math.max(width, 320), 800);
+		const host = inRoot(width, 680, 'light');
+		const onNavigate = vi.fn();
+		const shown = await render(PreviewStage, { target: host, props: { title: 'Kopi Teduh', frameUrl: 'about:blank', path: '/menu', onNavigate, ...props } });
+		return { host, onNavigate, shown };
+	};
+
+	it('shows the page on screen and opens the one typed', async () => {
+		const { onNavigate } = await show();
+		await expect.element(address()).toHaveValue('/menu');
+		await address().fill('laporan?bulan=6');
+		await userEvent.keyboard('{Enter}');
+		expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/laporan?bulan=6');
+	});
+
+	it('follows the app as it moves, but never over what is being typed', async () => {
+		const { shown } = await show();
+		await shown.rerender({ path: '/keranjang' });
+		await expect.element(address()).toHaveValue('/keranjang');
+		await address().fill('/lap');
+		await shown.rerender({ path: '/bayar' });
+		await expect.element(address()).toHaveValue('/lap');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(address()).toHaveValue('/bayar');
+	});
+
+	it('keeps the published address in front of the page', async () => {
+		const { host } = await show({ shownUrl: 'warung-kopi.nomi.app', openUrl: 'https://warung-kopi.nomi.app' });
+		expect(host.querySelector('.pvs-url-text')?.textContent).toBe('warung-kopi.nomi.app');
+		await expect.element(address()).toHaveValue('/menu');
+	});
+
+	it('draws one focus ring, around the whole address', async () => {
+		const { host } = await show();
+		await address().click();
+		const input = host.querySelector('input') as HTMLInputElement;
+		expect(getComputedStyle(input).outlineStyle).toBe('none');
+		expect(getComputedStyle(input).boxShadow).toBe('none');
+		await vi.waitFor(() => expect(getComputedStyle(host.querySelector('.pvs-url-pill') as HTMLElement).boxShadow).not.toBe('none'));
+	});
+
+	it('has nothing to type into while no app is on screen', async () => {
+		const { host } = await show({ frameUrl: null, sandboxOn: true, sandboxPhase: 'starting' });
+		expect(host.querySelector('input')).toBeNull();
+	});
+
+	it('fits a phone, tall enough for a thumb and without zooming the page', async () => {
+		for (const width of [390, 320]) {
+			const { host } = await show({ mobileLayout: true, device: 'phone', showDeviceSwitch: true, shownUrl: 'warung-kopi-bu-siti-panjang.nomi.app', openUrl: 'https://warung-kopi.nomi.app' }, width);
+			const input = host.querySelector('input') as HTMLInputElement;
+			expect(input.getBoundingClientRect().height).toBeGreaterThanOrEqual(38);
+			expect(input.getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+			expect(getComputedStyle(input).fontSize).toBe('16px');
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+			host.remove();
+		}
+	});
+});

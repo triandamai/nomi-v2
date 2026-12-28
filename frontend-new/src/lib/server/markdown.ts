@@ -3,7 +3,7 @@ import sanitizeHtml from 'sanitize-html';
 import { SHIKI_THEMES, SHIKI_TOKENIZE_TIME_LIMIT, loadShikiLanguage, resolveLanguage, type SupportedLanguage } from './shiki';
 
 // A chat message's markdown as sanitised HTML, rendered on the server (a page load, or one
-// message fetched when it lands), so no highlighter, grammar or theme ships to the browser.
+// message fetched when it lands). A chat's code is coloured in the browser (`code: 'plain'`).
 // Ported from the old app's markdown (frontend/src/lib/server/markdown.ts). Links open in a new
 // tab; a page of its own (a legal document) opens only other sites in one and gives its headings
 // ids, for its table of contents (`MarkdownOptions`). Code is highlighted in both themes at once (shiki's --shiki-light / --shiki-dark custom
@@ -39,6 +39,11 @@ export type MarkdownOptions = {
 	links?: 'new-tab' | 'external-new-tab';
 	/** Each heading gets an id from its words (`headingId`), for a table of contents. */
 	headingIds?: boolean;
+	/**
+	 * `plain`: code blocks stay as text for the browser to colour ($lib/code/colour). Colouring takes
+	 * seconds of CPU on a cold Cloudflare Worker, which stops a request that uses too much.
+	 */
+	code?: 'coloured' | 'plain';
 };
 
 const EXTERNAL = /^https?:\/\//i;
@@ -77,7 +82,7 @@ function withHeadingIds(html: string): string {
 export async function renderMarkdown(source: string, options: MarkdownOptions = {}): Promise<string> {
 	try {
 		const fencedLangs = new Set<SupportedLanguage>();
-		for (const match of source.matchAll(/```([^\s`]+)/g)) {
+		for (const match of options.code === 'plain' ? [] : source.matchAll(/```([^\s`]+)/g)) {
 			const resolved = resolveLanguage(match[1]);
 			if (resolved) fencedLangs.add(resolved);
 		}

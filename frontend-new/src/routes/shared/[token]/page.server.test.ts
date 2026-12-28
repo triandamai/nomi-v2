@@ -23,6 +23,11 @@ describe('a shared link', () => {
 		expect((result as { chat: { messages: { html: string }[] } }).chat.messages[1].html).toContain('<strong>•••</strong>');
 	});
 
+	it('sends code as text, which this page shows in one colour', async () => {
+		const { result } = await run(json({ title: null, scope: 'chat', masked: false, expires_at: null, messages: [{ sender: 'assistant', agent_display_name: 'Koda', content: '```ts\nconst x = 1;\n```', created_at: '2026-11-11T05:00:02Z' }] }));
+		expect((result as { chat: { messages: { html: string }[] } }).chat.messages[0].html).toContain('<pre data-lang="ts" class="shiki-fallback"><code>const x = 1;</code></pre>');
+	});
+
 	it('lists the files a message went with by name only, private, with no way to open them (G16)', async () => {
 		const tag = '<attachment id="5b0c" name="bca-sep-2026.pdf" kind="pdf" mime="application/pdf" size="4404019"/>';
 		const { result } = await run(

@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "BUILD-01",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-23T12:28:02.000Z",
+  "capturedAt": "2026-12-28T11:42:59.755Z",
   "sections": [
     {
       "id": "build-01-main",

@@ -101,7 +101,7 @@ export const load: PageServerLoad = async (event) => {
 				sender: message.sender,
 				by: message.agent_display_name,
 				at: message.created_at,
-				html: await renderMarkdown(text),
+				html: await renderMarkdown(text, { code: 'plain' }),
 				files,
 			};
 		}),

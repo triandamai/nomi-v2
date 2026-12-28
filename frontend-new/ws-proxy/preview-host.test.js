@@ -55,6 +55,15 @@ describe('a workspace’s own preview address', () => {
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
+	it('opens the page the address names, without the grant and never on another site', async () => {
+		const { options } = backend(() => new Response());
+		const to = async (path) => (await servePreview(ask(path), PROJECT, options)).headers.get('location');
+		expect(await to(`/__nomi/open/menu/kopi?grant=${GRANT}&kategori=es`)).toBe('/menu/kopi?kategori=es');
+		expect(await to(`/__nomi/open/?grant=${GRANT}`)).toBe('/');
+		expect(await to(`/__nomi/open//evil.example/a?grant=${GRANT}`)).toBe('/evil.example/a');
+		expect(await to(`/__nomi/opened?grant=${GRANT}`)).toBeNull();
+	});
+
 	it('sends each request on as it came, with the grant apart from the app’s own cookies', async () => {
 		const { fetcher, options } = backend(async (_url, init) => {
 			expect(await new Response(init.body).text()).toBe('{"a":1}');
