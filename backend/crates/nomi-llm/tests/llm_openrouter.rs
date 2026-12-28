@@ -188,3 +188,60 @@ async fn a_request_without_thinking_turns_it_off_and_a_model_that_must_think_sti
     let off = json!({"enabled": false});
     assert_eq!(sent, [("can/stop".into(), off.clone()), ("must/think".into(), off), ("must/think".into(), json!(null)), ("must/think".into(), json!(null))]);
 }
+
+#[tokio::test]
+async fn tool_calls_with_stop_finish_reason_still_return_tool_use() {
+    let sse_body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"q\\\":\\\"kopi\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .mount(&server)
+        .await;
+
+    let provider = OpenRouterProvider::new(reqwest::Client::new(), "test-key".to_string(), "google/gemini-2.5-flash".to_string(), server.uri());
+    let response = collect_stream(provider.complete_stream(text_request()).await.unwrap()).await.unwrap();
+    assert_eq!(response.stop_reason, StopReason::ToolUse);
+    assert!(matches!(&response.content[0], ContentBlock::ToolUse { name, .. } if name == "search"));
+}
+
+#[tokio::test]
+async fn stream_ending_at_done_without_finish_reason_flushes_open_blocks() {
+    let sse_body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Halo, ini jawabannya!\"},\"finish_reason\":null}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .mount(&server)
+        .await;
+
+    let provider = OpenRouterProvider::new(reqwest::Client::new(), "test-key".to_string(), "openai/gpt-4o-mini".to_string(), server.uri());
+    let response = collect_stream(provider.complete_stream(text_request()).await.unwrap()).await.unwrap();
+    assert_eq!(response.content, vec![ContentBlock::Text { text: "Halo, ini jawabannya!".to_string() }]);
+}
+
+#[tokio::test]
+async fn openrouter_accepts_reasoning_content_delta() {
+    let sse_body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking...\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Jawabannya 42.\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_body, "text/event-stream"))
+        .mount(&server)
+        .await;
+
+    let provider = OpenRouterProvider::new(reqwest::Client::new(), "test-key".to_string(), "deepseek/deepseek-r1".to_string(), server.uri());
+    let response = collect_stream(provider.complete_stream(text_request()).await.unwrap()).await.unwrap();
+    assert_eq!(response.content.len(), 2);
+    assert!(matches!(&response.content[0], ContentBlock::Thinking { text, .. } if text == "thinking..."));
+    assert!(matches!(&response.content[1], ContentBlock::Text { text } if text == "Jawabannya 42."));
+}

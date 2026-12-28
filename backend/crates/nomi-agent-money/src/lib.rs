@@ -31,6 +31,10 @@ impl SubAgent for MoneyAgent {
         Some(nomi_llm::ReasoningEffort::Low)
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(MONEY_AGENT_TYPE)
     }

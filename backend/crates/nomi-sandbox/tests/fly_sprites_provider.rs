@@ -66,7 +66,7 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(header("authorization", "Bearer fm2_secret_token"))
         .and(header("sprites-api-version", API_VERSION))
         .and(wiremock::matchers::body_partial_json(json!({
-            "config": { "ephemeral_disk": false },
+            "config": { "auto_idle": false, "ephemeral_disk": false },
             "url_settings": { "auth": "sprite", "private_access": "org_users" }
         })))
         .respond_with(

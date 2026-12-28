@@ -740,7 +740,8 @@ async fn run_agent_turn_in_reply(
             }
         }
 
-        if response.stop_reason != StopReason::ToolUse {
+        let has_tool_use = response.content.iter().any(|b| matches!(b, ContentBlock::ToolUse { .. }));
+        if response.stop_reason != StopReason::ToolUse && !(has_tool_use && response.stop_reason != StopReason::MaxTokens) {
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WRITING_REPLY, None).await;
 
             let input_tokens = response.input_tokens;
@@ -912,6 +913,7 @@ async fn run_agent_turn_in_reply(
                     return Err(stuck);
                 }
                 ran_tools = true;
+                asked_for_answer = false;
                 let calls: Vec<String> = pending_tool_use_blocks
                     .iter()
                     .filter_map(|b| match b {

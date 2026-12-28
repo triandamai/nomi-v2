@@ -889,9 +889,16 @@ impl SandboxManager {
     /// Poll the provider until the sandbox reports running, or the wait runs out.
     async fn wait_ready(&self, row: &SandboxRow, id: &SandboxId) -> Result<(), Exit> {
         let started = Instant::now();
+        let mut woke_stopped = false;
         loop {
             match self.provider.get(id).await {
                 Ok(info) if info.state == SandboxState::Running => return Ok(()),
+                Ok(info) if info.state == SandboxState::Stopped && !woke_stopped => {
+                    woke_stopped = true;
+                    tracing::info!(project_id = %row.project_id, sandbox_id = %id.0, "sandbox settled into warm/stopped while starting; waking it");
+                    let _ = self.provider.resume(id, ResumeSpec { ttl: self.ttl() }).await;
+                    let _ = self.provider.extend_auto_stop(id, self.ttl()).await;
+                }
                 Ok(info) if matches!(info.state, SandboxState::Gone | SandboxState::Error) => {
                     self.forget_inner(row.project_id, row.attempts, info.state == SandboxState::Error).await?;
                     let at = Utc::now() + Self::wait_after(row.attempts, None);

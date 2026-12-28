@@ -82,6 +82,10 @@ impl SubAgent for HealthAgent {
         Some(nomi_llm::ReasoningEffort::Low)
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn uses_personality(&self) -> bool {
         true
     }

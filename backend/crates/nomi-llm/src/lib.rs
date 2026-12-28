@@ -201,6 +201,27 @@ pub async fn collect_stream(mut stream: impl Stream<Item = Result<StreamEvent, L
             }
             StreamEvent::CacheUsage { .. } => {}
             StreamEvent::Done { stop_reason, input_tokens, output_tokens } => {
+                for (index, block) in std::mem::take(&mut pending) {
+                    let content_block = match block {
+                        PendingBlock::Text(text) => ContentBlock::Text { text },
+                        PendingBlock::Thinking { text, signature } => ContentBlock::Thinking { text, signature },
+                        PendingBlock::ToolUse { id, name, input_json, thought_signature } => {
+                            let input = if input_json.is_empty() {
+                                serde_json::json!({})
+                            } else {
+                                match serde_json::from_str(&input_json) {
+                                    Ok(input) => input,
+                                    Err(e) => {
+                                        broken_tool_input = Some(e.to_string());
+                                        continue;
+                                    }
+                                }
+                            };
+                            ContentBlock::ToolUse { id, name, input, thought_signature }
+                        }
+                    };
+                    finished.insert(index, content_block);
+                }
                 if let Some(error) = broken_tool_input {
                     if stop_reason != StopReason::MaxTokens {
                         return Err(LlmError::BrokenToolCall(error));
