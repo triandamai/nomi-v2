@@ -163,11 +163,11 @@ async fn read(state: &AppState, project_id: Uuid, user_id: Uuid, can_edit: bool)
     .await
     .map_err(internal("failed to read the showcase setting"))?;
 
-    let username: Option<String> = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+    let username: Option<String> = sqlx::query_scalar("SELECT username FROM user_profiles WHERE user_id = $1")
         .bind(user_id)
         .fetch_optional(&state.pool)
         .await
-        .ok()
+        .map_err(internal("failed to read the profile name"))?
         .flatten();
     let profile_url = username
         .filter(|u| !u.trim().is_empty())

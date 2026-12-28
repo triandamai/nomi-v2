@@ -194,6 +194,70 @@ async fn new_project_gets_sandbox_runtime_only_when_switch_on_and_rollout_includ
     assert_eq!(create().await, "sandbox");
 }
 
+async fn runtime_of(pool: &PgPool, project: Uuid) -> String {
+    sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project).fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn opening_a_project_made_before_sandboxes_moves_it_into_one(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+
+    let (status, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((body["runtime"].as_str(), body["available"].as_bool()), (Some("sandbox"), Some(true)));
+    assert_eq!(runtime_of(&pool, project).await, "sandbox");
+
+    let (status, body) = app.call("POST", &format!("/api/projects/{project}/sandbox/start"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = store::get(&mut pool.acquire().await.unwrap(), project).await.unwrap().unwrap();
+    assert_eq!(row.desired, Desired::Running);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_older_project_stays_in_the_browser_while_its_owner_has_no_sandbox(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    let uri = format!("/api/projects/{project}/sandbox");
+    for (on, rollout) in [(false, "all"), (true, "off"), (true, "allowlist")] {
+        switch(&pool, owner.id, on, rollout).await;
+        let (_, body) = app.get(&uri, &owner).await;
+        assert_eq!(body["runtime"], "browser", "on: {on}, rollout: {rollout}");
+        assert_eq!(runtime_of(&pool, project).await, "browser");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_older_static_site_keeps_its_own_preview(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    sqlx::query("UPDATE projects SET stack = 'static' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+    let (_, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
+    assert_eq!(body["runtime"], "browser", "a static site needs no server to preview");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_stranger_opening_a_project_moves_nothing(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let stranger = app.person("stranger@other.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    switch(&pool, owner.id, true, "all").await;
+    let (status, _) = app.get(&format!("/api/projects/{project}/sandbox"), &stranger).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(runtime_of(&pool, project).await, "browser");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_running_sandbox_whose_preview_failed_shows_why_and_can_retry(pool: PgPool) {
     let _g = GLOBALS.lock().await;

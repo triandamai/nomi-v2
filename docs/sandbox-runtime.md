@@ -50,7 +50,7 @@ Admin -> Configuration -> Sandbox (section `sandbox`). Values are saved in setti
 | `size` | `small`, `default` or `large`. | `small` |
 | `idle_stop_secs` | Idle time before a sandbox is stopped. | 600 |
 | `auto_stop_secs` | The provider-side auto-stop asked on every create, resume and extension. boat.dev's free trial refuses more than 7200 (`trial_auto_stop_required`); a paid account may take longer. Values under 3600 are raised to 3600. | 7200 |
-| `rollout` | Who gets sandboxes for new projects: `off`, `allowlist`, `percent`, `all`. | `all` |
+| `rollout` | Who gets sandboxes for their projects: `off`, `allowlist`, `percent`, `all`. | `all` |
 | `rollout_allowlist` | Comma-separated user ids for `allowlist`. | empty |
 | `rollout_percent` | 1 to 100 for `percent`; a user stays in as it is raised. | 0 |
 | `starts_per_minute` | Create/resume starts per minute (boat allows 12). | 10 |
@@ -134,8 +134,10 @@ exists, using a throwaway key and a small `ttlSeconds`, and record the results h
 
 ## Staged rollout
 
-Rollout is configuration only, and applies to **new** projects. Existing projects stay on the
-browser runtime until their owner opts in.
+Rollout is configuration only, and applies to a person's projects, new and existing. A project
+made earlier moves into a sandbox the next time its page is opened, once the rollout reaches its
+owner; static sites stay as they are. Sandboxes from older projects count towards the owner's
+monthly minutes too, so widen a stage with that in mind.
 
 1. `off`: everyone on WebContainer. Start here with the key saved and the switch on.
 2. `allowlist`: the team's user ids, for one week.
