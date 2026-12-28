@@ -21,3 +21,8 @@ export function pageAddress(base: string, path: string): string {
 	at.hash = page.hash;
 	return relative ? at.pathname + at.search + at.hash : at.href;
 }
+
+export function typedPath(typed: string): string {
+	const text = typed.trim().replace(/^https?:\/\/[^/?#]*/i, '');
+	return `/${text.replace(/^[/\\]+/, '')}`;
+}

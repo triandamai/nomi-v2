@@ -2481,6 +2481,7 @@
 	"workspace_desktop": "Desktop",
 	"workspace_phone": "Phone",
 	"workspace_reload": "Reload",
+	"preview_page_address": "Page address",
 	"workspace_open_tab": "Open in a new tab",
 	"workspace_close_preview": "Close the preview",
 	"workspace_preview_no_address": "The preview has no address yet. Ask your Nomi admin to finish setting it up.",

@@ -79,6 +79,40 @@ async function openTool(page: Page, label: string) {
 test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 	test.use({ viewport: { width: 1280, height: 800 } });
 
+	test('Typing a page into the preview address opens it, and the address follows the app', async ({ page, context }) => {
+		await signIn(context);
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		const address = page.getByRole('textbox', { name: 'Page address' });
+		await expect(address).toHaveValue('/');
+		await address.click();
+		await address.fill('menu/kopi?ukuran=besar');
+		const opened = page.waitForResponse((res) => /\/preview\/~[^/]+\/menu\/kopi\?ukuran=besar$/.test(res.url()));
+		await address.press('Enter');
+		expect((await opened).ok()).toBe(true);
+		await expect(address).toHaveValue('/menu/kopi?ukuran=besar');
+		await capture(page, 'preview-address.png');
+	});
+
+	test('Code is coloured by a worker in the browser, in chat and in the Code view', async ({ page, context }) => {
+		await signIn(context);
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		const sent = await page.request.get(`/projects/${WEB_PROJECT_ID}/file?path=src/App.svelte&plain=1`);
+		expect(await sent.json()).not.toHaveProperty('lines');
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await page.getByRole('button', { name: /App\.svelte/ }).first().click();
+		await expect(page.locator('.cb-tok[data-token="keyword"]').first()).toBeVisible();
+		expect(page.workers().map((worker) => worker.url()).some((url) => url.includes('colour.worker'))).toBe(true);
+		const composer = page.getByRole('textbox', { name: /message|describe|ask/i }).first();
+		await composer.fill('Total\n```ts\nconst total: number = 76000;\n```');
+		await composer.press('Enter');
+		await expect(page.locator('main, body').first()).toContainText('const total: number = 76000;');
+		await page.reload({ waitUntil: 'networkidle' });
+		const block = page.locator('pre[data-lang="ts"]').last();
+		await expect(block).toContainText('const total: number = 76000;');
+		await expect(block.locator('span[style*="--shiki-dark"]').first()).toBeVisible();
+		await capture(page, 'code-coloured.png');
+	});
+
 	test('Branding opens with what is saved, keeps typing through an upload, and saves it', async ({ page, context }) => {
 		await signIn(context);
 		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });

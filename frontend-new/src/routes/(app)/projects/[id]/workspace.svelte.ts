@@ -45,6 +45,8 @@ import type { DatabaseView, Monitoring, RelayView, TransferTarget } from '$lib/s
 import { analyticsSummary, clientErrorRows, monitorStats, resourceRows, siteStats, sourceRows, topPageRows, trafficBars } from '$lib/projects/monitor';
 import { usageView } from '$lib/projects/usage';
 import { getLocale } from '$lib/paraglide/runtime';
+import { colourFile } from '$lib/code/colour';
+import { pageAddress } from '$lib/projects/previewFrame';
 import { fileTree, firstFile, quoteLines } from '$lib/projects/code';
 
 export type PaneView = 'preview' | 'design' | 'code' | 'terminal';
@@ -582,7 +584,15 @@ export class Workspace {
 		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
 		this.frames.open(path);
 	};
-	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	goToPage = (path: string) => {
+		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
+		if (this.stacked) return this.frames.open(path);
+		this.#asked = { base: this.#home, path };
+		this.reloads += 1;
+	};
+	#asked = $state.raw<{ base: string | null; path: string } | null>(null);
+	readonly #home = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.#home && this.#asked?.base === this.#home ? pageAddress(this.#home, this.#asked.path) : this.#home);
 	readonly needsComputer = $derived(Boolean(this.data.phone) && !this.sandboxOn && !this.frame && this.project.stack !== 'static' && this.project.status === 'ready');
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
@@ -1190,7 +1200,7 @@ export class Workspace {
 	workspaceView = $state<'chat' | 'pane'>('chat');
 	codePath = $state<string | null>(null);
 	codeText = $state<string | null>(null);
-	/** The file's lines as the server highlighted them; null until it's read (or when it couldn't be). */
+	/** The file's lines once coloured; null until then, while the code view shows them plain. */
 	codeLines = $state<CodeLine[] | null>(null);
 	codeBinary = $state(false);
 	codeSaving = $state(false);
@@ -1208,12 +1218,19 @@ export class Workspace {
 		this.codePath = path;
 	};
 	async readFile(path: string) {
-		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}`).catch(() => null);
-		const file = response?.ok ? ((await response.json()) as { content?: string; binary: boolean; lines?: CodeLine[] }) : null;
+		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}&plain=1`).catch(() => null);
+		const file = response?.ok ? ((await response.json()) as { content?: string; binary: boolean }) : null;
 		if (path !== this.codePath) return;
 		this.codeBinary = file?.binary ?? false;
 		this.codeText = file && !file.binary ? (file.content ?? '') : null;
-		this.codeLines = file?.lines ?? null;
+		this.codeLines = null;
+		await this.#colour(path);
+	}
+	async #colour(path: string) {
+		const text = this.codeText;
+		if (!text) return;
+		const lines = await colourFile(text, path);
+		if (path === this.codePath && text === this.codeText) this.codeLines = lines;
 	}
 	saveFile = async (path: string, content: string): Promise<boolean> => {
 		this.codeSaving = true;
@@ -1221,14 +1238,14 @@ export class Workspace {
 			const response = await fetch(`/projects/${this.project.id}/file`, {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ path, content })
+				body: JSON.stringify({ path, content, plain: true })
 			}).catch(() => null);
 			if (!response?.ok) return false;
-			const saved = (await response.json().catch(() => null)) as { lines?: CodeLine[] } | null;
 			if (this.codePath === path) {
 				this.codeText = content;
 				this.codeBinary = false;
-				this.codeLines = saved?.lines ?? null;
+				this.codeLines = null;
+				void this.#colour(path);
 			}
 			await invalidate('app:workspace-project');
 			return true;

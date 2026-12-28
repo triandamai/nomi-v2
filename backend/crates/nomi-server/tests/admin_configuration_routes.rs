@@ -326,6 +326,14 @@ mod sandbox_test_button {
         answers(&fly, "POST", "/start$", sprite("running")).await;
         answers(&fly, "GET", "^/v1/sprites/", sprite("running")).await;
         answers(&fly, "POST", "/exec$", ResponseTemplate::new(200).set_body_json(json!({ "type": "exec", "exit_code": 0, "stdout": "nomi-ready\n", "stderr": "" }))).await;
+        answers(&fly, "PUT", "/services/http$", ResponseTemplate::new(200).set_body_json(json!({ "endpoint": { "port": 5173, "protocol": "http" } }))).await;
+        Mock::given(method("PUT"))
+            .and(path_regex("^/v1/sprites/[^/]+$"))
+            .and(wiremock::matchers::body_partial_json(json!({ "url_settings": { "auth": "sprite", "private_access": "org_users" } })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "name": "nomi-sandbox-test-x", "url": "https://nomi-sandbox-test-x.sprites.app" })))
+            .expect(1)
+            .mount(&fly)
+            .await;
         answers(&fly, "DELETE", "^/v1/sprites/", ResponseTemplate::new(204)).await;
         let router = build_router(test_state(pool.clone()));
         let token = login(router.clone(), &pool, "root@nomi.test", true).await;

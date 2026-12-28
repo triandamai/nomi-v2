@@ -1167,6 +1167,30 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
 	});
 
+	it('opens the page typed into the preview address, and keeps it on reload', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ preview: '/projects/p1/preview/~g/' }) } });
+		const src = () => container.querySelector('.pvs-root iframe')?.getAttribute('src');
+		expect(src()).toBe('/projects/p1/preview/~g/');
+		await page.getByRole('textbox', { name: 'Page address' }).fill('menu/kopi.html?ukuran=besar');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(src()).toBe('/projects/p1/preview/~g/menu/kopi.html?ukuran=besar'));
+		await page.getByRole('button', { name: 'Reload' }).click();
+		await tick();
+		expect(src()).toBe('/projects/p1/preview/~g/menu/kopi.html?ukuran=besar');
+	});
+
+	it('reads a file as text and colours it in the browser', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData() } });
+		await userEvent.click(container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement);
+		await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/file?path=index.html&plain=1'))).toBe(true));
+		await expect.element(page.getByText('Kopi susu gula aren')).toBeVisible();
+		await vi.waitFor(() => expect(container.querySelector('.cb-tok[data-token="type"]')).not.toBeNull(), 10_000);
+	});
+
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();

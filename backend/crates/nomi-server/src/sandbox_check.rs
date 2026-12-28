@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::configuration::{SandboxBackend, SandboxConfig};
+use crate::sandbox_devserver::DEV_PORT;
 use crate::sandbox_manager::{create_provider_sandbox, network_policy_for_backend};
 
 /// Marks a sandbox made only to test the settings.
@@ -74,6 +75,8 @@ const PACKAGES_TIMEOUT: Duration = Duration::from_secs(30);
 const READY: &str = "nomi-ready";
 const PACKAGES_COMMAND: &str = "npm view is-number version --fetch-retries=0 --fetch-timeout=20000";
 const SAID_CHARS: usize = 300;
+/// How long the small app server gets to answer.
+const SERVER_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Test the provider in `cfg`. A sandbox that could not be deleted goes to the deletion outbox,
 /// which the worker keeps trying.
@@ -178,12 +181,51 @@ async fn use_one(
     if out.exit_code != Some(0) || !out.stdout.contains(READY) {
         return Err(command_failed(Step::Command, &out));
     }
+    serve(provider, &id, poll).await?;
     *step = Step::Packages;
     let out = provider.exec(&id, PACKAGES_COMMAND, PACKAGES_TIMEOUT).await.map_err(|e| failed(Step::Packages, &e))?;
     if out.exit_code != Some(0) {
         return Err(command_failed(Step::Packages, &out));
     }
     Ok(())
+}
+
+/// Start a small app server in the background and give its port an address, as a project's preview does.
+async fn serve(provider: &dyn SandboxProvider, id: &SandboxId, poll: Duration) -> Result<(), Failure> {
+    let server = format!("exec node -e \"require('http').createServer((_, r) => r.end('{READY}')).listen({DEV_PORT}, '0.0.0.0')\"");
+    let handle = provider.exec_detached(id, &server).await.map_err(|e| {
+        let mut failure = failed(Step::Command, &e);
+        if failure.reason == Reason::Other {
+            failure.reason = Reason::CommandFailed;
+            failure.said = server_said("The app server didn’t start.", failure.said.as_deref());
+        }
+        failure
+    })?;
+    let answers = format!("curl -sf -o /dev/null http://localhost:{DEV_PORT}/");
+    let started = tokio::time::Instant::now();
+    loop {
+        let out = provider.exec(id, &answers, COMMAND_TIMEOUT).await.map_err(|e| failed(Step::Command, &e))?;
+        if out.exit_code == Some(0) {
+            break;
+        }
+        let status = provider.process_status(id, &handle, 0, 0).await.map_err(|e| failed(Step::Command, &e))?;
+        let why = match status.running {
+            false => "The app server stopped.",
+            true if started.elapsed() >= SERVER_TIMEOUT => "The app server didn’t answer.",
+            true => {
+                tokio::time::sleep(poll).await;
+                continue;
+            }
+        };
+        let printed = if status.stderr.trim().is_empty() { &status.stdout } else { &status.stderr };
+        tracing::warn!(exit_code = ?status.exit_code, why, "sandbox test: the app server failed");
+        return Err(Failure { step: Step::Command, reason: Reason::CommandFailed, said: server_said(why, Some(printed)) });
+    }
+    provider.expose_port(id, DEV_PORT).await.map(|_| ()).map_err(|e| failed(Step::Command, &e))
+}
+
+fn server_said(why: &str, detail: Option<&str>) -> Option<String> {
+    short(&format!("{why} {}", detail.unwrap_or_default()))
 }
 
 async fn unconfirmed(provider: &dyn SandboxProvider, labels: &BTreeMap<String, String>, expected: Option<SandboxId>, limits: Limits) -> Vec<SandboxId> {
@@ -372,6 +414,45 @@ mod tests {
         let outcome = run(&fake).await;
         assert_eq!(outcome.failure, Some(Failure { step: Step::Packages, reason: Reason::CommandFailed, said: Some("npm error network request blocked".into()) }));
         assert!(made(&fake) && nothing_left(&fake).await);
+    }
+
+    #[tokio::test]
+    async fn an_app_server_is_started_and_given_an_address_the_way_a_project_is() {
+        let fake = working();
+        assert_eq!(run(&fake).await, Outcome::default());
+        let calls = fake.calls().join("\n");
+        assert!(calls.contains("exec_detached fake-1") && calls.contains("expose_port fake-1 5173"), "{calls}");
+    }
+
+    #[tokio::test]
+    async fn an_app_server_that_cannot_be_started_fails_the_test() {
+        let fake = working();
+        fake.fail_calls("exec_detached", Some(SandboxError::Other("no such folder".into())));
+        let outcome = run(&fake).await;
+        let said = Some("The app server didn’t start. no such folder".into());
+        assert_eq!(outcome.failure, Some(Failure { step: Step::Command, reason: Reason::CommandFailed, said }));
+        assert!(made(&fake) && nothing_left(&fake).await);
+    }
+
+    #[tokio::test]
+    async fn an_app_server_that_stops_says_what_it_printed() {
+        let fake = working();
+        fake.on_exec("curl", ExecOutput { exit_code: Some(7), stdout: String::new(), stderr: String::new() });
+        fake.set_process_logs("", "node: not found");
+        fake.exit_processes_after(0, 127);
+        let outcome = run(&fake).await;
+        let said = Some("The app server stopped. node: not found".into());
+        assert_eq!(outcome.failure, Some(Failure { step: Step::Command, reason: Reason::CommandFailed, said }));
+        assert!(nothing_left(&fake).await);
+    }
+
+    #[tokio::test]
+    async fn a_refused_address_for_the_app_server_says_why() {
+        let fake = working();
+        fake.fail_calls("expose_port", Some(SandboxError::Refused("400 invalid private_access type".into())));
+        let failure = run(&fake).await.failure.unwrap();
+        assert_eq!((failure.step, failure.reason), (Step::Command, Reason::Refused));
+        assert_eq!(failure.said.as_deref(), Some("invalid private_access type"));
     }
 
     #[tokio::test]

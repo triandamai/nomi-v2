@@ -67,7 +67,7 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(header("sprites-api-version", API_VERSION))
         .and(wiremock::matchers::body_partial_json(json!({
             "config": { "ephemeral_disk": false },
-            "url_settings": { "auth": "sprite", "private_access": "organization" }
+            "url_settings": { "auth": "sprite", "private_access": "org_users" }
         })))
         .respond_with(
             ResponseTemplate::new(201)
@@ -362,7 +362,7 @@ async fn write_file_upload_archive_and_expose_port_work() {
     Mock::given(method("PUT"))
         .and(path("/v1/sprites/s1"))
         .and(wiremock::matchers::body_partial_json(json!({
-            "url_settings": { "auth": "sprite", "private_access": "organization" }
+            "url_settings": { "auth": "sprite", "private_access": "org_users" }
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "name": "s1",
@@ -949,3 +949,86 @@ async fn strips_accidental_bearer_prefix_from_api_token() {
     assert_eq!(info.id, SandboxId("nomi-bearer-1".to_string()));
 }
 
+/// Runs each command it is sent in a real shell, the way a Sprite does, and answers when the
+/// command's output closes.
+struct RunsInShell;
+
+impl wiremock::Respond for RunsInShell {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let body: serde_json::Value = request.body_json().expect("exec body");
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-lc", body["command"].as_str().expect("command")])
+            .output()
+            .expect("the shell runs");
+        ResponseTemplate::new(200).set_body_json(json!({
+            "type": "exec",
+            "exit_status": out.status.code(),
+            "stdout": String::from_utf8_lossy(&out.stdout),
+            "stderr": String::from_utf8_lossy(&out.stderr),
+        }))
+    }
+}
+
+async fn sprite_with_a_real_shell() -> (MockServer, FlySpritesProvider, SandboxId) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/v1/sprites/s1/exec")).respond_with(RunsInShell).mount(&server).await;
+    let provider = provider(&server, "tok");
+    (server, provider, SandboxId("s1".into()))
+}
+
+/// Waits for the process to end. The machine's first process may take a moment to clear away one
+/// that was killed.
+async fn ended(provider: &FlySpritesProvider, id: &SandboxId, handle: &ProcessHandle) -> nomi_sandbox::ProcessStatus {
+    for _ in 0..100 {
+        let status = provider.process_status(id, handle, 0, 0).await.expect("status");
+        if !status.running {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the process never ended");
+}
+
+async fn output_of(provider: &FlySpritesProvider, id: &SandboxId, handle: &ProcessHandle, wanted: &str) -> nomi_sandbox::ProcessStatus {
+    for _ in 0..100 {
+        let status = provider.process_status(id, handle, 0, 0).await.expect("status");
+        if status.stdout.contains(wanted) {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the process never printed {wanted}");
+}
+
+#[tokio::test]
+async fn a_detached_command_starts_in_a_real_shell_and_the_call_returns_while_it_runs() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let started = std::time::Instant::now();
+    let handle = provider.exec_detached(&id, "echo up; sleep 20").await.expect("the command starts");
+    assert!(started.elapsed() < Duration::from_secs(10), "the call must not wait for the command to end");
+    assert!(output_of(&provider, &id, &handle, "up").await.running);
+    provider.kill_process(&id, &handle).await.expect("killed");
+    ended(&provider, &id, &handle).await;
+}
+
+#[tokio::test]
+async fn a_detached_command_that_ends_reports_its_exit_code() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let handle = provider.exec_detached(&id, "echo done; exit 3").await.expect("the command starts");
+    output_of(&provider, &id, &handle, "done").await;
+    assert_eq!(ended(&provider, &id, &handle).await.exit_code, Some(3));
+}
+
+#[tokio::test]
+async fn killing_a_detached_command_also_ends_what_it_started() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let handle = provider
+        .exec_detached(&id, "sh -c 'echo child:$$; sleep 20; :'; :")
+        .await
+        .expect("the command starts");
+    let printed = output_of(&provider, &id, &handle, "child:").await.stdout;
+    let child = printed.trim().trim_start_matches("child:").to_string();
+    provider.kill_process(&id, &handle).await.expect("killed");
+    let alive = provider.exec(&id, &format!("ps -o stat= -p {child} | grep -v Z"), Duration::from_secs(5)).await.unwrap();
+    assert_ne!(alive.exit_code, Some(0), "the dev server a start script launched must not keep its port");
+}

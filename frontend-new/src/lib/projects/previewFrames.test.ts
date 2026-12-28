@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageAddress, previewFrame } from './previewFrame';
+import { pageAddress, previewFrame, typedPath } from './previewFrame';
 import { PreviewFrames } from './previewFrames.svelte';
 
 const BASE = 'https://preview.example/?token=t0k';
@@ -125,4 +125,22 @@ it('keeps the secret part of an address, and never leaves the app', () => {
 	expect(pageAddress(BASE, '/')).toBe(BASE);
 	expect(pageAddress(BASE, '//evil.example/')).toBe(BASE);
 	expect(pageAddress(BASE, '/?token=old&tab=menu')).toBe('https://preview.example/?token=t0k&tab=menu');
+});
+
+describe('a page typed into the address', () => {
+	it.each([
+		['/menu', '/menu'],
+		['  menu/kopi?ukuran=besar#atas ', '/menu/kopi?ukuran=besar#atas'],
+		['', '/'],
+		['?q=kopi', '/?q=kopi'],
+		['https://warung.example/laporan?bulan=6', '/laporan?bulan=6'],
+		['//evil.example/a', '/evil.example/a'],
+		['javascript:alert(1)', '/javascript:alert(1)'],
+	])('%s opens %s', (typed, path) => {
+		expect(typedPath(typed)).toBe(path);
+	});
+
+	it('stays inside the preview it was typed into', () => {
+		expect(pageAddress('/projects/p1/preview/~g/', typedPath('../../../settings'))).toBe('/projects/p1/preview/~g/settings');
+	});
 });

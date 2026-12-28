@@ -34,6 +34,7 @@ export default defineConfig({
 	// The static copy is served from any path: an image imported in code is found next to the code
 	// that asked for it, not at the site's root.
 	experimental: galleryStatic ? { renderBuiltUrl: (_file: string, { hostType }: { hostType: string }) => (hostType === 'js' ? { relative: true } : undefined) } : undefined,
+	worker: { format: 'es' },
 	build: {
 		sourcemap: process.env.E2E_COVERAGE === '1' && !galleryStatic,
 		chunkSizeWarningLimit: galleryStatic ? 6000 : 2500,
