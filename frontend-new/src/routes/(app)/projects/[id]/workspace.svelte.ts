@@ -68,7 +68,9 @@ import { goBackTo, loadVersions } from '$lib/projects/versions';
 import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
-import { page } from '$app/state';
+import { settledRefresh } from '$lib/live/settle';
+import { navigating, page } from '$app/state';
+import type { StudioApproval } from '$lib/design/designStudio';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 import { editingApi } from '$lib/canvas/api';
@@ -108,6 +110,16 @@ export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth
 const BOARD_POLL_MS = 15_000;
 const LINE_EVERY_MS = 5_000;
 const PICTURE_AFTER_MS = 20_000;
+/** Changes the project's own data doesn't carry: only the panel showing them reads again, if it has. */
+const PANEL_EVENTS: Record<string, (ws: Workspace) => void> = {
+	'issues.changed': (ws) => void (ws.board && ws.loadBoard()),
+	'comments.changed': (ws) => void (ws.commentsLoaded && ws.loadComments()),
+	'roadmap.updated': (ws) => void (ws.roadmapData && ws.loadRoadmap()),
+	'publish_request.changed': () => {},
+	'memory.updated': () => {},
+	'personalize.updated': () => {},
+	'skills.updated': () => {},
+};
 const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
@@ -146,7 +158,16 @@ export class Workspace {
 		this.codePath = untrack(() => firstFile(data().project.files));
 
 		$effect(() => {
-			this.deploy = this.#data().deploy;
+			const next = this.#data().deploy;
+			untrack(() => {
+				if (next) this.settled(this.deploy, next);
+				this.deploy = next;
+			});
+		});
+		$effect(() => {
+			const approval = this.#data().design?.approval ?? null;
+			const id = this.projectId;
+			untrack(() => this.#approvalShown(id, approval));
 		});
 		$effect(() => {
 			this.showcased = this.#data().showcase?.showcase ?? false;
@@ -367,10 +388,20 @@ export class Workspace {
 		$effect(() => {
 			const link = this.live;
 			if (!link) return;
-			return link.onDeployChange(() => {
+			const project = settledRefresh(() => void invalidate('app:workspace-project'), () => !!navigating.to);
+			let openedBefore = false;
+			const stop = link.onDeployChange((event) => {
 				void this.loadRequests();
 				void this.refresh();
+				const panels = event ? PANEL_EVENTS[event] : undefined;
+				if (panels) return panels(this);
+				if (event || openedBefore) project.schedule();
+				if (!event) openedBefore = true;
 			});
+			return () => {
+				stop();
+				project.cancel();
+			};
 		});
 		$effect(() => {
 			const link = this.live;
@@ -430,6 +461,16 @@ export class Workspace {
 		const next = (await response.json()) as DeployOverview;
 		this.settled(this.deploy, next);
 		this.deploy = next;
+	}
+
+	#approvalSeen: { id: string; at: number } | null = null;
+	#approvalShown(id: string, approval: StudioApproval | null) {
+		const before = this.#approvalSeen;
+		const at = approval ? Date.parse(approval.created_at) : 0;
+		this.#approvalSeen = { id, at };
+		if (!approval || before?.id !== id || at <= before.at || !this.me || approval.user_id === this.me) return;
+		const name = this.people?.people.find((one) => one.user_id === approval.user_id)?.name;
+		if (name) toasts.show({ kind: 'success', title: m.studio_approved_by({ name, version: approval.version }) });
 	}
 
 	/** A publish that has just finished says so: live with a way back, or failed with its reason. */

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
-	import type { SharedDevRelayStatus, ShipyardBuilderStatus } from '$lib/admin/api';
+	import type { SandboxTestResult, SharedDevRelayStatus, ShipyardBuilderStatus } from '$lib/admin/api';
 	import { groupConfigSections, groupLabel, sectionHref, sectionLabel, sectionSlug } from '$lib/admin/configuration';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
@@ -49,6 +49,11 @@
 			return { ok: true as const, success: result.success, message: result.message };
 		}
 		return { ok: false as const, detail: form && !form.ok ? form.problem?.message || undefined : undefined };
+	};
+
+	const sandboxTestFeedback = () => {
+		const feedback = testFeedback('sandbox');
+		return feedback?.ok ? { ok: true as const, result: form?.data as SandboxTestResult } : feedback;
 	};
 
 	const provisionFeedback = (action: string, section: string) =>
@@ -124,6 +129,7 @@
 						section={data.section}
 						canManage={data.canManage}
 						feedback={saveFeedback(data.section.name)}
+						testFeedback={sandboxTestFeedback()}
 					/>
 				{:else if data.section.name === 'relay'}
 					<RelayConfigSection

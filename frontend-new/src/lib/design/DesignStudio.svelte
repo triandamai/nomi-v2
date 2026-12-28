@@ -62,6 +62,7 @@
 		loadPenDocument,
 		openingDirection,
 		modeMessage,
+		newerApproval,
 		pickDirectionMessage,
 		pickVersion,
 		previewUrl,
@@ -1089,7 +1090,7 @@
 	}
 
 	let approvedHere = $state<StudioApproval | null>(null);
-	const approval = $derived(approvedHere ?? approvedBefore);
+	const approval = $derived(newerApproval(approvedHere, approvedBefore));
 	const isCurrentApproved = $derived(Boolean(current && approval?.version === current.version));
 	const waiting = $derived(feedback.filter((f) => f.status === 'open').length);
 	let confirming = $state(false);

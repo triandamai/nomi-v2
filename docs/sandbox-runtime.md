@@ -60,6 +60,12 @@ Admin -> Configuration -> Sandbox (section `sandbox`). Values are saved in setti
 
 ## Runbook
 
+**Test sandbox** in Admin -> Configuration -> Sandbox makes one real sandbox with what is typed or
+saved there, the way a project's is made, runs a command, reads a package from npm and deletes it.
+It names the step that failed; the server log has the provider's full answer (`sandbox test:`). One
+that can't be deleted goes to `sandbox_deletions`. It takes at most about 85 seconds and one sandbox
+of the provider's allowance.
+
 Where to look first: the admin overview shows sandboxes running, starting, in error, and minutes
 this month. Server logs carry `sandbox:` and `sandbox reaper` lines with ids but never URLs or
 keys.

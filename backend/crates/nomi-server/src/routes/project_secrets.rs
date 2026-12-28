@@ -17,6 +17,7 @@ use crate::app::AppState;
 use crate::publish_check::browser_code::{fingerprint, worth_guarding};
 use crate::routes::deploy::{client, ensure_error, internal, project_role, require_admin, shipyard_error, target, ApiError};
 
+const SECRETS_CHANGED: &str = "secrets.changed";
 const MAX_NAME: usize = 64;
 const MAX_VALUE: usize = 8 * 1024;
 const MAX_SECRETS: i64 = 50;
@@ -103,6 +104,7 @@ pub async fn set(
     store(&state, project_id, &name, &body.value, claims.sub).await?;
     forward_to_relay(&state, project_id, &name, Some(&body.value)).await?;
     tracing::info!(%project_id, user = %claims.sub, secret = %name, "project secret set");
+    crate::project_events::changed(project_id, SECRETS_CHANGED);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -296,6 +298,7 @@ pub async fn remove(
     }
     forward_to_relay(&state, project_id, &name, None).await?;
     tracing::info!(%project_id, user = %claims.sub, secret = %name, "project secret removed");
+    crate::project_events::changed(project_id, SECRETS_CHANGED);
     Ok(StatusCode::NO_CONTENT)
 }
 

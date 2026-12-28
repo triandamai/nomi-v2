@@ -39,7 +39,7 @@ const chat = model('deepseek', 'DeepSeek V4.1 Flash', { is_default: true });
 const reader = model('hydrogen', 'Gemini 4 Hydrogen', { media_support: ['image'] });
 
 function show(models: AdminModel[], form: PageProps['form'] = null) {
-	const data = { theme: 'dark', access: { models: 'write' }, models: { ok: true, data: models } } as unknown as PageProps['data'];
+	const data = { theme: 'dark', access: { models: 'write' }, models: { ok: true, data: models } } as PageProps['data'];
 	render(ModelsPage, { data, form, params: {} } as PageProps);
 }
 
@@ -63,6 +63,11 @@ describe('the models page', () => {
 	it('says what a picture test found', async () => {
 		show([chat, { ...reader, is_files_model: true }], { action: 'testPicture', ok: true, data: { result: 'reads', said: 'green, black, yellow' } } as PageProps['form']);
 		await expect.element(page.getByText('It saw the test picture.')).toBeVisible();
+	});
+
+	it('does not call a model blind when it answered nothing', async () => {
+		show([chat, { ...reader, is_files_model: true }], { action: 'testPicture', ok: true, data: { result: 'no_answer', said: null } } as PageProps['form']);
+		await expect.element(page.getByText('It didn’t say anything, so we can’t tell if it saw the picture. Try again, or pick another model.')).toBeVisible();
 	});
 
 	it('shows prices as money', async () => {

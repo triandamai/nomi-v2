@@ -15,6 +15,7 @@ const MAX_SAID_CHARS: usize = 200;
 pub enum PictureTestResult {
     Reads,
     CannotRead,
+    NoAnswer,
     ConnectionCannotSend,
     Failed,
 }
@@ -59,6 +60,7 @@ pub async fn run(config: ModelConfig, http_client: reqwest::Client) -> PictureTe
         enable_reasoning: false,
         reasoning_effort: ReasoningEffort::default(),
     };
+    let model = config.model_id.clone();
     let provider = build_provider(config, http_client);
     let answer = match tokio::time::timeout(PATIENCE, nomi_llm::complete(provider.as_ref(), request)).await {
         Ok(Ok(answer)) => answer,
@@ -74,6 +76,10 @@ pub async fn run(config: ModelConfig, http_client: reqwest::Client) -> PictureTe
         })
         .collect::<Vec<_>>()
         .join(" ");
+    if said.trim().is_empty() {
+        tracing::warn!(model, stop_reason = ?answer.stop_reason, output_tokens = answer.output_tokens, "the picture test got no text back");
+        return PictureTest { result: PictureTestResult::NoAnswer, said: None };
+    }
     let result = if saw_the_picture(&said) { PictureTestResult::Reads } else { PictureTestResult::CannotRead };
     PictureTest { result, said: Some(said.trim().chars().take(MAX_SAID_CHARS).collect()) }
 }
@@ -88,5 +94,39 @@ mod tests {
         assert!(saw_the_picture("From top to bottom: dark green, black and yellow."));
         assert!(!saw_the_picture("Yellow, black, green"));
         assert!(!saw_the_picture("I can't see a picture."));
+    }
+
+    async fn tested_with(answer: &str) -> PictureTest {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(answer.to_string(), "text/event-stream"))
+            .mount(&server)
+            .await;
+        let config = ModelConfig {
+            provider: ProviderKind::OpenAiCompatible,
+            model_id: "some/model".to_string(),
+            api_key: "key".to_string(),
+            base_url: Some(server.uri()),
+            extra_headers: vec![],
+        };
+        run(config, reqwest::Client::new()).await
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_is_not_called_blind() {
+        let thoughts_only = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"three stripes\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let tested = tested_with(thoughts_only).await;
+        assert_eq!(serde_json::json!(tested), serde_json::json!({ "result": "no_answer", "said": null }));
+    }
+
+    #[tokio::test]
+    async fn a_wrong_answer_is_shown_as_it_was_said() {
+        let wrong = "data: {\"choices\":[{\"delta\":{\"content\":\"I can't see it\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let tested = tested_with(wrong).await;
+        assert_eq!(serde_json::json!(tested), serde_json::json!({ "result": "cannot_read", "said": "I can't see it" }));
     }
 }

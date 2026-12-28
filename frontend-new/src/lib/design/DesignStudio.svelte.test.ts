@@ -795,6 +795,34 @@ describe('DesignStudio (v4)', () => {
 		}
 	});
 
+	it('shows a newer approval by someone else over the one made here', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.endsWith('/canvas.pen')) return new Response(threeFramePen, { status: 200 });
+				if (url === '/chat/s1/api/design/approval') return new Response(JSON.stringify({ version: 3, note: null, user_id: 'u1', created_at: '2026-12-15T06:00:00Z' }), { status: 201 });
+				return new Response(JSON.stringify({ ok: true }), { status: 200 });
+			}),
+		);
+		try {
+			const props = { sessionId: 's1', directions: null, previews: [penVersion], feedback: [], approval: null };
+			const { rerender } = await render(DesignStudio, { target: mountRoot('light'), props });
+			await page.getByRole('button', { name: 'Approve this version' }).click();
+			await page.getByRole('button', { name: 'Approve version 3' }).click();
+			await expect.element(page.getByRole('button', { name: 'Approve this version' })).not.toBeInTheDocument();
+
+			await rerender({ ...props, approval: { version: 2, note: null, user_id: 'u2', created_at: '2026-12-15T05:00:00Z' } });
+			await expect.element(page.getByRole('button', { name: 'Approve this version' })).not.toBeInTheDocument();
+
+			await rerender({ ...props, approval: { version: 2, note: null, user_id: 'u2', created_at: '2026-12-15T07:00:00Z' } });
+			await expect.element(page.getByRole('button', { name: 'Approve this version' })).toBeVisible();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('approves a single-direction preview via v4 confirmation Dialog and renders the Approved badge', async () => {
 		await page.viewport(1280, 800);
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {

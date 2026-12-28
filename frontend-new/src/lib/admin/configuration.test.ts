@@ -8,6 +8,7 @@ import {
 	isHostingProvider,
 	SECTION_NAME,
 	TESTABLE,
+	sandboxTestNotice,
 	authAccessToggleOn,
 	buildRunnerEnabled,
 	buildRunnerLabel,
@@ -20,6 +21,7 @@ import {
 	partitionHostingFields,
 	partitionSandboxFields,
 	parseAllowedDomains,
+	sandboxFieldsMissing,
 	sandboxProviderEnabled,
 	sandboxProviderLabel,
 	sectionHref,
@@ -120,6 +122,58 @@ describe('sandbox configuration helpers', () => {
 		map.set('fly_enabled', field('fly_enabled', { source: 'saved', value: 'off', set: true }));
 		expect(sandboxProviderEnabled(map, 'nirvana')).toBe(false);
 		expect(sandboxProviderEnabled(map, 'fly')).toBe(false);
+	});
+});
+
+describe('sandbox provider setup', () => {
+	const mapOf = (...fields: ConfigField[]) => new Map(fields.map((item) => [item.name, item]));
+
+	it('keeps the sites Sprites may reach with the other Fly.io fields', () => {
+		const partitioned = partitionSandboxFields([field('fly_api_token', { kind: 'secret' }), field('fly_egress_domains'), field('size')]);
+		expect(partitioned.providers[2].fields.map((f) => f.name)).toEqual(['fly_api_token', 'fly_egress_domains']);
+		expect(partitioned.shared.map((f) => f.name)).toEqual(['size']);
+		expect(fieldLabel('sandbox', 'fly_egress_domains')).toBe('Sites Sprites can reach (required)');
+	});
+
+	it('names what a provider still needs before it can start a sandbox', () => {
+		const token = field('fly_api_token', { kind: 'secret', source: 'saved', set: true });
+		const empty = field('fly_egress_domains');
+		expect(sandboxFieldsMissing(mapOf(field('fly_api_token', { kind: 'secret' }), empty), 'fly')).toEqual(['fly_api_token', 'fly_egress_domains']);
+		expect(sandboxFieldsMissing(mapOf(token, empty), 'fly')).toEqual(['fly_egress_domains']);
+		expect(sandboxFieldsMissing(mapOf(token, field('fly_egress_domains', { source: 'saved', value: 'registry.npmjs.org', set: true })), 'fly')).toEqual([]);
+		expect(sandboxFieldsMissing(mapOf(field('nirvana_api_key', { kind: 'secret', set: true }), field('nirvana_vm_id')), 'nirvana')).toEqual(['nirvana_vm_id']);
+	});
+
+	it('does not ask for a field this backend does not have', () => {
+		expect(sandboxFieldsMissing(mapOf(field('fly_api_token', { kind: 'secret', set: true })), 'fly')).toEqual([]);
+	});
+});
+
+describe('sandboxTestNotice', () => {
+	const failed = { success: false, message: '', provider: 'fly' as const };
+
+	it('names the empty fields when the provider is not set up', () => {
+		const notice = sandboxTestNotice({ ...failed, reason: 'not_set_up', missing: ['fly_egress_domains'] });
+		expect(notice.kind).toBe('error');
+		expect(notice.detail).toContain('Sites Sprites can reach (required)');
+	});
+
+	it('has a cause to show for every reason and step', () => {
+		for (const step of ['create', 'start', 'command', 'packages'] as const) {
+			for (const reason of ['refused', 'billing', 'no_room', 'rate_limited', 'unreachable', 'too_slow', 'command_failed', 'other'] as const) {
+				const notice = sandboxTestNotice({ ...failed, step, reason });
+				expect(notice.text).toContain('test sandbox');
+				expect(notice.detail).toBeTruthy();
+			}
+		}
+	});
+
+	it('falls back to a plain failure for an answer it does not know', () => {
+		expect(sandboxTestNotice({ success: false, message: 'x' }).text).toBe('It doesn’t work');
+	});
+
+	it('warns when the sandbox worked but was left behind', () => {
+		expect(sandboxTestNotice({ success: true, message: '', provider: 'fly', left_behind: 'nomi-x' }).kind).toBe('warning');
 	});
 });
 

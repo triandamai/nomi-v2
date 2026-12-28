@@ -194,6 +194,37 @@ fn reach_development_server(cfg: &mut SandboxConfig, shared: &config::Section) {
     }
 }
 
+/// The settings in `section` whatever its switches say, to test them before they are turned on, or
+/// the fields still empty.
+pub fn sandbox_to_test(section: &config::Section, shared: &config::Section) -> Result<SandboxConfig, Vec<&'static str>> {
+    let mut missing = config::sandbox_fields_missing(section);
+    if config::sandbox_provider(section) == config::SandboxProvider::Fly && section.get("fly_egress_domains").is_none_or(|domains| domains.trim().is_empty()) {
+        missing.push("fly_egress_domains");
+    }
+    let mut cfg = parse_sandbox(section).filter(|_| missing.is_empty()).ok_or(missing)?;
+    reach_development_server(&mut cfg, shared);
+    Ok(cfg)
+}
+
+/// The provider the settings name, signed in with their key.
+pub fn build_sandbox_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> std::sync::Arc<dyn nomi_sandbox::SandboxProvider> {
+    match &cfg.backend {
+        SandboxBackend::Boat => std::sync::Arc::new(nomi_sandbox::BoatProvider::new(nomi_sandbox::BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone())),
+        SandboxBackend::Nirvana { vm_id, image } => std::sync::Arc::new(nomi_sandbox::NirvanaProvider::new(
+            nomi_sandbox::NirvanaConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone(), sandbox_vm_id: vm_id.clone(), image: image.clone() },
+            http_client.clone(),
+        )),
+        SandboxBackend::Fly { image } => std::sync::Arc::new(nomi_sandbox::FlySpritesProvider::new(
+            nomi_sandbox::FlySpritesConfig {
+                base_url: cfg.api_base.clone(),
+                api_token: cfg.api_key.clone(),
+                image: image.clone(),
+            },
+            http_client.clone(),
+        )),
+    }
+}
+
 fn sandbox_from_section(section: &config::Section) -> Option<SandboxConfig> {
     if config::sandbox_setup(section) != config::SandboxSetup::Ready {
         return None;

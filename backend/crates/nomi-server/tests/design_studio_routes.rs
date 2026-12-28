@@ -563,3 +563,39 @@ async fn a_look_picked_for_an_app_that_exists_is_applied_to_it(pool: PgPool) {
     }
     design_on(&pool, admin.id, false).await;
 }
+
+static HEARD: std::sync::Mutex<Vec<(Uuid, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn everyone_with_the_project_open_hears_what_happens_to_its_design(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    nomi_server::project_events::observe_changes_for_test(|project, what| HEARD.lock().unwrap().push((project, what.to_string())));
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@acme.test").await;
+    let ada = app.person("ada@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    save(&pool, session_id, &ada, &drawn_canvas()).await;
+    design_on(&pool, admin.id, true).await;
+    let project_id: Uuid = sqlx::query_scalar("INSERT INTO projects (org_id, user_id, name, session_id) SELECT org_id, user_id, 'Kopi Senja', id FROM sessions WHERE id = $1 RETURNING id")
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let heard = || std::mem::take(&mut *HEARD.lock().unwrap()).into_iter().filter(|(id, _)| *id == project_id).map(|(_, what)| what).collect::<Vec<_>>();
+
+    for (path, input, wanted, said) in [
+        ("feedback", json!({"version": 1, "level": "global", "body": "Bigger heading"}), StatusCode::CREATED, "design.changed"),
+        ("edit", json!({"version": 1, "edits": [{"screen": "home", "part": "title", "text": "Kopi Senja Dago"}]}), StatusCode::CREATED, "design.changed"),
+        ("swap-palette", json!({"version": 1, "palette_id": "warm-editorial"}), StatusCode::CREATED, "design.changed"),
+        ("publish", json!({"version": 1}), StatusCode::OK, "design.changed"),
+        ("approval", json!({"version": 1}), StatusCode::CREATED, "design.approved"),
+        ("select-and-build", json!({"version": 1}), StatusCode::CREATED, "design.approved"),
+    ] {
+        let (status, body) = app.send("POST", &format!("/api/sessions/{session_id}/design/{path}"), &ada, input).await;
+        assert_eq!(status, wanted, "{path}: {body}");
+        assert_eq!(heard(), [said], "{path}");
+    }
+    let refused = app.send("POST", &format!("/api/sessions/{session_id}/design/approval"), &ada, json!({"version": 99})).await.0;
+    assert_eq!((refused, heard()), (StatusCode::NOT_FOUND, vec![]), "a refused approval is no news");
+    design_on(&pool, admin.id, false).await;
+}

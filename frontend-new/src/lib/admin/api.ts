@@ -245,7 +245,7 @@ export type AdminModel = {
 	enabled: boolean;
 };
 
-export type PictureTest = { result: 'reads' | 'cannot_read' | 'connection_cannot_send' | 'failed'; said: string | null };
+export type PictureTest = { result: 'reads' | 'cannot_read' | 'no_answer' | 'connection_cannot_send' | 'failed'; said: string | null };
 
 export type CatalogProvider = {
 	id: string;
@@ -458,6 +458,26 @@ export type ShipyardBuilderStatus = {
 };
 
 export type TestResult = { success: boolean; message: string };
+
+export type SandboxTestStep = 'create' | 'start' | 'command' | 'packages';
+export type SandboxTestReason =
+	| 'not_set_up'
+	| 'refused'
+	| 'billing'
+	| 'no_room'
+	| 'rate_limited'
+	| 'unreachable'
+	| 'too_slow'
+	| 'command_failed'
+	| 'other';
+export type SandboxTestResult = TestResult & {
+	provider?: string;
+	step?: SandboxTestStep | null;
+	reason?: SandboxTestReason | null;
+	said?: string | null;
+	missing?: string[];
+	left_behind?: string | null;
+};
 
 // Integrations: Shipyard (deploy.rs, admin_shipyard.rs) ------------------------------------------
 
