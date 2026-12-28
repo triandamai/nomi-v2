@@ -210,6 +210,17 @@ describe('configuration section page', () => {
 			body: { values: { cf_account_id: 'cf-acc-1', cf_api_token: '' } },
 		});
 
+		const sandbox = eventFor('sandbox', {
+			form: { section: 'sandbox', value_provider: 'fly', value_fly_api_token: '' },
+			reply: () => json({ success: false, message: 'refused', provider: 'fly', step: 'create', reason: 'refused' }),
+		});
+		expect(await actions.test(sandbox.event)).toMatchObject({ action: 'test', ok: true, data: { section: 'sandbox', success: false, step: 'create', reason: 'refused' } });
+		expect(sandbox.api.calls[0]).toMatchObject({
+			method: 'POST',
+			url: 'http://api.test/api/admin/configuration/sandbox/test',
+			body: { values: { provider: 'fly', fly_api_token: '' } },
+		});
+
 		const xendit = eventFor('xendit', { form: { section: 'xendit' }, reply: () => json({ success: true, message: 'ok' }) });
 		expect(await actions.test(xendit.event)).toMatchObject({ data: { section: 'xendit', success: true } });
 		expect(xendit.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/admin/payment/xendit/test' });

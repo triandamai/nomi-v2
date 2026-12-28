@@ -113,7 +113,7 @@ export const actions: Actions = {
 			return refuse('test', m.admin_config_section_invalid(), { section: read?.section ?? routeSection ?? '' });
 		}
 		const tested =
-			read.section === 'storage' || read.section === 'hosting'
+			read.section === 'storage' || read.section === 'hosting' || read.section === 'sandbox'
 				? await send<TestResult>(event, `/api/admin/configuration/${read.section}/test`, 'POST', { values: read.values })
 				: await send<TestResult>(event, `/api/admin/payment/${read.section}/test`, 'POST');
 		if (!tested.ok) return failed('test', read.section, tested.problem);

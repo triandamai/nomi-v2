@@ -18,6 +18,7 @@ use nomi_settings::config::{self, ConfigError, FieldView, SectionDef};
 use crate::app::AppState;
 use crate::routes::admin_access::require_admin_owned;
 use crate::routes::deploy::ApiError;
+use crate::sandbox_check::{self, Reason, Step};
 
 const AREA: &str = "configuration";
 
@@ -329,6 +330,76 @@ pub async fn test_hosting(
             }
         }
     }
+}
+
+#[derive(Serialize)]
+pub struct TestSandboxResponse {
+    pub success: bool,
+    pub message: String,
+    pub provider: String,
+    pub step: Option<Step>,
+    pub reason: Option<Reason>,
+    /// What the provider or the command answered, without its codes.
+    pub said: Option<String>,
+    /// Fields to fill in before it can be tested.
+    pub missing: Vec<&'static str>,
+    /// The test sandbox, when it could not be deleted.
+    pub left_behind: Option<String>,
+}
+
+/// `POST /api/admin/configuration/sandbox/test`: makes a real sandbox with the provided or saved
+/// values, uses it and deletes it. It costs money at the provider, so it takes `manage`.
+pub async fn test_sandbox(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<TestStorageRequest>,
+) -> Result<Json<TestSandboxResponse>, ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let read = |def| config::load(&state.pool, Some(&state.settings_key), def);
+    let unreadable = |e: sqlx::Error| (StatusCode::INTERNAL_SERVER_ERROR, format!("couldn't read the sandbox configuration: {e}"));
+    let saved = read(&config::SANDBOX).await.map_err(unreadable)?.with_env(env);
+    let shared = read(&config::SUMOPOD).await.map_err(unreadable)?.with_env(env);
+    let section = config::Section::from_pairs(config::SANDBOX.fields.iter().filter_map(|field| {
+        let typed = req.values.get(field.name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        typed.or_else(|| saved.get(field.name)).map(|value| (field.name, value))
+    }));
+    let provider_name = config::sandbox_provider(&section).to_string();
+    let cfg = match crate::configuration::sandbox_to_test(&section, &shared) {
+        Ok(cfg) => cfg,
+        Err(missing) => {
+            return Ok(Json(TestSandboxResponse {
+                success: false,
+                message: "Some settings are still empty.".to_string(),
+                provider: provider_name,
+                step: None,
+                reason: Some(Reason::NotSetUp),
+                said: None,
+                missing,
+                left_behind: None,
+            }))
+        }
+    };
+    tracing::info!(user = %claims.sub, provider = %provider_name, "sandbox test: started");
+    // On its own task, so a closed tab can't stop it before the sandbox is deleted.
+    let outcome = tokio::spawn(async move {
+        let provider = crate::configuration::build_sandbox_provider(&cfg, &state.http_client);
+        sandbox_check::run(&state.pool, provider.as_ref(), &cfg).await
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("the sandbox test stopped: {e}")))?;
+    let success = outcome.failure.is_none();
+    tracing::info!(provider = %provider_name, success, failure = ?outcome.failure, left_behind = ?outcome.left_behind, "sandbox test: finished");
+    let (step, reason, said) = outcome.failure.map_or((None, None, None), |f| (Some(f.step), Some(f.reason), f.said));
+    Ok(Json(TestSandboxResponse {
+        success,
+        message: if success { "The test sandbox worked." } else { "The test sandbox didn't work." }.to_string(),
+        provider: provider_name,
+        step,
+        reason,
+        said,
+        missing: Vec::new(),
+        left_behind: outcome.left_behind.map(|id| id.0),
+    }))
 }
 
 /// `GET /api/admin/configuration/build_runner/shipyard`: status of the Shipyard sandbox build
