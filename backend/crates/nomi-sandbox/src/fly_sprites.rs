@@ -251,7 +251,7 @@ impl FlySpritesProvider {
             "name": name,
             "labels": encode_labels(&spec.labels),
             "start": start,
-            "url_settings": { "auth": "sprite", "private_access": "organization" },
+            "url_settings": { "auth": "sprite", "private_access": "org_users" },
             "config": config,
         })
     }
@@ -1011,8 +1011,8 @@ impl SandboxProvider for FlySpritesProvider {
         let cmd_b64 = base64::engine::general_purpose::STANDARD.encode(command.as_bytes());
         let script = format!(
             "mkdir -p {dir} && printf '%s' {cmd_b64} | base64 -d > {dir}/run.sh && \
-             chmod +x {dir}/run.sh && \
-             nohup sh -c 'sh {dir}/run.sh > {dir}/stdout 2> {dir}/stderr; echo $? > {dir}/exit' </dev/null >/dev/null 2>&1 & \
+             chmod +x {dir}/run.sh || exit 1; \
+             setsid nohup sh -c 'sh {dir}/run.sh > {dir}/stdout 2> {dir}/stderr; echo $? > {dir}/exit' </dev/null >/dev/null 2>&1 & \
              echo $! > {dir}/pid && echo {handle}",
             dir = shell_quote(&dir),
             cmd_b64 = shell_quote(&cmd_b64),
@@ -1097,7 +1097,7 @@ impl SandboxProvider for FlySpritesProvider {
         let dir = format!("/tmp/nomi-proc/{pid_name}");
         let script = format!(
             "DIR={dir}; if [ -f \"$DIR/pid\" ]; then PID=$(cat \"$DIR/pid\"); \
-             kill -TERM \"$PID\" 2>/dev/null || true; sleep 0.2; kill -KILL \"$PID\" 2>/dev/null || true; fi",
+             kill -TERM \"-$PID\" 2>/dev/null || true; sleep 0.2; kill -KILL \"-$PID\" 2>/dev/null || true; fi",
             dir = shell_quote(&dir),
         );
         self.exec(id, &script, Duration::from_secs(15)).await.map(|_| ())
@@ -1194,7 +1194,7 @@ impl SandboxProvider for FlySpritesProvider {
             .send_json(
                 self.req(Method::PUT, &sprite_path(id, "")?)
                     .json(&json!({
-                        "url_settings": { "auth": "sprite", "private_access": "organization" }
+                        "url_settings": { "auth": "sprite", "private_access": "org_users" }
                     })),
             )
             .await?;
