@@ -91,5 +91,6 @@ mod tests {
     #[test]
     fn reminders_defaults_to_low_reasoning_effort() {
         assert_eq!(RemindersAgent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
+        assert!(!RemindersAgent.thinks_on_every_step());
     }
 }
