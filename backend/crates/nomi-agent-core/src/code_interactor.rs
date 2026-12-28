@@ -187,6 +187,22 @@ pub struct FileEditRequest {
     pub replace_all: bool,
 }
 
+/// One change in a group saved together (`change_files`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileChange {
+    Write(FileWriteSpec),
+    Edit(FileEditRequest),
+}
+
+impl FileChange {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Write(file) => &file.path,
+            Self::Edit(req) => &req.path,
+        }
+    }
+}
+
 /// Result of deleting a file from the workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDeleteResult {
@@ -411,6 +427,20 @@ pub trait AgentCodeInteractor: Send + Sync {
     async fn write_file(&self, ctx: CodeContext, path: &str, content: &str) -> Result<FileWriteResult, String>;
     async fn write_files(&self, ctx: CodeContext, files: Vec<FileWriteSpec>) -> Result<Vec<FileWriteResult>, String>;
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String>;
+
+    /// Makes several changes in order, with one answer for each. A workspace that can save them
+    /// together does; otherwise they are saved one by one.
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        let mut saved = Vec::with_capacity(changes.len());
+        for change in changes {
+            saved.push(match change {
+                FileChange::Write(file) => self.write_file(ctx, &file.path, &file.content).await,
+                FileChange::Edit(req) => self.edit_file(ctx, req).await,
+            });
+        }
+        saved
+    }
+
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String>;
     async fn add_attachment(&self, ctx: CodeContext, req: AttachmentAddRequest) -> Result<AttachmentAddResult, String>;
 

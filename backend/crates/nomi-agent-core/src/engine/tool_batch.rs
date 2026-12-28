@@ -321,7 +321,9 @@ pub(super) async fn resolve_tool_batch_in_reply(
     let mut tool_results = Vec::new();
     let (agent_type, agent_name) = (agent.agent_type(), agent.display_name());
     let ctx = ToolContext { session_id, agent_session_id, user_id, agent_type: agent_type.as_ref(), agent_name: agent_name.as_ref(), mqtt, builtin_skills: agent.builtin_skills(), embedder: embedding, provider };
-    for block in tool_use_blocks {
+    let from_catalog = |name: &str| registry.tool_catalog().and_then(|c| c.get(name)).filter(|t| reads_only(name) || t.approval() == Approval::Never && offered_to(*t, agent));
+    let mut made_ahead: std::collections::HashMap<usize, Result<crate::content_block::ToolOutcome, String>> = std::collections::HashMap::new();
+    for (position, block) in tool_use_blocks.iter().enumerate() {
         if let ContentBlock::ToolUse { id, name, input, .. } = block {
             let conn = db.conn().await?;
             // A command shows itself and how long it has run, so a long install never looks
@@ -341,7 +343,15 @@ pub(super) async fn resolve_tool_batch_in_reply(
             // What the posted message says, when it isn't the tool result itself (`show`).
             let mut posted_text: Option<String> = None;
             let mut tool_media: Vec<crate::content_block::ToolMedia> = Vec::new();
-            let (result_text, is_error, rich_block) = if !own_tools.contains(name) && !switches.allows(name) {
+            let (result_text, is_error, rich_block) = if let Some(made) = made_ahead.remove(&position) {
+                match made {
+                    Ok(outcome) => {
+                        tool_media = outcome.media;
+                        (outcome.display_text, false, outcome.block)
+                    }
+                    Err(err) => (describe_tool_error(name, input, &err, locale), true, None),
+                }
+            } else if !own_tools.contains(name) && !switches.allows(name) {
                 (format!("The {name} tool is switched off. Don't call it again; do without it."), true, None)
             } else if !part.allows(name) {
                 (part.refusal().to_string(), true, None)
@@ -468,11 +478,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                     Ok(text) => (text, false, None),
                     Err(err) => (err, true, None),
                 }
-            } else if let Some(tool) = registry
-                .tool_catalog()
-                .and_then(|c| c.get(name))
-                .filter(|t| reads_only(name) || t.approval() == Approval::Never && offered_to(*t, agent))
-            {
+            } else if let Some(tool) = from_catalog(name) {
                 // A generic tool this agent is offered (web, records, reminders, background
                 // tasks, speaking, attached files) runs straight away.
                 match tool.execute(conn, &ctx, input.clone()).await {
@@ -504,7 +510,41 @@ pub(super) async fn resolve_tool_batch_in_reply(
             {
                 (USER_DENIED_RESULT.to_string(), true, None)
             } else {
-                match execute_agent_tool(db, registry, agent, &ctx, name, input.clone()).await {
+                // The calls right after this one that can be made with it, up to the first that
+                // can't, or that the person would have to be asked about or has refused.
+                let mut together: Vec<(&str, &serde_json::Value)> = Vec::new();
+                if agent.goes_together(name, input) {
+                    together.push((name, input));
+                    for next in &tool_use_blocks[position + 1..] {
+                        let ContentBlock::ToolUse { id, name, input, .. } = next else { break };
+                        let level = levels.get(name.as_str());
+                        let runs = agent.goes_together(name, input)
+                            && (own_tools.contains(name) || switches.allows(name))
+                            && part.allows(name)
+                            && from_catalog(name).is_none()
+                            && level != Some(&Level::Never)
+                            && !already_decided.iter().any(|(decided_id, _)| decided_id == id)
+                            && (level == Some(&Level::Allow)
+                                || !matches!(
+                                    permissions::check_tool_permission_in_session(conn, user_id, session_id, name, input).await,
+                                    permissions::PermissionDecision::Deny
+                                ));
+                        if !runs {
+                            break;
+                        }
+                        together.push((name, input));
+                    }
+                }
+                if together.len() > 1 {
+                    if let Some(outcomes) = agent.execute_together(db, &ctx, &together).await {
+                        made_ahead.extend((position..).zip(outcomes));
+                    }
+                }
+                let made = match made_ahead.remove(&position) {
+                    Some(made) => made,
+                    None => execute_agent_tool(db, registry, agent, &ctx, name, input.clone()).await,
+                };
+                match made {
                     Ok(outcome) => {
                         tool_media = outcome.media;
                         (outcome.display_text, false, outcome.block)
