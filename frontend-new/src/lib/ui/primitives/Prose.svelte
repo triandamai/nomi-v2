@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { colourCode } from '$lib/code/colour';
+
 	type ProseSize = 'body' | 'compact' | 'article';
 
 	type Props = {
@@ -78,6 +80,7 @@
 	class={`nv-prose ${className}`.trim()}
 	data-size={size}
 	data-dimmed={dimmed ? 'true' : undefined}
+	{@attach colourCode(renderedHtml)}
 >
 	{@html renderedHtml}
 </div>

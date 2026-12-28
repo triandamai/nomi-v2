@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { headingId, renderMarkdown } from './markdown';
+import * as shiki from './shiki';
 
 // Ported from the old app's markdown tests (frontend/src/lib/server/markdown.test.ts).
 describe('renderMarkdown', () => {
@@ -66,6 +67,16 @@ describe('renderMarkdown', () => {
 
 	it('keeps line breaks the crew wrote', async () => {
 		expect(await renderMarkdown('one\ntwo')).toContain('one<br />two');
+	});
+
+	describe('for a page whose browser colours the code', () => {
+		it('leaves a block as escaped text with its language, and never starts the highlighter', async () => {
+			const load = vi.spyOn(shiki, 'loadShikiLanguage');
+			const html = await renderMarkdown('```svelte\n<h1>{name}</h1>\n```', { code: 'plain' });
+			expect(html).toContain('<pre data-lang="svelte" class="shiki-fallback"><code>&lt;h1&gt;{name}&lt;/h1&gt;</code></pre>');
+			expect(load).not.toHaveBeenCalled();
+			load.mockRestore();
+		});
 	});
 
 	describe('for a page of its own (the legal documents)', () => {

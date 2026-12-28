@@ -1925,6 +1925,8 @@
 						followSync={previewFollowSync}
 						emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
 						emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+						path={ws.previewFocus.path}
+						onNavigate={ws.goToPage}
 						onReload={() => void reloadPreview()}
 						onRetry={() => void ws.runtime?.retry()}
 						onAskToFix={() => {
@@ -4466,6 +4468,8 @@
 												followSync={previewFollowSync}
 												emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
 												emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+												path={ws.previewFocus.path}
+												onNavigate={ws.goToPage}
 												onReload={() => void reloadPreview()}
 												onRetry={() => void ws.runtime?.retry()}
 												onAskToFix={ws.askToFix}

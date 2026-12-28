@@ -62,7 +62,7 @@ const body = (value: unknown): RequestInit['body'] => JSON.stringify(value);
 const nothing = async () => undefined;
 
 export async function render(message: MessageItem): Promise<RenderedMessage> {
-	return { ...message, content_html: await renderMarkdown(message.content) };
+	return { ...message, content_html: await renderMarkdown(message.content, { code: 'plain' }) };
 }
 
 /**
@@ -207,7 +207,7 @@ export async function messageVersions(event: ApiEvent, sessionId: string, messag
 	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}/versions`), async (response) => {
 		const { versions } = (await response.json()) as { versions: (Omit<MessageVersion, 'replies'> & { replies: Omit<MessageVersion['replies'][number], 'content_html'>[] })[] };
 		return Promise.all(
-			versions.map(async (version) => ({ ...version, replies: await Promise.all(version.replies.map(async (reply) => ({ ...reply, content_html: await renderMarkdown(reply.content) }))) })),
+			versions.map(async (version) => ({ ...version, replies: await Promise.all(version.replies.map(async (reply) => ({ ...reply, content_html: await renderMarkdown(reply.content, { code: 'plain' }) }))) })),
 		);
 	});
 }
