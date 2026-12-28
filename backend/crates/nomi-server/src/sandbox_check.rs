@@ -240,8 +240,29 @@ fn plain(detail: &str) -> Option<String> {
         _ => detail,
     };
     if let Ok(body) = serde_json::from_str::<serde_json::Value>(detail) {
-        let errors: Vec<&str> = body["errors"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).collect();
-        return short(&errors.join("\n"));
+        if let Some(errors) = body["errors"].as_array() {
+            let items: Vec<&str> = errors.iter().filter_map(|e| e.as_str()).collect();
+            return short(&items.join("\n"));
+        }
+        if let Some(errors) = body["errors"].as_object() {
+            let items: Vec<String> = errors
+                .iter()
+                .filter_map(|(field, msgs)| {
+                    let list: Vec<&str> = msgs.as_array()?.iter().filter_map(|m| m.as_str()).collect();
+                    (!list.is_empty()).then(|| format!("{field}: {}", list.join(", ")))
+                })
+                .collect();
+            return short(&items.join("\n"));
+        }
+        if let Some(text) = body["message"]
+            .as_str()
+            .or_else(|| body["detail"].as_str())
+            .or_else(|| body["error"]["message"].as_str())
+            .or_else(|| body["error"].as_str())
+        {
+            return short(text);
+        }
+        return None;
     }
     if detail.starts_with(['<', '{', '[']) {
         return None;
@@ -394,6 +415,9 @@ mod tests {
     #[test]
     fn a_list_of_errors_is_read_and_a_page_is_not_shown() {
         assert_eq!(plain(r#"400 {"errors":["invalid private_access type"]}"#).as_deref(), Some("invalid private_access type"));
+        assert_eq!(plain(r#"400 {"error":"invalid private_access"}"#).as_deref(), Some("invalid private_access"));
+        assert_eq!(plain(r#"400 {"errors":{"url_settings":["is invalid"]}}"#).as_deref(), Some("url_settings: is invalid"));
+        assert_eq!(plain(r#"403 {"detail":"Sprites 2 is not enabled"}"#).as_deref(), Some("Sprites 2 is not enabled"));
         assert_eq!(plain("502 <html><body>Bad gateway</body></html>"), None);
     }
 }

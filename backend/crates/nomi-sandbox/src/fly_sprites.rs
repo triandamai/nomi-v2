@@ -80,10 +80,16 @@ impl FlySpritesProvider {
             .unwrap_or(trimmed_base)
             .trim_end_matches('/')
             .to_string();
+        let trimmed_token = config.api_token.trim();
+        let api_token = trimmed_token
+            .strip_prefix("Bearer ")
+            .map(str::trim)
+            .unwrap_or(trimmed_token)
+            .to_string();
         Self {
             config: FlySpritesConfig {
                 base_url,
-                api_token: config.api_token.trim().to_string(),
+                api_token,
                 image: config.image.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             },
             client,
@@ -245,7 +251,7 @@ impl FlySpritesProvider {
             "name": name,
             "labels": encode_labels(&spec.labels),
             "start": start,
-            "url_settings": { "auth": "sprite", "private_access": "org_users" },
+            "url_settings": { "auth": "sprite", "private_access": "organization" },
             "config": config,
         })
     }
@@ -572,12 +578,31 @@ fn normalize_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
                 let mut normalized = rule.clone();
                 if let Some(fields) = normalized.as_object_mut() {
                     fields.remove("action");
-                    // Fly's default for a domain, but part of what an address rule says.
+                    // Domain rules cover HTTP/HTTPS without protocol or port; address rules keep both.
                     if !fields.contains_key("address") {
                         fields.remove("protocol");
+                        fields.remove("port");
                     }
                 }
                 normalized
+            })
+            .collect(),
+    }
+}
+
+fn encode_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
+    let normalized = normalize_network_policy(policy);
+    NetworkPolicy {
+        rules: normalized
+            .rules
+            .into_iter()
+            .map(|mut rule| {
+                if let Some(fields) = rule.as_object_mut() {
+                    if fields.contains_key("domain") && !fields.contains_key("action") {
+                        fields.insert("action".to_string(), Value::String("allow".to_string()));
+                    }
+                }
+                rule
             })
             .collect(),
     }
@@ -620,13 +645,63 @@ fn parse_sprites_frames(text: &str) -> Vec<Value> {
         .collect()
 }
 
+fn is_snake_code(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn extract_errors_field(v: &Value) -> Option<String> {
+    if let Some(items) = v["errors"].as_array() {
+        let joined: Vec<&str> = items.iter().filter_map(|e| e.as_str()).collect();
+        if !joined.is_empty() {
+            return Some(joined.join("\n"));
+        }
+    }
+    if let Some(map) = v["errors"].as_object() {
+        let joined: Vec<String> = map
+            .iter()
+            .filter_map(|(field, msgs)| {
+                let list: Vec<&str> = msgs.as_array()?.iter().filter_map(|m| m.as_str()).collect();
+                (!list.is_empty()).then(|| format!("{field}: {}", list.join(", ")))
+            })
+            .collect();
+        if !joined.is_empty() {
+            return Some(joined.join("\n"));
+        }
+    }
+    None
+}
+
 fn extract_error_code_and_message(v: &Value, raw: &str) -> (String, String) {
     let err_obj = v.get("error").filter(|e| e.is_object()).unwrap_or(v);
-    let code = err_obj["code"].as_str().unwrap_or("").to_string();
-    let message = err_obj["message"]
+    let mut code = err_obj["code"].as_str().unwrap_or("").to_string();
+    let error_str = v["error"].as_str();
+    let rule_key_detail = match (v["rule"].as_u64(), v["key"].as_str()) {
+        (Some(rule), Some(key)) => Some(format!("rule {rule} has unknown key {key}")),
+        (Some(rule), None) => Some(format!("rule {rule}")),
+        _ => None,
+    };
+    let explicit_message = err_obj["message"]
         .as_str()
         .or_else(|| v["message"].as_str())
+        .or_else(|| err_obj["detail"].as_str())
+        .or_else(|| v["detail"].as_str())
         .map(str::to_string)
+        .or(rule_key_detail)
+        .or_else(|| extract_errors_field(v));
+
+    if code.is_empty() {
+        if let Some(err) = error_str {
+            if is_snake_code(err) && explicit_message.is_some() {
+                code = err.to_string();
+            }
+        }
+    }
+
+    let message = explicit_message
+        .or_else(|| error_str.map(str::to_string))
+        .or_else(|| v["title"].as_str().map(str::to_string))
         .unwrap_or_else(|| raw.chars().take(ERROR_BODY_PREVIEW_CHARS).collect());
     (code, message)
 }
@@ -1119,7 +1194,7 @@ impl SandboxProvider for FlySpritesProvider {
             .send_json(
                 self.req(Method::PUT, &sprite_path(id, "")?)
                     .json(&json!({
-                        "url_settings": { "auth": "sprite", "private_access": "org_users" }
+                        "url_settings": { "auth": "sprite", "private_access": "organization" }
                     })),
             )
             .await?;
@@ -1226,7 +1301,7 @@ impl SandboxProvider for FlySpritesProvider {
         policy: NetworkPolicy,
     ) -> Result<(), SandboxError> {
         validate_network_policy(&policy)?;
-        let policy = normalize_network_policy(&policy);
+        let policy = encode_network_policy(&policy);
         let path = sprite_path(id, "/policy/network")?;
         self.send_json(
             self.req(Method::POST, &path)

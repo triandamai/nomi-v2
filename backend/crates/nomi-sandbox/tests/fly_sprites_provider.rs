@@ -67,7 +67,7 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(header("sprites-api-version", API_VERSION))
         .and(wiremock::matchers::body_partial_json(json!({
             "config": { "ephemeral_disk": false },
-            "url_settings": { "auth": "sprite", "private_access": "org_users" }
+            "url_settings": { "auth": "sprite", "private_access": "organization" }
         })))
         .respond_with(
             ResponseTemplate::new(201)
@@ -362,7 +362,7 @@ async fn write_file_upload_archive_and_expose_port_work() {
     Mock::given(method("PUT"))
         .and(path("/v1/sprites/s1"))
         .and(wiremock::matchers::body_partial_json(json!({
-            "url_settings": { "auth": "sprite", "private_access": "org_users" }
+            "url_settings": { "auth": "sprite", "private_access": "organization" }
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "name": "s1",
@@ -685,16 +685,19 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
         "domain": "registry.npmjs.org",
         "port": 443
     })];
+    let wire_rules = vec![json!({
+        "domain": "registry.npmjs.org",
+        "action": "allow"
+    })];
     let provider_rules = vec![json!({
         "action": "allow",
         "domain": "registry.npmjs.org",
-        "port": 443,
         "protocol": "tcp"
     })];
     Mock::given(method("POST"))
         .and(path("/v1/sprites/s1/policy/network"))
         .and(wiremock::matchers::body_partial_json(
-            json!({ "rules": requested_rules }),
+            json!({ "rules": wire_rules }),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "rules": provider_rules
@@ -713,17 +716,16 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
 
     let provider = provider(&server, "tok");
     let id = SandboxId("s1".into());
-    let expected = NetworkPolicy {
-        rules: requested_rules,
-    };
     provider
-        .set_network_policy(&id, expected.clone())
+        .set_network_policy(&id, NetworkPolicy { rules: requested_rules })
         .await
-        .expect("documented policy input does not require response-only fields");
+        .expect("domain rules strip port and include action allow");
     assert_eq!(
         provider.get_network_policy(&id).await.unwrap(),
-        expected,
-        "provider-added action/protocol defaults normalize to the requested policy"
+        NetworkPolicy {
+            rules: vec![json!({ "domain": "registry.npmjs.org" })],
+        },
+        "provider-added action/protocol defaults normalize to the canonical domain rule"
     );
 
     let requests = server.received_requests().await.unwrap();
@@ -733,7 +735,7 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
         json!({
             "rules": [{
                 "domain": "registry.npmjs.org",
-                "port": 443
+                "action": "allow"
             }]
         })
     );
@@ -872,3 +874,78 @@ async fn create_encodes_labels_with_colon_and_normalizes_base_url() {
     );
     assert_eq!(info.labels.get("nomi-role").map(String::as_str), Some("cloudflare-build"));
 }
+
+#[tokio::test]
+async fn extracts_human_messages_from_all_sprites_2_error_shapes() {
+    let cases = [
+        (
+            400,
+            json!({ "error": "invalid private_access: org_users" }),
+            "400 invalid private_access: org_users",
+        ),
+        (
+            400,
+            json!({ "error": "unknown_policy_key", "rule": 0, "key": "port" }),
+            "400 unknown_policy_key: rule 0 has unknown key port",
+        ),
+        (
+            400,
+            json!({ "errors": { "url_settings": ["invalid private_access"] } }),
+            "400 url_settings: invalid private_access",
+        ),
+        (
+            400,
+            json!({ "errors": ["invalid private_access type"] }),
+            "400 invalid private_access type",
+        ),
+        (
+            403,
+            json!({
+                "type": "https://sprites.dev/problems/compute-provider-not-enabled",
+                "title": "Forbidden",
+                "status": 403,
+                "detail": "Sprites 2 is not enabled for this organization",
+                "code": "compute_provider_not_enabled"
+            }),
+            "403 compute_provider_not_enabled: Sprites 2 is not enabled for this organization",
+        ),
+    ];
+
+    for (status, body, expected) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/sprites"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = provider(&server, "tok")
+            .create(spec("err-case"))
+            .await
+            .expect_err("error status must fail");
+        assert_eq!(err, SandboxError::Refused(expected.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn strips_accidental_bearer_prefix_from_api_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(header("authorization", "Bearer fm2_secret_token"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "name": "nomi-bearer-1",
+            "status": "running",
+            "labels": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let info = provider(&server, "Bearer fm2_secret_token")
+        .create(spec("bearer-1"))
+        .await
+        .expect("Bearer prefix in token is normalized");
+    assert_eq!(info.id, SandboxId("nomi-bearer-1".to_string()));
+}
+
