@@ -1838,6 +1838,7 @@ function buildCapturedManifests(capturedAt) {
 			],
 			edges: [
 				{ id: 'build-01-e1', fromFrameId: 'build-01-desktop', toFrameId: 'build-01-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+				{ id: 'build-01-e2', fromFrameId: 'build-01-mobile', toFrameId: 'build-01-mobile-preview', fromSide: 'right', toSide: 'left', label: 'Tap Preview', kind: 'happy' },
 			],
 		},
 		'BUILD-02': {

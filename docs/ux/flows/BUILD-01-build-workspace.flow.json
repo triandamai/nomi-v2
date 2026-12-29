@@ -76,6 +76,15 @@
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
+    },
+    {
+      "id": "build-01-e2",
+      "fromFrameId": "build-01-mobile",
+      "toFrameId": "build-01-mobile-preview",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tap Preview",
+      "kind": "happy"
     }
   ]
 }
