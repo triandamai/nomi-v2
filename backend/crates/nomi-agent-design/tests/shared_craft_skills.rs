@@ -63,7 +63,7 @@ fn sora_static_drawing_gets_six_core_skills_and_landing_gets_product_showcase() 
     })
     .remove(0);
 
-    for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Writing", "# Accessibility", "# Product Showcase"] {
+    for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Writing", "# Accessibility", "# Product Showcase"] {
         assert!(landing.system.contains(heading), "landing missing {heading}");
     }
     assert!(!landing.system.contains("# Motion"), "static .pen skips motion");

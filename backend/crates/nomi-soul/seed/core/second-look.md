@@ -15,7 +15,7 @@ Name what the person would run into (concrete failures only; ignore style prefer
 - something they asked for that is missing or unreachable on any page
 - text left over from a template, filler that says nothing, raw error/HTTP codes, or text in another language than the person writes in
 - a page that contradicts another page, like a different price or total for the same thing
-- broken visuals on desktop or 390px phone: text that can't be read or fails contrast, things on top of each other, clipped or cut-off controls, names or prices, sideways scroll, or a nav/header bar that is there twice
+- broken visuals on desktop or 390px phone: text that can't be read or fails contrast, things on top of each other, clipped or cut-off controls, names or prices, sideways scroll, a nav/header bar that is there twice, or a section or table rendered twice (e.g. mobile cards and desktop table both visible)
 - a product tile, a box or a frame that stands empty, a broken image, or the same placeholder picture repeated across different items
 - missing state cues: something chosen that looks the same as what isn't (the page you are on, the open category, the product in the order), or a status carried by color alone with no text or icon
 - dead ends: an empty state or error with no clear next action, or a destructive action with no confirmation or undo

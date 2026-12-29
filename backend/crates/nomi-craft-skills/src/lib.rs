@@ -120,6 +120,7 @@ const CANONICAL_ORDER: &[&str] = &[
     "typography",
     "colors",
     "ui",
+    "taste",
     "writing",
     "accessibility",
     "motion",
@@ -130,6 +131,8 @@ const CANONICAL_ORDER: &[&str] = &[
 
 const SHOWCASE_KEYWORDS: &[&str] = &[
     "landing",
+    "halaman depan",
+    "beranda",
     "hero",
     "marketing",
     "showcase",
@@ -210,7 +213,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 10);
+        assert_eq!(SKILLS.len(), 11);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -235,7 +238,7 @@ mod tests {
         };
         assert_eq!(
             names(&ctx),
-            vec!["layout", "typography", "colors", "ui", "writing", "accessibility", "motion"]
+            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility", "motion"]
         );
     }
 
@@ -251,7 +254,7 @@ mod tests {
         };
         assert_eq!(
             names(&app_canvas),
-            vec!["layout", "typography", "colors", "ui", "writing", "accessibility"]
+            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility"]
         );
 
         let landing_canvas = CraftContext {
@@ -260,8 +263,18 @@ mod tests {
         };
         assert_eq!(
             names(&landing_canvas),
-            vec!["layout", "typography", "colors", "ui", "writing", "accessibility", "product-showcase"]
+            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility", "product-showcase"]
         );
+
+        let indonesian_landing = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            request_text: "Bikinin halaman depan buat villa keluarga di Sidemen",
+        };
+        assert!(names(&indonesian_landing).contains(&"product-showcase"));
     }
 
     #[test]
@@ -310,7 +323,7 @@ mod tests {
         let rendered = render_for_brief(&ctx);
         assert!(!rendered.contains("audience:"), "{rendered}");
         assert!(!rendered.contains("/better-"), "{rendered}");
-        assert!(rendered.contains("# Layout") && rendered.contains("# Motion"), "{rendered}");
-        assert!(rendered.len() < 16_000, "core bundle too big: {} bytes", rendered.len());
+        assert!(rendered.contains("# Layout") && rendered.contains("# Art Direction & Visual Restraint") && rendered.contains("# Motion"), "{rendered}");
+        assert!(rendered.len() < 18_000, "core bundle too big: {} bytes", rendered.len());
     }
 }

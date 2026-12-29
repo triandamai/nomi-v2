@@ -823,7 +823,7 @@ mod craft_brief_tests {
     #[test]
     fn injects_all_seven_core_skills_automatically_without_role_extras_on_simple_app() {
         let section = craft_section(false, 1, "Kasir toko roti");
-        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Writing", "# Accessibility", "# Motion"] {
+        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Writing", "# Accessibility", "# Motion"] {
             assert!(section.contains(heading), "missing {heading}");
         }
         assert!(!section.contains("# Product Showcase"));
