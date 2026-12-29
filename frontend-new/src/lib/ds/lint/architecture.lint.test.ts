@@ -23,7 +23,7 @@ describe('frontend-new architecture & code rules', () => {
 		const files = walk(dsDir, ['.svelte', '.ts']);
 		const violations: string[] = [];
 		for (const file of files) {
-			const rel = relative(dsDir, file);
+			const rel = relative(dsDir, file).replace(/\\/g, '/');
 			if (LEGACY_NON_PRESENTATIONAL.has(rel)) continue;
 			const text = readFileSync(file, 'utf8');
 			if (/from\s+['"](\$app\/|\$lib\/server\/)/.test(text)) violations.push(`${rel}: forbidden $app/ or $lib/server/ import`);

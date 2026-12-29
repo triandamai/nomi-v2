@@ -8,6 +8,7 @@
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 	import { legalHref, legalLang } from '$lib/legal/links';
 	import { applyTheme } from '$lib/theme';
+	import { setPublicThemeContext } from '$lib/waitlist/themeContext';
 	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -47,10 +48,18 @@
 	const locale = getLocale();
 	const lang = legalLang(locale);
 	const otherLocale = locale === 'en' ? 'id' : 'en';
+	const switchLangLabel = otherLocale === 'id' ? 'Ganti bahasa ke Bahasa Indonesia' : 'Switch language to English';
 	const nav = $derived([
 		{ label: m.public_nav_manifesto(), href: '/manifesto', current: page.url.pathname === '/manifesto' },
 		...(data.play ? [{ label: m.public_nav_play(), href: data.play }] : []),
 	]);
+
+	setPublicThemeContext({
+		get current() {
+			return theme;
+		},
+		toggle: toggleTheme,
+	});
 </script>
 
 <div class="pl-root" data-nv-root data-theme={theme}>
@@ -65,7 +74,7 @@
 			>
 				<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
 			</button>
-			<button type="button" class="pl-link" aria-label={m.public_language()} onclick={() => setLocale(otherLocale)}>
+			<button type="button" class="pl-link" aria-label={switchLangLabel} title={switchLangLabel} onclick={() => setLocale(otherLocale)}>
 				{otherLocale.toUpperCase()}
 			</button>
 		{/snippet}
@@ -156,6 +165,17 @@
 		color: var(--nv-text);
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+
+	@media (pointer: coarse) {
+		.pl-link {
+			min-width: 44px;
+			min-height: 44px;
+		}
+
+		.pl-footer-links a {
+			min-height: 44px;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

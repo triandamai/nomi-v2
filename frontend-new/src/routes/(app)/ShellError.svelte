@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { PanelLeftOpen } from '@lucide/svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -12,6 +14,18 @@
 	let { title, body, back, retry = false }: Props = $props();
 
 	const drawer = getMobileDrawer();
+	let retrying = $state(false);
+
+	async function handleRetry() {
+		if (retrying) return;
+		retrying = true;
+		try {
+			await invalidateAll();
+			if (page.error) location.reload();
+		} finally {
+			retrying = false;
+		}
+	}
 </script>
 
 <ShellMain arriving>
@@ -31,7 +45,7 @@
 			<p>{body}</p>
 		</div>
 		<div class="se-acts">
-			{#if retry}<Button size="sm" variant="primary" onclick={() => location.reload()}>{m.error_retry()}</Button>{/if}
+			{#if retry}<Button size="sm" variant="primary" loading={retrying} onclick={() => void handleRetry()}>{m.error_retry()}</Button>{/if}
 			<Button size="sm" variant={retry ? 'secondary' : 'primary'} href={back.href}>{back.label}</Button>
 		</div>
 	</div>
@@ -57,8 +71,8 @@
 		position: absolute;
 		top: calc(12px + env(safe-area-inset-top, 0px));
 		left: 16px;
-		width: 36px;
-		height: 36px;
+		width: 44px;
+		height: 44px;
 		align-items: center;
 		justify-content: center;
 		border: 1px solid var(--nv-border);

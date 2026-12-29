@@ -56,8 +56,10 @@
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
 	import AppSpine from '$lib/ui/blocks/AppSpine.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import ProfileButton from './ProfileButton.svelte';
 	import NewAgentDialog from './NewAgentDialog.svelte';
 	import CustomAgentDialog, { type ManagedAgent } from './CustomAgentDialog.svelte';
@@ -192,6 +194,8 @@
 	let searching = $state(false);
 	let searchFailed = $state(false);
 	let searchInput = $state<HTMLInputElement>();
+	let searchPanel = $state<HTMLDivElement>();
+	let searchReturnTo: HTMLElement | null = null;
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const currentTheme = $derived<Theme>(themeCtx?.theme ?? theme);
@@ -1078,11 +1082,17 @@
 
 	$effect(() => {
 		if (searchOpen && browser) {
+			if (!searchReturnTo && document.activeElement instanceof HTMLElement) {
+				searchReturnTo = document.activeElement;
+			}
 			requestAnimationFrame(() => searchInput?.focus());
 		}
 	});
 
 	function openSearch() {
+		if (browser && document.activeElement instanceof HTMLElement) {
+			searchReturnTo = document.activeElement;
+		}
 		searchOpen = true;
 	}
 
@@ -1091,6 +1101,31 @@
 		searchQuery = '';
 		searchResults = null;
 		searchFailed = false;
+		const prev = searchReturnTo;
+		searchReturnTo = null;
+		if (browser && prev?.isConnected) {
+			requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+		}
+	}
+
+	function onRailFilterKeyDown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
+		const tabs = [...(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])];
+		if (tabs.length < 2) return;
+		const idx = tabs.indexOf(event.currentTarget as HTMLButtonElement);
+		if (idx < 0) return;
+		event.preventDefault();
+		const nextIdx =
+			event.key === 'Home'
+				? 0
+				: event.key === 'End'
+					? tabs.length - 1
+					: event.key === 'ArrowRight'
+						? (idx + 1) % tabs.length
+						: (idx - 1 + tabs.length) % tabs.length;
+		const nextTab = tabs[nextIdx];
+		nextTab?.focus();
+		nextTab?.click();
 	}
 
 	function moveThroughFound(event: KeyboardEvent & { currentTarget: HTMLElement }) {
@@ -1099,8 +1134,32 @@
 			closeSearch();
 			return;
 		}
+		const panel = event.currentTarget.closest<HTMLElement>('.cws-cmd-panel') ?? searchPanel;
+		if (event.key === 'Tab' && panel) {
+			const focusables = [...panel.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled]), a[href]')];
+			if (focusables.length > 0) {
+				const first = focusables[0];
+				const last = focusables[focusables.length - 1];
+				const active = document.activeElement as HTMLElement | null;
+				if (event.shiftKey) {
+					if (!active || !panel.contains(active) || active === first) {
+						event.preventDefault();
+						last.focus();
+					}
+				} else if (!active || !panel.contains(active) || active === last) {
+					event.preventDefault();
+					first.focus();
+				}
+			}
+			return;
+		}
+		const rows = [...(panel?.querySelectorAll<HTMLButtonElement>('.cws-cmd-row') ?? [])];
+		if (event.key === 'Enter' && document.activeElement === searchInput && rows.length > 0) {
+			event.preventDefault();
+			rows[0].click();
+			return;
+		}
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-		const rows = [...(event.currentTarget.closest('.cws-cmd-panel')?.querySelectorAll<HTMLButtonElement>('.cws-cmd-row') ?? [])];
 		if (rows.length === 0) return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -1298,8 +1357,10 @@
 					<button
 						type="button"
 						role="tab"
+						tabindex={railFilter === 'all' ? 0 : -1}
 						aria-selected={railFilter === 'all'}
 						class="cws-cf-tab"
+						onkeydown={onRailFilterKeyDown}
 						onclick={() => (railFilter = 'all')}
 					>
 						All
@@ -1307,8 +1368,10 @@
 					<button
 						type="button"
 						role="tab"
+						tabindex={railFilter === 'active' ? 0 : -1}
 						aria-selected={railFilter === 'active'}
 						class="cws-cf-tab"
+						onkeydown={onRailFilterKeyDown}
 						onclick={() => (railFilter = 'active')}
 					>
 						<span>Unread</span>
@@ -1723,6 +1786,7 @@
 	{#if searchOpen}
 		<div class="cws-cmd-backdrop" role="presentation" onclick={closeSearch}>
 			<div
+				bind:this={searchPanel}
 				class="cws-cmd-panel"
 				role="dialog"
 				aria-modal="true"
@@ -1748,11 +1812,33 @@
 				</div>
 				<div class="cws-cmd-body" data-nv-scroll>
 					{#if searching}
-						<p class="cws-cmd-state">{m.search_searching()}</p>
+						<div class="cws-cmd-loading" role="status" aria-busy="true" aria-label={m.search_searching()}>
+							<Skeleton shape="line" width="72%" height="16px" />
+							<Skeleton shape="line" width="54%" height="16px" />
+							<Skeleton shape="line" width="64%" height="16px" />
+						</div>
 					{:else if searchFailed}
-						<p class="cws-cmd-state">{m.search_failed()}</p>
+						<StateBanner
+							kind="error"
+							title={m.search_failed()}
+							actionLabel={m.error_retry()}
+							onAction={() => runSearch(searchQuery)}
+						/>
 					{:else if searchResults && searchResults.length === 0}
-						<p class="cws-cmd-state">{m.search_empty({ query: searchQuery.trim() })}</p>
+						<div class="cws-cmd-empty">
+							<p class="cws-cmd-state">{m.search_empty({ query: searchQuery.trim() })}</p>
+							<button
+								type="button"
+								class="cws-empty-clear"
+								onclick={() => {
+									searchQuery = '';
+									searchResults = null;
+									searchInput?.focus();
+								}}
+							>
+								Clear search
+							</button>
+						</div>
 					{:else if searchResults}
 						{#each searchResults as group (group.kind)}
 							<div class="cws-cmd-group">
@@ -2349,6 +2435,21 @@
 		color: var(--nv-text-3);
 	}
 
+	.cws-cmd-loading {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 10px 8px;
+	}
+
+	.cws-cmd-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		padding-bottom: 8px;
+	}
+
 	.cws-cmd-group {
 		display: flex;
 		flex-direction: column;
@@ -2360,8 +2461,6 @@
 		font-size: var(--nv-text-label);
 		font-weight: var(--nv-weight-medium, 500);
 		color: var(--nv-text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
 	}
 
 	.cws-cmd-row {
@@ -2550,6 +2649,11 @@
 
 		.cws-cmd-input {
 			font-size: 16px;
+		}
+
+		.cws-cmd-close {
+			width: 44px;
+			height: 44px;
 		}
 
 		.cws-cmd-row {
