@@ -93,6 +93,31 @@ async fn every_sandbox_record_is_listed_whatever_its_state(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn fly_sprites_are_listed_with_the_ones_made_ahead(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@projects.test").await;
+    let owner = app.person("budi@projects.test").await;
+    let (bakery, _) = app.project(&owner, "roti-pagi").await;
+    sandbox(&pool, bakery, "box-1", "stopped").await;
+    // The project moves to Fly the way the worker does it.
+    sqlx::query("UPDATE project_sandboxes SET sandbox_id = NULL, state = 'none' WHERE project_id = $1").bind(bakery).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE project_sandboxes SET provider = 'fly' WHERE project_id = $1").bind(bakery).execute(&pool).await.unwrap();
+    sandbox(&pool, bakery, "nomi-sprite-1", "running").await;
+    sqlx::query("INSERT INTO warm_sandboxes (provider, sandbox_id, starter_hash, state) VALUES ('fly', 'nomi-warm-1', 'h', 'ready'), ('fly', NULL, 'h', 'making')").execute(&pool).await.unwrap();
+
+    let (_, body) = app.get("/api/admin/sandboxes", &admin).await;
+    let rows: Vec<(&str, &str)> = body["sandboxes"].as_array().unwrap().iter().map(|r| (r["sandbox_id"].as_str().unwrap(), r["provider"].as_str().unwrap())).collect();
+    assert_eq!(rows, [("nomi-sprite-1", "fly"), ("box-1", "boat")]);
+    let mut spares: Vec<(Option<&str>, &str, &str)> =
+        body["spares"].as_array().unwrap().iter().map(|r| (r["sandbox_id"].as_str(), r["provider"].as_str().unwrap(), r["state"].as_str().unwrap())).collect();
+    spares.sort();
+    assert_eq!(spares, [(None, "fly", "making"), (Some("nomi-warm-1"), "fly", "ready")]);
+
+    let (_, one) = app.get(&format!("/api/admin/sandboxes?project={bakery}"), &admin).await;
+    assert_eq!(one["spares"].as_array().unwrap().len(), 0, "one project's list has only its own");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn an_admin_reads_a_projects_issues_without_being_in_it(pool: PgPool) {
     let app = App::new(pool.clone());
     let admin = app.admin("admin@projects.test").await;

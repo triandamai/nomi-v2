@@ -14,6 +14,7 @@ pub mod admin_configuration;
 pub mod admin_crew;
 pub mod admin_souls;
 pub mod approval_actions;
+pub mod admin_logs;
 pub mod admin_projects;
 pub mod admin_scaffolds;
 pub mod admin_storage;

@@ -9,6 +9,7 @@
 	import { legalHref, legalLang } from '$lib/legal/links';
 	import { isVideoSource } from '$lib/media/hls';
 	import { daysUntil, launchDateLabel } from '$lib/waitlist/launch';
+	import { getPublicThemeContext } from '$lib/waitlist/themeContext';
 	import { trackHere } from '$lib/waitlist/track';
 	import { parseLaunchVideo } from '$lib/waitlist/video';
 	import CrewLineup from '../_components/CrewLineup.svelte';
@@ -31,13 +32,15 @@
 
 	const locale = getLocale();
 	const lang = legalLang(locale);
+	const publicTheme = getPublicThemeContext();
+	const activeTheme = $derived(publicTheme?.current ?? data.theme);
 	const heroAssetUrl = $derived(
 		data.launchVideo.fromHeroAsset || isVideoSource(data.status.heroAssetUrl) || Boolean(parseLaunchVideo({ url: data.status.heroAssetUrl }))
 			? ''
 			: data.status.heroAssetUrl,
 	);
-	const heroDesktopShot = $derived(`/waitlist/home-desktop-${data.theme}-${lang}.webp`);
-	const heroMobileShot = $derived(`/waitlist/home-mobile-${data.theme}-${lang}.webp`);
+	const heroDesktopShot = $derived(`/waitlist/home-desktop-${activeTheme}-${lang}.webp`);
+	const heroMobileShot = $derived(`/waitlist/home-mobile-${activeTheme}-${lang}.webp`);
 	const date = $derived(launchDateLabel(data.status.launchDate, locale));
 	const days = $derived(daysUntil(data.status.launchDate, new Date(data.now)));
 	const lead = $derived(
@@ -78,7 +81,7 @@
 		<h1 id="wl-title" class="wl-h1">{m.waitlist_hero_title()}</h1>
 		<p class="wl-lead">{lead}</p>
 		<div class="wl-form">
-			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building>
+			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={activeTheme} bind:building>
 				{#snippet meta()}
 					{m.waitlist_legal_note()}
 					<a class="wl-legal-link" href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
@@ -91,7 +94,7 @@
 </section>
 
 <div class="wl-stage wl-stage-first">
-	<ProductStage view="home" theme={data.theme} alt={m.waitlist_shot_home()} assetUrl={heroAssetUrl} priority />
+	<ProductStage view="home" theme={activeTheme} alt={m.waitlist_shot_home()} assetUrl={heroAssetUrl} priority />
 </div>
 
 <article class="wl-letter" aria-labelledby="wl-crew-title">
@@ -112,9 +115,9 @@
 
 <div class="wl-stage">
 	{#if data.launchVideo.showStage}
-		<LaunchVideoStage video={data.launchVideo.video} onPlay={() => trackHere('cta_click')} />
+		<LaunchVideoStage video={data.launchVideo.video} theme={activeTheme} onPlay={() => trackHere('cta_click')} />
 	{:else}
-		<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
+		<ProductStage view="build" theme={activeTheme} alt={m.waitlist_shot_build()} />
 	{/if}
 </div>
 
@@ -136,7 +139,7 @@
 
 {#if data.launchVideo.showStage}
 	<div class="wl-stage" data-stage="build">
-		<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
+		<ProductStage view="build" theme={activeTheme} alt={m.waitlist_shot_build()} />
 	</div>
 {/if}
 
@@ -144,7 +147,7 @@
 
 <section class="wl-letter wl-end" aria-label={m.waitlist_form_submit()}>
 	<p class="wl-signoff">{m.waitlist_signoff({ date })}</p>
-	<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
+	<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} turnstileSiteKey={data.turnstileSiteKey} theme={activeTheme} />
 	<p class="wl-signature">
 		<span class="wl-signers" aria-hidden="true">
 			{#each signers as agent (agent)}

@@ -4,7 +4,7 @@ import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
 import { loadCheck, publishWith } from '$lib/projects/publishCheck';
 import { sanitizeUiError } from './panels/plainError';
-import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
+import { deployRows, finished, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type {
 	AnalyticsRangeKey,
 	BoardColumn,
@@ -220,6 +220,7 @@ export class Workspace {
 			untrack(() => {
 				if (base) this.frames.serve(base, answered?.version ?? null);
 				else if (phase === 'stopped' || phase === 'failed') this.frames.clear();
+				else if (phase === 'starting' || phase === 'waking') this.frames.restarting();
 				if (answered) this.frames.answered(answered);
 			});
 		});
@@ -477,9 +478,7 @@ export class Workspace {
 
 	/** A publish that has just finished says so: live with a way back, or failed with its reason. */
 	settled(before: DeployOverview | null, after: DeployOverview) {
-		const was = before?.publishes.find((one) => one.status === 'running');
-		if (!was) return;
-		const done = after.publishes.find((one) => one.id === was.id);
+		const done = finished(before, after);
 		if (done?.status === 'succeeded') {
 			const previous = after.publishes.find((one) => one.status === 'succeeded' && one.id !== done.id && one.can_roll_back && one.environment === done.environment);
 			// A phone says a roll back as the pen draws it (J1r3Q): which build it is, and Restore.

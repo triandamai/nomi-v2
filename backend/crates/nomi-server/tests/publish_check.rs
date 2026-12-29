@@ -2,8 +2,11 @@ mod support;
 #[path = "support/data_service.rs"]
 mod data_service;
 
+use std::time::{Duration, Instant};
+
 use axum::http::StatusCode;
 use data_service::DataService;
+use nomi_server::publish_start::{begin_within, Started};
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -30,6 +33,7 @@ struct Shop {
     session: Uuid,
     data: DataService,
     host: MockServer,
+    state: nomi_server::app::AppState,
 }
 
 impl Shop {
@@ -43,14 +47,14 @@ impl Shop {
         Mock::given(method("POST")).and(path_regex(r"/envs/production/publish$")).respond_with(taken).mount(&host).await;
         let mut state = support::state(pool.clone());
         state.shipyard = Some(nomi_shipyard::ShipyardConfig { base_url: host.uri(), key: "ship_int_manage".into(), reveal_key: None, webhook_secret: None });
-        let app = App::with_state(pool.clone(), state);
+        let app = App::with_state(pool.clone(), state.clone());
         let owner = app.person("sari@acme.test").await;
         sqlx::query("INSERT INTO user_preferences (user_id, language) VALUES ($1, 'id') ON CONFLICT (user_id) DO UPDATE SET language = 'id'").bind(owner.id).execute(&pool).await.unwrap();
         let (project, session) = app.build_first(&owner, "Kasir Kopi Senja").await;
         let data = DataService::start(&pool).await;
         data.belongs_to(project).await;
         data.run("dev", migration).await;
-        let shop = Self { app, owner, project, session, data, host };
+        let shop = Self { app, owner, project, session, data, host, state };
         shop.write("package.json", r#"{"name":"kasir"}"#).await;
         shop.write("index.html", "<h1>Kasir</h1>").await;
         shop.write("nomi/migrations/0001_init.sql", migration).await;
@@ -70,6 +74,25 @@ impl Shop {
 
     async fn publish(&self, tables: Value) -> (StatusCode, Value) {
         self.app.send("POST", &format!("/api/projects/{}/deploy/publish", self.project), &self.owner, json!({ "data_tables": tables })).await
+    }
+
+    async fn publish_answering_within(&self, wait: Duration) -> Result<Started, (StatusCode, String)> {
+        begin_within(&self.state, self.project, self.owner.id, "production", &[], wait).await
+    }
+
+    async fn overview(&self) -> Value {
+        self.app.get(&format!("/api/projects/{}/deploy", self.project), &self.owner).await.1
+    }
+
+    async fn overview_once(&self, ready: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..100 {
+            let now = self.overview().await;
+            if ready(&now) {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never got there: {}", self.overview().await);
     }
 
     async fn went_live(&self) {
@@ -357,4 +380,112 @@ async fn without_an_answer_about_the_data_nothing_is_called_safe(pool: PgPool) {
     let (status, _) = shop.publish(json!([])).await;
     assert!(status.is_server_error());
     assert_eq!(shop.sent_to_the_host().await, 0);
+}
+
+const SOON: Duration = Duration::from_millis(300);
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_slow_publish_answers_in_time_and_goes_on_by_itself(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    shop.data.migrates_slowly(Duration::from_secs(3), None);
+    let asked = Instant::now();
+
+    let answer = shop.publish_answering_within(SOON).await;
+
+    assert!(matches!(answer, Ok(Started::Preparing(_))));
+    assert!(asked.elapsed() < Duration::from_secs(2), "{:?}", asked.elapsed());
+    let now = shop.overview().await;
+    assert_eq!((&now["backend_setup"]["state"], now["publishes"].as_array().unwrap().len()), (&json!("preparing"), 0), "{now}");
+    assert!(now["backend_setup"]["started_at"].is_string(), "{now}");
+    let (again, said) = shop.publish(json!([])).await;
+    assert_eq!((again, said), (StatusCode::CONFLICT, json!("a publish is already running")));
+
+    let now = shop.overview_once(|now| now["publishes"][0]["status"] == "running" && now["backend_setup"].is_null()).await;
+    assert_eq!(now["publishes"].as_array().unwrap().len(), 1, "{now}");
+    assert_eq!(shop.sent_to_the_host().await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_that_fails_after_the_answer_says_why_in_the_history(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    shop.data.migrates_slowly(Duration::from_secs(1), Some("0002_menu.sql, line 3: relation menu already exists"));
+
+    assert!(matches!(shop.publish_answering_within(SOON).await, Ok(Started::Preparing(_))));
+
+    let now = shop.overview_once(|now| now["publishes"][0]["status"] == "failed").await;
+    let failed = &now["publishes"][0];
+    assert!(failed["error"].as_str().unwrap().contains("relation menu already exists"), "{failed}");
+    assert_eq!((&failed["failure"]["step"], failed["finished_at"].is_string()), (&json!("preparing"), true), "{failed}");
+    assert!(now["backend_setup"].is_null(), "{now}");
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE session_id = $1 AND content LIKE '%relation menu already exists%'").bind(shop.session).fetch_one(&shop.app.pool).await.unwrap();
+    assert_eq!(told, 1);
+    assert_eq!(shop.sent_to_the_host().await, 0);
+
+    shop.data.migrates_slowly(Duration::ZERO, None);
+    assert_eq!(shop.publish(json!([])).await.0, StatusCode::ACCEPTED, "it can be tried again at once");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_host_that_refuses_after_the_answer_leaves_one_failed_publish(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    shop.data.migrates_slowly(Duration::from_secs(1), None);
+    shop.host.reset().await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(201).set_body_json(json!({ "data": { "created": true, "ref": "sec-1" }, "error": null }))).mount(&shop.host).await;
+    let no = ResponseTemplate::new(422).set_body_json(json!({ "data": null, "error": { "code": "PLAN_LIMIT", "message": "no room for another app" } }));
+    Mock::given(method("POST")).and(path_regex(r"/envs/production/publish$")).respond_with(no).mount(&shop.host).await;
+
+    assert!(matches!(shop.publish_answering_within(SOON).await, Ok(Started::Preparing(_))));
+
+    let now = shop.overview_once(|now| now["publishes"][0]["status"] == "failed" && now["backend_setup"].is_null()).await;
+    assert_eq!(now["publishes"].as_array().unwrap().len(), 1, "{now}");
+    assert!(now["publishes"][0]["error"].as_str().unwrap().contains("no room for another app"), "{now}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_nobody_waits_for_any_more_still_finishes(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    shop.data.migrates_slowly(Duration::from_secs(1), None);
+
+    assert!(tokio::time::timeout(SOON, shop.publish_answering_within(Duration::from_secs(60))).await.is_err(), "the browser's request was dropped");
+
+    let now = shop.overview_once(|now| now["publishes"][0]["status"] == "running").await;
+    assert_eq!(now["publishes"].as_array().unwrap().len(), 1, "{now}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_quick_refusal_is_still_the_answer_and_leaves_no_trace(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    shop.data.migrates_slowly(Duration::ZERO, Some("0002_menu.sql, line 3: relation menu already exists"));
+
+    let (_, said) = shop.publish(json!([])).await;
+
+    assert!(said.to_string().contains("relation menu already exists"), "{said}");
+    let now = shop.overview().await;
+    assert_eq!((&now["publishes"], &now["backend_setup"]), (&json!([]), &Value::Null), "{now}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_cut_off_by_a_restart_is_closed_and_can_be_tried_again(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    let cut_off = "INSERT INTO publish_preparations (project_id, environment, created_by, started_at, seen_at) VALUES ($1, 'production', $2, now() - interval '6 minutes', now() - interval '5 minutes')";
+    sqlx::query(cut_off).bind(shop.project).bind(shop.owner.id).execute(&shop.app.pool).await.unwrap();
+    assert!(shop.overview().await["backend_setup"].is_null(), "nothing is going on any more");
+
+    assert_eq!(nomi_server::app_cleanup::close_abandoned_publishes(&shop.app.pool).await.unwrap(), 1);
+    assert_eq!(nomi_server::app_cleanup::close_abandoned_publishes(&shop.app.pool).await.unwrap(), 0);
+
+    let now = shop.overview().await;
+    assert_eq!((&now["publishes"][0]["status"], &now["publishes"][0]["failure"]["step"]), (&json!("failed"), &json!("interrupted")), "{now}");
+    sqlx::query(cut_off).bind(shop.project).bind(shop.owner.id).execute(&shop.app.pool).await.unwrap();
+    assert_eq!(shop.publish(json!([])).await.0, StatusCode::ACCEPTED, "it doesn't hold up the next one");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_sleeping_backend_isnt_a_publish_going_on(pool: PgPool) {
+    let shop = Shop::open(pool, LOCKED).await;
+    for state in ["sleeping", "waking"] {
+        sqlx::query("UPDATE project_relays SET state = $2 WHERE project_id = $1 AND env = 'production'").bind(shop.project).bind(state).execute(&shop.app.pool).await.unwrap();
+        let now = shop.overview().await;
+        assert!(now["backend_setup"].is_null(), "{state}: {now}");
+    }
 }

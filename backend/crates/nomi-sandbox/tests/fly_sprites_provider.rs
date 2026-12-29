@@ -1054,3 +1054,57 @@ async fn killing_a_detached_command_also_ends_what_it_started() {
     let alive = provider.exec(&id, &format!("ps -o stat= -p {child} | grep -v Z"), Duration::from_secs(5)).await.unwrap();
     assert_ne!(alive.exit_code, Some(0), "the dev server a start script launched must not keep its port");
 }
+
+#[tokio::test]
+async fn a_sprite_on_its_way_up_or_down_is_never_taken_for_a_broken_one() {
+    for (status, expected) in [
+        ("booting", SandboxState::Starting),
+        ("repairing", SandboxState::Starting),
+        ("resuming", SandboxState::Starting),
+        ("waiting_for_image", SandboxState::Starting),
+        ("suspending", SandboxState::Stopping),
+        ("paused", SandboxState::Stopped),
+        ("cold", SandboxState::Stopped),
+        ("error", SandboxState::Error),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/sprites/demo"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "name": "demo", "status": status })))
+            .mount(&server)
+            .await;
+        let state = provider(&server, "tok").get(&SandboxId("demo".to_string())).await.unwrap().state;
+        assert_eq!(state, expected, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn starting_a_cold_sprite_reads_the_whole_stream() {
+    let server = MockServer::start().await;
+    let ndjson = concat!(
+        "{\"type\":\"sprite_status\",\"accepted\":\"start\",\"name\":\"demo\",\"status\":\"stopped\"}\n",
+        "{\"type\":\"sprite_status\",\"name\":\"demo\",\"status\":\"booting\"}\n",
+        "{\"type\":\"vm\",\"name\":\"demo\",\"from\":\"stopped\",\"status\":\"running\"}\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(ndjson))
+        .mount(&server)
+        .await;
+    let started = provider(&server, "tok").resume(&SandboxId("demo".to_string()), ResumeSpec { ttl: Ttl::Seconds(900) }).await.unwrap();
+    assert_eq!(started.state, SandboxState::Running);
+}
+
+/// A cold boot may first repair its disk, which takes longer than any other call may.
+#[tokio::test]
+async fn a_slow_cold_start_is_waited_for() {
+    let server = MockServer::start().await;
+    let slower_than_other_calls = nomi_sandbox::fly_sprites::REQUEST_TIMEOUT + Duration::from_secs(2);
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/start"))
+        .respond_with(ResponseTemplate::new(200).set_delay(slower_than_other_calls).set_body_json(json!({ "type": "vm", "name": "demo", "status": "running" })))
+        .mount(&server)
+        .await;
+    let started = provider(&server, "tok").resume(&SandboxId("demo".to_string()), ResumeSpec { ttl: Ttl::Seconds(900) }).await;
+    assert_eq!(started.expect("still booting is not a failure").state, SandboxState::Running);
+}

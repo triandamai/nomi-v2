@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { playIcons } from '$lib/ui/iconMotion';
 	import type { Component } from 'svelte';
-	import { Activity, ArrowRightLeft, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, FileCode2, FolderKanban, HardDrive, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Trophy, Users, Wrench, type LucideProps } from '@lucide/svelte';
+	import { Activity, ArrowRightLeft, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, FileCode2, FolderKanban, Hammer, HardDrive, History, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, ListTree, Plug, Receipt, Rocket, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Trophy, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -57,6 +57,10 @@
 		waitlistPeople: Contact,
 		waitlistReferrals: Trophy,
 		waitlistEmail: Send,
+		sandboxLog: History,
+		turnLog: ListTree,
+		buildLog: Hammer,
+		deploymentLog: Rocket,
 	};
 
 	const groups = $derived(

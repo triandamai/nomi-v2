@@ -200,5 +200,5 @@ pub async fn close_abandoned_publishes(pool: &PgPool) -> Result<usize, sqlx::Err
         tracing::warn!(%publish_id, %project_id, "app cleanup: closing a publish that was cut off");
         record_failure(pool, *publish_id, *project_id, environment, why, &deploy_failure(*publish_id, "interrupted", why)).await;
     }
-    Ok(abandoned.len())
+    Ok(abandoned.len() + crate::publish_start::close_cut_off(pool).await?)
 }

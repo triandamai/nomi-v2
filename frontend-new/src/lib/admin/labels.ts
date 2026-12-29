@@ -35,6 +35,10 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	waitlistPeople: m.admin_page_waitlist_people,
 	waitlistReferrals: m.admin_page_waitlist_referrals,
 	waitlistEmail: m.admin_page_waitlist_email,
+	sandboxLog: m.admin_page_sandbox_log,
+	turnLog: m.admin_page_turn_log,
+	buildLog: m.admin_page_build_log,
+	deploymentLog: m.admin_page_deployment_log,
 };
 
 export const GROUP_LABELS: Record<NavGroupKey, () => string> = {
@@ -43,6 +47,7 @@ export const GROUP_LABELS: Record<NavGroupKey, () => string> = {
 	billing: m.admin_group_billing,
 	crew: m.admin_group_crew,
 	projects: m.admin_group_projects,
+	observability: m.admin_group_observability,
 	operations: m.admin_group_operations,
 };
 
@@ -61,6 +66,7 @@ const AREA_LABELS: Record<Area, [() => string, () => string]> = {
 	projects: [m.admin_area_projects, m.admin_area_projects_desc],
 	legal: [m.admin_area_legal, m.admin_area_legal_desc],
 	waitlist: [m.admin_area_waitlist, m.admin_area_waitlist_desc],
+	observability: [m.admin_area_observability, m.admin_area_observability_desc],
 };
 
 /** Every area, as the access editor lists them. */

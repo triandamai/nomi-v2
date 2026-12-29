@@ -8,9 +8,12 @@ export type ApiError = { status: number; code?: string; message: string; attempt
 
 const SLUG = /^[a-z][a-z0-9_]*$/;
 
+/** An error page from a proxy between here and the backend (Cloudflare's 524), not the backend's own words. */
+export const fromTheNetwork = (text: string) => /^\s*(<|error code:)/i.test(text);
+
 export async function readApiError(response: Response): Promise<ApiError> {
 	const text = await response.text().catch(() => '');
-	const error: ApiError = { status: response.status, message: text.trim() };
+	const error: ApiError = { status: response.status, message: fromTheNetwork(text) ? '' : text.trim() };
 	let body: Record<string, unknown> | null = null;
 	try {
 		body = text ? (JSON.parse(text) as Record<string, unknown>) : null;

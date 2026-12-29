@@ -14,10 +14,11 @@
 
 	type Props = {
 		video: LaunchVideo | null;
+		theme?: 'light' | 'dark';
 		onPlay?: () => void;
 	};
 
-	let { video, onPlay }: Props = $props();
+	let { video, theme = 'light', onPlay }: Props = $props();
 
 	let stage = $state<StageState>('idle');
 	let errorReason = $state<ErrorReason>('failed');
@@ -26,7 +27,14 @@
 	let videoEl = $state<HTMLVideoElement | undefined>(undefined);
 
 	const locale = $derived(getLocale() === 'en' ? 'en' : 'id');
-	const hasPoster = $derived(Boolean(video?.poster));
+	const posterSrc = $derived(
+		!video?.poster
+			? ''
+			: video.poster === '/waitlist/launch-poster.webp' && (locale === 'en' || theme === 'dark')
+				? `/waitlist/home-desktop-${theme}-${locale}.webp`
+				: video.poster,
+	);
+	const hasPoster = $derived(Boolean(posterSrc));
 	const effectiveState = $derived(video ? stage : 'empty');
 	const activeMedia = $derived(effectiveState === 'loading' || effectiveState === 'playing');
 	const isCardLayout = $derived(
@@ -126,8 +134,8 @@
 			</div>
 		{:else if effectiveState === 'idle' && video}
 			<button type="button" class="vs-trigger" aria-label={playAriaLabel} onclick={startPlayback}>
-				{#if video.poster}
-					<img class="vs-poster" src={video.poster} alt={m.waitlist_video_region()} decoding="async" />
+				{#if posterSrc}
+					<img class="vs-poster" src={posterSrc} alt={m.waitlist_video_region()} decoding="async" />
 					<span class="vs-center">
 						<span class="vs-play-pill">
 							<span class="vs-play-icon" aria-hidden="true">
@@ -192,7 +200,7 @@
 						controlslist="nodownload"
 						playsinline
 						preload="auto"
-						poster={video.poster}
+						poster={posterSrc || undefined}
 						aria-label={m.waitlist_video_region()}
 						onloadedmetadata={handleReady}
 						onloadeddata={handleReady}
@@ -219,7 +227,7 @@
 						autoplay
 						playsinline
 						preload="auto"
-						poster={video.poster}
+						poster={posterSrc || undefined}
 						aria-label={m.waitlist_video_region()}
 						onloadedmetadata={handleReady}
 						onloadeddata={handleReady}

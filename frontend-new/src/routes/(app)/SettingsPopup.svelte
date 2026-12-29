@@ -178,11 +178,32 @@
 		if (field.matches(DRAFT) && !field.closest('dialog, [role="dialog"] [role="dialog"], [data-no-draft], [role="search"], [role="combobox"]')) settingsPopup.unsaved = true;
 	}
 
+	const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 	function onkeydown(event: KeyboardEvent) {
-		if (!shown || event.key !== 'Escape' || event.defaultPrevented || asking) return;
+		if (!shown || event.defaultPrevented || asking) return;
 		if (document.querySelector('dialog[open], .nv-dlg-backdrop')) return;
-		event.preventDefault();
-		close();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			close();
+			return;
+		}
+		if (event.key === 'Tab' && panel) {
+			const nodes = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el.getClientRects().length > 0);
+			if (nodes.length === 0) return;
+			const first = nodes[0];
+			const last = nodes[nodes.length - 1];
+			const active = document.activeElement as HTMLElement | null;
+			if (event.shiftKey) {
+				if (!active || !panel.contains(active) || active === first) {
+					event.preventDefault();
+					last.focus();
+				}
+			} else if (!active || !panel.contains(active) || active === last) {
+				event.preventDefault();
+				first.focus();
+			}
+		}
 	}
 
 	const workspace = $derived(workspaces.find((one) => one.id === workspaceId) ?? workspaces.find((one) => one.chosen) ?? workspaces[0]);

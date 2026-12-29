@@ -48,4 +48,19 @@ describe('the settings popup before the page knows its width', () => {
 		await expect.element(page.getByText('Paket dan pemakaian')).toBeVisible();
 		expect(box('.sp-nav').width).toBe(208);
 	});
+
+	it('traps Tab and Shift+Tab focus inside the modal dialog', async () => {
+		await page.viewport(1280, 800);
+		await popup();
+		const dialog = document.querySelector('[data-settings-popup]')!;
+		const focusables = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')];
+		expect(focusables.length).toBeGreaterThan(2);
+		const first = focusables[0];
+		const last = focusables[focusables.length - 1];
+		last.focus();
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+		expect(document.activeElement).toBe(first);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+		expect(document.activeElement).toBe(last);
+	});
 });

@@ -299,10 +299,41 @@ impl Gate<'_> {
             return Ok(Vec::new());
         }
         let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
+        let design_system = nomi_agent_core::design_system::load(conn, ctx.session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|ds| nomi_agent_core::design_system::format_for_prompt(&ds));
+        let taste_analysis = nomi_agent_core::taste_analysis::load(conn, ctx.session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|t| nomi_agent_core::taste_analysis::format_for_prompt(&t));
+        let has_approved_design = nomi_agent_core::design_handoff::for_builder(conn, ctx.session_id, ctx.user_id).await.is_some();
+        let round = (rounds.inspector_looks.len() + 1) as u32;
         db.rest();
         let said_before = rounds.inspector_looks.last().map(Vec::as_slice).unwrap_or_default();
-        let seen = second_look::look(provider, &Shown { asked: &asked, left_out, said_before, app }).await;
-        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &seen, !seen.is_empty()).await?;
-        Ok(seen)
+        let result = second_look::look_detailed(
+            provider,
+            &Shown {
+                asked: &asked,
+                left_out,
+                said_before,
+                app,
+                design_system: design_system.as_deref(),
+                taste_analysis: taste_analysis.as_deref(),
+                has_approved_design,
+                round,
+            },
+        )
+        .await;
+        let conn = &mut **db.conn().await?;
+        if let Some(verdict) = &result.verdict {
+            if let Err(why) = nomi_agent_core::design_critic::save_review(conn, ctx.session_id, Some(standing.id), crate::CODING_AGENT_TYPE, verdict).await {
+                tracing::warn!(project_id = %standing.id, %why, "couldn't save design critic review");
+            }
+        }
+        rounds.note(conn, LookedBy::Inspector, &result.findings, !result.findings.is_empty()).await?;
+        Ok(result.findings)
     }
 }

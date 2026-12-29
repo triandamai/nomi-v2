@@ -41,6 +41,20 @@ const tick = (name: RegExp) => page.getByRole('checkbox', { name });
 describe('PublishDialog', () => {
 	afterEach(() => vi.restoreAllMocks());
 
+	it('says what it waits for while the publish is prepared, with nothing to stop yet', async () => {
+		await page.viewport(320, 720);
+		const { target, onclose } = await draw({ running: { elapsed: '1:35', preparing: true } });
+		await expect.element(page.getByText('Getting its data and backend ready first.', { exact: false })).toBeInTheDocument();
+		await expect.element(page.getByText('1:35')).toBeInTheDocument();
+		expect(button('Stop').query()).toBeNull();
+		const panel = target.querySelector<HTMLElement>('.nv-dlg-panel')!;
+		expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+		const close = target.querySelector<HTMLElement>('.nv-dlg-foot button')!;
+		expect(close.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		close.click();
+		expect(onclose).toHaveBeenCalledOnce();
+	});
+
 	it('the button waits for the check', async () => {
 		let answered: (check: PublishCheck) => void = () => {};
 		const { publish } = await draw({ load: () => new Promise<PublishCheck>((done) => (answered = done)) });
