@@ -1248,8 +1248,9 @@ describe('Code Chat & Queue polish regressions', () => {
 		pvHost.remove();
 	});
 
-	it('keeps PreviewStage toolbar to 2 compact rows at 320px with Reload and URL pill on row 1', async () => {
-		const pvHost = inRoot(320, 568, 'dark');
+	it.each([320, 390, 430])('keeps the phone preview toolbar to one row with the view buttons beside the address and no status word at %ipx', async (width) => {
+		await page.viewport(width, 844);
+		const pvHost = inRoot(width, 568, 'dark');
 		await render(PreviewStage, {
 			target: pvHost,
 			props: {
@@ -1263,19 +1264,17 @@ describe('Code Chat & Queue polish regressions', () => {
 				mobileLayout: true,
 			},
 		});
-		const bar = pvHost.querySelector('.pvs-bar') as HTMLElement;
-		const reload = pvHost.querySelector('.pvs-reload-btn') as HTMLElement;
-		const urlPill = pvHost.querySelector('.pvs-url-pill') as HTMLElement;
-		const actions = pvHost.querySelector('.pvs-bar-actions') as HTMLElement;
+		const box = (selector: string) => pvHost.querySelector(selector)!.getBoundingClientRect();
+		const [bar, reload, url, devices, status] = ['.pvs-bar', '.pvs-reload-btn', '.pvs-url-pill', '.pvs-device-group', '[data-sandbox-status]'].map(box);
 
-		const barRect = bar.getBoundingClientRect();
-		const reloadRect = reload.getBoundingClientRect();
-		const urlRect = urlPill.getBoundingClientRect();
-		const actionsRect = actions.getBoundingClientRect();
-
-		expect(Math.abs(reloadRect.top - urlRect.top)).toBeLessThanOrEqual(4);
-		expect(actionsRect.top).toBeGreaterThanOrEqual(urlRect.bottom - 1);
-		expect(barRect.height).toBeLessThanOrEqual(112);
+		for (const part of [reload, devices]) expect(Math.abs(part.top + part.height / 2 - (url.top + url.height / 2))).toBeLessThanOrEqual(1);
+		expect(devices.left).toBeGreaterThanOrEqual(url.right);
+		expect(devices.right).toBeLessThanOrEqual(bar.right);
+		expect(url.width).toBeGreaterThanOrEqual(150);
+		expect(bar.height).toBeLessThanOrEqual(64);
+		expect(Math.max(status.width, status.height), 'the status word is only for screen readers').toBeLessThanOrEqual(1);
+		expect(pvHost.scrollWidth).toBeLessThanOrEqual(pvHost.clientWidth);
 		pvHost.remove();
 	});
+
 });

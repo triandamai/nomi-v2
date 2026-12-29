@@ -19,6 +19,9 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 - The preview's address bar shows the page on screen and can be edited: type a path and press Enter to open it, Escape to leave it as it was. It follows the app as it moves, but never over what is being typed.
 - Code in chat and in the Code view is coloured in the browser as it comes on screen; the words are readable before the colours arrive.
 - On mobile (`390×844` / `320px`), a 2-row `PreviewBar` hosts a `Chat | Stage` toggle and opens all tools from a bottom sheet.
+- On mobile, the preview fills the screen edge to edge with square corners. The composer and the Edit, Select, Draw and Comment tools stay hidden behind a floating pencil; tapping it brings them back, and Done puts them away.
+- On mobile, reload, the page address and the desktop/phone buttons share one row, with no status word.
+- On mobile, teammates show as initial bubbles beside the `Chat | Stage` toggle (two, then `+N`); tapping them opens the people sheet with Follow.
 
 ## Happy path
 1. Open an app in `/(app)/projects/[id]` inside `AppShell.svelte`.
