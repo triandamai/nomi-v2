@@ -684,6 +684,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const cardEl = scaledFrame.parentElement?.parentElement as HTMLElement;
 		expect(Math.round(cardEl.getBoundingClientRect().height)).toBe(240);
 
+		await page.getByRole('button', { name: 'Preview tools' }).click();
 		const askBar = page.getByRole('button', { name: 'Ask Koda for a change…' });
 		expect(askBar.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 		await askBar.click();
@@ -1691,6 +1692,47 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(toolbar).toBeVisible();
 		for (const name of ['Select', 'Draw', 'Comment']) await expect.element(toolbar.getByRole('button', { name })).toBeVisible();
 		expect(target.scrollWidth).toBeLessThanOrEqual(width);
+	});
+
+	it.each([
+		[390, 844],
+		[320, 568],
+	])('a phone gives the app the whole screen until the pencil brings the composer (%ix%i)', async (width, height) => {
+		const { target } = await openApp(width, height, true);
+		const ask = page.getByRole('button', { name: 'Ask Koda for a change…' });
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		const pencil = page.getByRole('button', { name: 'Preview tools' });
+		await expect.element(ask).toBeVisible();
+		await expect.element(toolbar).toBeVisible();
+		await expect.element(pencil).not.toBeInTheDocument();
+
+		await toolbar.getByRole('button', { name: 'Done' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await expect.element(toolbar).not.toBeInTheDocument();
+		await expect.element(pencil).toHaveFocus();
+		const frame = target.querySelector('iframe')!;
+		const app = frame.getBoundingClientRect();
+		const float = pencil.element().getBoundingClientRect();
+		expect(app.bottom).toBe(target.querySelector('[data-nv-root]')!.getBoundingClientRect().bottom);
+		expect(app.width).toBe(width);
+		expect(Math.min(float.width, float.height)).toBeGreaterThanOrEqual(44);
+		expect(document.elementFromPoint(float.left + float.width / 2, float.top + float.height / 2)?.closest('button')).toBe(pencil.element());
+		for (let box: Element | null = frame; box && box !== target; box = box.parentElement) expect(getComputedStyle(box).borderRadius, box.className).toBe('0px');
+
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+		const dock = await vi.waitFor(() => target.querySelector('.ws-m-console-dock')!.getBoundingClientRect());
+		expect(pencil.element().getBoundingClientRect().bottom, 'the pencil stays off the console').toBeLessThanOrEqual(dock.top);
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+
+		await pencil.click();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await ask.click();
+		await expect.element(page.getByRole('textbox', { name: 'Message' })).toHaveFocus();
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(pencil).toBeVisible();
+		await expect.element(ask).not.toBeInTheDocument();
 	});
 
 	it('an element can be taken off again, and what stays goes along with the message', async () => {

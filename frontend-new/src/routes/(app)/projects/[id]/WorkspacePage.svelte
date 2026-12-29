@@ -1027,6 +1027,19 @@
 	}
 
 	let mobileToolsOpen = $state(false);
+	let mobilePencil = $state<HTMLButtonElement | null>(null);
+	const mobileFloating = $derived(Boolean(ws.frame) && !mobileToolsOpen && ws.canvas.edit.count === 0);
+
+	async function closeMobileTools() {
+		mobileToolsOpen = false;
+		await tick();
+		mobilePencil?.focus({ preventScroll: true });
+	}
+
+	function askFromPreview() {
+		mobileToolsOpen = false;
+		void toMobileChat(true);
+	}
 
 	const hasPeek = $derived(Boolean(ws.build && (ws.frame || (ws.liveStage?.note === 'asleep' && ws.picture))));
 	const peekNote = $derived(ws.liveStage?.note === 'starter' ? m.preview_starter() : ws.liveStage?.note === 'updating' ? m.peek_updating() : undefined);
@@ -1940,6 +1953,13 @@
 						onPreviewMessage={ws.reportPreviewMessage}
 						overlay={onTheApp}
 					/>
+					{#if mobileFloating}
+						<div class="ws-m-float">
+							<button type="button" class="ws-m-tools-btn" bind:this={mobilePencil} aria-label={m.canvas_tools()} aria-expanded="false" onclick={() => (mobileToolsOpen = true)}>
+								<Icon icon={PenLine} size={18} />
+							</button>
+						</div>
+					{/if}
 					{#if consoleOpen}
 						<div class="ws-m-console-dock">
 							<BuildConsole
@@ -1959,33 +1979,31 @@
 						</div>
 					{/if}
 					{#if ws.canvas.mode === 'edit'}<div class="ws-m-edit">{@render editPanel()}</div>{/if}
-					<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
-						{#if (mobileToolsOpen || ws.canvas.edit.count > 0) && ws.frame}
-							{#if ws.canvas.mode === 'select'}
-								<div class="ws-m-picked" role="status">
-									<span>{pickedLine}</span>
-									{#if ws.canvas.about.length > 0}
-										<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
-									{/if}
-								</div>
-							{/if}
-							{#if ws.canvas.edit.count > 0}
-								<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
-							{:else if ws.canvas.mode !== 'edit'}
-								<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
-							{/if}
-						{:else}
-							<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
-								<Mascot agent="koda" size={20} live={false} />
-								<span>{m.pb_ask_bar()}</span>
-							</button>
+					{#if !mobileFloating}
+						<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
 							{#if ws.frame}
-								<button type="button" class="ws-m-tools-btn" aria-label={m.canvas_tools()} onclick={() => (mobileToolsOpen = true)}>
-									<Icon icon={PenLine} size={18} />
+								{#if ws.canvas.mode === 'select'}
+									<div class="ws-m-picked" role="status">
+										<span>{pickedLine}</span>
+										{#if ws.canvas.about.length > 0}
+											<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
+										{/if}
+									</div>
+								{/if}
+								{#if ws.canvas.edit.count > 0}
+									<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
+								{:else if ws.canvas.mode !== 'edit'}
+									<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={closeMobileTools} />
+								{/if}
+							{/if}
+							{#if !ws.frame || (ws.canvas.mode === 'browse' && ws.canvas.edit.count === 0)}
+								<button type="button" class="ws-m-ask-btn" onclick={askFromPreview}>
+									<Mascot agent="koda" size={20} live={false} />
+									<span>{m.pb_ask_bar()}</span>
 								</button>
 							{/if}
-						{/if}
-					</div>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		{/if}
@@ -5870,18 +5888,31 @@
 		min-height: 44px;
 	}
 
+	.ws-m-float {
+		position: relative;
+		z-index: 5;
+		height: 0;
+		flex-shrink: 0;
+	}
+
 	.ws-m-tools-btn {
+		position: absolute;
+		right: max(16px, env(safe-area-inset-right, 0px));
+		bottom: max(16px, env(safe-area-inset-bottom, 0px));
 		display: grid;
-		width: 46px;
-		height: 46px;
+		width: 48px;
+		height: 48px;
 		flex-shrink: 0;
 		place-items: center;
 		padding: 0;
 		border: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-xl);
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-elevated);
-		color: var(--nv-text-2);
+		color: var(--nv-text);
+		box-shadow: var(--nv-shadow-float);
+		cursor: pointer;
 		touch-action: manipulation;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
 	.ws-m-tools-btn:active {

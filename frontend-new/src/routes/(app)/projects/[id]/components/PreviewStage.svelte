@@ -1120,7 +1120,7 @@
 		min-height: 0;
 		flex: 1;
 		overflow: hidden;
-		border-radius: 12px;
+		border-radius: 0;
 		border: 0;
 		outline: none;
 		background: var(--nv-surface);

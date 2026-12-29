@@ -188,7 +188,7 @@ describe('PreviewStage polish & device frames', () => {
 		expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 	});
 
-	it('defaults mobile 390px and 320px to full-bleed rounded frame with compact bar and >=38px touch targets', async () => {
+	it('defaults mobile 390px and 320px to full-bleed square frame with compact bar and >=38px touch targets', async () => {
 		for (const width of [390, 320]) {
 			await page.viewport(width, 844);
 			const host = inRoot(width, 720, 'dark');
@@ -210,7 +210,7 @@ describe('PreviewStage polish & device frames', () => {
 			expect(mobileFrame).not.toBeNull();
 			const frameStyle = getComputedStyle(mobileFrame);
 			expect(frameStyle.maxWidth).toBe('100%');
-			expect(Math.round(parseFloat(frameStyle.borderRadius))).toBe(12);
+			expect(Math.round(parseFloat(frameStyle.borderRadius))).toBe(0);
 			expect(frameStyle.backgroundColor).not.toBe('rgb(255, 255, 255)');
 			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 
