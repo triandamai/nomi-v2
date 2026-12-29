@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeployOverview, PublishRow } from '$lib/adapters/api';
-import { deployRows, initialStages, publishState, publishing } from './deploy';
+import { deployRows, finished, initialStages, publishState, publishing } from './deploy';
 
 const now = new Date('2026-11-14T08:45:00Z');
 const row = (version: number, extra: Partial<PublishRow> = {}): PublishRow => ({
@@ -68,6 +68,31 @@ describe('the Publish button', () => {
 		expect(publishing(overview({ publishes: [row(2, { status: 'running' })] }))).toBe(true);
 		expect(publishing(overview({ backend_setup: { message: 'Setting up' } }))).toBe(true);
 		expect(publishing(overview({ publishes: [row(1)] }))).toBe(false);
+	});
+
+	it('counts the time while a publish is being prepared, before it has a row of its own', () => {
+		const preparing = overview({ publishes: [row(1, { status: 'failed' })], backend_setup: { state: 'preparing', started_at: '2026-11-14T08:43:25Z' } });
+		expect(publishState(preparing, 0, now)).toEqual({ state: 'publishing', elapsed: '1:35', preparing: true });
+		expect(publishing(preparing)).toBe(true);
+	});
+
+	it('a backend that couldn’t be made is a failure to try again, not a publish that never ends', () => {
+		const failed = overview({ backend_setup: { state: 'failed' } });
+		expect(publishState(failed, 0, now)).toEqual({ state: 'failed' });
+		expect(publishing(failed)).toBe(false);
+	});
+
+	it('knows which publish just finished, also one that failed while it was being prepared', () => {
+		const failed = row(2, { status: 'failed', error: 'The database changes failed' });
+		const running = row(2, { status: 'running' });
+		const preparing = overview({ publishes: [row(1)], backend_setup: { state: 'preparing', started_at: '2026-11-14T08:43:25Z' } });
+		expect(finished(overview({ publishes: [running, row(1)] }), overview({ publishes: [failed, row(1)] }))).toEqual(failed);
+		expect(finished(preparing, overview({ publishes: [failed, row(1)] }))).toEqual(failed);
+		expect(finished(preparing, overview({ publishes: [running, row(1)] }))).toBeUndefined();
+		expect(finished(preparing, preparing)).toBeUndefined();
+		expect(finished(preparing, overview({ publishes: [row(1)] }))).toBeUndefined();
+		expect(finished(overview({ publishes: [row(1)] }), overview({ publishes: [failed, row(1)] }))).toBeUndefined();
+		expect(finished(null, overview({ publishes: [failed] }))).toBeUndefined();
 	});
 });
 

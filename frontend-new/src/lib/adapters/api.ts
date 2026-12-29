@@ -651,7 +651,8 @@ export type DeployOverview = {
 	role: string;
 	url: string | null;
 	publishes: PublishRow[];
-	backend_setup: { message?: string } | null;
+	/** The app's backend being made, or a publish being prepared (`state: 'preparing'`), before the publish has a row. */
+	backend_setup: { message?: string; state?: string; started_at?: string | null } | null;
 	unpublished_changes: number | null;
 };
 

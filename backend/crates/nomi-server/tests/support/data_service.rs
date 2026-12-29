@@ -19,6 +19,7 @@ struct Service {
     address: String,
     files: Arc<Mutex<HashMap<String, File>>>,
     asked: Arc<Mutex<Vec<(String, String)>>>,
+    before_migrating: Arc<Mutex<(std::time::Duration, Option<String>)>>,
 }
 
 pub struct DataService {
@@ -54,7 +55,7 @@ impl DataService {
     pub async fn start(pool: &PgPool) -> Self {
         sqlx::raw_sql(NOMI).execute(pool).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let service = Service { pool: pool.clone(), address: format!("http://{}", listener.local_addr().unwrap()), files: Arc::default(), asked: Arc::default() };
+        let service = Service { pool: pool.clone(), address: format!("http://{}", listener.local_addr().unwrap()), files: Arc::default(), asked: Arc::default(), before_migrating: Arc::default() };
         let router = Router::new()
             .route("/control/projects/:id", get(project).put(project))
             .route("/control/projects/:id/environments/:env/schema", get(schema))
@@ -66,6 +67,11 @@ impl DataService {
             .with_state(service.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Self { service }
+    }
+
+    /// The database changes take this long, and then fail with `why` when there is one.
+    pub fn migrates_slowly(&self, wait: std::time::Duration, why: Option<&str>) {
+        *self.service.before_migrating.lock().unwrap() = (wait, why.map(str::to_string));
     }
 
     pub async fn belongs_to(&self, project: Uuid) {
@@ -137,6 +143,11 @@ async fn schema(State(service): State<Service>, Path((_, env)): Path<(Uuid, Stri
 }
 
 async fn migrations(State(service): State<Service>, Path((_, env)): Path<(Uuid, String)>, Json(body): Json<Value>) -> Response {
+    let (wait, why) = service.before_migrating.lock().unwrap().clone();
+    tokio::time::sleep(wait).await;
+    if let Some(why) = why {
+        return refused(why);
+    }
     let there: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_tables WHERE schemaname = $1").bind(&env).fetch_one(&service.pool).await.unwrap();
     for file in body["files"].as_array().unwrap().iter().filter(|_| there == 0) {
         in_schema(&service.pool, &env, file["content"].as_str().unwrap()).await.unwrap();

@@ -12,9 +12,10 @@ use uuid::Uuid;
 
 use nomi_auth::extractor::AuthClaims;
 
-use super::deploy::{begin_publish, internal, project_role, valid_env, ApiError, Started};
+use super::deploy::{internal, project_role, valid_env, ApiError, Started};
 use crate::app::AppState;
 use crate::notifications::{self, Kind, Notice};
+use crate::publish_start::{begin_within, ANSWER_WITHIN};
 
 /// What the project's open pages hear when the queue changes (`project_events::changed`).
 const REQUESTS_CHANGED: &str = "publish_request.changed";
@@ -287,10 +288,10 @@ pub async fn resolve(
     }
 
     let publish_id = if req.action == Action::Approve {
-        match begin_publish(&state, project_id, claims.sub, &request.environment, None, &[]).await? {
+        match begin_within(&state, project_id, claims.sub, &request.environment, &[], ANSWER_WITHIN).await? {
             Started::NotSafe(not_ready) => return Err((StatusCode::CONFLICT, not_ready.check.said())),
             Started::Publishing(row) => Some(row.id),
-            // The app's backend is set up first; the publish follows by itself.
+            // The app's backend comes first; the publish follows by itself.
             Started::Preparing(_) => None,
         }
     } else {

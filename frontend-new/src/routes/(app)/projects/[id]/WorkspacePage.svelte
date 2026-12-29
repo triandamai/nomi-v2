@@ -4545,7 +4545,7 @@
 		lastFailed={ws.button.state === 'failed'}
 		load={ws.checkBeforePublish}
 		publish={ws.startPublish}
-		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed } : null}
+		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed, preparing: ws.button.preparing } : null}
 		stopping={ws.cancellingPublish}
 		onstop={() => void ws.cancelPublish()}
 		language={getLocale()}

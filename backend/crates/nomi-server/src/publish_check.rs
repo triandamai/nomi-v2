@@ -197,7 +197,7 @@ fn shows_itself(look: &PageLook) -> bool {
     !turned_away && !text.is_empty() && !(text.len() < SHORT_PAGE && ASKS_TO_SIGN_IN.iter().any(|words| text.contains(words)))
 }
 
-pub(crate) struct NotReady {
+pub struct NotReady {
     pub check: PublishCheck,
     pub fixing: bool,
 }

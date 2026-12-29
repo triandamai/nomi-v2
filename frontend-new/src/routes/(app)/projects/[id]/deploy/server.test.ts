@@ -52,6 +52,13 @@ describe('project deploy proxy (/projects/[id]/deploy)', () => {
 			expect([response.status, await response.json()]).toEqual([422, { error: "there's nothing to publish yet" }]);
 		});
 
+		it.each(['<!DOCTYPE html><html><title>nomi.build | 524: A timeout occurred</title></html>', '<html><head><title>503 Service Temporarily Unavailable</title></head></html>', 'error code: 524'])('never passes on a page from the network in between: %s', async (page) => {
+			const api = fakeBackend(() => new Response(page, { status: 524 }));
+			const response = await route.POST(from(api, asking(null)));
+			expect(await response.json()).toEqual({ error: '' });
+			expect(response.status).toBe(502);
+		});
+
 		it('refuses another site', async () => {
 			const api = fakeBackend(() => json({}));
 			expect((await route.POST(from(api, asking({}, 'https://evil.test')))).status).toBe(403);
