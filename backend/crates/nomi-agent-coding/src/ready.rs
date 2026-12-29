@@ -19,10 +19,10 @@ use nomi_llm::ToolDefinition;
 use nomi_storage::ProjectStore;
 
 use crate::change_size::{latest_change, ChangeSize};
-use crate::designs::{self, LearnedFrom};
+use crate::designs;
 use crate::runtime::tail;
 use crate::{pictures, scaffolds};
-use crate::second_look::{self, Seen, Shown, LEARNED_FROM};
+use crate::second_look::{self, Shown};
 use crate::wide_parts;
 
 pub const BUILD_READY_TOOL_NAME: &str = "build_ready";
@@ -39,7 +39,6 @@ const EMPTY_FRONT_PAGE: &str = "Not yet: the app opens on /, and that is still t
 const PAGES_NOT_RIGHT: &str = "Not yet: every page was opened on a phone and on a computer screen, its buttons were tried to the end without saving anything, the code was read, and this isn't right. Fix the cause of each with small edits, then call build_ready again. What doesn't work and you can't fix goes into problems, in the person's language.";
 const PRODUCTS_WITHOUT_PICTURE: &str = "people choose products here and none of them shows a picture: {names}. Ask for them now with make_pictures, one of exactly each product, put each on its own tile, and keep the example list as long as there are pictures";
 const PRODUCTS_LEFT_WITHOUT_PICTURE: &str = "{count} products show a picture and these don't: {names}. Take the ones you made up yourself out of the example list, also where it is already saved. For one the person named, ask for its picture with make_pictures. When none are left, its tile gets a large icon of what it is, never letters";
-const IRIS_LIFTS: &str = "Iris also looked at how it looks. Working is where this app starts: it has to look better than they expect. These changes lift the look the most. Make all of them in one go, then call build_ready again.";
 const IRIS_SAW: &str = "Not yet: the pages open, but Iris looked at them the way the person will and saw this. Fix what they really asked for, then call build_ready again. What you leave for later goes into left_out. Where she is wrong, go on as it is.";
 
 pub fn build_ready_tool_definition() -> ToolDefinition {
@@ -217,11 +216,6 @@ impl Rounds {
     }
 }
 
-fn what_iris_said(seen: &Seen) -> String {
-    let parts = [(IRIS_SAW, &seen.wrong), (IRIS_LIFTS, &seen.lifts)];
-    parts.into_iter().filter(|(_, lines)| !lines.is_empty()).map(|(intro, lines)| listed(intro, lines)).collect::<Vec<_>>().join("\n\n")
-}
-
 fn listed(intro: &str, problems: &[String]) -> String {
     format!("{intro}\n{}", problems.iter().map(|problem| format!("- {problem}")).collect::<Vec<_>>().join("\n"))
 }
@@ -294,26 +288,21 @@ impl Gate<'_> {
             return Ok(named_for_the_person(&app, pages, nomi_agent_core::chat_locale(conn, ctx.user_id, ctx.session_id).await));
         }
         let seen = self.iris_looks(db, ctx, standing, &rounds, left_out, &app).await.map_err(|e| e.to_string())?;
-        if seen.is_empty() { Ok(Vec::new()) } else { Err(what_iris_said(&seen)) }
+        if seen.is_empty() { Ok(Vec::new()) } else { Err(listed(IRIS_SAW, &seen)) }
     }
 
-    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Seen, sqlx::Error> {
-        let Some(provider) = ctx.provider.filter(|_| rounds.inspector_may_look(standing.first)) else { return Ok(Seen::default()) };
+    async fn iris_looks(&self, db: &mut Db, ctx: &ToolContext<'_>, standing: &Standing, rounds: &Rounds, left_out: &[String], app: &AppCheck) -> Result<Vec<String>, sqlx::Error> {
+        let Some(provider) = ctx.provider.filter(|_| rounds.inspector_may_look(standing.first)) else { return Ok(Vec::new()) };
         let conn = &mut **db.conn().await?;
         let worth_a_look = standing.first || latest_change(conn, self.storage, standing.id).await? == ChangeSize::Large;
         if !worth_a_look || !personal_crew::is_enabled(conn, ctx.user_id, INSPECTOR_AGENT_TYPE).await {
-            return Ok(Seen::default());
+            return Ok(Vec::new());
         }
         let asked = nomi_agent_core::what_was_asked::what_was_asked(conn, ctx.session_id).await?;
-        let base = designs::base(conn, standing.id).await?;
         db.rest();
-        let learned_from = match base {
-            Some((design_id, lesson)) => self.library.picture(&design_id, LEARNED_FROM.to_string()).await.map(|picture| LearnedFrom { lesson, picture }),
-            None => None,
-        };
         let said_before = rounds.inspector_looks.last().map(Vec::as_slice).unwrap_or_default();
-        let seen = second_look::look(provider, &Shown { asked: &asked, left_out, said_before, app, learned_from }).await;
-        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &[&seen.wrong[..], &seen.lifts].concat(), !seen.is_empty()).await?;
+        let seen = second_look::look(provider, &Shown { asked: &asked, left_out, said_before, app }).await;
+        rounds.note(&mut **db.conn().await?, LookedBy::Inspector, &seen, !seen.is_empty()).await?;
         Ok(seen)
     }
 }

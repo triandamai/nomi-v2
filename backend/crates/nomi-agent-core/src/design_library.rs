@@ -227,22 +227,9 @@ fn cheapest<'a>(designs: &'a [DesignNote], wanted: &Wanted, count: usize, cost: 
     chosen
 }
 
-pub struct TasteCard {
-    pub name: String,
-    pub text: String,
-}
-
 #[async_trait]
 pub trait DesignLibrary: Send + Sync {
     async fn designs(&self) -> Arc<Vec<DesignNote>>;
-
-    fn closest_card(&self, _about: &str, _seen: &[String]) -> Option<TasteCard> {
-        None
-    }
-
-    fn fonts(&self) -> Vec<String> {
-        Vec::new()
-    }
 
     async fn picture(&self, _design_id: &str, _name: String) -> Option<ToolMedia> {
         None

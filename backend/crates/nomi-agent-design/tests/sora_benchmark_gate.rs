@@ -5,8 +5,6 @@
 //! - Multi-screen `.pen` lifecycle (`save_preview` -> `patch_preview` append/replace/variable edit -> Studio feedback loop)
 //! - Dark-button icon auto-contrast and WCAG 3:1 icon stroke contrast auditing
 //! - 5-vertical golden corpus (`FINTECH-01`, `CLINIC-01`, `APP-01`, `APP-02`, `APP-03`)
-//! - Negative regression gate for clipping, collisions, pill alignment, and anti-slop diagnostics
-//! - `taste-references` ranked keyword retrieval + zero-brand-leak check
 //! - Deck/Video preview integrity + Sora production model routing policy
 
 use std::collections::HashMap;
@@ -15,7 +13,6 @@ use base64::Engine;
 use nomi_agent_core::design_artifact::{ArtifactFile, DesignArtifact, Kind};
 use nomi_agent_core::design_feedback::{self, Feedback, Level, Pin, Status};
 use nomi_agent_core::video_runtime;
-use nomi_agent_design::library::read_design_skill;
 use nomi_agent_design::render::{render_pen_screenshot, render_pen_screenshot_with_images};
 use nomi_agent_design::tools::apply_pen_patch;
 use nomi_llm::catalog::{recommended, sora_model_tier, sora_routing_priority, SoraModelTier};
@@ -494,66 +491,6 @@ fn five_vertical_golden_corpus_renders_cleanly_with_zero_diagnostics() {
 }
 
 #[test]
-fn taste_references_retrieval_and_zero_leak_gate() {
-    let queries = [
-        ("search:telehealth olive clinical", "clinical-olive-minimal"),
-        ("search:dark command obsidian", "nocturne-command"),
-        ("search:serif indigo scholarly", "scholarly-serif-indigo"),
-        ("search:pastel bento", "crisp-pastel-bento"),
-        ("search:pos commerce serif", "serif-commerce-pos"),
-        ("search:hospitality coral stays", "coral-hospitality-stays"),
-        ("search:biometric wellness paper", "warm-paper-biometric-wellness"),
-        ("search:music audio dark", "nocturne-audio-stage"),
-        ("search:postgres emerald studio", "emerald-postgres-studio"),
-        ("search:treasury indigo banking", "indigo-treasury-banking"),
-        ("search:frutiger aero", "aesthetics-early-internet-and-y2k-p1"),
-        ("search:bauhaus", "aesthetics-art-and-design-history"),
-    ];
-    for (topic, expected_ref) in queries {
-        let res = read_design_skill(&json!({ "topic": topic }))
-            .unwrap_or_else(|e| panic!("search `{topic}` failed: {e}"));
-        assert!(
-            res.contains(expected_ref),
-            "expected `{expected_ref}` in search results for `{topic}`, got:\n{res}"
-        );
-    }
-
-    let index = read_design_skill(&json!({ "topic": "taste-references" })).expect("taste-references index");
-    let banned = [
-        "stripe.com", "linear.app", "vercel.com", "airbnb.com", "spotify.com",
-        "starbucks", "ferrari", "lamborghini", "coinbase",
-    ];
-    for term in banned {
-        assert!(
-            !index.to_ascii_lowercase().contains(term),
-            "third-party brand leak `{term}` found in taste-references index"
-        );
-    }
-    let taste_refs = nomi_agent_design::library::LIBRARY
-        .iter()
-        .find(|s| s.name == "taste-references")
-        .expect("taste-references skill");
-    assert!(
-        taste_refs.references.len() >= 160,
-        "expected >= 160 Local Taste Library references, got {}",
-        taste_refs.references.len()
-    );
-    for card in taste_refs.references {
-        if card.name.starts_with("aesthetics-") {
-            continue;
-        }
-        let low = card.text.to_ascii_lowercase();
-        for term in banned {
-            assert!(
-                !low.contains(term),
-                "third-party brand leak `{term}` found in taste-references/{}",
-                card.name
-            );
-        }
-    }
-}
-
-#[test]
 fn deck_and_video_artifacts_and_sora_model_routing_gate() {
     let deck_html = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>KirimCepat</title></head><body><div class=\"deck\"><section class=\"slide\" data-design-id=\"slide-1\"><h1>KirimCepat Seed Deck</h1></section></div></body></html>";
     let deck_files = vec![ArtifactFile { path: "index.html".into(), content: deck_html.into() }];
@@ -667,7 +604,6 @@ async fn sora_v5_phase1_parallel_directions_deterministic_handoff_and_rag_gate()
         ScreenType::Landing,
         &copy,
         None,
-        &[],
         &[],
         None,
     )

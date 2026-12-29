@@ -495,7 +495,7 @@ pub fn build_deterministic_spec(
             result: "Executes primary action with clear visual state transition".into(),
         }],
         responsive: vec![
-            "Desktop (>= 1280px): preserve exact artboard hierarchy, grid columns, and generous breathing room".into(),
+            "Desktop (>= 1280px): keep the artboard's grid columns and spacing as they are".into(),
             "Tablet (768px-1024px): adapt multi-column grids to 2 columns without horizontal overflow".into(),
             "Mobile (390px): stack sections cleanly in 1 column with >= 44px touch targets".into(),
         ],

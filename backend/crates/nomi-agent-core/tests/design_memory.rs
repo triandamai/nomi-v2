@@ -9,7 +9,7 @@ use nomi_agent_core::design_memory::{
 };
 use nomi_agent_core::memory_settings::{self, MemorySettings};
 
-const PRIVATE_CHECK: &str = "Taste (initials avatar cliche) on `budi-santoso`: Initials monogram avatar `budi-santoso` (\"BS\") — use a real portrait.";
+const PRIVATE_CHECK: &str = "Layout (clipped) on `budi-santoso`: `BS` is clipped by `budi-santoso` (40x20)";
 const PRIVATE_WORDS: [&str; 3] = ["budi", "santoso", "BS"];
 
 async fn seed_user(pool: &PgPool) -> Uuid {
@@ -52,7 +52,7 @@ async fn a_shared_lesson_keeps_the_rule_and_none_of_the_design(pool: PgPool) {
     let lessons = learned_shared_lessons(&pool).await;
     assert_eq!(lessons.len(), 1);
     let (summary, evidence) = &lessons[0];
-    assert!(summary.contains("portrait"), "{summary}");
+    assert_eq!(evidence["rule"], "clipped");
     let stored = format!("{summary} {evidence}");
     for word in PRIVATE_WORDS {
         assert!(!stored.contains(word), "{word} leaked into {stored}");
@@ -110,6 +110,7 @@ async fn turning_learning_off_hides_own_lessons_but_not_the_shared_craft(pool: P
     let user_id = seed_user(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
     assert!(record_lesson(&mut conn, taste(user_id), None).await.unwrap().is_some());
+    record_shared_fix(&mut conn, user_id, "fnb", Modality::Design, LessonKind::SelfFix, &[PRIVATE_CHECK.to_string()]).await.unwrap();
     let before = retrieve_for_turn(&mut conn, None, user_id, "aplikasi kasir kopi", Modality::Design).await;
     assert_eq!(before.taste_lessons.len(), 1);
 
@@ -282,4 +283,24 @@ async fn people_can_read_what_sora_learned_about_them_and_forget_it(pool: PgPool
     assert!(taste_of(&mut conn, user_id).await.unwrap().is_empty());
     let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM design_memory_lessons WHERE user_id = $1").bind(user_id).fetch_one(&pool).await.unwrap();
     assert_eq!(kept, 0, "forgotten means gone, not hidden");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_shared_lessons_of_a_rule_still_in_force_are_recalled(pool: PgPool) {
+    let user_id = seed_user(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for (summary, rule) in [("Keep one quiet accent colour", "neon"), ("Keep every part inside its frame", "clipped")] {
+        sqlx::query("INSERT INTO design_memory_lessons (scope, vertical, lesson_kind, summary, evidence) VALUES ('global_craft', 'fnb', 'self_fix', $1, $2)")
+            .bind(summary)
+            .bind(json!({"rule": rule}))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let reads_alike = nomi_test_support::FakeEmbeddingProvider::success(vec![0.01; 1536]);
+    for embedder in [None, Some(&reads_alike as &dyn nomi_embedding::EmbeddingProvider)] {
+        let memory = retrieve_for_turn(&mut conn, embedder, user_id, "Aplikasi kasir kedai kopi", Modality::Design).await;
+        let recalled: Vec<&str> = memory.craft_lessons.iter().map(|lesson| lesson.summary.as_str()).collect();
+        assert_eq!(recalled, ["Keep every part inside its frame"]);
+    }
 }

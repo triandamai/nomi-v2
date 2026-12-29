@@ -109,12 +109,9 @@ async fn a_wrong_answer_never_replaces_the_copy_and_nomi_tries_again_soon(pool: 
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn without_the_library_there_are_still_the_built_in_cards_and_fonts(pool: PgPool) {
+async fn without_the_library_there_are_no_designs(pool: PgPool) {
     let library = KeptDesignLibrary::new(pool.clone(), None);
     assert!(library.designs().await.is_empty());
-    let card = library.closest_card("Kasir warung kopi", &[]).unwrap();
-    assert_ne!(library.closest_card("Kasir warung kopi", std::slice::from_ref(&card.name)).unwrap().name, card.name);
-    assert_eq!(library.fonts().len(), 40);
 }
 
 async fn has_a_picture(server: &MockServer, id: &str, answer: ResponseTemplate) {

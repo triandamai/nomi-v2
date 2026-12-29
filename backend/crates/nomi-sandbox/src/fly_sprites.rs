@@ -29,6 +29,8 @@ pub const MIN_IDLE_MS: u64 = 60_000;
 pub const MAX_IDLE_MS: u64 = 3_600_000;
 pub const MIN_EXEC_MS: u64 = 1_000;
 pub const MAX_EXEC_MS: u64 = 600_000;
+/// Who commands run as. Fly writes uploaded files as root, and the image's own user can't change them.
+const EXEC_USER: &str = "root";
 pub const MAX_LABELS: usize = 64;
 pub const MAX_NAME_LEN: usize = 64;
 pub const MAX_FS_CHUNK_BYTES: usize = 15 * 1024 * 1024;
@@ -983,6 +985,7 @@ impl SandboxProvider for FlySpritesProvider {
             .timeout(Duration::from_millis(timeout_ms) + EXEC_NETWORK_SLACK)
             .json(&json!({
                 "command": command,
+                "user": EXEC_USER,
                 "timeout_ms": timeout_ms,
                 "stream": false,
             }));

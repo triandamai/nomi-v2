@@ -8,8 +8,8 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 
 use crate::{
     browse_reference, check_adherence, get_reference_extract, live_drawing_briefs, live_looking_brief, load_prompt_bundle,
-    patch_pen_and_render_with_reference_mode, read_skill,
-    render_pen_to_dir_with_reference_mode, search_references_v2, validate_directions_json,
+    patch_pen_and_render, read_skill,
+    render_pen_to_dir, search_references_v2, validate_directions_json,
     validate_media, verify_design_specs,
 };
 
@@ -51,17 +51,9 @@ fn resolve_references_index_path(worktree: &Path, explicit: Option<&str>) -> Pat
     if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         return PathBuf::from(raw);
     }
-    let primary = worktree
-        .join("backend/crates/nomi-agent-design/library/styles/taste-references/references-index.json");
-    let candidates = [
-        primary.clone(),
-        worktree.join(".sora-lab/references/index.json"),
-        worktree.join(".sora-lab/references/references-index.json"),
-    ];
-    candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .unwrap_or(primary)
+    let primary = worktree.join(".sora-lab/references/index.json");
+    let other = worktree.join(".sora-lab/references/references-index.json");
+    if !primary.is_file() && other.is_file() { other } else { primary }
 }
 
 fn resolve_references_dir(worktree: &Path, explicit: Option<&str>) -> PathBuf {
@@ -192,7 +184,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_read_skill",
-            "description": "Read a Sora design skill or reference from the candidate worktree (falling back to compiled library).",
+            "description": "Read a Sora design skill or reference from the candidate worktree, or topic index for all of them. Empty while she has none.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -229,7 +221,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_drawing_briefs",
-            "description": "The exact instructions the live product gives the model that draws each direction, with the taste card each one is drawn from. Draw from these, one artboard per brief.",
+            "description": "The exact instructions the live product gives the model that draws each direction. Draw from these, one artboard per brief.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -261,7 +253,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_render_pen",
-            "description": "Render .pen files to PNGs and layout/taste diagnostics in out_dir.",
+            "description": "Render .pen files to PNGs and layout diagnostics in out_dir.",
             "annotations": rw,
             "inputSchema": {
                 "type": "object",
@@ -277,8 +269,7 @@ fn tool_definitions() -> Value {
                     "out_dir": { "type": "string" },
                     "target": { "type": "string" },
                     "theme": { "type": "string" },
-                    "offline": { "type": "boolean" },
-                    "reference_mode": { "type": "boolean" }
+                    "offline": { "type": "boolean" }
                 },
                 "required": ["files"]
             }
@@ -300,8 +291,7 @@ fn tool_definitions() -> Value {
                     },
                     "ops": { "type": "array" },
                     "out_dir": { "type": "string" },
-                    "offline": { "type": "boolean" },
-                    "reference_mode": { "type": "boolean" }
+                    "offline": { "type": "boolean" }
                 },
                 "required": ["files", "ops"]
             }
@@ -349,7 +339,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_search_references",
-            "description": "Search the Local Taste Library references index and optionally render a 4x3 PNG contact sheet.",
+            "description": "Search the local references index and optionally render a 4x3 PNG contact sheet.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -384,7 +374,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "sora_contact_sheet",
-            "description": "Render a 4x3 PNG contact sheet from the Local Taste Library references index and return it inline.",
+            "description": "Render a 4x3 PNG contact sheet from the local references index and return it inline.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -468,7 +458,7 @@ async fn look_at_design(args: &Value) -> Result<ToolCallContent, String> {
     let brief = live_looking_brief(args, &pen.content)?;
     let out_dir = args.get("out_dir").and_then(Value::as_str).map_or_else(|| std::env::temp_dir().join("sora-lab-mcp-look"), PathBuf::from);
     let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
-    render_pen_to_dir_with_reference_mode(&[(pen.path.as_str(), pen.content.as_str())], &out_dir, None, None, offline, false).await?;
+    render_pen_to_dir(&[(pen.path.as_str(), pen.content.as_str())], &out_dir, None, None, offline).await?;
     let picture = std::fs::read(out_dir.join("overview.png")).map_err(|e| format!("couldn't read the picture: {e}"))?;
     Ok(ToolCallContent {
         text: serde_json::to_string_pretty(&brief).map_err(|e| e.to_string())?,
@@ -530,12 +520,11 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<T
                 let target = args.get("target").and_then(Value::as_str);
                 let theme = args.get("theme").and_then(Value::as_str);
                 let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
-                let reference_mode = args.get("reference_mode").and_then(Value::as_bool).unwrap_or(false);
                 let refs: Vec<(&str, &str)> = files
                     .iter()
                     .map(|f| (f.path.as_str(), f.content.as_str()))
                     .collect();
-                render_pen_to_dir_with_reference_mode(&refs, &out_dir, target, theme, offline, reference_mode)
+                render_pen_to_dir(&refs, &out_dir, target, theme, offline)
                     .await
                     .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
                     .map(ToolCallContent::text)
@@ -550,8 +539,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<T
                     .map(PathBuf::from)
                     .unwrap_or_else(|| std::env::temp_dir().join("sora-lab-mcp-patch"));
                 let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
-                let reference_mode = args.get("reference_mode").and_then(Value::as_bool).unwrap_or(false);
-                patch_pen_and_render_with_reference_mode(&files, ops, &out_dir, offline, reference_mode)
+                patch_pen_and_render(&files, ops, &out_dir, offline)
                     .await
                     .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
                     .map(ToolCallContent::text)
@@ -842,12 +830,11 @@ mod tests {
             "jsonrpc": "2.0",
             "id": 11,
             "method": "tools/call",
-            "params": { "name": "sora_read_skill", "arguments": { "topic": "sora-critique" } }
+            "params": { "name": "sora_read_skill", "arguments": { "topic": "index" } }
         })
         .to_string();
         let skill_resp: Value = serde_json::from_str(&handle_rpc_line(&skill_call, &root).await.unwrap()).unwrap();
         assert_eq!(skill_resp["result"]["isError"], false);
-        assert!(!skill_resp["result"]["content"][0]["text"].as_str().unwrap().is_empty());
 
         let render_call = json!({
             "jsonrpc": "2.0",
@@ -1034,109 +1021,6 @@ mod tests {
         let bad_json = handle_rpc_line("{broken", &root).await.unwrap();
         let bad_json_val: Value = serde_json::from_str(&bad_json).unwrap();
         assert_eq!(bad_json_val["error"]["code"], -32700);
-    }
-
-    #[tokio::test]
-    async fn sora_render_pen_supports_reference_mode_and_schema() {
-        let root = workspace_root();
-        let out_dir = tempdir().unwrap();
-
-        let list_req = json!({"jsonrpc":"2.0","id":20,"method":"tools/list"}).to_string();
-        let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
-        let tools = list_resp["result"]["tools"].as_array().unwrap();
-        let render_tool = tools.iter().find(|t| t["name"] == "sora_render_pen").unwrap();
-        assert_eq!(
-            render_tool["inputSchema"]["properties"]["reference_mode"]["type"],
-            "boolean"
-        );
-
-        let brand_pen = r##"{
-            "version": "1.0",
-            "themes": { "theme": ["dark"] },
-            "variables": { "bg": { "value": "#031323" }, "ink": { "value": "#FFFFFF" } },
-            "children": [
-                {
-                    "type": "frame",
-                    "id": "brand-hero",
-                    "name": "Brand Hero",
-                    "x": 0,
-                    "y": 0,
-                    "width": 390,
-                    "height": 400,
-                    "layout": "vertical",
-                    "padding": 24,
-                    "gap": 12,
-                    "theme": { "theme": "dark" },
-                    "fill": "$bg",
-                    "children": [
-                        { "type": "ellipse", "id": "dot-blue", "width": 16, "height": 16, "fill": "#4285F4" },
-                        { "type": "ellipse", "id": "dot-gold", "width": 16, "height": 16, "fill": "#FBBC05" },
-                        { "type": "text", "id": "hero-title", "content": "Brand Hero", "fontSize": 28, "fontWeight": 700, "fill": "$ink" }
-                    ]
-                }
-            ]
-        }"##;
-
-        let default_call = json!({
-            "jsonrpc": "2.0",
-            "id": 21,
-            "method": "tools/call",
-            "params": {
-                "name": "sora_render_pen",
-                "arguments": {
-                    "files": [{"path": "brand.pen", "content": brand_pen}],
-                    "out_dir": out_dir.path().join("default").to_str().unwrap(),
-                    "offline": true
-                }
-            }
-        })
-        .to_string();
-        let default_resp: Value = serde_json::from_str(&handle_rpc_line(&default_call, &root).await.unwrap()).unwrap();
-        assert_eq!(default_resp["result"]["isError"], false);
-        let default_report: Value =
-            serde_json::from_str(default_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        let default_diags: Vec<&str> = default_report["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(default_diags.iter().any(|d| d.contains("Taste (neon)")));
-        assert!(default_diags.iter().any(|d| d.contains("Taste (surface neutrality)")));
-
-        let ref_call = json!({
-            "jsonrpc": "2.0",
-            "id": 22,
-            "method": "tools/call",
-            "params": {
-                "name": "sora_render_pen",
-                "arguments": {
-                    "files": [{"path": "brand.pen", "content": brand_pen}],
-                    "out_dir": out_dir.path().join("ref").to_str().unwrap(),
-                    "offline": true,
-                    "reference_mode": true
-                }
-            }
-        })
-        .to_string();
-        let ref_resp: Value = serde_json::from_str(&handle_rpc_line(&ref_call, &root).await.unwrap()).unwrap();
-        assert_eq!(ref_resp["result"]["isError"], false);
-        let ref_report: Value =
-            serde_json::from_str(ref_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        let ref_diags: Vec<&str> = ref_report["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(
-            !ref_diags.iter().any(|d| d.contains("Taste (neon)")),
-            "reference_mode: true should suppress Taste (neon), got: {ref_diags:?}"
-        );
-        assert!(
-            !ref_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "reference_mode: true should suppress Taste (surface neutrality), got: {ref_diags:?}"
-        );
     }
 
     #[tokio::test]
@@ -1367,11 +1251,8 @@ mod tests {
         let briefs: Value = serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap();
         let briefs = briefs.as_array().unwrap();
         assert_eq!(briefs.len(), 2);
-        assert_ne!(briefs[0]["reference"], briefs[1]["reference"]);
         for brief in briefs {
-            assert!(brief["reference"].is_string(), "{brief}");
             assert!(brief["system"].as_str().unwrap().contains("## Layout contract"));
-            assert!(brief["prompt"].as_str().unwrap().contains("## Taste Card Reference"));
         }
     }
 

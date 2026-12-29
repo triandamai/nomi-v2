@@ -1262,9 +1262,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_starters_boxes_keep_the_space_the_shared_rules_ask_for() {
-        let rules = nomi_agent_design::for_code::part_for_code("sora-craft/space-and-boxes").unwrap();
-        assert!(rules.contains("card and panel `16`, dialog and sheet `24`"), "{rules}");
+    fn the_starters_boxes_keep_space_inside() {
         let wanted: [(&str, &[&str]); 11] = [
             ("card/card", &["gap-4", "py-4"]),
             ("card/card-header", &["px-4"]),

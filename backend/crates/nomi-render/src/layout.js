@@ -10,6 +10,12 @@
     const LONGEST_LABEL = 24;
     const LONGEST_NAME = 40;
     const WIDEST_PHONE = 640;
+    const READABLE = 4.5;
+    const READABLE_WHEN_LARGE = 3;
+    const LARGE = 24;
+    const LARGE_WHEN_BOLD = 18.66;
+    const BOLD = 700;
+    const LETTERS_OR_NUMBERS = /[\p{L}\p{N}]/u;
     const PRICES = /(?:Rp|IDR|[$€£])\s?\d[\d.,]*/g;
     const MOST_OF_THE_SCREEN = 0.6;
     const TOP_OF_THE_SCREEN = 0.3;
@@ -177,6 +183,57 @@
         return new Set(wordless.map((link) => link.pathname)).size > 1;
     });
 
+    const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const rgba_of = remembered((colour) => {
+        pen.clearRect(0, 0, 1, 1);
+        pen.fillStyle = colour;
+        pen.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+        return { rgb: [r, g, b], alpha: a / 255 };
+    });
+    const linear = (rgb) => rgb.map((part) => part / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    const light = (rgb) => {
+        const [r, g, b] = linear(rgb);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (one, other) => {
+        const [dark, bright] = [light(one), light(other)].sort((a, b) => a - b);
+        return (bright + 0.05) / (dark + 0.05);
+    };
+    const laid_on = ({ rgb, alpha }, under) => rgb.map((part, at) => part * alpha + under[at] * (1 - alpha));
+
+    const share_seen = remembered((el) => (el ? Number(css(el).opacity) * share_seen(el.parentElement) : 1));
+    const moving = document.getAnimations().map(({ effect }) => effect?.target).filter(Boolean);
+    const still_appears = (el) => share_seen(el) < 1 && moving.some((target) => target.contains(el));
+    const opened_at = scrollY;
+    const colour_behind = (el, { left, right, top, bottom }) => {
+        const middle = (top + bottom) / 2 + opened_at;
+        if (middle < scrollY || middle >= scrollY + innerHeight) scrollTo({ top: middle - innerHeight / 2, behavior: 'instant' });
+        const stack = document.elementsFromPoint((left + right) / 2, middle - scrollY);
+        if (!stack.includes(el)) return null;
+        const layers = [];
+        for (const at of stack.slice(stack.indexOf(el))) {
+            if (at.matches('img, video, canvas, svg, svg *') || css(at).backgroundImage !== 'none') return null;
+            const layer = rgba_of(css(at).backgroundColor);
+            if (layer.alpha > 0 && share_seen(at) < 1) return null;
+            layers.push(layer);
+            if (layers.at(-1).alpha === 1) break;
+        }
+        return layers.reduceRight((under, layer) => laid_on(layer, under), [255, 255, 255]);
+    };
+    const weak_text = new Map();
+    for (const { el, seen, says } of texts.toSorted((a, b) => a.seen.top - b.seen.top)) {
+        if (!LETTERS_OR_NUMBERS.test(says) || el.closest(':disabled, [aria-disabled="true"]') || still_appears(el)) continue;
+        const under = colour_behind(el, seen);
+        if (!under) continue;
+        const size = parseFloat(css(el).fontSize);
+        const large = size >= LARGE || (size >= LARGE_WHEN_BOLD && Number(css(el).fontWeight) >= BOLD);
+        const { rgb, alpha } = rgba_of(css(el).color);
+        const reads = contrast(laid_on({ rgb, alpha: alpha * share_seen(el) }, under), under);
+        if (reads < (large ? READABLE_WHEN_LARGE : READABLE)) weak_text.set(says, `${says} ${reads.toFixed(1)}:1`);
+    }
+    scrollTo({ top: opened_at, behavior: 'instant' });
+
     const leads_to = (el) => [...el.querySelectorAll('a[href]')].map((link) => link.href).join(' ');
     const bars = [...document.querySelectorAll('header, nav')].filter((el) => shown(el) && !el.closest('footer') && el.querySelectorAll('a[href]').length > 1);
     const again = bars.filter((el, at) => bars.slice(0, at).some((other) => other.tagName === el.tagName && !other.contains(el) && leads_to(other) === leads_to(el)));
@@ -192,6 +249,7 @@
         off_the_bottom: off_the_bottom.slice(0, MOST_NAMED),
         cut_names: [...cut_names].slice(0, MOST_NAMED),
         without_words: without_words.slice(0, MOST_NAMED).map(named),
+        weak_text: [...weak_text.values()].slice(0, MOST_NAMED),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
     };
 })()
