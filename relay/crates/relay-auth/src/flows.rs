@@ -40,6 +40,24 @@ fn s256(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
+fn matches_preview_origin(host: &str, entry: &str) -> bool {
+    let normalized = entry.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    if normalized.starts_with("http://") || normalized.starts_with("https://") {
+        return url::Url::parse(&normalized)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+            .is_some_and(|entry_host| host == entry_host);
+    }
+    let suffix = match normalized.rsplit_once(':') {
+        Some((before, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => before,
+        _ => normalized.as_str(),
+    };
+    !suffix.is_empty() && host.ends_with(suffix)
+}
+
 /// Whether `redirect_to` is one of the app's addresses (a `redirect_urls` entry or below it);
 /// on `dev`, Nomi's previews and the builder's own machine too.
 pub fn redirect_allowed(redirect_to: &str, allowed: &[String], env: Env, preview_origins: &[String]) -> bool {
@@ -51,7 +69,11 @@ pub fn redirect_allowed(redirect_to: &str, allowed: &[String], env: Env, preview
         a.scheme() == target.scheme() && a.host_str() == target.host_str() && a.port_or_known_default() == target.port_or_known_default() && target.path().starts_with(a.path().trim_end_matches('/'))
     });
     let preview = env == Env::Dev
-        && target.host_str().is_some_and(|host| LOCAL_HOSTS.contains(&host) || preview_origins.iter().any(|suffix| host.ends_with(suffix.as_str())));
+        && target.host_str().map(str::to_ascii_lowercase).is_some_and(|host| {
+            LOCAL_HOSTS.contains(&host.as_str())
+                || host.ends_with(".localhost")
+                || preview_origins.iter().any(|entry| matches_preview_origin(&host, entry))
+        });
     listed || preview
 }
 
@@ -131,4 +153,26 @@ pub async fn trade(scope: &Scope<'_>, code: &str, verifier: &str) -> Result<User
 pub async fn drop_flow(scope: &Scope<'_>, flow: &Claimed) -> Result<(), AuthError> {
     sqlx::query("DELETE FROM nomi.oauth_flows WHERE id = $1").bind(flow.id).execute(scope.pool).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_redirects_allow_fly_preview_suffixes_and_wildcard_localhost() {
+        let origins = vec![
+            "-preview.nomi.build".to_string(),
+            "-preview.nomi.test:8443".to_string(),
+            "https://app.example.com".to_string(),
+        ];
+        assert!(redirect_allowed("https://11111111222233334444555555555555-preview.nomi.build/cb", &[], Env::Dev, &origins));
+        assert!(redirect_allowed("https://11111111222233334444555555555555-PREVIEW.NOMI.BUILD/cb", &[], Env::Dev, &origins));
+        assert!(redirect_allowed("https://11111111222233334444555555555555-preview.nomi.test/cb", &[], Env::Dev, &origins));
+        assert!(redirect_allowed("https://app.example.com/cb", &[], Env::Dev, &origins));
+        assert!(!redirect_allowed("https://sub.app.example.com/cb", &[], Env::Dev, &origins));
+        assert!(redirect_allowed("http://11111111222233334444555555555555.localhost:5173/cb", &[], Env::Dev, &[]));
+        assert!(!redirect_allowed("https://1111-preview.nomi.build.evil.test/cb", &[], Env::Dev, &origins));
+        assert!(!redirect_allowed("https://localhost.evil.test/cb", &[], Env::Dev, &[]));
+    }
 }

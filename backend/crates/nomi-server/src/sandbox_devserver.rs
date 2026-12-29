@@ -172,7 +172,17 @@ impl ServerSteps {
             sqlx::query_as("SELECT stack, backend = 'relay', user_id FROM projects WHERE id = $1").bind(project_id).fetch_one(&self.pool).await?;
         let access = if on_relay {
             self.wake_backend(project_id).await?;
-            Some(self.relay_access(project_id, owner).await?)
+            let access = self.relay_access(project_id, owner).await?;
+            crate::relay_backend::sync_dev_preview_origins_for_project(
+                &self.pool,
+                &self.http_client,
+                self.settings_key.as_ref(),
+                self.relay_config.as_ref(),
+                project_id,
+                None,
+            )
+            .await;
+            Some(access)
         } else {
             None
         };

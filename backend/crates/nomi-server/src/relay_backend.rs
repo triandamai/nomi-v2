@@ -6,6 +6,8 @@
 //! again after any failure (the **Try again** button) and picks up where it stopped. Its state
 //! is the row in `project_relays`; the setup step it's on, or failed at, is written there too.
 
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use nomi_relay_client::{Relay, RelayConfig, RelayError};
@@ -296,6 +298,24 @@ pub async fn autoconfig_shared_dev_db(
     )
     .await
     .map_err(|e| format!("failed to record shared dev Relay state: {e}"))?;
+
+    if !already_connected {
+        let cleared = sqlx::query(
+            "UPDATE project_sandboxes SET preview_url = NULL, last_error = NULL, retry_at = NULL, updated_at = now() \
+             WHERE project_id = $1 AND state = 'running' AND preview_url IS NOT NULL",
+        )
+        .bind(project_id)
+        .execute(pool)
+        .await;
+        if let Ok(done) = cleared {
+            if done.rows_affected() > 0 {
+                let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
+                    .bind(project_id.to_string())
+                    .execute(pool)
+                    .await;
+            }
+        }
+    }
 
     crate::project_events::changed(project_id, "relay.ready");
 
@@ -874,6 +894,304 @@ pub(crate) async fn wait_for_relay(http: &reqwest::Client, config: &RelayConfig)
     }
 }
 
+const ORIGIN_SYNC_TIMEOUT: Duration = Duration::from_secs(10);
+static SYNCED_DEV_ORIGINS: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Default::default);
+static SYNCED_PROJECT_ORIGINS: LazyLock<Mutex<HashSet<(Uuid, String)>>> = LazyLock::new(Default::default);
+
+fn push_unique(out: &mut Vec<String>, value: String) {
+    if !out.contains(&value) {
+        out.push(value);
+    }
+}
+
+pub(crate) fn normalize_preview_suffix(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let without_port = match trimmed.rsplit_once(':') {
+        Some((before, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => before,
+        _ => trimmed.as_str(),
+    };
+    if without_port.is_empty() || !(without_port.starts_with('-') || without_port.starts_with('.')) {
+        return None;
+    }
+    if !without_port.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-') {
+        return None;
+    }
+    if without_port == ".localhost" {
+        return Some(without_port.to_string());
+    }
+    if !without_port[1..].contains('.') || without_port.contains("..") || without_port.ends_with('.') || without_port.ends_with('-') {
+        return None;
+    }
+    Some(without_port.to_string())
+}
+
+fn base_domain_from_app_url(app_url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(app_url.trim()).ok()?;
+    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let (_, rest) = host.split_once('.')?;
+    if rest.contains('.') {
+        Some(rest.to_string())
+    } else {
+        Some(host)
+    }
+}
+
+pub(crate) fn preview_host_suffix_from_app_url(app_url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(app_url.trim()).ok()?;
+    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") {
+        return Some(".localhost".to_string());
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let (first, rest) = host.split_once('.')?;
+    if rest.contains('.') {
+        if first == "app" || first == "api" {
+            Some(format!("-preview.{rest}"))
+        } else if let Some(env) = first.strip_prefix("app-").or_else(|| first.strip_prefix("api-")).filter(|e| !e.is_empty()) {
+            Some(format!("-preview-{env}.{rest}"))
+        } else if first == "staging" {
+            Some(format!("-preview-staging.{rest}"))
+        } else {
+            Some(format!("-preview.{rest}"))
+        }
+    } else {
+        Some(format!("-preview.{host}"))
+    }
+}
+
+pub(crate) fn validated_observed_preview_suffix(
+    project_id: Uuid,
+    header_url: &str,
+    explicit_suffix: Option<&str>,
+    app_url: Option<&str>,
+) -> Option<String> {
+    let parsed = reqwest::Url::parse(header_url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let project_prefix = project_id.simple().to_string();
+    let rest = host.strip_prefix(&project_prefix)?;
+    let suffix = normalize_preview_suffix(rest)?;
+    if explicit_suffix.and_then(normalize_preview_suffix).as_deref() == Some(suffix.as_str()) {
+        return Some(suffix);
+    }
+    if suffix == ".localhost" {
+        return Some(suffix);
+    }
+    let base = app_url.and_then(base_domain_from_app_url)?;
+    let tail = format!(".{base}");
+    let prefix = suffix.strip_suffix(&tail)?;
+    if prefix.starts_with("-preview") || prefix.starts_with(".preview") {
+        Some(suffix)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn sandbox_preview_origins(
+    sandbox: &config::Section,
+    hosting: &config::Section,
+    explicit_suffix: Option<&str>,
+    app_url: Option<&str>,
+) -> Vec<String> {
+    let mut origins = Vec::new();
+    if let Some(suffix) = explicit_suffix.and_then(normalize_preview_suffix) {
+        push_unique(&mut origins, suffix);
+    }
+    if config::sandbox_setup(sandbox) == config::SandboxSetup::Ready {
+        match config::sandbox_provider(sandbox) {
+            config::SandboxProvider::Fly => {
+                push_unique(&mut origins, ".sprites.app".to_string());
+                if let Some(derived) = app_url.and_then(preview_host_suffix_from_app_url) {
+                    push_unique(&mut origins, derived);
+                }
+            }
+            config::SandboxProvider::Boat => {
+                push_unique(&mut origins, ".on.boat.dev".to_string());
+            }
+            config::SandboxProvider::Nirvana => {}
+        }
+    }
+    if let Some(domain) = hosting.get("share_domain").filter(|d| !d.trim().is_empty()) {
+        let candidate = format!(".{}", domain.trim().trim_start_matches('.').to_ascii_lowercase());
+        if let Some(normalized) = normalize_preview_suffix(&candidate) {
+            push_unique(&mut origins, normalized);
+        }
+    }
+    origins
+}
+
+pub(crate) fn is_project_origin_synced(project_id: Uuid, suffix: &str) -> bool {
+    let Some(normalized) = normalize_preview_suffix(suffix) else { return false };
+    SYNCED_PROJECT_ORIGINS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&(project_id, normalized))
+}
+
+pub async fn ensure_dev_preview_origins(
+    http: &reqwest::Client,
+    config: &RelayConfig,
+    extra_origins: &[String],
+) -> bool {
+    let mut normalized = Vec::new();
+    for raw in extra_origins {
+        if let Some(suffix) = normalize_preview_suffix(raw) {
+            push_unique(&mut normalized, suffix);
+        }
+    }
+    if normalized.is_empty() {
+        return true;
+    }
+    let missing: Vec<String> = {
+        let synced = SYNCED_DEV_ORIGINS.lock().unwrap_or_else(|e| e.into_inner());
+        normalized
+            .iter()
+            .filter(|s| !synced.contains(&(config.control_url.clone(), (*s).clone())))
+            .cloned()
+            .collect()
+    };
+    if missing.is_empty() {
+        return true;
+    }
+    let relay = Relay::new(http, config);
+    let result = tokio::time::timeout(ORIGIN_SYNC_TIMEOUT, async {
+        let view = relay.settings().await?;
+        if view.get("configured").and_then(Value::as_bool) != Some(true) {
+            return Err(RelayError::Unavailable("Relay isn't configured yet".to_string()));
+        }
+        let public_domain = view
+            .get("public_domain")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| RelayError::Unavailable("Relay has no public_domain".to_string()))?;
+        let postgrest_dev_url = view.get("postgrest_dev_url").and_then(Value::as_str).unwrap_or_default();
+        let postgrest_production_url = view.get("postgrest_production_url").and_then(Value::as_str).unwrap_or_default();
+        let existing: Vec<String> = view
+            .get("preview_origins")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        let mut merged = existing.clone();
+        for suffix in &missing {
+            if !merged.iter().any(|entry| entry.trim().eq_ignore_ascii_case(suffix)) {
+                merged.push(suffix.clone());
+            }
+        }
+        if merged.len() > existing.len() {
+            let payload = json!({
+                "public_domain": public_domain,
+                "postgrest_dev_url": postgrest_dev_url,
+                "postgrest_production_url": postgrest_production_url,
+                "preview_origins": merged,
+            });
+            relay.save_settings(&payload).await?;
+            tracing::info!(control_url = %config.control_url, added = ?missing, "synced dev Relay preview origins");
+        }
+        Ok::<(), RelayError>(())
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => {
+            let mut synced = SYNCED_DEV_ORIGINS.lock().unwrap_or_else(|e| e.into_inner());
+            for suffix in normalized {
+                synced.insert((config.control_url.clone(), suffix));
+            }
+            true
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(control_url = %config.control_url, error = %e, "couldn't sync dev Relay preview origins");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(control_url = %config.control_url, "timed out syncing dev Relay preview origins");
+            false
+        }
+    }
+}
+
+pub async fn sync_dev_preview_origins_for_project(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    settings_key: Option<&[u8; 32]>,
+    relay_override: Option<&RelayConfig>,
+    project_id: Uuid,
+    observed_suffix: Option<&str>,
+) {
+    if !crate::relay_ops::on_relay(pool, project_id).await.unwrap_or(false) {
+        return;
+    }
+    let env_var = |name: &str| std::env::var(name).ok();
+    let sandbox = config::load(pool, settings_key, &config::SANDBOX).await.map(|s| s.with_env(env_var)).unwrap_or_default();
+    let hosting = config::load(pool, settings_key, &config::HOSTING).await.map(|s| s.with_env(env_var)).unwrap_or_default();
+    let mut origins = sandbox_preview_origins(
+        &sandbox,
+        &hosting,
+        env_var("PREVIEW_HOST_SUFFIX").as_deref(),
+        crate::public_url::app_url().as_deref(),
+    );
+    let observed = observed_suffix.and_then(normalize_preview_suffix);
+    if let Some(suffix) = &observed {
+        push_unique(&mut origins, suffix.clone());
+    }
+    if origins.is_empty() {
+        return;
+    }
+    let cfg = match relay_override {
+        Some(cfg) => Some(cfg.clone()),
+        None => crate::project_relays::for_request(pool, settings_key, project_id, DEV).await.ok().flatten(),
+    };
+    let Some(cfg) = cfg else { return };
+    if ensure_dev_preview_origins(http, &cfg, &origins).await {
+        if let Some(suffix) = observed {
+            SYNCED_PROJECT_ORIGINS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert((project_id, suffix));
+        }
+    }
+}
+
+pub async fn refresh_shared_dev_origins(pool: &PgPool, http: &reqwest::Client, settings_key: Option<&[u8; 32]>) {
+    let env_var = |name: &str| std::env::var(name).ok();
+    let Ok(sandbox) = config::load(pool, settings_key, &config::SANDBOX).await.map(|s| s.with_env(env_var)) else {
+        return;
+    };
+    let Ok(hosting) = config::load(pool, settings_key, &config::HOSTING).await.map(|s| s.with_env(env_var)) else {
+        return;
+    };
+    let origins = sandbox_preview_origins(
+        &sandbox,
+        &hosting,
+        env_var("PREVIEW_HOST_SUFFIX").as_deref(),
+        crate::public_url::app_url().as_deref(),
+    );
+    if origins.is_empty() {
+        return;
+    }
+    let shared = match crate::shared_dev_relay::config(pool, settings_key).await {
+        Ok(Some(cfg)) => Some(cfg),
+        _ => crate::relay_connection::load(pool, settings_key).await,
+    };
+    if let Some(cfg) = shared {
+        SYNCED_DEV_ORIGINS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(url, _)| url != &cfg.control_url);
+        ensure_dev_preview_origins(http, &cfg, &origins).await;
+    }
+}
+
 /// What Relay is told about itself: its own address, who may call it from a browser, and the
 /// sign-in code sender and file storage from Nomi's Configuration, when those are set.
 pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Result<Value, String> {
@@ -892,6 +1210,20 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
     } else {
         Vec::new()
     };
+    if env == DEV {
+        let sandbox = config::load(deps.pool, Some(deps.settings_key), &config::SANDBOX)
+            .await
+            .map_err(|e| e.to_string())?
+            .with_env(env_var);
+        for origin in sandbox_preview_origins(
+            &sandbox,
+            &hosting,
+            env_var("PREVIEW_HOST_SUFFIX").as_deref(),
+            crate::public_url::app_url().as_deref(),
+        ) {
+            push_unique(&mut origins, origin);
+        }
+    }
     match config::hosting_provider(&hosting) {
         // An app on Cloud Run is under the same domain, or at Google's address without one.
         config::HostingProvider::CloudRun => {
@@ -1377,5 +1709,122 @@ mod tests {
         assert!(prod.contains("RELAY_CONTROL_KEY"));
         assert!(prod.contains("RELAY_ENCRYPTION_KEY"));
         assert!(!prod.contains("DEV_ONLY"));
+    }
+
+    #[test]
+    fn preview_host_suffix_is_derived_from_app_url() {
+        assert_eq!(preview_host_suffix_from_app_url("https://app.nomi.build").as_deref(), Some("-preview.nomi.build"));
+        assert_eq!(preview_host_suffix_from_app_url("https://app-staging.nomi.build").as_deref(), Some("-preview-staging.nomi.build"));
+        assert_eq!(preview_host_suffix_from_app_url("https://staging.nomi.build").as_deref(), Some("-preview-staging.nomi.build"));
+        assert_eq!(preview_host_suffix_from_app_url("https://nomi.build").as_deref(), Some("-preview.nomi.build"));
+        assert_eq!(preview_host_suffix_from_app_url("https://api-staging.nomi.build").as_deref(), Some("-preview-staging.nomi.build"));
+        assert_eq!(preview_host_suffix_from_app_url("http://localhost:5173").as_deref(), Some(".localhost"));
+        assert_eq!(preview_host_suffix_from_app_url("http://127.0.0.1:5173"), None);
+    }
+
+    #[test]
+    fn observed_preview_suffix_validates_project_prefix_and_allowed_domain() {
+        let project = Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap();
+        let other = Uuid::parse_str("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee").unwrap();
+        assert_eq!(
+            validated_observed_preview_suffix(project, "https://11111111222233334444555555555555-preview.nomi.build/menu", None, Some("https://app.nomi.build")).as_deref(),
+            Some("-preview.nomi.build")
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(project, "https://11111111222233334444555555555555-preview-staging.nomi.build", None, Some("https://app.nomi.build")).as_deref(),
+            Some("-preview-staging.nomi.build")
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(project, "https://11111111222233334444555555555555-custom.example.org", Some("-custom.example.org"), Some("https://app.nomi.build")).as_deref(),
+            Some("-custom.example.org")
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(project, "http://11111111222233334444555555555555.localhost:5173/", None, None).as_deref(),
+            Some(".localhost")
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(other, "https://11111111222233334444555555555555-preview.nomi.build", None, Some("https://app.nomi.build")),
+            None
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(project, "https://11111111222233334444555555555555.evil.com", None, Some("https://app.nomi.build")),
+            None
+        );
+        assert_eq!(
+            validated_observed_preview_suffix(project, "https://11111111222233334444555555555555.nomi.build", None, Some("https://app.nomi.build")),
+            None
+        );
+    }
+
+    #[test]
+    fn sandbox_preview_origins_includes_active_provider_explicit_suffix_and_share_domain() {
+        let empty = config::Section::default();
+        assert!(sandbox_preview_origins(&empty, &empty, None, Some("https://app.nomi.build")).is_empty());
+
+        let fly = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
+        let origins = sandbox_preview_origins(&fly, &empty, None, Some("https://app-staging.nomi.build"));
+        assert_eq!(origins, vec![".sprites.app", "-preview-staging.nomi.build"]);
+
+        let boat = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "on"),
+            ("api_key", "tok"),
+        ]);
+        let hosting = config::Section::from_pairs([("share_domain", "share.nomi.fun")]);
+        assert_eq!(sandbox_preview_origins(&boat, &hosting, Some(".on.boat.dev"), None), vec![".on.boat.dev", ".share.nomi.fun"]);
+    }
+
+    #[tokio::test]
+    async fn ensure_dev_preview_origins_merges_without_clobbering_secrets_and_caches() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/control/settings"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "configured": true,
+                    "public_domain": "relay.nomi.test",
+                    "postgrest_dev_url": "http://postgrest:3000",
+                    "postgrest_production_url": "http://postgrest:3000",
+                    "preview_origins": [".webcontainer-api.io"]
+                },
+                "error": null
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/control/settings"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "configured": true },
+                "error": null
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let http = reqwest::Client::new();
+        let cfg = RelayConfig::from_values(Some(&server.uri()), Some("control-key")).unwrap();
+        let extras = vec!["-preview.nomi.build".to_string(), ".sprites.app".to_string()];
+
+        assert!(ensure_dev_preview_origins(&http, &cfg, &extras).await);
+        assert!(ensure_dev_preview_origins(&http, &cfg, &extras).await);
+
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 2);
+        let saved: Value = serde_json::from_slice(&requests[1].body).unwrap();
+        assert_eq!(saved["public_domain"], "relay.nomi.test");
+        assert_eq!(saved["postgrest_dev_url"], "http://postgrest:3000");
+        assert_eq!(saved["postgrest_production_url"], "http://postgrest:3000");
+        assert_eq!(saved["preview_origins"], json!([".webcontainer-api.io", "-preview.nomi.build", ".sprites.app"]));
+        for forbidden in ["shared_dev_url", "shared_production_url", "postgrest_role", "shared_smtp", "storage", "functions"] {
+            assert!(saved.get(forbidden).is_none(), "{forbidden} must be omitted so Relay keeps stored values");
+        }
     }
 }
