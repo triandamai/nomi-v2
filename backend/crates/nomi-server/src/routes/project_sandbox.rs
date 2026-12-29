@@ -88,9 +88,6 @@ pub struct SandboxResponse {
     pub runtime: String,
     /// Whether the page shows the project from its sandbox: it may be started, or it is already up.
     pub available: bool,
-    /// `sandbox_available`: whether it may be started or woken now.
-    #[serde(skip)]
-    pub may_start: bool,
     pub state: &'static str,
     pub phase: &'static str,
     /// Only while the sandbox is running.
@@ -107,8 +104,14 @@ pub struct SandboxResponse {
     pub preview_ok: Option<bool>,
 }
 
+/// What the page is told, and whether the sandbox may be started or woken now (`sandbox_available`).
+pub(super) struct Described {
+    pub shown: SandboxResponse,
+    pub may_start: bool,
+}
+
 /// The project's sandbox as `user_id` sees it; 404 for someone who can't open the project.
-pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<Described, ApiError> {
     load_project(state, project_id, user_id).await?;
     let config = sandbox_config().await;
     let (found, preview_ready, starter) = {
@@ -143,10 +146,9 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
             None
         }
     });
-    Ok(SandboxResponse {
+    let shown = SandboxResponse {
         runtime,
         available,
-        may_start,
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
         preview_grant: preview_url
@@ -159,7 +161,8 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
         starter,
         preview_version: status.as_ref().filter(|_| running).and_then(|s| s.answered_version),
         preview_ok: status.as_ref().filter(|_| running).and_then(|s| s.answered_ok),
-    })
+    };
+    Ok(Described { shown, may_start })
 }
 
 /// Moves a project made while its owner had no sandbox into one, now that a new project of theirs
@@ -186,11 +189,11 @@ async fn move_in(state: &AppState, project_id: Uuid, runtime: &str, owner: Uuid)
 pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
     let (runtime, owner) = load_project(&state, project_id, claims.sub).await?;
     move_in(&state, project_id, &runtime, owner).await?;
-    Ok(Json(describe(&state, project_id, claims.sub).await?))
+    Ok(Json(describe(&state, project_id, claims.sub).await?.shown))
 }
 
 /// Asks the reconciler for a running sandbox with a preview. The caller has checked that it may
-/// be used now (`SandboxResponse::may_start` and `preview_ready`).
+/// be used now (`Described::may_start` and `preview_ready`).
 pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx::Error> {
     let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
     let mut conn = state.pool.acquire().await?;
@@ -203,11 +206,11 @@ pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx:
 /// the project doesn't use a sandbox or the sandbox can't be used now (switch off, not in the
 /// rollout, cooling down); nothing is started then.
 pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
-    let current = describe(&state, project_id, claims.sub).await?;
+    let Described { shown: current, may_start } = describe(&state, project_id, claims.sub).await?;
     if current.runtime != RUNTIME_SANDBOX {
         return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
     }
-    if !current.may_start {
+    if !may_start {
         return Err((StatusCode::CONFLICT, "the sandbox isn't available right now; the project runs in the browser".to_string()));
     }
     // Nothing to preview yet (still planned, designed or first built): nothing is started.
@@ -215,7 +218,7 @@ pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): Au
         return Ok(Json(current));
     }
     wake(&state, project_id).await.map_err(internal)?;
-    Ok(Json(describe(&state, project_id, claims.sub).await?))
+    Ok(Json(describe(&state, project_id, claims.sub).await?.shown))
 }
 
 /// `POST /api/projects/:id/sandbox/stop`: asks for the sandbox to be stopped. Allowed with the
@@ -225,7 +228,7 @@ pub async fn stop_sandbox(State(state): State<AppState>, AuthClaims(claims): Aut
     let mut conn = state.pool.acquire().await.map_err(internal)?;
     store::want_stopped(&mut conn, project_id).await.map_err(internal)?;
     drop(conn);
-    Ok(Json(describe(&state, project_id, claims.sub).await?))
+    Ok(Json(describe(&state, project_id, claims.sub).await?.shown))
 }
 
 #[derive(Deserialize)]

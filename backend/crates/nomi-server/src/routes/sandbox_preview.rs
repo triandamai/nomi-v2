@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::WebSocketStream;
 use uuid::Uuid;
 
-use super::project_sandbox::{describe, wake, RUNTIME_SANDBOX};
+use super::project_sandbox::{describe, wake, Described, RUNTIME_SANDBOX};
 use crate::app::AppState;
 use crate::configuration::{sandbox_config, SandboxBackend, SandboxConfig};
 use crate::sandbox_store::{self as store, State as SandboxState};
@@ -163,7 +163,7 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
     let Some((user, until)) = opened else {
         return refuse(StatusCode::UNAUTHORIZED, "expired", "open the preview from the project");
     };
-    let current = match describe(&state, project, user).await {
+    let Described { shown: current, may_start } = match describe(&state, project, user).await {
         Ok(current) => current,
         Err(refused) => return marked(refused.into_response(), "closed"),
     };
@@ -172,7 +172,7 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
     };
     let document = request.method() == Method::GET && request.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
     let Some(preview_url) = current.preview_url.clone() else {
-        if current.runtime != RUNTIME_SANDBOX || !current.may_start || !current.preview_ready || current.state == SandboxState::Running.as_str() && current.error.is_some() {
+        if current.runtime != RUNTIME_SANDBOX || !may_start || !current.preview_ready || current.state == SandboxState::Running.as_str() && current.error.is_some() {
             return unavailable();
         }
         if let Err(error) = wake(&state, project).await {
