@@ -262,8 +262,9 @@ test('two people on phones: the strip says who’s here and where, and Follow go
 	const sariPage = await theirs.newPage();
 	await open(sariPage, theirs, sari, `/projects/${id}`);
 
-	await expect(page.getByText('Sari Wulandari is here · Preview')).toBeVisible();
-	await page.getByRole('button', { name: /Sari Wulandari is here/ }).click();
+	const bubbles = page.getByRole('button', { name: 'People here: Sari Wulandari' });
+	await expect(bubbles).toHaveText('SW');
+	await bubbles.click();
 	const here = page.getByRole('dialog', { name: 'In this project' });
 	await expect(here.getByText('2 people · live now')).toBeVisible();
 	await expect(here.getByText('Viewing Preview')).toBeVisible();

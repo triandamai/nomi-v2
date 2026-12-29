@@ -329,6 +329,8 @@
 		return text.split('\n').map((line) => (line ? [{ text: line }] : []));
 	}
 
+	const MOBILE_BUBBLES = 2;
+
 	function peerTone(peer?: 1 | 2): PresenceTone {
 		if (peer === 1) return 'teal';
 		if (peer === 2) return 'orange';
@@ -976,20 +978,6 @@
 			onopen: () => (ws.mineOpen = true),
 			asking: ws.asking,
 		}),
-	);
-	const mobileHereText = $derived(
-		ws.peers.length === 1
-			? m.pb_here({
-					name: ws.peers[0].name,
-					where: whereLabel(ws.peers[0].view, ws.peers[0].path, ws.where),
-				})
-			: ws.peers.length > 1
-				? m.pb_here_many({
-						name: ws.peers[0].name,
-						count: ws.peers.length - 1,
-						where: whereLabel(ws.peers[0].view, ws.peers[0].path, ws.where),
-					})
-				: '',
 	);
 	const mobileToastEntries = $derived<ToastEntry[]>(
 		toasts.items.map((item) => ({
@@ -1839,6 +1827,22 @@
 							{/if}
 						</button>
 					</div>
+					{#if ws.peers.length > 0}
+						<button
+							type="button"
+							class="ws-m-presence-btn"
+							aria-label={presenceAriaLabel}
+							aria-haspopup="dialog"
+							onclick={() => openMobileSheet('presence')}
+						>
+							{#each ws.peers.slice(0, MOBILE_BUBBLES) as person (person.user_id)}
+								<span class="ws-m-peer-dot" data-tone={peerTone(person.peer)}>{person.initials}</span>
+							{/each}
+							{#if ws.peers.length > MOBILE_BUBBLES}
+								<span class="ws-m-peer-dot">+{ws.peers.length - MOBILE_BUBBLES}</span>
+							{/if}
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="ws-m-console-btn"
@@ -1862,23 +1866,6 @@
 					</button>
 				</div>
 			</header>
-
-			{#if ws.peers.length > 0 && ws.canvas.mode !== 'edit'}
-				<div class="ws-m-presence-strip">
-					<button
-						type="button"
-						class="ws-m-presence-btn"
-						aria-haspopup="dialog"
-						onclick={() => openMobileSheet('presence')}
-					>
-						<span class="ws-m-peer-dot" data-tone={peerTone(ws.peers[0].peer)}>
-							{ws.peers[0].initials}
-						</span>
-						<span class="ws-m-presence-text">{mobileHereText}</span>
-						<Icon icon={ChevronRight} size={14} />
-					</button>
-				</div>
-			{/if}
 
 			<div class="ws-m-chat-pane" data-hidden={mobileTab !== 'chat' ? 'true' : undefined}>
 				<ChatView
@@ -5778,36 +5765,29 @@
 		background: var(--nv-accent);
 	}
 
-	.ws-m-presence-strip {
-		flex-shrink: 0;
-		padding: 8px 12px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
 	.ws-m-presence-btn {
-		display: flex;
-		width: 100%;
-		min-height: 44px;
+		display: inline-flex;
+		min-width: 44px;
+		height: 44px;
+		flex-shrink: 0;
 		align-items: center;
-		gap: 8px;
-		padding: 0 12px;
-		border-radius: var(--nv-r-md);
+		justify-content: center;
+		padding: 0 8px;
 		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: var(--nv-text-control);
 		cursor: pointer;
 		touch-action: manipulation;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ws-m-presence-text {
-		min-width: 0;
-		flex: 1;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		text-align: start;
+	.ws-m-presence-btn:active {
+		transform: scale(0.96);
+	}
+
+	.ws-m-presence-btn .ws-m-peer-dot + .ws-m-peer-dot {
+		margin-inline-start: -8px;
+		box-shadow: 0 0 0 2px var(--nv-surface);
 	}
 
 	.ws-m-peer-dot,
@@ -6607,6 +6587,10 @@
 	@media (max-width: 360px) {
 		.ws-m-build-bar {
 			padding: 8px 12px 12px;
+		}
+
+		.ws-m-seg-row:has(.ws-m-presence-btn) .ws-m-switch-btn :global(svg) {
+			display: none;
 		}
 
 		.ws-m-back-btn {

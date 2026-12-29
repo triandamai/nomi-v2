@@ -635,6 +635,37 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
+	it.each([
+		[390, 1, ['SW']],
+		[320, 1, ['SW']],
+		[390, 3, ['SW', 'BS', '+1']],
+		[320, 3, ['SW', 'BS', '+1']],
+	])('shows teammates as initials beside Chat and Preview, not as a row of their own (%i, %i here)', async (width, count, shown) => {
+		await page.viewport(width, 844);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'preview' as const, path: null },
+			{ user_id: 'u3', name: 'Budi Santoso', view: 'code' as const, path: null },
+			{ user_id: 'u4', name: 'Citra Lestari', view: 'preview' as const, path: null },
+		].slice(0, count);
+		setupFetch();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true }) } });
+		const here = page.getByRole('button', { name: /^People here: Sari Wulandari/ });
+		await expect.element(here).toBeVisible();
+		await expect.element(page.getByText(/is here|are here/)).not.toBeInTheDocument();
+		expect([...here.element().children].map((bubble) => bubble.textContent?.trim())).toEqual(shown);
+
+		const box = here.element().getBoundingClientRect();
+		const row = page.getByRole('radiogroup', { name: 'Chat or preview' }).element();
+		const switcher = row.getBoundingClientRect();
+		expect(box.top + box.height / 2).toBeCloseTo(switcher.top + switcher.height / 2, 0);
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+		for (const tab of row.querySelectorAll('button')) expect(tab.scrollWidth, tab.textContent ?? '').toBeLessThanOrEqual(tab.clientWidth);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+
+		await here.click();
+		await expect.element(page.getByRole('button', { name: 'Follow Sari Wulandari' })).toBeVisible();
+	});
+
 	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
