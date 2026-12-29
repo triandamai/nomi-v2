@@ -18,6 +18,7 @@ pub mod relay;
 pub mod report;
 pub mod runtime;
 pub mod scaffolds;
+mod saves;
 pub mod seat;
 pub mod second_look;
 pub mod starter_parts;
@@ -310,6 +311,28 @@ impl SubAgent for CodingAgent {
         let mut tools = nomi_agent_core::tool_definitions(&catalog_tools(self.storage.clone()));
         tools.push(publish_tool_definition());
         tools
+    }
+
+    /// Files saved together, but for the backend's own: each of those is applied as it's saved.
+    fn goes_together(&self, name: &str, input: &Value) -> bool {
+        self.code_interactor.is_some() && interactor::changes_one_file(name) && !input.get("path").and_then(Value::as_str).is_some_and(relay::is_backend_file)
+    }
+
+    async fn execute_together(&self, db: &mut Db, ctx: &ToolContext<'_>, calls: &[(&str, &Value)]) -> Option<Vec<Result<ToolOutcome, String>>> {
+        let interactor = self.code_interactor.as_ref()?;
+        let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
+        for (name, input) in calls {
+            seat::may_use(&mut **db.conn().await.ok()?, &writer, name, input).await.ok()?;
+        }
+        db.rest();
+        let mut outcomes = interactor::change_files(interactor.as_ref(), ctx.user_id, calls).await?;
+        for (outcome, (name, input)) in outcomes.iter_mut().zip(calls) {
+            if let Ok(saved) = outcome {
+                let saved = std::mem::replace(saved, ToolOutcome::text(""));
+                *outcome = Ok(first_look::after_write(interactor.as_ref(), db, ctx, name, input, saved).await);
+            }
+        }
+        Some(outcomes)
     }
 
     async fn execute_long_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, name: &str, input: &Value) -> Option<Result<ToolOutcome, String>> {
