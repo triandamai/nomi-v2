@@ -64,6 +64,16 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/nowhere')).toBeNull();
 	});
 
+	it('puts the four logs in a group of their own, behind their own area', () => {
+		const [group, ...others] = navGroups({ observability: 'view' });
+		expect(others).toEqual([]);
+		expect(group.key).toBe('observability');
+		expect(group.pages.map((page) => page.href)).toEqual(['/admin/observability/sandboxes', '/admin/observability/turns', '/admin/observability/builds', '/admin/observability/deployments']);
+		expect(areaForPath('/admin/observability/turns')).toBe('observability');
+		expect(adminAccess(['nomi:admin:observability:[view]'])).toEqual({ observability: 'view' });
+		expect(navGroups({ projects: 'manage', dashboard: 'manage' }).some((each) => each.key === 'observability')).toBe(false);
+	});
+
 	it('sends someone to the first page they can see', () => {
 		expect(homeFor({ dashboard: 'view', plans: 'view' })).toBe('/admin');
 		expect(homeFor({ plans: 'view', support: 'manage' })).toBe('/admin/plans');

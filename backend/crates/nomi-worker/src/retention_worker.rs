@@ -13,6 +13,8 @@ pub const DEFAULT_RETENTION_DAYS: i64 = 180;
 /// How long raw product analytics UI events are kept.
 pub const PRODUCT_EVENTS_RETENTION_DAYS: i64 = 90;
 pub const AGENT_STEPS_RETENTION_DAYS: i64 = 30;
+/// How long sandboxes' history and the reasons turns went badly are kept (Admin → Observability).
+pub const OBSERVABILITY_RETENTION_DAYS: i64 = 30;
 /// Below this, a configured limit is taken for a mistake.
 const MIN_RETENTION_DAYS: i64 = 7;
 /// Rows deleted per statement.
@@ -78,6 +80,25 @@ pub async fn prune_agent_steps(pool: &PgPool, now: DateTime<Utc>, days: i64, bat
     }
 }
 
+/// Deletes sandbox history and turn problems older than `days` before `now` in batches.
+pub async fn prune_observability(pool: &PgPool, now: DateTime<Utc>, days: i64, batch: i64) -> Result<u64, sqlx::Error> {
+    let cutoff = now - chrono::Duration::days(days);
+    let mut removed = 0;
+    for delete in [
+        "DELETE FROM sandbox_events WHERE id IN (SELECT id FROM sandbox_events WHERE created_at < $1 LIMIT $2)",
+        "DELETE FROM turn_problems WHERE id IN (SELECT id FROM turn_problems WHERE created_at < $1 LIMIT $2)",
+    ] {
+        loop {
+            let done = sqlx::query(delete).bind(cutoff).bind(batch).execute(pool).await?.rows_affected();
+            removed += done;
+            if done < batch as u64 {
+                break;
+            }
+        }
+    }
+    Ok(removed)
+}
+
 pub async fn run(pool: PgPool) {
     let days = retention_days(std::env::var("AGENT_EVENTS_RETENTION_DAYS").ok().as_deref());
     tracing::info!(days, "retention worker: started");
@@ -96,6 +117,11 @@ pub async fn run(pool: PgPool) {
             Ok(0) => {}
             Ok(removed) => tracing::info!(removed, days = AGENT_STEPS_RETENTION_DAYS, "retention worker: old agent steps deleted"),
             Err(e) => tracing::error!(error = %e, "retention worker: agent steps pass failed"),
+        }
+        match prune_observability(&pool, Utc::now(), OBSERVABILITY_RETENTION_DAYS, BATCH).await {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, days = OBSERVABILITY_RETENTION_DAYS, "retention worker: old sandbox history and turn problems deleted"),
+            Err(e) => tracing::error!(error = %e, "retention worker: observability pass failed"),
         }
         tokio::time::sleep(INTERVAL).await;
     }

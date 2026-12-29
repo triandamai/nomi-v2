@@ -419,6 +419,76 @@ async fn a_turn_never_ends_silent_even_when_the_model_only_thinks(pool: PgPool) 
     assert_eq!(reply_of(&outcome), nomi_agent_core::Locale::En.t("engine.no_answer"));
 }
 
+struct BusyAtFirst(std::sync::atomic::AtomicU32, FakeLlmProvider);
+
+#[async_trait::async_trait]
+impl nomi_llm::LlmProvider for BusyAtFirst {
+    async fn complete_stream(&self, request: LlmRequest) -> Result<nomi_llm::LlmEventStream, nomi_llm::LlmError> {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+            return Err(nomi_llm::LlmError::ProviderError("gemini returned 503 Service Unavailable: busy".into()));
+        }
+        self.1.complete_stream(request).await
+    }
+}
+
+type Problem = (Option<Uuid>, String, Option<String>, String, String);
+
+async fn problems(pool: &PgPool, session_id: Uuid) -> Vec<Problem> {
+    sqlx::query_as("SELECT turn_job_id, agent_type, model, kind, detail FROM turn_problems WHERE session_id = $1 ORDER BY id").bind(session_id).fetch_all(pool).await.unwrap()
+}
+
+async fn run_for_job(pool: &PgPool, provider: &dyn nomi_llm::LlmProvider) -> (Uuid, Uuid, LoopOutcome) {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    let job = Uuid::new_v4();
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    let outcome = run_agent_turn(
+        &mut nomi_agent_core::Db::for_turn(pool, job), None, None, provider, &FakeEmbeddingProvider::success(vec![0.0; 1536]), &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100,
+    )
+    .await
+    .unwrap();
+    (session_id, job, outcome)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_apology_for_no_answer_leaves_the_reason_behind(pool: PgPool) {
+    let mut last = thinking_only();
+    last.stop_reason = StopReason::Other("error".to_string());
+    last.output_tokens = 321;
+    let (session_id, job, _) = run_for_job(&pool, &FakeLlmProvider::sequence(vec![thinking_only(), last])).await;
+    let found = problems(&pool, session_id).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (of, agent, _, kind, detail) = &found[0];
+    assert_eq!((*of, agent.as_str(), kind.as_str()), (Some(job), TestAgent.agent_type().as_ref(), "no_answer"));
+    assert!(detail.contains("error") && detail.contains("321") && detail.contains("only thinking"), "{detail}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_answer_leaves_no_problem_behind(pool: PgPool) {
+    let (session_id, _, _) = run_for_job(&pool, &FakeLlmProvider::sequence(vec![text_response("Here you go.", StopReason::EndTurn)])).await;
+    assert!(problems(&pool, session_id).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_model_that_was_busy_at_first_is_noted_once(pool: PgPool) {
+    let provider = BusyAtFirst(Default::default(), FakeLlmProvider::sequence(vec![text_response("Here you go.", StopReason::EndTurn)]));
+    let (session_id, _, outcome) = run_for_job(&pool, &provider).await;
+    assert_eq!(reply_of(&outcome), "Here you go.");
+    let found = problems(&pool, session_id).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].3, "retried");
+    assert!(found[0].4.contains("2 failed") && found[0].4.contains("503"), "{}", found[0].4);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn running_out_of_room_leaves_the_reason_behind(pool: PgPool) {
+    let cut = || text_response("", StopReason::MaxTokens);
+    let (session_id, _, _) = run_for_job(&pool, &FakeLlmProvider::sequence(vec![cut(), cut(), cut(), cut()])).await;
+    let found = problems(&pool, session_id).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].3, "cut_off");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_crew_answers_in_the_persons_language(pool: PgPool) {
     let session_id = seed_session(&pool).await;
