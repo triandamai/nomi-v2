@@ -1,5 +1,6 @@
 import { isRedirect, json } from '@sveltejs/kit';
 import { apiFetch } from '$lib/server/api';
+import { fromTheNetwork } from '$lib/server/apiError';
 import { loadDeploy } from '$lib/server/workspace';
 import type { RequestHandler } from './$types';
 
@@ -17,6 +18,7 @@ export const POST: RequestHandler = async (event) => {
 	const tables = Array.isArray(asked?.data_tables) ? asked.data_tables.filter((one) => typeof one === 'string') : [];
 	const response = await apiFetch(event, `/api/projects/${encodeURIComponent(event.params.id)}/deploy/publish`, { method: 'POST', body: JSON.stringify({ data_tables: tables }) });
 	const said = (await response.text()).trim();
+	if (fromTheNetwork(said)) return json({ error: '' }, { status: 502 });
 	const answer = said.startsWith('{') ? said : JSON.stringify({ error: said.slice(0, 300) });
 	return new Response(answer, { status: response.status, headers: { 'content-type': 'application/json' } });
 };

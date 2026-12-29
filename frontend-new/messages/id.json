@@ -7185,6 +7185,7 @@
 	"publish_failed_online": "Penerbitan terakhir gagal. Versi lama masih online.",
 	"publish_failed_nothing": "Penerbitan terakhir gagal. Belum ada yang online.",
 	"publish_running": "Menerbitkan aplikasimu",
+	"publish_preparing": "Menyiapkan data dan backend-nya dulu. Bisa beberapa menit. Halaman ini boleh ditinggal.",
 	"publish_stop": "Hentikan",
 	"home_example_till_label": "Kasir warung kopi",
 	"home_example_till_prompt": "Buat aplikasi kasir untuk warung kopi: pilih menu, hitung total dan kembalian, catat pembayaran tunai atau QRIS, dan lihat penjualan hari ini.",

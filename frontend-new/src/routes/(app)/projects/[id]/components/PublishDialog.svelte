@@ -19,7 +19,7 @@
 		lastFailed: boolean;
 		load: () => Promise<PublishCheck | null>;
 		publish: (tables: string[]) => Promise<PublishAnswer>;
-		running: { elapsed: string } | null;
+		running: { elapsed: string; preparing?: boolean } | null;
 		stopping: boolean;
 		onstop: () => void;
 		language: string;
@@ -80,7 +80,7 @@
 
 <Dialog bind:open title={m.publish_title({ name })} subtitle={address ? m.publish_again_note() : m.publish_first_note()} size="md" {onclose}>
 	{#if running}
-		<ProgressBlock kind="task" agent="koda" title={m.publish_running()} detail={m.projects_deploy_sheet_time()} status="running" statusLabel={m.deploy_state_running()} eta={running.elapsed} />
+		<ProgressBlock kind="task" agent="koda" title={m.publish_running()} detail={running.preparing ? m.publish_preparing() : m.projects_deploy_sheet_time()} status="running" statusLabel={m.deploy_state_running()} eta={running.elapsed} />
 	{:else if step === 'fixing'}
 		<p class="pd-text" role="status">{m.publish_fixing()}</p>
 	{:else}
@@ -162,7 +162,9 @@
 
 	{#snippet footer()}
 		<div class="pd-foot">
-			{#if running}
+			{#if running?.preparing}
+				<Button onclick={close}>{m.action_close()}</Button>
+			{:else if running}
 				<Button variant="danger" loading={stopping} onclick={onstop}>{m.publish_stop()}</Button>
 			{:else if step === 'fixing'}
 				<Button onclick={close}>{m.publish_see_chat()}</Button>

@@ -7185,6 +7185,7 @@
 	"publish_failed_online": "The last publish failed. The old version is still online.",
 	"publish_failed_nothing": "The last publish failed. Nothing is online yet.",
 	"publish_running": "Publishing your app",
+	"publish_preparing": "Getting its data and backend ready first. This can take a few minutes. You can leave this page.",
 	"publish_stop": "Stop",
 	"home_example_till_label": "Coffee shop checkout",
 	"home_example_till_prompt": "Build a checkout app for a coffee shop: pick from the menu, add up the total and the change, record cash or QRIS payments, and show today's sales.",

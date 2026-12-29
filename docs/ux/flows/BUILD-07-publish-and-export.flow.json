@@ -2,14 +2,16 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-23T12:28:02.000Z",
+  "capturedAt": "2026-12-29T14:41:00.633Z",
   "sections": [
     {
       "id": "build-07-main",
       "title": "BUILD-07 — Publish, Rollback & Export",
       "frameIds": [
         "build-07-publish",
-        "build-07-deployments"
+        "build-07-deployments",
+        "build-07-preparing",
+        "build-07-preparing-mobile"
       ]
     }
   ],
@@ -47,6 +49,40 @@
         "dark": "docs/ux/flows/captures/BUILD-07/panel-deployments-dark.webp",
         "light": "docs/ux/flows/captures/BUILD-07/panel-deployments-light.webp"
       }
+    },
+    {
+      "id": "build-07-preparing",
+      "name": "3 · Getting ready to publish",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "loading",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "The backend is woken and the database updated before the app goes live.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-preparing-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-preparing-light.webp"
+      }
+    },
+    {
+      "id": "build-07-preparing-mobile",
+      "name": "4 · Getting ready on a phone",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "loading",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "The backend is woken and the database updated before the app goes live.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -57,6 +93,15 @@
       "fromSide": "right",
       "toSide": "left",
       "label": "View history",
+      "kind": "happy"
+    },
+    {
+      "id": "build-07-e2",
+      "fromFrameId": "build-07-publish",
+      "toFrameId": "build-07-preparing",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Publish",
       "kind": "happy"
     }
   ]

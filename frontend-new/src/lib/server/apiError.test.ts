@@ -30,4 +30,8 @@ describe('readApiError', () => {
 	it('says something even when the body is empty', async () => {
 		expect(await readApiError(new Response(null, { status: 502 }))).toEqual({ status: 502, message: '' });
 	});
+
+	it.each(['<!DOCTYPE html><html><title>nomi.build | 524: A timeout occurred</title></html>', '<html><head><title>503 Service Temporarily Unavailable</title></head></html>', 'error code: 524'])('a page from the network in between has nothing to say: %s', async (page) => {
+		expect(await readApiError(new Response(page, { status: 524 }))).toEqual({ status: 524, message: '' });
+	});
 });
