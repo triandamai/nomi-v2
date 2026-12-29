@@ -22,6 +22,8 @@ pub const VERSION_HEADER: &str = "Sprites-Api-Version";
 pub const DEFAULT_RATE_LIMIT_RETRY: Duration = Duration::from_secs(60);
 pub const OUT_OF_CAPACITY_RETRY: Duration = Duration::from_secs(120);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// A cold sprite boots before `/start` answers, and may repair its disk first.
+pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 pub const EXEC_NETWORK_SLACK: Duration = Duration::from_secs(15);
 pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 pub const EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -488,9 +490,9 @@ fn decode_labels(value: &Value) -> BTreeMap<String, String> {
 fn map_state(status: &str) -> SandboxState {
     match status {
         "running" => SandboxState::Running,
-        "warm" | "warm_stopped" | "cold" | "stopped" | "suspended" => SandboxState::Stopped,
-        "creating" | "starting" => SandboxState::Starting,
-        "stopping" | "deleting" => SandboxState::Stopping,
+        "warm" | "warm_stopped" | "cold" | "stopped" | "suspended" | "paused" => SandboxState::Stopped,
+        "creating" | "starting" | "booting" | "repairing" | "resuming" | "waiting_for_image" => SandboxState::Starting,
+        "stopping" | "suspending" | "deleting" => SandboxState::Stopping,
         "deleted" => SandboxState::Gone,
         "error" | "failed" => SandboxState::Error,
         _ => SandboxState::Error,
@@ -899,7 +901,7 @@ impl SandboxProvider for FlySpritesProvider {
 
     async fn resume(&self, id: &SandboxId, _spec: ResumeSpec) -> Result<SandboxInfo, SandboxError> {
         let body = self
-            .send_json(self.req(Method::POST, &sprite_path(id, "/start")?).json(&json!({})))
+            .send_json(self.req(Method::POST, &sprite_path(id, "/start")?).timeout(START_TIMEOUT).json(&json!({})))
             .await?;
         if body.get("name").is_some() || body.get("id").is_some() {
             parse_sprite(&body)

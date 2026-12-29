@@ -601,6 +601,15 @@ export type AdminSandbox = {
 	ended_at: string | null;
 };
 
+/** Made ahead for new projects, so in no project yet; `sandbox_id` is null until it exists. */
+export type SpareSandbox = {
+	id: string;
+	provider: string;
+	sandbox_id: string | null;
+	state: 'making' | 'ready';
+	created_at: string;
+};
+
 export type AdminIssue = {
 	number: number;
 	title: string;
@@ -801,4 +810,74 @@ export type AdminJourneys = {
 	stops: number | null;
 	cost_per_first_version_usd: number | null;
 	moments: { moment: JourneyMoment; reached: number; seconds: number | null }[];
+};
+
+// Observability (admin_logs.rs): what happened, newest first, a page at a time.
+export type LogFeed<Entry> = { entries: Entry[]; page: number; more: boolean };
+
+export type SandboxEntry = {
+	id: number;
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	provider: string;
+	sandbox_id: string | null;
+	from_state: string;
+	state: string;
+	attempts: number;
+	error: string | null;
+	created_at: string;
+};
+
+export type TurnProblem = { kind: 'no_answer' | 'cut_off' | 'hand_off' | 'retried'; agent: string; model: string | null; detail: string };
+
+export type TurnEntry = {
+	id: string;
+	lane: string;
+	project_id: string | null;
+	project_name: string | null;
+	person_email: string | null;
+	crew: string[];
+	status: string;
+	attempts: number;
+	waited_seconds: number;
+	ran_seconds: number | null;
+	error: string | null;
+	problems: TurnProblem[];
+	created_at: string;
+};
+
+export type BuildEntry = {
+	id: string;
+	kind: 'command' | 'publish';
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	command: string | null;
+	runner: string | null;
+	status: string;
+	exit_code: number | null;
+	seconds: number | null;
+	error: string | null;
+	output: string | null;
+	created_at: string;
+};
+
+export type DeploymentEntry = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	environment: string;
+	provider: string;
+	status: string;
+	url: string | null;
+	version: number | null;
+	rollback: boolean;
+	seconds: number | null;
+	phase: string | null;
+	step: string | null;
+	error: string | null;
+	output: string | null;
+	created_at: string;
 };

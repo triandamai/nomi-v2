@@ -14,6 +14,9 @@ use uuid::Uuid;
 /// can't (see `sandbox_manager::hold_lease`), so no single step has to fit inside it.
 pub const WALK_LEASE: StdDuration = StdDuration::from_secs(5 * 60);
 
+/// How soon after a liveness check an unanswered preview may ask for another (`check_soon`).
+const CHECK_AGAIN_SECS: f64 = 15.0;
+
 /// No sandbox exists (or it was dropped); opening the project will start one.
 pub const PHASE_IDLE: &str = "idle";
 /// The sandbox is being created or resumed.
@@ -543,7 +546,8 @@ pub async fn get(conn: &mut PgConnection, project_id: Uuid) -> Result<Option<San
 /// members read `last_error`, so a preview token or signed URL must never be stored in it.
 pub async fn set_state(conn: &mut PgConnection, project_id: Uuid, state: State, error: Option<&str>) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE project_sandboxes SET state = $2, last_error = $3, updated_at = now(),
+        "UPDATE project_sandboxes SET state = $2, updated_at = now(),
+                last_error = CASE WHEN $3::text IS NULL AND state = $2 AND $2 IN ('creating', 'starting') THEN last_error ELSE $3 END,
                 attempts = CASE WHEN $4 THEN 0 ELSE attempts END,
                 retry_at = CASE WHEN $4 THEN NULL ELSE retry_at END
          WHERE project_id = $1",
@@ -626,6 +630,32 @@ pub async fn mark_expired(conn: &mut PgConnection, project_id: Uuid, sandbox_id:
     .execute(conn)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// `defer`, keeping why: a sandbox on its way up that has to wait looks the same as one that hangs
+/// otherwise. A running one keeps what it says about its preview. Returns the state it waits in.
+pub async fn defer_because(conn: &mut PgConnection, project_id: Uuid, retry_at: DateTime<Utc>, why: &str) -> Result<Option<State>, sqlx::Error> {
+    let state: Option<String> = sqlx::query_scalar(
+        "UPDATE project_sandboxes SET retry_at = $2, updated_at = now(), last_error = CASE WHEN state = 'running' THEN last_error ELSE $3 END
+         WHERE project_id = $1 RETURNING state",
+    )
+    .bind(project_id)
+    .bind(retry_at)
+    .bind(redact_urls(why))
+    .fetch_optional(conn)
+    .await?;
+    Ok(state.as_deref().and_then(State::parse))
+}
+
+/// The app behind a running sandbox's preview didn't answer: the next liveness pass looks at it,
+/// unless one just did.
+pub async fn check_soon(conn: &mut PgConnection, project_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE project_sandboxes SET alive_checked_at = NULL WHERE project_id = $1 AND state = 'running' AND alive_checked_at < now() - make_interval(secs => $2)")
+        .bind(project_id)
+        .bind(CHECK_AGAIN_SECS)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Hold the row back until `retry_at` without counting a failure: a wait, not a fault.

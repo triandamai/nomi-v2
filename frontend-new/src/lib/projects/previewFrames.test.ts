@@ -36,6 +36,20 @@ describe('the app on screen', () => {
 		expect([frames.front!.version, frames.back]).toEqual([1, null]);
 	});
 
+	it('loads the page again after the app was started again at the same address', () => {
+		const frames = open();
+		const before = frames.front!;
+		frames.serve(BASE, 1);
+		expect(frames.back, 'nothing happened to it').toBeNull();
+		frames.restarting();
+		frames.serve(BASE, 1);
+		expect(frames.back!.url).toBe(before.url);
+		frames.ready(frames.back!.key);
+		expect(frames.front).not.toBe(before);
+		frames.serve(BASE, 1);
+		expect(frames.back, 'once is enough').toBeNull();
+	});
+
 	it('shows the new version once it runs, never before', () => {
 		const frames = open();
 		comes(frames, 2);

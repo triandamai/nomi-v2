@@ -19,6 +19,8 @@ use crate::tool_catalog::ToolCatalog;
 use crate::worklog::Worklog;
 use nomi_tool::{Approval, ToolContext};
 
+use crate::turn_problems::{self, Kind, Problem};
+
 mod activity;
 mod offer;
 mod plans;
@@ -603,6 +605,7 @@ async fn run_agent_turn_in_reply(
         // LLM_MAX_ATTEMPTS), and the person sees the retry and its countdown instead of a silent
         // wait. A response that already started streaming isn't retried: they've seen part of it.
         let mut attempt: u32 = 1;
+        let mut last_failure: Option<String> = None;
         if let Some(worklog) = worklog.as_deref_mut() {
             worklog.write(conn, &messages).await?;
             if crate::handover::requested() {
@@ -673,6 +676,7 @@ async fn run_agent_turn_in_reply(
                 }
                 Err(e) if e.is_retryable() && attempt < LLM_MAX_ATTEMPTS && first_word.get().is_none() => {
                     let delay = retry_delay(attempt);
+                    last_failure = Some(e.to_string());
                     tracing::warn!(%session_id, attempt, error = %e, "model call failed; retrying in {delay:?}");
                     let retry_at = chrono::Utc::now() + chrono::Duration::from_std(delay).unwrap_or_default();
                     let detail = serde_json::json!({ "attempt": attempt + 1, "max": LLM_MAX_ATTEMPTS, "retry_at": retry_at }).to_string();
@@ -706,7 +710,12 @@ async fn run_agent_turn_in_reply(
         };
         timings.steps += 1;
         timings.llm_ms += llm_started.elapsed().as_millis() as u64;
+        let turn_job_id = db.turn_job_id();
         let conn = db.conn().await?;
+        if let Some(why) = last_failure {
+            let detail = format!("{} failed calls before the model answered. The last one: {why}", attempt - 1);
+            turn_problems::record(conn, Problem { session_id, turn_job_id, agent_type: &agent_type, model: provider.model_label(), kind: Kind::Retried, detail }).await;
+        }
         if let (0, Some((project_id, _)), Some(at)) = (turn_idx, &chat_project, first_word_at) {
             crate::journey::mark_at(conn, *project_id, crate::journey::Moment::FirstWord, at).await;
         }
@@ -789,6 +798,12 @@ async fn run_agent_turn_in_reply(
             }
             // The model ran out of room before answering (a half-written plan or tool call is
             // dropped): say so instead of leaving only the thinking in chat.
+            if reply_text.is_empty() {
+                let thought = response.content.iter().any(|b| matches!(b, ContentBlock::Thinking { .. }));
+                let detail = turn_problems::ending(&response.stop_reason, output_tokens, thought);
+                let kind = if cut_off { Kind::CutOff } else { Kind::NoAnswer };
+                turn_problems::record(conn, Problem { session_id, turn_job_id, agent_type: &agent_type, model: provider.model_label(), kind, detail }).await;
+            }
             let reply_text = match (reply_text.is_empty(), cut_off) {
                 (true, true) => locale.t("engine.cut_off"),
                 (true, false) => locale.t("engine.no_answer"),

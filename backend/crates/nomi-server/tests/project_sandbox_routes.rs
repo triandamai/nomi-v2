@@ -485,6 +485,60 @@ mod preview {
     }
 
     #[sqlx::test(migrations = "../../migrations")]
+    async fn an_app_that_does_not_answer_is_looked_at_soon(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, "http://127.0.0.1:9").await;
+        running(&pool, project, "http://127.0.0.1:9").await;
+        let grant = grant(&app, project, &owner).await;
+        let checked = |ago: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(&format!("UPDATE project_sandboxes SET sandbox_id = 'demo', alive_checked_at = now() - interval '{ago}' WHERE project_id = $1")).bind(project).execute(&pool).await.unwrap();
+            }
+        };
+        let due = || async {
+            let mut conn = pool.acquire().await.unwrap();
+            store::alive_due(&mut conn, 120.0, 10, 0.0, 600.0).await.unwrap().len()
+        };
+
+        checked("30 seconds").await;
+        assert_eq!(due().await, 0);
+        assert_eq!(open(&app, project, "/", Some(&grant)).await.headers()[STATE], "unanswered");
+        assert_eq!(due().await, 1, "its dev server may be gone: the worker looks now, not in two minutes");
+
+        checked("1 second").await;
+        open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(due().await, 0, "a page asking for many files doesn't make it look all the time");
+    }
+
+    /// A request wakes a cold sprite by itself, but not the dev server that ran in it.
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn flys_own_error_is_never_shown_as_the_app(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let upstream = MockServer::start().await;
+        let fly_says = json!({ "error": { "code": "service_unreachable", "message": "nothing listens on port 5173", "details": {}, "request_id": null } });
+        Mock::given(path("/")).respond_with(ResponseTemplate::new(502).set_body_json(fly_says)).mount(&upstream).await;
+        Mock::given(path("/own")).respond_with(ResponseTemplate::new(503).set_body_string("the shop is closed")).mount(&upstream).await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, &upstream.uri()).await;
+        running(&pool, project, &upstream.uri()).await;
+        let grant = grant(&app, project, &owner).await;
+
+        let response = open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(response.headers()[STATE], "unanswered");
+        assert!(!text(response).await.contains("service_unreachable"));
+
+        let own = open(&app, project, "/own", Some(&grant)).await;
+        assert_eq!((own.status(), own.headers().get(STATE)), (StatusCode::SERVICE_UNAVAILABLE, None), "the app's own error stays the app's");
+        assert_eq!(text(own).await, "the shop is closed");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
     async fn relays_a_websocket_both_ways_with_its_protocol(pool: PgPool) {
         let _g = GLOBALS.lock().await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

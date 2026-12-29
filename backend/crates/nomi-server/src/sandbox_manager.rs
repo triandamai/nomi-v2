@@ -698,6 +698,24 @@ impl SandboxManager {
         }
     }
 
+    /// `defer`, saying why on the row and to the project's open pages.
+    async fn defer_because(&self, project_id: Uuid, at: DateTime<Utc>, why: &str) -> Exit {
+        let result = async {
+            let mut conn = self.pool.acquire().await?;
+            store::defer_because(&mut conn, project_id, at, &self.redact(why)).await
+        }
+        .await;
+        match result {
+            Ok(state) => {
+                if let Some(state) = state {
+                    crate::project_events::sandbox_changed(project_id, state.phase());
+                }
+                ReconcileOutcome::RetryAt(at)
+            }
+            Err(e) => ReconcileOutcome::Failed(format!("database: {e}")),
+        }
+    }
+
     /// How long to wait after a failure: what the provider asked for (at most
     /// `MAX_PROVIDER_WAIT`), or a growing delay.
     fn wait_after(attempts: i32, err: Option<&SandboxError>) -> Duration {
@@ -718,7 +736,7 @@ impl SandboxManager {
                 why = %self.redact(&why),
                 "sandbox: provider call deferred"
             );
-            return self.defer(row.project_id, at).await;
+            return self.defer_because(row.project_id, at, &why).await;
         }
         // The state, the reason and the retry time are saved together, and the pages told only
         // after: a page that reloads on the event must see the error message too.
@@ -765,7 +783,7 @@ impl SandboxManager {
                     retry_at = %at,
                     "sandbox: start rate-limited, deferring"
                 );
-                Err(self.defer(row.project_id, at).await)
+                Err(self.defer_because(row.project_id, at, "waiting for its turn to start: many sandboxes are starting now").await)
             }
         }
     }

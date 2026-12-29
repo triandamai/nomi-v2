@@ -428,17 +428,20 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('separator', { name: 'Resize chat' })).toBeVisible();
 		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		const consoleBar = () => container.querySelector('.ws-console-dock .bc-bar') as HTMLButtonElement | null;
+		const consoleTool = page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: /^Console/ });
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('false');
+		await userEvent.click(consoleBar()!);
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await tick();
-		const consoleBtn = container.querySelector('.bc-bar') as HTMLButtonElement | null;
-		expect(consoleBtn).not.toBeNull();
-		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('false');
-		await userEvent.click(consoleBtn!);
-		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('true');
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
 		await page.getByRole('radio', { name: 'Preview' }).click();
 		await tick();
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
+		await consoleTool.click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toHaveAttribute('aria-checked', 'true');
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('false');
 
 		const presenceBtn = page.getByRole('button', { name: 'People here: Sari Wulandari' });
 		await expect.element(presenceBtn).toBeVisible();
@@ -1016,7 +1019,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await userEvent.keyboard('{Escape}');
 		expect(appCard?.getAttribute('aria-expanded')).toBe('false');
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(container.querySelector('.ws-console-dock')).not.toBeNull();
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await tick();
 		const consoleDockWrap = container.querySelector('.ws-console-dock') as HTMLElement;
@@ -1246,7 +1249,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			},
 		});
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(container.querySelector('.ws-console-dock')).not.toBeNull();
 		expect(container.querySelector('.pvs-url-pill .pvs-deploy')).toBeNull();
 
 		const codeTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement;

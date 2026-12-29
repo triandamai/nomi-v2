@@ -14,7 +14,7 @@ As a technical builder, I want to browse files, see the running app's logs and a
 
 ## Acceptance
 - File tree and server-highlighted, line-numbered code view open inline inside the Workspace Stage; quoting or dragging a file attaches it to the next prompt in chat.
-- `BuildConsole` stays collapsed by default and expands to show real streaming runtime logs with a live error count (`tabular-nums`).
+- `BuildConsole` sits under both Preview and Code (not Design), stays open when switching between the two, stays collapsed by default and expands to show real streaming runtime logs with a live error count (`tabular-nums`).
 
 ## Happy path
 1. Select **Code** from the `256px` sidebar (or the mobile Tools bottom sheet) inside `AppShell.svelte`.

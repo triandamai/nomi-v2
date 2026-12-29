@@ -104,6 +104,20 @@ fn bad_gateway(project: Uuid, error: impl std::fmt::Display) -> Response<Body> {
     refuse(StatusCode::BAD_GATEWAY, "unanswered", "the app didn't answer")
 }
 
+/// Fly's own answer when the workspace is up (a request wakes it) but its dev server isn't.
+fn nothing_listens(said: &[u8]) -> bool {
+    let said = String::from_utf8_lossy(said);
+    ["service_unreachable", "service_not_running", "service_start_timeout"].iter().any(|code| said.contains(code))
+}
+
+/// The app may be gone while its workspace is up: the worker looks at it now, not at its next round.
+async fn look_at_it(state: &AppState, project: Uuid) {
+    let asked = async { store::check_soon(&mut *state.pool.acquire().await?, project).await };
+    if let Err(error) = asked.await {
+        tracing::warn!(%project, %error, "asking for a look at an app that doesn't answer failed");
+    }
+}
+
 /// What a request or response carries for one connection only, or for Nomi rather than the app.
 fn stays_here(name: &HeaderName) -> bool {
     let name = name.as_str();
@@ -218,13 +232,34 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
     };
     let upstream = match tokio::time::timeout(ANSWER_TIMEOUT, upstream.send()).await {
         Ok(Ok(answer)) => answer,
-        Ok(Err(error)) => return bad_gateway(project, error),
-        Err(_) => return refuse(StatusCode::GATEWAY_TIMEOUT, "unanswered", "the app took too long to answer"),
+        Ok(Err(error)) => {
+            look_at_it(&state, project).await;
+            return bad_gateway(project, error);
+        }
+        Err(_) => {
+            look_at_it(&state, project).await;
+            return refuse(StatusCode::GATEWAY_TIMEOUT, "unanswered", "the app took too long to answer");
+        }
+    };
+    let (status, answered) = (upstream.status(), upstream.headers().clone());
+    let body = if matches!(status, StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE) {
+        let said = match tokio::time::timeout(ANSWER_TIMEOUT, upstream.bytes()).await {
+            Ok(Ok(said)) => said,
+            Ok(Err(error)) => return bad_gateway(project, error),
+            Err(_) => return refuse(StatusCode::GATEWAY_TIMEOUT, "unanswered", "the app took too long to answer"),
+        };
+        if nothing_listens(&said) {
+            look_at_it(&state, project).await;
+            return bad_gateway(project, "nothing listens in the workspace");
+        }
+        Body::from(said)
+    } else {
+        Body::from_stream(upstream.bytes_stream().map_err(std::io::Error::other))
     };
     let mut response = Response::new(Body::empty());
-    *response.status_mut() = upstream.status();
-    *response.headers_mut() = response_headers(upstream.headers(), &preview);
-    *response.body_mut() = Body::from_stream(upstream.bytes_stream().map_err(std::io::Error::other));
+    *response.status_mut() = status;
+    *response.headers_mut() = response_headers(&answered, &preview);
+    *response.body_mut() = body;
     response
 }
 
