@@ -1258,6 +1258,7 @@ const server = createServer((req, res) => {
 						'nomi:admin:user:[view]',
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
+						'nomi:admin:projects:[view]',
 					],
 				}),
 			);
@@ -1373,6 +1374,23 @@ const server = createServer((req, res) => {
 			return;
 		}
 		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(stubReferralState.campaigns));
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/sandboxes')) {
+		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to list sandboxes' });
+		if (authHeader === 'Bearer e2e-admin-empty') return sendJson(res, 200, { sandboxes: [], spares: [] });
+		const at = (hour) => `2026-12-28T0${hour}:15:00Z`;
+		const one = (n, project, provider, sandbox_id, state, phase, current) => ({ id: `box-${n}`, project_id: `p-${n}`, project_name: project, provider, sandbox_id, state, phase, current, created_at: at(n), updated_at: at(n + 1), ended_at: current ? null : at(n + 1) });
+		return sendJson(res, 200, {
+			sandboxes: [
+				one(4, 'kopi-kita', 'fly', 'nomi-project-kopi-kita-1', 'running', 'running', true),
+				one(3, 'roti-pagi', 'fly', 'nomi-project-roti-pagi-0', 'stopped', 'stopped', true),
+				one(2, 'kopi-kita', 'boat', 'box_7f21', 'none', 'idle', false),
+			],
+			spares: [
+				{ id: 'warm-1', provider: 'fly', sandbox_id: 'nomi-warm-2c91', state: 'ready', created_at: at(5) },
+				{ id: 'warm-2', provider: 'fly', sandbox_id: null, state: 'making', created_at: at(6) },
+			],
+		});
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/logs/')) {
 		const asked = new URL(req.url, 'http://stub');
@@ -1604,7 +1622,7 @@ const server = createServer((req, res) => {
 			.end(html);
 	}
 
-	if (authHeader === 'Bearer e2e-token') {
+	if (authHeader === 'Bearer e2e-token' || authHeader === 'Bearer e2e-sandbox-token') {
 		const parsed = new URL(req.url ?? '/', 'http://stub');
 		const pathname = parsed.pathname;
 
@@ -3426,6 +3444,9 @@ const server = createServer((req, res) => {
 			}
 
 			if (rest === 'sandbox' && req.method === 'GET') {
+				if (req.headers.authorization === 'Bearer e2e-sandbox-token') {
+					return sendJson(res, 200, { runtime: 'sandbox', available: true, state: 'starting', phase: 'waking', preview_url: null, error: '503 sprite_start_failed: no room', preview_ready: true });
+				}
 				return sendJson(res, 200, { runtime: 'browser', available: true, state: 'idle', phase: 'idle', preview_url: null, error: null, preview_ready: true });
 			}
 			if (rest === 'sandbox/logs' && req.method === 'GET') {
@@ -3454,7 +3475,7 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (request, socket, head) => {
 	const urlPath = (request.url ?? '').split('?')[0];
-	const authorized = request.headers.authorization === 'Bearer e2e-token';
+	const authorized = ['Bearer e2e-token', 'Bearer e2e-sandbox-token'].includes(request.headers.authorization);
 	if (urlPath === '/api/me/activity/ws' && authorized) {
 		wss.handleUpgrade(request, socket, head, (ws) => ws.send(JSON.stringify({ kind: 'Hello' })));
 		return;

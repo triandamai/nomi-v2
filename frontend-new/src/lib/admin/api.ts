@@ -601,6 +601,15 @@ export type AdminSandbox = {
 	ended_at: string | null;
 };
 
+/** Made ahead for new projects, so in no project yet; `sandbox_id` is null until it exists. */
+export type SpareSandbox = {
+	id: string;
+	provider: string;
+	sandbox_id: string | null;
+	state: 'making' | 'ready';
+	created_at: string;
+};
+
 export type AdminIssue = {
 	number: number;
 	title: string;

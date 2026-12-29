@@ -1,5 +1,6 @@
 import type { SandboxLogs, SandboxStatus } from '$lib/adapters/api';
 import type { PreviewReadyEvent } from '$lib/adapters/build';
+import { m } from '$lib/paraglide/messages';
 import { lastAnswer, sandboxView, type SandboxPhase } from './sandbox';
 import { appendOutput, capLog } from './terminal';
 
@@ -15,6 +16,11 @@ const BEAT_MS = 20_000;
 const AT_REST = ['idle', 'stopped', 'stopping'];
 const RESTARTS = 2;
 const STAYS_UP_MS = 60_000;
+/** How often the page asks while it waits: the event that says it's ready can be missed. */
+const ASK_MS = 5_000;
+/** Waiting this long with nothing new is no longer "a few seconds": the page says so. */
+const SLOW_MS = 120_000;
+const WAITING: SandboxPhase[] = ['loading', 'waking', 'starting'];
 
 export class SandboxRuntime {
 	phase = $state<SandboxPhase>('loading');
@@ -41,6 +47,10 @@ export class SandboxRuntime {
 	#restarts = 0;
 	#refused = false;
 	#upSince: number | null = null;
+	#slow = false;
+	#movedAt = 0;
+	#seen = new Set<string>();
+	#asking = false;
 
 	constructor(projectId: string) {
 		this.#base = `/projects/${encodeURIComponent(projectId)}/sandbox`;
@@ -50,16 +60,17 @@ export class SandboxRuntime {
 		if (this.#started) return;
 		this.#started = true;
 		void this.#beat();
-		this.#timers = [setInterval(() => void this.#beat(), BEAT_MS)];
+		this.#timers = [setInterval(() => void this.#beat(), BEAT_MS), setInterval(() => void this.#ask(), ASK_MS)];
+		this.#waitAfresh();
 		document.addEventListener('visibilitychange', this.#lookedAtAgain);
 		const status = await this.#refresh();
-		// Nothing to preview until the crew's first build: the reads below start it once there is.
-		if (status?.preview_ready === false) {
+		// Nothing to preview until the crew's first build, or no answer yet: a later read starts it.
+		if (!status || status.preview_ready === false) {
 			this.#awaitingBuild = true;
 			this.#opened = true;
 			return;
 		}
-		if (status) await this.#wake(status);
+		await this.#wake(status);
 		this.#opened = true;
 		await this.#keepUp();
 	}
@@ -108,13 +119,14 @@ export class SandboxRuntime {
 	}
 
 	async #startAgain() {
+		this.#waitAfresh();
 		this.error = null;
 		this.phase = 'waking';
 		await this.#command('start');
 	}
 
 	async #keepUp() {
-		if (!this.#started || this.#asked || this.#awaitingBuild) return;
+		if (!this.#started || this.#slow || this.#asked || this.#awaitingBuild) return;
 		if (this.phase === 'running') {
 			this.#upSince ??= Date.now();
 			return;
@@ -125,6 +137,41 @@ export class SandboxRuntime {
 		if (this.#refused || this.#restarts >= RESTARTS || document.hidden) return;
 		this.#restarts += 1;
 		await this.#startAgain();
+	}
+
+	#waitAfresh() {
+		this.#slow = false;
+		this.#seen.clear();
+		this.#movedAt = Date.now();
+	}
+
+	async #ask() {
+		if (this.#asking || !(this.#slow || WAITING.includes(this.phase))) return;
+		// Nobody is waiting in a tab that isn't looked at.
+		if (document.hidden) return void (this.#movedAt = Date.now());
+		this.#asking = true;
+		try {
+			await this.#refresh();
+			this.#tellSlow();
+		} finally {
+			this.#asking = false;
+		}
+	}
+
+	/** Still waiting with nothing new for too long: say so, and keep asking behind it. */
+	#tellSlow() {
+		if (!this.#started) return;
+		if (WAITING.includes(this.phase) && Date.now() - this.#movedAt >= SLOW_MS) this.#slow = true;
+		if (!this.#slow || !WAITING.includes(this.phase)) return;
+		this.phase = 'failed';
+		this.error = m.sandbox_slow_body();
+	}
+
+	/** A state it hasn't been in during this wait is progress; going round the same ones isn't. */
+	#noteState(state: string) {
+		if (this.#seen.has(state)) return;
+		this.#seen.add(state);
+		this.#movedAt = Date.now();
 	}
 
 	#lookedAtAgain = () => {
@@ -158,11 +205,15 @@ export class SandboxRuntime {
 		const view = sandboxView(status);
 		// The backend has moved on from where the sandbox rested: what it says from here on is shown as it is.
 		if (!AT_REST.includes(status.phase)) this.#asked = false;
-		this.phase = this.#asked ? 'waking' : view.phase;
+		this.#noteState(status.state);
+		const phase = this.#asked ? 'waking' : view.phase;
+		if (!WAITING.includes(phase)) this.#waitAfresh();
+		this.phase = phase;
 		this.answered = lastAnswer(status);
 		this.starter = status.starter === true;
 		this.previewUrl = view.previewUrl;
 		this.error = view.error;
+		this.#tellSlow();
 		if (status.phase === 'waking' || status.phase === 'running' || status.phase === 'error') await this.#readLog();
 		if (this.#awaitingBuild && status.preview_ready !== false) {
 			this.#awaitingBuild = false;
@@ -179,7 +230,10 @@ export class SandboxRuntime {
 			const response = await fetch(`${this.#base}/logs?offset=${this.#offset}`).catch(() => null);
 			if (!this.#started || !response?.ok) return;
 			const logs = (await response.json()) as SandboxLogs;
-			if (logs.text) this.log = capLog(appendOutput(this.log, logs.text));
+			if (logs.text) {
+				this.log = capLog(appendOutput(this.log, logs.text));
+				this.#movedAt = Date.now();
+			}
 			this.#offset = logs.next_offset;
 		} finally {
 			this.#reading = false;

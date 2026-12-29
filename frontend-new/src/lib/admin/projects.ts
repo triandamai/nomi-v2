@@ -15,6 +15,10 @@ const PHASES: Record<SandboxPhase, () => string> = {
 
 export const phaseLabel = (phase: SandboxPhase): string => (PHASES[phase] ?? PHASES.idle)();
 
+const PROVIDERS: Record<string, string> = { fly: 'Fly.io Sprites', boat: 'boat.dev', nirvana: 'Nirvana' };
+
+export const providerLabel = (provider: string): string => PROVIDERS[provider] ?? provider;
+
 /** A sandbox counts as active while it runs or is on its way up. */
 const ACTIVE: SandboxPhase[] = ['running', 'waking'];
 

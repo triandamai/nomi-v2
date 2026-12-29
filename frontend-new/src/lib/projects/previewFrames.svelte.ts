@@ -15,6 +15,7 @@ export class PreviewFrames {
 	#base: string | null = null;
 	#newest: number | null = null;
 	#waiting = false;
+	#restarting = false;
 	#speaks = false;
 	#count = 0;
 	#settle: ReturnType<typeof setTimeout> | undefined;
@@ -25,11 +26,21 @@ export class PreviewFrames {
 	}
 
 	serve(base: string, version: number | null) {
-		if (base === this.#base) return;
+		if (base === this.#base) {
+			if (this.#restarting) this.reload();
+			this.#restarting = false;
+			return;
+		}
+		this.#restarting = false;
 		this.#base = base;
 		this.#newest = version;
 		if (this.front) return this.#load();
 		this.front = this.#frame('/');
+	}
+
+	/** The app is being started again: what is on screen may be from before it stopped answering. */
+	restarting() {
+		this.#restarting = this.#base !== null;
 	}
 
 	answered = ({ version, ok }: PreviewReadyEvent) => {
@@ -68,6 +79,7 @@ export class PreviewFrames {
 		this.#base = null;
 		this.#newest = null;
 		this.#waiting = false;
+		this.#restarting = false;
 	}
 
 	#frame(path: string): Frame {

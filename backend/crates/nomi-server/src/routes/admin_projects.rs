@@ -121,6 +121,19 @@ pub struct AdminSandbox {
 #[derive(Serialize)]
 pub struct SandboxesResponse {
     pub sandboxes: Vec<AdminSandbox>,
+    /// Made ahead for new projects, so in no project yet (`warm_sandboxes`); none in one project's list.
+    pub spares: Vec<SpareSandbox>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SpareSandbox {
+    pub id: Uuid,
+    pub provider: String,
+    /// None until the provider has made it.
+    pub sandbox_id: Option<String>,
+    /// `making` or `ready`.
+    pub state: String,
+    pub created_at: DateTime<Utc>,
 }
 
 /// `GET /api/admin/sandboxes?project=`: every sandbox record, newest first, one project's when asked.
@@ -138,10 +151,16 @@ pub async fn sandboxes(State(state): State<AppState>, AuthClaims(claims): AuthCl
     .fetch_all(&state.pool)
     .await
     .map_err(failed("failed to list sandboxes"))?;
+    let spares = sqlx::query_as("SELECT id, provider, sandbox_id, state, created_at FROM warm_sandboxes WHERE $1::uuid IS NULL ORDER BY created_at DESC, id LIMIT $2")
+        .bind(query.project)
+        .bind(LIST_LIMIT)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(failed("failed to list spare sandboxes"))?;
     for sandbox in &mut sandboxes {
         sandbox.phase = phase_of(&sandbox.state);
     }
-    Ok(Json(SandboxesResponse { sandboxes }))
+    Ok(Json(SandboxesResponse { sandboxes, spares }))
 }
 
 #[derive(Serialize, sqlx::FromRow)]

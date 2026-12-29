@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminProject } from './api';
-import { issueSummary, phaseLabel, sandboxSummary } from './projects';
+import { issueSummary, phaseLabel, providerLabel, sandboxSummary } from './projects';
 
 const project = (over: Partial<AdminProject>): AdminProject => ({
 	id: 'p1',
@@ -21,6 +21,10 @@ describe('admin projects', () => {
 		expect(sandboxSummary(project({}))).toBe('No sandbox');
 		expect(sandboxSummary(project({ sandbox_records: 3, sandbox_phase: 'running' }))).toBe('1 active · 3 records');
 		expect(sandboxSummary(project({ sandbox_records: 1, sandbox_phase: 'stopped' }))).toBe('0 active · 1 record');
+	});
+
+	it('names who runs a sandbox, and shows an unknown one as it is', () => {
+		expect(['fly', 'boat', 'nirvana', 'other'].map(providerLabel)).toEqual(['Fly.io Sprites', 'boat.dev', 'Nirvana', 'other']);
 	});
 
 	it('counts open issues', () => {

@@ -220,6 +220,7 @@ export class Workspace {
 			untrack(() => {
 				if (base) this.frames.serve(base, answered?.version ?? null);
 				else if (phase === 'stopped' || phase === 'failed') this.frames.clear();
+				else if (phase === 'starting' || phase === 'waking') this.frames.restarting();
 				if (answered) this.frames.answered(answered);
 			});
 		});
