@@ -21,6 +21,8 @@ mod db;
 pub mod delegation;
 pub mod craft_rules;
 pub mod design_approval;
+pub mod design_critic;
+pub mod design_system;
 pub mod deck_runtime;
 pub mod journey;
 pub mod video_runtime;

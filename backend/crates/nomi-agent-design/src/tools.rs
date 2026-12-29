@@ -55,6 +55,8 @@ const MIN_QUOTE_CHARS: usize = 2;
 pub const LIST_CONNECTED_TOOLS: &str = "list_connected_tools";
 pub const USE_CONNECTED_TOOL: &str = "use_connected_tool";
 pub const SAVE_TASTE_ANALYSIS: &str = nomi_agent_core::taste_analysis::SAVE_TASTE_ANALYSIS_TOOL_NAME;
+pub const SAVE_DESIGN_SYSTEM: &str = nomi_agent_core::design_system::SAVE_DESIGN_SYSTEM_TOOL_NAME;
+pub const REVIEW_DESIGN: &str = "review_design";
 /// The tools' group in listings.
 const GROUP: &str = "design";
 
@@ -788,6 +790,218 @@ fn target_slug(target: Option<&str>) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' })
         .collect()
+}
+
+pub fn review_design_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: REVIEW_DESIGN.to_string(),
+        description: "Submit the latest saved preview to Nomi's independent read-only Design Critic. Captures desktop (1440x900) \
+                      and mobile (390x844) screenshots and returns a strict verdict (Ready or Not ready), biggest problem, top \
+                      1 to 3 fixes, what is working, and what could not be checked. Call before presenting a finished preview \
+                      (up to 2 rounds)."
+            .to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "version": { "type": "integer", "description": "Optional preview version; defaults to newest" },
+                "theme": { "type": "string", "enum": ["light", "dark"], "description": "Optional theme override" },
+                "desktop_target": { "type": "string", "description": "Optional desktop screen frame id" },
+                "mobile_target": { "type": "string", "description": "Optional mobile screen frame id" }
+            }
+        }),
+    }
+}
+
+fn find_pen_viewport_frames(files: &[ArtifactFile]) -> (Option<String>, Option<String>) {
+    let mut desktop = None;
+    let mut mobile = None;
+    for file in files.iter().filter(|f| f.path.ends_with(".pen")) {
+        let Ok(doc) = serde_json::from_str::<Value>(&file.content) else { continue };
+        let Some(children) = doc.get("children").and_then(Value::as_array) else { continue };
+        for node in children {
+            let Some(id) = node.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
+            let width = node.get("width").and_then(Value::as_f64).unwrap_or(0.0);
+            if desktop.is_none() && width >= 900.0 {
+                desktop = Some(id.to_string());
+            } else if mobile.is_none() && width > 0.0 && width <= 500.0 {
+                mobile = Some(id.to_string());
+            }
+        }
+    }
+    (desktop, mobile)
+}
+
+pub async fn execute_review_design(
+    conn: &mut PoolConnection<Postgres>,
+    ctx: &ToolContext<'_>,
+    input: Value,
+) -> Result<ToolOutcome, String> {
+    let session_id = ctx.session_id;
+    let unread = |e: sqlx::Error| {
+        tracing::error!(error = %e, "design critic: preview read failed");
+        "the preview couldn't be read right now".to_string()
+    };
+    let asked_version = input.get("version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok());
+    let (version, manifest) = match asked_version {
+        Some(version) => {
+            let manifest = design_artifact::version(&mut **conn, session_id, version)
+                .await
+                .map_err(unread)?
+                .ok_or_else(|| format!("this chat has no preview version {version}"))?;
+            (version, manifest)
+        }
+        None => design_artifact::latest(&mut **conn, session_id)
+            .await
+            .map_err(unread)?
+            .ok_or_else(|| format!("there is no preview in this chat yet: build one with {SAVE_PREVIEW}"))?,
+    };
+    let files = design_artifact::files(&mut **conn, session_id, version).await.map_err(unread)?;
+    let theme = input.get("theme").and_then(Value::as_str);
+    let image_bytes = fetch_preview_images(session_id, &files).await;
+
+    let mut screenshots = Vec::new();
+    let mut missing_checks = Vec::new();
+    match manifest.kind {
+        design_artifact::Kind::Deck | design_artifact::Kind::Video => {
+            let bundled = nomi_agent_core::video_runtime::bundle_for(manifest.kind, &files);
+            let req = nomi_render::RenderRequest {
+                kind: if manifest.kind == design_artifact::Kind::Deck {
+                    nomi_render::RenderKind::DeckPdf
+                } else {
+                    nomi_render::RenderKind::VideoMp4
+                },
+                title: Some(manifest.title.clone()),
+                files: bundled.into_iter().map(|f| nomi_render::RenderFile { path: f.path, content: f.content }).collect(),
+                binary_files: image_bytes.into_iter().map(|(path, (_, bytes))| nomi_render::RenderBinaryFile { path, bytes }).collect(),
+            };
+            let shot = if manifest.kind == design_artifact::Kind::Deck {
+                nomi_render::Renderer::shared().inspect_deck(&req, None).await
+            } else {
+                nomi_render::Renderer::shared().inspect_video(&req, None).await
+            };
+            if let Ok(shot) = shot {
+                screenshots.push(nomi_agent_core::design_critic::Screenshot {
+                    label: format!("{} v{version}", manifest.kind.name()),
+                    viewport: nomi_agent_core::design_critic::DESKTOP_VIEWPORT.to_string(),
+                    media_type: "image/png".to_string(),
+                    data: nomi_tools_images::to_base64(&shot.png),
+                });
+            }
+        }
+        design_artifact::Kind::Design | design_artifact::Kind::Asset => {
+            let (auto_desktop, auto_mobile) = find_pen_viewport_frames(&files);
+            let desktop_target = input
+                .get("desktop_target")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or(auto_desktop);
+            let mobile_target = input
+                .get("mobile_target")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or(auto_mobile);
+
+            if let Some(ref target) = desktop_target {
+                if let Ok((_, media, _)) = render_pen_preview_attachment_with_images(version, &files, Some(target), theme, image_bytes.clone()).await {
+                    screenshots.push(nomi_agent_core::design_critic::Screenshot {
+                        label: format!("Desktop ({target})"),
+                        viewport: nomi_agent_core::design_critic::DESKTOP_VIEWPORT.to_string(),
+                        media_type: media.media_type,
+                        data: media.data,
+                    });
+                }
+            }
+            if let Some(ref target) = mobile_target {
+                if let Ok((_, media, _)) = render_pen_preview_attachment_with_images(version, &files, Some(target), theme, image_bytes.clone()).await {
+                    screenshots.push(nomi_agent_core::design_critic::Screenshot {
+                        label: format!("Mobile ({target})"),
+                        viewport: nomi_agent_core::design_critic::PHONE_VIEWPORT.to_string(),
+                        media_type: media.media_type,
+                        data: media.data,
+                    });
+                }
+            }
+            if screenshots.is_empty() {
+                if let Ok((_, media, _)) = render_pen_preview_attachment_with_images(version, &files, None, theme, image_bytes).await {
+                    screenshots.push(nomi_agent_core::design_critic::Screenshot {
+                        label: format!("Canvas overview v{version}"),
+                        viewport: nomi_agent_core::design_critic::DESKTOP_VIEWPORT.to_string(),
+                        media_type: media.media_type,
+                        data: media.data,
+                    });
+                    missing_checks.push("Dedicated 390x844 mobile frame was not present on the canvas".to_string());
+                }
+            }
+        }
+    }
+
+    let prev_count: i64 = sqlx::query_scalar("SELECT count(*) FROM design_critic_reviews WHERE session_id = $1 AND agent_type = $2")
+        .bind(session_id)
+        .bind(crate::DESIGN_AGENT_TYPE)
+        .fetch_one(&mut **conn)
+        .await
+        .unwrap_or(0);
+    let round = (prev_count + 1) as u32;
+    let asked = nomi_agent_core::what_was_asked::what_was_asked(&mut **conn, session_id).await.unwrap_or_default();
+    let design_system = nomi_agent_core::design_system::load(&mut **conn, session_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|ds| nomi_agent_core::design_system::format_for_prompt(&ds));
+    let taste_analysis = nomi_agent_core::taste_analysis::load(&mut **conn, session_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|t| nomi_agent_core::taste_analysis::format_for_prompt(&t));
+
+    let verdict = match ctx.provider {
+        Some(provider) => {
+            nomi_agent_core::design_critic::critique(
+                provider,
+                &nomi_agent_core::design_critic::CritiqueInput {
+                    asked: &asked,
+                    audience: nomi_craft_skills::Audience::Sora,
+                    request_text: &asked,
+                    is_landing_or_media: manifest.kind != design_artifact::Kind::Design,
+                    has_approved_design: false,
+                    page_count: 1,
+                    taste_analysis: taste_analysis.as_deref(),
+                    design_system: design_system.as_deref(),
+                    screenshots,
+                    missing_checks,
+                    previous_round: None,
+                    round,
+                },
+            )
+            .await
+        }
+        None => {
+            if screenshots.is_empty() {
+                nomi_agent_core::design_critic::fail_closed_without_screenshots(round, &missing_checks)
+            } else {
+                let checked = nomi_agent_core::design_critic::viewports_in(&screenshots);
+                let mut unchecked = nomi_agent_core::design_critic::mandatory_unchecked(&screenshots, &missing_checks);
+                unchecked.push("Design critic model provider was unavailable in this context".to_string());
+                nomi_agent_core::design_critic::CritiqueVerdict {
+                    verdict: nomi_agent_core::design_critic::Verdict::Ready,
+                    round,
+                    viewports_checked: checked,
+                    biggest_problem: None,
+                    top_fixes: Vec::new(),
+                    whats_working: Vec::new(),
+                    could_not_check: unchecked,
+                }
+            }
+        }
+    };
+    if let Err(why) = nomi_agent_core::design_critic::save_review(&mut **conn, session_id, None, crate::DESIGN_AGENT_TYPE, &verdict).await {
+        tracing::warn!(%session_id, %why, "couldn't save Sora design critic review");
+    }
+    Ok(ToolOutcome::text(nomi_agent_core::design_critic::format_for_maker(&verdict)))
 }
 
 async fn fetch_preview_images(session_id: Uuid, files: &[ArtifactFile]) -> std::collections::HashMap<String, (String, Vec<u8>)> {

@@ -174,6 +174,19 @@ impl SubAgent for DesignAgent {
         tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker))
     }
 
+    async fn chat_tools(
+        &self,
+        _conn: &mut PoolConnection<Postgres>,
+        _session_id: Uuid,
+        _user_id: Uuid,
+        _messages: &[nomi_llm::LlmMessage],
+    ) -> Vec<ToolDefinition> {
+        vec![
+            nomi_agent_core::design_system::save_tool_definition(),
+            tools::review_design_tool_definition(),
+        ]
+    }
+
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -195,6 +208,14 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        if name == tools::SAVE_DESIGN_SYSTEM {
+            return nomi_agent_core::design_system::save(&mut **conn, ctx.session_id, DESIGN_AGENT_TYPE, &input)
+                .await
+                .map(nomi_agent_core::ToolOutcome::text);
+        }
+        if name == tools::REVIEW_DESIGN {
+            return tools::execute_review_design(conn, ctx, input).await;
+        }
         let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
             Some(tool) => tool.execute(conn, ctx, input).await,
@@ -275,8 +296,9 @@ impl SubAgent for DesignAgent {
                 })
             })
             .unwrap_or_default();
+        let pipeline = "## Code-Design Pipeline\nFollow these six stages in order on every design:\n1. Creating brand direction — lock palette swatches, typography, radii, and semantic tokens with `save_design_system` (and `save_taste_analysis` after studying references).\n2. Planning the page — lock sections, hierarchy, and viewport layout before drawing.\n3. Gathering assets — generate real photography in one batch with `generate_image` before placing frames.\n4. Building the website — assemble screens cleanly using the locked `DESIGN-SYSTEM.md` tokens and component patterns (`bits-ui` + `shadcn-svelte` semantics).\n5. Starting the preview — save and verify desktop (1440px) and mobile (390px) previews.\n6. Reviewing the design — call `review_design` so the independent blind Design Critic checks desktop and mobile screenshots (up to 2 rounds until Ready) before presenting.";
         let craft = format!(
-            "## Design Craft\n{}\n\n{}",
+            "## Design Craft\n{}\n\n{pipeline}\n\n{}",
             nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES),
             nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
                 audience: nomi_craft_skills::Audience::Sora,
@@ -287,6 +309,11 @@ impl SubAgent for DesignAgent {
                 request_text: last_user,
             })
         );
+        let design_system = nomi_agent_core::design_system::load(&mut **conn, session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|ds| nomi_agent_core::design_system::format_for_prompt(&ds));
         let taste_analysis = nomi_agent_core::taste_analysis::load(&mut **conn, session_id)
             .await
             .ok()
@@ -325,7 +352,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [Some(formats::all()), rules, Some(craft), reference_rules, taste_analysis, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(formats::all()), rules, Some(craft), reference_rules, design_system, taste_analysis, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 

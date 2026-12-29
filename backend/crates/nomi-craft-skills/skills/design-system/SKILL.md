@@ -1,22 +1,48 @@
 ---
 name: design-system
-audience: koda
-delivery: auto_when
-description: "Keep multi-screen apps clean with one-way component layers, semantic tokens and closed typed variant props."
+audience: both
+delivery: always
+description: "Shared Nomi component standard on bits-ui, shadcn-svelte and cnblocks patterns for internal tools and landing pages."
 license: MIT
-source: Nomi
+source: Nomi (aligned with huntabyte/bits-ui, huntabyte/shadcn-svelte, SikandarJODD/cnblocks, MIT)
 ---
 
-# App Component Structure
+# Design System Standard (`bits-ui` + `shadcn-svelte` + `cnblocks`)
 
-When an app has 3 or more pages, keep its UI components predictable so changes stay consistent across every screen.
+Build internal tools and landing pages on one predictable stack: `bits-ui` for accessible behavior, `shadcn-svelte` (`#lib/components/ui/*`) for styled primitives, and `cnblocks`-style section blocks composed from them.
 
-## One-way layers
-- Primitives (`src/lib/components/ui/`): generic blocks (`Button`, `Input`, `Card`, `Badge`, `Dialog`) that know nothing about business entities.
-- Composites (`src/lib/components/`): feature-specific pieces (`OrderPanel`, `ProductCard`, `ReceiptModal`) built from primitives.
-- Imports flow one way: pages -> composites -> primitives. Primitives never import composites. Promote a repeated UI block into `src/lib/components/` only once a second screen needs it.
+## 1. Shared semantic token contract (`src/routes/layout.css`)
+Lock the project's brand palette in `DESIGN-SYSTEM.md` (Stage 1), then map every color onto these exact semantic tokens in `:root` / `@theme inline`:
+- Grounds & text: `--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`
+- Actions & emphasis: `--primary`, `--primary-foreground`, `--secondary`, `--secondary-foreground`, `--muted`, `--muted-foreground`, `--accent`, `--accent-foreground`, `--destructive`
+- Structure & focus: `--border`, `--input`, `--ring`, `--radius`
 
-## Typed variants and clean placement
-- Model visual choices as closed TypeScript unions (`variant?: 'primary' | 'secondary' | 'ghost' | 'destructive'`, `size?: 'sm' | 'md' | 'lg'`), not stacks of boolean flags (`isPrimary`, `isOutline`, `isSmall`).
-- Use `class` on primitives only for outer placement (`w-full`, `mt-4`, `shrink-0`), not to override internal colors, padding or typography ad-hoc.
-- Keep all theme colors, radii and font tokens centralized in `src/routes/layout.css` and referenced via semantic Tailwind classes across every screen.
+Sora's designs and Koda's code reference these exact semantic roles so handoffs and follow-up edits never drift.
+
+## 2. Component selection cutoffs (reuse before writing new markup)
+Check the starter's pre-installed `#lib/components/ui/*` kit first (`avatar`, `badge`, `bars`, `button`, `card`, `checkbox`, `dialog`, `dropdown-menu`, `input`, `label`, `picture`, `select`, `separator`, `sheet`, `sonner`, `switch`, `table`, `tabs`, `textarea`):
+- Action vs choice vs menu: `Button` for actions, `Select` for picking 1 value from a fixed list, `DropdownMenu` for contextual actions, `Tabs` for switching peer views in place.
+- Overlays: `Dialog` for centered confirmation or focused forms, `Sheet` for side/bottom drawers (mobile carts, filters, detail inspectors), `Sonner` for non-blocking feedback and Undo toasts.
+- Missing interactive primitives: import directly from `bits-ui` (`Accordion`, `Popover`, `Tooltip`) instead of hand-rolling `<div onclick>` widgets.
+- Charts & media: use starter `Bars` (or clean SVG) for metrics and `Picture` for framed images.
+
+## 3. Standard block patterns (adapted from `cnblocks`, filtered by visual restraint)
+Compose pages from proven section blocks while stripping pill eyebrows, `01/02` prefixes, decorative glows, and generic 3-column icon-in-circle trios:
+- Internal tools, dashboards & POS:
+  - Workspace Shell: collapsible sidebar on desktop + labeled bottom bar on `390px` phone (one shell in `+layout.svelte`).
+  - KPI + Evidence: one compact metric row paired directly with its chart (`Bars`) or ranked breakdown—never duplicate the same KPI numbers twice.
+  - Filterable Table / List: search + `Select`/`Tabs` filters above `Table` on desktop and compact stacked cards on `390px` (never render both at once).
+  - Split Operator View (POS / Inbox / Schedule): main grid/list beside a sticky `h-[calc(100dvh-4rem)]` order/detail panel whose inner list scrolls while totals and the single primary action stay pinned.
+  - Settings & Forms: grouped two-column form sections with `Input`, `Textarea`, `Switch`, `Checkbox`, `Select`, and `Separator`.
+- Landing pages & public sites:
+  - Hero Block: editorial split (copy + dominant visual/interactive product fragment) or full-bleed photo with scrim; 1 primary CTA + optional quiet secondary CTA.
+  - Bento / Feature Block: asymmetric 2-4 tile grid showing real product subjects, live controls, or photography.
+  - Pricing Block: 2-3 clear tiers with billing toggle (`Switch`/`Tabs`), 1 highlighted recommended plan (`Card`), real terms beside prices.
+  - Proof & Stats Block: concrete quotes or verified metrics in calm rows.
+  - FAQ Block: `bits-ui` `Accordion` with plain answers.
+  - Closing CTA + Compact Footer: focused action band and tidy multi-column footer.
+
+## 4. Layer boundaries (multi-screen apps)
+- One-way imports: routes (`src/routes/**`) -> feature composites (`src/lib/components/*.svelte`) -> UI primitives (`src/lib/components/ui/**`). Primitives never import composites.
+- Promote a repeated UI block into `src/lib/components/` once a second screen uses it.
+- Model primitive variants as closed TypeScript unions (`variant`, `size`), using `class` only for outer placement (`w-full`, `mt-4`, `shrink-0`).

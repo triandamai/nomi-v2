@@ -121,12 +121,12 @@ const CANONICAL_ORDER: &[&str] = &[
     "colors",
     "ui",
     "taste",
+    "design-system",
     "writing",
     "accessibility",
     "motion",
     "product-showcase",
     "build-from-design",
-    "design-system",
 ];
 
 const SHOWCASE_KEYWORDS: &[&str] = &[
@@ -150,14 +150,6 @@ const SHOWCASE_KEYWORDS: &[&str] = &[
     "walkthrough",
 ];
 
-const DESIGN_SYSTEM_KEYWORDS: &[&str] = &[
-    "design system",
-    "component library",
-    "component kit",
-    "ui kit",
-    "sistem desain",
-];
-
 fn matches_any(text: &str, keywords: &[&str]) -> bool {
     let lower = text.to_ascii_lowercase();
     keywords.iter().any(|word| lower.contains(word))
@@ -179,7 +171,6 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
         Delivery::AutoWhen => match skill.name {
             "product-showcase" => ctx.is_landing_or_media || matches_any(ctx.request_text, SHOWCASE_KEYWORDS),
             "build-from-design" => ctx.has_approved_design,
-            "design-system" => ctx.page_count >= MULTI_SCREEN_THRESHOLD || matches_any(ctx.request_text, DESIGN_SYSTEM_KEYWORDS),
             _ => false,
         },
     }
@@ -238,7 +229,7 @@ mod tests {
         };
         assert_eq!(
             names(&ctx),
-            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility", "motion"]
+            vec!["layout", "typography", "colors", "ui", "taste", "design-system", "writing", "accessibility", "motion"]
         );
     }
 
@@ -254,7 +245,7 @@ mod tests {
         };
         assert_eq!(
             names(&app_canvas),
-            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility"]
+            vec!["layout", "typography", "colors", "ui", "taste", "design-system", "writing", "accessibility"]
         );
 
         let landing_canvas = CraftContext {
@@ -263,7 +254,7 @@ mod tests {
         };
         assert_eq!(
             names(&landing_canvas),
-            vec!["layout", "typography", "colors", "ui", "taste", "writing", "accessibility", "product-showcase"]
+            vec!["layout", "typography", "colors", "ui", "taste", "design-system", "writing", "accessibility", "product-showcase"]
         );
 
         let indonesian_landing = CraftContext {
@@ -305,7 +296,7 @@ mod tests {
         };
         let selected = names(&ctx);
         assert!(!selected.contains(&"build-from-design"), "{selected:?}");
-        assert!(!selected.contains(&"design-system"), "{selected:?}");
+        assert!(selected.contains(&"design-system"), "{selected:?}");
         assert!(selected.contains(&"motion"), "{selected:?}");
         assert!(selected.contains(&"product-showcase"), "{selected:?}");
     }
@@ -323,7 +314,7 @@ mod tests {
         let rendered = render_for_brief(&ctx);
         assert!(!rendered.contains("audience:"), "{rendered}");
         assert!(!rendered.contains("/better-"), "{rendered}");
-        assert!(rendered.contains("# Layout") && rendered.contains("# Art Direction & Visual Restraint") && rendered.contains("# Motion"), "{rendered}");
-        assert!(rendered.len() < 18_000, "core bundle too big: {} bytes", rendered.len());
+        assert!(rendered.contains("# Layout") && rendered.contains("# Art Direction & Visual Restraint") && rendered.contains("# Design System Standard") && rendered.contains("# Motion"), "{rendered}");
+        assert!(rendered.len() < 22_000, "core bundle too big: {} bytes", rendered.len());
     }
 }

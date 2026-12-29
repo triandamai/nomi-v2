@@ -3381,6 +3381,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "nomi-attachments",
+ "nomi-craft-skills",
  "nomi-embedding",
  "nomi-i18n",
  "nomi-llm",

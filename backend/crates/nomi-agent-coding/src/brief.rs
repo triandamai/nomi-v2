@@ -449,6 +449,9 @@ pub async fn task_brief_with_interactor(
     let page_count = count_pages(&files, agreed.as_ref());
     let request_text = request_context_text(messages, &plan_hint);
     brief.push_str(&craft_section(has_handoff, page_count, &request_text));
+    if let Ok(Some(ds)) = nomi_agent_core::design_system::load(&mut **conn, session_id).await {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::design_system::format_for_prompt(&ds)));
+    }
     if let Ok(Some(taste)) = nomi_agent_core::taste_analysis::load(&mut **conn, session_id).await {
         brief.push_str(&format!("{}\n\n", nomi_agent_core::taste_analysis::format_for_prompt(&taste)));
     }
@@ -490,7 +493,8 @@ pub(crate) fn craft_section(has_handoff: bool, page_count: usize, request_text: 
         page_count,
         request_text,
     });
-    format!("## Design Craft\n{rules}\n\n{skills}\n\n")
+    let pipeline = "## Code-Design Pipeline\nFollow these six stages in order on every new build:\n1. Creating brand direction — lock palette swatches, typography, radii, and semantic tokens with `save_design_system` (and `save_taste_analysis` when references were studied).\n2. Planning the page — settle page sections and hierarchy before writing files.\n3. Gathering assets — generate or attach real product and hero photography with `make_pictures` before wiring components.\n4. Building the website — compose on `$lib/components/ui/` (`bits-ui` + `shadcn-svelte`) and the locked `DESIGN-SYSTEM.md` tokens.\n5. Starting the preview — verify the running preview renders cleanly.\n6. Reviewing the design — call `build_ready` so the independent blind Design Critic checks desktop and mobile screenshots (up to 2 rounds until Ready).";
+    format!("## Design Craft\n{rules}\n\n{pipeline}\n\n{skills}\n\n")
 }
 
 fn agreed_plan_section(plan: &CurrentPlan) -> String {
@@ -823,12 +827,11 @@ mod craft_brief_tests {
     #[test]
     fn injects_all_seven_core_skills_automatically_without_role_extras_on_simple_app() {
         let section = craft_section(false, 1, "Kasir toko roti");
-        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Writing", "# Accessibility", "# Motion"] {
+        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Design System Standard", "# Writing", "# Accessibility", "# Motion"] {
             assert!(section.contains(heading), "missing {heading}");
         }
         assert!(!section.contains("# Product Showcase"));
         assert!(!section.contains("# Build from Approved Design"));
-        assert!(!section.contains("# App Component Structure"));
     }
 
     #[test]
@@ -836,6 +839,6 @@ mod craft_brief_tests {
         let section = craft_section(true, 4, "Landing page profil usaha dengan bento fitur");
         assert!(section.contains("# Product Showcase"));
         assert!(section.contains("# Build from Approved Design"));
-        assert!(section.contains("# App Component Structure"));
+        assert!(section.contains("# Design System Standard"));
     }
 }
