@@ -404,6 +404,10 @@ impl SubAgent for InspectorAgent {
     fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
         Some(nomi_llm::ReasoningEffort::Low)
     }
+
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
 }
 
 fn access_phrase(permission: &str) -> &'static str {

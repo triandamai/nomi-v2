@@ -32,6 +32,10 @@ impl SubAgent for RemindersAgent {
         Some(nomi_llm::ReasoningEffort::Low)
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(REMINDERS_AGENT_TYPE)
     }
@@ -87,5 +91,6 @@ mod tests {
     #[test]
     fn reminders_defaults_to_low_reasoning_effort() {
         assert_eq!(RemindersAgent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
+        assert!(!RemindersAgent.thinks_on_every_step());
     }
 }

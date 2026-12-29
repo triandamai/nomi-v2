@@ -238,7 +238,7 @@ impl FlySpritesProvider {
     fn create_body(&self, name: &str, spec: &CreateSpec, start: bool) -> Value {
         let (max_cpus, max_ram_gb) = size_resources(spec.size);
         let mut config = json!({
-            "auto_idle": true,
+            "auto_idle": false,
             "ephemeral_disk": false,
             "idle_timeout_ms": ttl_ms(spec.ttl).clamp(MIN_IDLE_MS, MAX_IDLE_MS),
             "max_cpus": max_cpus,

@@ -372,6 +372,10 @@ impl SubAgent for DesignAgent {
     fn max_tool_turns(&self) -> u32 {
         16
     }
+
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
 }
 
 /// Suppresses the conflicting `Stage::Discovery` flow note while fast-track entry is active

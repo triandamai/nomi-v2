@@ -570,7 +570,11 @@ pub(crate) async fn start_publish(
     let database = manifest::detect_database(&files);
     let on_relay = crate::relay_ops::on_relay(state.pool(), project_id).await.unwrap_or(false);
     let settings_key = state.settings_key();
-    let relay = crate::project_relays::for_request(state.pool(), settings_key.as_ref(), project_id, "production").await?;
+    let relay = if on_relay {
+        crate::project_relays::for_request(state.pool(), settings_key.as_ref(), project_id, "production").await?
+    } else {
+        None
+    };
 
     let configured_hosting = crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await;
     match crate::deploy_interactor::choose_deploy_provider(configured_hosting, &target, database, on_relay) {
