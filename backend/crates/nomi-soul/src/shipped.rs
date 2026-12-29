@@ -47,6 +47,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "d722476cf52ec99204ee778d3a72363a46f0662590080d32b43206a7f471e4a9",
         "a969ea483cc250c12926c0dbfce0e56af9762f902cfd105d792d155ac074191f",
         "322b04a885f1519afcffc46fc4c3282af2ac71fdb0d00a4a2523eea97508f2d8",
+        "5cc810693731dcac4deb74cf727f877bf591ef6de07e8f15bdc4942d51957153",
     ]),
     ("agents/files", &[
         "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",
@@ -117,6 +118,12 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ("core/chat-file-note", &[
         "75aa1c887de1b86a8df5239e50e830e75a50b4852fc963d9e61a13a7b61e050e",
     ]),
+    ("core/design-craft-rules", &[
+        "ccf09071b625f8bf1e65f53c28c7a0dd17abb644294c2adb1f0910ab6849e8c1",
+    ]),
+    ("core/design-critic", &[
+        "f6632312b5942cecac39db1cc1ddfdee211795e6ea969246076c2d39ef3a7b89",
+    ]),
     ("core/finish-the-task", &[
         "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",
     ]),
@@ -167,6 +174,8 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "480e49987bd0fd485c7a19ae1e47b98ea3f64870ec5ecabd3fd31e8e16e63698",
         "96e49dd38679030326b94ec419daaa9e113c0bd9df3aef2b7c9a60592a0f1d76",
         "8bf60728740aba9bf9d74400dc41b95fbae627dd499eb87e34d5df4575b57163",
+        "f126279e185b4f1acdb9aa5cbcc848e74594edcccbce58cbccae41a448832cdd",
+        "dbd1f19dc1041e25b457e865045acba95455d28e72124cc3e1f010cdc30886ae",
     ]),
     ("core/session-title", &[
         "8a09591fb50aba39a90e2777935a935f9b36796119730f8cc8d82b02f3bf769d",

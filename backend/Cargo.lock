@@ -3352,6 +3352,7 @@ dependencies = [
  "nomi-agent-core",
  "nomi-agent-design",
  "nomi-attachments",
+ "nomi-craft-skills",
  "nomi-llm",
  "nomi-settings",
  "nomi-storage",
@@ -3380,6 +3381,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "nomi-attachments",
+ "nomi-craft-skills",
  "nomi-embedding",
  "nomi-i18n",
  "nomi-llm",
@@ -3422,6 +3424,7 @@ dependencies = [
  "flate2",
  "futures",
  "nomi-agent-core",
+ "nomi-craft-skills",
  "nomi-embedding",
  "nomi-llm",
  "nomi-realtime",
@@ -3702,6 +3705,10 @@ dependencies = [
  "tracing",
  "wiremock",
 ]
+
+[[package]]
+name = "nomi-craft-skills"
+version = "0.1.0"
 
 [[package]]
 name = "nomi-embedding"

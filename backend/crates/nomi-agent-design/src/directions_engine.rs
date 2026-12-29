@@ -563,6 +563,15 @@ fn build_worker_prompts(
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
 
+    let craft_header = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES);
+    let craft_skills = nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
+        audience: nomi_craft_skills::Audience::Sora,
+        static_canvas: true,
+        is_landing_or_media: screen_type == ScreenType::Landing,
+        has_approved_design: false,
+        page_count: 1,
+        request_text: &dir.summary,
+    });
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
          Output ONLY one valid OpenPencil `.pen` JSON object (`{{\"version\":\"1.0\",\"variables\":{{...}},\"children\":[{{...}}]}}`) \
@@ -574,6 +583,7 @@ fn build_worker_prompts(
          - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
          - Set space with the parent's `gap` and `padding`.\n\
          - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
+         ## Design Craft\n{craft_header}\n\n{craft_skills}\n\n\
          ## OpenPencil Format Reference\n{CANVAS}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {

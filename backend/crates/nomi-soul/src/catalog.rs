@@ -22,6 +22,8 @@ pub mod ids {
     pub const CHAT_FILE_NOTE: &str = "core/chat-file-note";
     pub const WORK_NOTES: &str = "core/work-notes";
     pub const SECOND_LOOK: &str = "core/second-look";
+    pub const DESIGN_CRITIC: &str = "core/design-critic";
+    pub const DESIGN_CRAFT_RULES: &str = "core/design-craft-rules";
     pub const SESSION_TITLE: &str = "core/session-title";
     pub const BUILD_FLOW_GUIDE: &str = "core/build-flow-guide";
     pub const MEDIA_FLOW_GUIDE: &str = "core/media-flow-guide";
@@ -222,6 +224,26 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/core/second-look.md"),
+    },
+    SoulSpec {
+        id: ids::DESIGN_CRITIC,
+        group: SoulGroup::Core,
+        slug: "design-critic",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/design-critic.md"),
+    },
+    SoulSpec {
+        id: ids::DESIGN_CRAFT_RULES,
+        group: SoulGroup::Core,
+        slug: "design-craft-rules",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/design-craft-rules.md"),
     },
     SoulSpec {
         id: ids::CHAT_FILE_NOTE,
