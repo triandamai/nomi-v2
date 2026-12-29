@@ -1195,6 +1195,18 @@ const CAPTURE_SPECS = [
 		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
 	},
 	{
+		key: 'BUILD-01/preview-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+			await page.getByRole('button', { name: 'Preview tools' }).waitFor();
+			await page.waitForTimeout(600);
+		},
+	},
+	{
 		key: 'BUILD-02/design-desktop',
 		width: 1280,
 		height: 800,
@@ -1817,11 +1829,12 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-01-main', title: 'BUILD-01 — Build Workspace & Live Preview', frameIds: ['build-01-desktop', 'build-01-mobile'] },
+				{ id: 'build-01-main', title: 'BUILD-01 — Build Workspace & Live Preview', frameIds: ['build-01-desktop', 'build-01-mobile', 'build-01-mobile-preview'] },
 			],
 			frames: [
 				{ id: 'build-01-desktop', name: '1 · Build Workspace (Desktop)', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Unified v4 AppShell + collapsible Chat Pane with Aura composer + full-bleed Preview stage.', captures: cap('BUILD-01/workspace-desktop') },
 				{ id: 'build-01-mobile', name: '2 · Build Workspace (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: '2-row mobile PreviewBar with Chat | Stage toggle, Tools bottom sheet, and Publish CTA.', captures: cap('BUILD-01/workspace-mobile') },
+				{ id: 'build-01-mobile-preview', name: '3 · Preview (Mobile 390px)', x: 1960, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Edge-to-edge preview with a one-row address bar and the composer behind a floating pencil.', captures: cap('BUILD-01/preview-mobile') },
 			],
 			edges: [
 				{ id: 'build-01-e1', fromFrameId: 'build-01-desktop', toFrameId: 'build-01-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
