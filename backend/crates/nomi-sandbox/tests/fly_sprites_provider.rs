@@ -382,6 +382,28 @@ async fn write_file_upload_archive_and_expose_port_work() {
     assert_eq!(preview.url, "https://s1-demo.sprites.app");
 }
 
+/// Fly writes uploaded files as root, while a command runs as the image's own user, who can neither
+/// make the project's folder nor touch those files.
+#[tokio::test]
+async fn commands_run_as_the_user_that_owns_uploaded_files() {
+    let (server, provider, id) = sprite_with_a_real_shell().await;
+    Mock::given(method("PUT")).and(path("/v1/sprites/s1/fs/write")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true }))).mount(&server).await;
+
+    let _ = provider.upload_archive(&id, "/dev/null/project", vec![1, 2, 3]).await;
+    provider.exec(&id, "true", Duration::from_secs(5)).await.unwrap();
+    let handle = provider.exec_detached(&id, "true").await.unwrap();
+    ended(&provider, &id, &handle).await;
+    provider.kill_process(&id, &handle).await.unwrap();
+    provider.delete_file(&id, "/tmp/nomi-no-such-file").await.unwrap();
+
+    let ran: Vec<serde_json::Value> =
+        server.received_requests().await.unwrap().iter().filter(|r| r.url.path().ends_with("/exec")).map(|r| r.body_json().unwrap()).collect();
+    assert!(ran.len() >= 6, "{ran:?}");
+    for body in ran {
+        assert_eq!(body["user"], "root", "{body}");
+    }
+}
+
 #[tokio::test]
 async fn detached_process_lifecycle_parses_base64_offsets() {
     let server = MockServer::start().await;
