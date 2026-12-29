@@ -1593,6 +1593,26 @@
 		}
 	}
 
+	.pvs-root[data-mobile-layout='true'] .pvs-bar {
+		flex-wrap: nowrap;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-bar-actions {
+		position: relative;
+		flex: 0 0 auto;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-device-group {
+		padding: 2px;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-status {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
 	@container (max-width: 360px) {
 		.pvs-bar {
 			padding: 8px;
