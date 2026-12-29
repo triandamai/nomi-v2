@@ -77,7 +77,7 @@
 			>
 				<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
 			</button>
-			<button type="button" class="mt-link" aria-label={switchLangLabel} title={switchLangLabel} onclick={() => setLocale(otherLocale)}>
+			<button type="button" class="mt-link" aria-label={m.public_language()} title={switchLangLabel} onclick={() => setLocale(otherLocale)}>
 				{otherLocale.toUpperCase()}
 			</button>
 		{/snippet}

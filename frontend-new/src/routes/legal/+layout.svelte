@@ -81,7 +81,7 @@
 			<button
 				type="button"
 				class="lg-link"
-				aria-label={switchLangLabel}
+				aria-label={m.public_language({}, locale)}
 				title={switchLangLabel}
 				onclick={() => switchLanguage(otherLang)}
 			>
