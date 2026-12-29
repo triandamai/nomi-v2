@@ -403,7 +403,15 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
     // The orphan sweep runs on the first pass after a start, then once an hour.
     let mut last_reap: Option<Instant> = None;
     loop {
-        let enabled = sandbox_config().await;
+        let mut enabled = sandbox_config().await;
+        if let Some(cfg) = enabled.as_mut() {
+            if let Some(url) = nomi_server::shared_dev_relay::shared_url(&pool, Some(&settings_key)).await {
+                nomi_server::configuration::allow_egress_url(cfg, &url);
+            }
+            if let Some(conn) = nomi_server::relay_connection::load(&pool, Some(&settings_key)).await {
+                nomi_server::configuration::allow_egress_url(cfg, &conn.control_url);
+            }
+        }
         let credentials = if enabled.is_some() { None } else { sandbox_credentials().await };
         let Some((mode, cfg)) = pass_mode(enabled, credentials) else {
             current = None;

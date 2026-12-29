@@ -142,6 +142,15 @@ pub async fn save(
         });
     }
 
+    if def.name == config::SANDBOX.name || def.name == config::HOSTING.name || def.name == config::RELAY.name {
+        let pool = state.pool.clone();
+        let http = state.http_client.clone();
+        let key = state.settings_key;
+        tokio::spawn(async move {
+            crate::relay_backend::refresh_shared_dev_origins(&pool, &http, Some(&key)).await;
+        });
+    }
+
     Ok(Json(section_view(&state, def).await?))
 }
 

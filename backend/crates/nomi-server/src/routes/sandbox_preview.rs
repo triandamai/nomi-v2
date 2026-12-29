@@ -194,6 +194,21 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
         }
         return waking();
     };
+    let explicit_suffix = std::env::var("PREVIEW_HOST_SUFFIX").ok();
+    let app_url = crate::public_url::app_url();
+    let observed_suffix = request
+        .headers()
+        .get(header::ORIGIN)
+        .or_else(|| request.headers().get(header::REFERER))
+        .and_then(|v| v.to_str().ok())
+        .and_then(|val| {
+            crate::relay_backend::validated_observed_preview_suffix(
+                project,
+                val,
+                explicit_suffix.as_deref(),
+                app_url.as_deref(),
+            )
+        });
     if document {
         // A preview open in its own tab is use, like the workspace page's heartbeat.
         match state.pool.acquire().await {
@@ -202,6 +217,17 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
             }
             Err(error) => return failed(error),
         }
+    }
+    if document || observed_suffix.as_deref().is_some_and(|s| !crate::relay_backend::is_project_origin_synced(project, s)) {
+        crate::relay_backend::sync_dev_preview_origins_for_project(
+            &state.pool,
+            &state.http_client,
+            Some(&state.settings_key),
+            None,
+            project,
+            observed_suffix.as_deref(),
+        )
+        .await;
     }
     // The path as it was sent: the extractor would have decoded it.
     let raw = request.uri().path().split_once("/sandbox/preview").map_or("", |(_, rest)| rest);

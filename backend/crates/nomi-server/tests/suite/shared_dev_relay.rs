@@ -326,3 +326,64 @@ async fn publishing_a_shared_dev_project_provisions_a_dedicated_production_backe
     assert!(prod.is_some(), "publishing must create a dedicated production Relay row");
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn autoconfig_shared_dev_db_clears_running_sandbox_preview_on_first_connect_only(pool: PgPool) {
+    set_images(&pool).await;
+    let (_, project_id) = seed_project(&pool).await;
+    sqlx::query("UPDATE projects SET backend = 'drizzle', relay_project_id = NULL WHERE id = $1")
+        .bind(project_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO project_sandboxes (project_id, provider, sandbox_id, state, desired, preview_url) \
+         VALUES ($1, 'fly', 'sb-1', 'running', 'running', 'https://old.sprites.app')",
+    )
+    .bind(project_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let relay = mock_shared_relay().await;
+    Mock::given(method("PUT"))
+        .and(path(format!("/control/projects/{project_id}")))
+        .respond_with(envelope(json!({
+            "id": project_id,
+            "environments": {
+                "dev": { "url": format!("{}/p/{project_id}", relay.uri()), "anon_key": "dev-anon", "service_key": "dev-service" }
+            }
+        })))
+        .mount(&relay)
+        .await;
+    let shipyard = mock_shipyard(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] })).await;
+    let cfg = shipyard_cfg(&shipyard);
+    let http = reqwest::Client::new();
+    assert!(shared_dev_relay::run(&Deps { pool: &pool, http: &http, shipyard: &cfg, settings_key: &TEST_SETTINGS_KEY }, None).await);
+
+    let first = nomi_server::relay_backend::autoconfig_shared_dev_db(&pool, &http, &TEST_SETTINGS_KEY, project_id)
+        .await
+        .unwrap();
+    assert!(!first.already_connected);
+    let preview_after_first: Option<String> = sqlx::query_scalar("SELECT preview_url FROM project_sandboxes WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(preview_after_first, None);
+
+    sqlx::query("UPDATE project_sandboxes SET preview_url = 'https://new.sprites.app' WHERE project_id = $1")
+        .bind(project_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let second = nomi_server::relay_backend::autoconfig_shared_dev_db(&pool, &http, &TEST_SETTINGS_KEY, project_id)
+        .await
+        .unwrap();
+    assert!(second.already_connected);
+    let preview_after_second: Option<String> = sqlx::query_scalar("SELECT preview_url FROM project_sandboxes WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(preview_after_second.as_deref(), Some("https://new.sprites.app"));
+}

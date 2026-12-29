@@ -99,9 +99,9 @@ fn token_in(request: &Request, domain: &str) -> Option<String> {
 }
 
 pub async fn at_the_door(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let token = share_domain(&state.pool).await.and_then(|domain| token_in(&request, &domain));
-    match token {
-        Some(token) => Visit::new(&request).open(&state, &token, request).await,
+    let matched = share_domain(&state.pool).await.and_then(|domain| token_in(&request, &domain).map(|token| (domain, token)));
+    match matched {
+        Some((domain, token)) => Visit::new(&request).open(&state, &domain, &token, request).await,
         None => next.run(request).await,
     }
 }
@@ -144,7 +144,7 @@ impl Visit {
         Visit { locale, opens_a_page }
     }
 
-    async fn open(&self, state: &AppState, token: &str, request: Request) -> Response {
+    async fn open(&self, state: &AppState, domain: &str, token: &str, request: Request) -> Response {
         let shared = match shared(&state.pool, token).await {
             Ok(Some(shared)) => shared,
             Ok(None) => return self.says(StatusCode::GONE, "gone"),
@@ -172,6 +172,16 @@ impl Visit {
             if let Ok(mut conn) = state.pool.acquire().await {
                 let _ = store::touch_active(&mut conn, shared.project_id).await;
             }
+            let suffix = format!(".{}", domain.trim_start_matches('.'));
+            crate::relay_backend::sync_dev_preview_origins_for_project(
+                &state.pool,
+                &state.http_client,
+                Some(&state.settings_key),
+                None,
+                shared.project_id,
+                Some(&suffix),
+            )
+            .await;
         }
         self.pass_on(preview_url, shared.provider.as_deref(), request).await
     }
