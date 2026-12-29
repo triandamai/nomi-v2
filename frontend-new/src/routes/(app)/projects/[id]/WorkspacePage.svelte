@@ -771,10 +771,12 @@
 					: m.ws_preview(),
 	);
 
+	const hasConsole = (view: PaneView) => view === 'preview' || view === 'code';
+
 	function selectStageView(next: PaneView) {
 		ws.sheet = null;
 		ws.view = next;
-		if (next !== 'code') consoleOpen = false;
+		if (!hasConsole(next)) consoleOpen = false;
 		chatOpen = true;
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
@@ -789,9 +791,9 @@
 	}
 
 	function toggleConsoleFromRail() {
-		if (ws.sheet || ws.view !== 'code') {
+		if (ws.sheet || !hasConsole(ws.view)) {
 			ws.sheet = null;
-			ws.view = 'code';
+			if (!hasConsole(ws.view)) ws.view = 'code';
 			chatOpen = true;
 			consoleOpen = true;
 		} else {
@@ -4485,7 +4487,7 @@
 									{/if}
 								</div>
 
-								{#if ws.view === 'code'}
+								{#if hasConsole(ws.view)}
 									<div class="ws-console-dock">
 										<BuildConsole
 											bind:open={consoleOpen}
