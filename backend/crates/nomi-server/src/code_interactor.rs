@@ -25,7 +25,7 @@ use nomi_agent_core::app_check::{AppCheck, PageCheck, Viewport};
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, AttachmentAddRequest, AttachmentAddResult, CodeCapabilities, CodeContext,
     CodeEnvironmentKind, CommandRequest, CommandStatus, DevModeState, DevModeStatus,
-    FileDeleteResult, FileEditRequest, FileListing, FileWriteResult, FileWriteSpec, PreviewInfo,
+    FileChange, FileDeleteResult, FileEditRequest, FileListing, FileWriteResult, FileWriteSpec, PreviewInfo,
     ReadFileResult, SearchFilesRequest, SearchFilesResult, SharedCodeInteractor,
 };
 use nomi_agent_core::prompts::{SANDBOX_STARTING, SANDBOX_UNAVAILABLE_NOW};
@@ -323,6 +323,10 @@ impl AgentCodeInteractor for RemoteSandboxInteractor {
         self.workspace.edit_file(ctx, req).await
     }
 
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        self.workspace.change_files(ctx, changes).await
+    }
+
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
         self.workspace.delete_file(ctx, path).await
     }
@@ -486,6 +490,10 @@ impl AgentCodeInteractor for BoatCodeInteractor {
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
         self.inner.edit_file(ctx, req).await
     }
+
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        self.inner.change_files(ctx, changes).await
+    }
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
         self.inner.delete_file(ctx, path).await
     }
@@ -568,6 +576,10 @@ impl AgentCodeInteractor for NirvanaCodeInteractor {
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
         self.inner.edit_file(ctx, req).await
     }
+
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        self.inner.change_files(ctx, changes).await
+    }
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
         self.inner.delete_file(ctx, path).await
     }
@@ -649,6 +661,10 @@ impl AgentCodeInteractor for FlyCodeInteractor {
     }
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
         self.inner.edit_file(ctx, req).await
+    }
+
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        self.inner.change_files(ctx, changes).await
     }
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
         self.inner.delete_file(ctx, path).await
@@ -843,6 +859,11 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
         let kind = self.active_kind(ctx.project_id).await;
         self.target_for(kind).edit_file(ctx, req).await
+    }
+
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        let kind = self.active_kind(ctx.project_id).await;
+        self.target_for(kind).change_files(ctx, changes).await
     }
 
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {

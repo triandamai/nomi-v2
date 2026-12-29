@@ -119,6 +119,10 @@ impl SubAgent for PlanningAgent {
         true
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(PLANNING_AGENT_TYPE)
     }

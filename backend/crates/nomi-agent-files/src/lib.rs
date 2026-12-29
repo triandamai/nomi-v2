@@ -29,6 +29,10 @@ impl SubAgent for FilesAgent {
         Some(nomi_llm::ReasoningEffort::Low)
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(FILES_AGENT_TYPE)
     }

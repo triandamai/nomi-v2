@@ -40,9 +40,9 @@ async fn load_project(state: &AppState, project_id: Uuid, user_id: Uuid) -> Resu
 /// is on, the rollout reaches them (the owner of a project already in a sandbox always does), the
 /// row isn't cooling down after a provider error, and the owner has minutes left this month.
 /// Running out of minutes only stops new starts: a sandbox that is up idles out as usual.
-pub fn sandbox_available(config: Option<&SandboxConfig>, runtime: &str, is_owner: bool, user_id: Uuid, status: Option<&Status>, within_allowance: bool) -> bool {
+pub fn sandbox_available(config: Option<&SandboxConfig>, runtime: &str, _is_owner: bool, user_id: Uuid, status: Option<&Status>, within_allowance: bool) -> bool {
     let Some(config) = config else { return false };
-    let reached = (runtime == RUNTIME_SANDBOX && is_owner) || config.rollout.includes(user_id);
+    let reached = runtime == RUNTIME_SANDBOX || config.rollout.includes(user_id);
     reached && within_allowance && !status.is_some_and(cooling_down)
 }
 
@@ -149,8 +149,30 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
     })
 }
 
-/// `GET /api/projects/:id/sandbox`
+/// Moves a project made while its owner had no sandbox into one, now that a new project of theirs
+/// would get it. Static sites stay as they are: they are previewed without a server.
+async fn move_in(state: &AppState, project_id: Uuid, runtime: &str, owner: Uuid) -> Result<(), ApiError> {
+    if runtime != RUNTIME_BROWSER || nomi_settings::config::new_project_runtime(owner).await != RUNTIME_SANDBOX {
+        return Ok(());
+    }
+    let moved = sqlx::query("UPDATE projects SET runtime = $2 WHERE id = $1 AND runtime = $3 AND stack <> 'static'")
+        .bind(project_id)
+        .bind(RUNTIME_SANDBOX)
+        .bind(RUNTIME_BROWSER)
+        .execute(&state.pool)
+        .await
+        .map_err(internal)?;
+    if moved.rows_affected() > 0 {
+        tracing::info!(%project_id, "sandbox: an older project moved out of the browser");
+    }
+    Ok(())
+}
+
+/// `GET /api/projects/:id/sandbox`: what the project page asks first, so an older project moves
+/// into a sandbox here (`move_in`).
 pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
+    let (runtime, owner) = load_project(&state, project_id, claims.sub).await?;
+    move_in(&state, project_id, &runtime, owner).await?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
 
@@ -228,4 +250,46 @@ pub async fn sandbox_logs(
         from += 1;
     }
     Ok(Json(LogsResponse { text: log[from..].to_string(), next_offset: log.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
+    use nomi_sandbox::Size;
+
+    fn canary_config(allowed: Uuid) -> SandboxConfig {
+        SandboxConfig {
+            backend: SandboxBackend::Boat,
+            api_base: "https://sandbox.test".to_string(),
+            api_key: "key".to_string(),
+            network_policy: None,
+            size: Size::Small,
+            idle_stop_secs: 600,
+            auto_stop_secs: 1800,
+            rollout: Rollout::Allowlist(vec![allowed]),
+            starts_per_minute: 10,
+            starts_per_hour: 60,
+            monthly_minutes_per_user: 600,
+            reaper_mode: ReaperMode::DryRun,
+            lanes: 4,
+            warm_min: 0,
+        }
+    }
+
+    #[test]
+    fn non_owner_participant_uses_shared_sandbox_when_project_is_already_on_sandbox() {
+        let owner = Uuid::new_v4();
+        let participant = Uuid::new_v4();
+        let cfg = canary_config(owner);
+
+        assert!(
+            sandbox_available(Some(&cfg), RUNTIME_SANDBOX, false, participant, None, true),
+            "another participant opening a sandbox project must share the same sandbox and preview"
+        );
+        assert!(
+            !sandbox_available(Some(&cfg), RUNTIME_BROWSER, false, participant, None, true),
+            "a browser-runtime project still respects rollout for non-allowlisted users"
+        );
+    }
 }

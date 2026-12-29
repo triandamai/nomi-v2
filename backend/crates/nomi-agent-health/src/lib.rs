@@ -82,6 +82,10 @@ impl SubAgent for HealthAgent {
         Some(nomi_llm::ReasoningEffort::Low)
     }
 
+    fn thinks_on_every_step(&self) -> bool {
+        false
+    }
+
     fn uses_personality(&self) -> bool {
         true
     }
@@ -133,5 +137,6 @@ mod tests {
         let own: Vec<String> = agent.tools().into_iter().map(|t| t.name).collect();
         assert_eq!(catalog, own, "custom agents are granted the same tools the health agent runs");
         assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
+        assert!(!agent.thinks_on_every_step());
     }
 }

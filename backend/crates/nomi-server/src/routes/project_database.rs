@@ -184,6 +184,19 @@ const LIST_TABLES_SQL: &str =
        AND n.nspname NOT LIKE 'pg_toast%' \
      ORDER BY n.nspname, c.relname";
 
+const RELAY_LIST_TABLES_SQL: &str =
+    "SELECT n.nspname AS schema, c.relname AS name, c.reltuples::bigint AS rows_estimate, \
+            COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_index i \
+                      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
+                      WHERE i.indrelid = c.oid AND i.indisprimary), '{}') AS primary_key \
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+     WHERE c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname = current_schema() \
+     ORDER BY n.nspname, c.relname";
+
+fn relay_list_tables_sql() -> &'static str {
+    RELAY_LIST_TABLES_SQL
+}
+
 async fn relay_config(state: &AppState, project_id: Uuid, source: Source) -> Result<(nomi_relay_client::RelayConfig, &'static str), ApiError> {
     let env = crate::relay_ops::relay_env(source == Source::Production);
     if let Some(stack) = crate::project_relays::stack(&state.pool, project_id, env)
@@ -272,7 +285,7 @@ async fn relay_list_tables(
     env: &str,
 ) -> Result<Vec<Table>, ApiError> {
     let relay = nomi_relay_client::Relay::new(http, config);
-    match relay.query(project_id, env, LIST_TABLES_SQL, true).await {
+    match relay.query(project_id, env, relay_list_tables_sql(), true).await {
         Ok(answer) => {
             if let Some(tables) = tables_from_relay_query(&answer) {
                 return Ok(tables);
@@ -540,5 +553,14 @@ mod tests {
         std::thread::sleep(Duration::from_millis(35));
         assert_eq!(cache.get(project_id, Source::Development), None);
         assert_eq!(cache.get(project_id, Source::Production), None);
+    }
+
+    #[test]
+    fn relay_table_listing_scopes_to_current_schema() {
+        let sql = super::relay_list_tables_sql();
+        assert!(
+            sql.contains("n.nspname = current_schema()"),
+            "Relay table listing must scope to current_schema() to avoid listing other projects' schemas: {sql}"
+        );
     }
 }

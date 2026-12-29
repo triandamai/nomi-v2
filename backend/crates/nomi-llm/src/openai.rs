@@ -257,8 +257,10 @@ impl LlmProvider for OpenAiProvider {
         let stream = try_stream! {
             let mut next_index: usize = 0;
             let mut text_index: Option<usize> = None;
+            let mut thinking_index: Option<usize> = None;
             let mut tool_index_map: BTreeMap<u64, usize> = BTreeMap::new();
             let mut open_indices: Vec<usize> = Vec::new();
+            let mut saw_tool_calls = false;
             let mut stop_reason = StopReason::Other("unknown".to_string());
             let mut input_tokens: u32 = 0;
             let mut cached_input_tokens: u32 = 0;
@@ -271,6 +273,12 @@ impl LlmProvider for OpenAiProvider {
                 };
 
                 if event.data == "[DONE]" {
+                    for index in open_indices.drain(..) {
+                        yield StreamEvent::ContentBlockDone { index };
+                    }
+                    if saw_tool_calls && stop_reason != StopReason::MaxTokens {
+                        stop_reason = StopReason::ToolUse;
+                    }
                     if cached_input_tokens > 0 {
                         yield StreamEvent::CacheUsage { cached_input_tokens };
                     }
@@ -294,6 +302,24 @@ impl LlmProvider for OpenAiProvider {
                     continue;
                 };
 
+                if let Some(text) = choice
+                    .get("delta")
+                    .and_then(|d| d.get("reasoning").or_else(|| d.get("reasoning_content")))
+                    .and_then(|c| c.as_str())
+                {
+                    let is_first = thinking_index.is_none();
+                    let index = *thinking_index.get_or_insert_with(|| {
+                        let idx = next_index;
+                        next_index += 1;
+                        open_indices.push(idx);
+                        idx
+                    });
+                    if is_first {
+                        yield StreamEvent::ContentBlockStart { index, block: PartialBlock::Thinking };
+                    }
+                    yield StreamEvent::ThinkingDelta { index, text: text.to_string() };
+                }
+
                 if let Some(text) = choice.get("delta").and_then(|d| d.get("content")).and_then(|c| c.as_str()) {
                     let is_first = text_index.is_none();
                     let index = *text_index.get_or_insert_with(|| {
@@ -310,6 +336,7 @@ impl LlmProvider for OpenAiProvider {
 
                 if let Some(tool_calls) = choice.get("delta").and_then(|d| d.get("tool_calls")).and_then(|t| t.as_array()) {
                     for tc in tool_calls {
+                        saw_tool_calls = true;
                         let raw_index = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
                         let is_new = !tool_index_map.contains_key(&raw_index);
                         let index = *tool_index_map.entry(raw_index).or_insert_with(|| {
@@ -339,6 +366,7 @@ impl LlmProvider for OpenAiProvider {
 
                 if let Some(finish_reason) = choice.get("finish_reason").and_then(|f| f.as_str()) {
                     stop_reason = match finish_reason {
+                        "stop" if saw_tool_calls => StopReason::ToolUse,
                         "stop" => StopReason::EndTurn,
                         "tool_calls" => StopReason::ToolUse,
                         "length" => StopReason::MaxTokens,

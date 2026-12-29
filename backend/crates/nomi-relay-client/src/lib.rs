@@ -24,6 +24,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 /// How much of an unparseable answer is kept for the error.
 const MAX_RAW_ERROR_CHARS: usize = 300;
+/// Said for an error page: whatever is in front of Relay wrote it, because Relay didn't answer.
+const NOT_ANSWERING: &str = "the backend isn't answering. Try again in a few minutes";
 
 /// How Nomi reaches Relay, from the server's environment.
 #[derive(Debug, Clone)]
@@ -80,7 +82,14 @@ fn unwrap_envelope(status: u16, body: &str) -> Result<Value, RelayError> {
         .and_then(|e| e.get("message"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .unwrap_or_else(|| body.chars().take(MAX_RAW_ERROR_CHARS).collect());
+        .unwrap_or_else(|| {
+            let raw: String = body.chars().take(MAX_RAW_ERROR_CHARS).collect();
+            if !raw.trim_start().starts_with('<') {
+                return raw;
+            }
+            tracing::warn!(status, page = %raw, "an error page came back instead of Relay's answer");
+            NOT_ANSWERING.to_string()
+        });
     match status {
         200..=299 => Ok(parsed.get("data").cloned().unwrap_or(parsed)),
         401 | 403 => Err(RelayError::Unauthorized(message)),
@@ -275,6 +284,18 @@ mod tests {
 
     fn envelope(data: serde_json::Value) -> ResponseTemplate {
         ResponseTemplate::new(200).set_body_json(json!({ "data": data, "error": null }))
+    }
+
+    #[test]
+    fn an_error_page_from_in_front_of_relay_is_never_shown() {
+        let page = "\n<!DOCTYPE html>\n<html lang=\"en\"><head><title>503 Temporarily unavailable</title></head></html>";
+        for status in [404, 502, 503] {
+            let said = unwrap_envelope(status, page).unwrap_err().to_string();
+            assert!(!said.contains('<') && !said.contains("503"), "{said}");
+            assert!(said.contains("Try again in a few minutes"), "{said}");
+        }
+        assert!(matches!(unwrap_envelope(503, page), Err(RelayError::Unavailable(_))));
+        assert_eq!(unwrap_envelope(503, "database is starting"), Err(RelayError::Unavailable("database is starting".to_string())));
     }
 
     #[test]
