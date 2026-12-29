@@ -5,18 +5,16 @@ pub mod board_edits;
 pub mod directions_engine;
 pub mod first_set;
 pub mod fonts;
-pub mod for_code;
+pub mod formats;
 pub mod handoff;
 pub mod icons;
 pub mod library;
 pub mod live_drawing;
 pub mod palette_swap;
-pub mod reading;
 pub mod references;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
-pub mod taste_lint;
 pub mod tools;
 pub mod verifier;
 
@@ -232,9 +230,6 @@ impl SubAgent for DesignAgent {
         Some(format!("Use {} on {}", text("tool")?, text("server")?))
     }
 
-    /// The rules for the steps this chat has reached (`stage_rules`), then the chat's newest design
-    /// brief, when Rena saved one, the directions already proposed, the preview built last, the
-    /// feedback still waiting on a new version and what the person approved.
     async fn domain_context(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -273,8 +268,7 @@ impl SubAgent for DesignAgent {
         let reference_rules =
             has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
         let first_set = directions.is_none() && newest.is_none();
-        let guides = first_set.then(|| first_set::guides().to_string());
-        let start = if first_set { first_set::start(&mut **conn, session_id, !has_references).await } else { None };
+        let start = if first_set { first_set::start(&mut **conn, session_id).await } else { None };
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
             let last_user = messages
                 .iter()
@@ -287,11 +281,11 @@ impl SubAgent for DesignAgent {
                     })
                 })
                 .unwrap_or_default();
-            let look_first = if has_references { "search sora-refs as described above" } else { "start from the guides and Taste Cards you are given" };
+            let look_first = if has_references { "search sora-refs as described above, " } else { "" };
             is_specific_design_prompt(last_user).then(|| {
                 format!(
                     "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
-                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}, \
+                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}\
                      and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
                 )
             })
@@ -314,7 +308,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, reference_rules, guides, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(formats::all()), rules, reference_rules, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -335,7 +329,6 @@ impl SubAgent for DesignAgent {
         true
     }
 
-    /// Recalls verified design craft fixes and per-user taste wins (`design_memory_lessons`).
     fn uses_design_memory(&self) -> bool {
         true
     }
@@ -449,7 +442,7 @@ mod tests {
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
         let sora = DesignAgent::new();
         let names: Vec<String> = sora.tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert_eq!(names, [tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
         assert!(!sora.tool_needs_approval(tools::GENERATE_VISUAL_DIRECTIONS), "visual direction exploration needs no approval card");
         assert!(!sora.tool_needs_approval(tools::BROWSE_REFERENCE), "SSRF-safe read-only reference inspection needs no approval card");
         assert!(sora.uses_design_memory(), "Sora recalls verified design RAG memory");
@@ -474,40 +467,16 @@ mod tests {
     }
 
     #[test]
-    fn sora_reads_her_design_library_without_asking() {
-        let sora = DesignAgent::new();
-        assert!(!sora.tool_needs_approval(tools::READ_DESIGN_SKILL), "reading her own library changes nothing");
-        let tool = sora.tools().into_iter().find(|t| t.name == tools::READ_DESIGN_SKILL).unwrap();
-        assert!(tool.description.contains(&library::tool_index()), "the tool lists the areas and the skills to start with");
-        assert!(tool.input_schema["properties"]["reference"].is_object(), "she can read one reference of a skill");
-    }
-
-    #[test]
-    fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
+    fn sora_starts_from_an_idea_and_checks_what_she_drew() {
         let core = DesignAgent::new().system_prompt();
-        assert!(core.contains("read_design_skill") && core.contains("sora-taste, sora-craft") && core.contains("styles-index"), "{core}");
         assert!(core.contains("its idea in one sentence"), "each direction starts from an idea: {core}");
-        for said in ["read_design_skill", "pen-format", "sora-taste", "sora-craft", "sora-critique", "screenshot_preview"] {
-            assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
-        }
-        assert!(DESIGN_PREVIEW_RULES.contains("sora-taste wins"), "where the guides differ, her taste guide decides");
-        assert!(DESIGN_MEDIA_RULES.contains("sora-taste"), "decks, videos and posters follow it too");
-    }
-
-    #[test]
-    fn each_stage_points_sora_at_the_skills_it_needs() {
-        for said in ["sora-craft", "sora-critique"] {
-            assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
-        }
-        assert!(DESIGN_CHANGE_RULES.contains("brand-extract"), "a reference the person sends goes through brand-extract");
-        assert!(DESIGN_HANDOFF_RULES.contains("starter-systems"), "the handoff aligns tokens with starter-systems");
-        assert!(DESIGN_HANDOFF_RULES.contains("components-handoff"), "the handoff aligns components with components-handoff");
+        assert!(DESIGN_PREVIEW_RULES.contains("screenshot_preview"), "she looks at what she drew");
     }
 
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
         let rules = DESIGN_MEDIA_RULES;
-        for said in ["kind", "deck", "decks-html-ppt", "decks-storytelling", "video", "video-composition", "video-motion-craft", "__nomiSeek", "@keyframes", "visual-assets", "image-art-direction"] {
+        for said in ["kind", "deck", "video", "poster", "__nomiSeek", "@keyframes"] {
             assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");
@@ -524,14 +493,6 @@ mod tests {
     fn sora_also_reads_the_persons_own_skills_that_fit() {
         let core = DesignAgent::new().system_prompt();
         assert!(core.contains("read_skill"), "a person's own skills for her are read too: {core}");
-    }
-
-    #[test]
-    fn the_old_bans_are_gone_so_taste_decides() {
-        for ban in ["no gradient text", "no glowing dots", "no emoji as icons", "no coloured stripe", "no uppercase eyebrow", "no three identical feature cards"] {
-            assert!(!DESIGN_PREVIEW_RULES.contains(ban), "{ban:?} is Taste's call now");
-            assert!(!DESIGN_SYSTEM_PROMPT.contains(ban), "{ban:?} is Taste's call now");
-        }
     }
 
     #[test]

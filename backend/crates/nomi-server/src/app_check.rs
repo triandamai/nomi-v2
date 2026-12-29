@@ -260,6 +260,7 @@ fn layout_problems(layout: &Layout, on: Viewport, already: &[&Layout], when: &st
         (LayoutFault::OffTheBottom, new(|seen| &seen.off_the_bottom)),
         (LayoutFault::CutName, new(|seen| &seen.cut_names)),
         (LayoutFault::WithoutWords, new(|seen| &seen.without_words)),
+        (LayoutFault::WeakText, new(|seen| &seen.weak_text)),
     ];
     let covered = Some(new(|seen| &seen.covered)).filter(|what| !what.is_empty()).map(|what| PageProblem::Covered { on, what });
     let badly_placed = faults.into_iter().filter(|(_, what)| !what.is_empty()).map(|(fault, what)| PageProblem::Layout { fault, on, what });

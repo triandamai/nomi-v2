@@ -10,10 +10,8 @@ use nomi_agent_core::ToolMedia;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use crate::library::{closest_reference, taste_card, Mode, Reference};
+use crate::formats::CANVAS;
 use crate::live_drawing::{LiveArtboard, LiveUpdates};
-use crate::render::{canonical_hex6, variable_colours, DEFAULT_PURPLES};
-use crate::taste_lint::idea_note;
 use crate::tools::{apply_pen_patch, picture_of};
 
 /// Artboard geometry preset based on what the user is building.
@@ -110,7 +108,6 @@ pub struct DirectionArtboardOutcome {
     pub fallback_reason: Option<String>,
     pub remaining_diagnostics: Vec<String>,
     pub self_healed_diagnostics: Vec<String>,
-    pub reference: Option<String>,
     pub looks: usize,
     pub timing: DirectionTiming,
 }
@@ -471,10 +468,6 @@ fn normalize_worker_document(
     obj.remove("variables");
     obj.insert("id".into(), json!(screen_id));
     obj.insert("name".into(), json!(artboard_name(slot, dir)));
-    match (&dir.idea, screen_type) {
-        (Some(idea), ScreenType::Landing) => obj.insert("context".into(), json!(idea_note(idea))),
-        _ => obj.remove("context"),
-    };
     obj.insert("x".into(), json!(x));
     obj.insert("y".into(), json!(0));
     if !obj.contains_key("width") {
@@ -483,7 +476,6 @@ fn normalize_worker_document(
     if !obj.contains_key("height") {
         obj.insert("height".into(), json!(h));
     }
-    say_which_purples_were_chosen(&mut vars, dir, &prefix);
     Some((frame, vars))
 }
 
@@ -491,24 +483,9 @@ fn audit_single_artboard(frame: &Value, vars: &Map<String, Value>) -> Vec<String
     measured_problems(&single_artboard_file(frame, vars).content)
 }
 
-fn say_which_purples_were_chosen(vars: &mut Map<String, Value>, dir: &Direction, prefix: &str) {
-    for colour in &dir.palette {
-        let Some(hex) = canonical_hex6(&colour.hex).filter(|hex| DEFAULT_PURPLES.contains(&hex.as_str())) else { continue };
-        if !vars.values().any(|variable| variable_colours(variable).contains(&hex)) {
-            vars.insert(format!("{prefix}chosen-{}", hex.trim_start_matches('#')), json!({"type": "color", "value": hex}));
-        }
-        let reason = idea_note(&format!("{}, a colour of this direction", colour.name));
-        for variable in vars.values_mut().filter(|variable| variable_colours(variable).contains(&hex)) {
-            variable["context"] = json!(reason);
-        }
-    }
-}
-
 pub fn measured_problems(pen: &str) -> Vec<String> {
     let files = [(PEN_ENTRY, pen)];
-    let mut diagnostics = crate::render::render_pen_screenshot(&files, None, None).map(|shot| [shot.diagnostics, shot.balance].concat()).unwrap_or_default();
-    diagnostics.extend(crate::taste_lint::diagnostics(&files));
-    diagnostics
+    crate::render::render_pen_screenshot(&files, None, None).map(|shot| [shot.diagnostics, shot.balance].concat()).unwrap_or_default()
 }
 
 fn hugs_width(node: &Value) -> bool {
@@ -560,27 +537,6 @@ fn needs_a_new_photo(diagnostic: &str) -> bool {
     diagnostic.starts_with(crate::render::MISSING_PHOTOS)
 }
 
-const LOOKING_TASTE_SECTIONS: [&str; 2] = ["The last 20%", "Ready to send"];
-const WORKER_CRAFT_SECTIONS: [&str; 2] = ["Choose the Mode First", "Anti-Slop Bans & Interface Precision"];
-
-fn guide(topic: &str) -> String {
-    crate::library::read_design_skill(&json!({"topic": topic})).unwrap_or_default().trim().to_string()
-}
-
-fn pen_guide() -> String {
-    guide("pen-format")
-}
-
-fn craft_rules() -> String {
-    sections_of("sora-craft", &WORKER_CRAFT_SECTIONS)
-}
-
-fn sections_of(topic: &str, titles: &[&str]) -> String {
-    let guide = guide(topic);
-    let sections: Vec<String> = guide.split("\n## ").filter(|s| titles.iter().any(|title| s.lines().next().is_some_and(|heading| heading.contains(title)))).map(|section| format!("## {}", section.trim())).collect();
-    sections.join("\n\n")
-}
-
 fn idea_line(dir: &Direction) -> String {
     dir.idea.as_ref().map(|idea| format!("Idea: {idea}\n")).unwrap_or_default()
 }
@@ -603,32 +559,22 @@ fn build_worker_prompts(
     screen_type: ScreenType,
     shared_copy: &Value,
     photos: &[&str],
-    taste_excerpt: Option<&str>,
     rag_memory: Option<&str>,
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
-    let (pen_guide, taste_guide, craft_rules) = (pen_guide(), guide("sora-taste"), craft_rules());
 
     let mut system = format!(
         "You are one of 3 parallel visual design workers for Nomi Sora.\n\
          Output ONLY one valid OpenPencil `.pen` JSON object (`{{\"version\":\"1.0\",\"variables\":{{...}},\"children\":[{{...}}]}}`) \
          with a SINGLE top-level frame of {w}x{h}px. No prose, no markdown fences.\n\
-         Build the whole artboard on the direction's idea, with its fonts and colours. Use a crisp hierarchy, tabular-nums for metrics, \
-         zero placeholder lorem ipsum, and zero overlapping elements.\n\
-         For public pages, make the offer and next step obvious within 3 seconds in the first screen; \
-         for dashboards/apps, stay task-first with real work areas and zero marketing hero fluff.\n\n\
+         Draw the whole artboard on the direction's idea, with its colours and fonts, and with the copy and photos you are given. \
+         You have no tools and draw this one artboard only: skip any step below that calls a tool.\n\n\
          ## Layout contract\n\
          - Paragraphs and headlines: `\"textGrowth\":\"fixed-width\"` with `\"width\":\"fill_container\"`, inside a `\"layout\":\"vertical\"` frame.\n\
          - Button, pill, badge and nav labels: `\"width\":\"fit_content\"` and no `textGrowth`, or the label collapses to one letter per line.\n\
-         - Set space with the parent's `gap` and `padding`, taking each value from the steps in \"Space by relationship\" below; a row of text-only links takes `24`.\n\
+         - Set space with the parent's `gap` and `padding`.\n\
          - Leave `height` off text and off frames that hold text, so they grow with it.\n\n\
-         ## Craft Rules\n\
-         These are the rules Sora works by. You have no tools and draw this one artboard only: use only the photos and copy given to you, \
-         skip any step that calls a tool, and leave out section counts and motion. Colours and fonts come from the direction. \
-         Where Sora's Taste and a rule after it differ, Sora's Taste wins.\n\n\
-         {taste_guide}\n\n\
-         {craft_rules}\n\n\
-         ## OpenPencil Format Reference\n{pen_guide}"
+         ## OpenPencil Format Reference\n{CANVAS}"
     );
     if let Some(mem) = rag_memory.filter(|s| !s.trim().is_empty()) {
         system.push_str("\n\n");
@@ -660,25 +606,20 @@ fn build_worker_prompts(
         let role = if n == 0 { "hero image" } else { "supporting photo" };
         user.push_str(&format!("\nUse {role} `{img}` via `{{\"type\":\"image\",\"src\":\"{img}\",\"scaleMode\":\"fill\"}}`.\n"));
     }
-    if let Some(taste) = taste_excerpt {
-        let clipped: String = taste.chars().take(TASTE_CARD_CHARS).collect();
-        user.push_str(&format!("\n## Taste Card Reference\n{clipped}\n"));
-    }
     (system, user)
 }
 
 pub const MOST_LOOKS: usize = 2;
 
-const TASTE_CARD_CHARS: usize = 4_000;
 const DARK_PAPER: f32 = 0.18;
 
 const REPAIR_TASK: &str = "You repair one `.pen` artboard for Nomi Sora. Change only what the listed problems need and leave the rest of the design alone.";
 
 pub const LOOKING_TASK: &str = "You are Nomi Sora, looking at the picture of one artboard you just drew. Judge the picture, not the code. \
-     Look for what the person would notice: half-empty screens, cards stretched past their content, text cut off, wrapped badly or overlapping, uneven edges and gaps, \
-     weak contrast, a missing or badly cropped photo, a headline or main button that doesn't stand out, an idea that doesn't read at once, and anything that breaks the direction's palette, type or layout. \
-     Fix what is wrong and leave the rest alone; never restyle a design that already works. \
-     When the picture looks right and no problem is listed, or you can't see the picture and no problem is listed, reply `{\"ops\":[]}`.";
+     Look for what is broken: text that is cut off, wrapped badly, overlapping or too faint to read, a photo that is missing or badly cropped, \
+     a part of the screen that isn't finished, and anything that isn't in the direction's colours, fonts or layout. \
+     Fix what is broken and leave the rest alone; never restyle a design that already works. \
+     When nothing is broken and no problem is listed, or you can't see the picture and no problem is listed, reply `{\"ops\":[]}`.";
 
 const EDIT_FORMAT: &str = "Reply with ONLY one JSON object: `{\"ops\":[...]}`. No prose, no markdown fences, and never the whole document. Each op is one of:\n\
      - `{\"op\":\"update\",\"id\":\"<node id>\",\"props\":{...}}` merges properties into a node; null removes one.\n\
@@ -708,10 +649,6 @@ fn edited_artboard((frame, vars): &Artboard, ops: &[Value], slot: usize) -> Opti
     if !stays_in_place {
         return None;
     }
-    match frame.get("context") {
-        Some(context) => edited["context"] = context.clone(),
-        None => drop(edited.as_object_mut()?.remove("context")),
-    }
     settle_row_labels(&mut edited);
     give_elements_their_own_ids(&mut edited, &slot_prefix(slot));
     Some((edited, doc.get("variables")?.as_object()?.clone()))
@@ -724,7 +661,7 @@ async fn repaired_artboard(
     to_fix: &[String],
     (slot, dir, screen_type): (usize, &Direction, ScreenType),
 ) -> Option<Artboard> {
-    let system = format!("{REPAIR_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let system = format!("{REPAIR_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{CANVAS}");
     let prompt = format!(
         "Your previous `.pen` draft triggered these layout/contrast diagnostics:\n- {}\n\n## Draft\n{}",
         to_fix.join("\n- "),
@@ -739,8 +676,7 @@ async fn repaired_artboard(
 }
 
 pub fn looking_prompts(dir: &Direction, screen_type: ScreenType, artboard: &str, measured_problems: &[String]) -> (String, String) {
-    let finishing_rules = sections_of("sora-taste", &LOOKING_TASTE_SECTIONS);
-    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n{finishing_rules}\n\n## OpenPencil Format Reference\n{}", pen_guide());
+    let system = format!("{LOOKING_TASK}\n{EDIT_FORMAT}\n\n## OpenPencil Format Reference\n{CANVAS}");
     let palette: Vec<String> = dir.palette.iter().map(|c| format!("{}={}", c.name, c.hex)).collect();
     let problems = match measured_problems {
         [] => "none".to_string(),
@@ -798,7 +734,6 @@ pub struct DirectionsJob<'a> {
     pub hero_image: Option<&'a str>,
     pub photos: &'a [Vec<String>],
     pub inline_pens: &'a [Option<Value>],
-    pub taste_slugs: &'a [Option<String>],
     pub moodboards: &'a [String],
     pub rag_memory: Option<&'a str>,
     pub live: Option<&'a LiveUpdates>,
@@ -815,59 +750,32 @@ impl<'a> DirectionsJob<'a> {
     fn moodboard(&self, slot: usize) -> Option<&'a str> {
         self.moodboards.get(slot).map(String::as_str)
     }
-
-    fn references(&self) -> Vec<Option<&'static Reference>> {
-        let named: Vec<Option<&'static Reference>> =
-            (0..self.directions.len()).map(|slot| self.taste_slugs.get(slot).and_then(|slug| slug.as_deref()).and_then(taste_card)).collect();
-        let mut used: Vec<&str> = named.iter().flatten().map(|card| card.name).collect();
-        named
-            .iter()
-            .zip(self.directions)
-            .enumerate()
-            .map(|(slot, (named, dir))| {
-                if self.moodboard(slot).is_some() {
-                    return None;
-                }
-                named.or_else(|| {
-                    let paper_is_dark = dir.palette.first().and_then(|paper| hex_luminance(&paper.hex)).is_some_and(|luminance| luminance < DARK_PAPER);
-                    let mode = if paper_is_dark { Mode::Dark } else { Mode::Light };
-                    let mood = format!("{} {} {}", dir.name, dir.summary, dir.layout);
-                    let found = closest_reference(&self.shared_copy.to_string(), &mood, mode, &used);
-                    used.extend(found.map(|card| card.name));
-                    found
-                })
-            })
-            .collect()
-    }
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DrawingBrief {
     pub direction_id: String,
-    pub reference: Option<String>,
     pub system: String,
     pub prompt: String,
 }
 
 pub fn drawing_briefs(job: DirectionsJob<'_>) -> Vec<DrawingBrief> {
-    job.references()
-        .into_iter()
+    job.directions
+        .iter()
         .enumerate()
-        .map(|(slot, reference)| {
-            let dir = &job.directions[slot];
-            let card = reference.map(|card| card.text);
-            let (system, mut prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), card, job.rag_memory);
+        .map(|(slot, dir)| {
+            let (system, mut prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), job.rag_memory);
             if let Some(moodboard) = job.moodboard(slot) {
                 prompt.push_str(moodboard);
             }
-            DrawingBrief { direction_id: dir.id.clone(), reference: reference.map(|card| card.name.to_string()), system, prompt }
+            DrawingBrief { direction_id: dir.id.clone(), system, prompt }
         })
         .collect()
 }
 
 async fn draw_direction(worker: &dyn DirectionWorker, job: DirectionsJob<'_>, slot: usize, brief: DrawingBrief) -> DirectionArtboardOutcome {
     let DirectionsJob { session_id, user_id, screen_type, shared_copy, .. } = job;
-    let DrawingBrief { reference, system, prompt: user, .. } = brief;
+    let DrawingBrief { system, prompt: user, .. } = brief;
     let dir = &job.directions[slot];
     let photos = job.photos_for(slot);
     let outcome = |(frame, variables): Artboard| DirectionArtboardOutcome {
@@ -880,7 +788,6 @@ async fn draw_direction(worker: &dyn DirectionWorker, job: DirectionsJob<'_>, sl
         fallback_reason: None,
         remaining_diagnostics: Vec::new(),
         self_healed_diagnostics: Vec::new(),
-        reference: None,
         looks: 0,
         timing: DirectionTiming::default(),
     };
@@ -914,8 +821,6 @@ async fn draw_direction(worker: &dyn DirectionWorker, job: DirectionsJob<'_>, sl
             return DirectionArtboardOutcome { used_fallback: true, fallback_reason: Some(reason), timing, ..outcome(template) };
         }
     };
-    let outcome = |artboard: Artboard| DirectionArtboardOutcome { reference: reference.clone(), ..outcome(artboard) };
-
     let draft_diagnostics = audit_single_artboard(&draft.0, &draft.1);
     let has_photo_to_use = !photos.is_empty();
     let fixable = |diags: &[String]| -> Vec<String> {
@@ -1018,10 +923,9 @@ pub async fn generate_parallel_directions_canvas(
     shared_copy: &Value,
     hero_image: Option<&str>,
     inline_pens: &[Option<Value>],
-    taste_slugs: &[Option<String>],
     rag_memory: Option<&str>,
 ) -> MergedDirectionsCanvas {
-    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, taste_slugs, moodboards: &[], rag_memory, live: None };
+    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, moodboards: &[], rag_memory, live: None };
     let mut outcomes: Vec<DirectionArtboardOutcome> = draw_directions(worker, job).collect().await;
     outcomes.sort_by_key(|outcome| outcome.index);
     let canvas_pen = side_by_side_canvas(directions, screen_type, &outcomes);
@@ -1104,7 +1008,6 @@ mod tests {
             ScreenType::WebApp,
             &copy,
             None,
-            &[],
             &[],
             None,
         )
@@ -1245,7 +1148,6 @@ mod tests {
             &copy,
             Some("_images/kopi-hero.jpg"),
             &[None, None, Some(inline_doc)],
-            &[Some("linear".into()), None, None],
             Some("Maintain strong ink contrast on light surfaces."),
         )
         .await;
@@ -1264,19 +1166,12 @@ mod tests {
     }
 
     #[test]
-    fn fallback_artboard_omits_eyebrow_and_worker_prompt_includes_taste_26_rules() {
+    fn a_fallback_artboard_has_no_eyebrow() {
         let dirs = sample_directions();
         let copy = json!({"brand": "Kopi Pagi", "headline": "Single-origin morning brew", "primary_cta": "Order Now"});
         let (frame, _) = build_fallback_artboard(0, &dirs[0], ScreenType::Landing, &copy, None);
         let serialized = serde_json::to_string(&frame).unwrap();
-        assert!(!serialized.contains("design-1-eyebrow"), "fallback artboard must not emit banned eyebrow nodes");
-
-        let (system, _) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &[], None, None);
-        assert!(
-            system.contains("3 seconds") || system.contains("three seconds"),
-            "worker prompt carries Taste 2.6 3-second opening rule"
-        );
-        assert!(system.contains("eyebrows"), "worker prompt carries Taste 2.6 anti-slop bans");
+        assert!(!serialized.contains("design-1-eyebrow"), "{serialized}");
     }
 
     #[test]
@@ -1299,10 +1194,10 @@ mod tests {
         let bad_str = serde_json::to_string(&bad).unwrap();
         assert!(!bad_str.contains("design-1-media"), "rejects traversal path: {bad_str}");
 
-        let (_, worker_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/kopi.jpg"], None, None);
+        let (_, worker_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/kopi.jpg"], None);
         assert!(worker_prompt.contains(r#""src":"_images/kopi.jpg""#), "worker prompt uses canonical src key: {worker_prompt}");
 
-        let (_, bad_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/../secret.png"], None, None);
+        let (_, bad_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/../secret.png"], None);
         assert!(!bad_prompt.contains("secret.png"), "worker prompt rejects traversal path: {bad_prompt}");
     }
 
@@ -1375,30 +1270,16 @@ mod tests {
 
     async fn one_direction(worker: &dyn DirectionWorker) -> DirectionArtboardOutcome {
         let copy = json!({"brand": "Prezip", "headline": "Kaos santai, dibuat dengan jujur", "primary_cta": "Shop di Shopify"});
-        generate_parallel_directions_canvas(worker, Uuid::nil(), Uuid::nil(), &sample_directions()[..1], ScreenType::WebApp, &copy, None, &[], &[], None)
+        generate_parallel_directions_canvas(worker, Uuid::nil(), Uuid::nil(), &sample_directions()[..1], ScreenType::WebApp, &copy, None, &[], None)
             .await
             .outcomes
             .remove(0)
     }
 
     #[test]
-    fn a_worker_reads_the_whole_canvas_guide() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
-        let guide = crate::library::read_design_skill(&json!({"topic": "pen-format"})).unwrap();
-        assert!(guide.contains("## Text") && guide.contains("## Limits"), "the guide has the sections this test looks for");
-        assert!(system.contains(guide.trim()), "no section of the canvas guide is cut from the worker's prompt");
-    }
-
-    #[test]
-    fn a_worker_follows_the_craft_guide_as_it_is_written_today() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
-        let guide = crate::library::read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
-        let section = |heading: &str| guide.split("\n## ").find(|s| s.lines().next().is_some_and(|line| line.contains(heading))).unwrap_or_else(|| panic!("the guide has a section {heading:?}")).trim();
-        assert!(system.contains(section("Choose the Mode First")), "the worker knows what each kind of screen needs");
-        assert!(system.contains(section("Anti-Slop Bans")), "the worker knows the craft rules");
-        assert!(section("Anti-Slop Bans").contains("Photography over vector clipart"));
-        assert!(!system.contains("White Link Blue"), "the palette comes from the direction, not from the guide's table");
-        assert!(system.contains("You have no tools"), "the worker isn't left trying to call the tools the guide mentions");
+    fn a_worker_is_given_the_whole_canvas_format() {
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
+        assert!(system.contains(CANVAS), "no section of the canvas format is cut from the worker's prompt");
     }
 
     fn direction_with_an_idea() -> Direction {
@@ -1406,78 +1287,17 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_draws_with_the_whole_taste_guide_and_the_directions_idea() {
-        let (system, user) = build_worker_prompts(0, &direction_with_an_idea(), ScreenType::Landing, &json!({}), &[], None, None);
-        let guide = crate::library::read_design_skill(&json!({"topic": "sora-taste"})).unwrap();
-        assert!(system.contains(guide.trim()));
+    fn a_worker_draws_on_the_directions_idea() {
+        let (_, user) = build_worker_prompts(0, &direction_with_an_idea(), ScreenType::Landing, &json!({}), &[], None);
         assert!(user.contains("Idea: The oven is the clock of the street."), "{user}");
-        let (_, without) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
+        let (_, without) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
         assert!(!without.contains("Idea:"), "{without}");
     }
 
     #[test]
-    fn a_worker_isnt_told_two_different_things_about_a_look() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
-        for ban in ["Zero eyebrows above headings", "zero identical 3-card feature trios"] {
-            assert!(!system.contains(ban), "{ban:?} has no room for a reason");
-        }
-    }
-
-    #[test]
-    fn looking_checks_the_idea_and_the_finishing_rules() {
-        let (system, user) = looking_prompts(&direction_with_an_idea(), ScreenType::Landing, "{}", &[]);
-        let guide = crate::library::read_design_skill(&json!({"topic": "sora-taste"})).unwrap();
-        for heading in ["The last 20%", "Ready to send"] {
-            let section = guide.split("\n## ").find(|s| s.starts_with(heading)).unwrap_or_else(|| panic!("the guide has {heading:?}"));
-            assert!(system.contains(section.trim()), "she looks with {heading:?}");
-        }
+    fn looking_is_told_the_directions_idea() {
+        let (_, user) = looking_prompts(&direction_with_an_idea(), ScreenType::Landing, "{}", &[]);
         assert!(user.contains("Idea: The oven is the clock of the street."), "{user}");
-    }
-
-    #[test]
-    fn a_landing_page_carries_its_idea_and_an_app_screen_is_held_to_the_app_checks() {
-        let raw = json!({"type": "frame", "fill": "#0B1F4B", "children": []});
-        let drawn = |dir: &Direction, screen_type| normalize_worker_document(raw.clone(), 0, dir, screen_type).unwrap().0;
-        assert_eq!(drawn(&direction_with_an_idea(), ScreenType::Landing)["context"], "idea: The oven is the clock of the street.");
-        for screen_type in [ScreenType::WebApp, ScreenType::Mobile] {
-            assert!(drawn(&direction_with_an_idea(), screen_type).get("context").is_none());
-        }
-        assert!(drawn(&sample_directions()[0], ScreenType::Landing).get("context").is_none(), "no idea, no excuse");
-    }
-
-    #[test]
-    fn a_directions_own_colour_is_never_called_a_cliche_even_after_the_design_is_saved() {
-        let purple_button = |fill: &str, variables: Value| {
-            json!({"version": "1.0", "variables": variables, "children": [{
-                "type": "frame", "layout": "vertical", "fill": "#FFFFFF",
-                "children": [{"id": "main-button", "type": "frame", "width": 200, "height": 48, "fill": fill}]
-            }]})
-        };
-        let cliches = |raw: Value, dir: &Direction| {
-            let (frame, vars) = normalize_worker_document(raw, 0, dir, ScreenType::WebApp).unwrap();
-            let saved = single_artboard_file(&frame, &vars).content;
-            measured_problems(&saved).into_iter().filter(|d| d.contains("Taste (palette)")).count()
-        };
-        let nobody_chose_it = sample_directions().remove(0);
-        let mut chosen = nobody_chose_it.clone();
-        chosen.palette.push(Colour { name: "Brand".into(), hex: "#6366f1".into() });
-        for (fill, variables) in [("$brand", json!({"brand": {"type": "color", "value": "#6366F1"}})), ("#6366F1", json!({}))] {
-            assert_eq!(cliches(purple_button(fill, variables.clone()), &nobody_chose_it), 1, "{fill}");
-            assert_eq!(cliches(purple_button(fill, variables), &chosen), 0, "{fill}");
-        }
-    }
-
-    #[test]
-    fn a_later_edit_cannot_change_which_checks_a_screen_is_held_to() {
-        let draft = |dir: &Direction, screen_type| normalize_worker_document(json!({"type": "frame", "fill": "#FFFFFF", "children": []}), 0, dir, screen_type).unwrap();
-        let edited = |artboard: &Artboard, context: Value| {
-            let ops = [json!({"op": "update", "id": "design-1", "props": {"context": context, "gap": 24}})];
-            edited_artboard(artboard, &ops, 0).unwrap().0
-        };
-        let app = edited(&draft(&direction_with_an_idea(), ScreenType::WebApp), json!("idea: neon because it glows"));
-        assert!(app.get("context").is_none() && app["gap"] == 24, "{app}");
-        let landing = edited(&draft(&direction_with_an_idea(), ScreenType::Landing), Value::Null);
-        assert_eq!(landing["context"], "idea: The oven is the clock of the street.");
     }
 
     #[tokio::test]
@@ -1494,7 +1314,6 @@ mod tests {
             hero_image: Some("_images/bersama.jpg"),
             photos: &photos,
             inline_pens: &[],
-            taste_slugs: &[],
             moodboards: &[],
             rag_memory: None,
             live: None,
@@ -1511,46 +1330,25 @@ mod tests {
     }
 
     #[test]
-    fn a_draft_is_held_to_the_same_checks_as_in_the_lab() {
-        let shape = |n: u32| json!({"id": format!("shape-{n}"), "type": "ellipse", "width": 40, "height": 40, "fill": "#6F4E37"});
+    fn a_draft_is_checked_for_faint_text_and_missing_photos() {
+        let line = |id: &str, content: &str, fill: &str| json!({"id": id, "type": "text", "content": content, "fontSize": 16, "fill": fill});
         let frame = json!({
             "id": "design-1", "name": "Design 1", "type": "frame", "layout": "vertical", "x": 0, "y": 0, "width": 1280, "height": 900, "fill": "#FFFFFF",
-            "children": [
-                {"id": "note", "type": "text", "content": "Contoh data penjualan", "fontSize": 16, "fill": "#111827"},
-                {"id": "product-photo", "type": "frame", "width": 320, "height": 240, "fill": "#F4F4F5", "children": [shape(1), shape(2), shape(3)]}
-            ]
+            "children": [line("note", "Contoh data penjualan", "#E5E7EB"), line("cup", "Foto · Es kopi", "#111827"), line("room", "Foto · Ruang", "#111827")]
         });
         let found = audit_single_artboard(&frame, &Map::new());
-        assert!(found.iter().any(|d| d.contains("note") && d.contains("contoh data")), "{found:?}");
-        let clipart = found.iter().find(|d| d.contains("product-photo")).unwrap_or_else(|| panic!("{found:?}"));
-        assert!(needs_a_new_photo(clipart), "it can only be fixed when there is a photo to use");
+        assert!(found.iter().any(|d| d.starts_with("Layout (contrast)") && d.contains("note")), "{found:?}");
+        assert!(found.iter().any(|d| needs_a_new_photo(d)), "it can only be fixed when there is a photo to use: {found:?}");
     }
 
     #[test]
     fn a_worker_is_told_how_text_and_labels_take_their_size() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
         let contract = system.split("## Layout contract").nth(1).expect("the prompt has a layout contract");
         let contract = contract.split("\n## ").next().unwrap();
         for said in ["fixed-width", "fill_container", "fit_content", "gap"] {
             assert!(contract.contains(said), "the layout contract covers {said:?}: {contract}");
         }
-    }
-
-    #[test]
-    fn a_worker_is_given_one_space_for_each_relationship() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
-        for step in [
-            "two parts of one fact `2`",
-            "one labels the other `4`",
-            "siblings in a group `8`",
-            "different groups `16`",
-            "different sections `24`",
-            "page regions `40`",
-            "card `16`, dialog `24`, large dialog `32`",
-        ] {
-            assert!(system.contains(step), "the worker is told {step:?}");
-        }
-        assert!(!system.contains(r#""gap": 12"#), "no rule asks for a space between the steps");
     }
 
     #[test]
@@ -1609,7 +1407,7 @@ mod tests {
         let worker = ScriptedWorker::new(vec![Ok(clean_artboard(&["Foto kaos harian", "Foto kaos oversize", "Kaos santai"]))]);
         let outcome = one_direction(&worker).await;
         assert_eq!(worker.prompts.lock().unwrap().len(), 1, "a worker can't make photos, so it isn't asked to: {:?}", outcome.remaining_diagnostics);
-        assert!(outcome.remaining_diagnostics.iter().any(|d| d.starts_with("Taste (imagery)")), "{:?}", outcome.remaining_diagnostics);
+        assert!(outcome.remaining_diagnostics.iter().any(|d| d.starts_with(crate::render::MISSING_PHOTOS)), "{:?}", outcome.remaining_diagnostics);
     }
 
     fn artboard_with_a_pale_line() -> String {
@@ -1733,7 +1531,6 @@ mod tests {
             hero_image: None,
             photos: &[],
             inline_pens: &[],
-            taste_slugs: &[],
             moodboards: &[],
             rag_memory: None,
             live: Some(&live),
@@ -1874,26 +1671,5 @@ mod tests {
         assert!(outcome.remaining_diagnostics.is_empty(), "{:?}", outcome.remaining_diagnostics);
     }
 
-    async fn references_used(slugs: &[Option<String>]) -> (Vec<Option<String>>, Vec<String>) {
-        let worker = ScriptedWorker::new((0..3).map(|_| Ok(clean_artboard(&["Kopi Pagi", "Rp 28.000"]))).collect());
-        let (dirs, copy) = (sample_directions(), json!({"brand": "Kopi Pagi", "headline": "Coffee roastery in Bandung"}));
-        let drawn = generate_parallel_directions_canvas(&worker, Uuid::nil(), Uuid::nil(), &dirs, ScreenType::Landing, &copy, None, &[], slugs, None).await;
-        let prompts = worker.prompts.lock().unwrap().clone();
-        (drawn.outcomes.into_iter().map(|outcome| outcome.reference).collect(), prompts)
-    }
 
-    #[tokio::test]
-    async fn every_direction_is_drawn_from_its_own_reference_even_when_none_was_named() {
-        let (used, prompts) = references_used(&[]).await;
-        let named: std::collections::HashSet<&String> = used.iter().flatten().collect();
-        assert_eq!(named.len(), 3, "three directions, three references: {used:?}");
-        assert!(prompts.iter().all(|p| p.contains("## Taste Card Reference")));
-    }
-
-    #[tokio::test]
-    async fn a_named_reference_is_kept_and_a_made_up_one_is_replaced() {
-        let (used, _) = references_used(&[Some("warm-cream-payment-rail".into()), Some("not-in-the-library".into())]).await;
-        assert_eq!(used[0].as_deref(), Some("warm-cream-payment-rail"));
-        assert!(used[1].as_deref().is_some_and(|slug| slug != "not-in-the-library"), "{used:?}");
-    }
 }

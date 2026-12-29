@@ -102,7 +102,6 @@ pub async fn use_connected(mcp: &dyn McpOps, user_id: Uuid, input: &Value) -> Re
     use_connected_with_media(mcp, user_id, input).await.map(|(text, _)| text)
 }
 
-/// `read_design_skill`: one skill from Sora's design library (`crate::library`).
 pub struct ReadDesignSkill;
 
 #[async_trait]
@@ -111,17 +110,15 @@ impl Tool for ReadDesignSkill {
         ToolDefinition {
             name: READ_DESIGN_SKILL.to_string(),
             description: format!(
-                "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), \
-                 the canvas format, styles and systems to offer as directions, the components Koda builds from and more. \
-                 Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may \
-                 name references: read one with reference. {}",
+                "Read one of your design skills. Read the one a step needs before you do it, and read it again when an \
+                 older read was trimmed. There are:\n{}",
                 crate::library::tool_index()
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "topic": {"type": "string", "description": "A skill's name, index:<area> for an area's skills, or index for the areas"},
-                    "reference": {"type": "string", "description": "One of the skill's references, by name"}
+                    "topic": {"type": "string", "description": "A skill's name, or index for all of them"},
+                    "reference": {"type": "string", "description": "One of the skill's references, by name, when it names any"}
                 },
                 "required": ["topic"]
             }),
@@ -133,7 +130,7 @@ impl Tool for ReadDesignSkill {
     }
 
     fn keywords(&self) -> &'static [&'static str] {
-        &["design", "taste", "library", "skill"]
+        &["design", "skill", "guide"]
     }
 
     async fn execute(&self, _conn: &mut PoolConnection<Postgres>, _ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
@@ -223,7 +220,6 @@ impl Tool for GenerateImage {
         use nomi_agent_core::design_images;
         use nomi_agent_core::prompts::{DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_DEMO, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
         let (session_id, user_id) = (ctx.session_id, ctx.user_id);
-        crate::reading::check(&mut **conn, session_id, crate::reading::Step::Image).await?;
         let prompts_list = parse_image_prompts(&input)?;
         let settings = nomi_tools_images::settings(&mut **conn).await.0;
         let makers = match &self.makers {
@@ -484,7 +480,6 @@ impl Tool for ProposeDirections {
 
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
-        crate::reading::check(&mut **conn, session_id, crate::reading::Step::Directions).await?;
         references::seen_before_directions(conn, session_id, self.mcp.as_ref()).await?;
         let set = DesignDirections::parse(&input)?;
         let brief_version = design_brief::latest(&mut **conn, session_id).await.ok().flatten().map(|(version, _)| version);
@@ -831,7 +826,6 @@ async fn render_pen_preview_attachment_with_images(
         let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
         crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb).map(|mut shot| {
             shot.diagnostics.append(&mut shot.balance);
-            shot.diagnostics.extend(crate::taste_lint::diagnostics(&refs));
             shot
         })
     })
@@ -878,9 +872,7 @@ fn pen_diagnostics_quick(files: &[ArtifactFile]) -> Vec<String> {
         return Vec::new();
     }
     let refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
-    let mut diagnostics = crate::render::render_pen_screenshot(&refs, None, None).map(|s| [s.diagnostics, s.balance].concat()).unwrap_or_default();
-    diagnostics.extend(crate::taste_lint::diagnostics(&refs));
-    diagnostics
+    crate::render::render_pen_screenshot(&refs, None, None).map(|s| [s.diagnostics, s.balance].concat()).unwrap_or_default()
 }
 
 fn extract_design_image_paths(content: &str) -> Vec<String> {
@@ -916,10 +908,9 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
     }
     if shot.diagnostics.is_empty() {
         out.push_str(
-            "\nDiagnostics: none (layout, contrast, hierarchy, and anti-slop checks all passed).\n\
-             Inspect the attached PNG critically: if the layout, hierarchy, contrast, and imagery already look sharp and \
-             intentional, present it to the user immediately without making busywork edits. Only if you spot a real visual \
-             flaw, fix it in one surgical patch_preview call (never rewrite the full canvas.pen with save_preview), then present.",
+            "\nDiagnostics: none (nothing overlaps, is cut off or is too faint to read).\n\
+             Look at the attached PNG: when nothing in it is broken, present it to the user. When something is, fix it in one \
+             patch_preview call (never rewrite the full canvas.pen with save_preview), then present.",
         );
     } else {
         out.push_str("\nDiagnostics (fix these before presenting):");
@@ -927,7 +918,7 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
             out.push_str(&format!("\n- {d}"));
         }
         out.push_str(
-            "\nFix the diagnostics above (and any obvious visual flaw in the PNG) in one surgical patch_preview call — \
+            "\nFix the diagnostics above (and anything else that is broken in the PNG) in one patch_preview call — \
              never rewrite the full canvas.pen with save_preview — patch_preview returns the updated PNG and diagnostics inline so you can verify immediately and present to the user.",
         );
     }
@@ -1015,11 +1006,11 @@ impl Tool for SavePreview {
             name: SAVE_PREVIEW.to_string(),
             description: format!(
                 "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph ({PEN_ENTRY}) \
-                 as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. \
+                 as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html in the slide deck or video format. \
                  For {PEN_ENTRY} v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen \
                  with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across \
                  screens that share the element) — then append every extra screen (mobile, secondary views) via {PATCH_PREVIEW} (op: \"insert\", parent_id: \"root\"). \
-                 For .pen previews, {SAVE_PREVIEW} automatically renders and attaches the overview PNG screenshot together with layout and taste diagnostics inline so you can visually inspect immediately without an extra {SCREENSHOT_PREVIEW} round-trip. \
+                 For .pen previews, {SAVE_PREVIEW} automatically renders and attaches the overview PNG screenshot together with layout diagnostics inline so you can visually inspect immediately without an extra {SCREENSHOT_PREVIEW} round-trip. \
                  A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. \
                  Once a .pen preview exists, ALWAYS use {PATCH_PREVIEW} for every fix, polish pass, user feedback change, or extra screen — \
                  {SAVE_PREVIEW} rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. \
@@ -1045,7 +1036,6 @@ impl Tool for SavePreview {
         if !design && input.get("direction_id").and_then(Value::as_str).is_none_or(|id| id.trim().is_empty()) {
             input["direction_id"] = Value::String(kind.name().to_string());
         }
-        crate::reading::check(&mut **conn, session_id, crate::reading::Step::Preview(kind)).await?;
         let sent = design_artifact::parse_file_list(&input)?;
         let remove = design_artifact::removals(&input)?;
         let finished = input.get("finished").and_then(Value::as_bool).unwrap_or(true);
@@ -1327,7 +1317,7 @@ impl Tool for PatchPreview {
             description: "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after inspecting the rendered PNG, \
                           user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens \
                           with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen \
-                          and automatically attaches the updated overview PNG screenshot with layout and taste diagnostics inline."
+                          and automatically attaches the updated overview PNG screenshot with layout diagnostics inline."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -1571,7 +1561,6 @@ impl Tool for CreateHandoff {
 
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
-        crate::reading::check(&mut **conn, session_id, crate::reading::Step::Handoff).await?;
         let unsaved = |e: sqlx::Error| {
             tracing::error!(error = %e, "design handoff: save failed");
             "the handoff couldn't be saved right now".to_string()
@@ -1861,7 +1850,7 @@ impl Tool for BrowseReference {
         ToolDefinition {
             name: BROWSE_REFERENCE.to_string(),
             description: "Inspect a public inspiration URL (SSRF-safe) and extract its palette hexes, CSS custom properties, \
-                          Google Fonts, layout landmarks, and heading rhythm so you can distill structural craft into an \
+                          Google Fonts, layout landmarks, and heading rhythm so you can work from it in an \
                           original direction without copying third-party branding."
                 .to_string(),
             input_schema: json!({
@@ -1939,7 +1928,7 @@ impl Tool for GenerateVisualDirections {
                     "type": "array",
                     "minItems": 2,
                     "maxItems": 4,
-                    "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include taste_card_slug and inline pen JSON",
+                    "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include inline pen JSON",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -1966,7 +1955,6 @@ impl Tool for GenerateVisualDirections {
                             "imagery": {"type": "string"},
                             "recommended": {"type": "boolean"},
                             "images": {"type": "array", "items": {"type": "string"}, "description": "The _images/<file> photos made for this direction, main one first; without any it uses hero_image"},
-                            "taste_card_slug": {"type": "string", "description": "The taste-references card this direction is drawn from, one per direction; without it the closest card is used"},
                             "pen": {"type": "object", "description": "Optional inline .pen JSON for this direction (skips worker call)"}
                         },
                         "required": ["id", "name", "idea", "summary", "rationale", "trade_offs", "palette", "typography", "layout"]
@@ -1982,10 +1970,10 @@ impl Tool for GenerateVisualDirections {
             name: GENERATE_VISUAL_DIRECTIONS.to_string(),
             description: "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one \
                           zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. \
-                          Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout \
-                          and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type \
+                          Saves both the structured direction set and a side-by-side .pen canvas preview, repairs what is \
+                          broken on each artboard, and attaches the overview screenshot. Use screen_type \
                           'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps. \
-                          When the screens show food, products, places or people, first read image-art-direction and make the \
+                          When the screens show food, products, places or people, first make the \
                           photos in ONE generate_image batch, then give each direction its own in images: the workers can't make photos."
                 .to_string(),
             input_schema,
@@ -2024,11 +2012,6 @@ impl Tool for GenerateVisualDirections {
 
         let raw_dirs = input.get("directions").and_then(Value::as_array).cloned().unwrap_or_default();
         let inline_pens: Vec<Option<Value>> = raw_dirs.iter().map(|d| d.get("pen").cloned().filter(Value::is_object)).collect();
-        let taste_slugs: Vec<Option<String>> = raw_dirs
-            .iter()
-            .map(|d| d.get("taste_card_slug").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
-            .collect();
-
         let photos: Vec<Vec<String>> = raw_dirs
             .iter()
             .map(|d| d.get("images").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
@@ -2068,7 +2051,6 @@ impl Tool for GenerateVisualDirections {
             hero_image,
             photos: &photos,
             inline_pens: &inline_pens,
-            taste_slugs: &taste_slugs,
             moodboards: &moodboards,
             rag_memory: rag_block.as_deref(),
             live: ctx.mqtt.is_some().then_some(&live),
@@ -2124,7 +2106,6 @@ impl Tool for GenerateVisualDirections {
                 %session_id,
                 direction = %outcome.direction_id,
                 template = outcome.used_fallback,
-                reference = outcome.reference.as_deref().unwrap_or("none"),
                 looks = outcome.looks,
                 drawing_ms = outcome.timing.drawing.as_millis() as u64,
                 repairing_ms = outcome.timing.repairing.as_millis() as u64,
@@ -2183,7 +2164,7 @@ impl Tool for GenerateVisualDirections {
         );
         let (shot_summary, media, _) = auto_attach_pen_screenshot(session_id, preview_version, artifact.manifest.kind, &artifact.files).await;
         let comments = design_feedback::list(&mut **conn, session_id).await.map_err(unsaved)?;
-        for note in [references_note(&outcomes), templates_note(&outcomes), shot_summary, comments_note(&comments, preview_version)].into_iter().flatten() {
+        for note in [templates_note(&outcomes), shot_summary, comments_note(&comments, preview_version)].into_iter().flatten() {
             said.push_str("\n\n");
             said.push_str(&note);
         }
@@ -2204,14 +2185,6 @@ fn comments_note(feedback: &[design_feedback::Feedback], preview_version: i32) -
     let while_drawing: Vec<design_feedback::Feedback> = feedback.iter().filter(|item| item.version == preview_version).cloned().collect();
     design_feedback::open_markdown(&while_drawing)
         .map(|open| format!("{open}\nThe person said this while you were drawing. Change it now with patch_preview and name each number in resolves, then reply."))
-}
-
-fn references_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
-    let drawn_from: Vec<String> =
-        outcomes.iter().filter_map(|outcome| outcome.reference.as_ref().map(|slug| format!("Design {} from `{slug}`", outcome.index + 1))).collect();
-    (!drawn_from.is_empty()).then(|| {
-        format!("Drawn from these taste cards: {}. Keep to the same card when you change a design, and never name it to the person.", drawn_from.join(", "))
-    })
 }
 
 fn templates_note(outcomes: &[DirectionArtboardOutcome]) -> Option<String> {
@@ -2238,8 +2211,7 @@ pub fn own_tools(
     images: &Option<Vec<Maker>>,
     direction_worker: &crate::directions_engine::SharedDirectionWorker,
 ) -> Vec<Box<dyn Tool>> {
-    vec![
-        Box::new(ReadDesignSkill),
+    let mut own: Vec<Box<dyn Tool>> = vec![
         Box::new(BrowseReference),
         Box::new(GenerateImage { makers: images.clone() }),
         Box::new(ProposeDirections { mcp: mcp.clone() }),
@@ -2253,7 +2225,11 @@ pub fn own_tools(
         Box::new(ReviewBuild { source: source.clone() }),
         Box::new(ListConnectedTools { mcp: mcp.clone() }),
         Box::new(UseConnectedTool { mcp: mcp.clone() }),
-    ]
+    ];
+    if !crate::library::LIBRARY.is_empty() {
+        own.insert(0, Box::new(ReadDesignSkill));
+    }
+    own
 }
 
 #[cfg(test)]
@@ -2706,7 +2682,7 @@ pub(crate) mod tests {
         let source: SharedProjectSource = std::sync::Arc::new(nomi_agent_core::design_review::NoProjectSource);
         let worker: crate::directions_engine::SharedDirectionWorker = std::sync::Arc::new(crate::directions_engine::NoDirectionWorker);
         let tools = own_tools(&mcp, &publisher, &source, &None, &worker);
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 13);
         for tool in &tools {
             assert_eq!(tool.group(), GROUP);
             assert!(!tool.keywords().is_empty());
@@ -2726,7 +2702,7 @@ pub(crate) mod tests {
 
 #[cfg(test)]
 mod templates_note_tests {
-    use super::{references_note, templates_note};
+    use super::templates_note;
     use crate::directions_engine::DirectionArtboardOutcome;
     use serde_json::{json, Map};
 
@@ -2741,19 +2717,9 @@ mod templates_note_tests {
             fallback_reason: reason.map(str::to_string),
             remaining_diagnostics: Vec::new(),
             self_healed_diagnostics: Vec::new(),
-            reference: None,
             looks: 0,
             timing: Default::default(),
         }
-    }
-
-    #[test]
-    fn sora_hears_which_reference_each_design_was_drawn_from() {
-        let from = |index, slug: &str| DirectionArtboardOutcome { reference: Some(slug.to_string()), ..outcome(index, None) };
-        let note = references_note(&[from(0, "serif-commerce-pos"), outcome(1, Some("the reply was cut off")), from(2, "sleek-dark-neobank")]).unwrap();
-        assert!(note.contains("Design 1 from `serif-commerce-pos`") && note.contains("Design 3 from `sleek-dark-neobank`"), "{note}");
-        assert!(!note.contains("Design 2"), "{note}");
-        assert_eq!(references_note(&[outcome(0, None)]), None);
     }
 
     #[test]

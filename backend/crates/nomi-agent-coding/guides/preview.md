@@ -54,7 +54,7 @@ Rules for every project:
 - Tailwind CSS v4 for all styling: `@import 'tailwindcss';` in the main CSS file and the
   `@tailwindcss/vite` plugin. No `tailwind.config.js`, no `postcss.config.js`; customise with
   `@theme { --color-brand: #0f766e; }` in CSS. No other CSS frameworks.
-- UI components: shadcn-svelte in SvelteKit, shadcn/ui in React, written into the project as the
-  components guide shows (their CLI's files wouldn't reach the project). No other component kits.
+- UI components are files in the project (a SvelteKit project starts with shadcn-svelte's). Don't run a
+  component CLI: files a command writes don't reach the project. No other component kits.
 - package.json must have `dev`, `build` and `check` scripts.
 - Don't commit generated folders (`node_modules`, `.svelte-kit`, `dist`, `build`, `.data`).

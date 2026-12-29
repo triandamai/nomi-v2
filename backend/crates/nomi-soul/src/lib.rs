@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn every_embedded_seed_parses_and_validates_against_catalog() {
-        assert_eq!(CATALOG.len(), 50);
+        assert_eq!(CATALOG.len(), 49);
         let mut seen = std::collections::HashSet::new();
         for spec in CATALOG {
             assert!(seen.insert(spec.id), "duplicate soul id {}", spec.id);
@@ -180,7 +180,6 @@ mod tests {
     async fn first_boot_seeds_md_files_and_next_boot_reads_modified_md() {
         let dir = tempfile::tempdir().expect("tempdir");
 
-        // First boot: directory is empty -> seeds all 44 .md files to disk.
         let store1 = SoulStore::new(dir.path(), None);
         let report1 = store1.boot_sync().await;
         assert_eq!(report1.seeded_defaults, CATALOG.len());
@@ -295,7 +294,6 @@ mod tests {
         assert_eq!(boot1.uploaded_to_s3, CATALOG.len());
         assert_eq!(boot1.errors, 0);
 
-        // Replica 2 boots with an empty local disk -> pulls all 44 souls from S3!
         let dir2 = tempfile::tempdir().expect("dir2");
         let replica2 = SoulStore::new(dir2.path(), Some(s3.clone()));
         let boot2 = replica2.boot_sync().await;

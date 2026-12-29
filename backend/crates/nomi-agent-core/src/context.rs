@@ -33,10 +33,7 @@ pub(crate) const TRIMMED_MARK: &str = "[Trimmed to save room:";
 /// A long text inside an older tool call (a file's content, a replaced block) is replaced
 /// whole when it's longer than this.
 const TRIM_INPUT_OVER_CHARS: usize = 400;
-/// Tools whose results are instructions the agent keeps following (a stack's guide, the
-/// person's plan, Sora's design skills): never trimmed, so a long build doesn't drift from them
-/// or waste turns re-reading them.
-const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan", "read_design_skill", crate::project_name::RENAME_PROJECT_TOOL_NAME];
+const NEVER_TRIMMED: &[&str] = &["read_guide", "read_plan", "read_design_skill", crate::project_name::RENAME_PROJECT_TOOL_NAME];
 
 /// Roughly how much text/vision payload a conversation carries.
 pub fn conversation_chars(messages: &[LlmMessage]) -> usize {
@@ -100,7 +97,7 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
         .iter()
         .flat_map(|m| &m.content)
         .filter_map(|block| match block {
-            ContentBlock::ToolUse { id, name, .. } if KEPT_WHOLE.contains(&name.as_str()) => Some(id.clone()),
+            ContentBlock::ToolUse { id, name, .. } if NEVER_TRIMMED.contains(&name.as_str()) => Some(id.clone()),
             _ => None,
         })
         .collect();

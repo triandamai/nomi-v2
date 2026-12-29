@@ -54,7 +54,6 @@ pub mod ids {
     pub const DESIGN_CHANGE_RULES: &str = "agents/design-change-rules";
     pub const DESIGN_HANDOFF_RULES: &str = "agents/design-handoff-rules";
     pub const CODING: &str = "agents/coding";
-    pub const CODING_DESIGN_RULES: &str = "agents/coding-design-rules";
     pub const INSPECTOR: &str = "agents/inspector";
     pub const MONEY: &str = "agents/money";
     pub const FILES: &str = "agents/files";
@@ -515,16 +514,6 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: true,
         required_vars: &[],
         seed_md: include_str!("../seed/agents/coding.md"),
-    },
-    SoulSpec {
-        id: ids::CODING_DESIGN_RULES,
-        group: SoulGroup::Agents,
-        slug: "coding-design-rules",
-        agent_type: Some("coding"),
-        is_primary_agent: false,
-        remixable: false,
-        required_vars: &["rules"],
-        seed_md: include_str!("../seed/agents/coding-design-rules.md"),
     },
     SoulSpec {
         id: ids::INSPECTOR,

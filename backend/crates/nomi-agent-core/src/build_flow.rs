@@ -270,12 +270,7 @@ pub async fn build_first_context(conn: &mut PgConnection, session_id: Uuid) -> O
         return None;
     }
     let now = if facts.built { prompts::FLOW_FIRST_APP_EXISTS } else { prompts::FLOW_FIRST_NOTHING_YET };
-    let guide = format!("{}\n\n{} {now}", nomi_soul::body(nomi_soul::ids::BUILD_FIRST), prompts::FLOW_NOW);
-    if facts.approved_version.is_some() {
-        return Some(guide);
-    }
-    let rules = nomi_soul::render(nomi_soul::ids::CODING_DESIGN_RULES, &[("rules", &crate::craft_rules::for_code())]);
-    Some(format!("{guide}\n\n{rules}"))
+    Some(format!("{}\n\n{} {now}", nomi_soul::body(nomi_soul::ids::BUILD_FIRST), prompts::FLOW_NOW))
 }
 
 pub async fn context_when_koda_is_asked(conn: &mut PgConnection, session_id: Uuid) -> Option<String> {

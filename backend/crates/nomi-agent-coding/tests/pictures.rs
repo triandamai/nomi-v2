@@ -264,11 +264,11 @@ async fn the_first_version_has_at_most_eight_pictures(pool: PgPool) {
 }
 
 #[test]
-fn a_kasir_gets_a_picture_on_every_product_and_no_more_products_than_pictures() {
+fn koda_hears_how_many_pictures_there_are_and_that_each_shows_its_own_product() {
     let told = pictures::make_pictures_tool_definition();
     let most = told.input_schema["properties"]["pictures"]["maxItems"].to_string();
-    assert_eq!(most, "8", "two full rows of four on a laptop");
-    for says in ["kasir", "till", "every product", &format!("write {most} example products"), &format!("up to {most} at once"), "never an empty box"] {
+    assert_eq!(most, "8");
+    for says in [&format!("up to {most} at once"), "each picture shows exactly that product"] {
         assert!(told.description.contains(says), "{says}: {}", told.description);
     }
 }

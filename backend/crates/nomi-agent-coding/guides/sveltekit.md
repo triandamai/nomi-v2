@@ -139,7 +139,8 @@ export function trackEvent(name: string, path?: string): void {
 ```
 Nomi automatically injects live analytics and observability (page views, SPA route changes, referrers, form sends, page load timing, uptime, and uncaught JS errors) when the app is published — shown in the project's Monitor sheet. Call `trackEvent('signup')` for key user actions when useful.
 
-`src/routes/layout.css`: `@import 'tailwindcss';` (plus `@theme { ... }` for brand colours/fonts).
+`src/routes/layout.css`: `@import 'tailwindcss';` (plus `@theme { ... }` for brand colours/fonts). A font loads with one
+`<link>` to `https://fonts.googleapis.com/css2?...&display=swap` in `src/app.html`, with only the weights you use.
 
 `src/routes/+layout.svelte`:
 ```svelte
@@ -231,9 +232,8 @@ export const handle: Handle = ({ event, resolve }) => resolve(event);
 Other imports: `redirect`, `error`, `fail` from `@sveltejs/kit`; `goto`, `invalidateAll` from
 `$app/navigation`; `page` from `$app/state` (`page.url`, `page.params`; not a store, no `$`).
 
-The form above is the bare shape. Build real screens from shadcn-svelte components in
-`src/lib/components/ui/` (`Button`, `Input`, `Card`…), themed from the design's tokens: the
-components guide says how.
+The form above is the bare shape. The starter's components are in `src/lib/components/ui/` (`Button`,
+`Input`, `Card`…) and take their colours from the variables in `src/routes/layout.css`.
 
 ## Svelte 5 (runes only)
 

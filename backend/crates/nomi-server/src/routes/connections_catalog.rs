@@ -156,7 +156,7 @@ pub const RECOMMENDED_DESIGN_MCP_SERVERS: &[RecommendedMcpServer] = &[
     RecommendedMcpServer {
         name: "getdesign",
         url: "https://getdesign.md/api/mcp",
-        description: "Live DESIGN.md design-system search from getdesign.md (requires OAuth sign-in; 129 core systems are already in Sora's local library).",
+        description: "Live DESIGN.md design-system search from getdesign.md (requires OAuth sign-in).",
         auth: "oauth",
         built_in: false,
     },

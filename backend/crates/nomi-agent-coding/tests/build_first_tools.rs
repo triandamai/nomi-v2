@@ -3,7 +3,6 @@ mod picture_maker;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -11,9 +10,8 @@ use uuid::Uuid;
 use nomi_agent_coding::{catalog_tools, CodingAgent};
 use nomi_agent_core::app_check::{AppCheck, LayoutFault, PageCheck, PageProblem, Viewport};
 use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
-use nomi_agent_core::design_library::{DesignLibrary, DesignNote};
 use nomi_agent_core::sandbox_ops::{SandboxOps, WakeOutcome};
-use nomi_agent_core::{ContentBlock, Db, SubAgent, ToolContext, ToolMedia, ToolOutcome};
+use nomi_agent_core::{ContentBlock, Db, SubAgent, ToolContext, ToolOutcome};
 use nomi_llm::{ContentBlock as Said, LlmProvider, LlmResponse, StopReason};
 use nomi_storage::ProjectStore;
 use nomi_test_support::FakeLlmProvider;
@@ -443,16 +441,15 @@ async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_
     in_use.pages[0].picture_in_use = Some(b"a full cart".to_vec());
     let (build, _) = Build::opening(&pool, [in_use, app(vec![]), app(vec![])]).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
-    let iris = says("+ Menu, HP: harga sama besar dengan nama, jadikan 20 px tebal\n+ Laporan: angka hari ini paling besar\n+ Menu: tiga\n+ Menu: empat");
+    let iris = says("- Menu, HP: harga tidak terbaca\n- Laporan: tanggal salah\n- Menu: tiga\n- Menu: empat\n- Menu: lima\n- Menu: enam");
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
-    assert!(refused.contains("lift the look") && refused.contains("jadikan 20 px tebal") && refused.contains("Menu: tiga") && !refused.contains("Menu: empat"), "{refused}");
-    assert!(!refused.contains("saw this"), "nothing is wrong, so nothing is called wrong: {refused}");
+    assert!(refused.contains("harga tidak terbaca") && refused.contains("Menu: lima") && !refused.contains("Menu: enam"), "{refused}");
     assert_eq!(build.status().await, "planning");
 
-    let later = says("+ Laporan: beri warna");
-    assert!(build.says_ready(turn, &later).await.unwrap_err().contains("beri warna"));
+    let later = says("- Laporan: grafik kosong");
+    assert!(build.says_ready(turn, &later).await.unwrap_err().contains("grafik kosong"));
     let shown = format!("{:?}", later.received_requests.lock().unwrap()[0].messages);
-    assert!(shown.contains("You looked before and said") && shown.contains("jadikan 20 px tebal"), "{shown}");
+    assert!(shown.contains("You looked before and said") && shown.contains("harga tidak terbaca"), "{shown}");
 
     let posted = build.says_ready(turn, &later).await.unwrap();
     assert!(problems_of(&posted).is_empty());
@@ -473,7 +470,7 @@ async fn iris_looks_once_when_nothing_is_left_to_say_or_it_is_a_later_version(po
     assert_eq!(iris.received_requests.lock().unwrap().len(), 1);
 
     build.writes(&[("src/routes/login/+page.svelte", "<h1>Masuk</h1>")]).await;
-    let later = says("+ Masuk: judul lebih besar");
+    let later = says("- Masuk: judul terpotong");
     let turn = build.asks("Tambah halaman masuk").await;
     assert!(build.says_ready(turn, &later).await.is_err());
     assert!(build.says_ready(turn, &later).await.is_ok(), "one round is enough for a change");
@@ -532,36 +529,8 @@ async fn a_mistake_in_the_code_goes_back_once_and_never_to_the_person(pool: PgPo
     assert!(problems_of(&posted).is_empty(), "the pages work, so the person isn't told anything is broken");
 }
 
-struct OnePicture;
-
-#[async_trait]
-impl DesignLibrary for OnePicture {
-    async fn designs(&self) -> Arc<Vec<DesignNote>> {
-        Arc::default()
-    }
-    async fn picture(&self, design_id: &str, name: String) -> Option<ToolMedia> {
-        Some(ToolMedia { media_type: "image/jpeg".into(), data: format!("picture of {design_id}"), name })
-    }
-}
-
 #[sqlx::test(migrations = "../../migrations")]
-async fn iris_puts_the_app_next_to_the_design_koda_learned_from(pool: PgPool) {
-    let (mut build, app_seen) = Build::opening(&pool, [app(vec![])]).await;
-    build.koda = CodingAgent::new(build.storage.clone()).with_code_interactor(app_seen).with_design_library(Arc::new(OnePicture));
-    sqlx::query("INSERT INTO project_designs (project_id, place, design_id, lesson) VALUES ($1, 0, 'red', 'Look: red'), ($1, 1, 'blue', 'Look: one big field of blue')").bind(build.project).execute(&pool).await.unwrap();
-    let turn = build.asks("Bikin web kasir buat warung kopi").await;
-    let iris = says("OK");
-    let mut ready = pages();
-    ready["learned_from"] = json!("B");
-    build.runs(&mut Db::for_turn(&pool, turn), build.session, build.seat, Some(&iris), "build_ready", &ready).await.unwrap().unwrap();
-    let asked = iris.received_requests.lock().unwrap();
-    let shown = &asked[0].messages[0].content;
-    assert!(matches!(shown.last(), Some(Said::Media { data, .. }) if data == "picture of blue"), "{shown:?}");
-    assert!(matches!(&shown[0], Said::Text { text } if text.contains("one big field of blue") && !text.contains("Look: red")), "{shown:?}");
-}
-
-#[sqlx::test(migrations = "../../migrations")]
-async fn iris_looks_at_the_look_even_after_every_round_of_repairs(pool: PgPool) {
+async fn iris_names_what_is_wrong_and_nothing_about_taste_after_every_round_of_repairs(pool: PgPool) {
     let (build, _) = Build::opening(&pool, [broken(), broken(), broken(), app(vec![]), broken()]).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;
     let iris = says("- Menu: harga kosong\n+ Menu: judul lebih besar");
@@ -569,7 +538,7 @@ async fn iris_looks_at_the_look_even_after_every_round_of_repairs(pool: PgPool) 
         assert!(build.says_ready(turn, &iris).await.unwrap_err().contains("script error"));
     }
     let refused = build.says_ready(turn, &iris).await.unwrap_err();
-    assert!(refused.contains("harga kosong") && refused.contains("judul lebih besar") && refused.contains("lift the look"), "{refused}");
+    assert!(refused.contains("harga kosong") && !refused.contains("judul lebih besar"), "{refused}");
     let posted = build.says_ready(turn, &iris).await.unwrap();
     assert_eq!(problems_of(&posted), ["Ada yang rusak di Menu"], "the repairs had their rounds");
 }
