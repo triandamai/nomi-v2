@@ -639,6 +639,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		[390, 1, ['SW']],
 		[320, 1, ['SW']],
 		[390, 3, ['SW', 'BS', '+1']],
+		[361, 3, ['SW', 'BS', '+1']],
 		[320, 3, ['SW', 'BS', '+1']],
 	])('shows teammates as initials beside Chat and Preview, not as a row of their own (%i, %i here)', async (width, count, shown) => {
 		await page.viewport(width, 844);
@@ -654,12 +655,20 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByText(/is here|are here/)).not.toBeInTheDocument();
 		expect([...here.element().children].map((bubble) => bubble.textContent?.trim())).toEqual(shown);
 
+		const bubbles = [...here.element().children].map((bubble) => bubble.getBoundingClientRect());
+		bubbles.slice(1).forEach((bubble, n) => expect(bubble.left, 'no bubble covers the initials before it').toBeGreaterThanOrEqual(bubbles[n].right));
+
 		const box = here.element().getBoundingClientRect();
 		const row = page.getByRole('radiogroup', { name: 'Chat or preview' }).element();
 		const switcher = row.getBoundingClientRect();
 		expect(box.top + box.height / 2).toBeCloseTo(switcher.top + switcher.height / 2, 0);
 		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
 		for (const tab of row.querySelectorAll('button')) expect(tab.scrollWidth, tab.textContent ?? '').toBeLessThanOrEqual(tab.clientWidth);
+		for (const tab of row.querySelectorAll('button')) {
+			const words = document.createRange();
+			words.selectNodeContents(tab);
+			expect(tab.clientWidth - words.getBoundingClientRect().width, `room around ${tab.textContent}`).toBeGreaterThanOrEqual(8);
+		}
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 
 		await here.click();

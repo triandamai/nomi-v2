@@ -5772,7 +5772,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		padding: 0 8px;
+		gap: 4px;
+		padding: 0 4px;
 		border: 1px solid var(--nv-border);
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface);
@@ -5783,11 +5784,6 @@
 
 	.ws-m-presence-btn:active {
 		transform: scale(0.96);
-	}
-
-	.ws-m-presence-btn .ws-m-peer-dot + .ws-m-peer-dot {
-		margin-inline-start: -8px;
-		box-shadow: 0 0 0 2px var(--nv-surface);
 	}
 
 	.ws-m-peer-dot,
@@ -6317,6 +6313,10 @@
 	.ws-m-seg-row .ws-m-switch {
 		flex: 1;
 		min-width: 0;
+	}
+
+	.ws-m-seg-row:has(.ws-m-presence-btn) .ws-m-switch {
+		grid-template-columns: repeat(2, auto);
 	}
 
 	.ws-m-console-btn {
