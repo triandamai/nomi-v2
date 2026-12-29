@@ -46,6 +46,12 @@ pub fn sandbox_available(config: Option<&SandboxConfig>, runtime: &str, _is_owne
     reached && within_allowance && !status.is_some_and(cooling_down)
 }
 
+/// A sandbox that is running or on its way up. The page keeps showing it once the owner's minutes
+/// run out: only a new start needs minutes left.
+fn is_up(status: &Status) -> bool {
+    matches!(status.state, SandboxState::Creating | SandboxState::Starting | SandboxState::Running)
+}
+
 /// A row in `error` that is held back until a later time.
 fn cooling_down(status: &Status) -> bool {
     status.state == SandboxState::Error && status.retry_at.is_some_and(|at| at > Utc::now())
@@ -80,7 +86,11 @@ pub async fn availability(conn: &mut sqlx::PgConnection, project_id: Uuid, user_
 #[derive(Serialize)]
 pub struct SandboxResponse {
     pub runtime: String,
+    /// Whether the page shows the project from its sandbox: it may be started, or it is already up.
     pub available: bool,
+    /// `sandbox_available`: whether it may be started or woken now.
+    #[serde(skip)]
+    pub may_start: bool,
     pub state: &'static str,
     pub phase: &'static str,
     /// Only while the sandbox is running.
@@ -116,7 +126,9 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
             .unwrap_or(false);
         (found, ready, starter)
     };
-    let Availability { runtime, status, available, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
+    let Availability { runtime, owner, status, available: may_start } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
+    let up = status.as_ref().is_some_and(is_up);
+    let available = may_start || up && sandbox_available(config.as_ref(), &runtime, owner == user_id, user_id, status.as_ref(), true);
     let sandbox_state = status.as_ref().map_or(SandboxState::None, |s| s.state);
     let running = sandbox_state == SandboxState::Running;
     let preview_url = status.as_ref().filter(|_| running).and_then(|s| s.preview_url.clone());
@@ -134,6 +146,7 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
     Ok(SandboxResponse {
         runtime,
         available,
+        may_start,
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
         preview_grant: preview_url
@@ -177,7 +190,7 @@ pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): Auth
 }
 
 /// Asks the reconciler for a running sandbox with a preview. The caller has checked that it may
-/// be used now (`SandboxResponse::available` and `preview_ready`).
+/// be used now (`SandboxResponse::may_start` and `preview_ready`).
 pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx::Error> {
     let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
     let mut conn = state.pool.acquire().await?;
@@ -194,7 +207,7 @@ pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): Au
     if current.runtime != RUNTIME_SANDBOX {
         return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
     }
-    if !current.available {
+    if !current.may_start {
         return Err((StatusCode::CONFLICT, "the sandbox isn't available right now; the project runs in the browser".to_string()));
     }
     // Nothing to preview yet (still planned, designed or first built): nothing is started.

@@ -33,6 +33,16 @@ async fn switch(pool: &PgPool, owner: Uuid, on: bool, rollout: &str) {
     nomi_settings::config::forget();
 }
 
+/// Uses up the owner's sandbox minutes for this month, whatever day it is.
+async fn spend_the_month(pool: &PgPool, project: Uuid, owner: Uuid) {
+    sqlx::query("INSERT INTO sandbox_sessions (project_id, user_id, started_at, stopped_at) VALUES ($1, $2, date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + interval '30 days')")
+        .bind(project)
+        .bind(owner)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 async fn sandbox_project(app: &App, owner: &Person, runtime: &str) -> Uuid {
     let (project, _) = app.project(owner, "Todo").await;
     sqlx::query("UPDATE projects SET runtime = $2 WHERE id = $1").bind(project).bind(runtime).execute(&app.pool).await.unwrap();
@@ -135,6 +145,33 @@ async fn sandbox_project_reports_webcontainer_when_switch_off(pool: PgPool) {
     let (status, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!((body["runtime"].as_str(), body["available"].as_bool()), (Some("sandbox"), Some(false)));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_sandbox_that_is_up_stays_usable_when_the_month_runs_out(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    switch(&pool, owner.id, true, "all").await;
+    spend_the_month(&pool, project, owner.id).await;
+    let uri = format!("/api/projects/{project}/sandbox");
+    let start = format!("{uri}/start");
+
+    for (state, usable) in [(State::Creating, true), (State::Starting, true), (State::Running, true), (State::Stopping, false), (State::Stopped, false), (State::Error, false)] {
+        set_state(&pool, project, state).await;
+        let (_, body) = app.get(&uri, &owner).await;
+        assert_eq!(body["available"], usable, "{state:?}");
+        let (status, _) = app.call("POST", &start, Some(&owner.token), None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "nothing new starts without minutes: {state:?}");
+    }
+
+    set_state(&pool, project, State::Running).await;
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!(body["preview_url"], PREVIEW);
+    switch(&pool, owner.id, false, "all").await;
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!(body["available"], false, "the admin switch still wins over a running sandbox");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

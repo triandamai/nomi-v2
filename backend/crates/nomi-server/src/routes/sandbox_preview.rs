@@ -172,7 +172,7 @@ pub async fn proxy(State(state): State<AppState>, Path(params): Path<Vec<(String
     };
     let document = request.method() == Method::GET && request.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
     let Some(preview_url) = current.preview_url.clone() else {
-        if current.runtime != RUNTIME_SANDBOX || !current.available || !current.preview_ready || current.state == SandboxState::Running.as_str() && current.error.is_some() {
+        if current.runtime != RUNTIME_SANDBOX || !current.may_start || !current.preview_ready || current.state == SandboxState::Running.as_str() && current.error.is_some() {
             return unavailable();
         }
         if let Err(error) = wake(&state, project).await {
