@@ -26,4 +26,11 @@ describe('StatusPage', () => {
 		await expect.element(page.getByRole('heading', { level: 1 })).toBeVisible();
 		expect(page.getByText('Internal Error').query()).toBeNull();
 	});
+
+	it('renders a section instead of a nested main landmark when hosted inside PublicShell', async () => {
+		render(StatusPage, { status: 404, inShell: true });
+		await expect.element(page.getByRole('heading', { level: 1 })).toHaveTextContent('This page wandered off');
+		expect(document.querySelector('main[data-status-page]')).toBeNull();
+		expect(document.querySelector('section[data-status-page="404"]')).not.toBeNull();
+	});
 });

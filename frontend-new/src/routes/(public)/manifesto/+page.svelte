@@ -6,6 +6,7 @@
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import { CREW_LOOKS, FACE_EYES, SHAPE_VIEW, shapePath } from '$lib/ds/agents/shapes';
 	import { launchDateLabel } from '$lib/waitlist/launch';
+	import { getPublicThemeContext } from '$lib/waitlist/themeContext';
 	import { trackHere } from '$lib/waitlist/track';
 	import JoinForm from '../_components/JoinForm.svelte';
 	import Book from './_components/Book.svelte';
@@ -13,6 +14,8 @@
 
 	let { data }: PageProps = $props();
 
+	const publicTheme = getPublicThemeContext();
+	const activeTheme = $derived(publicTheme?.current ?? data.theme);
 	const date = $derived(launchDateLabel(data.status.launchDate, getLocale()));
 
 	const crew: { id: CrewId; name: string; role: string }[] = [
@@ -202,7 +205,7 @@
 	<h2 id="mf-join-title" class="mf-reply-title">{m.manifesto_join_title()}</h2>
 	<p class="mf-reply-lead">{m.manifesto_join_lead({ date })}</p>
 	<div class="mf-reply-form">
-		<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
+		<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} turnstileSiteKey={data.turnstileSiteKey} theme={activeTheme} />
 	</div>
 {/snippet}
 

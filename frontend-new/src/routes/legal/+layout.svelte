@@ -45,6 +45,9 @@
 	const lang = $derived(legalLang(page.url.searchParams.get('lang')));
 	const locale = $derived({ locale: lang });
 	const otherLang = $derived(lang === 'en' ? 'id' : 'en');
+	const switchLangLabel = $derived(otherLang === 'id' ? 'Ganti bahasa ke Bahasa Indonesia' : 'Switch language to English');
+	const homeHref = $derived(data.waitlistActive ? data.waitlist : data.home);
+	const homeLabel = $derived(data.waitlistActive ? m.public_home({}, locale) : m.app_name({}, locale));
 	const legalHubHref = $derived(lang === 'en' ? '/legal?lang=en' : '/legal');
 	const nav = $derived([
 		{ label: m.public_nav_manifesto({}, locale), href: '/manifesto', current: false },
@@ -60,8 +63,8 @@
 
 <div class="lg-root" data-nv-root data-theme={theme}>
 	<PublicShell
-		homeHref={data.home}
-		homeLabel={m.public_home({}, locale)}
+		{homeHref}
+		{homeLabel}
 		navLabel={m.public_nav_label({}, locale)}
 		{nav}
 	>
@@ -79,6 +82,7 @@
 				type="button"
 				class="lg-link"
 				aria-label={m.public_language({}, locale)}
+				title={switchLangLabel}
 				onclick={() => switchLanguage(otherLang)}
 			>
 				{otherLang.toUpperCase()}
@@ -178,6 +182,17 @@
 		color: var(--nv-text);
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+
+	@media (pointer: coarse) {
+		.lg-link {
+			min-width: 44px;
+			min-height: 44px;
+		}
+
+		.lg-footer-links a {
+			min-height: 44px;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -3952,7 +3952,7 @@
 	"phone_connections_add_key": "Add key",
 	"phone_connections_update": "Update access on Google",
 	"phone_connections_apps": "Apps",
-	"phone_error_body": "Nomi’s server didn’t answer ({status}). Nothing you saved is lost.",
+	"phone_error_body": "Nomi’s server didn’t answer. Nothing you saved is lost.",
 	"studio_pen_loading": "Loading Sora’s canvas…",
 	"studio_pen_failed_title": "Couldn’t load this design",
 	"studio_pen_unreachable": "Nomi couldn’t fetch this version’s canvas file, so nothing of it is drawn.",

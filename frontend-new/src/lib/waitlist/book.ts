@@ -12,7 +12,7 @@ export type Curl = { front: Point[]; flap: Point[]; matrix: number[]; flapStripe
 
 const FLICK = 240;
 const NUDGE = 10;
-const STIFFNESS = 10;
+const STIFFNESS = 14;
 const LIFT = 0.1;
 
 export function bindLeaves<T>(pages: readonly T[], spread: boolean): Leaf<T>[] {
