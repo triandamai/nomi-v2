@@ -54,6 +54,7 @@ pub const NOT_APPROVED_YET: &str = "the person hasn't approved a version yet: as
 const MIN_QUOTE_CHARS: usize = 2;
 pub const LIST_CONNECTED_TOOLS: &str = "list_connected_tools";
 pub const USE_CONNECTED_TOOL: &str = "use_connected_tool";
+pub const SAVE_TASTE_ANALYSIS: &str = nomi_agent_core::taste_analysis::SAVE_TASTE_ANALYSIS_TOOL_NAME;
 /// The tools' group in listings.
 const GROUP: &str = "design";
 
@@ -365,6 +366,27 @@ fn parse_image_sources(input: &Value) -> Result<Vec<String>, String> {
 }
 
 /// `list_connected_tools`.
+pub struct SaveTasteAnalysis;
+
+#[async_trait]
+impl Tool for SaveTasteAnalysis {
+    fn definition(&self) -> ToolDefinition {
+        nomi_agent_core::taste_analysis::save_tool_definition()
+    }
+
+    fn group(&self) -> &'static str {
+        GROUP
+    }
+
+    fn keywords(&self) -> &'static [&'static str] {
+        &["taste", "analysis", "references", "moodboard"]
+    }
+
+    async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
+        nomi_agent_core::taste_analysis::save(&mut **conn, ctx.session_id, ctx.agent_type, &input).await.map(ToolOutcome::text)
+    }
+}
+
 pub struct ListConnectedTools {
     pub mcp: SharedMcpOps,
 }
@@ -2032,7 +2054,14 @@ impl Tool for GenerateVisualDirections {
             nomi_agent_core::design_memory::Modality::Design,
         )
         .await;
-        let rag_block = nomi_agent_core::design_memory::format_for_prompt(&recalled);
+        let mut rag_block = nomi_agent_core::design_memory::format_for_prompt(&recalled);
+        if let Ok(Some(taste)) = nomi_agent_core::taste_analysis::load(&mut **conn, session_id).await {
+            let formatted = nomi_agent_core::taste_analysis::format_for_prompt(&taste);
+            rag_block = Some(match rag_block {
+                Some(existing) => format!("{existing}\n\n{formatted}"),
+                None => formatted,
+            });
+        }
 
         let primary_dir_id = set
             .directions
@@ -2226,6 +2255,9 @@ pub fn own_tools(
         Box::new(ListConnectedTools { mcp: mcp.clone() }),
         Box::new(UseConnectedTool { mcp: mcp.clone() }),
     ];
+    if mcp.has_references() {
+        own.push(Box::new(SaveTasteAnalysis));
+    }
     if !crate::library::LIBRARY.is_empty() {
         own.insert(0, Box::new(ReadDesignSkill));
     }

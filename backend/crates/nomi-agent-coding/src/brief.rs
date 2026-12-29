@@ -362,9 +362,13 @@ pub async fn task_brief_with_interactor(
     }
 
     let agreed = nomi_agent_core::plan_parts::current(&mut **conn, session_id).await.ok().flatten();
+    let mut plan_hint = String::new();
     match latest_plan_by(conn, s3, session_id, "planning").await.filter(|_| agreed.is_none()) {
         Some(plan) => match plan.content {
             Some(content) => {
+                plan_hint.push_str(&plan.title);
+                plan_hint.push('\n');
+                plan_hint.push_str(content.trim());
                 brief.push_str(&format!(
                     "## The plan Rena agreed with the person: \"{}\" (version {})\n{}\n\n",
                     plan.title,
@@ -386,7 +390,12 @@ pub async fn task_brief_with_interactor(
                 plan.title, plan.version
             )),
         },
-        None if agreed.is_some() => brief.push_str(&agreed.as_ref().map(agreed_plan_section).unwrap_or_default()),
+        None if agreed.is_some() => {
+            if let Some(plan) = agreed.as_ref() {
+                plan_hint.push_str(&plan.as_json());
+                brief.push_str(&agreed_plan_section(plan));
+            }
+        }
         None => {
             let build_first = nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await == Some(project_id);
             brief.push_str(&format!("## Plan\n{}\n\n", if build_first { KODA_BRIEF_BUILD_FIRST } else { KODA_BRIEF_NO_PLAN }));
@@ -437,7 +446,51 @@ pub async fn task_brief_with_interactor(
             brief.push_str(&format!("## Guide: {topic} (already read for you)\n{content}\n\n"));
         }
     }
+    let page_count = count_pages(&files, agreed.as_ref());
+    let request_text = request_context_text(messages, &plan_hint);
+    brief.push_str(&craft_section(has_handoff, page_count, &request_text));
+    if let Ok(Some(taste)) = nomi_agent_core::taste_analysis::load(&mut **conn, session_id).await {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::taste_analysis::format_for_prompt(&taste)));
+    }
     Some(brief.trim_end().to_string())
+}
+
+fn count_pages(files: &[(String, i32)], agreed: Option<&CurrentPlan>) -> usize {
+    let from_plan = agreed.map(|plan| plan.parts.pages.len()).unwrap_or(0);
+    let from_files = files.iter().filter(|(path, _)| path.ends_with("+page.svelte") || path.ends_with(".html")).count();
+    from_plan.max(from_files).max(1)
+}
+
+fn request_context_text(messages: &[LlmMessage], plan_hint: &str) -> String {
+    let last_user = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == LlmRole::User)
+        .and_then(|m| {
+            m.content.iter().find_map(|block| match block {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .unwrap_or_default();
+    if plan_hint.is_empty() {
+        last_user.to_string()
+    } else {
+        format!("{last_user}\n{plan_hint}")
+    }
+}
+
+pub(crate) fn craft_section(has_handoff: bool, page_count: usize, request_text: &str) -> String {
+    let rules = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES);
+    let skills = nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
+        audience: nomi_craft_skills::Audience::Koda,
+        static_canvas: false,
+        is_landing_or_media: false,
+        has_approved_design: has_handoff,
+        page_count,
+        request_text,
+    });
+    format!("## Design Craft\n{rules}\n\n{skills}\n\n")
 }
 
 fn agreed_plan_section(plan: &CurrentPlan) -> String {
@@ -760,5 +813,29 @@ mod brand_kit_tests {
         assert!(brief.contains("## Workspace Brand Kit"), "{brief}");
         assert!(brief.contains("Studio Atlas"), "{brief}");
         assert!(brief.ends_with("\n\n"), "{brief}");
+    }
+}
+
+#[cfg(test)]
+mod craft_brief_tests {
+    use super::*;
+
+    #[test]
+    fn injects_all_seven_core_skills_automatically_without_role_extras_on_simple_app() {
+        let section = craft_section(false, 1, "Kasir toko roti");
+        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Writing", "# Accessibility", "# Motion"] {
+            assert!(section.contains(heading), "missing {heading}");
+        }
+        assert!(!section.contains("# Product Showcase"));
+        assert!(!section.contains("# Build from Approved Design"));
+        assert!(!section.contains("# App Component Structure"));
+    }
+
+    #[test]
+    fn auto_attaches_role_and_showcase_skills_when_context_matches() {
+        let section = craft_section(true, 4, "Landing page profil usaha dengan bento fitur");
+        assert!(section.contains("# Product Showcase"));
+        assert!(section.contains("# Build from Approved Design"));
+        assert!(section.contains("# App Component Structure"));
     }
 }

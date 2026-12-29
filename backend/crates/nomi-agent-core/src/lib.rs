@@ -78,6 +78,7 @@ pub mod steer;
 pub mod stop;
 pub mod subagent;
 pub mod suggestions;
+pub mod taste_analysis;
 pub use nomi_tool::catalog as tool_catalog;
 pub mod tool_finder;
 pub use nomi_tool::tools;

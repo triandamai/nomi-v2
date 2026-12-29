@@ -264,23 +264,40 @@ impl SubAgent for DesignAgent {
         let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
         let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
+        let last_user = messages
+            .iter()
+            .rev()
+            .find(|m| m.role == nomi_llm::LlmRole::User)
+            .and_then(|m| {
+                m.content.iter().find_map(|b| match b {
+                    nomi_llm::ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        let craft = format!(
+            "## Design Craft\n{}\n\n{}",
+            nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES),
+            nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
+                audience: nomi_craft_skills::Audience::Sora,
+                static_canvas: false,
+                is_landing_or_media: media,
+                has_approved_design: false,
+                page_count: 1,
+                request_text: last_user,
+            })
+        );
+        let taste_analysis = nomi_agent_core::taste_analysis::load(&mut **conn, session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|text| nomi_agent_core::taste_analysis::format_for_prompt(&text));
         let has_references = self.mcp.has_references();
         let reference_rules =
             has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
         let first_set = directions.is_none() && newest.is_none();
         let start = if first_set { first_set::start(&mut **conn, session_id).await } else { None };
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
-            let last_user = messages
-                .iter()
-                .rev()
-                .find(|m| m.role == nomi_llm::LlmRole::User)
-                .and_then(|m| {
-                    m.content.iter().find_map(|b| match b {
-                        nomi_llm::ContentBlock::Text { text } => Some(text.as_str()),
-                        _ => None,
-                    })
-                })
-                .unwrap_or_default();
             let look_first = if has_references { "search sora-refs as described above, " } else { "" };
             is_specific_design_prompt(last_user).then(|| {
                 format!(
@@ -308,7 +325,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [Some(formats::all()), rules, reference_rules, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(formats::all()), rules, Some(craft), reference_rules, taste_analysis, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 

@@ -1,0 +1,316 @@
+pub struct Reference {
+    pub name: &'static str,
+    pub text: &'static str,
+}
+
+pub struct Skill {
+    pub name: &'static str,
+    pub text: &'static str,
+    pub references: &'static [Reference],
+}
+
+include!(concat!(env!("OUT_DIR"), "/skills.rs"));
+
+pub const MAX_SKILL_BYTES: usize = 16_000;
+pub const MULTI_SCREEN_THRESHOLD: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    Both,
+    Koda,
+    Sora,
+}
+
+impl Audience {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "both" => Some(Self::Both),
+            "koda" => Some(Self::Koda),
+            "sora" => Some(Self::Sora),
+            _ => None,
+        }
+    }
+
+    pub fn includes(self, target: Self) -> bool {
+        self == Self::Both || self == target
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Always,
+    AutoWhen,
+}
+
+impl Delivery {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "always" => Some(Self::Always),
+            "auto_when" => Some(Self::AutoWhen),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frontmatter {
+    pub name: String,
+    pub audience: Audience,
+    pub delivery: Delivery,
+    pub description: String,
+    pub license: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CraftContext<'a> {
+    pub audience: Audience,
+    pub static_canvas: bool,
+    pub is_landing_or_media: bool,
+    pub has_approved_design: bool,
+    pub page_count: usize,
+    pub request_text: &'a str,
+}
+
+fn unquote(value: &str) -> String {
+    let value = value.trim();
+    match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        Some(inner) => inner.replace("\\\"", "\"").replace("\\\\", "\\"),
+        None => value.to_string(),
+    }
+}
+
+pub fn frontmatter(text: &str) -> Option<(Frontmatter, &str)> {
+    let rest = text.strip_prefix("---\n")?;
+    let end = rest.find("\n---\n")?;
+    let mut name = String::new();
+    let mut audience = None;
+    let mut delivery = None;
+    let mut description = String::new();
+    let mut license = String::new();
+    let mut source = String::new();
+    for line in rest[..end].lines() {
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = unquote(value);
+        match key.trim() {
+            "name" => name = value,
+            "audience" => audience = Audience::parse(&value),
+            "delivery" => delivery = Delivery::parse(&value),
+            "description" => description = value,
+            "license" => license = value,
+            "source" => source = value,
+            _ => {}
+        }
+    }
+    Some((
+        Frontmatter {
+            name,
+            audience: audience?,
+            delivery: delivery?,
+            description,
+            license,
+            source,
+        },
+        &rest[end + "\n---\n".len()..],
+    ))
+}
+
+const CANONICAL_ORDER: &[&str] = &[
+    "layout",
+    "typography",
+    "colors",
+    "ui",
+    "writing",
+    "accessibility",
+    "motion",
+    "product-showcase",
+    "build-from-design",
+    "design-system",
+];
+
+const SHOWCASE_KEYWORDS: &[&str] = &[
+    "landing",
+    "hero",
+    "marketing",
+    "showcase",
+    "bento",
+    "slide",
+    "deck",
+    "presentasi",
+    "video",
+    "demo",
+    "company profile",
+    "profil usaha",
+    "profil perusahaan",
+    "product shot",
+    "mockup",
+    "walkthrough",
+];
+
+const DESIGN_SYSTEM_KEYWORDS: &[&str] = &[
+    "design system",
+    "component library",
+    "component kit",
+    "ui kit",
+    "sistem desain",
+];
+
+fn matches_any(text: &str, keywords: &[&str]) -> bool {
+    let lower = text.to_ascii_lowercase();
+    keywords.iter().any(|word| lower.contains(word))
+}
+
+fn rank(name: &str) -> usize {
+    CANONICAL_ORDER.iter().position(|n| *n == name).unwrap_or(CANONICAL_ORDER.len())
+}
+
+fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> bool {
+    if !meta.audience.includes(ctx.audience) {
+        return false;
+    }
+    if skill.name == "motion" && ctx.static_canvas {
+        return false;
+    }
+    match meta.delivery {
+        Delivery::Always => true,
+        Delivery::AutoWhen => match skill.name {
+            "product-showcase" => ctx.is_landing_or_media || matches_any(ctx.request_text, SHOWCASE_KEYWORDS),
+            "build-from-design" => ctx.has_approved_design,
+            "design-system" => ctx.page_count >= MULTI_SCREEN_THRESHOLD || matches_any(ctx.request_text, DESIGN_SYSTEM_KEYWORDS),
+            _ => false,
+        },
+    }
+}
+
+pub fn skills_for(ctx: &CraftContext<'_>) -> Vec<&'static Skill> {
+    let mut selected: Vec<&'static Skill> = SKILLS
+        .iter()
+        .filter(|skill| frontmatter(skill.text).is_some_and(|(meta, _)| should_include(skill, &meta, ctx)))
+        .collect();
+    selected.sort_by_key(|skill| rank(skill.name));
+    selected
+}
+
+pub fn render_for_brief(ctx: &CraftContext<'_>) -> String {
+    skills_for(ctx)
+        .into_iter()
+        .map(|skill| frontmatter(skill.text).map(|(_, body)| body.trim()).unwrap_or(skill.text.trim()))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn names(ctx: &CraftContext<'_>) -> Vec<&'static str> {
+        skills_for(ctx).into_iter().map(|s| s.name).collect()
+    }
+
+    #[test]
+    fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
+        assert_eq!(SKILLS.len(), 10);
+        let mut seen = HashSet::new();
+        for skill in SKILLS {
+            let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
+            assert_eq!(meta.name, skill.name);
+            assert!(seen.insert(skill.name), "duplicate skill {}", skill.name);
+            assert!(skill.text.len() <= MAX_SKILL_BYTES, "{} is {} bytes", skill.name, skill.text.len());
+            assert!(body.trim_start().starts_with("# "), "{} body must start with heading", skill.name);
+            assert!((20..=300).contains(&meta.description.len()), "{} bad description", skill.name);
+            assert!(!meta.license.is_empty() && !meta.source.is_empty(), "{} missing attribution", skill.name);
+        }
+    }
+
+    #[test]
+    fn koda_gets_all_seven_core_skills_automatically_on_a_standard_app() {
+        let ctx = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            request_text: "Buatkan kasir toko roti dengan daftar produk dan keranjang",
+        };
+        assert_eq!(
+            names(&ctx),
+            vec!["layout", "typography", "colors", "ui", "writing", "accessibility", "motion"]
+        );
+    }
+
+    #[test]
+    fn sora_skips_motion_on_static_pen_canvas_and_adds_product_showcase_on_landing() {
+        let app_canvas = CraftContext {
+            audience: Audience::Sora,
+            static_canvas: true,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            request_text: "Dashboard kasir harian",
+        };
+        assert_eq!(
+            names(&app_canvas),
+            vec!["layout", "typography", "colors", "ui", "writing", "accessibility"]
+        );
+
+        let landing_canvas = CraftContext {
+            is_landing_or_media: true,
+            ..app_canvas
+        };
+        assert_eq!(
+            names(&landing_canvas),
+            vec!["layout", "typography", "colors", "ui", "writing", "accessibility", "product-showcase"]
+        );
+    }
+
+    #[test]
+    fn koda_auto_attaches_role_and_situational_skills_without_slash_commands() {
+        let with_design_and_pages = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: true,
+            page_count: 4,
+            request_text: "Buat landing page profil usaha dengan bento fitur",
+        };
+        let selected = names(&with_design_and_pages);
+        assert!(selected.contains(&"product-showcase"), "{selected:?}");
+        assert!(selected.contains(&"build-from-design"), "{selected:?}");
+        assert!(selected.contains(&"design-system"), "{selected:?}");
+    }
+
+    #[test]
+    fn sora_never_receives_koda_only_role_skills() {
+        let ctx = CraftContext {
+            audience: Audience::Sora,
+            static_canvas: false,
+            is_landing_or_media: true,
+            has_approved_design: true,
+            page_count: 6,
+            request_text: "design system component kit landing page",
+        };
+        let selected = names(&ctx);
+        assert!(!selected.contains(&"build-from-design"), "{selected:?}");
+        assert!(!selected.contains(&"design-system"), "{selected:?}");
+        assert!(selected.contains(&"motion"), "{selected:?}");
+        assert!(selected.contains(&"product-showcase"), "{selected:?}");
+    }
+
+    #[test]
+    fn rendered_brief_excludes_frontmatter_and_stays_compact() {
+        let ctx = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            request_text: "Kasir toko kopi",
+        };
+        let rendered = render_for_brief(&ctx);
+        assert!(!rendered.contains("audience:"), "{rendered}");
+        assert!(!rendered.contains("/better-"), "{rendered}");
+        assert!(rendered.contains("# Layout") && rendered.contains("# Motion"), "{rendered}");
+        assert!(rendered.len() < 16_000, "core bundle too big: {} bytes", rendered.len());
+    }
+}
