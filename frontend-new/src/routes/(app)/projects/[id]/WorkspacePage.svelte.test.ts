@@ -635,6 +635,46 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
+	it.each([
+		[390, 1, ['SW']],
+		[320, 1, ['SW']],
+		[390, 3, ['SW', 'BS', '+1']],
+		[361, 3, ['SW', 'BS', '+1']],
+		[320, 3, ['SW', 'BS', '+1']],
+	])('shows teammates as initials beside Chat and Preview, not as a row of their own (%i, %i here)', async (width, count, shown) => {
+		await page.viewport(width, 844);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'preview' as const, path: null },
+			{ user_id: 'u3', name: 'Budi Santoso', view: 'code' as const, path: null },
+			{ user_id: 'u4', name: 'Citra Lestari', view: 'preview' as const, path: null },
+		].slice(0, count);
+		setupFetch();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true }) } });
+		const here = page.getByRole('button', { name: /^People here: Sari Wulandari/ });
+		await expect.element(here).toBeVisible();
+		await expect.element(page.getByText(/is here|are here/)).not.toBeInTheDocument();
+		expect([...here.element().children].map((bubble) => bubble.textContent?.trim())).toEqual(shown);
+
+		const bubbles = [...here.element().children].map((bubble) => bubble.getBoundingClientRect());
+		bubbles.slice(1).forEach((bubble, n) => expect(bubble.left, 'no bubble covers the initials before it').toBeGreaterThanOrEqual(bubbles[n].right));
+
+		const box = here.element().getBoundingClientRect();
+		const row = page.getByRole('radiogroup', { name: 'Chat or preview' }).element();
+		const switcher = row.getBoundingClientRect();
+		expect(box.top + box.height / 2).toBeCloseTo(switcher.top + switcher.height / 2, 0);
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+		for (const tab of row.querySelectorAll('button')) expect(tab.scrollWidth, tab.textContent ?? '').toBeLessThanOrEqual(tab.clientWidth);
+		for (const tab of row.querySelectorAll('button')) {
+			const words = document.createRange();
+			words.selectNodeContents(tab);
+			expect(tab.clientWidth - words.getBoundingClientRect().width, `room around ${tab.textContent}`).toBeGreaterThanOrEqual(8);
+		}
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+
+		await here.click();
+		await expect.element(page.getByRole('button', { name: 'Follow Sari Wulandari' })).toBeVisible();
+	});
+
 	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
@@ -684,6 +724,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const cardEl = scaledFrame.parentElement?.parentElement as HTMLElement;
 		expect(Math.round(cardEl.getBoundingClientRect().height)).toBe(240);
 
+		await page.getByRole('button', { name: 'Preview tools' }).click();
 		const askBar = page.getByRole('button', { name: 'Ask Koda for a change…' });
 		expect(askBar.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 		await askBar.click();
@@ -1691,6 +1732,47 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(toolbar).toBeVisible();
 		for (const name of ['Select', 'Draw', 'Comment']) await expect.element(toolbar.getByRole('button', { name })).toBeVisible();
 		expect(target.scrollWidth).toBeLessThanOrEqual(width);
+	});
+
+	it.each([
+		[390, 844],
+		[320, 568],
+	])('a phone gives the app the whole screen until the pencil brings the composer (%ix%i)', async (width, height) => {
+		const { target } = await openApp(width, height, true);
+		const ask = page.getByRole('button', { name: 'Ask Koda for a change…' });
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		const pencil = page.getByRole('button', { name: 'Preview tools' });
+		await expect.element(ask).toBeVisible();
+		await expect.element(toolbar).toBeVisible();
+		await expect.element(pencil).not.toBeInTheDocument();
+
+		await toolbar.getByRole('button', { name: 'Done' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await expect.element(toolbar).not.toBeInTheDocument();
+		await expect.element(pencil).toHaveFocus();
+		const frame = target.querySelector('iframe')!;
+		const app = frame.getBoundingClientRect();
+		const float = pencil.element().getBoundingClientRect();
+		expect(app.bottom).toBe(target.querySelector('[data-nv-root]')!.getBoundingClientRect().bottom);
+		expect(app.width).toBe(width);
+		expect(Math.min(float.width, float.height)).toBeGreaterThanOrEqual(44);
+		expect(document.elementFromPoint(float.left + float.width / 2, float.top + float.height / 2)?.closest('button')).toBe(pencil.element());
+		for (let box: Element | null = frame; box && box !== target; box = box.parentElement) expect(getComputedStyle(box).borderRadius, box.className).toBe('0px');
+
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+		const dock = await vi.waitFor(() => target.querySelector('.ws-m-console-dock')!.getBoundingClientRect());
+		expect(pencil.element().getBoundingClientRect().bottom, 'the pencil stays off the console').toBeLessThanOrEqual(dock.top);
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+
+		await pencil.click();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await ask.click();
+		await expect.element(page.getByRole('textbox', { name: 'Message' })).toHaveFocus();
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(pencil).toBeVisible();
+		await expect.element(ask).not.toBeInTheDocument();
 	});
 
 	it('an element can be taken off again, and what stays goes along with the message', async () => {
