@@ -2,14 +2,15 @@
   "version": 1,
   "storyId": "BUILD-01",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-28T11:42:59.755Z",
+  "capturedAt": "2026-12-29T11:42:27.592Z",
   "sections": [
     {
       "id": "build-01-main",
       "title": "BUILD-01 — Build Workspace & Live Preview",
       "frameIds": [
         "build-01-desktop",
-        "build-01-mobile"
+        "build-01-mobile",
+        "build-01-mobile-preview"
       ]
     }
   ],
@@ -47,6 +48,23 @@
         "dark": "docs/ux/flows/captures/BUILD-01/workspace-mobile-dark.webp",
         "light": "docs/ux/flows/captures/BUILD-01/workspace-mobile-light.webp"
       }
+    },
+    {
+      "id": "build-01-mobile-preview",
+      "name": "3 · Preview (Mobile 390px)",
+      "x": 1960,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Edge-to-edge preview with a one-row address bar and the composer behind a floating pencil.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-01/preview-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-01/preview-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -58,6 +76,15 @@
       "toSide": "left",
       "label": "Mobile viewport",
       "kind": "branch"
+    },
+    {
+      "id": "build-01-e2",
+      "fromFrameId": "build-01-mobile",
+      "toFrameId": "build-01-mobile-preview",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tap Preview",
+      "kind": "happy"
     }
   ]
 }
