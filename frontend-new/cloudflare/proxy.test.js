@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { previewAddress, previewProject } from '../ws-proxy/preview-host.js';
 import { createCloudflareHandler, isSameOrigin, readCookie } from './proxy.js';
 
 function makeFakeSocket() {
@@ -380,5 +382,19 @@ describe('Cloudflare worker proxy wrapper', () => {
 		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});
 		expect(res.status).toBe(200);
 		expect(await res.text()).toBe('from-sveltekit');
+	});
+});
+
+describe('what a release deploys', () => {
+	const { env } = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+	const project = '11111111-2222-3333-4444-555555555555';
+
+	it.each([
+		['production', '11111111222233334444555555555555-preview.nomi.build'],
+		['staging', '11111111222233334444555555555555-preview-staging.nomi.build'],
+	])('gives each workspace a preview host of its own (%s)', (name, host) => {
+		const suffix = env[name].vars.PREVIEW_HOST_SUFFIX;
+		expect(new URL(previewAddress(project, 'g.1.x', suffix) ?? 'about:blank').host).toBe(host);
+		expect(previewProject(host, suffix)).toBe(project);
 	});
 });
