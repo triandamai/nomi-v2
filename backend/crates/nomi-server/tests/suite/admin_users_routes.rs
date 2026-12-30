@@ -774,3 +774,151 @@ async fn admin_can_manage_user_projects_and_storage_files(pool: PgPool) {
     let (status, _) = json_request(router.clone(), "DELETE", &format!("/api/admin/projects/{project_id}"), Value::Null, Some(&admin_token)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn list_users_includes_google_only_users(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin_token = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;
+
+    let google_user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO google_identities (user_id, google_sub, email) VALUES ($1, 'google-sub-1', 'google-only@example.com')")
+        .bind(google_user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, body) = json_request(router.clone(), "GET", "/api/admin/users", Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 2);
+    let users = body["users"].as_array().unwrap();
+    assert!(users.iter().any(|u| u["id"] == google_user_id.to_string() && u["email"] == "google-only@example.com"));
+
+    let (status, searched) = json_request(router, "GET", "/api/admin/users?query=google-only", Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(searched["total"], 1);
+    assert_eq!(searched["users"][0]["email"], "google-only@example.com");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn people_area_staff_can_view_and_edit_users_without_managing_permissions(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin_token = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;
+    register_via_api(router.clone(), "people-staff@example.com").await;
+    register_via_api(router.clone(), "target@example.com").await;
+    let staff_id = user_id_by_email(&pool, "people-staff@example.com").await;
+    let target_id = user_id_by_email(&pool, "target@example.com").await;
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name, is_personal) VALUES ('Support Team', false) RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let (status, _) = json_request(
+        router.clone(),
+        "PUT",
+        &format!("/api/admin/users/{staff_id}/admin-access"),
+        json!({ "access": [{ "resource": "people", "level": "write" }] }),
+        Some(&admin_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = json_request(
+        router.clone(),
+        "POST",
+        &format!("/api/admin/users/{target_id}/permissions"),
+        json!({ "scope_type": "admin", "org_id": null, "resource": "support", "actions": ["view"] }),
+        Some(&admin_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let staff_token = login_via_api(router.clone(), "people-staff@example.com").await;
+
+    let (status, list) = json_request(router.clone(), "GET", "/api/admin/users", Value::Null, Some(&staff_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(list["users"].as_array().unwrap().len() >= 3);
+
+    let (status, detail) = json_request(router.clone(), "GET", &format!("/api/admin/users/{target_id}"), Value::Null, Some(&staff_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["permissions"], json!([]));
+
+    let (status, updated) = json_request(
+        router.clone(),
+        "PUT",
+        &format!("/api/admin/users/{target_id}/profile"),
+        json!({ "display_name": "Updated By Staff", "username": "updated_staff" }),
+        Some(&staff_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["display_name"], "Updated By Staff");
+    assert_eq!(updated["permissions"], json!([]));
+
+    let (status, _) = json_request(
+        router.clone(),
+        "POST",
+        &format!("/api/admin/users/{target_id}/memberships"),
+        json!({ "org_id": org_id, "role": "member" }),
+        Some(&staff_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = json_request(
+        router.clone(),
+        "DELETE",
+        &format!("/api/admin/users/{target_id}/memberships/{org_id}"),
+        Value::Null,
+        Some(&staff_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    assert_eq!(json_request(router.clone(), "GET", &format!("/api/admin/users/{target_id}/projects"), Value::Null, Some(&staff_token)).await.0, StatusCode::OK);
+    assert_eq!(json_request(router.clone(), "GET", &format!("/api/admin/users/{target_id}/storage"), Value::Null, Some(&staff_token)).await.0, StatusCode::OK);
+    assert_eq!(json_request(router.clone(), "GET", "/api/admin/orgs", Value::Null, Some(&staff_token)).await.0, StatusCode::OK);
+
+    assert_eq!(
+        json_request(
+            router.clone(),
+            "PUT",
+            &format!("/api/admin/users/{target_id}/admin-access"),
+            json!({ "access": [] }),
+            Some(&staff_token),
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        json_request(
+            router.clone(),
+            "POST",
+            &format!("/api/admin/users/{target_id}/permissions"),
+            json!({ "scope_type": "admin", "org_id": null, "resource": "people", "actions": ["view"] }),
+            Some(&staff_token),
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        json_request(
+            router.clone(),
+            "DELETE",
+            &format!("/api/admin/users/{target_id}/permissions/{}", Uuid::new_v4()),
+            Value::Null,
+            Some(&staff_token),
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        json_request(router, "GET", "/api/admin/permissions/catalog", Value::Null, Some(&staff_token)).await.0,
+        StatusCode::FORBIDDEN
+    );
+}

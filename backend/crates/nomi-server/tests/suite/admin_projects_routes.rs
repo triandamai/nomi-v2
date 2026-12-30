@@ -133,3 +133,159 @@ async fn an_admin_reads_a_projects_issues_without_being_in_it(pool: PgPool) {
     assert_eq!(titles, ["Typo on the menu", "Checkout button does nothing"], "newest first, open and closed");
     assert_eq!(app.get(&format!("/api/admin/projects/{}/issues", Uuid::new_v4()), &admin).await.0, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn admin_can_transfer_project_to_another_org_and_filter_by_org(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@projects.test").await;
+    let viewer = app.person("viewer@projects.test").await;
+    let writer = app.person("writer@projects.test").await;
+    let owner_a = app.person("owner-a@projects.test").await;
+    let owner_b = app.person("owner-b@projects.test").await;
+    let shared_member = app.person("shared@projects.test").await;
+    let leaving_member = app.person("leaving@projects.test").await;
+
+    let (status, _) = app
+        .send(
+            "PUT",
+            &format!("/api/admin/users/{}/admin-access", viewer.id),
+            &admin,
+            serde_json::json!({ "access": [{ "resource": "projects", "level": "view" }] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let viewer = app.login(&viewer.email).await;
+
+    let (status, _) = app
+        .send(
+            "PUT",
+            &format!("/api/admin/users/{}/admin-access", writer.id),
+            &admin,
+            serde_json::json!({ "access": [{ "resource": "projects", "level": "write" }] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let writer = app.login(&writer.email).await;
+
+    let (project_id, session_id) = app.project(&owner_a, "kopi-senja").await;
+    let org_a: Uuid = sqlx::query_scalar("SELECT org_id FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    let org_b: Uuid = sqlx::query_scalar("INSERT INTO organizations (name, is_personal) VALUES ('Warung Maju', false) RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let empty_org: Uuid = sqlx::query_scalar("INSERT INTO organizations (name, is_personal) VALUES ('Empty Org', false) RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let deleted_org: Uuid = sqlx::query_scalar("INSERT INTO organizations (name, is_personal, deleted_at) VALUES ('Deleted Org', false, now()) RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query("INSERT INTO memberships (org_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')")
+        .bind(org_b)
+        .bind(owner_b.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO memberships (org_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')")
+        .bind(org_b)
+        .bind(shared_member.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    app.joins(&shared_member, project_id, "member").await;
+    app.joins(&leaving_member, project_id, "member").await;
+
+    sqlx::query("INSERT INTO project_transfer_requests (project_id, from_org_id, to_org_id, requested_by, status) VALUES ($1, $2, $3, $4, 'pending')")
+        .bind(project_id)
+        .bind(org_a)
+        .bind(empty_org)
+        .bind(owner_a.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &owner_a, serde_json::json!({ "target_org_id": org_b }))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &viewer, serde_json::json!({ "target_org_id": org_b }))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": org_a }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{}/transfer", Uuid::new_v4()), &writer, serde_json::json!({ "target_org_id": org_b }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": Uuid::new_v4() }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": deleted_org }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": empty_org }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (colliding_project, _) = app.project(&owner_b, "existing-in-b").await;
+    sqlx::query("UPDATE projects SET org_id = $1, slug = 'shared-slug' WHERE id = $2").bind(org_b).bind(colliding_project).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE projects SET slug = 'shared-slug' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    let (status, _) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": org_b }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    sqlx::query("UPDATE projects SET slug = 'kopi-senja-unique' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+
+    let (status, body) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &writer, serde_json::json!({ "target_org_id": org_b }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["project_id"], project_id.to_string());
+    assert_eq!(body["org_id"], org_b.to_string());
+    assert_eq!(body["owner_id"], owner_b.id.to_string());
+
+    let (proj_org, proj_user): (Uuid, Uuid) = sqlx::query_as("SELECT org_id, user_id FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((proj_org, proj_user), (org_b, owner_b.id));
+    let (sess_org, sess_user): (Uuid, Uuid) = sqlx::query_as("SELECT org_id, user_id FROM sessions WHERE id = $1").bind(session_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((sess_org, sess_user), (org_b, owner_b.id));
+    let remaining_members: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM project_members WHERE project_id = $1 ORDER BY user_id")
+        .bind(project_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining_members, vec![shared_member.id]);
+    let req_status: String = sqlx::query_scalar("SELECT status FROM project_transfer_requests WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(req_status, "cancelled");
+
+    let (status, filtered) = app.get(&format!("/api/admin/projects?org={org_b}"), &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = filtered["projects"].as_array().unwrap();
+    let moved = rows.iter().find(|p| p["id"] == project_id.to_string()).expect("moved project should be in org_b");
+    assert_eq!(moved["org_id"], org_b.to_string());
+    assert_eq!(moved["workspace"], "Warung Maju");
+    assert_eq!(moved["owner_email"], "owner-b@projects.test");
+    assert!(rows.iter().all(|p| p["org_id"] == org_b.to_string()));
+
+    let (status, searched) = app.get("/api/admin/projects?q=Warung%20Maju", &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(searched["projects"].as_array().unwrap().iter().any(|p| p["id"] == project_id.to_string()));
+
+    let (status, moved_back) = app
+        .send("POST", &format!("/api/admin/projects/{project_id}/transfer"), &admin, serde_json::json!({ "target_org_id": org_a }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{moved_back}");
+    assert_eq!(moved_back["org_id"], org_a.to_string());
+}
