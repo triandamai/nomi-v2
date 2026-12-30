@@ -753,6 +753,9 @@ pub(crate) async fn fallback_publish_to_shipyard(
     }
     .map_err(|e| format!("Shipyard publish failed: {e}"))?;
 
+    // The publish and its project move together, so nobody reads one without the other.
+    let unsaved = |e: sqlx::Error| format!("failed to update publish row for Shipyard fallback: {e}");
+    let mut tx = pool.begin().await.map_err(unsaved)?;
     sqlx::query(
         "UPDATE project_publishes \
          SET deploy_provider = 'shipyard', shipyard_publish_id = $2, url = COALESCE($3, url), \
@@ -764,14 +767,15 @@ pub(crate) async fn fallback_publish_to_shipyard(
     .bind(&accepted.url)
     .bind(&manifest)
     .bind(&source_key)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
-    .map_err(|e| format!("failed to update publish row for Shipyard fallback: {e}"))?;
-
-    let _ = sqlx::query("UPDATE projects SET deploy_provider = 'shipyard' WHERE id = $1")
+    .map_err(unsaved)?;
+    sqlx::query("UPDATE projects SET deploy_provider = 'shipyard' WHERE id = $1")
         .bind(project_id)
-        .execute(pool)
-        .await;
+        .execute(&mut *tx)
+        .await
+        .map_err(unsaved)?;
+    tx.commit().await.map_err(unsaved)?;
 
     crate::project_events::changed(project_id, "publish.updated");
     Ok(())

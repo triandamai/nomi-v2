@@ -1142,6 +1142,7 @@ const server = createServer((req, res) => {
 		return;
 	}
 	if (req.url === '/health') return res.writeHead(200).end('ok');
+	if (req.url?.startsWith('/shared-app')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Kasir</title><h1>The shared app</h1>');
 	// Down for maintenance, but only for the browser whose device id says so (the frontend sends
 	// X-Device-Id on every call), so the other tests run as usual.
 	if (req.url === '/api/maintenance') {
@@ -1622,7 +1623,7 @@ const server = createServer((req, res) => {
 			.end(html);
 	}
 
-	if (authHeader === 'Bearer e2e-token' || authHeader === 'Bearer e2e-sandbox-token') {
+	if (['Bearer e2e-token', 'Bearer e2e-sandbox-token', 'Bearer e2e-shared-sandbox-token'].includes(authHeader)) {
 		const parsed = new URL(req.url ?? '/', 'http://stub');
 		const pathname = parsed.pathname;
 
@@ -3447,6 +3448,9 @@ const server = createServer((req, res) => {
 				if (req.headers.authorization === 'Bearer e2e-sandbox-token') {
 					return sendJson(res, 200, { runtime: 'sandbox', available: true, state: 'starting', phase: 'waking', preview_url: null, error: '503 sprite_start_failed: no room', preview_ready: true });
 				}
+				if (req.headers.authorization === 'Bearer e2e-shared-sandbox-token') {
+					return sendJson(res, 200, { runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'http://preview.localhost:4180/shared-app', error: null, preview_ready: true });
+				}
 				return sendJson(res, 200, { runtime: 'browser', available: true, state: 'idle', phase: 'idle', preview_url: null, error: null, preview_ready: true });
 			}
 			if (rest === 'sandbox/logs' && req.method === 'GET') {
@@ -3475,7 +3479,7 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (request, socket, head) => {
 	const urlPath = (request.url ?? '').split('?')[0];
-	const authorized = ['Bearer e2e-token', 'Bearer e2e-sandbox-token'].includes(request.headers.authorization);
+	const authorized = ['Bearer e2e-token', 'Bearer e2e-sandbox-token', 'Bearer e2e-shared-sandbox-token'].includes(request.headers.authorization);
 	if (urlPath === '/api/me/activity/ws' && authorized) {
 		wss.handleUpgrade(request, socket, head, (ws) => ws.send(JSON.stringify({ kind: 'Hello' })));
 		return;

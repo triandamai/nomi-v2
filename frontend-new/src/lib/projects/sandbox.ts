@@ -34,6 +34,11 @@ export function sandboxView(status: SandboxStatus): { phase: SandboxPhase; previ
 	return { phase: 'waking', previewUrl: null, error: null };
 }
 
+const NOT_MADE = ['none', 'gone', 'creating'];
+const KEPT = ['stopped', 'stopping', 'running'];
+
+export const isCreating = (state: string, before: boolean): boolean => NOT_MADE.includes(state) || (before && !KEPT.includes(state));
+
 export const lastAnswer = (status: SandboxStatus): PreviewReadyEvent | null =>
 	typeof status.preview_version === 'number' && typeof status.preview_ok === 'boolean' ? { version: status.preview_version, ok: status.preview_ok } : null;
 

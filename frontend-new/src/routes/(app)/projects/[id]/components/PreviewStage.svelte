@@ -60,6 +60,7 @@
 		live?: PreviewLive | null;
 		sandboxOn?: boolean;
 		sandboxPhase?: SandboxPhase;
+		creating?: boolean;
 		sandboxLog?: string;
 		error?: string | null;
 		state?: PreviewStageState;
@@ -105,6 +106,7 @@
 		live = null,
 		sandboxOn = false,
 		sandboxPhase = 'loading',
+		creating = false,
 		sandboxLog = '',
 		error = null,
 		state: stageState = 'auto',
@@ -234,7 +236,7 @@
 			if (sandboxPhase === 'failed') return { label: 'Needs attention', tone: 'danger' };
 			if (sandboxPhase === 'stopped') return { label: 'Stopped', tone: 'neutral' };
 			if (sandboxPhase === 'building') return { label: 'Building…', tone: 'warn' };
-			if (sandboxPhase === 'waking') return { label: 'Waking up…', tone: 'warn' };
+			if (sandboxPhase === 'waking') return { label: creating ? m.sandbox_creating_title() : 'Waking up…', tone: 'warn' };
 			return { label: 'Starting…', tone: 'warn' };
 		}
 		if (effectiveState === 'error') return { label: 'Needs attention', tone: 'danger' };
@@ -265,13 +267,11 @@
 	}
 
 	const loadingHeading = $derived(
-		live ? (sandboxPhase === 'starting' ? m.preview_starting() : m.preview_place()) : sandboxPhase === 'building'
+		sandboxPhase === 'waking' ? (creating ? m.sandbox_creating_title() : m.sandbox_waking_title()) : live ? (sandboxPhase === 'starting' ? m.preview_starting() : m.preview_place()) : sandboxPhase === 'building'
 			? m.sandbox_building_title()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_title()
-				: sandboxPhase === 'loading'
-					? m.sandbox_loading_title()
-					: m.sandbox_waking_title(),
+				: m.sandbox_loading_title(),
 	);
 
 	const loadingDetail = $derived(
@@ -279,7 +279,9 @@
 			? m.sandbox_building_body()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_body()
-				: m.sandbox_waking_body(),
+				: creating
+					? m.sandbox_creating_body()
+					: m.sandbox_waking_body(),
 	);
 
 	const progressLine = $derived(

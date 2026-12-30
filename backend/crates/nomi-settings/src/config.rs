@@ -664,9 +664,16 @@ fn pool_slot() -> &'static RwLock<Option<PgPool>> {
     POOL.get_or_init(|| RwLock::new(None))
 }
 
-fn cache() -> &'static Mutex<HashMap<&'static str, (Instant, Section)>> {
-    static CACHE: OnceLock<Mutex<HashMap<&'static str, (Instant, Section)>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct Cache {
+    read: HashMap<&'static str, (Instant, Section)>,
+    /// How many times it was dropped: a read that began before the last time is out of date.
+    dropped: u64,
+}
+
+fn cache() -> &'static Mutex<Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
 }
 
 /// Where `current` reads saved values from: the server and the worker call this once at start.
@@ -674,9 +681,12 @@ pub fn install(pool: PgPool) {
     *pool_slot().write().unwrap_or_else(|e| e.into_inner()) = Some(pool);
 }
 
-/// Drops what this process cached, so the next read sees the database.
+/// Drops what this process cached, so the next read sees the database. A read already on its way
+/// isn't kept either: it may have found the values from before a change.
 pub fn forget() {
-    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.read.clear();
+    cache.dropped += 1;
 }
 
 /// `def` as the code should use it now: saved values (when `install` was called), else the
@@ -692,61 +702,66 @@ pub async fn current_in(pool: &PgPool, def: &'static SectionDef) -> Section {
 }
 
 async fn current_through(pool: Option<PgPool>, def: &'static SectionDef) -> Section {
-    let last = match last_read(def.name) {
+    let (last, dropped) = match last_read(def.name) {
         LastRead::Trusted(section) => return section,
-        LastRead::MineToRefresh(section) => Some(section),
-        LastRead::Never => None,
+        LastRead::MineToRefresh(section, dropped) => (Some(section), dropped),
+        LastRead::Never(dropped) => (None, dropped),
     };
     let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
-    remember(def, saved, last)
+    remember(def, saved, last, dropped)
 }
 
 /// `current` for code that already holds a connection: reading through the pool there waits for a
 /// second one, and on a full pool nobody gets it.
 pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
-    let last = match last_read(def.name) {
+    let (last, dropped) = match last_read(def.name) {
         LastRead::Trusted(section) => return Ok(section),
-        LastRead::MineToRefresh(section) => Some(section),
-        LastRead::Never => None,
+        LastRead::MineToRefresh(section, dropped) => (Some(section), dropped),
+        LastRead::Never(dropped) => (None, dropped),
     };
     let saved = match installed() {
         Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
         None => None,
     };
-    Ok(remember(def, saved, last))
+    Ok(remember(def, saved, last, dropped))
 }
 
 fn installed() -> Option<PgPool> {
     pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>, dropped: u64) -> Section {
     let section = match (saved, last) {
         (Some(saved), _) => saved.with_env(process_env),
         (None, Some(last)) => last,
         (None, None) => Saved { def, values: BTreeMap::new() }.with_env(process_env),
     };
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(def.name, (Instant::now(), section.clone()));
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    if cache.dropped == dropped {
+        cache.read.insert(def.name, (Instant::now(), section.clone()));
+    }
     section
 }
 
+/// What the cache holds, and its `dropped` when the caller is to read the database.
 enum LastRead {
     Trusted(Section),
-    MineToRefresh(Section),
-    Never,
+    MineToRefresh(Section, u64),
+    Never(u64),
 }
 
 fn last_read(name: &str) -> LastRead {
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    let Some((read_at, section)) = cache.get_mut(name) else { return LastRead::Never };
+    let dropped = cache.dropped;
+    let Some((read_at, section)) = cache.read.get_mut(name) else { return LastRead::Never(dropped) };
     if read_at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
         return LastRead::Trusted(section.clone());
     }
     *read_at = Instant::now();
-    LastRead::MineToRefresh(section.clone())
+    LastRead::MineToRefresh(section.clone(), dropped)
 }
 
 /// The project runs in the user's browser (WebContainer).

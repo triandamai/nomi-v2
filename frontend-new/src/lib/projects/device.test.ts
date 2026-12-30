@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { deviceHref, DEVICE_PATHS, devicePath, diffManifest, needsForcedInstall, parentDir, previewEnv, runsOnDevice, toFileTree, wantsDevice, watchExit } from './device';
 
 describe('where an app runs', () => {
-	const app = { asked: false, sandbox: false, stack: 'sveltekit', phone: false };
+	const app = { asked: false, sandbox: false, stack: 'sveltekit', phone: false, on: true };
+	it('never in the browser while Nomi has that switched off, even when a link asks for it', () => {
+		const { on: _, ...now } = app;
+		expect(runsOnDevice(now)).toBe(false);
+		expect(runsOnDevice({ ...now, asked: true })).toBe(false);
+		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc?run=device'))).toBe(false);
+	});
 	it('runs in the person’s own browser without a click when there is no sandbox for it', () => {
 		expect(runsOnDevice(app)).toBe(true);
 	});
@@ -25,9 +31,9 @@ describe('where an app runs', () => {
 describe('device run', () => {
 	it('asks for the device run on the workspace page only', () => {
 		expect(deviceHref('p 1')).toBe('/projects/p%201?run=device');
-		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc?run=device'))).toBe(true);
-		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc'))).toBe(false);
-		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc/deploy?run=device'))).toBe(false);
+		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc?run=device'), true)).toBe(true);
+		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc'), true)).toBe(false);
+		expect(wantsDevice(new URL('https://app.nomi.build/projects/abc/deploy?run=device'), true)).toBe(false);
 	});
 
 	it('proxies only the runtime endpoints', () => {

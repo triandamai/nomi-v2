@@ -4211,7 +4211,7 @@
       }
     },
     "run_command": {
-      "description": "Run one command in the project's preview (Node, in the user's browser or the project's server sandbox) and get its output: 'npm install', 'npm install zod', 'npm run db:generate', 'npx ...', 'node ...'. One command at a time, no shell operators. Don't start the dev server; Nomi runs it. Do not run 'npm run build' during development.",
+      "description": "Run one command in the project's sandbox (Node) and get its output: 'npm install', 'npm install zod', 'npm run db:generate', 'npx ...', 'node ...'. One command at a time, no shell operators. Don't start the dev server; Nomi runs it. Do not run 'npm run build' during development.",
       "input_schema": {
         "properties": {
           "command": {

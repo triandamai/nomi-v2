@@ -14,6 +14,18 @@ export function loadsAgainIsolated(projectId: string, { isolated, store, reload 
 	return true;
 }
 
+export function loadsAgainShared(projectId: string, { isolated, store, reload }: Page = thisPage()): boolean {
+	const tried = `nomi:shared:${projectId}`;
+	if (!isolated) {
+		store.removeItem(tried);
+		return false;
+	}
+	if (store.getItem(tried)) return false;
+	store.setItem(tried, '1');
+	reload();
+	return true;
+}
+
 type Leaving = { type: string; to: { url: URL } | null; willUnload: boolean; cancel: () => void };
 
 export function leavesByFullLoad(navigation: Leaving, here: string, { isolated, go }: { isolated: boolean; go: (href: string) => void } = { isolated: window.crossOriginIsolated, go: (href) => location.assign(href) }): boolean {

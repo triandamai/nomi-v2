@@ -760,7 +760,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('stage');
 	});
 
-	it('renders empty state, ?run=device reload link, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
+	it('renders empty state, no way to run it in the browser, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
 		const { container } = await render(WorkspacePage, {
@@ -779,9 +779,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByText('Nothing to preview yet')).toBeVisible();
 		expect(container.querySelectorAll('button[aria-label^="Publish"]').length).toBe(0);
 		expect(Array.from(container.querySelectorAll('button')).filter((b) => /^Publish/.test(b.textContent?.trim() ?? '')).length).toBe(0);
-		const deviceAnchor = container.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement | null;
-		expect(deviceAnchor).not.toBeNull();
-		expect(deviceAnchor?.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect(container.querySelector('a[href*="run=device"]')).toBeNull();
 		expect(container.textContent).not.toMatch(/\b[45]\d{2}\s*·|\bERR_[A-Z0-9_]+/);
 	});
 
@@ -1200,14 +1198,19 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('radio', { name: 'Code' })).toBeChecked();
 	});
 
-	it('says on a phone where the app can be seen when only a computer can run it', async () => {
-		await page.viewport(390, 844);
+	it.each([
+		['phone', 390, 844],
+		['computer', 1280, 800],
+	] as const)('says the environment can’t start and offers to try again when no sandbox can be used (%s)', async (kind, width, height) => {
+		await page.viewport(width, height);
 		setupFetch();
-		const data = makeData({ phone: true, preview: null, liveUrl: null });
+		const data = makeData({ phone: kind === 'phone', preview: null, liveUrl: null, sandbox: false });
 		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, status: 'ready', stack: 'sveltekit' } } as unknown as WorkspaceData } });
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, status: 'ready', stack: 'sveltekit' }, sandboxState: 'disabled' } as unknown as WorkspaceData } });
 		await page.getByRole('radio', { name: 'Preview' }).click();
-		await expect.element(page.getByText('Open it on a computer')).toBeVisible();
+		await expect.element(page.getByText('The environment can’t start right now.', { exact: false })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start again' })).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
 		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
 	});
 

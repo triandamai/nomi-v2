@@ -1934,10 +1934,11 @@
 							: ws.shownUrl}
 						openUrl={ws.sandboxOn ? null : ws.liveUrl}
 						liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-						sandboxOn={ws.sandboxOn || ws.sandboxProbing || ws.sandboxCoolingDown}
-						sandboxPhase={ws.sandboxOn ? ws.sandboxPhase : ws.sandboxProbing ? 'waking' : ws.sandboxCoolingDown ? 'failed' : ws.sandboxPhase}
+						sandboxOn={ws.stageOn}
+						sandboxPhase={ws.stagePhase}
+						creating={ws.creating}
 						sandboxLog={ws.runtime?.log ?? ''}
-						error={ws.sandboxOn ? (ws.runtime?.error ?? null) : ws.sandboxCoolingDown ? (ws.sandboxUnavailableError ?? ws.data.sandboxError ?? m.sandbox_failed_body()) : null}
+						error={ws.stageError}
 						bind:device={ws.device}
 						mobileLayout={true}
 						showAddressBar={mobileTab === 'preview' && Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
@@ -1945,8 +1946,8 @@
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
 						followSync={previewFollowSync}
-						emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-						emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+						emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : undefined}
+						emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 						path={ws.previewFocus.path}
 						onNavigate={ws.goToPage}
 						onReload={() => void reloadPreview()}
@@ -4483,10 +4484,11 @@
 													: ws.shownUrl}
 												openUrl={ws.sandboxOn ? null : ws.liveUrl}
 												liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-												sandboxOn={ws.sandboxOn || ws.sandboxProbing || ws.sandboxCoolingDown}
-												sandboxPhase={ws.sandboxOn ? ws.sandboxPhase : ws.sandboxProbing ? 'waking' : ws.sandboxCoolingDown ? 'failed' : ws.sandboxPhase}
+												sandboxOn={ws.stageOn}
+												sandboxPhase={ws.stagePhase}
+												creating={ws.creating}
 												sandboxLog={ws.runtime?.log ?? ''}
-												error={ws.sandboxOn ? (ws.runtime?.error ?? null) : ws.sandboxCoolingDown ? (ws.sandboxUnavailableError ?? ws.data.sandboxError ?? m.sandbox_failed_body()) : null}
+												error={ws.stageError}
 												bind:device={ws.device}
 												mobileLayout={false}
 												showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
@@ -4495,8 +4497,8 @@
 												deviceLink={ws.deviceLink}
 												cursors={stageCursors}
 												followSync={previewFollowSync}
-												emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-												emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+												emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : undefined}
+												emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 												path={ws.previewFocus.path}
 												onNavigate={ws.goToPage}
 												onReload={() => void reloadPreview()}

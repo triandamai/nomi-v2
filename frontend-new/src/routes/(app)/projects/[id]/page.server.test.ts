@@ -48,11 +48,11 @@ describe('a project’s workspace', () => {
 	});
 
 	it.each([
-		['no sandbox for it', { runtime: 'browser', available: false }, 'sveltekit', '', true],
+		['no sandbox for it', { runtime: 'browser', available: false }, 'sveltekit', '', false],
 		['a sandbox', { runtime: 'sandbox', available: true }, 'sveltekit', '', false],
 		['plain files', null, 'static', '', false],
 		['a phone', null, 'sveltekit', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', false],
-	])('runs the app in the browser by itself, isolated, only where it has to (%s)', async (_, sandbox, stack, agent, runs) => {
+	])('never runs the app in the browser, isolated or not (%s)', async (_, sandbox, stack, agent, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack });
 			if (call.url.endsWith('/api/projects/p1/sandbox') && sandbox) return json({ ...sandbox, state: 'none', phase: 'idle', preview_url: null, error: null });
@@ -75,6 +75,41 @@ describe('a project’s workspace', () => {
 		expect(Boolean(event.locals.isolated)).toBe(false);
 	});
 
+	describe('a link that asks for this device', () => {
+		const running = { runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'https://preview.test', error: null };
+		const opened = (sandbox: object, over: object = {}) => {
+			const { event } = at((call) => {
+				if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
+				if (call.url.endsWith('/api/projects/p1/sandbox')) return json(sandbox);
+				if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+				return new Response('', { status: 404 });
+			}, { id: 'p1' });
+			return Object.assign(event, { url: new URL('http://localhost/projects/p1?run=device&open=menu') }, over);
+		};
+
+		it('opens the sandbox everyone shares while it runs', async () => {
+			expect(await thrown(() => load(opened(running) as never))).toMatchObject({ status: 303, location: '/projects/p1?open=menu' });
+		});
+
+		it('opens the project the usual way while the sandbox is asleep, so opening it wakes the sandbox', async () => {
+			expect(await load(opened({ ...running, state: 'stopped', phase: 'stopped', preview_url: null }) as never)).toMatchObject({ sandbox: true, deviceRun: false });
+		});
+
+		it('moves an open page over to the sandbox on its next read', async () => {
+			expect(await load(opened(running, { isDataRequest: true }) as never)).toMatchObject({ sandbox: true, deviceRun: false });
+		});
+	});
+
+	it.each([408, 429])('asks again instead of booting the device runtime when the sandbox read is put off (%i)', async (status) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return new Response('', { status });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect((await load(event as never)) as object).toMatchObject({ sandboxState: 'retry', deviceRun: false });
+	});
+
 	it('marks sandboxState as cooling_down without booting the device runtime when sandbox is in cooldown', async () => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
@@ -87,9 +122,9 @@ describe('a project’s workspace', () => {
 	});
 
 	it.each([
-		['desktop', '', true],
+		['desktop', '', false],
 		['phone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', false],
-	])('marks sandboxState as allowance_exceeded and keeps deviceRun %s rules', async (_, agent, runs) => {
+	])('marks sandboxState as allowance_exceeded and never runs it in the browser instead (%s)', async (_, agent, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
 			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: false, unavailable_reason: 'allowance_exceeded', state: 'stopped', phase: 'stopped', preview_url: null, error: null });
@@ -104,9 +139,9 @@ describe('a project’s workspace', () => {
 	it.each([
 		[{ status: 'planning', version: 0 }, false],
 		[{ status: 'building', version: 0 }, false],
-		[{ status: 'building', version: 1 }, true],
-		[{ status: 'ready', version: 0 }, true],
-	])('opens a project without starting it until there is something to run (%o)', async (made, runs) => {
+		[{ status: 'building', version: 1 }, false],
+		[{ status: 'ready', version: 0 }, false],
+	])('opens a project without running it in the browser, built or not (%o)', async (made, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [{ path: 'package.json' }], stack: 'sveltekit', ...made });
 			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
