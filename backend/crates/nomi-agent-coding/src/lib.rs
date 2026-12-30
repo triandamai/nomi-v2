@@ -628,6 +628,12 @@ impl SubAgent for CodingAgent {
         false
     }
 
+    /// The scaffolds, guides and backend are already built in, so an edit needs a short think,
+    /// not a long one: a chat on the standard level builds at low. High or max still apply.
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn tool_output_is_failure(&self, tool_name: &str, output: &str) -> bool {
         let command_failed = || {
             let line = output.lines().nth(1).unwrap_or_default();
@@ -732,6 +738,11 @@ mod tests {
     #[test]
     fn koda_does_not_think_on_every_small_step() {
         assert!(!CodingAgent::new(ProjectStore::at(std::env::temp_dir())).thinks_on_every_step());
+    }
+
+    #[test]
+    fn koda_builds_at_low_unless_the_chat_asks_for_more() {
+        assert_eq!(CodingAgent::new(ProjectStore::at(std::env::temp_dir())).default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
     }
 
     #[test]
