@@ -1256,6 +1256,36 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(document.body.textContent).not.toContain('Open it on a computer');
 	});
 
+	it('keeps the sandbox it already woke when the rest of a new project arrives', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		let arrived = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.endsWith('/sandbox/status')) {
+				if (arrived) return new Promise<Response>(() => undefined);
+				return new Response(JSON.stringify({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'https://p1-preview.nomi.test/', error: null }), { status: 200 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		let arrive!: (extras: object) => void;
+		const extras = new Promise<object>((resolve) => (arrive = resolve));
+		await render(WorkspacePage, {
+			target,
+			props: { data: { ...data, sandboxState: 'retry', extras, project: { ...data.project, version: 0, status: 'building', stack: 'sveltekit' } } as unknown as WorkspaceData },
+		});
+		const preview = () => target.querySelector('iframe[src^="https://p1-preview.nomi.test"]');
+		await vi.waitFor(() => expect(preview()).not.toBeNull());
+		const shown = preview();
+		arrived = true;
+		arrive({ secrets: null });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(preview()).toBe(shown);
+	});
+
 	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {
 		await page.viewport(390, 844);
 		setupFetch();

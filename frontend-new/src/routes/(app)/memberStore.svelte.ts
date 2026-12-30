@@ -417,11 +417,17 @@ export class MemberStore {
 		if (this.activeWorkspaceId) body.set('org', this.activeWorkspaceId);
 		this.streaming = true;
 		this.submitError = null;
-		if (kind === 'web') opening.text = prompt;
+		if (kind === 'web') {
+			opening.draft = '';
+			opening.text = prompt;
+		}
+		let ok = false;
 		try {
-			return await this.#openStarted(body);
+			ok = await this.#openStarted(body);
+			return ok;
 		} finally {
 			opening.text = null;
+			if (!ok) opening.draft = '';
 		}
 	}
 

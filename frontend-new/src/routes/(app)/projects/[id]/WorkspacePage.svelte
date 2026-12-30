@@ -135,16 +135,36 @@
 	} from './phone';
 	import { Workspace, type PaneView, type ToolSheet } from './workspace.svelte';
 	import type { PageData } from './$types';
+	import type { WorkspaceExtras } from './+page.server';
 
 	type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
 	type MobileScreen = 'code' | 'file' | 'terminal' | 'log' | 'design';
 
 	type Props = {
-		data: WorkspaceData;
+		data: Omit<WorkspaceData, 'extras' | 'modelsReady'> & {
+			extras?: Promise<WorkspaceExtras>;
+			modelsReady?: WorkspaceData['modelsReady'];
+		};
 		themeOverride?: 'dark' | 'light' | 'system';
 	};
 
-	let { data, themeOverride }: Props = $props();
+	let { data: rawData, themeOverride }: Props = $props();
+	let streamedExtras = $state.raw<WorkspaceExtras | null>(null);
+	$effect(() => {
+		const pending = rawData.extras;
+		streamedExtras = null;
+		if (!pending) return;
+		let active = true;
+		void pending.then((loaded) => {
+			if (active) streamedExtras = loaded;
+		});
+		return () => {
+			active = false;
+		};
+	});
+	const data = $derived<WorkspaceData>(
+		(streamedExtras ? { ...rawData, ...streamedExtras } : rawData) as WorkspaceData,
+	);
 
 	const themeCtx = getThemeContext();
 	let systemLight = $state(false);
@@ -207,7 +227,7 @@
 		});
 	});
 
-	const ws = new Workspace(() => data);
+	const ws = new Workspace(() => data, () => rawData);
 	const phoneMq = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
 	const touch = new MediaQuery('(pointer: coarse)');
 	let viewportMobile = $state(

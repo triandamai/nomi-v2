@@ -155,7 +155,7 @@ export class Workspace {
 	readonly #data: () => PageData;
 	readonly time = appClock();
 
-	constructor(data: () => PageData) {
+	constructor(data: () => PageData, opened: () => unknown = data) {
 		this.#data = data;
 		this.deploy = untrack(() => data().deploy);
 		this.showcased = untrack(() => data().showcase?.showcase ?? false);
@@ -200,9 +200,9 @@ export class Workspace {
 			};
 		});
 		$effect(() => {
-			void this.projectId;
-			const initialState = this.data.sandboxState;
+			void opened();
 			untrack(() => {
+				const initialState = this.data.sandboxState;
 				this.sandboxResolved = null;
 				this.sandboxProbing = false;
 				this.sandboxUnavailable = null;
