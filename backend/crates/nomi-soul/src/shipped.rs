@@ -125,6 +125,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ("core/design-critic", &[
         "f6632312b5942cecac39db1cc1ddfdee211795e6ea969246076c2d39ef3a7b89",
         "657ff4d8771aad4ad841e2859d1d7493d6f556592b8a2970c8401f5ef2990324",
+        "c2252aac516f1e965de55d47e20706e544ad85caf66033fdb8cb4003a98c036e",
     ]),
     ("core/finish-the-task", &[
         "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",

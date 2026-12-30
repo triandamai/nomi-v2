@@ -339,6 +339,12 @@ mod tests {
         assert!(rendered.contains("prompt") && rendered.contains("flat"), "must keep prompt/search bars flat");
         assert!(rendered.contains("soft gradient") || rendered.contains("soft background gradient"), "must ban soft gradients filling empty backgrounds");
         assert!(rendered.contains("hue family"), "must preserve hue family on redesigns");
+        assert!(
+            rendered.contains("Match font personality to the subject")
+                && rendered.contains("Playful")
+                && rendered.contains("never as a universal default"),
+            "must map font personality to theme and prevent quirky display fonts becoming a universal default"
+        );
         assert!(!rendered.contains("figma-check") && !rendered.contains("Auto Layout") && !rendered.contains("kits/lime") && !rendered.contains("kits/coss-ui") && !rendered.contains("kits/bencho"));
         assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
     }
