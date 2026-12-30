@@ -399,12 +399,44 @@ pub async fn save_bytes(
     Ok(previous)
 }
 
-pub async fn save_together(
+pub struct UploadedFile {
+    pub path: String,
+    pub content_type: &'static str,
+    pub size_bytes: i32,
+    pub blob_sha: String,
+}
+
+async fn check_batch_limits(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    paths: &[String],
+    bytes: i64,
+) -> Result<(), String> {
+    let (kept, replaced, replaced_bytes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE path <> ALL($2)), count(*) FILTER (WHERE path = ANY($2)), \
+                COALESCE(sum(size_bytes) FILTER (WHERE path = ANY($2)), 0)::bigint \
+         FROM project_files WHERE project_id = $1",
+    )
+    .bind(project_id)
+    .bind(paths)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    if paths.len() as i64 > replaced && kept + paths.len() as i64 > MAX_FILES {
+        return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
+    }
+    if let Err(hit) = nomi_usage::entitlements::check_project_storage_in(&mut *conn, project_id, bytes - replaced_bytes).await.map_err(|e| e.to_string())? {
+        return Err(hit.message());
+    }
+    Ok(())
+}
+
+pub async fn prepare_and_upload_files(
     conn: &mut PgConnection,
     storage: &ProjectStore,
     project_id: Uuid,
     files: impl IntoIterator<Item = (String, Vec<u8>)>,
-) -> Result<(), String> {
+) -> Result<Vec<UploadedFile>, String> {
     use futures_util::stream::{self, StreamExt, TryStreamExt};
 
     let files: std::collections::BTreeMap<String, Vec<u8>> = files.into_iter().collect();
@@ -415,25 +447,10 @@ pub async fn save_together(
         }
     }
     let paths: Vec<String> = files.keys().cloned().collect();
-    let (kept, replaced, replaced_bytes): (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE path <> ALL($2)), count(*) FILTER (WHERE path = ANY($2)), \
-                COALESCE(sum(size_bytes) FILTER (WHERE path = ANY($2)), 0)::bigint \
-         FROM project_files WHERE project_id = $1",
-    )
-    .bind(project_id)
-    .bind(&paths)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
-    if paths.len() as i64 > replaced && kept + paths.len() as i64 > MAX_FILES {
-        return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
-    }
     let bytes: i64 = files.values().map(|content| content.len() as i64).sum();
-    if let Err(hit) = nomi_usage::entitlements::check_project_storage_in(&mut *conn, project_id, bytes - replaced_bytes).await.map_err(|e| e.to_string())? {
-        return Err(hit.message());
-    }
+    check_batch_limits(conn, project_id, &paths, bytes).await?;
 
-    let saved: Vec<(String, &'static str, i32, String)> = stream::iter(files)
+    stream::iter(files)
         .map(|(path, content)| async move {
             let content_type = guess_content_type(&path);
             let sha = content_sha(&content);
@@ -443,33 +460,61 @@ pub async fn save_together(
                 tracing::error!(%project_id, %path, error = %e, "failed to save file to project storage");
                 format!("failed to save {path} to storage: {e}")
             })?;
-            Ok::<_, String>((path, content_type, size, sha))
+            Ok::<_, String>(UploadedFile { path, content_type, size_bytes: size, blob_sha: sha })
         })
         .buffer_unordered(FILES_AT_ONCE)
         .try_collect()
-        .await?;
-    let mut rows: (Vec<String>, Vec<&'static str>, Vec<i32>, Vec<String>) = Default::default();
-    for (path, content_type, size, sha) in saved {
-        rows.0.push(path);
-        rows.1.push(content_type);
-        rows.2.push(size);
-        rows.3.push(sha);
+        .await
+}
+
+pub async fn commit_uploaded_files(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    saved: &[UploadedFile],
+    overwrite: bool,
+) -> Result<(), String> {
+    let paths: Vec<String> = saved.iter().map(|file| file.path.clone()).collect();
+    let bytes: i64 = saved.iter().map(|file| file.size_bytes as i64).sum();
+    check_batch_limits(conn, project_id, &paths, bytes).await?;
+
+    let mut content_types = Vec::with_capacity(saved.len());
+    let mut sizes = Vec::with_capacity(saved.len());
+    let mut shas = Vec::with_capacity(saved.len());
+    for file in saved {
+        content_types.push(file.content_type);
+        sizes.push(file.size_bytes);
+        shas.push(file.blob_sha.as_str());
     }
-    sqlx::query(
+    let sql = if overwrite {
         "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) \
          SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::int[], $5::text[]) \
          ON CONFLICT (project_id, path) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, \
-         blob_sha = EXCLUDED.blob_sha, updated_at = now()",
-    )
-    .bind(project_id)
-    .bind(&rows.0)
-    .bind(&rows.1)
-    .bind(&rows.2)
-    .bind(&rows.3)
-    .execute(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
+         blob_sha = EXCLUDED.blob_sha, updated_at = now()"
+    } else {
+        "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) \
+         SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::int[], $5::text[]) \
+         ON CONFLICT (project_id, path) DO NOTHING"
+    };
+    sqlx::query(sql)
+        .bind(project_id)
+        .bind(&paths)
+        .bind(&content_types)
+        .bind(&sizes)
+        .bind(&shas)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+pub async fn save_together(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    files: impl IntoIterator<Item = (String, Vec<u8>)>,
+) -> Result<(), String> {
+    let saved = prepare_and_upload_files(conn, storage, project_id, files).await?;
+    commit_uploaded_files(conn, project_id, &saved, true).await
 }
 
 /// Deletes one file and its row, without bumping the version. False when there was no such file.

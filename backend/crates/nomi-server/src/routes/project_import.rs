@@ -129,6 +129,7 @@ async fn clear_untouched_scaffold(
     storage: &nomi_storage::ProjectStore,
     project_id: Uuid,
 ) -> Result<(), sqlx::Error> {
+    crate::routes::projects::wait_for_pending_seed(project_id).await;
     let is_untouched: bool = sqlx::query_scalar(
         "SELECT version = 0 AND template IS NOT NULL FROM projects WHERE id = $1",
     )

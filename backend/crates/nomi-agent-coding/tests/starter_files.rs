@@ -205,3 +205,84 @@ async fn a_starter_without_parts_mentions_none(pool: PgPool) {
     let said = first_message(&pool, &seeded).await;
     assert!(said.contains("## Starter scaffold") && !said.contains("without opening their files"), "{said}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn seeding_does_not_hold_a_row_lock_during_storage_uploads(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let (_bucket, storage) = storage_that_takes(Duration::from_secs(2)).await;
+
+    let pool_bg = pool.clone();
+    let project_id = seeded.project_id;
+    let handle = tokio::spawn(async move {
+        let mut conn = pool_bg.acquire().await.unwrap();
+        ensure_seeded(&mut conn, &storage, project_id).await
+    });
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let started = Instant::now();
+    let updated = tokio::time::timeout(
+        Duration::from_millis(400),
+        sqlx::query("UPDATE projects SET updated_at = now() WHERE id = $1").bind(seeded.project_id).execute(&pool),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    handle.abort();
+
+    assert!(updated.is_ok(), "project row was locked for {elapsed:?} while starter files uploaded");
+    updated.unwrap().unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_and_the_background_copy_together_leave_one_starter(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let (_bucket, storage) = storage_that_takes(Duration::from_millis(40)).await;
+
+    let mut conn_a = pool.acquire().await.unwrap();
+    let mut conn_b = pool.acquire().await.unwrap();
+    let (a, b) = tokio::join!(
+        ensure_seeded(&mut conn_a, &storage, seeded.project_id),
+        ensure_seeded(&mut conn_b, &storage, seeded.project_id),
+    );
+    let results = [a.unwrap(), b.unwrap()];
+    assert_eq!(results.iter().filter(|&&won| won).count(), 1, "{results:?}");
+
+    let expected = nomi_agent_coding::scaffolds::default_scaffold("sveltekit").unwrap().files.len();
+    assert_eq!(paths(&pool, seeded.project_id).await.len(), expected);
+    let state: (i64, i64, Option<String>) = sqlx::query_as("SELECT version, files_version, template FROM projects WHERE id = $1")
+        .bind(seeded.project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, (0, 1, Some("sveltekit".to_string())));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_copy_that_stopped_halfway_is_done_again_when_koda_starts(pool: PgPool) {
+    let seeded = project(&pool, "sveltekit", "web").await;
+    let broken_bucket = MockServer::start().await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(200)).up_to_n_times(5).mount(&broken_bucket).await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(500)).mount(&broken_bucket).await;
+    let endpoint = broken_bucket.uri();
+    let broken_s3 = nomi_storage::build_from(|field| match field {
+        "bucket" => Some("nomi".to_string()),
+        "access_key_id" | "secret_access_key" => Some("test".to_string()),
+        "endpoint_url" => Some(endpoint.clone()),
+        _ => None,
+    })
+    .await;
+    let broken_storage = nomi_storage::build_project_store(broken_s3);
+
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(ensure_seeded(&mut conn, &broken_storage, seeded.project_id).await.is_err());
+    assert!(paths(&pool, seeded.project_id).await.is_empty());
+    let after_fail: (Option<String>, i64) = sqlx::query_as("SELECT template, files_version FROM projects WHERE id = $1")
+        .bind(seeded.project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(after_fail, (None, 0));
+
+    let working_storage = test_project_storage();
+    assert_eq!(ensure_seeded(&mut conn, &working_storage, seeded.project_id).await, Ok(true));
+    assert!(paths(&pool, seeded.project_id).await.contains(&"package.json".to_string()));
+}
