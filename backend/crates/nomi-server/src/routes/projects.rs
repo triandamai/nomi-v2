@@ -268,49 +268,121 @@ pub async fn create_project_session(
                 tracing::warn!(error = %e, project_id = %created.project_id, "failed to give a playground project its starter files");
             }
         } else {
-            if let Ok(mut conn) = state.pool.acquire().await {
-                if let Err(e) = nomi_agent_coding::scaffolds::seed_project_with_options(
-                    &mut conn,
-                    &state.project_storage,
-                    created.project_id,
-                    "sveltekit",
-                    req.include_admin.unwrap_or(false),
-                )
+            let include_admin = req.include_admin.unwrap_or(false);
+            sqlx::query("UPDATE projects SET stack = 'sveltekit', include_admin = $2, updated_at = now() WHERE id = $1")
+                .bind(created.project_id)
+                .bind(include_admin)
+                .execute(&state.pool)
                 .await
-                {
-                    tracing::warn!(error = %e, project_id = %created.project_id, "failed to seed default scaffold");
-                } else if let Ok(seo) = crate::routes::project_seo::load_seo(&state.pool, created.project_id).await {
-                if let Ok(Some(bytes)) = state
-                    .project_storage
-                    .get_bytes(&project_file_key(created.project_id, "src/app.html"))
-                    .await
-                {
-                    let mut html_files = vec![("src/app.html".to_string(), bytes)];
-                    let app_base = crate::public_url::app_url();
-                    if crate::routes::project_seo::with_seo_meta(
-                        &mut html_files,
-                        &seo,
-                        "New project",
-                        None,
-                        None,
-                        app_base.as_deref(),
-                    ) > 0
-                    {
-                        let _ = nomi_agent_coding::files::save_bytes(
-                            &mut conn,
-                            &state.project_storage,
-                            created.project_id,
-                            "src/app.html",
-                            &html_files[0].1,
-                        )
-                        .await;
-                    }
+                .map_err(internal("failed to create project"))?;
+            let guard = register_pending_seed(created.project_id);
+            let pool = state.pool.clone();
+            let storage = state.project_storage.clone();
+            let project_id = created.project_id;
+            let has_seo = req.seo.is_some();
+            tokio::spawn(async move {
+                let _guard = guard;
+                seed_new_project_background(pool, storage, project_id, has_seo).await;
+            });
+        }
+    }
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+struct PendingSeedGuard {
+    project_id: Uuid,
+    tx: tokio::sync::watch::Sender<bool>,
+}
+
+impl Drop for PendingSeedGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = pending_seeds().lock() {
+            map.remove(&self.project_id);
+        }
+        let _ = self.tx.send(true);
+    }
+}
+
+fn pending_seeds() -> &'static std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::watch::Receiver<bool>>> {
+    static PENDING: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::watch::Receiver<bool>>>> =
+        std::sync::OnceLock::new();
+    PENDING.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn register_pending_seed(project_id: Uuid) -> PendingSeedGuard {
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    if let Ok(mut map) = pending_seeds().lock() {
+        map.insert(project_id, rx);
+    }
+    PendingSeedGuard { project_id, tx }
+}
+
+pub(crate) async fn wait_for_pending_seed(project_id: Uuid) {
+    let rx = pending_seeds().lock().ok().and_then(|map| map.get(&project_id).cloned());
+    if let Some(mut rx) = rx {
+        let _ = rx.wait_for(|&done| done).await;
+    }
+}
+
+async fn seed_new_project_background(
+    pool: sqlx::PgPool,
+    storage: nomi_storage::ProjectStore,
+    project_id: Uuid,
+    has_seo: bool,
+) {
+    let seo = crate::routes::project_seo::load_seo(&pool, project_id).await.ok();
+    let app_base = crate::public_url::app_url();
+    let Ok(mut conn) = pool.acquire().await else {
+        tracing::warn!(%project_id, "failed to acquire database connection for background starter seed");
+        return;
+    };
+    let seeded = nomi_agent_coding::scaffolds::ensure_seeded_new_project(&mut conn, &storage, project_id, |files| {
+        if let Some(ref seo) = seo {
+            crate::routes::project_seo::with_seo_meta(files, seo, "New project", None, None, app_base.as_deref());
+        }
+    })
+    .await;
+    match seeded {
+        Ok(true) => {}
+        Ok(false) => {
+            if has_seo {
+                if let Some(ref seo) = seo {
+                    let version: Option<i64> = sqlx::query_scalar("SELECT version FROM projects WHERE id = $1")
+                        .bind(project_id)
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .ok()
+                        .flatten();
+                    if version == Some(0) {
+                        if let Ok(Some(bytes)) = storage.get_bytes(&project_file_key(project_id, "src/app.html")).await {
+                            let mut html_files = vec![("src/app.html".to_string(), bytes)];
+                            if crate::routes::project_seo::with_seo_meta(
+                                &mut html_files,
+                                seo,
+                                "New project",
+                                None,
+                                None,
+                                app_base.as_deref(),
+                            ) > 0
+                            {
+                                let _ = nomi_agent_coding::files::save_bytes(
+                                    &mut conn,
+                                    &storage,
+                                    project_id,
+                                    "src/app.html",
+                                    &html_files[0].1,
+                                )
+                                .await;
+                            }
+                        }
                     }
                 }
             }
         }
+        Err(e) => {
+            tracing::warn!(error = %e, %project_id, "failed to seed default scaffold in background");
+        }
     }
-    Ok((StatusCode::CREATED, Json(created)))
 }
 
 /// A new project named `name` in `org_id`, owned by `user_id`, with its own chat. Shared by
@@ -679,6 +751,7 @@ async fn save_project_file(
     }
     crate::routes::deploy::require_builder(&state.pool, project_id, claims.sub).await.map_err(|(code, why)| (code, why))?;
 
+    wait_for_pending_seed(project_id).await;
     let mut conn = state.pool.acquire().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut held = nomi_agent_coding::hand_edits::hold_files(&mut conn, project_id).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let storage_refusal = |hit: nomi_usage::entitlements::LimitHit| (StatusCode::PAYMENT_REQUIRED, hit.message());
@@ -735,6 +808,7 @@ pub async fn delete_project_file(
     }
     crate::routes::deploy::require_builder(&state.pool, project_id, claims.sub).await.map_err(|(code, why)| (code, why))?;
 
+    wait_for_pending_seed(project_id).await;
     let mut conn = state.pool.acquire().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     nomi_agent_coding::files::remove_file(&mut conn, &state.project_storage, project_id, &path).await.map_err(|e| {
         tracing::error!(error = %e, "failed to delete project file");
