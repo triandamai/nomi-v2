@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { leavesByFullLoad, loadsAgainIsolated } from './isolation';
+import { leavesByFullLoad, loadsAgainIsolated, loadsAgainShared } from './isolation';
 
 const kept = new Map<string, string>();
 const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
@@ -25,6 +25,25 @@ describe('running an app in the person’s own browser', () => {
 		loadsAgainIsolated('p1', { isolated: false, store, reload });
 		expect(loadsAgainIsolated('p1', { isolated: true, store, reload })).toBe(false);
 		expect(loadsAgainIsolated('p1', { isolated: false, store, reload })).toBe(true);
+		expect(reload).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('joining the sandbox from a page that ran the app in the browser', () => {
+	beforeEach(() => kept.clear());
+
+	it('loads the page again once, since an isolated page can’t show the sandbox', () => {
+		const reload = vi.fn();
+		expect(loadsAgainShared('p1', { isolated: true, store, reload })).toBe(true);
+		expect(loadsAgainShared('p1', { isolated: true, store, reload })).toBe(false);
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
+	it('goes on at once on any other page, and may load again the next time', () => {
+		const reload = vi.fn();
+		loadsAgainShared('p1', { isolated: true, store, reload });
+		expect(loadsAgainShared('p1', { isolated: false, store, reload })).toBe(false);
+		expect(loadsAgainShared('p1', { isolated: true, store, reload })).toBe(true);
 		expect(reload).toHaveBeenCalledTimes(2);
 	});
 });

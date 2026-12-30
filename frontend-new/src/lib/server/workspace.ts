@@ -299,11 +299,11 @@ export async function projectFile(event: ApiEvent, id: string, path: string): Pr
 
 export type SandboxLoadResult = { status: SandboxStatus | null; transient: boolean };
 
-/** The project's sandbox and whether a failed read was transient (5xx/timeout). */
+/** The project's sandbox and whether a failed read was transient (5xx, a timeout, or asked too often). */
 export async function loadSandboxResult(event: ApiEvent, id: string): Promise<SandboxLoadResult> {
 	const response = await call(event, `${at(id)}/sandbox`);
 	if (response.ok) return { status: (await response.json()) as SandboxStatus, transient: false };
-	return { status: null, transient: response.status >= 500 };
+	return { status: null, transient: response.status >= 500 || response.status === 408 || response.status === 429 };
 }
 
 /** The project's sandbox: where it runs, whether the sandbox may be used, its phase; null where it can't be read. */

@@ -396,6 +396,39 @@ async fn unavailable_reason_explains_disabled_allowance_and_cooldown(pool: PgPoo
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn someone_opening_the_project_joins_the_running_sandbox_after_the_minutes_ran_out(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let uri = format!("/api/projects/{project}/sandbox");
+    switch_with(&pool, owner.id, &[("monthly_minutes_per_user", "1")]).await;
+    sqlx::query("INSERT INTO sandbox_sessions (project_id, user_id, started_at) VALUES ($1, $2, now() - interval '5 minutes')").bind(project).bind(owner.id).execute(&pool).await.unwrap();
+    store::want_running(&mut pool.acquire().await.unwrap(), project, "boat").await.unwrap();
+    sqlx::query("UPDATE project_sandboxes SET state = 'running', sandbox_id = 'sb-1', preview_url = 'https://preview.example.test', last_active_at = now() - interval '5 minutes' WHERE project_id = $1")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(true), None), "{body}");
+    assert_eq!(body["preview_url"], "https://preview.example.test", "{body}");
+
+    for start in ["start", "start?retry=true"] {
+        let (status, body) = app.call("POST", &format!("{uri}/{start}"), Some(&owner.token), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let idle: bool = sqlx::query_scalar("SELECT last_active_at < now() - interval '4 minutes' FROM project_sandboxes WHERE project_id = $1").bind(project).fetch_one(&pool).await.unwrap();
+    assert!(idle, "joining doesn't keep it awake past the allowance");
+
+    sqlx::query("UPDATE project_sandboxes SET state = 'stopped', preview_url = NULL WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(false), Some("allowance_exceeded")), "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn explicit_retry_wakes_a_cooling_down_sandbox_and_respects_allowance_and_switch(pool: PgPool) {
     let _g = GLOBALS.lock().await;
     let app = App::new(pool.clone());

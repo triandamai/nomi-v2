@@ -63,7 +63,7 @@ import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
 import { projectModes, type BuildMode } from '$lib/adapters/build';
 import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
-import { loadsAgainIsolated } from '$lib/projects/isolation';
+import { loadsAgainIsolated, loadsAgainShared } from '$lib/projects/isolation';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { uploadProjectFile } from '$lib/projects/mediaUpload';
@@ -191,7 +191,7 @@ export class Workspace {
 		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
-			if (!this.sandboxOn || (this.onDevice && loadsAgainIsolated(this.projectId))) return;
+			if (!this.sandboxOn || (this.onDevice ? loadsAgainIsolated(this.projectId) : loadsAgainShared(this.projectId))) return;
 			const one = this.onDevice ? new DeviceRuntime(this.projectId) : new SandboxRuntime(this.projectId);
 			this.runtime = one;
 			void one.start();
