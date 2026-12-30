@@ -8,7 +8,9 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	live: m.admin_page_live,
 	usage: m.admin_page_usage,
 	analytics: m.admin_page_analytics,
+	people: m.admin_page_people,
 	users: m.admin_page_users,
+	organizations: m.admin_page_organizations,
 	plans: m.admin_page_plans,
 	terms: m.admin_page_terms,
 	legal: m.admin_page_legal,
@@ -67,6 +69,8 @@ const AREA_LABELS: Record<Area, [() => string, () => string]> = {
 	legal: [m.admin_area_legal, m.admin_area_legal_desc],
 	waitlist: [m.admin_area_waitlist, m.admin_area_waitlist_desc],
 	observability: [m.admin_area_observability, m.admin_area_observability_desc],
+	people: [m.admin_area_people, m.admin_area_people_desc],
+	organizations: [m.admin_area_organizations, m.admin_area_organizations_desc],
 };
 
 /** Every area, as the access editor lists them. */

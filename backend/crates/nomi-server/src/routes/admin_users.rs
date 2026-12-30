@@ -20,6 +20,14 @@ fn require_user_permission(claims: &Claims, action: &str) -> Result<(), (StatusC
     }
 }
 
+fn require_user_or_people_permission(claims: &Claims, action: &str) -> Result<(), (StatusCode, &'static str)> {
+    if claims.has_permission("admin", "user", action) || claims.has_permission("admin", "people", action) {
+        Ok(())
+    } else {
+        Err((StatusCode::FORBIDDEN, "not authorized to access users"))
+    }
+}
+
 fn grant_error_to_response(e: GrantError) -> (StatusCode, String) {
     match e {
         GrantError::InvalidResource
@@ -109,7 +117,7 @@ pub async fn list_users(
     AuthClaims(claims): AuthClaims,
     Query(q): Query<UserListQuery>,
 ) -> Result<Json<UserListResponse>, (StatusCode, &'static str)> {
-    require_user_permission(&claims, "view")?;
+    require_user_or_people_permission(&claims, "view")?;
 
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(20).clamp(1, 100);
@@ -118,7 +126,7 @@ pub async fn list_users(
 
     #[allow(clippy::type_complexity)]
     let rows: Vec<(Uuid, String, bool, bool, i64, String, bool, i64, i64)> = sqlx::query_as(&format!(
-        "SELECT u.id, wc.email, u.is_platform_admin, \
+        "SELECT u.id, COALESCE(wc.email, g.email, '') AS email, u.is_platform_admin, \
                 EXISTS(SELECT 1 FROM user_permissions up WHERE up.user_id = u.id AND up.scope_type = 'admin') AS has_admin_grant, \
                 (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id AND m.status = 'active') AS org_count, \
                 p.name, \
@@ -128,11 +136,13 @@ pub async fn list_users(
                 (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
                   WHERE l.user_id = u.id AND l.source = 'nomi' AND NOT l.not_charged AND l.created_at >= date_trunc('month', now())) AS tokens_used \
          FROM users u \
-         JOIN web_credentials wc ON wc.user_id = u.id \
+         LEFT JOIN web_credentials wc ON wc.user_id = u.id \
+         LEFT JOIN google_identities g ON g.user_id = u.id \
          LEFT JOIN user_subscriptions s ON s.user_id = u.id \
          JOIN plans p ON p.id = COALESCE(s.plan_id, (SELECT id FROM plans ORDER BY is_default DESC, sort_order LIMIT 1)) \
-         WHERE $1::text IS NULL OR wc.email ILIKE '%' || $1 || '%' \
-         ORDER BY wc.email ASC \
+         WHERE (wc.user_id IS NOT NULL OR g.user_id IS NOT NULL) \
+           AND ($1::text IS NULL OR COALESCE(wc.email, g.email, '') ILIKE '%' || $1 || '%') \
+         ORDER BY COALESCE(wc.email, g.email, '') ASC \
          LIMIT $2 OFFSET $3",
         counted = nomi_usage::counted_tokens_sql("l.")
     ))
@@ -147,7 +157,11 @@ pub async fn list_users(
     })?;
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM users u JOIN web_credentials wc ON wc.user_id = u.id WHERE $1::text IS NULL OR wc.email ILIKE '%' || $1 || '%'",
+        "SELECT COUNT(*) FROM users u \
+         LEFT JOIN web_credentials wc ON wc.user_id = u.id \
+         LEFT JOIN google_identities g ON g.user_id = u.id \
+         WHERE (wc.user_id IS NOT NULL OR g.user_id IS NOT NULL) \
+           AND ($1::text IS NULL OR COALESCE(wc.email, g.email, '') ILIKE '%' || $1 || '%')",
     )
     .bind(&search)
     .fetch_one(&state.pool)
@@ -200,7 +214,7 @@ pub struct UserDetailResponse {
     pub memberships: Vec<MembershipRow>,
 }
 
-async fn load_user_detail(pool: &sqlx::PgPool, user_id: Uuid) -> Result<UserDetailResponse, (StatusCode, &'static str)> {
+async fn load_user_detail(pool: &sqlx::PgPool, user_id: Uuid, include_permissions: bool) -> Result<UserDetailResponse, (StatusCode, &'static str)> {
     #[allow(clippy::type_complexity)]
     let row: Option<(
         String,
@@ -256,10 +270,14 @@ async fn load_user_detail(pool: &sqlx::PgPool, user_id: Uuid) -> Result<UserDeta
         project_count,
     ) = row.ok_or((StatusCode::NOT_FOUND, "user not found"))?;
 
-    let permissions = list_grants_for_user(pool, user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "failed to load permissions");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load permissions")
-    })?;
+    let permissions = if include_permissions {
+        list_grants_for_user(pool, user_id).await.map_err(|e| {
+            tracing::error!(error = %e, "failed to load permissions");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to load permissions")
+        })?
+    } else {
+        Vec::new()
+    };
     let memberships = load_memberships(pool, user_id).await.map_err(|e| {
         tracing::error!(error = %e, "failed to load memberships");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load memberships")
@@ -301,8 +319,9 @@ pub async fn get_user_detail(
     AuthClaims(claims): AuthClaims,
     Path(user_id): Path<Uuid>,
 ) -> Result<Json<UserDetailResponse>, (StatusCode, &'static str)> {
-    require_user_permission(&claims, "view")?;
-    Ok(Json(load_user_detail(&state.pool, user_id).await?))
+    require_user_or_people_permission(&claims, "view")?;
+    let include_permissions = claims.has_permission("admin", "user", "view");
+    Ok(Json(load_user_detail(&state.pool, user_id, include_permissions).await?))
 }
 
 #[derive(Deserialize)]
@@ -318,7 +337,7 @@ pub async fn update_user_profile(
     Path(user_id): Path<Uuid>,
     Json(req): Json<UpdateUserProfileRequest>,
 ) -> Result<Json<UserDetailResponse>, (StatusCode, String)> {
-    require_user_permission(&claims, "write").map_err(|(status, msg)| (status, msg.to_string()))?;
+    require_user_or_people_permission(&claims, "write").map_err(|(status, msg)| (status, msg.to_string()))?;
 
     if let Some(username) = &req.username {
         if !username.is_empty() && !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
@@ -351,7 +370,8 @@ pub async fn update_user_profile(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to save user profile".to_string())
     })?;
 
-    let detail = load_user_detail(&state.pool, user_id)
+    let include_permissions = claims.has_permission("admin", "user", "view");
+    let detail = load_user_detail(&state.pool, user_id, include_permissions)
         .await
         .map_err(|(status, msg)| (status, msg.to_string()))?;
 
@@ -514,7 +534,7 @@ pub async fn assign_user_to_org(
     Path(user_id): Path<Uuid>,
     Json(req): Json<AssignOrgRequest>,
 ) -> Result<Json<Vec<MembershipRow>>, (StatusCode, &'static str)> {
-    require_user_permission(&claims, "write")?;
+    require_user_or_people_permission(&claims, "write")?;
 
     if !ALLOWED_ROLES.contains(&req.role.as_str()) {
         return Err((StatusCode::BAD_REQUEST, "role must be owner, admin, or member"));
@@ -547,7 +567,7 @@ pub async fn remove_user_from_org(
     AuthClaims(claims): AuthClaims,
     Path((user_id, org_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<Vec<MembershipRow>>, (StatusCode, &'static str)> {
-    require_user_permission(&claims, "write")?;
+    require_user_or_people_permission(&claims, "write")?;
 
     sqlx::query("UPDATE memberships SET status = 'removed' WHERE org_id = $1 AND user_id = $2")
         .bind(org_id)
@@ -577,7 +597,13 @@ pub async fn list_orgs(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
 ) -> Result<Json<Vec<OrgOption>>, (StatusCode, &'static str)> {
-    require_user_permission(&claims, "view")?;
+    if !(claims.has_permission("admin", "user", "view")
+        || claims.has_permission("admin", "people", "view")
+        || claims.has_permission("admin", "organizations", "view")
+        || claims.has_permission("admin", "projects", "view"))
+    {
+        return Err((StatusCode::FORBIDDEN, "not authorized to list organizations"));
+    }
 
     let orgs = sqlx::query_as("SELECT id, name FROM organizations WHERE is_personal = false AND deleted_at IS NULL ORDER BY name ASC")
         .fetch_all(&state.pool)

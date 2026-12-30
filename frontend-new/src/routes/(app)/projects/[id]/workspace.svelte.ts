@@ -37,6 +37,7 @@ import type {
 	PersonalizeScope,
 	ProjectAnalyticsMode,
 	ProjectNotificationPrefs,
+	SandboxStatus,
 	SeoAuditCheck,
 } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
@@ -54,6 +55,7 @@ export type SubdomainCheck = { state: 'idle' } | { state: 'checking' } | { state
 export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'comment' | 'punct';
 export type CodeToken = { text: string; kind?: CodeKind };
 export type CodeLine = CodeToken[];
+import { usesSandbox } from '$lib/projects/sandbox';
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
 import { previewFrame } from '$lib/projects/previewFrame';
@@ -64,6 +66,7 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { loadsAgainIsolated } from '$lib/projects/isolation';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
+import { uploadProjectFile } from '$lib/projects/mediaUpload';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
 import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
 import { goBackTo, loadVersions } from '$lib/projects/versions';
@@ -153,7 +156,7 @@ export class Workspace {
 	readonly #data: () => PageData;
 	readonly time = appClock();
 
-	constructor(data: () => PageData) {
+	constructor(data: () => PageData, opened: () => unknown = data) {
 		this.#data = data;
 		this.deploy = untrack(() => data().deploy);
 		this.showcased = untrack(() => data().showcase?.showcase ?? false);
@@ -196,6 +199,41 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			void opened();
+			untrack(() => {
+				const initialState = this.data.sandboxState;
+				this.sandboxResolved = null;
+				this.sandboxProbing = false;
+				this.sandboxUnavailable = null;
+				this.sandboxUnavailableError = null;
+				this.#probing = null;
+				if (initialState === 'retry') void this.probeSandbox();
+			});
+		});
+		$effect(() => {
+			const pane = this.workspaceView;
+			const view = this.view;
+			const previewVisible = this.phone || Boolean(this.data.phone) ? pane === 'pane' : view === 'preview';
+			if (!previewVisible) return;
+			untrack(() => {
+				if (this.runtime instanceof SandboxRuntime) {
+					void this.runtime.ensureAwake();
+				} else if (
+					!this.sandboxOn &&
+					!this.onDevice &&
+					!this.frame &&
+					this.project.stack !== 'static' &&
+					this.project.status === 'ready' &&
+					(this.sandboxNotice === 'retry' ||
+						this.sandboxNotice === 'cooling_down' ||
+						this.sandboxNotice === 'allowance_exceeded' ||
+						this.data.sandboxState === undefined)
+				) {
+					void this.probeSandbox();
+				}
+			});
 		});
 		$effect(() => {
 			const { id, status } = this.project;
@@ -545,8 +583,24 @@ export class Workspace {
 	// ── The sandbox ───────────────────────────────────────────────────────────────────────────
 	/** The project runs on this device (WebContainer) instead of the sandbox: the person chose "Use your device instead". */
 	readonly onDevice = $derived(Boolean(this.data.deviceRun));
+	sandboxResolved = $state<boolean | null>(null);
+	sandboxProbing = $state(false);
+	sandboxUnavailable = $state<'cooling_down' | 'allowance_exceeded' | 'disabled' | 'retry' | null>(null);
+	sandboxUnavailableError = $state<string | null>(null);
+	#probing: Promise<void> | null = null;
+	readonly sandboxEffective = $derived(this.sandboxResolved ?? this.data.sandbox);
 	/** A runtime serves the preview and the terminal: the backend's sandbox, or this device. */
-	readonly sandboxOn = $derived(this.data.sandbox || this.onDevice);
+	readonly sandboxOn = $derived(this.sandboxEffective || this.onDevice);
+	readonly sandboxNotice = $derived(
+		this.sandboxEffective
+			? null
+			: (this.sandboxUnavailable ??
+				(this.data.sandboxState && this.data.sandboxState !== 'active' && this.data.sandboxState !== 'browser'
+					? this.data.sandboxState
+					: null)),
+	);
+	readonly sandboxCoolingDown = $derived(!this.sandboxOn && this.sandboxNotice === 'cooling_down');
+	readonly sandboxAllowanceExceeded = $derived(!this.sandboxOn && this.sandboxNotice === 'allowance_exceeded');
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
@@ -554,7 +608,7 @@ export class Workspace {
 	readonly #savedMode = $derived(this.modes.chat_mode);
 	chatMode = $derived(this.#savedMode);
 	#setMode = (mode: BuildMode) => void (this.chatMode = mode);
-	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.data.sandbox && !this.onDevice);
+	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.sandboxEffective && !this.onDevice);
 	readonly frames = new PreviewFrames(() => this.previewFocus.path);
 	readonly starter = $derived(this.runtime instanceof SandboxRuntime && this.runtime.starter);
 	picture = $state<string | null>(null);
@@ -592,17 +646,92 @@ export class Workspace {
 	#asked = $state.raw<{ base: string | null; path: string } | null>(null);
 	readonly #home = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.#home && this.#asked?.base === this.#home ? pageAddress(this.#home, this.#asked.path) : this.#home);
-	readonly needsComputer = $derived(Boolean(this.data.phone) && !this.sandboxOn && !this.frame && this.project.stack !== 'static' && this.project.status === 'ready');
+	readonly needsComputer = $derived(
+		Boolean(this.data.phone) &&
+			!this.sandboxOn &&
+			!this.sandboxProbing &&
+			!this.sandboxCoolingDown &&
+			!this.sandboxAllowanceExceeded &&
+			!this.frame &&
+			this.project.stack !== 'static' &&
+			this.project.status === 'ready',
+	);
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
 	 */
 	readonly deviceLink = $derived(
-		this.onDevice || this.needsComputer ? null : !this.data.sandbox ? (this.frame ? null : deviceHref(this.projectId)) : this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped' ? deviceHref(this.projectId) : null,
+		this.onDevice || this.needsComputer || Boolean(this.data.phone)
+			? null
+			: this.sandboxCoolingDown
+				? deviceHref(this.projectId)
+				: !this.sandboxEffective
+					? this.frame
+						? null
+						: deviceHref(this.projectId)
+					: this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped'
+						? deviceHref(this.projectId)
+						: null,
 	);
+	async probeSandbox() {
+		if (this.#probing) return this.#probing;
+		const id = this.projectId;
+		const showLoading = this.sandboxNotice === 'retry';
+		const run = (async () => {
+			if (showLoading) this.sandboxProbing = true;
+			try {
+				const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/status`).catch(() => null);
+				if (id !== this.projectId || !response?.ok) return;
+				const status = (await response.json().catch(() => null)) as SandboxStatus | null;
+				if (id !== this.projectId || !status) return;
+				if (usesSandbox(status)) {
+					this.sandboxResolved = true;
+					this.sandboxUnavailable = null;
+					this.sandboxUnavailableError = null;
+				} else if (status.runtime === 'sandbox') {
+					this.sandboxResolved = false;
+					this.sandboxUnavailable =
+						status.unavailable_reason === 'cooling_down' || status.unavailable_reason === 'allowance_exceeded'
+							? status.unavailable_reason
+							: 'disabled';
+					this.sandboxUnavailableError = status.error ?? null;
+				} else if (status.runtime === 'browser') {
+					this.sandboxResolved = false;
+					this.sandboxUnavailable = null;
+					this.sandboxUnavailableError = null;
+				}
+			} finally {
+				if (id === this.projectId) this.sandboxProbing = false;
+				this.#probing = null;
+			}
+		})();
+		this.#probing = run;
+		return run;
+	}
+	async retrySandbox() {
+		if (this.runtime) {
+			await this.runtime.retry();
+			return;
+		}
+		const id = this.projectId;
+		this.sandboxProbing = true;
+		try {
+			const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/start`, { method: 'POST', body: JSON.stringify({ retry: true }) }).catch(() => null);
+			if (id !== this.projectId) return;
+			if (response?.ok) {
+				this.sandboxResolved = true;
+				this.sandboxUnavailable = null;
+				this.sandboxUnavailableError = null;
+			} else {
+				await this.probeSandbox();
+			}
+		} finally {
+			if (id === this.projectId) this.sandboxProbing = false;
+		}
+	}
 	/** Leaving the sandbox for the device stops it, so it doesn't keep running (and billing) beside it; best effort. */
 	useDevice = () => {
-		if (this.data.sandbox) void fetch(`/projects/${encodeURIComponent(this.projectId)}/sandbox/stop`, { method: 'POST' }).catch(() => undefined);
+		if (this.sandboxEffective) void fetch(`/projects/${encodeURIComponent(this.projectId)}/sandbox/stop`, { method: 'POST' }).catch(() => undefined);
 	};
 	/** Ask Koda to fix: the sandbox's error quoted above the composer, on the chat. */
 	askToFix = () => {
@@ -1906,33 +2035,18 @@ export class Workspace {
 		this.mediaUploading = true;
 		let uploaded = 0;
 		let failedMessage: string | null = null;
-		const send = (file: File) => {
-			const headers: Record<string, string> = {
-				'content-type': file.type || 'application/octet-stream',
-				'x-file-name': encodeURIComponent(file.name),
-			};
-			if (this.mediaFolder) headers['x-folder-path'] = this.mediaFolder;
-			return fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
-				method: 'POST',
-				headers,
-				body: file,
-			}).catch(() => null);
-		};
+		const maxBytes = this.mediaList?.max_file_bytes ?? null;
 		for (const file of files) {
-			let response = await send(file);
-			if (response?.status === 401) {
-				const renewed = await fetch('/attachments/session', { method: 'POST' }).catch(() => null);
-				if (renewed?.ok) response = await send(file);
-			}
-			if (response?.ok) {
+			const outcome = await uploadProjectFile(this.project.id, file, this.mediaFolder || null, maxBytes);
+			if (outcome === 'ok') {
 				uploaded += 1;
 				continue;
 			}
 			if (!failedMessage) {
-				if (response?.status === 413) failedMessage = m.media_upload_too_large();
-				else if (response?.status === 401) failedMessage = m.media_upload_session_expired();
-				else if (response?.status === 403) failedMessage = m.media_upload_no_permission();
-				else if (response?.status === 400 && file.size === 0) failedMessage = m.media_upload_empty();
+				if (outcome === 'too_large') failedMessage = m.media_upload_too_large({ mb: Math.floor((maxBytes ?? 500 * 1024 * 1024) / 1024 / 1024) });
+				else if (outcome === 'expired') failedMessage = m.media_upload_session_expired();
+				else if (outcome === 'no_permission') failedMessage = m.media_upload_no_permission();
+				else if (outcome === 'empty') failedMessage = m.media_upload_empty();
 				else failedMessage = m.media_upload_failed();
 			}
 		}

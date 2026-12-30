@@ -177,3 +177,139 @@ async fn unauthenticated_requests_are_rejected(pool: PgPool) {
     let (status, _) = json_request(router, "GET", "/api/projects", Value::Null, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+async fn stalled_storage(delay: std::time::Duration) -> (wiremock::MockServer, nomi_storage::ProjectStore) {
+    let bucket = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("PUT"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_delay(delay))
+        .mount(&bucket)
+        .await;
+    let endpoint = bucket.uri();
+    let s3 = nomi_storage::build_from(|field| match field {
+        "bucket" => Some("nomi".to_string()),
+        "access_key_id" | "secret_access_key" => Some("test".to_string()),
+        "endpoint_url" => Some(endpoint.clone()),
+        _ => None,
+    })
+    .await;
+    (bucket, nomi_storage::build_project_store(s3))
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_project_is_answered_before_its_starter_is_stored(pool: PgPool) {
+    let (_bucket, storage) = stalled_storage(std::time::Duration::from_secs(4)).await;
+    let mut state = test_state(pool.clone());
+    state.project_storage = storage;
+    let router = build_router(state);
+    let token = register_and_login(router.clone(), "fast@example.com").await;
+    let (_, orgs) = json_request(router.clone(), "GET", "/api/orgs", Value::Null, Some(&token)).await;
+    let org_id = orgs["orgs"][0]["id"].as_str().unwrap().to_string();
+
+    let started = std::time::Instant::now();
+    let created = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        json_request(router.clone(), "POST", "/api/projects", json!({ "org_id": org_id, "include_admin": true }), Some(&token)),
+    )
+    .await;
+    let elapsed = started.elapsed();
+
+    let (status, body) = created.expect("POST /api/projects waited for hung storage");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(elapsed < std::time::Duration::from_secs(1), "took {elapsed:?}");
+    let project_id: Uuid = body["project_id"].as_str().unwrap().parse().unwrap();
+    let saved: (String, bool) = sqlx::query_as("SELECT stack, include_admin FROM projects WHERE id = $1")
+        .bind(project_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(saved, ("sveltekit".to_string(), true));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_first_message_goes_through_while_the_starter_is_being_copied(pool: PgPool) {
+    let (_bucket, storage) = stalled_storage(std::time::Duration::from_secs(4)).await;
+    let mut state = test_state(pool.clone());
+    state.project_storage = storage;
+    let router = build_router(state);
+    let token = register_and_login(router.clone(), "chatfirst@example.com").await;
+    let (_, orgs) = json_request(router.clone(), "GET", "/api/orgs", Value::Null, Some(&token)).await;
+    let org_id = orgs["orgs"][0]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        json_request(router.clone(), "POST", "/api/projects", json!({ "org_id": org_id }), Some(&token)),
+    )
+    .await
+    .expect("POST /api/projects waited for storage");
+    assert_eq!(status, StatusCode::CREATED);
+    let session_id = body["session_id"].as_str().unwrap();
+
+    let (msg_status, msg_body) = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        json_request(
+            router.clone(),
+            "POST",
+            &format!("/api/sessions/{session_id}/messages"),
+            json!({ "text": "Build a cashier app for my restaurant" }),
+            Some(&token),
+        ),
+    )
+    .await
+    .expect("first message blocked while starter was copying");
+    assert_eq!(msg_status, StatusCode::ACCEPTED, "{msg_body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_admin_choice_and_search_texts_are_in_the_starter_as_before(pool: PgPool) {
+    let state = test_state(pool.clone());
+    let storage = state.project_storage.clone();
+    let router = build_router(state);
+    let token = register_and_login(router.clone(), "adminseo@example.com").await;
+    let (_, orgs) = json_request(router.clone(), "GET", "/api/orgs", Value::Null, Some(&token)).await;
+    let org_id = orgs["orgs"][0]["id"].as_str().unwrap().to_string();
+
+    let (status, body) = json_request(
+        router.clone(),
+        "POST",
+        "/api/projects",
+        json!({
+            "org_id": org_id,
+            "include_admin": true,
+            "seo": {
+                "title": "Warung Kopi Senja",
+                "description": "Pesan kopi segar langsung dari meja."
+            }
+        }),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let project_id: Uuid = body["project_id"].as_str().unwrap().parse().unwrap();
+
+    let mut ready = false;
+    for _ in 0..100 {
+        let template: Option<String> = sqlx::query_scalar("SELECT template FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if template.is_some() {
+            if let Ok(Some(bytes)) = storage.get_bytes(&nomi_agent_coding::project_file_key(project_id, "src/app.html")).await {
+                let html = String::from_utf8_lossy(&bytes);
+                if html.contains("Warung Kopi Senja") && html.contains("Pesan kopi segar langsung dari meja.") {
+                    ready = true;
+                    break;
+                }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(ready, "background starter seed did not write SEO into src/app.html");
+
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM project_files WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(paths.contains(&"src/routes/admin/+page.svelte".to_string()), "{paths:?}");
+}

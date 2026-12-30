@@ -16,6 +16,8 @@ use crate::app::AppState;
 use crate::routes::deploy::{internal, project_role, require_builder, ApiError};
 
 pub const MAX_MEDIA_BYTES: usize = 50 * 1024 * 1024;
+pub const MEDIA_PART_SIZE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_MEDIA_PART_BYTES: usize = 10 * 1024 * 1024;
 const MAX_NAME_CHARS: usize = 160;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,6 +39,17 @@ pub struct ProjectMediaListResponse {
     pub items: Vec<ProjectMediaItem>,
     pub total_bytes: i64,
     pub count: usize,
+    /// The most one file may be (Admin → Configuration → Attachments); larger files are refused.
+    pub max_file_bytes: u64,
+}
+
+/// The most one project file may be now. Files of any size are sent in parts.
+async fn max_file_bytes() -> u64 {
+    crate::routes::attachments::current_limits().await.max_project_file_bytes
+}
+
+fn too_large(max: u64) -> ApiError {
+    (StatusCode::PAYLOAD_TOO_LARGE, format!("files can be at most {} MB", max / 1024 / 1024))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -49,6 +62,44 @@ pub struct ListMediaQuery {
 #[derive(Debug, Deserialize)]
 pub struct CreateFolderRequest {
     pub folder: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StartPartsRequest {
+    pub name: String,
+    pub folder: Option<String>,
+    pub content_type: Option<String>,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StartPartsResponse {
+    pub upload_id: String,
+    pub media_id: Uuid,
+    pub part_size: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SentPart {
+    pub part_number: i32,
+    pub etag: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FinishPartsRequest {
+    pub upload_id: String,
+    pub media_id: Uuid,
+    pub name: String,
+    pub folder: Option<String>,
+    pub content_type: Option<String>,
+    pub parts: Vec<SentPart>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AbortPartsRequest {
+    pub upload_id: String,
+    pub media_id: Uuid,
     pub name: String,
 }
 
@@ -245,6 +296,7 @@ pub async fn list_media(
 
     let count = items.len();
     Ok(Json(ProjectMediaListResponse {
+        max_file_bytes: max_file_bytes().await,
         folder,
         items,
         total_bytes,
@@ -317,11 +369,9 @@ pub async fn upload_media(
     if body.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "uploaded file is empty".to_string()));
     }
-    if body.len() > MAX_MEDIA_BYTES {
-        return Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!("files can be at most {} MB", MAX_MEDIA_BYTES / 1024 / 1024),
-        ));
+    let max = max_file_bytes().await.min(MAX_MEDIA_BYTES as u64);
+    if body.len() as u64 > max {
+        return Err(too_large(max));
     }
 
     let raw_name = headers
@@ -351,9 +401,24 @@ pub async fn upload_media(
             (StatusCode::BAD_GATEWAY, "couldn't store the uploaded file".to_string())
         })?;
 
+    save_media(&state, project_id, claims.sub, media_id, folder, name, effective_ct, category, storage_key, body.len() as i64).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn save_media(
+    state: &AppState,
+    project_id: Uuid,
+    uploaded_by: Uuid,
+    media_id: Uuid,
+    folder: String,
+    name: String,
+    effective_ct: String,
+    category: String,
+    storage_key: String,
+    size_bytes: i64,
+) -> Result<(StatusCode, Json<ProjectMediaItem>), ApiError> {
     let encoded_name = percent_encode_segment(&name);
     let public_url = format!("/hooks/sites/{project_id}/media/{media_id}/{encoded_name}");
-    let size_bytes = body.len() as i64;
 
     let created_at: DateTime<Utc> = sqlx::query_scalar(
         "INSERT INTO project_media_files ( \
@@ -379,7 +444,7 @@ pub async fn upload_media(
     .bind(size_bytes)
     .bind(&storage_key)
     .bind(&public_url)
-    .bind(claims.sub)
+    .bind(uploaded_by)
     .fetch_one(&state.pool)
     .await
     .map_err(internal("failed to save uploaded file metadata"))?;
@@ -399,6 +464,128 @@ pub async fn upload_media(
             created_at,
         }),
     ))
+}
+
+fn header_text(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers.get(name).and_then(|v| v.to_str().ok()).map(percent_decode).filter(|v| !v.trim().is_empty())
+}
+
+fn parts_key(project_id: Uuid, media_id: Uuid, raw_name: &str) -> Result<String, ApiError> {
+    Ok(nomi_storage::project_media_key(project_id, media_id, &sanitize_file_name(raw_name)?))
+}
+
+/// `POST /api/projects/:id/media/upload/init`: starts a file that is sent in parts.
+pub async fn start_media_parts(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<StartPartsRequest>,
+) -> Result<Json<StartPartsResponse>, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    if req.size_bytes == 0 {
+        return Err((StatusCode::BAD_REQUEST, "uploaded file is empty".to_string()));
+    }
+    let max = max_file_bytes().await;
+    if req.size_bytes > max {
+        return Err(too_large(max));
+    }
+    let name = sanitize_file_name(&req.name)?;
+    sanitize_folder_path(req.folder.as_deref())?;
+    let content_type = effective_content_type(req.content_type.as_deref(), &name);
+    let media_id = Uuid::new_v4();
+    let storage_key = nomi_storage::project_media_key(project_id, media_id, &name);
+    let upload_id = nomi_storage::blob::attachment_store()
+        .create_multipart_upload(&storage_key, &content_type)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, "failed to start project media upload");
+            (StatusCode::BAD_GATEWAY, "couldn't start the upload".to_string())
+        })?;
+    Ok(Json(StartPartsResponse { upload_id, media_id, part_size: MEDIA_PART_SIZE_BYTES }))
+}
+
+/// `POST /api/projects/:id/media/upload/part`: one part of a file started with `init`.
+pub async fn send_media_part(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<SentPart>, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "upload part is empty".to_string()));
+    }
+    if body.len() > MAX_MEDIA_PART_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "upload part is too large".to_string()));
+    }
+    let bad = |what: &str| (StatusCode::BAD_REQUEST, format!("missing or invalid {what}"));
+    let upload_id = header_text(&headers, "x-upload-id").ok_or_else(|| bad("upload id"))?;
+    let part_number = header_text(&headers, "x-part-number")
+        .and_then(|n| n.trim().parse::<i32>().ok())
+        .filter(|n| (1..=10_000).contains(n))
+        .ok_or_else(|| bad("part number"))?;
+    let media_id = header_text(&headers, "x-media-id")
+        .and_then(|id| Uuid::parse_str(id.trim()).ok())
+        .ok_or_else(|| bad("media id"))?;
+    let name = header_text(&headers, "x-file-name").ok_or_else(|| bad("file name"))?;
+    let storage_key = parts_key(project_id, media_id, &name)?;
+    let part = nomi_storage::blob::attachment_store()
+        .upload_multipart_part(&storage_key, &upload_id, part_number, body.to_vec())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, part_number, "failed to store project media part");
+            (StatusCode::BAD_GATEWAY, "couldn't store the upload part".to_string())
+        })?;
+    Ok(Json(SentPart { part_number: part.part_number, etag: part.etag }))
+}
+
+/// `POST /api/projects/:id/media/upload/complete`: joins the parts and adds the file to the project.
+pub async fn finish_media_parts(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<FinishPartsRequest>,
+) -> Result<(StatusCode, Json<ProjectMediaItem>), ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    if req.upload_id.trim().is_empty() || req.parts.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "missing upload parts".to_string()));
+    }
+    let name = sanitize_file_name(&req.name)?;
+    let folder = sanitize_folder_path(req.folder.as_deref())?;
+    let storage_key = nomi_storage::project_media_key(project_id, req.media_id, &name);
+    let store = nomi_storage::blob::attachment_store();
+    let parts = req
+        .parts
+        .into_iter()
+        .map(|p| nomi_storage::UploadedPart { part_number: p.part_number, etag: p.etag })
+        .collect();
+    store.complete_multipart_upload(&storage_key, &req.upload_id, parts).await.map_err(|e| {
+        tracing::error!(error = %e, %project_id, "failed to join project media parts");
+        (StatusCode::BAD_GATEWAY, "couldn't finish the upload".to_string())
+    })?;
+    let size_bytes = store.head_size(&storage_key).await.ok().flatten().unwrap_or(0);
+    let max = max_file_bytes().await;
+    if size_bytes == 0 || size_bytes > max {
+        let _ = store.delete(&storage_key).await;
+        return Err(if size_bytes == 0 { (StatusCode::BAD_REQUEST, "uploaded file is empty".to_string()) } else { too_large(max) });
+    }
+    let effective_ct = effective_content_type(req.content_type.as_deref(), &name);
+    let category = classify_media_category(&effective_ct, &name).to_string();
+    save_media(&state, project_id, claims.sub, req.media_id, folder, name, effective_ct, category, storage_key, size_bytes as i64).await
+}
+
+/// `POST /api/projects/:id/media/upload/abort`: drops the parts of an upload that won't finish.
+pub async fn abort_media_parts(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<AbortPartsRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    let storage_key = parts_key(project_id, req.media_id, &req.name)?;
+    let _ = nomi_storage::blob::attachment_store().abort_multipart_upload(&storage_key, &req.upload_id).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_one_media(state: &AppState, project_id: Uuid, media_id: Uuid) -> Result<(), ApiError> {

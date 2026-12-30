@@ -1177,6 +1177,26 @@ impl SandboxManager {
                 return 0;
             }
         };
+        self.inspect_alive(due).await
+    }
+
+    pub async fn check_urgent_alive(&self) -> usize {
+        let due = async {
+            let mut conn = self.pool.acquire().await?;
+            store::alive_due_urgent(&mut conn, LIVENESS_BATCH, extend_before(self.auto_stop()).as_secs_f64(), DEVSERVER_RESTART_GAP.as_secs_f64()).await
+        }
+        .await;
+        let due = match due {
+            Ok(due) => due,
+            Err(e) => {
+                tracing::warn!(error = %e, "sandbox liveness: looking for urgent running sandboxes failed");
+                return 0;
+            }
+        };
+        self.inspect_alive(due).await
+    }
+
+    async fn inspect_alive(&self, due: Vec<store::AliveDue>) -> usize {
         let mut down = 0;
         for item in due {
             let project_id = item.project_id;

@@ -4,6 +4,7 @@ import { issueSummary, phaseLabel, providerLabel, sandboxSummary } from './proje
 
 const project = (over: Partial<AdminProject>): AdminProject => ({
 	id: 'p1',
+	org_id: 'o1',
 	name: 'warung-kopi-menu',
 	owner_email: 'budi@contoh.id',
 	workspace: 'Warung Budi',

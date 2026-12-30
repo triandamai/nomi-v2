@@ -382,3 +382,34 @@ async fn dispatch_runs_leaves_projects_open_in_a_browser_to_the_browser(pool: Pg
     sqlx::query("UPDATE projects SET runner_seen_at = now() - interval '1 hour' WHERE id = $1").bind(p).execute(&pool).await.unwrap();
     assert_eq!(worker.dispatch_runs().await, 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn urgent_liveness_checks_only_flagged_rows_and_wakes_cold_sprite(pool: PgPool) {
+    let p = project(&pool, "urgent-cold").await;
+    make_sandbox_project(&pool, p).await;
+    want_running(&pool, p).await;
+    let (worker, provider) = worker(&pool);
+    assert_eq!(worker.tick().await, 1);
+    let sandbox_id = SandboxId(row(&pool, p).await.sandbox_id.unwrap());
+
+    sqlx::query("UPDATE project_sandboxes SET alive_checked_at = now() WHERE project_id = $1").bind(p).execute(&pool).await.unwrap();
+    let gets_before = provider.calls().iter().filter(|c| c.starts_with("get")).count();
+    assert_eq!(worker.check_urgent_alive().await, 0);
+    assert_eq!(provider.calls().iter().filter(|c| c.starts_with("get")).count(), gets_before);
+
+    provider.set_state(&sandbox_id, nomi_sandbox::SandboxState::Stopped);
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        sqlx::query("UPDATE project_sandboxes SET alive_checked_at = now() - interval '30 seconds' WHERE project_id = $1").bind(p).execute(&mut *conn).await.unwrap();
+        store::check_soon(&mut conn, p).await.unwrap();
+    }
+
+    assert_eq!(worker.check_urgent_alive().await, 1);
+    let down = row(&pool, p).await;
+    assert_eq!((down.state, down.preview_url), (State::Stopped, None));
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_sessions WHERE project_id = $1 AND stopped_at IS NULL").bind(p).fetch_one(&pool).await.unwrap();
+    assert_eq!(open, 0);
+
+    assert_eq!(worker.tick().await, 1);
+    assert_eq!(row(&pool, p).await.state, State::Running);
+}

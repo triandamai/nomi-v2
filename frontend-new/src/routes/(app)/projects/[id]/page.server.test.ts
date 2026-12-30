@@ -64,6 +64,43 @@ describe('a project’s workspace', () => {
 		expect(Boolean(event.locals.isolated)).toBe(runs);
 	});
 
+	it('marks sandboxState as retry without booting the device runtime when SSR sandbox read returns 503', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return new Response('', { status: 503 });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect((await load(event as never)) as object).toMatchObject({ sandbox: false, sandboxState: 'retry', deviceRun: false });
+		expect(Boolean(event.locals.isolated)).toBe(false);
+	});
+
+	it('marks sandboxState as cooling_down without booting the device runtime when sandbox is in cooldown', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: false, unavailable_reason: 'cooling_down', state: 'error', phase: 'error', preview_url: null, error: 'provider failed' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect((await load(event as never)) as object).toMatchObject({ sandbox: false, sandboxState: 'cooling_down', sandboxError: 'provider failed', deviceRun: false });
+		expect(Boolean(event.locals.isolated)).toBe(false);
+	});
+
+	it.each([
+		['desktop', '', true],
+		['phone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', false],
+	])('marks sandboxState as allowance_exceeded and keeps deviceRun %s rules', async (_, agent, runs) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: false, unavailable_reason: 'allowance_exceeded', state: 'stopped', phase: 'stopped', preview_url: null, error: null });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		if (agent) event.request.headers.set('user-agent', agent);
+		expect((await load(event as never)) as object).toMatchObject({ sandbox: false, sandboxState: 'allowance_exceeded', deviceRun: runs });
+		expect(Boolean(event.locals.isolated)).toBe(runs);
+	});
+
 	it.each([
 		[{ status: 'planning', version: 0 }, false],
 		[{ status: 'building', version: 0 }, false],
@@ -276,6 +313,10 @@ describe('a project’s workspace', () => {
 		const start = at(() => json({}), { id: 'p1', action: 'start' });
 		expect((await sandbox.POST(start.event as never)).status).toBe(204);
 		expect(start.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/sandbox/start' });
+		const retryStart = at(() => json({}), { id: 'p1', action: 'start' });
+		(retryStart.event as { request: Request }).request = new Request('http://localhost/projects/p1/sandbox/start', { method: 'POST', body: JSON.stringify({ retry: true }) });
+		expect((await sandbox.POST(retryStart.event as never)).status).toBe(204);
+		expect(retryStart.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/sandbox/start?retry=true' });
 		const refused = at(() => new Response('the sandbox isn’t available right now', { status: 409 }), { id: 'p1', action: 'stop' });
 		const answered = await sandbox.POST(refused.event as never);
 		expect([answered.status, await answered.text()]).toEqual([409, 'the sandbox isn’t available right now']);
@@ -446,5 +487,119 @@ describe('a project’s workspace', () => {
 		const bad = send({ sql: 'SELECT * FROM nope', source: 'development' }, () => new Response('relation "nope" does not exist', { status: 400 }));
 		const err = await bad.done;
 		expect([err.status, await err.json()]).toEqual([400, { error: 'relation "nope" does not exist' }]);
+	});
+
+	it('a new project waits for three answers, not twenty', async () => {
+		let releaseSlow!: () => void;
+		const hold = new Promise<void>((resolve) => {
+			releaseSlow = resolve;
+		});
+		const { event } = at(async (call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'building' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [{ id: 'm1', role: 'user', content: 'Build a cashier app', created_at: '2026-12-30T00:00:00Z' }] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: true, state: 'none', phase: 'idle', preview_url: null, error: null });
+			await hold;
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+
+		const loaded = await Promise.race([
+			load(event as never),
+			new Promise<never>((_, reject) => setTimeout(() => reject(new Error('load waited for deferred endpoints')), 300)),
+		]);
+		expect(loaded).toMatchObject({ title: 'New project', sandbox: true, deploy: null, address: null, people: null, secrets: null });
+		releaseSlow();
+		await (loaded as { extras?: Promise<unknown> }).extras;
+	});
+
+	it('a slow hosting or model service does not hold up a new project', async () => {
+		let releaseSlow!: () => void;
+		const hold = new Promise<void>((resolve) => {
+			releaseSlow = resolve;
+		});
+		const { event } = at(async (call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'planning' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: true, state: 'none', phase: 'idle', preview_url: null, error: null });
+			if (call.url.endsWith('/api/projects/p1/deploy') || call.url.endsWith('/api/projects/p1/domain') || call.url.endsWith('/api/llm/model-options')) {
+				await hold;
+				return json({ groups: [], current: null });
+			}
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+
+		const loaded = await Promise.race([
+			load(event as never),
+			new Promise<never>((_, reject) => setTimeout(() => reject(new Error('slow hosting or model service blocked load')), 300)),
+		]);
+		expect(loaded).toMatchObject({ deploy: null, address: null, models: { groups: [], current: null } });
+		releaseSlow();
+		await (loaded as { extras?: Promise<unknown> }).extras;
+	});
+
+	it('people, address and secrets are there after the page shows', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'building' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: true, state: 'none', phase: 'idle', preview_url: null, error: null });
+			if (call.url.endsWith('/api/projects/p1/members')) return json({ me: 'u1', access: 'org', role: 'admin', members: [{ user_id: 'u1', name: 'Mario', email: 'm@nomi.build', role: 'admin' }], invites: [] });
+			if (call.url.endsWith('/api/projects/p1/domain')) return json({ subdomain: 'kasir', url: 'https://kasir.nomi.app', base_domain: 'nomi.app' });
+			if (call.url.endsWith('/api/projects/p1/secrets')) return json({ available: true, secrets: [{ name: 'MIDTRANS_KEY', updated_at: '2026-12-30T00:00:00Z' }] });
+			if (call.url.endsWith('/api/llm/model-options')) return json({ groups: [{ source: 'nomi', label: 'Nomi', models: [{ key: 'deepseek', label: 'DeepSeek', enabled: true }] }], current: { key: 'deepseek', label: 'DeepSeek' } });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+
+		const loaded = (await load(event as never)) as {
+			people: unknown;
+			address: unknown;
+			secrets: unknown;
+			extras?: Promise<{ people: unknown; address: unknown; secrets: unknown; models: { current: { key: string } | null } }>;
+		};
+		expect(loaded.people).toBeNull();
+		expect(loaded.address).toBeNull();
+		expect(loaded.secrets).toBeNull();
+		const extras = await loaded.extras;
+		expect(extras?.people).toMatchObject({ me: 'u1', role: 'admin' });
+		expect(extras?.address).toMatchObject({ subdomain: 'kasir' });
+		expect(extras?.secrets).toMatchObject({ available: true });
+		expect(extras?.models.current?.key).toBe('deepseek');
+	});
+
+	it.each([
+		['retry', null, null],
+		['cooling_down', { available: false, unavailable_reason: 'cooling_down', error: 'provider failed' }, 'provider failed'],
+		['allowance_exceeded', { available: false, unavailable_reason: 'allowance_exceeded', error: null }, null],
+		['active', { available: true, error: null }, null],
+	])('a new project knows its sandbox is %s as soon as it opens', async (sandboxState, status, sandboxError) => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'building' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return status ? json({ runtime: 'sandbox', state: 'none', phase: 'idle', preview_url: null, ...status }) : new Response('', { status: 503 });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		expect((await load(event as never)) as object).toMatchObject({ sandbox: sandboxState === 'active', sandboxState, sandboxError, deviceRun: false });
+	});
+
+	it('a project that has a version still loads everything', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 2, status: 'ready' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: null, error: null });
+			if (call.url.endsWith('/api/projects/p1/members')) return json({ me: 'u1', access: 'org', role: 'admin', members: [], invites: [] });
+			if (call.url.endsWith('/api/projects/p1/domain')) return json({ subdomain: 'kasir', url: 'https://kasir.nomi.app', base_domain: 'nomi.app' });
+			if (call.url.endsWith('/api/projects/p1/secrets')) return json({ available: true, secrets: [] });
+			if (call.url.endsWith('/api/projects/p1/deploy')) return json({ available: true, role: 'admin', publishes: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+
+		const loaded = (await load(event as never)) as {
+			people: unknown;
+			address: unknown;
+			secrets: unknown;
+			deploy: unknown;
+		};
+		expect(loaded.people).toMatchObject({ me: 'u1' });
+		expect(loaded.address).toMatchObject({ subdomain: 'kasir' });
+		expect(loaded.secrets).toMatchObject({ available: true });
+		expect(loaded.deploy).toMatchObject({ available: true });
 	});
 });

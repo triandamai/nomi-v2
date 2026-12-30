@@ -183,7 +183,7 @@ impl Visit {
             )
             .await;
         }
-        self.pass_on(preview_url, shared.provider.as_deref(), request).await
+        self.pass_on(state, shared.project_id, preview_url, shared.provider.as_deref(), request).await
     }
 
     async fn wake(&self, state: &AppState, project_id: Uuid) -> Response {
@@ -200,7 +200,7 @@ impl Visit {
         }
     }
 
-    async fn pass_on(&self, preview_url: &str, provider: Option<&str>, request: Request) -> Response {
+    async fn pass_on(&self, state: &AppState, project_id: Uuid, preview_url: &str, provider: Option<&str>, request: Request) -> Response {
         let Some(outgoing) = outgoing(preview_url, provider, request).await else {
             return self.says(StatusCode::SERVICE_UNAVAILABLE, "resting");
         };
@@ -208,10 +208,16 @@ impl Visit {
             Ok(answer) => answer,
             Err(error) => {
                 tracing::debug!(error = %error.without_url(), "a shared app didn't answer");
+                if let Ok(mut conn) = state.pool.acquire().await {
+                    let _ = store::check_soon(&mut conn, project_id).await;
+                }
                 return self.not_there_yet();
             }
         };
         if matches!(answer.status(), StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT) && self.opens_a_page {
+            if let Ok(mut conn) = state.pool.acquire().await {
+                let _ = store::check_soon(&mut conn, project_id).await;
+            }
             return self.opening();
         }
         self.hand_over(preview_url, answer)

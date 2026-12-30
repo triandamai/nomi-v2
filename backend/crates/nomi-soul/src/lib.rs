@@ -115,6 +115,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn koda_makes_only_the_change_asked_for_in_an_app_that_exists() {
+        let koda = catalog::find(ids::CODING).and_then(|spec| format::parse_markdown(spec.seed_md).ok()).map(|doc| doc.body).unwrap_or_default();
+        assert!(koda.contains("A change to an app that exists is the whole task"), "{koda}");
+        assert!(koda.contains("don't go back over the plan"), "{koda}");
+    }
+
+    #[test]
     fn every_embedded_seed_parses_and_validates_against_catalog() {
         assert_eq!(CATALOG.len(), 51);
         let mut seen = std::collections::HashSet::new();

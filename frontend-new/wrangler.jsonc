@@ -15,6 +15,7 @@
 			"/admin/storage/public/upload",
 			"/admin/storage/public/multipart/part",
 			"/projects/*/media/upload",
+			"/projects/*/media/upload/part",
 			"/projects/*/branding/icon",
 			"/projects/*/seo/banner",
 			"/projects/*/showcase/screenshots",

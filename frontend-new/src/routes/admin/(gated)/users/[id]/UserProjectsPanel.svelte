@@ -19,12 +19,13 @@
 
 	type Props = {
 		userId: string;
+		basePath?: string;
 		projects: Loaded<AdminUserProject[]> | null;
 		canEditProject: boolean;
 		canDeleteProject: boolean;
 		form: { action?: string; ok?: boolean; problem?: { status: number; message: string } } | null | undefined;
 	};
-	let { userId, projects, canEditProject, canDeleteProject, form }: Props = $props();
+	let { userId, basePath = '/admin/users', projects, canEditProject, canDeleteProject, form }: Props = $props();
 
 	const language = getLocale();
 	const link = 'rounded-xs text-text outline-offset-2 hover:underline';
@@ -104,7 +105,7 @@
 				{:else if column.key === 'actions'}
 					<div class="flex items-center justify-end gap-1.5">
 						<Button
-							href="/admin/users/{userId}?tab=storage&category=project&project={row.id}"
+							href="{basePath}/{userId}?tab=storage&category=project&project={row.id}"
 							variant="secondary"
 							iconStart={HardDrive}
 							label={m.admin_user_project_open_files()}

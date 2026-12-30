@@ -71,6 +71,7 @@ pub const ATTACHMENTS: SectionDef = SectionDef {
         field("max_message_mb", "ATTACHMENT_MAX_MESSAGE_MB", Kind::Number),
         field("max_files", "ATTACHMENT_MAX_FILES", Kind::Number),
         field("quota_mb", "ATTACHMENT_QUOTA_MB", Kind::Number),
+        field("max_project_file_mb", "PROJECT_FILE_MAX_MB", Kind::Number),
     ],
 };
 

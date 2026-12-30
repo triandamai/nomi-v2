@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { playIcons } from '$lib/ui/iconMotion';
 	import type { Component } from 'svelte';
-	import { Activity, ArrowRightLeft, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, FileCode2, FolderKanban, Hammer, HardDrive, History, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, ListTree, Plug, Receipt, Rocket, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Trophy, Users, Wrench, type LucideProps } from '@lucide/svelte';
+	import { Activity, ArrowRightLeft, Bell, Bot, Box, Brain, Building2, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, FileCode2, FolderKanban, Hammer, HardDrive, History, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, ListTree, Plug, Receipt, Rocket, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Trophy, User, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -30,7 +30,9 @@
 		live: Activity,
 		usage: ChartColumn,
 		analytics: TrendingUp,
+		people: User,
 		users: Users,
+		organizations: Building2,
 		plans: CreditCard,
 		terms: CalendarRange,
 		coupons: Ticket,
