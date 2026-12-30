@@ -8,7 +8,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null; preview_ready?: boolean };
 let status: Status;
 let logs: (offset: number) => { text: string; next_offset: number };
-let requests: { path: string; method: string }[];
+let requests: { path: string; method: string; retry?: boolean }[];
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -19,7 +19,7 @@ beforeEach(() => {
 		'fetch',
 		vi.fn(async (url: string, init?: RequestInit) => {
 			const path = String(url).replace('/projects/p1/sandbox/', '');
-			requests.push({ path, method: init?.method ?? 'GET' });
+			requests.push({ path, method: init?.method ?? 'GET', retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
 			if (path === 'status') return json(status);
 			if (path.startsWith('logs')) return json(logs(Number(new URLSearchParams(path.split('?')[1]).get('offset'))));
 			return new Response(null, { status: 204 });
@@ -331,7 +331,7 @@ describe('the sandbox runtime', () => {
 		expect(runtime.phase).toBe('stopped');
 		const before = requests.filter((r) => r.method === 'POST').length;
 		await runtime.ensureAwake();
-		const retryStarts = requests.filter((r) => r.method === 'POST' && r.path === 'start?retry=true');
+		const retryStarts = requests.filter((r) => r.method === 'POST' && r.path === 'start' && r.retry);
 		expect(retryStarts.length).toBe(1);
 		expect(requests.filter((r) => r.method === 'POST').length).toBe(before + 1);
 		expect(runtime.phase).toBe('waking');
@@ -356,7 +356,7 @@ describe('the sandbox runtime', () => {
 		requests = [];
 		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null, error: null };
 		await runtime.retry();
-		expect(requests.some((r) => r.method === 'POST' && r.path === 'start?retry=true')).toBe(true);
+		expect(requests.some((r) => r.method === 'POST' && r.path === 'start' && r.retry)).toBe(true);
 		runtime.stop();
 	});
 });

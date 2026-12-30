@@ -198,8 +198,8 @@ export class SandboxRuntime {
 
 	async #command(action: 'start' | 'stop', retry = false) {
 		this.#asked = action === 'start';
-		const query = action === 'start' && retry ? '?retry=true' : '';
-		const response = await fetch(`${this.#base}/${action}${query}`, { method: 'POST' }).catch(() => null);
+		const body = action === 'start' && retry ? JSON.stringify({ retry: true }) : undefined;
+		const response = await fetch(`${this.#base}/${action}`, { method: 'POST', body }).catch(() => null);
 		if (!this.#started) return;
 		if (!response?.ok) {
 			this.phase = 'failed';

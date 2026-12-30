@@ -1260,12 +1260,12 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await page.viewport(390, 844);
 		setupFetch();
 		const baseFetch = fetchSpy.getMockImplementation()!;
-		const calls: { url: string; method: string }[] = [];
+		const calls: { url: string; method: string; retry: boolean }[] = [];
 		let retried = false;
 		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 			const method = init?.method ?? 'GET';
-			calls.push({ url, method });
+			calls.push({ url, method, retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
 			if (url.endsWith('/sandbox/status')) {
 				return new Response(
 					JSON.stringify({
@@ -1304,7 +1304,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(target.textContent).not.toContain('Open it on a computer');
 		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
 		await page.getByRole('button', { name: /Start again/i }).click();
-		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sandbox/start?retry=true'))).toBe(true));
+		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sandbox/start') && c.retry)).toBe(true));
 	});
 
 	it('explains monthly preview limit reached instead of Open it on a computer on a phone', async () => {

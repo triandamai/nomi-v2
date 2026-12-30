@@ -715,7 +715,7 @@ export class Workspace {
 		const id = this.projectId;
 		this.sandboxProbing = true;
 		try {
-			const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/start?retry=true`, { method: 'POST' }).catch(() => null);
+			const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/start`, { method: 'POST', body: JSON.stringify({ retry: true }) }).catch(() => null);
 			if (id !== this.projectId) return;
 			if (response?.ok) {
 				this.sandboxResolved = true;

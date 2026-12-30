@@ -314,7 +314,7 @@ describe('a project’s workspace', () => {
 		expect((await sandbox.POST(start.event as never)).status).toBe(204);
 		expect(start.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/sandbox/start' });
 		const retryStart = at(() => json({}), { id: 'p1', action: 'start' });
-		(retryStart.event as { url: URL }).url = new URL('http://localhost/projects/p1/sandbox/start?retry=true');
+		(retryStart.event as { request: Request }).request = new Request('http://localhost/projects/p1/sandbox/start', { method: 'POST', body: JSON.stringify({ retry: true }) });
 		expect((await sandbox.POST(retryStart.event as never)).status).toBe(204);
 		expect(retryStart.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/sandbox/start?retry=true' });
 		const refused = at(() => new Response('the sandbox isn’t available right now', { status: 409 }), { id: 'p1', action: 'stop' });
