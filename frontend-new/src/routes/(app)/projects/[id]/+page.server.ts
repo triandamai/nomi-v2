@@ -38,6 +38,21 @@ export type WorkspaceExtras = {
 	subSessions: SessionSummary[];
 };
 
+type SandboxInitialState = 'active' | 'cooling_down' | 'allowance_exceeded' | 'disabled' | 'browser' | 'retry';
+
+function sandboxStart({ status, transient }: Awaited<ReturnType<typeof tools.loadSandboxResult>>) {
+	const sandbox = usesSandbox(status);
+	const reason = status?.unavailable_reason;
+	let sandboxState: SandboxInitialState = 'browser';
+	if (sandbox) sandboxState = 'active';
+	else if (transient) sandboxState = 'retry';
+	else if (status?.runtime === 'sandbox') sandboxState = reason === 'cooling_down' || reason === 'allowance_exceeded' ? reason : 'disabled';
+	return {
+		facts: { sandbox, sandboxState, sandboxError: sandboxState === 'cooling_down' ? (status?.error ?? null) : null },
+		holdsDevice: sandbox || sandboxState === 'retry' || sandboxState === 'cooling_down',
+	};
+}
+
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:workspace-project');
 	const id = event.params.id;
@@ -60,7 +75,7 @@ export const load: PageServerLoad = async (event) => {
 
 	if (!built) {
 		event.depends('chat:page');
-		const [page, sandbox] = await Promise.all([chatApi.messagePage(event, project.session_id), tools.loadSandbox(event, id)]);
+		const [page, sandboxLoaded] = await Promise.all([chatApi.messagePage(event, project.session_id), tools.loadSandboxResult(event, id)]);
 		if (!page.messages) {
 			if (page.status === 404 || page.status === 403) error(404, { message: m.chat_missing_title() });
 			error(page.status >= 500 ? 503 : page.status, { message: m.error_title() });
@@ -121,7 +136,8 @@ export const load: PageServerLoad = async (event) => {
 				genUiEnabled: false,
 				subSessions: [],
 			}));
-		const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: project.stack, phone, built });
+		const start = sandboxStart(sandboxLoaded);
+		const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 		event.locals.isolated = deviceRun;
 		return {
 			v4: true as const,
@@ -159,7 +175,7 @@ export const load: PageServerLoad = async (event) => {
 			people: null as ProjectMembers | null,
 			secrets: null as ProjectSecrets | null,
 			showcase: null as ProjectShowcase | null,
-			sandbox: usesSandbox(sandbox),
+			...start.facts,
 			deviceRun,
 			database: project.stack !== 'static',
 			ownDomains: null as OwnDomain[] | null,
@@ -169,7 +185,7 @@ export const load: PageServerLoad = async (event) => {
 		};
 	}
 
-	const [meta, chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded, onboarding] = await Promise.all([
+	const [meta, chat, deploy, address, people, secrets, showcase, sandboxLoaded, database, ownDomains, designLoaded, onboarding] = await Promise.all([
 		loadProjectListMeta(event, id),
 		loadChatPage(event, project.session_id),
 		loadDeploy(event, id),
@@ -177,15 +193,16 @@ export const load: PageServerLoad = async (event) => {
 		tools.loadPeople(event, id),
 		tools.loadSecrets(event, id),
 		tools.loadShowcase(event, id),
-		tools.loadSandbox(event, id),
+		tools.loadSandboxResult(event, id),
 		project.stack === 'static' ? tools.hasTables(event, id) : true,
 		tools.loadOwnDomains(event, id),
 		loadStudio(event, project.session_id),
 		loadOnboarding(event),
 	]);
-	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: project.stack, phone, built });
+	const start = sandboxStart(sandboxLoaded);
+	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 	event.locals.isolated = deviceRun;
-	return { ...chat, v4: true as const, preview, title: project.name, project, live: meta.live, domain: meta.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null, extras: undefined as Promise<WorkspaceExtras> | undefined };
+	return { ...chat, v4: true as const, preview, title: project.name, project, live: meta.live, domain: meta.domain, deploy, address, people, secrets, showcase, ...start.facts, deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null, extras: undefined as Promise<WorkspaceExtras> | undefined };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });

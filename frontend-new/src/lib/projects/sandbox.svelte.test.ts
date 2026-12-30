@@ -8,7 +8,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null; preview_ready?: boolean };
 let status: Status;
 let logs: (offset: number) => { text: string; next_offset: number };
-let requests: { path: string; method: string }[];
+let requests: { path: string; method: string; retry?: boolean }[];
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -19,7 +19,7 @@ beforeEach(() => {
 		'fetch',
 		vi.fn(async (url: string, init?: RequestInit) => {
 			const path = String(url).replace('/projects/p1/sandbox/', '');
-			requests.push({ path, method: init?.method ?? 'GET' });
+			requests.push({ path, method: init?.method ?? 'GET', retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
 			if (path === 'status') return json(status);
 			if (path.startsWith('logs')) return json(logs(Number(new URLSearchParams(path.split('?')[1]).get('offset'))));
 			return new Response(null, { status: 204 });
@@ -304,6 +304,59 @@ describe('the sandbox runtime', () => {
 		await vi.waitFor(() => expect(count('status')).toBeGreaterThan(reads));
 		unlisten();
 		expect(listener).toBeNull();
+		runtime.stop();
+	});
+
+	it('re-checks status and wakes a cold sandbox when a running tab returns to the foreground', async () => {
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		hidden.mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.waitFor(() => expect(count('start', 'POST')).toBe(1));
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+		hidden.mockRestore();
+	});
+
+	it('wakes a stopped sandbox with retry=true on ensureAwake even after auto-restarts ran out', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		for (let i = 0; i < 3; i++) {
+			await goes(runtime, 'stopped');
+			if (i < 2) await goes(runtime, 'running');
+		}
+		expect(runtime.phase).toBe('stopped');
+		const before = requests.filter((r) => r.method === 'POST').length;
+		await runtime.ensureAwake();
+		const retryStarts = requests.filter((r) => r.method === 'POST' && r.path === 'start' && r.retry);
+		expect(retryStarts.length).toBe(1);
+		expect(requests.filter((r) => r.method === 'POST').length).toBe(before + 1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('refreshes and wakes a stale running sandbox on ensureAwake', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		await runtime.ensureAwake();
+		expect(count('start', 'POST')).toBe(1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('sends retry=true when retry() is called', async () => {
+		status = { ...status, state: 'error', phase: 'error', preview_url: null, error: 'provider failed' };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		requests = [];
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null, error: null };
+		await runtime.retry();
+		expect(requests.some((r) => r.method === 'POST' && r.path === 'start' && r.retry)).toBe(true);
 		runtime.stop();
 	});
 });

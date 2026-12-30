@@ -297,10 +297,18 @@ export async function projectFile(event: ApiEvent, id: string, path: string): Pr
 	}
 }
 
+export type SandboxLoadResult = { status: SandboxStatus | null; transient: boolean };
+
+/** The project's sandbox and whether a failed read was transient (5xx/timeout). */
+export async function loadSandboxResult(event: ApiEvent, id: string): Promise<SandboxLoadResult> {
+	const response = await call(event, `${at(id)}/sandbox`);
+	if (response.ok) return { status: (await response.json()) as SandboxStatus, transient: false };
+	return { status: null, transient: response.status >= 500 };
+}
+
 /** The project's sandbox: where it runs, whether the sandbox may be used, its phase; null where it can't be read. */
 export async function loadSandbox(event: ApiEvent, id: string): Promise<SandboxStatus | null> {
-	const response = await call(event, `${at(id)}/sandbox`);
-	return response.ok ? ((await response.json()) as SandboxStatus) : null;
+	return (await loadSandboxResult(event, id)).status;
 }
 
 /** The sandbox's dev server output from `offset` on; null where it can't be read. */
@@ -317,7 +325,7 @@ export async function sandboxBeat(event: ApiEvent, id: string): Promise<boolean>
 	return (await call(event, `${at(id)}/runtime?runtime=sandbox`)).ok;
 }
 
-export const startSandbox = (event: ApiEvent, id: string) => post(event, `${at(id)}/sandbox/start`);
+export const startSandbox = (event: ApiEvent, id: string, retry = false) => post(event, `${at(id)}/sandbox/start${retry ? '?retry=true' : ''}`);
 export const stopSandbox = (event: ApiEvent, id: string) => post(event, `${at(id)}/sandbox/stop`);
 
 /** Whether the project keeps any tables (its development database); false where that can't be read. */

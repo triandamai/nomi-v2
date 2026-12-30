@@ -2685,6 +2685,8 @@
 	"sandbox_failed_title": "Pratinjau tidak bisa dijalankan",
 	"sandbox_failed_body": "Terminal menampilkan apa yang salah.",
 	"sandbox_slow_body": "Ini lebih lama dari biasanya. Nomi masih mencoba, atau kamu bisa menjalankannya lagi.",
+	"sandbox_allowance_title": "Batas pratinjau bulanan tercapai",
+	"sandbox_allowance_body": "Ruang kerja ini sudah memakai jatah waktu sandbox bulan ini. Buka proyek di komputer, atau publikasikan agar bisa dilihat di HP.",
 	"sandbox_start_again": "Jalankan lagi",
 	"sandbox_terminal_run": "server pengembangan · sandbox",
 	"sandbox_terminal_empty": "Belum ada yang dijalankan.",

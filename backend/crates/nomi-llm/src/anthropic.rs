@@ -4,7 +4,7 @@ use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::json;
 
-use super::types::{ContentBlock, LlmError, LlmEventStream, LlmMessage, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
+use super::types::{ContentBlock, LlmError, LlmEventStream, LlmMessage, LlmRequest, LlmRole, PartialBlock, ReasoningEffort, StopReason, StreamEvent, UNREQUESTED_THINKING_ALLOWANCE};
 use super::LlmProvider;
 use crate::thinking_words::{as_it_is, first_understood, Way};
 
@@ -102,6 +102,27 @@ fn this_run_thinks(messages: &[LlmMessage]) -> bool {
         .any(|message| message.content.iter().any(|block| matches!(block, ContentBlock::Thinking { .. })))
 }
 
+fn adaptive_at(effort: ReasoningEffort) -> Way {
+    match effort {
+        ReasoningEffort::Low => adaptive::<0>,
+        ReasoningEffort::Medium => adaptive::<1>,
+        ReasoningEffort::High => adaptive::<2>,
+        ReasoningEffort::Max => adaptive::<3>,
+    }
+}
+
+/// Adaptive thinking at one of the chat's levels, with room to think on top of the reply's own
+/// (it counts against max_tokens like a budget did, and a plain step had none).
+fn adaptive<const LEVEL: usize>(body: &mut serde_json::Value) {
+    const LEVELS: [ReasoningEffort; 4] = [ReasoningEffort::Low, ReasoningEffort::Medium, ReasoningEffort::High, ReasoningEffort::Max];
+    let budget = body["thinking"]["budget_tokens"].as_u64().unwrap_or(0);
+    if let Some(max_tokens) = body["max_tokens"].as_u64() {
+        body["max_tokens"] = json!(max_tokens - budget + budget.max(u64::from(UNREQUESTED_THINKING_ALLOWANCE)));
+    }
+    body["thinking"] = json!({ "type": "adaptive" });
+    body["output_config"] = json!({ "effort": LEVELS[LEVEL].as_str() });
+}
+
 fn role_to_str(role: &LlmRole) -> &'static str {
     match role {
         LlmRole::User => "user",
@@ -173,7 +194,10 @@ impl LlmProvider for AnthropicProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
         let body = self.build_body(&request, true);
 
-        let ways: &[Way] = if body.get("thinking").is_some() { &[as_it_is, |body| body["thinking"] = json!({ "type": "adaptive" })] } else { &[as_it_is] };
+        // A model that refuses a budget sets its own thinking and thinks on every step, at its own
+        // default effort (high on Sonnet 5.5) unless told: once known, every step of the run is
+        // sent the chat's level, the plain ones too, so a small edit isn't thought through at high.
+        let ways: &[Way] = &[as_it_is, adaptive_at(request.reasoning_effort)];
         let url = format!("{}/v1/messages", self.base_url);
         let response = first_understood(&format!("{url} {}", self.model), ways, body, |body| {
             self.client

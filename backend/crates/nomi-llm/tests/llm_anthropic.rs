@@ -1,5 +1,5 @@
 use nomi_llm::anthropic::AnthropicProvider;
-use nomi_llm::{collect_stream, ContentBlock, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmRole, StopReason, ToolDefinition};
+use nomi_llm::{collect_stream, ContentBlock, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmRole, ReasoningEffort, StopReason, ToolDefinition};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -350,4 +350,74 @@ async fn a_run_that_began_with_thinking_keeps_it_until_the_next_message() {
     let sent = thinking_sent_for(&server, "claude-haiku-4-5", vec![text_request(), in_the_run, after_it]).await;
 
     assert_eq!(sent, [json!(null), json!({"type": "enabled", "budget_tokens": 1024}), json!(null)]);
+}
+
+async fn bodies_sent_for(server: &MockServer, model: &str, requests: Vec<LlmRequest>) -> Vec<serde_json::Value> {
+    for request in requests {
+        let provider = AnthropicProvider::new(reqwest::Client::new(), "test-key".to_string(), model.to_string(), server.uri());
+        collect_stream(provider.complete_stream(request).await.unwrap()).await.unwrap();
+    }
+    server.received_requests().await.unwrap().iter().map(|request| request.body_json::<serde_json::Value>().unwrap()).collect()
+}
+
+async fn refuses_a_budget() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_partial_json(json!({"thinking": {"type": "enabled"}})))
+        .respond_with(ResponseTemplate::new(400).set_body_string("\"thinking.type.enabled\" is not supported for this model."))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(DONE, "text/event-stream")).with_priority(2).mount(&server).await;
+    server
+}
+
+#[tokio::test]
+async fn a_model_that_sets_its_own_thinking_is_given_the_chats_level_on_every_step_of_the_run() {
+    let server = refuses_a_budget().await;
+    let thinks = LlmRequest { enable_reasoning: true, ..text_request() };
+
+    let sent = bodies_sent_for(&server, "claude-sonnet-5-5", vec![thinks, text_request()]).await;
+
+    // The budget is refused once; after that the thinking step and the plain step alike ask at the
+    // chat's level, so a step that needn't think isn't left at the model's own default (high).
+    assert_eq!(sent.len(), 3);
+    for body in &sent[1..] {
+        assert_eq!(body["thinking"], json!({"type": "adaptive"}));
+        assert_eq!(body["output_config"], json!({"effort": "medium"}));
+    }
+}
+
+#[tokio::test]
+async fn each_thinking_level_reaches_a_model_that_sets_its_own_thinking_as_its_effort() {
+    for (effort, said) in [(ReasoningEffort::Low, "low"), (ReasoningEffort::Medium, "medium"), (ReasoningEffort::High, "high"), (ReasoningEffort::Max, "max")] {
+        let server = refuses_a_budget().await;
+        let thinks = LlmRequest { enable_reasoning: true, reasoning_effort: effort, ..text_request() };
+
+        let sent = bodies_sent_for(&server, "claude-opus-5-5", vec![thinks]).await;
+
+        assert_eq!(sent.last().unwrap()["output_config"]["effort"], said, "{effort:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_sets_its_own_thinking_has_room_to_think_on_a_plain_step() {
+    let server = refuses_a_budget().await;
+    let thinks = LlmRequest { enable_reasoning: true, ..text_request() };
+
+    let sent = bodies_sent_for(&server, "claude-sonnet-5-5", vec![thinks, text_request()]).await;
+
+    assert!(sent[2]["max_tokens"].as_u64().unwrap() >= 100 + 8192, "{}", sent[2]["max_tokens"]);
+}
+
+#[tokio::test]
+async fn a_model_that_takes_a_budget_is_never_sent_an_effort() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(DONE, "text/event-stream")).mount(&server).await;
+    let thinks = LlmRequest { enable_reasoning: true, ..text_request() };
+
+    let sent = bodies_sent_for(&server, "claude-haiku-4-5", vec![thinks, text_request()]).await;
+
+    assert!(sent.iter().all(|body| body.get("output_config").is_none()));
+    assert_eq!(sent[1]["max_tokens"], 100);
 }

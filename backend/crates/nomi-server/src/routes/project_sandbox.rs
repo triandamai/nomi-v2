@@ -18,6 +18,11 @@ pub const RUNTIME_BROWSER: &str = "browser";
 /// The project runs in a server-side sandbox.
 pub const RUNTIME_SANDBOX: &str = "sandbox";
 
+pub const UNAVAILABLE_DISABLED: &str = "disabled";
+pub const UNAVAILABLE_ROLLOUT: &str = "rollout";
+pub const UNAVAILABLE_ALLOWANCE: &str = "allowance_exceeded";
+pub const UNAVAILABLE_COOLING_DOWN: &str = "cooling_down";
+
 type ApiError = (StatusCode, String);
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
@@ -46,6 +51,20 @@ pub fn sandbox_available(config: Option<&SandboxConfig>, runtime: &str, _is_owne
     reached && within_allowance && !status.is_some_and(cooling_down)
 }
 
+fn unavailable_reason(config: Option<&SandboxConfig>, runtime: &str, user_id: Uuid, status: Option<&Status>, within_allowance: bool) -> Option<&'static str> {
+    let Some(config) = config else { return Some(UNAVAILABLE_DISABLED) };
+    if runtime != RUNTIME_SANDBOX && !config.rollout.includes(user_id) {
+        return Some(UNAVAILABLE_ROLLOUT);
+    }
+    if !within_allowance {
+        return Some(UNAVAILABLE_ALLOWANCE);
+    }
+    if status.is_some_and(cooling_down) {
+        return Some(UNAVAILABLE_COOLING_DOWN);
+    }
+    None
+}
+
 /// A row in `error` that is held back until a later time.
 fn cooling_down(status: &Status) -> bool {
     status.state == SandboxState::Error && status.retry_at.is_some_and(|at| at > Utc::now())
@@ -58,6 +77,7 @@ pub struct Availability {
     pub status: Option<Status>,
     /// `sandbox_available` for this project and person.
     pub available: bool,
+    pub unavailable_reason: Option<&'static str>,
 }
 
 /// Read what `sandbox_available` needs for this project and person (the switch and rollout from
@@ -74,13 +94,16 @@ pub async fn availability(conn: &mut sqlx::PgConnection, project_id: Uuid, user_
         None => false,
     };
     let available = sandbox_available(config, &runtime, owner == user_id, user_id, status.as_ref(), within_allowance);
-    Ok(Some(Availability { runtime, owner, status, available }))
+    let unavailable_reason = unavailable_reason(config, &runtime, user_id, status.as_ref(), within_allowance);
+    Ok(Some(Availability { runtime, owner, status, available, unavailable_reason }))
 }
 
 #[derive(Serialize)]
 pub struct SandboxResponse {
     pub runtime: String,
     pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<&'static str>,
     pub state: &'static str,
     pub phase: &'static str,
     /// Only while the sandbox is running.
@@ -116,7 +139,7 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
             .unwrap_or(false);
         (found, ready, starter)
     };
-    let Availability { runtime, status, available, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
+    let Availability { runtime, status, available, unavailable_reason, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
     let sandbox_state = status.as_ref().map_or(SandboxState::None, |s| s.state);
     let running = sandbox_state == SandboxState::Running;
     let preview_url = status.as_ref().filter(|_| running).and_then(|s| s.preview_url.clone());
@@ -134,6 +157,7 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
     Ok(SandboxResponse {
         runtime,
         available,
+        unavailable_reason,
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
         preview_grant: preview_url
@@ -150,9 +174,14 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
 }
 
 /// Moves a project made while its owner had no sandbox into one, now that a new project of theirs
-/// would get it. Static sites stay as they are: they are previewed without a server.
-async fn move_in(state: &AppState, project_id: Uuid, runtime: &str, owner: Uuid) -> Result<(), ApiError> {
-    if runtime != RUNTIME_BROWSER || nomi_settings::config::new_project_runtime(owner).await != RUNTIME_SANDBOX {
+/// or an opening collaborator would get it. Static sites stay as they are: they are previewed without a server.
+async fn move_in(state: &AppState, project_id: Uuid, runtime: &str, owner: Uuid, viewer: Uuid) -> Result<(), ApiError> {
+    if runtime != RUNTIME_BROWSER {
+        return Ok(());
+    }
+    let owner_ready = nomi_settings::config::new_project_runtime(owner).await == RUNTIME_SANDBOX;
+    let viewer_ready = viewer != owner && nomi_settings::config::new_project_runtime(viewer).await == RUNTIME_SANDBOX;
+    if !owner_ready && !viewer_ready {
         return Ok(());
     }
     let moved = sqlx::query("UPDATE projects SET runtime = $2 WHERE id = $1 AND runtime = $3 AND stack <> 'static'")
@@ -172,7 +201,7 @@ async fn move_in(state: &AppState, project_id: Uuid, runtime: &str, owner: Uuid)
 /// into a sandbox here (`move_in`).
 pub async fn get_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
     let (runtime, owner) = load_project(&state, project_id, claims.sub).await?;
-    move_in(&state, project_id, &runtime, owner).await?;
+    move_in(&state, project_id, &runtime, owner, claims.sub).await?;
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
 
@@ -186,22 +215,46 @@ pub(super) async fn wake(state: &AppState, project_id: Uuid) -> Result<(), sqlx:
     store::retry_preview(&mut conn, project_id).await
 }
 
+pub(super) async fn wake_now(state: &AppState, project_id: Uuid) -> Result<(), sqlx::Error> {
+    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
+    let mut conn = state.pool.acquire().await?;
+    store::wake_now(&mut conn, project_id, provider).await
+}
+
+#[derive(Deserialize, Default)]
+pub struct StartQuery {
+    #[serde(default)]
+    pub retry: bool,
+}
+
 /// `POST /api/projects/:id/sandbox/start`: asks for the sandbox to be running. Answers 409 when
 /// the project doesn't use a sandbox or the sandbox can't be used now (switch off, not in the
-/// rollout, cooling down); nothing is started then.
-pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
+/// rollout, over allowance, or cooling down unless `retry=true`); nothing is started then.
+pub async fn start_sandbox(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Query(query): Query<StartQuery>,
+) -> Result<Json<SandboxResponse>, ApiError> {
+    let (runtime, owner) = load_project(&state, project_id, claims.sub).await?;
+    move_in(&state, project_id, &runtime, owner, claims.sub).await?;
     let current = describe(&state, project_id, claims.sub).await?;
     if current.runtime != RUNTIME_SANDBOX {
         return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
     }
-    if !current.available {
+    let retry_cooldown = query.retry && current.unavailable_reason == Some(UNAVAILABLE_COOLING_DOWN);
+    if !current.available && !retry_cooldown {
         return Err((StatusCode::CONFLICT, "the sandbox isn't available right now; the project runs in the browser".to_string()));
     }
     // Nothing to preview yet (still planned, designed or first built): nothing is started.
     if !current.preview_ready {
         return Ok(Json(current));
     }
-    wake(&state, project_id).await.map_err(internal)?;
+    if query.retry {
+        wake_now(&state, project_id).await.map_err(internal)?;
+    } else {
+        wake(&state, project_id).await.map_err(internal)?;
+    }
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
 

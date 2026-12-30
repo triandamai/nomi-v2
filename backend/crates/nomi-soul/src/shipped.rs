@@ -12,6 +12,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "74cd53ff2d4ab168de6c0c348e61dad1f74290707bfa033795831513617a7c5d",
         "b3926ce1dab12ba4793cacb12259640f4dde3169b39be61a424f1db2e5d17022",
         "6b899fda9761e6fc604ca697926216c9fd92cd3a3f352425dc3855cfea15c9b2",
+        "a7ed89784368852805273594b14be5d86cc761aaaec5d0ed8a2d538a76d07986",
     ]),
     ("agents/design", &[
         "4949c0cf1f7546813357c786ecf344a0342588573d823a100366df75859e8006",
