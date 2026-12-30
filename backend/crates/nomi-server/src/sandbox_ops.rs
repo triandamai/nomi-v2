@@ -4,7 +4,8 @@
 //!
 //! Both questions go through `routes::project_sandbox::availability`, the same check the page's
 //! start and heartbeat use: a sandbox over its owner's allowance, cooling down, or switched off is
-//! never woken for Koda, and Koda's commands go to the browser instead.
+//! never woken for Koda, who is told so; his commands never go to a browser
+//! (`nomi_agent_coding::runtime::BROWSER_RUNTIME_ON`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
-use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
+use crate::routes::project_sandbox::{availability_for_koda, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State};
 
 /// How often the row is looked at while waiting for the sandbox to come up.
@@ -87,7 +88,7 @@ impl ServerSandboxOps {
     /// owner) right now.
     async fn usable(&self, conn: &mut sqlx::PgConnection, project_id: Uuid) -> Result<bool, sqlx::Error> {
         let Some(config) = self.config().await else { return Ok(false) };
-        let found = availability(conn, project_id, None, Some(&config)).await?;
+        let found = availability_for_koda(conn, project_id, Some(&config)).await?;
         Ok(found.is_some_and(|a| a.runtime == RUNTIME_SANDBOX && a.available))
     }
 }

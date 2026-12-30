@@ -33,7 +33,7 @@ use nomi_storage::ProjectStore;
 
 use crate::app_check::{AppPages, PageOpener};
 use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
-use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
+use crate::routes::project_sandbox::{availability, availability_for_koda, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State, PHASE_IDLE};
 
 const WAKE_POLL: Duration = Duration::from_millis(200);
@@ -48,11 +48,11 @@ const REMOTE_SANDBOX_GUIDE_NOTE: &str =
      (port 5173), and headless command execution. Your file, command, dev-mode, and preview tools \
      work identically regardless of which sandbox provider is active.";
 
-/// Minimal runtime note for the browser-hosted WebContainer runtime.
-const WEBCONTAINER_GUIDE_NOTE: &str =
-    "This workspace runs in the user's browser (WebContainer) with automatic file sync and HMR \
-     while the project tab is open. Your file, command, dev-mode, and preview tools use the same \
-     interface as remote sandboxes.";
+/// The note while the project's sandbox can't be used, which is when `WebContainer` is chosen
+/// (`runtime::BROWSER_RUNTIME_ON` is off, so nothing runs in the browser either).
+const NO_SANDBOX_GUIDE_NOTE: &str =
+    "This workspace's sandbox can't be used right now. Your file tools work as usual and every \
+     change is saved; commands, dev mode and the preview wait until the sandbox is back.";
 
 /// Pure environment selector: given the admin sandbox configuration, the project's configured
 /// runtime, availability (rollout + allowance + cooldown), and whether a browser tab is currently
@@ -787,7 +787,7 @@ impl RoutingCodeInteractor {
         }
         let decided = async {
             let mut conn = self.pool.acquire().await?;
-            let found = availability(&mut conn, project_id, None, config.as_ref()).await?;
+            let found = availability_for_koda(&mut conn, project_id, config.as_ref()).await?;
             let browser_online = runner_online(&mut conn, project_id).await.unwrap_or(false);
             Ok::<CodeEnvironmentKind, sqlx::Error>(match found {
                 Some(avail) => select_environment_kind(
@@ -826,7 +826,7 @@ impl AgentCodeInteractor for RoutingCodeInteractor {
 
     async fn agent_guide_note(&self, project_id: Uuid) -> Option<String> {
         match self.active_kind(project_id).await {
-            CodeEnvironmentKind::WebContainer => Some(WEBCONTAINER_GUIDE_NOTE.to_string()),
+            CodeEnvironmentKind::WebContainer => Some(NO_SANDBOX_GUIDE_NOTE.to_string()),
             kind => self.target_for(kind).agent_guide_note(project_id).await,
         }
     }

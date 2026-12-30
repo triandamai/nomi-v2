@@ -48,11 +48,11 @@ describe('a project’s workspace', () => {
 	});
 
 	it.each([
-		['no sandbox for it', { runtime: 'browser', available: false }, 'sveltekit', '', true],
+		['no sandbox for it', { runtime: 'browser', available: false }, 'sveltekit', '', false],
 		['a sandbox', { runtime: 'sandbox', available: true }, 'sveltekit', '', false],
 		['plain files', null, 'static', '', false],
 		['a phone', null, 'sveltekit', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', false],
-	])('runs the app in the browser by itself, isolated, only where it has to (%s)', async (_, sandbox, stack, agent, runs) => {
+	])('never runs the app in the browser, isolated or not (%s)', async (_, sandbox, stack, agent, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack });
 			if (call.url.endsWith('/api/projects/p1/sandbox') && sandbox) return json({ ...sandbox, state: 'none', phase: 'idle', preview_url: null, error: null });
@@ -91,12 +91,12 @@ describe('a project’s workspace', () => {
 			expect(await thrown(() => load(opened(running) as never))).toMatchObject({ status: 303, location: '/projects/p1?open=menu' });
 		});
 
-		it('still runs on the device while the sandbox doesn’t', async () => {
-			expect(await load(opened({ ...running, state: 'stopped', phase: 'stopped', preview_url: null }) as never)).toMatchObject({ deviceRun: true });
+		it('opens the project the usual way while the sandbox is asleep, so opening it wakes the sandbox', async () => {
+			expect(await load(opened({ ...running, state: 'stopped', phase: 'stopped', preview_url: null }) as never)).toMatchObject({ sandbox: true, deviceRun: false });
 		});
 
-		it('doesn’t pull someone off their device in the middle of it', async () => {
-			expect(await load(opened(running, { isDataRequest: true }) as never)).toMatchObject({ deviceRun: true });
+		it('moves an open page over to the sandbox on its next read', async () => {
+			expect(await load(opened(running, { isDataRequest: true }) as never)).toMatchObject({ sandbox: true, deviceRun: false });
 		});
 	});
 
@@ -122,9 +122,9 @@ describe('a project’s workspace', () => {
 	});
 
 	it.each([
-		['desktop', '', true],
+		['desktop', '', false],
 		['phone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', false],
-	])('marks sandboxState as allowance_exceeded and keeps deviceRun %s rules', async (_, agent, runs) => {
+	])('marks sandboxState as allowance_exceeded and never runs it in the browser instead (%s)', async (_, agent, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', status: 'ready', version: 1 });
 			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: false, unavailable_reason: 'allowance_exceeded', state: 'stopped', phase: 'stopped', preview_url: null, error: null });
@@ -139,9 +139,9 @@ describe('a project’s workspace', () => {
 	it.each([
 		[{ status: 'planning', version: 0 }, false],
 		[{ status: 'building', version: 0 }, false],
-		[{ status: 'building', version: 1 }, true],
-		[{ status: 'ready', version: 0 }, true],
-	])('opens a project without starting it until there is something to run (%o)', async (made, runs) => {
+		[{ status: 'building', version: 1 }, false],
+		[{ status: 'ready', version: 0 }, false],
+	])('opens a project without running it in the browser, built or not (%o)', async (made, runs) => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [{ path: 'package.json' }], stack: 'sveltekit', ...made });
 			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });

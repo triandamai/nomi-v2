@@ -25,12 +25,12 @@ for (const { name, width, height } of [
 				await expect(preview).toHaveAttribute('aria-checked', 'true', { timeout: 1_000 });
 			}).toPass();
 		}
-		await expect(page.getByText('Waking the sandbox').first()).toBeVisible();
+		await expect(page.getByText('Continuing environment').first()).toBeVisible();
 		await page.clock.fastForward(130_000);
 		await expect(page.getByText('This is taking longer than usual.').first()).toBeVisible();
 		await expect(page.getByText(/503|sprite_start_failed/)).toHaveCount(0);
 		if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/slow-${name}.png` });
 		await page.getByRole('button', { name: 'Start again' }).first().click();
-		await expect(page.getByText('Waking the sandbox').first()).toBeVisible();
+		await expect(page.getByText('Continuing environment').first()).toBeVisible();
 		expect(starts).toBe(1);
 	});

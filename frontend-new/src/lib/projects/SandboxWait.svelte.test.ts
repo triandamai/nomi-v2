@@ -21,7 +21,7 @@ describe('SandboxWait', () => {
 
 	it('shows no progress line before the sandbox printed anything', async () => {
 		const { container } = await render(SandboxWait, { phase: 'waking', log: '', error: null, onretry: () => {} });
-		await expect.element(page.getByText('Waking the sandbox')).toBeInTheDocument();
+		await expect.element(page.getByText('Continuing environment')).toBeInTheDocument();
 		expect(container.querySelector('[data-progress]')).toBeNull();
 	});
 

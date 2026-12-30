@@ -23,6 +23,9 @@ pub const UNAVAILABLE_ROLLOUT: &str = "rollout";
 pub const UNAVAILABLE_ALLOWANCE: &str = "allowance_exceeded";
 pub const UNAVAILABLE_COOLING_DOWN: &str = "cooling_down";
 
+/// What the person reads when the sandbox can't be started now.
+const CANT_START: &str = "The app's environment can't start right now. Your files are saved. Try again in a few minutes.";
+
 type ApiError = (StatusCode, String);
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
@@ -105,6 +108,25 @@ pub async fn availability(conn: &mut sqlx::PgConnection, project_id: Uuid, user_
     let available = sandbox_available(config, &runtime, owner == user_id, user_id, status.as_ref(), within_allowance);
     let unavailable_reason = unavailable_reason(config, &runtime, user_id, status.as_ref(), within_allowance);
     Ok(Some(Availability { runtime, owner, status, available, unavailable_reason }))
+}
+
+/// `availability` for the owner, whom Koda works for, after moving a project that was made without
+/// a sandbox into the one it may use now. Static sites stay as they are (see `move_in`).
+pub async fn availability_for_koda(conn: &mut sqlx::PgConnection, project_id: Uuid, config: Option<&SandboxConfig>) -> Result<Option<Availability>, sqlx::Error> {
+    let Some(mut found) = availability(&mut *conn, project_id, None, config).await? else { return Ok(None) };
+    if found.available && found.runtime == RUNTIME_BROWSER {
+        let moved = sqlx::query("UPDATE projects SET runtime = $2 WHERE id = $1 AND runtime = $3 AND stack <> 'static'")
+            .bind(project_id)
+            .bind(RUNTIME_SANDBOX)
+            .bind(RUNTIME_BROWSER)
+            .execute(&mut *conn)
+            .await?;
+        if moved.rows_affected() > 0 {
+            tracing::info!(%project_id, "sandbox: an older project moved out of the browser for Koda");
+            found.runtime = RUNTIME_SANDBOX.to_string();
+        }
+    }
+    Ok(Some(found))
 }
 
 #[derive(Serialize)]
@@ -257,11 +279,11 @@ pub async fn start_sandbox(
     move_in(&state, project_id, &runtime, owner, claims.sub).await?;
     let (current, startable) = look(&state, project_id, claims.sub).await?;
     if current.runtime != RUNTIME_SANDBOX {
-        return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
+        return Err((StatusCode::CONFLICT, CANT_START.to_string()));
     }
     let retry_cooldown = query.retry && current.unavailable_reason == Some(UNAVAILABLE_COOLING_DOWN);
     if !current.available && !retry_cooldown {
-        return Err((StatusCode::CONFLICT, "the sandbox isn't available right now; the project runs in the browser".to_string()));
+        return Err((StatusCode::CONFLICT, CANT_START.to_string()));
     }
     // Nothing to preview yet (still planned, designed or first built), or one that is only joined
     // while it is up: nothing is started.

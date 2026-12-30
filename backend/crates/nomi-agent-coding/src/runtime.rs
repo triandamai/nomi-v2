@@ -22,6 +22,10 @@ use nomi_llm::ToolDefinition;
 use crate::files::owned_project_id;
 use crate::CODING_AGENT_TYPE;
 
+/// Whether an app may run in the person's own browser (WebContainer). Off: apps and Koda's commands
+/// run in the project's sandbox only, so a browser tab neither counts as open nor claims a command.
+/// The page has its own switch: `DEVICE_RUNTIME_ON` in frontend-new `lib/projects/device.ts`.
+pub const BROWSER_RUNTIME_ON: bool = false;
 /// A page that checked in this recently counts as open.
 pub const RUNNER_FRESH_SECS: i64 = 30;
 /// How often the open page's check-in writes `runner_seen_at` at most; well inside RUNNER_FRESH_SECS,

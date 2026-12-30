@@ -68,7 +68,7 @@ async fn user_id_by_email(pool: &PgPool, email: &str) -> Uuid {
 
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn the_preview_page_loads_files_syncs_edits_and_runs_commands(pool: PgPool) {
+async fn the_preview_page_loads_files_and_syncs_edits_and_is_never_given_commands(pool: PgPool) {
     let router = build_router(test_state(pool.clone()));
     let token = register_and_login(router.clone(), "maker@example.com").await;
     let user_id = user_id_by_email(&pool, "maker@example.com").await;
@@ -96,18 +96,18 @@ async fn the_preview_page_loads_files_syncs_edits_and_runs_commands(pool: PgPool
     json_request(router.clone(), "GET", &format!("{base}/runtime?since=0&wait=20"), json!(null), Some(&token)).await;
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
 
-    // A queued command is handed over and its output recorded.
+    // Nomi runs commands in the sandbox only: a tab still running the app in the browser neither
+    // counts as open nor gets the command, which waits for the sandbox.
     let run_id: Uuid = sqlx::query_scalar("INSERT INTO project_runs (project_id, command, args) VALUES ($1, 'npm', '[\"run\", \"build\"]') RETURNING id")
         .bind(project_id)
         .fetch_one(&pool)
         .await
         .unwrap();
-    let (_, check) = json_request(router.clone(), "GET", &format!("{base}/runtime?since=1&wait=5"), json!(null), Some(&token)).await;
-    assert_eq!(check["runs"][0], json!({"id": run_id, "command": "npm", "args": ["run", "build"]}));
-    let (status, _) = json_request(router.clone(), "POST", &format!("{base}/runtime/runs/{run_id}"), json!({"exit_code": 0, "output": "built"}), Some(&token)).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (run_status, output): (String, String) = sqlx::query_as("SELECT status, output FROM project_runs WHERE id = $1").bind(run_id).fetch_one(&pool).await.unwrap();
-    assert_eq!((run_status.as_str(), output.as_str()), ("done", "built"));
+    let (_, check) = json_request(router.clone(), "GET", &format!("{base}/runtime?since=1&wait=1"), json!(null), Some(&token)).await;
+    assert_eq!(check, json!({"files_version": 1, "runs": []}));
+    let (run_status, opened): (String, bool) =
+        sqlx::query_as("SELECT r.status, p.runner_seen_at IS NOT NULL FROM project_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = $1").bind(run_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((run_status.as_str(), opened), ("pending", false));
 
     // A failed check on opening goes to Koda once.
     let (_, first) = json_request(router.clone(), "POST", &format!("{base}/runtime/check"), json!({"files_version": 1, "ok": false, "output": "Type error"}), Some(&token)).await;

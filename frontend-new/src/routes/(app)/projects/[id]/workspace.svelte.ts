@@ -55,7 +55,7 @@ export type SubdomainCheck = { state: 'idle' } | { state: 'checking' } | { state
 export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'comment' | 'punct';
 export type CodeToken = { text: string; kind?: CodeKind };
 export type CodeLine = CodeToken[];
-import { usesSandbox } from '$lib/projects/sandbox';
+import { usesSandbox, type SandboxPhase } from '$lib/projects/sandbox';
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
 import { previewFrame } from '$lib/projects/previewFrame';
@@ -64,7 +64,7 @@ import { projectModes, type BuildMode } from '$lib/adapters/build';
 import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { loadsAgainIsolated, loadsAgainShared } from '$lib/projects/isolation';
-import { deviceHref } from '$lib/projects/device';
+import { DEVICE_RUNTIME_ON, deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
 import { uploadProjectFile } from '$lib/projects/mediaUpload';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
@@ -646,9 +646,8 @@ export class Workspace {
 	#asked = $state.raw<{ base: string | null; path: string } | null>(null);
 	readonly #home = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
 	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.#home && this.#asked?.base === this.#home ? pageAddress(this.#home, this.#asked.path) : this.#home);
-	readonly needsComputer = $derived(
-		Boolean(this.data.phone) &&
-			!this.sandboxOn &&
+	readonly sandboxCantStart = $derived(
+		!this.sandboxOn &&
 			!this.sandboxProbing &&
 			!this.sandboxCoolingDown &&
 			!this.sandboxAllowanceExceeded &&
@@ -656,12 +655,24 @@ export class Workspace {
 			this.project.stack !== 'static' &&
 			this.project.status === 'ready',
 	);
+	readonly stageError = $derived(
+		this.sandboxOn
+			? (this.runtime?.error ?? null)
+			: this.sandboxCoolingDown
+				? (this.sandboxUnavailableError ?? this.data.sandboxError ?? m.sandbox_failed_body())
+				: this.sandboxCantStart
+					? m.sandbox_cant_start_body()
+					: null,
+	);
+	readonly stagePhase = $derived<SandboxPhase>(this.sandboxOn ? this.sandboxPhase : this.sandboxCoolingDown || this.sandboxCantStart ? 'failed' : 'loading');
+	readonly stageOn = $derived(this.sandboxOn || this.sandboxProbing || this.sandboxCoolingDown || this.sandboxCantStart);
+	readonly creating = $derived(this.runtime instanceof SandboxRuntime && this.runtime.creating);
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
 	 */
 	readonly deviceLink = $derived(
-		this.onDevice || this.needsComputer || Boolean(this.data.phone)
+		!DEVICE_RUNTIME_ON || this.onDevice || Boolean(this.data.phone)
 			? null
 			: this.sandboxCoolingDown
 				? deviceHref(this.projectId)
