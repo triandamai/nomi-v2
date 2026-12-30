@@ -356,6 +356,35 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(headers.get('x-asset-path')).toBe('waitlist%2Fhero.mp4');
 	});
 
+	it('streams a part of a project file with its upload headers', async () => {
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const fetcher = vi.fn(async () => Response.json({ part_number: 3, etag: 'e3' }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request(`https://app.nomi.test/projects/${projectId}/media/upload/part`, {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'application/octet-stream',
+					'x-upload-id': 'up-1',
+					'x-part-number': '3',
+					'x-media-id': 'm-1',
+					'x-file-name': 'promo%20video.mp4',
+				},
+				body: 'chunk-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(200);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe(`https://api.nomi.test/api/projects/${projectId}/media/upload/part`);
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+		expect([headers.get('x-upload-id'), headers.get('x-part-number'), headers.get('x-media-id'), headers.get('x-file-name')]).toEqual(['up-1', '3', 'm-1', 'promo%20video.mp4']);
+	});
+
 	it('gives a workspace’s preview host to the workspace, socket included, and never to Nomi', async () => {
 		const label = '11111111222233334444555555555555';
 		const socket = /** @type {Response} */ (/** @type {unknown} */ ({ status: 101, webSocket: makeFakeSocket() }));
@@ -558,6 +587,7 @@ describe('what a release deploys', () => {
 	it('runs the worker first for dynamic project upload routes', () => {
 		for (const pattern of [
 			'/projects/*/media/upload',
+			'/projects/*/media/upload/part',
 			'/projects/*/branding/icon',
 			'/projects/*/seo/banner',
 			'/projects/*/showcase/screenshots',

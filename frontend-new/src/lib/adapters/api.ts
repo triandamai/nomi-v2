@@ -851,6 +851,7 @@ export type ProjectMediaList = {
 	items: ProjectMediaItem[];
 	total_bytes: number;
 	count: number;
+	max_file_bytes?: number;
 };
 
 export type EmailDnsRecord = { record_type: string; host: string; value: string };
