@@ -447,6 +447,15 @@ describe('the page address', () => {
 		await vi.waitFor(() => expect(getComputedStyle(host.querySelector('.pvs-url-pill') as HTMLElement).boxShadow).not.toBe('none'));
 	});
 
+	it.each([
+		[true, 'Creating environment'],
+		[false, 'Continuing environment'],
+	])('says whether the environment is made or continued while it wakes (%s)', async (creating, says) => {
+		const { host } = await show({ frameUrl: null, sandboxOn: true, sandboxPhase: 'waking', creating });
+		await expect.element(page.getByText(says, { exact: true }).first()).toBeVisible();
+		expect(host.textContent).not.toMatch(/browser|WebContainer/i);
+	});
+
 	it('has nothing to type into while no app is on screen', async () => {
 		const { host } = await show({ frameUrl: null, sandboxOn: true, sandboxPhase: 'starting' });
 		expect(host.querySelector('input')).toBeNull();

@@ -313,7 +313,7 @@ pub const CODING_SYSTEM_PROMPT: &str =
      pages for you. Read the files you need in one go, and look for several words at once with search_files \
      (cart|receipt|payment). In a very long build the oldest contents and tool output are shortened (they say \
      'Trimmed to save room'): only then read that file again before you edit it, rather than working from memory.\n\
-     4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR), in the person's browser or, when your brief has the sandbox guide, in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the project isn't open or its sandbox isn't up, don't wait: finish, and say so in your summary.\n\
+     4. How preview and development work: Nomi's preview runs the live dev server ('npm run dev') with instant Hot Module Replacement (HMR) in a sandbox on Nomi's servers. Your file, command, dev-mode and preview tools work the same way across every runtime. Do NOT start the dev server yourself (Nomi starts and manages it; use ensure_dev_mode to wake or verify dev mode, and get_preview_url to check the live preview URL), and do NOT run 'npm run build' during development (build is only for packaging production bundles when publishing). Only run 'npm install' via run_command if you add or change dependencies in package.json. If run_command says the sandbox can't be used or isn't up, don't wait: finish, and say so in your summary.\n\
      5. When your brief has an approved design from Sora, build that design: its colours, fonts, layout and components, \
      as the brief says. Always, it must work on a phone, use real copy (not lorem ipsum), have empty, loading and error \
      states, and accessible forms and buttons.\n\
@@ -582,16 +582,14 @@ pub const SANDBOX_STOPPED_MID_RUN: &str = "The project's sandbox stopped before 
 /// allowance is used up, or the sandbox is cooling down after repeated failures. Read inside
 /// `SANDBOX_FAILED`'s `{why}`.
 pub const SANDBOX_UNAVAILABLE_NOW: &str = "the project's sandbox can't be used right now (it is turned off, this \
-     month's sandbox time is used up, or it is recovering from errors); the project runs in the user's browser when \
-     they open it";
+     month's sandbox time is used up, or it is recovering from errors); nothing else can run commands meanwhile";
 
 /// What `NoSandboxOps` answers when asked to start a sandbox this Nomi doesn't have.
 pub const SANDBOX_NOT_AVAILABLE: &str = "Sandboxes aren't set up on this Nomi.";
 
-/// Koda's `run_command` tool: it runs in the project's runtime, the user's browser or a server
-/// sandbox, so the text names neither.
-pub const RUN_COMMAND_DESCRIPTION: &str = "Run one command in the project's preview (Node, in the user's browser or the \
-     project's server sandbox) and get its output: 'npm install', 'npm install zod', 'npm run db:generate', 'npx ...', \
+/// Koda's `run_command` tool: it runs in the project's sandbox.
+pub const RUN_COMMAND_DESCRIPTION: &str = "Run one command in the project's sandbox (Node) \
+     and get its output: 'npm install', 'npm install zod', 'npm run db:generate', 'npx ...', \
      'node ...'. One command at a time, no shell operators. Don't start the dev server; Nomi runs it. Do not run 'npm \
      run build' during development.";
 
@@ -858,10 +856,10 @@ pub const PLANNING_ALREADY_ASKED_HEADING: &str = "Already asked in this chat (th
 
 // What Koda is told by run_command and in his brief (nomi-agent-coding).
 
-/// run_command's answer while the project isn't open in the person's browser.
-pub const KODA_NOT_OPEN: &str = "The project isn't open in the user's browser right now, so commands can't run. Your files are \
-     saved. Finish the work and complete the task: when the user opens the project, Nomi installs and checks it, and any \
-     errors come back to you as a new task.";
+/// run_command's answer while the project's sandbox can't be used.
+pub const KODA_NOT_OPEN: &str = "The project's sandbox can't be used right now, so commands can't run. Your files are \
+     saved. Finish the work and complete the task, and say in your summary that it wasn't checked: Nomi installs and checks \
+     the project when its sandbox is back, and any errors come back to you as a new task.";
 
 /// After the brief's first line (the project, its name and stack).
 pub const KODA_BRIEF_INTRO: &str = "This is already looked up for you: start from it \

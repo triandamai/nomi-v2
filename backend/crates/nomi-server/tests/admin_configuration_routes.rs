@@ -248,6 +248,13 @@ async fn admin_can_toggle_enabled_and_the_next_read_sees_it(pool: PgPool) {
     assert_eq!(config.idle_stop_secs, 600);
     assert_eq!((config.starts_per_minute, config.starts_per_hour), (10, 50));
     assert_eq!(config.rollout, nomi_server::configuration::Rollout::All);
+    assert_eq!(config.warm_min, 3);
+
+    let none_waiting = json!({ "values": { "warm_min": "0" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(none_waiting)).await.0, StatusCode::OK);
+    assert_eq!(nomi_server::configuration::sandbox_config().await.expect("still on").warm_min, 0);
+    let refused = json!({ "values": { "warm_min": "-1" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(refused)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
 
     let off = json!({ "values": { "enabled": "off" } });
     assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(off)).await.0, StatusCode::OK);

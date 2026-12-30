@@ -313,3 +313,22 @@ async fn a_page_is_opened_once_the_app_has_the_newest_files(pool: PgPool) {
     sqlx::query("UPDATE project_sandboxes SET synced_version = synced_version + 1 WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
     assert!(looking.await.unwrap().unwrap().ok());
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_works_in_the_sandbox_even_with_an_older_project_open_in_a_browser_tab(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app.person(&format!("sandbox-only-{}@test.local", Uuid::new_v4())).await;
+    let project_id = app.project(&owner, "older-project").await.0;
+    sqlx::query("UPDATE projects SET runtime = 'browser', stack = 'sveltekit' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    app.get(&format!("/api/projects/{project_id}/runtime?wait=0"), &owner).await;
+
+    let router = RoutingCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage()).for_tests(SandboxBackend::Boat, FAST_POLL, FAST_CAP);
+    assert_eq!(router.environment_kind(project_id).await, CodeEnvironmentKind::BoatSandbox);
+    let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(runtime, "sandbox", "it moved in for good");
+
+    sqlx::query("UPDATE projects SET runtime = 'browser', stack = 'static' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    router.environment_kind(project_id).await;
+    let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(runtime, "browser", "a site of plain files needs no sandbox");
+}

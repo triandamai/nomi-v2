@@ -1,7 +1,7 @@
 import type { SandboxLogs, SandboxStatus } from '$lib/adapters/api';
 import type { PreviewReadyEvent } from '$lib/adapters/build';
 import { m } from '$lib/paraglide/messages';
-import { lastAnswer, sandboxView, type SandboxPhase } from './sandbox';
+import { isCreating, lastAnswer, sandboxView, type SandboxPhase } from './sandbox';
 import { appendOutput, capLog } from './terminal';
 
 // Runs a project in the backend's sandbox while its workspace is open: wakes it, keeps it awake
@@ -28,6 +28,7 @@ export class SandboxRuntime {
 	log = $state('');
 	error = $state<string | null>(null);
 	starter = $state(false);
+	creating = $state(false);
 	answered = $state.raw<PreviewReadyEvent | null>(null);
 
 	#base: string;
@@ -225,6 +226,7 @@ export class SandboxRuntime {
 		// The backend has moved on from where the sandbox rested: what it says from here on is shown as it is.
 		if (!AT_REST.includes(status.phase)) this.#asked = false;
 		this.#noteState(status.state);
+		this.creating = isCreating(status.state, this.creating);
 		const phase = this.#asked ? 'waking' : view.phase;
 		if (!WAITING.includes(phase)) this.#waitAfresh();
 		this.phase = phase;

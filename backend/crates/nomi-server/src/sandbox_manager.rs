@@ -778,7 +778,7 @@ impl SandboxManager {
                     retry_at = %at,
                     "sandbox: start rate-limited, deferring"
                 );
-                Err(self.defer_because(row.project_id, at, "waiting for its turn to start: many sandboxes are starting now").await)
+                Err(self.defer_because(row.project_id, at, "waiting to start: this Nomi has used up its sandbox starts for now, and tries again by itself").await)
             }
         }
     }

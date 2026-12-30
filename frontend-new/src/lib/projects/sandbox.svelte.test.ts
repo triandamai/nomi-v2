@@ -69,6 +69,27 @@ describe('the sandbox runtime', () => {
 		}
 	});
 
+	it.each([
+		['none', 'idle', true],
+		['gone', 'idle', true],
+		['stopped', 'stopped', false],
+		['stopping', 'stopping', false],
+	])('knows whether opening the project makes its environment or continues it (%s)', async (state, phase, creating) => {
+		status = { ...status, state, phase, preview_url: null };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect([runtime.phase, runtime.creating]).toEqual(['waking', creating]);
+		status = { ...status, state: creating ? 'creating' : 'starting', phase: 'waking' };
+		await runtime.onSandboxChange();
+		status = { ...status, state: 'starting', phase: 'waking' };
+		await runtime.onSandboxChange();
+		expect([runtime.phase, runtime.creating], 'the same words until it is up').toEqual(['waking', creating]);
+		status = { ...status, state: 'running', phase: 'running', preview_url: SECRET };
+		await runtime.onSandboxChange();
+		expect([runtime.phase, runtime.creating]).toEqual(['running', false]);
+		runtime.stop();
+	});
+
 	it('shows a running sandbox’s preview and keeps it awake while open', async () => {
 		const runtime = new SandboxRuntime('p1');
 		await runtime.start();

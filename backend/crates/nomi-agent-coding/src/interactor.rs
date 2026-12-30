@@ -293,7 +293,7 @@ pub fn webcontainer_preview_info(online: bool) -> PreviewInfo {
         status_note: if online {
             "The live dev preview is running inside the user's open browser tab.".to_string()
         } else {
-            "The preview starts automatically in the browser as soon as the user opens the project.".to_string()
+            "The preview starts by itself as soon as the project's sandbox can be used.".to_string()
         },
     }
 }

@@ -882,6 +882,9 @@ mod tests {
         };
         assert_eq!(done.format_for_agent("npm test"), "$ npm test\nexit code 1\n… (earlier output cut)\nboom");
         assert_eq!(CommandStatus::NotOpen.format_for_agent("npm test"), KODA_NOT_OPEN);
+        for said in [KODA_NOT_OPEN, crate::prompts::SANDBOX_UNAVAILABLE_NOW, crate::prompts::RUN_COMMAND_DESCRIPTION] {
+            assert!(said.contains("sandbox") && !said.contains("browser"), "commands only run in the sandbox: {said}");
+        }
         assert_eq!(CommandStatus::Starting.format_for_agent("npm test"), SANDBOX_STARTING);
         assert!(CommandStatus::FailedToStart { reason: "quota".into() }.format_for_agent("npm test").contains("quota"));
     }

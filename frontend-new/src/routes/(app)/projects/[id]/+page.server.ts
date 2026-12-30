@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import type { AgentStatus, DeployOverview, ModelChoice, ModelOptions, ProjectDomain, ProjectMembers, ProjectSecrets, ProjectShowcase, SessionSummary, ThinkingLevel } from '$lib/adapters/api';
+import type { AgentStatus, DeployOverview, ModelChoice, ModelOptions, ProjectDomain, ProjectMembers, ProjectSecrets, ProjectShowcase, SandboxStatus, SessionSummary, ThinkingLevel } from '$lib/adapters/api';
 import * as chatApi from '$lib/server/chat';
 import { loadChatPage } from '$lib/server/chatPage';
 import { loadStudio } from '$lib/server/designStudio';
@@ -12,7 +12,7 @@ import * as tools from '$lib/server/workspace';
 import { changeDomain, loadDeploy, loadDomain, loadProject, loadProjectListMeta, loadProjectOnly, rollBack, takeDown, transfer } from '$lib/server/workspace';
 import type { OwnDomain } from '$lib/projects/domains';
 import { deleteProject, renameProject } from '$lib/server/projects';
-import { usesSandbox } from '$lib/projects/sandbox';
+import { sandboxView, usesSandbox } from '$lib/projects/sandbox';
 import { DEVICE_PARAM, DEVICE_VALUE, runsOnDevice } from '$lib/projects/device';
 import { looksLikePhone } from '$lib/phone';
 import { sealPreview } from '$lib/server/previewGrant';
@@ -51,6 +51,14 @@ function sandboxStart({ status, transient }: Awaited<ReturnType<typeof tools.loa
 		facts: { sandbox, sandboxState, sandboxError: sandboxState === 'cooling_down' ? (status?.error ?? null) : null },
 		holdsDevice: sandbox || sandboxState === 'retry' || sandboxState === 'cooling_down',
 	};
+}
+
+function joinShared(event: Parameters<PageServerLoad>[0], status: SandboxStatus | null) {
+	if (event.isDataRequest || event.url.searchParams.get(DEVICE_PARAM) !== DEVICE_VALUE) return;
+	if (!status || !usesSandbox(status) || sandboxView(status).phase !== 'running') return;
+	const shared = new URL(event.url);
+	shared.searchParams.delete(DEVICE_PARAM);
+	redirect(303, `${shared.pathname}${shared.search}`);
 }
 
 export const load: PageServerLoad = async (event) => {
@@ -136,6 +144,7 @@ export const load: PageServerLoad = async (event) => {
 				genUiEnabled: false,
 				subSessions: [],
 			}));
+		joinShared(event, sandboxLoaded.status);
 		const start = sandboxStart(sandboxLoaded);
 		const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 		event.locals.isolated = deviceRun;
@@ -199,6 +208,7 @@ export const load: PageServerLoad = async (event) => {
 		loadStudio(event, project.session_id),
 		loadOnboarding(event),
 	]);
+	joinShared(event, sandboxLoaded.status);
 	const start = sandboxStart(sandboxLoaded);
 	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 	event.locals.isolated = deviceRun;

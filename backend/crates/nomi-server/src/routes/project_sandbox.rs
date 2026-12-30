@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::configuration::{sandbox_config, SandboxBackend, SandboxConfig};
-use crate::sandbox_store::{self as store, State as SandboxState, Status, PHASE_IDLE};
+use crate::sandbox_store::{self as store, Desired, State as SandboxState, Status, PHASE_IDLE};
 use nomi_auth::extractor::AuthClaims;
 
 /// The project runs in the user's browser (WebContainer).
@@ -22,6 +22,9 @@ pub const UNAVAILABLE_DISABLED: &str = "disabled";
 pub const UNAVAILABLE_ROLLOUT: &str = "rollout";
 pub const UNAVAILABLE_ALLOWANCE: &str = "allowance_exceeded";
 pub const UNAVAILABLE_COOLING_DOWN: &str = "cooling_down";
+
+/// What the person reads when the sandbox can't be started now.
+const CANT_START: &str = "The app's environment can't start right now. Your files are saved. Try again in a few minutes.";
 
 type ApiError = (StatusCode, String);
 
@@ -65,6 +68,15 @@ fn unavailable_reason(config: Option<&SandboxConfig>, runtime: &str, user_id: Uu
     None
 }
 
+/// Whether the project's sandbox is up with a preview its people can look at, though its owner has
+/// no minutes left for a new start. Everyone who opens the project joins it until it idles out.
+fn joinable(config: Option<&SandboxConfig>, runtime: &str, status: Option<&Status>, reason: Option<&'static str>) -> bool {
+    config.is_some()
+        && runtime == RUNTIME_SANDBOX
+        && reason == Some(UNAVAILABLE_ALLOWANCE)
+        && status.is_some_and(|s| s.desired == Desired::Running && s.state == SandboxState::Running && s.preview_url.is_some())
+}
+
 /// A row in `error` that is held back until a later time.
 fn cooling_down(status: &Status) -> bool {
     status.state == SandboxState::Error && status.retry_at.is_some_and(|at| at > Utc::now())
@@ -98,9 +110,29 @@ pub async fn availability(conn: &mut sqlx::PgConnection, project_id: Uuid, user_
     Ok(Some(Availability { runtime, owner, status, available, unavailable_reason }))
 }
 
+/// `availability` for the owner, whom Koda works for, after moving a project that was made without
+/// a sandbox into the one it may use now. Static sites stay as they are (see `move_in`).
+pub async fn availability_for_koda(conn: &mut sqlx::PgConnection, project_id: Uuid, config: Option<&SandboxConfig>) -> Result<Option<Availability>, sqlx::Error> {
+    let Some(mut found) = availability(&mut *conn, project_id, None, config).await? else { return Ok(None) };
+    if found.available && found.runtime == RUNTIME_BROWSER {
+        let moved = sqlx::query("UPDATE projects SET runtime = $2 WHERE id = $1 AND runtime = $3 AND stack <> 'static'")
+            .bind(project_id)
+            .bind(RUNTIME_SANDBOX)
+            .bind(RUNTIME_BROWSER)
+            .execute(&mut *conn)
+            .await?;
+        if moved.rows_affected() > 0 {
+            tracing::info!(%project_id, "sandbox: an older project moved out of the browser for Koda");
+            found.runtime = RUNTIME_SANDBOX.to_string();
+        }
+    }
+    Ok(Some(found))
+}
+
 #[derive(Serialize)]
 pub struct SandboxResponse {
     pub runtime: String,
+    /// It may be used now: started, or joined while it is up (`joinable`).
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<&'static str>,
@@ -122,6 +154,11 @@ pub struct SandboxResponse {
 
 /// The project's sandbox as `user_id` sees it; 404 for someone who can't open the project.
 pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<SandboxResponse, ApiError> {
+    Ok(look(state, project_id, user_id).await?.0)
+}
+
+/// `describe`, and whether the sandbox may be started or kept awake now rather than only joined.
+async fn look(state: &AppState, project_id: Uuid, user_id: Uuid) -> Result<(SandboxResponse, bool), ApiError> {
     load_project(state, project_id, user_id).await?;
     let config = sandbox_config().await;
     let (found, preview_ready, starter) = {
@@ -140,6 +177,7 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
         (found, ready, starter)
     };
     let Availability { runtime, status, available, unavailable_reason, .. } = found.ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
+    let joined = joinable(config.as_ref(), &runtime, status.as_ref(), unavailable_reason);
     let sandbox_state = status.as_ref().map_or(SandboxState::None, |s| s.state);
     let running = sandbox_state == SandboxState::Running;
     let preview_url = status.as_ref().filter(|_| running).and_then(|s| s.preview_url.clone());
@@ -154,10 +192,10 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
             None
         }
     });
-    Ok(SandboxResponse {
+    let response = SandboxResponse {
         runtime,
-        available,
-        unavailable_reason,
+        available: available || joined,
+        unavailable_reason: unavailable_reason.filter(|_| !joined),
         state: sandbox_state.as_str(),
         phase: status.as_ref().map_or(PHASE_IDLE, |s| s.state.phase()),
         preview_grant: preview_url
@@ -170,7 +208,8 @@ pub(super) async fn describe(state: &AppState, project_id: Uuid, user_id: Uuid) 
         starter,
         preview_version: status.as_ref().filter(|_| running).and_then(|s| s.answered_version),
         preview_ok: status.as_ref().filter(|_| running).and_then(|s| s.answered_ok),
-    })
+    };
+    Ok((response, available))
 }
 
 /// Moves a project made while its owner had no sandbox into one, now that a new project of theirs
@@ -238,16 +277,17 @@ pub async fn start_sandbox(
 ) -> Result<Json<SandboxResponse>, ApiError> {
     let (runtime, owner) = load_project(&state, project_id, claims.sub).await?;
     move_in(&state, project_id, &runtime, owner, claims.sub).await?;
-    let current = describe(&state, project_id, claims.sub).await?;
+    let (current, startable) = look(&state, project_id, claims.sub).await?;
     if current.runtime != RUNTIME_SANDBOX {
-        return Err((StatusCode::CONFLICT, "this project runs in the browser".to_string()));
+        return Err((StatusCode::CONFLICT, CANT_START.to_string()));
     }
     let retry_cooldown = query.retry && current.unavailable_reason == Some(UNAVAILABLE_COOLING_DOWN);
     if !current.available && !retry_cooldown {
-        return Err((StatusCode::CONFLICT, "the sandbox isn't available right now; the project runs in the browser".to_string()));
+        return Err((StatusCode::CONFLICT, CANT_START.to_string()));
     }
-    // Nothing to preview yet (still planned, designed or first built): nothing is started.
-    if !current.preview_ready {
+    // Nothing to preview yet (still planned, designed or first built), or one that is only joined
+    // while it is up: nothing is started.
+    if !current.preview_ready || !startable && !retry_cooldown {
         return Ok(Json(current));
     }
     if query.retry {
@@ -259,11 +299,17 @@ pub async fn start_sandbox(
 }
 
 /// `POST /api/projects/:id/sandbox/stop`: asks for the sandbox to be stopped. Allowed with the
-/// switch off too: stopping never starts anything.
+/// switch off too: stopping never starts anything. Everyone in the project shares its one sandbox, so
+/// it is left running while someone else has the project open; it idles out once they all leave.
 pub async fn stop_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
     load_project(&state, project_id, claims.sub).await?;
     let mut conn = state.pool.acquire().await.map_err(internal)?;
-    store::want_stopped(&mut conn, project_id).await.map_err(internal)?;
+    if super::project_presence::someone_else_is_here(&mut conn, project_id, claims.sub).await.map_err(internal)? {
+        tracing::info!(%project_id, "sandbox: left running, someone else has the project open");
+    } else {
+        store::want_stopped(&mut conn, project_id).await.map_err(internal)?;
+        tracing::info!(%project_id, "sandbox: stop asked for by the last person here");
+    }
     drop(conn);
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }

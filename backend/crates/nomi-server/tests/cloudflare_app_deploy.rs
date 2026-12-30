@@ -918,6 +918,14 @@ async fn cloudflare_publish_falls_back_to_shipyard_integration_when_build_runner
     assert_eq!(st, StatusCode::OK);
 
     let project_id = seed_sveltekit_project(&state, admin_id).await;
+    // A slow write of the project's provider: the publish must not say it moved before the project does.
+    sqlx::raw_sql(
+        "CREATE FUNCTION slow_provider() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$; \
+         CREATE TRIGGER slow_provider BEFORE UPDATE ON projects FOR EACH ROW WHEN (NEW.deploy_provider = 'shipyard') EXECUTE FUNCTION slow_provider()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let (st, created) = request(
         router.clone(),
