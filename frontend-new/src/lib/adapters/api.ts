@@ -663,6 +663,7 @@ export type DeployOverview = {
 export type SandboxStatus = {
 	runtime: string;
 	available: boolean;
+	unavailable_reason?: 'disabled' | 'rollout' | 'allowance_exceeded' | 'cooling_down' | null;
 	state: string;
 	phase: 'idle' | 'waking' | 'running' | 'stopping' | 'stopped' | 'error';
 	preview_url: string | null;

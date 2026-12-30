@@ -289,6 +289,10 @@ impl SandboxWorker {
         self.manager.check_alive().await
     }
 
+    pub async fn check_urgent_alive(&self) -> usize {
+        self.manager.check_urgent_alive().await
+    }
+
     /// Hand back rows stuck mid-change (see `SandboxManager::unstick`).
     pub async fn run_watchdog(&self) -> usize {
         self.manager.unstick().await
@@ -450,6 +454,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
             if mode == PassMode::StopOnly {
                 busy |= guarded("tick", worker.tick()).await.unwrap_or(0) > 0;
             } else {
+                guarded("urgent liveness", worker.check_urgent_alive()).await;
                 guarded("start due", worker.start_due()).await;
                 guarded("dispatch runs", worker.dispatch_runs()).await;
             }

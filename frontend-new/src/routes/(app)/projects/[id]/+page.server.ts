@@ -19,6 +19,8 @@ import type { Actions, PageServerLoad } from './$types';
  * in the sandbox is all the page is told here: the sandbox's preview address (a secret) is read by
  * the page's runtime and never written into the page.
  */
+type SandboxInitialState = 'active' | 'cooling_down' | 'allowance_exceeded' | 'disabled' | 'browser' | 'retry';
+
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:workspace-project');
 	const loaded = await loadProject(event, event.params.id);
@@ -33,14 +35,14 @@ export const load: PageServerLoad = async (event) => {
 		return { ...chat, v4: true as const, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
 	}
 	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
-	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded, onboarding] = await Promise.all([
+	const [chat, deploy, address, people, secrets, showcase, sandboxLoaded, database, ownDomains, designLoaded, onboarding] = await Promise.all([
 		loadChatPage(event, loaded.project.session_id),
 		loadDeploy(event, id),
 		loadDomain(event, id),
 		tools.loadPeople(event, id),
 		tools.loadSecrets(event, id),
 		tools.loadShowcase(event, id),
-		tools.loadSandbox(event, id),
+		tools.loadSandboxResult(event, id),
 		loaded.project.stack === 'static' ? tools.hasTables(event, id) : true,
 		tools.loadOwnDomains(event, id),
 		loadStudio(event, loaded.project.session_id),
@@ -52,11 +54,31 @@ export const load: PageServerLoad = async (event) => {
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
 	const { headers } = event.request;
 	const phone = looksLikePhone(headers.get('user-agent') ?? '', headers.get('sec-ch-ua-mobile'));
+	const sandbox = sandboxLoaded.status;
+	const sandboxActive = usesSandbox(sandbox);
+	const sandboxState: SandboxInitialState = sandboxActive
+		? 'active'
+		: sandboxLoaded.transient
+			? 'retry'
+			: sandbox?.runtime === 'sandbox' && sandbox.unavailable_reason === 'cooling_down'
+				? 'cooling_down'
+				: sandbox?.runtime === 'sandbox' && sandbox.unavailable_reason === 'allowance_exceeded'
+					? 'allowance_exceeded'
+					: sandbox?.runtime === 'sandbox'
+						? 'disabled'
+						: 'browser';
+	const sandboxError = sandboxState === 'cooling_down' ? (sandbox?.error ?? null) : null;
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
 	const built = loaded.project.version !== 0 || loaded.project.status === 'ready';
-	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: loaded.project.stack, phone, built });
+	const deviceRun = runsOnDevice({
+		asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE,
+		sandbox: sandboxActive || sandboxState === 'retry' || sandboxState === 'cooling_down',
+		stack: loaded.project.stack,
+		phone,
+		built,
+	});
 	event.locals.isolated = deviceRun;
-	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
+	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: sandboxActive, sandboxState, sandboxError, deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });

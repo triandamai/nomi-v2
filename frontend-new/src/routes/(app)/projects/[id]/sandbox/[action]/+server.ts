@@ -30,6 +30,7 @@ export const GET: RequestHandler = async (event) => {
 export const POST: RequestHandler = async (event) => {
 	const { id, action } = event.params;
 	if (action !== 'start' && action !== 'stop') return new Response(null, { status: 404 });
-	const sent = await (action === 'start' ? startSandbox : stopSandbox)(event, id);
+	const retry = action === 'start' && (await event.request.json().catch(() => null))?.retry === true;
+	const sent = await (action === 'start' ? startSandbox(event, id, retry) : stopSandbox(event, id));
 	return sent.ok ? new Response(null, { status: 204 }) : new Response(sent.message, { status: sent.status });
 };

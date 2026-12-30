@@ -115,14 +115,26 @@ export class SandboxRuntime {
 		if (!this.#started) return;
 		this.#restarts = 0;
 		this.#refused = false;
-		await this.#startAgain();
+		await this.#startAgain(true);
 	}
 
-	async #startAgain() {
+	async ensureAwake() {
+		if (!this.#started || this.#asked || this.#awaitingBuild) return;
+		if (this.phase === 'stopped') {
+			await this.retry();
+			return;
+		}
+		if (this.phase === 'running') {
+			void this.#beat();
+			await this.#refresh();
+		}
+	}
+
+	async #startAgain(retry = false) {
 		this.#waitAfresh();
 		this.error = null;
 		this.phase = 'waking';
-		await this.#command('start');
+		await this.#command('start', retry);
 	}
 
 	async #keepUp() {
@@ -175,12 +187,19 @@ export class SandboxRuntime {
 	}
 
 	#lookedAtAgain = () => {
-		if (!document.hidden) void this.#keepUp();
+		if (document.hidden || !this.#started) return;
+		if (this.phase === 'stopped' || this.phase === 'failed') {
+			void this.#keepUp();
+			return;
+		}
+		void this.#beat();
+		void this.#refresh();
 	};
 
-	async #command(action: 'start' | 'stop') {
+	async #command(action: 'start' | 'stop', retry = false) {
 		this.#asked = action === 'start';
-		const response = await fetch(`${this.#base}/${action}`, { method: 'POST' }).catch(() => null);
+		const body = action === 'start' && retry ? JSON.stringify({ retry: true }) : undefined;
+		const response = await fetch(`${this.#base}/${action}`, { method: 'POST', body }).catch(() => null);
 		if (!this.#started) return;
 		if (!response?.ok) {
 			this.phase = 'failed';

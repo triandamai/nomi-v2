@@ -1211,6 +1211,188 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
 	});
 
+	it('probes and wakes the sandbox on a phone when the initial server sandbox check failed transiently', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string }[] = [];
+		let started = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: true,
+						state: started ? 'starting' : 'stopped',
+						phase: started ? 'waking' : 'stopped',
+						preview_url: null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				started = true;
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: {
+					...data,
+					sandboxState: 'retry',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/sandbox/start'))).toBe(true));
+		expect(document.body.textContent).not.toContain('Open it on a computer');
+	});
+
+	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string; retry: boolean }[] = [];
+		let retried = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method, retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: retried,
+						unavailable_reason: retried ? undefined : 'cooling_down',
+						state: retried ? 'starting' : 'error',
+						phase: retried ? 'waking' : 'error',
+						preview_url: null,
+						error: retried ? null : 'The workspace needs a fresh start',
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				retried = true;
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		await render(WorkspacePage, {
+			target,
+			props: {
+				data: {
+					...data,
+					sandboxState: 'cooling_down',
+					sandboxError: 'The workspace needs a fresh start',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('button', { name: /Start again/i })).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
+		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
+		await page.getByRole('button', { name: /Start again/i }).click();
+		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sandbox/start') && c.retry)).toBe(true));
+	});
+
+	it('explains monthly preview limit reached instead of Open it on a computer on a phone', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: false,
+						unavailable_reason: 'allowance_exceeded',
+						state: 'stopped',
+						phase: 'stopped',
+						preview_url: null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		await render(WorkspacePage, {
+			target,
+			props: {
+				data: {
+					...data,
+					sandboxState: 'allowance_exceeded',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByText('Monthly preview limit reached')).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
+	});
+
+	it('wakes a stopped sandbox when tapping the Preview tab on a phone', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string }[] = [];
+		let phase: 'running' | 'stopped' | 'waking' = 'running';
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: true,
+						state: phase === 'waking' ? 'starting' : phase,
+						phase,
+						preview_url: phase === 'running' ? 'https://p1-preview.nomi.test/__nomi/open?grant=s3cr3t' : null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				phase = 'waking';
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: true });
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: {
+					...data,
+					sandboxState: 'active',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/sandbox/status'))).toBe(true));
+		expect(calls.filter((c) => c.method === 'POST' && c.url.includes('/sandbox/start')).length).toBe(0);
+		phase = 'stopped';
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await vi.waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.url.includes('/sandbox/start')).length).toBe(1));
+	});
+
 	it('opens the page typed into the preview address, and keeps it on reload', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
