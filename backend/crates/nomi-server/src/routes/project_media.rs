@@ -560,7 +560,7 @@ pub async fn finish_media_parts(
         .into_iter()
         .map(|p| nomi_storage::UploadedPart { part_number: p.part_number, etag: p.etag })
         .collect();
-    store.complete_multipart_upload(&storage_key, &req.upload_id, parts).await.map_err(|e| {
+    store.complete_new_multipart_upload(&storage_key, &req.upload_id, parts).await.map_err(|e| {
         tracing::error!(error = %e, %project_id, "failed to join project media parts");
         (StatusCode::BAD_GATEWAY, "couldn't finish the upload".to_string())
     })?;

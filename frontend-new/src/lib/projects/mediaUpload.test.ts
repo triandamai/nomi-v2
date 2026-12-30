@@ -104,6 +104,35 @@ describe('uploading a file to a project', () => {
 		expect(await uploadProjectFile('p1', new File([new Uint8Array([1])], 'a.png'), null, 500 * MB, fetcher)).toBe(outcome);
 	});
 
+	it('sends a part again when the connection drops or the server stumbles', async () => {
+		const waits: number[] = [];
+		let tries = 0;
+		const { sent, fetcher } = backend((url, one) => {
+			if (!url.endsWith('/part') || one.headers.get('x-part-number') !== '2') return undefined;
+			tries += 1;
+			if (tries === 1) throw new TypeError('Load failed');
+			return tries === 2 ? new Response(null, { status: 502 }) : undefined;
+		});
+		expect(await uploadProjectFile('p1', big(55 * MB), null, 500 * MB, fetcher, async (ms) => void waits.push(ms))).toBe('ok');
+		expect(sent.filter((one) => one.url.endsWith('/part')).map((one) => one.headers.get('x-part-number'))).toEqual(['1', '2', '2', '2', '3']);
+		expect(sent.some((one) => one.url.endsWith('/abort'))).toBe(false);
+		expect(waits).toHaveLength(2);
+	});
+
+	it('does not send a refused part again', async () => {
+		const { sent, fetcher } = backend((url) => (url.endsWith('/part') ? new Response(null, { status: 403 }) : undefined));
+		expect(await uploadProjectFile('p1', big(1 * MB), null, 500 * MB, fetcher, async () => undefined)).toBe('no_permission');
+		expect(sent.filter((one) => one.url.endsWith('/part'))).toHaveLength(1);
+	});
+
+	it.each(['/init', '/part', '/complete'])('says the connection dropped when %s never gets an answer', async (step) => {
+		const { fetcher } = backend((url) => {
+			if (url.endsWith(step)) throw new TypeError('Load failed');
+			return undefined;
+		});
+		expect(await uploadProjectFile('p1', big(1 * MB), null, 500 * MB, fetcher, async () => undefined)).toBe('offline');
+	});
+
 	it('says an empty file is empty without sending it', async () => {
 		const { sent, fetcher } = backend();
 		expect(await uploadProjectFile('p1', new File([], 'empty.png'), null, 500 * MB, fetcher)).toBe('empty');

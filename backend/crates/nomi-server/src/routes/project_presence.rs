@@ -126,6 +126,19 @@ pub async fn record_leave(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uuid) 
     Ok(())
 }
 
+/// Whether anyone but `user_id` has the project open now.
+pub async fn someone_else_is_here(conn: &mut sqlx::PgConnection, project_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM project_presence WHERE project_id = $1 AND user_id <> $2 AND left_at IS NULL \
+         AND last_seen > now() - make_interval(secs => $3))",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .bind(PRESENCE_TTL_SECONDS as f64)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn away_since(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uuid) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
     sqlx::query_scalar("SELECT last_seen FROM project_presence WHERE project_id = $1 AND user_id = $2 AND last_seen < now() - interval '1 hour'")
         .bind(project_id)

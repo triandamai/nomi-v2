@@ -2047,6 +2047,7 @@ export class Workspace {
 				else if (outcome === 'expired') failedMessage = m.media_upload_session_expired();
 				else if (outcome === 'no_permission') failedMessage = m.media_upload_no_permission();
 				else if (outcome === 'empty') failedMessage = m.media_upload_empty();
+				else if (outcome === 'offline') failedMessage = m.media_upload_offline();
 				else failedMessage = m.media_upload_failed();
 			}
 		}
