@@ -99,6 +99,11 @@ export const handle = sequence(domains, legacyAddresses, languageAndTheme, devic
 
 /** Every call to the backend says which version of the frontend made it, and from which browser. */
 export const handleFetch: HandleFetch = ({ event, request, fetch }) => {
-	if (isApiRequest(request.url)) request = new Request(request, { headers: clientHeaders(request.headers, event.cookies.get(DEVICE_COOKIE)) });
+	if (isApiRequest(request.url)) {
+		request = new Request(request, {
+			headers: clientHeaders(request.headers, event.cookies.get(DEVICE_COOKIE)),
+			...(request.body ? { duplex: 'half' } : {}),
+		} as RequestInit);
+	}
 	return fetch(request);
 };

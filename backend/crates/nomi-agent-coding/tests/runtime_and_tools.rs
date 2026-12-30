@@ -332,3 +332,64 @@ async fn a_page_that_stays_mostly_the_same_is_changed_with_small_edits(pool: PgP
         execute(&mut conn, &store, user_id, "write_file", json!({ "project_id": pid, "path": path, "content": content })).await.unwrap_or_else(|e| panic!("{path}: {e}"));
     }
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn list_project_media_lists_filters_checks_access_and_works_with_interactor(pool: PgPool) {
+    let (user_id, session_id, project_id) = seed(&pool).await;
+    let stranger_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let vid_id = Uuid::new_v4();
+    let banner_id = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO project_media_files (id, project_id, folder, name, is_folder, content_type, category, size_bytes, storage_key, public_url, uploaded_by) \
+         VALUES ($1, $2, '', 'xxx.mp4', false, 'video/mp4', 'media', 204800, $3, $4, $5)",
+    )
+    .bind(vid_id)
+    .bind(project_id)
+    .bind(format!("media/{project_id}/{vid_id}/xxx.mp4"))
+    .bind(format!("/hooks/sites/{project_id}/media/{vid_id}/xxx.mp4"))
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO project_media_files (id, project_id, folder, name, is_folder, content_type, category, size_bytes, storage_key, public_url, uploaded_by) \
+         VALUES ($1, $2, 'banners', 'hero.png', false, 'image/png', 'image', 4096, $3, $4, $5)",
+    )
+    .bind(banner_id)
+    .bind(project_id)
+    .bind(format!("media/{project_id}/{banner_id}/hero.png"))
+    .bind(format!("/hooks/sites/{project_id}/media/{banner_id}/hero.png"))
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    let store = storage();
+    let pid = project_id.to_string();
+
+    let all = execute(&mut conn, &store, user_id, "list_project_media", json!({ "project_id": pid })).await.unwrap();
+    assert!(all.display_text.contains("xxx.mp4"), "{}", all.display_text);
+    assert!(all.display_text.contains("banners/hero.png"), "{}", all.display_text);
+    assert!(all.display_text.contains(&format!("/hooks/sites/{project_id}/media/{vid_id}/xxx.mp4")), "{}", all.display_text);
+
+    let queried = execute(&mut conn, &store, user_id, "list_project_media", json!({ "project_id": pid, "query": "xxx.mp4" })).await.unwrap();
+    assert!(queried.display_text.contains("xxx.mp4"), "{}", queried.display_text);
+    assert!(!queried.display_text.contains("hero.png"), "{}", queried.display_text);
+
+    let foldered = execute(&mut conn, &store, user_id, "list_project_media", json!({ "project_id": pid, "folder": "banners" })).await.unwrap();
+    assert!(foldered.display_text.contains("banners/hero.png"), "{}", foldered.display_text);
+    assert!(!foldered.display_text.contains("xxx.mp4"), "{}", foldered.display_text);
+
+    assert!(execute(&mut conn, &store, stranger_id, "list_project_media", json!({ "project_id": pid })).await.is_err());
+
+    let interactor = nomi_agent_coding::WebContainerInteractor::shared(pool.clone(), store.clone());
+    let agent = nomi_agent_coding::CodingAgent::new(store).with_code_interactor(interactor);
+    let mut db = nomi_agent_core::Db::new(&pool);
+    let ctx = nomi_agent_core::ToolContext::new(session_id, Uuid::new_v4(), user_id, CODING_AGENT_TYPE, "Koda");
+    let fallthrough = nomi_agent_core::SubAgent::execute_long_tool(&agent, &mut db, &ctx, "list_project_media", &json!({ "project_id": pid })).await;
+    assert!(fallthrough.is_none(), "list_project_media must fall through execute_long_tool to execute_tool");
+}
+

@@ -93,4 +93,42 @@ describe('upload-proxy', () => {
 		const response = await fetch(`${proxy.url}/attachments`, { method: 'POST', body: 'x', headers: { cookie: 'access_token=tok' } });
 		expect(response.status).toBe(413);
 	});
+
+	it('streams project media, branding icon, seo banner, and showcase screenshot uploads', async () => {
+		const backend = await startFakeBackend(201);
+		const proxy = await startProxy(backend.url);
+		cleanups.push(() => backend.server.close(), () => proxy.server.close());
+		const projectId = '11111111-2222-3333-4444-555555555555';
+
+		const mediaBody = Buffer.from([137, 80, 78, 71]);
+		const mediaRes = await fetch(`${proxy.url}/projects/${projectId}/media/upload`, {
+			method: 'POST',
+			headers: {
+				cookie: 'access_token=tok',
+				'content-type': 'image/png',
+				'x-file-name': 'hero.png',
+				'x-folder-path': 'banners',
+			},
+			body: mediaBody,
+		});
+		expect(mediaRes.status).toBe(201);
+		expect(backend.received[0].url).toBe(`/api/projects/${projectId}/media/upload`);
+		expect(backend.received[0].headers['x-file-name']).toBe('hero.png');
+		expect(backend.received[0].headers['x-folder-path']).toBe('banners');
+		expect(backend.received[0].body.equals(mediaBody)).toBe(true);
+
+		for (const suffix of ['branding/icon', 'seo/banner', 'showcase/screenshots']) {
+			const res = await fetch(`${proxy.url}/projects/${projectId}/${suffix}`, {
+				method: 'POST',
+				headers: { cookie: 'access_token=tok', 'content-type': 'image/png' },
+				body: mediaBody,
+			});
+			expect(res.status).toBe(201);
+		}
+		expect(backend.received.slice(1).map((r) => r.url)).toEqual([
+			`/api/projects/${projectId}/branding/icon`,
+			`/api/projects/${projectId}/seo/banner`,
+			`/api/projects/${projectId}/showcase/screenshots`,
+		]);
+	});
 });

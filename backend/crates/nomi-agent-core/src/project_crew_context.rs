@@ -46,6 +46,7 @@ pub struct CrewContextBundle {
     pub memory_docs: Vec<MemoryDocInput>,
     pub skills: Vec<ProjectSkillInput>,
     pub roadmap: Vec<RoadmapSummaryItem>,
+    pub media_files: Vec<crate::project_media::ProjectMediaEntry>,
 }
 
 /// Returns true when a project skill's `target_agent` applies to the current running agent.
@@ -272,6 +273,10 @@ pub fn format_prompt_block(bundle: &CrewContextBundle, agent_type: &str, query_t
         ));
     }
 
+    if let Some(media_section) = crate::project_media::format_prompt_section(&bundle.media_files, query_text, 40) {
+        sections.push(media_section);
+    }
+
     if sections.is_empty() {
         None
     } else {
@@ -437,6 +442,7 @@ pub async fn prompt_for_turn(
                 }
             }
         }
+        bundle.media_files = crate::project_media::load_for_project(&mut *conn, pid, None, None, 100).await;
     }
 
     format_prompt_block(&bundle, agent_type, query_text)
@@ -525,6 +531,7 @@ mod tests {
                 total: 3,
                 next_milestone: Some("Sales reports".into()),
             }],
+            media_files: Vec::new(),
         };
 
         let koda_block = format_prompt_block(&bundle, "coding", "update checkout").expect("block");
@@ -542,6 +549,27 @@ mod tests {
         assert!(sora_block.contains("Poster Layout"));
         assert!(sora_block.contains("Brand Tone"));
         assert!(!sora_block.contains("QRIS Checkout"));
+    }
+
+    #[test]
+    fn format_prompt_block_includes_uploaded_media_files() {
+        let bundle = CrewContextBundle {
+            media_files: vec![crate::project_media::ProjectMediaEntry {
+                id: Uuid::new_v4(),
+                folder: String::new(),
+                name: "xxx.mp4".into(),
+                category: "media".into(),
+                content_type: "video/mp4".into(),
+                size_bytes: 1_048_576,
+                public_url: "https://app.nomi.build/hooks/sites/p/media/m/xxx.mp4".into(),
+            }],
+            ..Default::default()
+        };
+
+        let block = format_prompt_block(&bundle, "coding", "add file xxx.mp4 into banner").expect("block");
+        assert!(block.contains("Uploaded Files & Media"), "{block}");
+        assert!(block.contains("xxx.mp4"), "{block}");
+        assert!(block.contains("https://app.nomi.build/hooks/sites/p/media/m/xxx.mp4"), "{block}");
     }
 
     #[test]

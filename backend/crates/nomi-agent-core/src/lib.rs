@@ -62,6 +62,7 @@ pub mod plan_mode;
 pub mod plan_parts;
 pub mod plans;
 pub mod project_crew_context;
+pub mod project_media;
 pub mod project_name;
 pub mod project_ops;
 pub mod mcp_ops;

@@ -198,6 +198,7 @@
       "own": [
         "read_guide",
         "list_files",
+        "list_project_media",
         "read_file",
         "search_files",
         "write_files",
@@ -220,6 +221,7 @@
         "ensure_dev_mode": false,
         "get_preview_url": false,
         "list_files": false,
+        "list_project_media": false,
         "publish_project": true,
         "read_file": false,
         "read_guide": false,
@@ -1295,6 +1297,7 @@
     "list_budgets": "money",
     "list_files": "coding",
     "list_personality_versions": "personality",
+    "list_project_media": "coding",
     "list_recent_agent_activity": "supervisor",
     "list_records": "records",
     "list_reminders": "reminders",
@@ -3408,6 +3411,28 @@
         "type": "object"
       }
     },
+    "list_project_media": {
+      "description": "List files uploaded in the project's Files & Media tab (images, videos like .mp4, audio, documents) along with their ready-to-use public URLs. Filter optionally by folder or search query.",
+      "input_schema": {
+        "properties": {
+          "folder": {
+            "description": "Optional folder path to filter by, e.g. 'banners'",
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "query": {
+            "description": "Optional filename or content-type substring, e.g. 'xxx.mp4'",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "type": "object"
+      }
+    },
     "list_recent_agent_activity": {
       "description": "List recent and currently active background delegations for this chat session.",
       "input_schema": {
@@ -5075,6 +5100,10 @@
       "quiet": false
     },
     "list_personality_versions": {
+      "gateable": true,
+      "quiet": false
+    },
+    "list_project_media": {
       "gateable": true,
       "quiet": false
     },

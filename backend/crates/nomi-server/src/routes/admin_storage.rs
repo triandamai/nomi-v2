@@ -627,7 +627,7 @@ pub const MAX_PUBLIC_ASSET_BYTES: usize = 100 * 1024 * 1024;
 pub const MAX_PUBLIC_ASSET_MULTIPART_BYTES: u64 = 500 * 1024 * 1024;
 pub const PUBLIC_ASSET_PART_SIZE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PUBLIC_ASSET_PART_BYTES: usize = 10 * 1024 * 1024;
-const MAX_STREAM_RANGE_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_STREAM_RANGE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct PublicStorageListQuery {
@@ -795,7 +795,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn parse_byte_range(header_value: &str, total_len: u64) -> Option<(u64, u64)> {
+pub(crate) fn parse_byte_range(header_value: &str, total_len: u64) -> Option<(u64, u64)> {
     if total_len == 0 {
         return None;
     }

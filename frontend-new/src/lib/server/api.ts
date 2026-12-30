@@ -70,15 +70,14 @@ export async function authenticate(event: ApiEvent): Promise<void> {
 
 function withAuth(init: RequestInit | undefined, accessToken: string | undefined, origin?: string): RequestInit {
 	const signal = isRead(init) ? readTimeoutSignal(init, SSR_READ_TIMEOUT_MS) : init?.signal;
+	const headers = new Headers(init?.headers);
+	if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+	if (origin && !headers.has('x-app-origin')) headers.set('x-app-origin', origin);
+	if (accessToken) headers.set('authorization', `Bearer ${accessToken}`);
 	return {
 		...init,
 		...(signal ? { signal } : {}),
-		headers: {
-			'Content-Type': 'application/json',
-			...(origin ? { 'X-App-Origin': origin } : {}),
-			...(init?.headers ?? {}),
-			...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-		},
+		headers,
 	};
 }
 
