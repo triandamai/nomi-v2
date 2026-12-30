@@ -12,7 +12,7 @@ source: Nomi
 Set clear hierarchy with few typefaces, disciplined scale steps and clean numeric alignment.
 
 ## Fonts and scale
-- Use at most 2 typefaces (1 sans for apps; optional paired display/serif only when the brand direction asks for it). Never pair two near-identical sans-serifs. Reserve monospace for code, IDs and aligned technical values, not UI labels.
+- Use at most 2 typefaces (1 distinctive sans for apps; optional paired display/serif only when the brand direction asks for it). Pick distinctive free Google Fonts (such as Plus Jakarta Sans, Bricolage Grotesque, Instrument Sans, DM Sans, Geist, Newsreader, or Fraunces)—never stock Inter and never Instrument Serif. Never pair two near-identical sans-serifs. Reserve monospace for real code, IDs and aligned technical values, not UI labels.
 - Map headings strictly downward (`h1 > h2 > h3 >= body`). Never make a heading smaller than body text unless it is a deliberate uppercase overline.
 - Keep weight `400` or heavier below `18px`; reserve weights `100-300` for `28px+` display headings.
 - Apply `-webkit-font-smoothing: antialiased` once on the root, never per component.

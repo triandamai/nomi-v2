@@ -317,4 +317,29 @@ mod tests {
         assert!(rendered.contains("# Layout") && rendered.contains("# Art Direction & Visual Restraint") && rendered.contains("# Design System Standard") && rendered.contains("# Motion"), "{rendered}");
         assert!(rendered.len() < 22_000, "core bundle too big: {} bytes", rendered.len());
     }
+
+    #[test]
+    fn product_design_rules_are_folded_without_double_context_or_figma_react_leaks() {
+        let ctx = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            request_text: "Dashboard operasional toko",
+        };
+        let rendered = render_for_brief(&ctx);
+        assert!(rendered.contains("Instrument Serif"), "must explicitly ban Instrument Serif");
+        assert!(rendered.contains("initials avatars"), "must ban generic initials avatars");
+        assert!(rendered.contains("untinted"), "must enforce untinted neutral greys for text");
+        assert!(rendered.contains("@lucide/svelte"), "must keep Lucide icon pack");
+        assert!(rendered.contains("vertical dividers"), "must ban vertical dividers between adjacent options");
+        assert!(rendered.contains("floating helper text") || rendered.contains("progressively disclose"), "must curb floating helper text");
+        assert!(rendered.contains("minor UI elements"), "must drop unnecessary borders on minor UI elements");
+        assert!(rendered.contains("prompt") && rendered.contains("flat"), "must keep prompt/search bars flat");
+        assert!(rendered.contains("soft gradient") || rendered.contains("soft background gradient"), "must ban soft gradients filling empty backgrounds");
+        assert!(rendered.contains("hue family"), "must preserve hue family on redesigns");
+        assert!(!rendered.contains("figma-check") && !rendered.contains("Auto Layout") && !rendered.contains("kits/lime") && !rendered.contains("kits/coss-ui") && !rendered.contains("kits/bencho"));
+        assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
+    }
 }
