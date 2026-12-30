@@ -15,7 +15,7 @@ use nomi_auth::extractor::AuthClaims;
 use crate::app::AppState;
 use crate::routes::deploy::{internal, project_role, require_builder, ApiError};
 
-pub const MAX_MEDIA_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_MEDIA_BYTES: usize = 50 * 1024 * 1024;
 const MAX_NAME_CHARS: usize = 160;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -212,6 +212,7 @@ pub async fn list_media(
     .await
     .map_err(internal("failed to load project media"))?;
 
+    let app_url = crate::public_url::app_url();
     let mut items: Vec<ProjectMediaItem> = rows
         .into_iter()
         .map(|r| ProjectMediaItem {
@@ -222,7 +223,7 @@ pub async fn list_media(
             content_type: r.4,
             category: r.5,
             size_bytes: r.6,
-            public_url: r.7,
+            public_url: r.7.map(|u| resolve_public_url(u, app_url.as_deref())),
             created_at: r.8,
         })
         .collect();
@@ -334,20 +335,10 @@ pub async fn upload_media(
             .get("x-folder-path")
             .and_then(|v| v.to_str().ok()),
     )?;
-    let content_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("application/octet-stream")
-        .split(';')
-        .next()
-        .unwrap_or("application/octet-stream")
-        .trim()
-        .to_ascii_lowercase();
-    let effective_ct = if content_type.is_empty() {
-        "application/octet-stream".to_string()
-    } else {
-        content_type
-    };
+    let effective_ct = effective_content_type(
+        headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        &name,
+    );
     let category = classify_media_category(&effective_ct, &name).to_string();
 
     let media_id = Uuid::new_v4();
@@ -393,6 +384,7 @@ pub async fn upload_media(
     .await
     .map_err(internal("failed to save uploaded file metadata"))?;
 
+    let resolved_url = resolve_public_url(public_url, crate::public_url::app_url().as_deref());
     Ok((
         StatusCode::CREATED,
         Json(ProjectMediaItem {
@@ -403,7 +395,7 @@ pub async fn upload_media(
             content_type: effective_ct,
             category,
             size_bytes,
-            public_url: Some(public_url),
+            public_url: Some(resolved_url),
             created_at,
         }),
     ))
@@ -476,13 +468,15 @@ pub async fn bulk_delete_media(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /api/hooks/sites/:id/media/:media_id/:file`: unauthenticated public serving route.
+/// `GET|HEAD /api/hooks/sites/:id/media/:media_id/:file`: unauthenticated public serving route.
 pub async fn public_media(
     State(state): State<AppState>,
+    method: axum::http::Method,
     Path((project_id, media_id, _file)): Path<(Uuid, Uuid, String)>,
+    req_headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT content_type, storage_key FROM project_media_files \
+    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT name, content_type, storage_key FROM project_media_files \
          WHERE project_id = $1 AND id = $2 AND NOT is_folder",
     )
     .bind(project_id)
@@ -491,37 +485,156 @@ pub async fn public_media(
     .await
     .map_err(internal("failed to look up media file"))?;
 
-    let Some((content_type, Some(storage_key))) = row else {
+    let Some((name, content_type, Some(storage_key))) = row else {
         return Err((StatusCode::NOT_FOUND, "not found".to_string()));
     };
-    let bytes = nomi_storage::blob::attachment_store()
-        .get_bytes(&storage_key)
+    let store = nomi_storage::blob::attachment_store();
+    let total_len = store
+        .head_size(&storage_key)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, %project_id, %media_id, "failed to read project media");
+            tracing::error!(error = %e, %project_id, %media_id, "failed to stat project media");
             (StatusCode::BAD_GATEWAY, "couldn't read media file".to_string())
         })?
         .ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
 
-    let safe_ct = if content_type.eq_ignore_ascii_case("text/html")
-        || content_type.eq_ignore_ascii_case("image/svg+xml")
-    {
-        "application/octet-stream".to_string()
+    let safe_ct = safe_serving_content_type(&content_type, &name);
+    let corp_header = axum::http::header::HeaderName::from_static("cross-origin-resource-policy");
+
+    let mut response = if method == axum::http::Method::HEAD {
+        let mut res = StatusCode::OK.into_response();
+        if let Ok(v) = axum::http::HeaderValue::from_str(&total_len.to_string()) {
+            res.headers_mut().insert(header::CONTENT_LENGTH, v);
+        }
+        res
+    } else if let Some(range_val) = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, requested_end)) = crate::routes::admin_storage::parse_byte_range(range_val, total_len) else {
+            let mut res = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(v) = axum::http::HeaderValue::from_str(&format!("bytes */{total_len}")) {
+                res.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            res.headers_mut().insert(header::ACCEPT_RANGES, axum::http::HeaderValue::from_static("bytes"));
+            res.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, axum::http::HeaderValue::from_static("*"));
+            res.headers_mut().insert(corp_header, axum::http::HeaderValue::from_static("cross-origin"));
+            return Ok(res);
+        };
+        let max_end = start
+            .saturating_add(crate::routes::admin_storage::MAX_STREAM_RANGE_BYTES - 1)
+            .min(total_len - 1);
+        let end = requested_end.min(max_end);
+        let slice = store
+            .get_bytes_range(&storage_key, start, end)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %project_id, %media_id, start, end, "failed to read media range");
+                (StatusCode::BAD_GATEWAY, "couldn't read media file".to_string())
+            })?
+            .ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+        let actual_end = start + slice.len().saturating_sub(1) as u64;
+        let mut res = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        if let Ok(v) = axum::http::HeaderValue::from_str(&format!("bytes {start}-{actual_end}/{total_len}")) {
+            res.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+        res
     } else {
-        content_type
+        let bytes = store
+            .get_bytes(&storage_key)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %project_id, %media_id, "failed to read project media");
+                (StatusCode::BAD_GATEWAY, "couldn't read media file".to_string())
+            })?
+            .ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+        bytes.into_response()
     };
-    Ok((
-        [
-            (header::CONTENT_TYPE, safe_ct),
-            (
-                header::CACHE_CONTROL,
-                "public, max-age=31536000, immutable".to_string(),
-            ),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-        ],
-        bytes,
-    )
-        .into_response())
+
+    let headers = response.headers_mut();
+    if let Ok(val) = axum::http::HeaderValue::from_str(&safe_ct) {
+        headers.insert(header::CONTENT_TYPE, val);
+    }
+    headers.insert(header::ACCEPT_RANGES, axum::http::HeaderValue::from_static("bytes"));
+    headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        axum::http::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        corp_header,
+        axum::http::HeaderValue::from_static("cross-origin"),
+    );
+    Ok(response)
+}
+
+pub fn resolve_public_url(path: String, app_url: Option<&str>) -> String {
+    let trimmed = path.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return trimmed.to_string();
+    }
+    let Some(base) = app_url.map(|u| u.trim().trim_end_matches('/')).filter(|u| !u.is_empty()) else {
+        return trimmed.to_string();
+    };
+    if trimmed.starts_with('/') {
+        format!("{base}{trimmed}")
+    } else {
+        format!("{base}/{trimmed}")
+    }
+}
+
+pub fn effective_content_type(raw_header: Option<&str>, file_name: &str) -> String {
+    let cleaned = raw_header
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if !cleaned.is_empty() && cleaned != "application/octet-stream" {
+        return cleaned;
+    }
+    crate::routes::admin_storage::guess_content_type(file_name)
+        .split(';')
+        .next()
+        .unwrap_or("application/octet-stream")
+        .trim()
+        .to_ascii_lowercase()
+}
+
+pub fn safe_serving_content_type(stored_ct: &str, file_name: &str) -> String {
+    let ct = stored_ct
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let lower_name = file_name.to_ascii_lowercase();
+    if ct == "text/html"
+        || ct == "image/svg+xml"
+        || lower_name.ends_with(".html")
+        || lower_name.ends_with(".htm")
+        || lower_name.ends_with(".svg")
+    {
+        return "application/octet-stream".to_string();
+    }
+    if ct.is_empty() || ct == "application/octet-stream" {
+        let guessed = crate::routes::admin_storage::guess_content_type(file_name)
+            .split(';')
+            .next()
+            .unwrap_or("application/octet-stream")
+            .trim()
+            .to_ascii_lowercase();
+        if guessed == "text/html" || guessed == "image/svg+xml" {
+            return "application/octet-stream".to_string();
+        }
+        return guessed;
+    }
+    ct
 }
 
 #[cfg(test)]
@@ -550,5 +663,34 @@ mod tests {
         assert_eq!(classify_media_category("application/pdf", "menu.pdf"), "document");
         assert_eq!(classify_media_category("video/mp4", "promo.mp4"), "media");
         assert_eq!(classify_media_category("application/octet-stream", "archive.zip"), "other");
+    }
+
+    #[test]
+    fn resolves_public_url_against_app_url() {
+        assert_eq!(
+            resolve_public_url("/hooks/sites/p/media/m/a.mp4".into(), Some("https://app.nomi.build/")),
+            "https://app.nomi.build/hooks/sites/p/media/m/a.mp4"
+        );
+        assert_eq!(
+            resolve_public_url("/hooks/sites/p/media/m/a.mp4".into(), None),
+            "/hooks/sites/p/media/m/a.mp4"
+        );
+        assert_eq!(
+            resolve_public_url("https://cdn.example.com/a.mp4".into(), Some("https://app.nomi.build")),
+            "https://cdn.example.com/a.mp4"
+        );
+    }
+
+    #[test]
+    fn guesses_and_sanitizes_media_content_types() {
+        assert_eq!(effective_content_type(Some("application/octet-stream"), "banner.mp4"), "video/mp4");
+        assert_eq!(effective_content_type(None, "hero.webp"), "image/webp");
+        assert_eq!(effective_content_type(Some("image/png; charset=binary"), "hero.png"), "image/png");
+
+        assert_eq!(safe_serving_content_type("text/html", "page.html"), "application/octet-stream");
+        assert_eq!(safe_serving_content_type("image/svg+xml", "logo.svg"), "application/octet-stream");
+        assert_eq!(safe_serving_content_type("application/octet-stream", "page.html"), "application/octet-stream");
+        assert_eq!(safe_serving_content_type("application/octet-stream", "logo.svg"), "application/octet-stream");
+        assert_eq!(safe_serving_content_type("application/octet-stream", "banner.mp4"), "video/mp4");
     }
 }

@@ -612,6 +612,64 @@ async fn project_media_folders_uploads_public_serving_and_deletes(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn project_media_public_range_head_cors_and_video_mime(pool: PgPool) {
+    let app = App::new(pool);
+    let owner = app.person("video-owner@example.com").await;
+    let (project, _) = app.project(&owner, "Video App").await;
+    let base = format!("/api/projects/{project}/media");
+    let payload: &[u8] = b"0123456789abcdef";
+
+    let (status, vid) = upload_raw(
+        &app,
+        &format!("{base}/upload"),
+        &owner,
+        "application/octet-stream",
+        &[("x-file-name", "banner.mp4")],
+        payload,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(vid["category"], "media");
+    assert_eq!(vid["content_type"], "video/mp4");
+    let vid_id = vid["id"].as_str().unwrap();
+    let uri = format!("/api/hooks/sites/{project}/media/{vid_id}/banner.mp4");
+
+    let head_req = Request::builder().method("HEAD").uri(&uri).body(Body::empty()).unwrap();
+    let (status, headers, body) = app.raw(head_req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.is_empty());
+    assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "video/mp4");
+    assert_eq!(headers.get(header::CONTENT_LENGTH).unwrap(), "16");
+    assert_eq!(headers.get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+    assert_eq!(headers.get("cross-origin-resource-policy").unwrap(), "cross-origin");
+
+    let range_req = Request::builder()
+        .method("GET")
+        .uri(&uri)
+        .header(header::RANGE, "bytes=0-3")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, body) = app.raw(range_req).await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(headers.get(header::CONTENT_RANGE).unwrap(), "bytes 0-3/16");
+    assert_eq!(headers.get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+    assert_eq!(headers.get("cross-origin-resource-policy").unwrap(), "cross-origin");
+    assert_eq!(&body[..], b"0123");
+
+    let bad_range_req = Request::builder()
+        .method("GET")
+        .uri(&uri)
+        .header(header::RANGE, "bytes=999-1000")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = app.raw(bad_range_req).await;
+    assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(headers.get(header::CONTENT_RANGE).unwrap(), "bytes */16");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn project_email_identities_sending_suppressions_and_csv(pool: PgPool) {
     let app = App::new(pool);
     let owner = app.person("email-owner@example.com").await;

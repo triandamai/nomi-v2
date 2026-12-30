@@ -42,6 +42,17 @@ const sampleList: ProjectMediaList = {
 			public_url: '/hooks/sites/p1/media/m-doc-1/menu.pdf',
 			created_at: '2026-12-16T14:30:00Z',
 		},
+		{
+			id: 'm-vid-1',
+			folder: '',
+			name: 'banner.mp4',
+			is_folder: false,
+			content_type: 'video/mp4',
+			category: 'media',
+			size_bytes: 2048000,
+			public_url: '/hooks/sites/p1/media/m-vid-1/banner.mp4',
+			created_at: '2026-12-19T10:00:00Z',
+		},
 	],
 };
 
@@ -65,6 +76,45 @@ describe('FilesMediaPanel', () => {
 		await page.getByLabelText(/folder name/i).fill('receipts');
 		await page.getByRole('button', { name: /create folder/i }).click();
 		expect(onCreateFolder).toHaveBeenCalledWith('receipts');
+	});
+
+	it('copies an absolute public URL, links to open files publicly, previews video, and exposes grid actions', async () => {
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText },
+			configurable: true,
+		});
+
+		const { container } = await render(FilesMediaPanel, { media: sampleList });
+		const expectedPdfUrl = `${window.location.origin}/hooks/sites/p1/media/m-doc-1/menu.pdf`;
+		const expectedVidUrl = `${window.location.origin}/hooks/sites/p1/media/m-vid-1/banner.mp4`;
+
+		const openLinks = Array.from(container.querySelectorAll('a[aria-label="Open file"]')) as HTMLAnchorElement[];
+		const pdfOpen = openLinks.find((a) => a.href === expectedPdfUrl);
+		expect(pdfOpen).toBeTruthy();
+		expect(pdfOpen?.target).toBe('_blank');
+		expect(pdfOpen?.rel).toContain('noopener');
+		expect(openLinks.some((a) => a.href === expectedVidUrl)).toBe(true);
+
+		const pdfRow = container.querySelectorAll('tbody tr')[2];
+		const copyBtn = pdfRow?.querySelector('button[aria-label="Copy link"]') as HTMLButtonElement | null;
+		expect(copyBtn).toBeTruthy();
+		copyBtn?.click();
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(expectedPdfUrl));
+
+		await page.getByRole('button', { name: 'banner.mp4' }).click();
+		const video = document.querySelector('video') as HTMLVideoElement | null;
+		expect(video).toBeTruthy();
+		expect(video?.src).toBe(expectedVidUrl);
+		const dialogOpen = document.querySelector('[role="dialog"] a[href="' + expectedVidUrl + '"]') as HTMLAnchorElement | null;
+		expect(dialogOpen).toBeTruthy();
+		await page.getByRole('button', { name: /close/i }).click();
+
+		await page.getByRole('button', { name: 'Grid view' }).click();
+		const gridOpenLinks = Array.from(container.querySelectorAll('.fm-grid a[aria-label="Open file"]')) as HTMLAnchorElement[];
+		expect(gridOpenLinks.some((a) => a.href === expectedVidUrl)).toBe(true);
+		const gridCopyBtns = container.querySelectorAll('.fm-grid button[aria-label="Copy link"]');
+		expect(gridCopyBtns.length).toBeGreaterThanOrEqual(2);
 	});
 
 	it('renders empty state when no files exist', async () => {

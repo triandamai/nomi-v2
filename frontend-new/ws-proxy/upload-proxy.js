@@ -11,17 +11,46 @@ import { readCookie, resolveClientVersion, sameOrigin } from './ws-proxy.js';
 /** Browser path → backend path. */
 const UPLOAD_ROUTES = { '/attachments': '/api/attachments', '/profile/avatar': '/api/profile/avatar' };
 
-const PASSED_HEADERS = ['content-type', 'content-length', 'x-file-name', 'x-attachment-kind', 'x-transcript'];
+const UPLOAD_PATTERNS = [
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/media\/upload$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/media/upload`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/branding\/icon$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/branding/icon`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/seo\/banner$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/seo/banner`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/showcase\/screenshots$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/showcase/screenshots`,
+	},
+];
+
+const PASSED_HEADERS = ['content-type', 'content-length', 'x-file-name', 'x-folder-path', 'x-attachment-kind', 'x-transcript'];
+
+/** @param {string} pathname */
+function matchUploadRoute(pathname) {
+	if (Object.hasOwn(UPLOAD_ROUTES, pathname)) return UPLOAD_ROUTES[/** @type {keyof typeof UPLOAD_ROUTES} */ (pathname)];
+	for (const route of UPLOAD_PATTERNS) {
+		const match = pathname.match(route.pattern);
+		if (match) return route.upstreamPath(match);
+	}
+	return undefined;
+}
 
 /**
- * Handles `POST /attachments` and `POST /profile/avatar`; returns false for every other request.
+ * Handles upload proxy routes; returns false for every other request.
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
  * @param {{ apiUrl?: string, clientVersion?: string }} [options]
  */
 export function handleUpload(req, res, options = {}) {
 	const path = (req.url ?? '').split('?')[0];
-	const backendPath = Object.hasOwn(UPLOAD_ROUTES, path) ? UPLOAD_ROUTES[/** @type {keyof typeof UPLOAD_ROUTES} */ (path)] : undefined;
+	const backendPath = matchUploadRoute(path);
 	if (req.method !== 'POST' || !backendPath) return false;
 
 	// Cookies ride along on cross-site requests; an upload must come from Nomi's own pages.

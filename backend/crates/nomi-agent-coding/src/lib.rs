@@ -57,8 +57,8 @@ use seat::Writer;
 
 pub use files::{
     add_attachment, add_attachment_tool_definition, delete_file, delete_file_tool_definition, edit_file, edit_file_tool_definition, guess_content_type, list_files,
-    list_files_tool_definition, project_file_key, read_file, read_file_tool_definition, search_files, search_files_tool_definition,
-    validate_path, write_file, write_file_tool_definition, write_files, write_files_tool_definition,
+    list_files_tool_definition, list_project_media, list_project_media_tool_definition, project_file_key, read_file, read_file_tool_definition, search_files, search_files_tool_definition,
+    validate_path, write_file, write_file_tool_definition, write_files, write_files_tool_definition, LIST_PROJECT_MEDIA_TOOL_NAME,
 };
 pub use interactor::{
     create_workspace_checkpoint_tool_definition, ensure_dev_mode_tool_definition, get_preview_url_tool_definition,
@@ -104,6 +104,7 @@ const ONLY_LOOKING: OnlyLooking = OnlyLooking {
 pub const TOOL_NAMES: &[&str] = &[
     "read_guide",
     "list_files",
+    LIST_PROJECT_MEDIA_TOOL_NAME,
     "read_file",
     "search_files",
     "write_files",
@@ -122,6 +123,7 @@ pub fn tool_definition(name: &str) -> Option<ToolDefinition> {
     Some(match name {
         "read_guide" => guides::read_guide_tool_definition(),
         "list_files" => list_files_tool_definition(),
+        LIST_PROJECT_MEDIA_TOOL_NAME => list_project_media_tool_definition(),
         "read_file" => read_file_tool_definition(),
         "search_files" => search_files_tool_definition(),
         "write_files" => write_files_tool_definition(),
@@ -143,6 +145,7 @@ pub async fn execute(conn: &mut PoolConnection<Postgres>, storage: &ProjectStore
     match name {
         "read_guide" => guides::read_guide(&input).map(ToolOutcome::text),
         "list_files" => list_files(conn, user_id, input).await.map(ToolOutcome::text),
+        LIST_PROJECT_MEDIA_TOOL_NAME => list_project_media(conn, user_id, input).await.map(ToolOutcome::text),
         "read_file" => read_file(conn, storage, user_id, input).await.map(ToolOutcome::text),
         "search_files" => search_files(conn, storage, user_id, input).await.map(ToolOutcome::text),
         "write_files" => write_files(conn, storage, user_id, input).await,
@@ -165,6 +168,7 @@ fn keywords_for(name: &str) -> &'static [&'static str] {
     match name {
         "read_guide" => &["docs", "stack", "how to", "reference"],
         "list_files" => &["project", "tree", "directory", "code"],
+        LIST_PROJECT_MEDIA_TOOL_NAME => &["media", "upload", "video", "image", "mp4", "asset", "url", "files"],
         "read_file" => &["open", "view", "source", "code"],
         "search_files" => &["grep", "find", "code", "text"],
         "write_files" => &["create", "save", "code", "many"],
@@ -381,7 +385,7 @@ impl SubAgent for CodingAgent {
             db.rest();
             return Some(call_connected_tool(self.mcp.as_ref(), ctx.user_id, input).await);
         }
-        if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" {
+        if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" || name == LIST_PROJECT_MEDIA_TOOL_NAME {
             return None;
         }
         let writer = Writer { session_id: ctx.session_id, agent_session_id: ctx.agent_session_id, agent_type: ctx.agent_type };
@@ -772,6 +776,9 @@ mod tests {
         assert!(TOOL_NAMES.iter().all(|n| tool_definition(n).is_some()));
         assert!(TOOL_NAMES.contains(&CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME));
         assert!(TOOL_NAMES.contains(&RESTORE_WORKSPACE_CHECKPOINT_TOOL_NAME));
+        assert!(TOOL_NAMES.contains(&"list_project_media"));
+        assert!(tool_definition("list_project_media").is_some());
+        assert!(!agent.tool_needs_approval("list_project_media"));
         assert_eq!(
             tool_definition(CREATE_WORKSPACE_CHECKPOINT_TOOL_NAME).unwrap().input_schema["required"],
             serde_json::json!(["project_id", "checkpoint_id"])

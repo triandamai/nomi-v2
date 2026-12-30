@@ -1905,25 +1905,44 @@ export class Workspace {
 		if (!files.length || this.mediaUploading) return;
 		this.mediaUploading = true;
 		let uploaded = 0;
-		for (const file of files) {
-			const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
+		let failedMessage: string | null = null;
+		const send = (file: File) => {
+			const headers: Record<string, string> = {
+				'content-type': file.type || 'application/octet-stream',
+				'x-file-name': encodeURIComponent(file.name),
+			};
+			if (this.mediaFolder) headers['x-folder-path'] = this.mediaFolder;
+			return fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
 				method: 'POST',
-				headers: {
-					'content-type': file.type || 'application/octet-stream',
-					'x-file-name': encodeURIComponent(file.name),
-					'x-folder-path': this.mediaFolder,
-				},
+				headers,
 				body: file,
 			}).catch(() => null);
-			if (response?.ok) uploaded += 1;
+		};
+		for (const file of files) {
+			let response = await send(file);
+			if (response?.status === 401) {
+				const renewed = await fetch('/attachments/session', { method: 'POST' }).catch(() => null);
+				if (renewed?.ok) response = await send(file);
+			}
+			if (response?.ok) {
+				uploaded += 1;
+				continue;
+			}
+			if (!failedMessage) {
+				if (response?.status === 413) failedMessage = m.media_upload_too_large();
+				else if (response?.status === 401) failedMessage = m.media_upload_session_expired();
+				else if (response?.status === 403) failedMessage = m.media_upload_no_permission();
+				else if (response?.status === 400 && file.size === 0) failedMessage = m.media_upload_empty();
+				else failedMessage = m.media_upload_failed();
+			}
 		}
 		this.mediaUploading = false;
-		if (uploaded === 0) {
-			toasts.show({ kind: 'error', title: m.media_upload_failed() });
+		if (uploaded > 0) await this.loadMedia(this.mediaFolder);
+		if (failedMessage) {
+			toasts.show({ kind: 'error', title: failedMessage });
 			return;
 		}
 		toasts.show({ kind: 'success', title: m.media_upload_done() });
-		await this.loadMedia(this.mediaFolder);
 	}
 	async createMediaFolder(name: string): Promise<boolean> {
 		const trimmed = name.trim();
@@ -2131,11 +2150,17 @@ export class Workspace {
 	async uploadShowcaseScreenshot(file: File) {
 		if (this.showcaseUploading) return;
 		this.showcaseUploading = true;
-		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots`, {
-			method: 'POST',
-			headers: { 'content-type': file.type || 'image/png' },
-			body: file,
-		}).catch(() => null);
+		const send = () =>
+			fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots`, {
+				method: 'POST',
+				headers: { 'content-type': file.type || 'image/png' },
+				body: file,
+			}).catch(() => null);
+		let response = await send();
+		if (response?.status === 401) {
+			const renewed = await fetch('/attachments/session', { method: 'POST' }).catch(() => null);
+			if (renewed?.ok) response = await send();
+		}
 		this.showcaseUploading = false;
 		if (!response?.ok) {
 			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;

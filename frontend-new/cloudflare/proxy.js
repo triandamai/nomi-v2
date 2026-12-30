@@ -32,9 +32,29 @@ const UPLOAD_ROUTES = {
 	'/admin/storage/public/multipart/part': '/api/admin/storage/public/multipart/part',
 };
 
-const PASSED_UPLOAD_HEADERS = ['content-type', 'x-file-name', 'x-asset-folder', 'x-attachment-kind', 'x-transcript', 'x-upload-id', 'x-part-number', 'x-asset-path'];
+const UPLOAD_PATTERNS = [
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/media\/upload$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/media/upload`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/branding\/icon$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/branding/icon`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/seo\/banner$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/seo/banner`,
+	},
+	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/showcase\/screenshots$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/showcase/screenshots`,
+	},
+];
+
+const PASSED_UPLOAD_HEADERS = ['content-type', 'x-file-name', 'x-folder-path', 'x-asset-folder', 'x-attachment-kind', 'x-transcript', 'x-upload-id', 'x-part-number', 'x-asset-path'];
 const PUBLIC_ASSET_PATH_PREFIX = '/public/assets/';
 const REPORT_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
+const SITE_MEDIA_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/media\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([^/]+)$/;
 const ONE_CLICK_PATH = /^\/unsubscribe\/([0-9a-f]{64})\/one-click$/;
 const VITE_PROBE_PATH = /^\/@(?:id|fs|vite)\//;
 const TAB_ID = /^[A-Za-z0-9-]{1,32}$/;
@@ -222,6 +242,33 @@ async function handleWebSocketProxy(request, url, upstreamPath, env, fetcher, Pa
 	return new Response(null, /** @type {ResponseInit} */ ({ status: 101, webSocket: client }));
 }
 
+/** @param {string} pathname */
+function matchUploadRoute(pathname) {
+	if (Object.hasOwn(UPLOAD_ROUTES, pathname)) return UPLOAD_ROUTES[pathname];
+	for (const route of UPLOAD_PATTERNS) {
+		const match = pathname.match(route.pattern);
+		if (match) return route.upstreamPath(match);
+	}
+	return undefined;
+}
+
+/**
+ * @param {string} token
+ * @param {number} [nowMs]
+ */
+function jwtNeedsRefresh(token, nowMs = Date.now()) {
+	const parts = token.split('.');
+	if (parts.length !== 3 || !parts[1]) return false;
+	try {
+		const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+		const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+		const payload = /** @type {{ exp?: unknown }} */ (JSON.parse(atob(padded)));
+		return typeof payload?.exp === 'number' && payload.exp * 1000 - nowMs < 60_000;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * @param {Request} request
  * @param {URL} url
@@ -235,11 +282,12 @@ async function handleUploadProxy(request, url, backendPath, env, fetcher) {
 	const apiUrl = resolveApiUrl(env);
 	const clientVersion = resolveClientVersion(env);
 	let accessToken = readCookie(cookie, 'access_token');
-	if (!accessToken) {
-		const refreshToken = readCookie(cookie, 'refresh_token');
-		if (refreshToken) {
-			accessToken = (await refreshAccessToken(refreshToken, apiUrl, clientVersion, fetcher)) ?? undefined;
-		}
+	const refreshToken = readCookie(cookie, 'refresh_token');
+	/** @type {string | undefined} */
+	let refreshedToken;
+	if ((!accessToken || jwtNeedsRefresh(accessToken)) && refreshToken) {
+		refreshedToken = (await refreshAccessToken(refreshToken, apiUrl, clientVersion, fetcher)) ?? undefined;
+		if (refreshedToken) accessToken = refreshedToken;
 	}
 	if (!accessToken) return new Response(null, { status: 401 });
 
@@ -260,9 +308,14 @@ async function handleUploadProxy(request, url, backendPath, env, fetcher) {
 			// @ts-expect-error duplex is required for streaming bodies in undici/Node tests
 			duplex: 'half',
 		});
+		const outHeaders = new Headers({ 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
+		if (refreshedToken) {
+			const secure = url.protocol === 'https:' ? '; Secure' : '';
+			outHeaders.set('set-cookie', `access_token=${encodeURIComponent(refreshedToken)}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax${secure}`);
+		}
 		return new Response(upstream.body, {
 			status: upstream.status,
-			headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json' },
+			headers: outHeaders,
 		});
 	} catch {
 		return new Response(null, { status: 502 });
@@ -334,12 +387,52 @@ const PUBLIC_ASSET_RES_HEADERS = [
 	'cache-control',
 	'etag',
 	'access-control-allow-origin',
+	'cross-origin-resource-policy',
 	'x-content-type-options',
+	'content-disposition',
 ];
 
 /**
  * @param {Request} request
- * @param {URL} url
+ * @param {string} upstreamPath
+ * @param {Record<string, unknown>} env
+ * @param {typeof fetch} fetcher
+ */
+async function handlePublicUpstreamProxy(request, upstreamPath, env, fetcher, ensureCrossOrigin = false) {
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
+	}
+	const headers = new Headers();
+	for (const name of PUBLIC_ASSET_REQ_HEADERS) {
+		const value = request.headers.get(name);
+		if (value) headers.set(name, value);
+	}
+	try {
+		const upstream = await fetcher(new URL(upstreamPath, resolveApiUrl(env)), {
+			method: request.method,
+			headers,
+		});
+		const outHeaders = new Headers();
+		for (const name of PUBLIC_ASSET_RES_HEADERS) {
+			const value = upstream.headers.get(name);
+			if (value) outHeaders.set(name, value);
+		}
+		if (ensureCrossOrigin && upstream.status < 400) {
+			if (!outHeaders.has('access-control-allow-origin')) outHeaders.set('access-control-allow-origin', '*');
+			if (!outHeaders.has('cross-origin-resource-policy')) outHeaders.set('cross-origin-resource-policy', 'cross-origin');
+		}
+		return new Response(request.method === 'HEAD' ? null : upstream.body, {
+			status: upstream.status,
+			headers: outHeaders,
+		});
+	} catch {
+		return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+	}
+}
+
+/**
+ * @param {Request} request
+ * @param {string} assetPath
  * @param {Record<string, unknown>} env
  * @param {typeof fetch} fetcher
  */
@@ -351,28 +444,25 @@ async function handlePublicAssetProxy(request, assetPath, env, fetcher) {
 	if (!cleanPath) {
 		return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 	}
-	const headers = new Headers();
-	for (const name of PUBLIC_ASSET_REQ_HEADERS) {
-		const value = request.headers.get(name);
-		if (value) headers.set(name, value);
-	}
-	try {
-		const upstream = await fetcher(new URL(`/api/public/assets/${cleanPath}`, resolveApiUrl(env)), {
-			method: request.method,
-			headers,
-		});
-		const outHeaders = new Headers();
-		for (const name of PUBLIC_ASSET_RES_HEADERS) {
-			const value = upstream.headers.get(name);
-			if (value) outHeaders.set(name, value);
-		}
-		return new Response(request.method === 'HEAD' ? null : upstream.body, {
-			status: upstream.status,
-			headers: outHeaders,
-		});
-	} catch {
-		return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-	}
+	return handlePublicUpstreamProxy(request, `/api/public/assets/${cleanPath}`, env, fetcher, false);
+}
+
+/**
+ * @param {Request} request
+ * @param {string} projectId
+ * @param {string} mediaId
+ * @param {string} encodedFile
+ * @param {Record<string, unknown>} env
+ * @param {typeof fetch} fetcher
+ */
+async function handleSiteMediaProxy(request, projectId, mediaId, encodedFile, env, fetcher) {
+	return handlePublicUpstreamProxy(
+		request,
+		`/api/hooks/sites/${projectId}/media/${mediaId}/${encodedFile}`,
+		env,
+		fetcher,
+		true,
+	);
 }
 
 /**
@@ -416,8 +506,15 @@ export function createCloudflareHandler(sveltekitWorker, deps = {}) {
 				}
 			}
 
+			if (request.method === 'GET' || request.method === 'HEAD') {
+				const mediaMatch = url.pathname.match(SITE_MEDIA_PATH);
+				if (mediaMatch) {
+					return handleSiteMediaProxy(request, mediaMatch[1], mediaMatch[2], mediaMatch[3], env, fetcher);
+				}
+			}
+
 			if (request.method === 'POST') {
-				const uploadTarget = Object.hasOwn(UPLOAD_ROUTES, url.pathname) ? UPLOAD_ROUTES[url.pathname] : undefined;
+				const uploadTarget = matchUploadRoute(url.pathname);
 				if (uploadTarget) return handleUploadProxy(request, url, uploadTarget, env, fetcher);
 
 				const reportMatch = url.pathname.match(REPORT_PATH);
