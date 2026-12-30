@@ -106,6 +106,52 @@ async fn start_sets_desired_running_and_returns_phase(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn one_person_leaving_does_not_stop_the_sandbox_someone_else_is_using(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let teammate = app.person("teammate@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    switch(&pool, owner.id, true, "all").await;
+    set_state(&pool, project, State::Running).await;
+
+    here(&pool, project, owner.id, 0.0, false).await;
+    here(&pool, project, teammate.id, 0.0, false).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Running, "the teammate is still looking at the same sandbox");
+
+    here(&pool, project, teammate.id, 0.0, true).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Stopped, "the teammate left, so nobody else needs it");
+
+    sqlx::query("UPDATE project_sandboxes SET desired = 'running' WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    here(&pool, project, teammate.id, 3600.0, false).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Stopped, "a page that went quiet long ago doesn't count");
+}
+
+/// `person` was last seen in the project `secs_ago`, and has `left` it or still has it open.
+async fn here(pool: &PgPool, project: Uuid, person: Uuid, secs_ago: f64, left: bool) {
+    sqlx::query(
+        "INSERT INTO project_presence (project_id, user_id, last_seen, left_at) \
+         VALUES ($1, $2, now() - make_interval(secs => $3), CASE WHEN $4 THEN now() END) \
+         ON CONFLICT (project_id, user_id) DO UPDATE SET last_seen = EXCLUDED.last_seen, left_at = EXCLUDED.left_at",
+    )
+    .bind(project)
+    .bind(person)
+    .bind(secs_ago)
+    .bind(left)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Asks to stop the sandbox, and returns what the project then wants it to be doing.
+async fn stop(app: &App, project: Uuid, who: &Person) -> Desired {
+    let (status, body) = app.call("POST", &format!("/api/projects/{project}/sandbox/stop"), Some(&who.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut conn = app.pool.acquire().await.unwrap();
+    store::get(&mut conn, project).await.unwrap().unwrap().desired
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn available_false_when_kill_switch_off(pool: PgPool) {
     let _g = GLOBALS.lock().await;
     let app = App::new(pool.clone());

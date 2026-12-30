@@ -259,11 +259,17 @@ pub async fn start_sandbox(
 }
 
 /// `POST /api/projects/:id/sandbox/stop`: asks for the sandbox to be stopped. Allowed with the
-/// switch off too: stopping never starts anything.
+/// switch off too: stopping never starts anything. Everyone in the project shares its one sandbox, so
+/// it is left running while someone else has the project open; it idles out once they all leave.
 pub async fn stop_sandbox(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<SandboxResponse>, ApiError> {
     load_project(&state, project_id, claims.sub).await?;
     let mut conn = state.pool.acquire().await.map_err(internal)?;
-    store::want_stopped(&mut conn, project_id).await.map_err(internal)?;
+    if super::project_presence::someone_else_is_here(&mut conn, project_id, claims.sub).await.map_err(internal)? {
+        tracing::info!(%project_id, "sandbox: left running, someone else has the project open");
+    } else {
+        store::want_stopped(&mut conn, project_id).await.map_err(internal)?;
+        tracing::info!(%project_id, "sandbox: stop asked for by the last person here");
+    }
     drop(conn);
     Ok(Json(describe(&state, project_id, claims.sub).await?))
 }
