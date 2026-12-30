@@ -340,7 +340,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         monthly_minutes_per_user: count("monthly_minutes_per_user", DEFAULT_MONTHLY_MINUTES_PER_USER),
         reaper_mode: if section.get("reaper_mode").as_deref() == Some("delete") { ReaperMode::Delete } else { ReaperMode::DryRun },
         lanes: count("lanes", DEFAULT_LANES),
-        warm_min: count("warm_min", DEFAULT_WARM_MIN),
+        // Zero is a choice here: keep none waiting.
+        warm_min: section.get("warm_min").and_then(|n| n.trim().parse().ok()).unwrap_or(DEFAULT_WARM_MIN),
     })
 }
 
