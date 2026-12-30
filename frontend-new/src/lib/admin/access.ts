@@ -9,7 +9,7 @@ export const LEVELS = ['view', 'write', 'manage'] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** Every admin area, in the backend's console order (ADMIN_RESOURCES). */
-export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist', 'observability'] as const;
+export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist', 'observability', 'people', 'organizations'] as const;
 export type Area = (typeof AREAS)[number];
 
 export type Access = Partial<Record<Area, Level>>;
@@ -51,7 +51,9 @@ export type PageKey =
 	| 'live'
 	| 'usage'
 	| 'analytics'
+	| 'people'
 	| 'users'
+	| 'organizations'
 	| 'plans'
 	| 'terms'
 	| 'coupons'
@@ -99,7 +101,9 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 	{
 		key: 'people',
 		pages: [
+			{ key: 'people', href: '/admin/people', area: 'people' },
 			{ key: 'users', href: '/admin/users', area: 'user' },
+			{ key: 'organizations', href: '/admin/organizations', area: 'organizations' },
 			{ key: 'notifications', href: '/admin/notifications', area: 'notifications' },
 			{ key: 'legal', href: '/admin/legal', area: 'legal' },
 			{ key: 'waitlist', href: '/admin/waitlist', area: 'waitlist' },

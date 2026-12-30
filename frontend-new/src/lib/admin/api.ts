@@ -552,8 +552,21 @@ export type AdminCrewMember = { agent_type: string; name: string; role: string; 
 
 export type SandboxPhase = 'running' | 'waking' | 'stopping' | 'stopped' | 'idle' | 'error';
 
+export type AdminOrganization = {
+	id: string;
+	name: string;
+	is_personal: boolean;
+	owner_email: string | null;
+	member_count: number;
+	project_count: number;
+	created_at: string;
+};
+
+export type AdminOrganizationList = { organizations: AdminOrganization[]; total: number };
+
 export type AdminProject = {
 	id: string;
+	org_id: string;
 	name: string;
 	owner_email: string | null;
 	workspace: string | null;

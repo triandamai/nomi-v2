@@ -996,6 +996,26 @@ pub(crate) async fn move_project(
     target_owner_id: Uuid,
     mover: Uuid,
 ) -> Result<(), (StatusCode, String)> {
+    let slug_taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS ( \
+             SELECT 1 FROM projects dst \
+             JOIN projects src ON src.id = $1 \
+             WHERE dst.org_id = $2 \
+               AND dst.id <> src.id \
+               AND src.slug IS NOT NULL \
+               AND src.slug <> '' \
+               AND dst.slug = src.slug \
+         )",
+    )
+    .bind(project_id)
+    .bind(target_org_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if slug_taken {
+        return Err((StatusCode::CONFLICT, "the destination organization already has a project with this slug".to_string()));
+    }
+
     // A published project's Shipyard app moves first, so the two stay in step: when Shipyard
     // refuses (a publish is running, the destination's plan can't hold it), nothing moves here.
     move_shipyard_app(state, project_id, current_org_id, target_org_id).await?;
@@ -1008,7 +1028,14 @@ pub(crate) async fn move_project(
         .bind(target_owner_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            if let Some(db_err) = e.as_database_error() {
+                if db_err.is_unique_violation() {
+                    return (StatusCode::CONFLICT, "the destination organization already has a project with this slug".to_string());
+                }
+            }
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
     sqlx::query("UPDATE sessions SET org_id = $2, user_id = $3 WHERE id = $1")
         .bind(session_id)
@@ -1023,6 +1050,15 @@ pub(crate) async fn move_project(
     )
     .bind(project_id)
     .bind(target_org_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    sqlx::query(
+        "UPDATE project_transfer_requests SET status = 'cancelled', decided_by = $2, decided_at = now() WHERE project_id = $1 AND status = 'pending'",
+    )
+    .bind(project_id)
+    .bind(mover)
     .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

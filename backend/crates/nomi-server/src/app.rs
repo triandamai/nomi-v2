@@ -1054,6 +1054,10 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::admin_projects::issues),
         )
         .route(
+            "/api/admin/projects/:id/transfer",
+            post(crate::routes::admin_projects::transfer),
+        )
+        .route(
             "/api/admin/databases",
             get(crate::routes::admin_databases::list),
         )
@@ -1272,6 +1276,7 @@ pub fn build_router(state: AppState) -> Router {
             put(tools_routes::save_tool_settings),
         )
         .route("/api/admin/orgs", get(admin_users_routes::list_orgs))
+        .route("/api/admin/organizations", get(crate::routes::admin_orgs::list))
         .route(
             "/api/admin/settings/embedding",
             get(settings_routes::get_embedding_settings)

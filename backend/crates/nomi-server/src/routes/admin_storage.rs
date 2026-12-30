@@ -64,11 +64,15 @@ pub struct StorageFileQuery {
 }
 
 fn require_storage_view(claims: &nomi_auth::claims::Claims) -> Result<(), Refused> {
-    require_admin(claims, "user", "view").or_else(|_| require_admin(claims, "projects", "view"))
+    require_admin(claims, "user", "view")
+        .or_else(|_| require_admin(claims, "people", "view"))
+        .or_else(|_| require_admin(claims, "projects", "view"))
 }
 
 fn require_storage_manage(claims: &nomi_auth::claims::Claims) -> Result<(), Refused> {
-    require_admin(claims, "user", "manage").or_else(|_| require_admin(claims, "projects", "manage"))
+    require_admin(claims, "user", "manage")
+        .or_else(|_| require_admin(claims, "people", "manage"))
+        .or_else(|_| require_admin(claims, "projects", "manage"))
 }
 
 fn format_epoch(secs: Option<i64>) -> Option<String> {

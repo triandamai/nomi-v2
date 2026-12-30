@@ -13,6 +13,8 @@ mod admin_dashboard_routes;
 mod admin_llm_models_routes;
 #[path = "suite/admin_logs_routes.rs"]
 mod admin_logs_routes;
+#[path = "suite/admin_orgs_routes.rs"]
+mod admin_orgs_routes;
 #[path = "suite/admin_projects_routes.rs"]
 mod admin_projects_routes;
 #[path = "suite/admin_users_routes.rs"]
