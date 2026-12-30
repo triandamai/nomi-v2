@@ -55,7 +55,7 @@ impl SandboxManager {
     }
 
     pub async fn keep_warm(&self) -> Result<Made, sqlx::Error> {
-        if !nomi_settings::config::build_first_is_on().await {
+        if self.cfg.warm_min == 0 || !nomi_settings::config::build_first_is_on().await {
             throw_all_away(&self.pool).await?;
             return Ok(Made::default());
         }
@@ -106,8 +106,9 @@ impl SandboxManager {
     }
 
     async fn make_warm(&self, id: Uuid, starter: &Starter) -> Result<(), String> {
-        let free = self.limiter.lock().unwrap_or_else(|e| e.into_inner()).try_acquire(Instant::now());
-        free.map_err(|_| "no start is free now".to_string())?;
+        if !self.limiter.lock().unwrap_or_else(|e| e.into_inner()).try_acquire_spare(Instant::now()) {
+            return Err("the starts left are kept for projects".to_string());
+        }
         let spec = CreateSpec {
             size: self.cfg.size,
             ttl: self.ttl(),

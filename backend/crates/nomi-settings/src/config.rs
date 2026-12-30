@@ -24,6 +24,8 @@ pub enum Kind {
     Text,
     /// A whole number above zero.
     Number,
+    /// A whole number where zero is a choice of its own: none.
+    Count,
     /// Encrypted, and never shown back.
     Secret,
     Choice(&'static [&'static str]),
@@ -258,7 +260,7 @@ pub const SANDBOX: SectionDef = SectionDef {
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
         saved_only("lanes", Kind::Number),
-        saved_only("warm_min", Kind::Number),
+        saved_only("warm_min", Kind::Count),
     ],
 };
 
@@ -490,6 +492,7 @@ fn check(field: &Field, value: &str) -> Result<(), ConfigError> {
     let fail = |why: &str| Err(ConfigError::Invalid(format!("{}: {why}", field.name)));
     match field.kind {
         Kind::Number if !value.parse::<u64>().is_ok_and(|n| n > 0) => fail("use a whole number above 0"),
+        Kind::Count if value.parse::<u32>().is_err() => fail("use a whole number, or 0 for none"),
         Kind::Choice(choices) if !choices.contains(&value) => fail(&format!("use one of {}", choices.join(", "))),
         Kind::Domain if !is_domain(value) => fail("use a domain name such as apps.example.com, without https:// or a path"),
         Kind::DomainList => {
@@ -638,7 +641,7 @@ pub async fn view(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDe
                 env: field.env,
                 kind: match field.kind {
                     Kind::Text => "text",
-                    Kind::Number => "number",
+                    Kind::Number | Kind::Count => "number",
                     Kind::Secret => "secret",
                     Kind::Choice(_) => "choice",
                     Kind::Domain => "domain",
