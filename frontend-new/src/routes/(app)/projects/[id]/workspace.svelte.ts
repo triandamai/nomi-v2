@@ -66,6 +66,7 @@ import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { loadsAgainIsolated } from '$lib/projects/isolation';
 import { deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
+import { uploadProjectFile } from '$lib/projects/mediaUpload';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
 import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
 import { goBackTo, loadVersions } from '$lib/projects/versions';
@@ -2034,33 +2035,18 @@ export class Workspace {
 		this.mediaUploading = true;
 		let uploaded = 0;
 		let failedMessage: string | null = null;
-		const send = (file: File) => {
-			const headers: Record<string, string> = {
-				'content-type': file.type || 'application/octet-stream',
-				'x-file-name': encodeURIComponent(file.name),
-			};
-			if (this.mediaFolder) headers['x-folder-path'] = this.mediaFolder;
-			return fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
-				method: 'POST',
-				headers,
-				body: file,
-			}).catch(() => null);
-		};
+		const maxBytes = this.mediaList?.max_file_bytes ?? null;
 		for (const file of files) {
-			let response = await send(file);
-			if (response?.status === 401) {
-				const renewed = await fetch('/attachments/session', { method: 'POST' }).catch(() => null);
-				if (renewed?.ok) response = await send(file);
-			}
-			if (response?.ok) {
+			const outcome = await uploadProjectFile(this.project.id, file, this.mediaFolder || null, maxBytes);
+			if (outcome === 'ok') {
 				uploaded += 1;
 				continue;
 			}
 			if (!failedMessage) {
-				if (response?.status === 413) failedMessage = m.media_upload_too_large();
-				else if (response?.status === 401) failedMessage = m.media_upload_session_expired();
-				else if (response?.status === 403) failedMessage = m.media_upload_no_permission();
-				else if (response?.status === 400 && file.size === 0) failedMessage = m.media_upload_empty();
+				if (outcome === 'too_large') failedMessage = m.media_upload_too_large({ mb: Math.floor((maxBytes ?? 500 * 1024 * 1024) / 1024 / 1024) });
+				else if (outcome === 'expired') failedMessage = m.media_upload_session_expired();
+				else if (outcome === 'no_permission') failedMessage = m.media_upload_no_permission();
+				else if (outcome === 'empty') failedMessage = m.media_upload_empty();
 				else failedMessage = m.media_upload_failed();
 			}
 		}

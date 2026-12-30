@@ -1,5 +1,5 @@
 //! How much people may attach. Defaults: 10 MB a file, 50 MB a video, 10 files and 100 MB a
-//! message. Each can be changed in Admin → Configuration, or with an env var (in MB, or a count for
+//! message, and 500 MB a file in a project's Files. Each can be changed in Admin → Configuration, or with an env var (in MB, or a count for
 //! files).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,13 +8,15 @@ pub struct Limits {
     pub max_video_bytes: u64,
     pub max_message_bytes: u64,
     pub max_files: usize,
+    /// The most one file in a project's Files may be; it is sent in parts, so it can be large.
+    pub max_project_file_bytes: u64,
 }
 
 const MB: u64 = 1024 * 1024;
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_file_bytes: 10 * MB, max_video_bytes: 50 * MB, max_message_bytes: 100 * MB, max_files: 10 }
+        Limits { max_file_bytes: 10 * MB, max_video_bytes: 50 * MB, max_message_bytes: 100 * MB, max_files: 10, max_project_file_bytes: 500 * MB }
     }
 }
 
@@ -27,6 +29,7 @@ impl Limits {
                 "max_file_mb" => "ATTACHMENT_MAX_FILE_MB",
                 "max_video_mb" => "ATTACHMENT_MAX_VIDEO_MB",
                 "max_message_mb" => "ATTACHMENT_MAX_MESSAGE_MB",
+                "max_project_file_mb" => "PROJECT_FILE_MAX_MB",
                 _ => "ATTACHMENT_MAX_FILES",
             };
             std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok())
@@ -43,6 +46,7 @@ impl Limits {
             max_video_bytes: mb("max_video_mb", defaults.max_video_bytes),
             max_message_bytes: mb("max_message_mb", defaults.max_message_bytes),
             max_files: get("max_files").filter(|v| *v > 0).map(|v| v as usize).unwrap_or(defaults.max_files),
+            max_project_file_bytes: mb("max_project_file_mb", defaults.max_project_file_bytes),
         }
     }
 
@@ -77,5 +81,13 @@ mod tests {
         assert_eq!(limits.max_files, 3);
         assert_eq!(limits.max_video_bytes, Limits::default().max_video_bytes);
         assert_eq!(limits.max_message_bytes, Limits::default().max_message_bytes);
+    }
+
+    #[test]
+    fn a_project_file_can_be_500_mb_unless_an_admin_sets_another_size() {
+        assert_eq!(Limits::from_lookup(|_| None).max_project_file_bytes, 500 * MB);
+        let set = Limits::from_lookup(|field| (field == "max_project_file_mb").then_some(1024));
+        assert_eq!(set.max_project_file_bytes, 1024 * MB);
+        assert_eq!(set.max_file_bytes, Limits::default().max_file_bytes);
     }
 }

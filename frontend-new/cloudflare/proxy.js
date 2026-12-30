@@ -38,6 +38,10 @@ const UPLOAD_PATTERNS = [
 		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/media/upload`,
 	},
 	{
+		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/media\/upload\/part$/,
+		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/media/upload/part`,
+	},
+	{
 		pattern: /^\/projects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/branding\/icon$/,
 		upstreamPath: (/** @type {RegExpMatchArray} */ match) => `/api/projects/${match[1]}/branding/icon`,
 	},
@@ -51,7 +55,7 @@ const UPLOAD_PATTERNS = [
 	},
 ];
 
-const PASSED_UPLOAD_HEADERS = ['content-type', 'x-file-name', 'x-folder-path', 'x-asset-folder', 'x-attachment-kind', 'x-transcript', 'x-upload-id', 'x-part-number', 'x-asset-path'];
+const PASSED_UPLOAD_HEADERS = ['content-type', 'x-file-name', 'x-folder-path', 'x-asset-folder', 'x-attachment-kind', 'x-transcript', 'x-upload-id', 'x-part-number', 'x-asset-path', 'x-media-id'];
 const PUBLIC_ASSET_PATH_PREFIX = '/public/assets/';
 const REPORT_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 const SITE_MEDIA_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/media\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/([^/]+)$/;

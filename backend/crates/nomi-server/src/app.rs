@@ -1858,6 +1858,14 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::project_media::upload_media)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_media::MAX_MEDIA_BYTES + 1024)),
         )
+        .route("/api/projects/:id/media/upload/init", post(crate::routes::project_media::start_media_parts))
+        .route(
+            "/api/projects/:id/media/upload/part",
+            post(crate::routes::project_media::send_media_part)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_media::MAX_MEDIA_PART_BYTES + 1024)),
+        )
+        .route("/api/projects/:id/media/upload/complete", post(crate::routes::project_media::finish_media_parts))
+        .route("/api/projects/:id/media/upload/abort", post(crate::routes::project_media::abort_media_parts))
         .route(
             "/api/projects/:id/media/bulk-delete",
             post(crate::routes::project_media::bulk_delete_media),
