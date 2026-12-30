@@ -7353,5 +7353,6 @@
 	"admin_projects_transfer_load_failed": "Couldn’t load organizations. Close and try again.",
 	"admin_projects_transfer_personal_label": "{name} (Personal, {owner})",
 	"admin_projects_org_filter_note": "Showing projects in one organization.",
-	"admin_projects_org_filter_clear": "Show all projects"
+	"admin_projects_org_filter_clear": "Show all projects",
+	"opening_koda_reading": "Koda is reading your message"
 }

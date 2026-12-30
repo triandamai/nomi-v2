@@ -19,17 +19,28 @@ async function call(event: ApiEvent, path: string): Promise<Response> {
 }
 
 export type LoadedProject = { project: ProjectDetail; live: { url: string; deploys: number } | null; domain: string | null } | { project: null; status: number };
+export type ProjectListMeta = { live: { url: string; deploys: number } | null; domain: string | null };
 
-export async function loadProject(event: ApiEvent, id: string): Promise<LoadedProject> {
-	const [detail, list] = await Promise.all([call(event, `/api/projects/${encodeURIComponent(id)}`), call(event, '/api/projects')]);
+export async function loadProjectOnly(event: ApiEvent, id: string): Promise<{ project: ProjectDetail } | { project: null; status: number }> {
+	const detail = await call(event, `/api/projects/${encodeURIComponent(id)}`);
 	if (!detail.ok) return { project: null, status: detail.status };
+	return { project: (await detail.json()) as ProjectDetail };
+}
+
+export async function loadProjectListMeta(event: ApiEvent, id: string): Promise<ProjectListMeta> {
+	const list = await call(event, '/api/projects');
 	const projects = list.ok ? ((await list.json()) as ProjectList) : null;
 	const summary = projects?.projects.find((one) => one.id === id);
 	return {
-		project: (await detail.json()) as ProjectDetail,
 		live: summary?.deploy_url ? { url: summary.deploy_url, deploys: summary.deploys_count ?? 0 } : null,
 		domain: projects?.base_domain ?? null,
 	};
+}
+
+export async function loadProject(event: ApiEvent, id: string): Promise<LoadedProject> {
+	const [detail, meta] = await Promise.all([loadProjectOnly(event, id), loadProjectListMeta(event, id)]);
+	if (!detail.project) return detail;
+	return { project: detail.project, ...meta };
 }
 
 /** The project a chat belongs to, or null when it's an ordinary chat. */

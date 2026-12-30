@@ -8,7 +8,7 @@
 	import '$lib/ui/tokens.css';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
-	import type { AgentStatus, MessageItem, MessageVersion, RenderedMessage, RerunResult, ThinkingLevel } from '$lib/adapters/api';
+	import type { AgentStatus, MessageItem, MessageVersion, ModelOptions, RenderedMessage, RerunResult, ThinkingLevel } from '$lib/adapters/api';
 	import { chatCrewRows, crewIdOf, failureView, mentionOptions, modelMenu, type FailureAction } from '$lib/adapters/chat';
 	import { clock as appClock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
@@ -93,6 +93,7 @@
 	import { blockedReason, composeMessage, extensionOf, formatBytes, hiddenLine, kindLabel, progressParts, readyCount, seesImages, splitAttachments, visionSplit, type SentFile } from '$lib/chat/attachments';
 	import { ComposerUploads, type Chip } from '$lib/chat/uploads.svelte';
 	import { clearDraft, loadDraft, saveDraft } from '$lib/chat/draft';
+	import { opening as projectOpening } from '$lib/projects/opening.svelte';
 	import { forwardScrollTo } from '$lib/chat/scroll';
 	import type { Shell } from '$lib/server/shell';
 
@@ -107,7 +108,7 @@
 	// replayed), and what each call answers. Rich reply blocks, attachments and voice come later
 	// and slot in where a reply's prose goes and in the composer's attach and voice.
 	type Props = {
-		data: ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+		data: Omit<ChatPageData, 'modelsReady'> & { modelsReady?: Promise<ModelOptions> } & Pick<Shell, 'crew' | 'usage'>;
 		/** In a project's workspace: the 520 chat pane, 20 in, with the project's own placeholder. */
 		pane?: boolean;
 		/** When this chat is a 1:1 agent DM, summoning another @agent opens a dedicated group chat session. */
@@ -144,7 +145,28 @@
 		buildable?: boolean;
 		build?: BuildContext | null;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
+	let { data: rawData, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
+
+	let streamedModels = $state.raw<ModelOptions | null>(null);
+	$effect(() => {
+		const ready = rawData.modelsReady;
+		streamedModels = null;
+		if (!ready) return;
+		let active = true;
+		void ready.then((loaded) => {
+			if (!active) return;
+			streamedModels = loaded;
+			if (!modelKey && loaded.current?.key) modelKey = loaded.current.key;
+		});
+		return () => {
+			active = false;
+		};
+	});
+	const data = $derived(
+		streamedModels && rawData.models.groups.length === 0 && !rawData.models.current
+			? { ...rawData, models: streamedModels }
+			: rawData,
+	);
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -307,7 +329,13 @@
 	let tickNow = $state(Date.now());
 	let pending = $state<Pending[]>([]);
 	let nextKey = 1;
-	let draft = $state('');
+	let draft = $state(
+		untrack(() => {
+			const carried = projectOpening.draft;
+			if (carried) projectOpening.draft = '';
+			return carried;
+		}),
+	);
 	let field: HTMLTextAreaElement | undefined = $state();
 	let editing = $state<string | null>(null);
 	let versions = $state<Record<string, MessageVersion[]>>({});

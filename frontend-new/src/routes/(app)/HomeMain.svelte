@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { preloadCode } from '$app/navigation';
 	import { ArrowUpRight, AtSign, Check, ChevronDown, Layers, Moon, PanelLeftOpen, Search, Settings, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -46,7 +47,14 @@
 	let draggingFiles = $state(false);
 	let mention = $state<{ start: number; query: string } | null>(null);
 	let mentionActive = $state(0);
+	let workspacePreloaded = false;
 	const voice = new VoiceDictation();
+
+	$effect(() => {
+		if (workspacePreloaded || !draft.trim()) return;
+		workspacePreloaded = true;
+		void preloadCode('/projects/preload').catch(() => {});
+	});
 	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
 
 	const mentionableCrew = $derived.by<HomeCrewMember[]>(() => {

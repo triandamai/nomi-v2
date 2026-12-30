@@ -7353,5 +7353,6 @@
 	"admin_projects_transfer_load_failed": "Gagal memuat organisasi. Tutup lalu coba lagi.",
 	"admin_projects_transfer_personal_label": "{name} (Pribadi, {owner})",
 	"admin_projects_org_filter_note": "Menampilkan proyek dalam satu organisasi.",
-	"admin_projects_org_filter_clear": "Tampilkan semua proyek"
+	"admin_projects_org_filter_clear": "Tampilkan semua proyek",
+	"opening_koda_reading": "Koda sedang membaca pesanmu"
 }
