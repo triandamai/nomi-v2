@@ -177,7 +177,44 @@ pub async fn sandbox_config() -> Option<SandboxConfig> {
     let section = config::current(&config::SANDBOX).await;
     let mut cfg = sandbox_from_section(&section)?;
     reach_development_server(&mut cfg, &config::current(&config::SUMOPOD).await);
+    reach_relay_server(&mut cfg, &config::current(&config::RELAY).await);
     Some(cfg)
+}
+
+/// Parses a Relay base URL into a Fly egress allowlist rule for public HTTPS hosts.
+pub fn relay_egress_rule(raw_url: &str) -> Option<serde_json::Value> {
+    let url = reqwest::Url::parse(raw_url.trim()).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || !host.contains('.')
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || host == "localhost"
+        || [".localhost", ".internal", ".local", ".lan", ".home.arpa"].iter().any(|suffix| host.ends_with(suffix))
+    {
+        return None;
+    }
+    Some(json!({ "domain": host, "port": url.port().unwrap_or(443) }))
+}
+
+/// Adds a Relay HTTPS host to an existing egress allowlist without creating one when absent.
+pub fn allow_egress_url(cfg: &mut SandboxConfig, raw_url: &str) {
+    let Some(policy) = cfg.network_policy.as_mut() else { return };
+    let Some(rule) = relay_egress_rule(raw_url) else { return };
+    if !policy.rules.contains(&rule) {
+        policy.rules.push(rule);
+    }
+}
+
+fn reach_relay_server(cfg: &mut SandboxConfig, relay: &config::Section) {
+    if let Some(url) = relay.get("shared_dev_url") {
+        allow_egress_url(cfg, &url);
+    }
+    if let Ok(url) = std::env::var(nomi_relay_client::ENV_CONTROL_URL) {
+        allow_egress_url(cfg, &url);
+    }
 }
 
 /// Lets workspaces with an allowlist reach the shared development server, on its database ports
@@ -825,6 +862,44 @@ mod tests {
         let mut closed = parse_sandbox(&config::Section::from_pairs([("enabled", "on"), ("provider", "fly"), ("fly_api_token", "t")])).unwrap();
         reach_development_server(&mut closed, &shared);
         assert!(closed.network_policy.is_none(), "it never stands in for the allowlist an operator has to save");
+    }
+
+    #[test]
+    fn a_fly_workspace_may_reach_the_relay_server_over_https() {
+        let fly = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
+        let npm = json!({ "domain": "registry.npmjs.org", "port": 443 });
+        let mut cfg = sandbox_from_section(&fly).unwrap();
+        allow_egress_url(&mut cfg, "https://nomi-dev-relay.nomi.app/p/demo/");
+        allow_egress_url(&mut cfg, "https://NOMI-DEV-RELAY.NOMI.APP");
+        allow_egress_url(&mut cfg, "http://nomi-dev-relay.nomi.app");
+        allow_egress_url(&mut cfg, "https://localhost:8443");
+        allow_egress_url(&mut cfg, "https://127.0.0.1");
+        allow_egress_url(&mut cfg, "https://relay.internal");
+        allow_egress_url(&mut cfg, "https://relay.local");
+        allow_egress_url(&mut cfg, "https://10.0.0.5");
+        assert_eq!(
+            cfg.network_policy.unwrap().rules,
+            [
+                npm,
+                json!({ "domain": "nomi-dev-relay.nomi.app", "port": 443 }),
+            ]
+        );
+
+        let mut closed = parse_sandbox(&config::Section::from_pairs([("enabled", "on"), ("provider", "fly"), ("fly_api_token", "t")])).unwrap();
+        allow_egress_url(&mut closed, "https://nomi-dev-relay.nomi.app");
+        assert!(closed.network_policy.is_none(), "it never stands in for the allowlist an operator has to save");
+
+        assert_eq!(relay_egress_rule("https://relay.example.com:8443/path"), Some(json!({ "domain": "relay.example.com", "port": 8443 })));
+        assert_eq!(relay_egress_rule("https://relay.lan"), None);
+        assert_eq!(relay_egress_rule("https://relay.home.arpa"), None);
+        assert_eq!(relay_egress_rule("https://sub.localhost"), None);
+        assert_eq!(relay_egress_rule("https://singlelabel"), None);
     }
 
     #[test]

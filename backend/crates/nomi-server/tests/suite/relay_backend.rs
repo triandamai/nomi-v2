@@ -577,3 +577,39 @@ async fn a_shipyard_webhook_for_the_backend_app_finishes_a_backend_setup_and_syn
         .unwrap();
     assert_eq!(chat_messages, 0, "backend deploy events do not post web-app publish notices in chat");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn dev_relay_settings_include_fly_preview_and_share_origins(pool: PgPool) {
+    use std::collections::BTreeMap;
+    set_images(&pool).await;
+    let user: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let sandbox_vals: BTreeMap<String, String> = [
+        ("enabled", "on"),
+        ("provider", "fly"),
+        ("fly_enabled", "on"),
+        ("fly_api_token", "fly-tok"),
+        ("fly_egress_domains", "registry.npmjs.org"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    nomi_settings::config::save(&pool, &KEY, &nomi_settings::config::SANDBOX, &sandbox_vals, user).await.unwrap();
+    let hosting_vals: BTreeMap<String, String> = [("share_domain", "share.nomi.fun")]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    nomi_settings::config::save(&pool, &KEY, &nomi_settings::config::HOSTING, &hosting_vals, user).await.unwrap();
+
+    let project = seed_project(&pool).await;
+    let relay = relay(project).await;
+    let shipyard = shipyard(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] })).await;
+    let http = reqwest::Client::new();
+
+    run(&deps(&pool, &http, &config(&shipyard)), project, "dev", true).await;
+
+    let settings = &calls(&relay, "PUT", "/control/settings").await[0];
+    let origins = settings["preview_origins"].as_array().unwrap();
+    assert!(origins.contains(&json!(".webcontainer-api.io")), "{origins:?}");
+    assert!(origins.contains(&json!(".sprites.app")), "{origins:?}");
+    assert!(origins.contains(&json!(".share.nomi.fun")), "{origins:?}");
+}

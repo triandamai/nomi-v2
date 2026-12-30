@@ -23,6 +23,7 @@ describe('isBetaClosedAllowedPath', () => {
 			'/admin/waitlist',
 			'/preferences/theme',
 			'/health',
+			'/hooks/sites/proj-123/media/media-456/demo.mp4',
 		]) {
 			expect(isBetaClosedAllowedPath(path), path).toBe(true);
 		}

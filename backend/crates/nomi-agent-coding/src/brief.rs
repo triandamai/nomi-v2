@@ -324,6 +324,15 @@ pub async fn task_brief_with_interactor(
         brief.push('\n');
     }
 
+    let request_text_for_media = request_context_text(messages, "");
+    let chat_project_id = nomi_agent_core::chat_project::of_chat(&mut **conn, session_id, user_id).await.map(|(id, _)| id);
+    if chat_project_id != Some(project_id) {
+        let media = nomi_agent_core::project_media::load_for_project(&mut **conn, project_id, None, None, 100).await;
+        if let Some(media_section) = nomi_agent_core::project_media::format_prompt_section(&media, &request_text_for_media, 40) {
+            brief.push_str(&format!("{media_section}\n\n"));
+        }
+    }
+
     if let Some(section) = crate::hand_edits::brief_section(conn, project_id).await {
         brief.push_str(&section);
     }

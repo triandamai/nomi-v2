@@ -88,6 +88,40 @@ describe('apiFetch', () => {
 		expect(jar.has('access_token')).toBe(false);
 		expect(jar.has('refresh_token')).toBe(false);
 	});
+
+	it('preserves Headers instances and lowercase content-type without duplicating application/json', async () => {
+		const seen: Headers[] = [];
+		const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			seen.push(new Headers(init?.headers));
+			return Response.json({ ok: true });
+		}) as unknown as typeof fetch;
+		const { cookies } = cookieJar({ access_token: 'a1' });
+
+		await apiFetch(
+			{ fetch: fetchFn, cookies, locals: { accessToken: 'a1' } },
+			'/api/projects/p1/media/upload',
+			{
+				method: 'POST',
+				headers: new Headers({ 'content-type': 'image/png', 'x-file-name': 'a.png', 'x-folder-path': 'photos' }),
+				body: new Uint8Array([1, 2, 3]),
+			},
+		);
+		expect(seen[0].get('content-type')).toBe('image/png');
+		expect(seen[0].get('x-file-name')).toBe('a.png');
+		expect(seen[0].get('x-folder-path')).toBe('photos');
+		expect(seen[0].get('authorization')).toBe('Bearer a1');
+
+		await apiFetch(
+			{ fetch: fetchFn, cookies, locals: { accessToken: 'a1' } },
+			'/api/projects/p1/media/upload',
+			{
+				method: 'POST',
+				headers: { 'content-type': 'image/webp' },
+				body: new Uint8Array([4, 5, 6]),
+			},
+		);
+		expect(seen[1].get('content-type')).toBe('image/webp');
+	});
 });
 
 function cutOff(contentType: string) {

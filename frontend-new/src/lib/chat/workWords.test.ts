@@ -3,7 +3,7 @@ import { overwriteGetLocale } from '$lib/paraglide/runtime';
 import { fileLabel, workLabel, workVerb } from './workWords';
 
 const TOOLS = ['write_file', 'write_files', 'edit_file', 'delete_file', 'read_file', 'list_files', 'search_files', 'web_search', 'read_web_page', 'run_command', 'read_guide', 'update_todos', 'something_new'];
-const KODA_TOOLS = ['read_guide', 'list_files', 'read_file', 'search_files', 'write_files', 'write_file', 'add_attachment', 'edit_file', 'delete_file', 'run_command', 'ensure_dev_mode', 'get_preview_url', 'create_workspace_checkpoint', 'restore_workspace_checkpoint', 'publish_project', 'rename_project', 'build_ready', 'open_app_page', 'complete_task', 'show', 'rename_chat', 'make_file', 'run_background_task', 'list_background_tasks', 'cancel_background_task', 'ask_agent', 'post_crew_note', 'update_todos', 'ask_user', 'read_plan', 'find_tools', 'read_web_page', 'generate_image', 'write_plan', 'describe_backend', 'apply_migrations', 'deploy_functions'];
+const KODA_TOOLS = ['read_guide', 'list_files', 'list_project_media', 'read_file', 'search_files', 'write_files', 'write_file', 'add_attachment', 'edit_file', 'delete_file', 'run_command', 'ensure_dev_mode', 'get_preview_url', 'create_workspace_checkpoint', 'restore_workspace_checkpoint', 'publish_project', 'rename_project', 'build_ready', 'open_app_page', 'complete_task', 'show', 'rename_chat', 'make_file', 'run_background_task', 'list_background_tasks', 'cancel_background_task', 'ask_agent', 'post_crew_note', 'update_todos', 'ask_user', 'read_plan', 'find_tools', 'read_web_page', 'generate_image', 'write_plan', 'describe_backend', 'apply_migrations', 'deploy_functions'];
 
 afterEach(() => overwriteGetLocale(() => 'en'));
 

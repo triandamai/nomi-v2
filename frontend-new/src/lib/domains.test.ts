@@ -75,7 +75,7 @@ describe('crossDomainRedirect', () => {
 	});
 
 	it('serves the landing root, built files, static files and page data on the landing domain', () => {
-		for (const href of ['https://nomi.build/', 'https://nomi.build/_app/immutable/start.js', 'https://nomi.build/health', 'https://nomi.build/favicon.png', 'https://nomi.build/__data.json']) {
+		for (const href of ['https://nomi.build/', 'https://nomi.build/_app/immutable/start.js', 'https://nomi.build/health', 'https://nomi.build/favicon.png', 'https://nomi.build/__data.json', 'https://nomi.build/hooks/sites/proj-123/media/media-456/demo']) {
 			expect(crossDomainRedirect(at(href), domains)).toBeNull();
 		}
 	});

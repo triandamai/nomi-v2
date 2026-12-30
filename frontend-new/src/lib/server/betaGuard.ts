@@ -27,6 +27,7 @@ const ALLOWED_PREFIXES = [
 	'/legal/',
 	'/docs/',
 	'/preferences/',
+	'/hooks/sites/',
 ];
 
 const PROJECT_EXPORT = /^\/projects\/[^/]+\/export$/;

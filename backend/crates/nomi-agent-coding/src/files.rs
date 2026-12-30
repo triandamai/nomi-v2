@@ -1049,6 +1049,49 @@ pub async fn list_files(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inpu
     Ok(listing.format_for_agent())
 }
 
+pub const LIST_PROJECT_MEDIA_TOOL_NAME: &str = "list_project_media";
+
+pub fn list_project_media_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: LIST_PROJECT_MEDIA_TOOL_NAME.to_string(),
+        description: "List files uploaded in the project's Files & Media tab (images, videos like .mp4, audio, documents) along with their ready-to-use public URLs. Filter optionally by folder or search query.".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "folder": {"type": "string", "description": "Optional folder path to filter by, e.g. 'banners'"},
+                "query": {"type": "string", "description": "Optional filename or content-type substring, e.g. 'xxx.mp4'"}
+            },
+            "required": ["project_id"]
+        }),
+    }
+}
+
+pub async fn list_project_media(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: Value) -> Result<String, String> {
+    let project_id = parse_project_id(&input)?;
+    verify_project_access(&mut **conn, CodeContext::new(project_id, user_id)).await?;
+    let folder = input.get("folder").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let query = input.get("query").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let items = nomi_agent_core::project_media::load_for_project(&mut **conn, project_id, folder, query, 100).await;
+    if items.is_empty() {
+        return Ok("No matching files in Files & Media.".to_string());
+    }
+    let lines: Vec<String> = items
+        .iter()
+        .map(|entry| {
+            format!(
+                "- `{}` ({}, {}, {}) — {}",
+                entry.display_path(),
+                entry.category,
+                entry.content_type,
+                nomi_agent_core::project_media::format_size(entry.size_bytes),
+                entry.public_url
+            )
+        })
+        .collect();
+    Ok(format!("Files & Media ({}):\n{}", items.len(), lines.join("\n")))
+}
+
 struct Sought {
     text: String,
     pattern: Option<Regex>,
