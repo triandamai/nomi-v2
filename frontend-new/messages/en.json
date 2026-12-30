@@ -2685,6 +2685,8 @@
 	"sandbox_failed_title": "The preview didn’t start",
 	"sandbox_failed_body": "Terminal shows what went wrong.",
 	"sandbox_slow_body": "This is taking longer than usual. Nomi is still trying, or you can start it again.",
+	"sandbox_allowance_title": "Monthly preview limit reached",
+	"sandbox_allowance_body": "This workspace has used its monthly sandbox time. Open this project on a computer, or publish it to view it on your phone.",
 	"sandbox_start_again": "Start again",
 	"sandbox_terminal_run": "dev server · sandbox",
 	"sandbox_terminal_empty": "Nothing has run yet.",

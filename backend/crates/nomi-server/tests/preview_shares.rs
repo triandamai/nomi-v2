@@ -352,3 +352,24 @@ async fn without_a_domain_apart_from_nomi_there_are_no_links(pool: PgPool) {
     std::env::set_var("SHARE_DOMAIN", DOMAIN);
     nomi_settings::config::forget();
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cold_shared_app_that_returns_502_triggers_urgent_liveness(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    shop.running.reset().await;
+    Mock::given(method("GET")).and(path("/")).respond_with(ResponseTemplate::new(502)).mount(&shop.running).await;
+    sqlx::query("UPDATE project_sandboxes SET sandbox_id = 'demo', alive_checked_at = now() - interval '30 seconds' WHERE project_id = $1")
+        .bind(shop.project)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, _, _) = shop.visit(&share, "/").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let mut conn = pool.acquire().await.unwrap();
+    let urgent = store::alive_due_urgent(&mut conn, 10, 0.0, 600.0).await.unwrap();
+    assert_eq!(urgent.iter().map(|item| item.project_id).collect::<Vec<_>>(), vec![shop.project]);
+}

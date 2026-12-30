@@ -1914,10 +1914,10 @@
 							: ws.shownUrl}
 						openUrl={ws.sandboxOn ? null : ws.liveUrl}
 						liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-						sandboxOn={ws.sandboxOn}
-						sandboxPhase={ws.sandboxPhase}
+						sandboxOn={ws.sandboxOn || ws.sandboxProbing || ws.sandboxCoolingDown}
+						sandboxPhase={ws.sandboxOn ? ws.sandboxPhase : ws.sandboxProbing ? 'waking' : ws.sandboxCoolingDown ? 'failed' : ws.sandboxPhase}
 						sandboxLog={ws.runtime?.log ?? ''}
-						error={ws.runtime?.error ?? null}
+						error={ws.sandboxOn ? (ws.runtime?.error ?? null) : ws.sandboxCoolingDown ? (ws.sandboxUnavailableError ?? ws.data.sandboxError ?? m.sandbox_failed_body()) : null}
 						bind:device={ws.device}
 						mobileLayout={true}
 						showAddressBar={mobileTab === 'preview' && Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
@@ -1925,16 +1925,18 @@
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
 						followSync={previewFollowSync}
-						emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-						emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+						emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
+						emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 						path={ws.previewFocus.path}
 						onNavigate={ws.goToPage}
 						onReload={() => void reloadPreview()}
-						onRetry={() => void ws.runtime?.retry()}
-						onAskToFix={() => {
-							ws.askToFix();
-							void toMobileChat(true);
-						}}
+						onRetry={() => void ws.retrySandbox()}
+						onAskToFix={ws.sandboxOn
+							? () => {
+									ws.askToFix();
+									void toMobileChat(true);
+								}
+							: undefined}
 						onUseDevice={ws.useDevice}
 						bind:frame={ws.previewFrame}
 						onFrameLoading={ws.frameLoading}
@@ -4461,10 +4463,10 @@
 													: ws.shownUrl}
 												openUrl={ws.sandboxOn ? null : ws.liveUrl}
 												liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-												sandboxOn={ws.sandboxOn}
-												sandboxPhase={ws.sandboxPhase}
+												sandboxOn={ws.sandboxOn || ws.sandboxProbing || ws.sandboxCoolingDown}
+												sandboxPhase={ws.sandboxOn ? ws.sandboxPhase : ws.sandboxProbing ? 'waking' : ws.sandboxCoolingDown ? 'failed' : ws.sandboxPhase}
 												sandboxLog={ws.runtime?.log ?? ''}
-												error={ws.runtime?.error ?? null}
+												error={ws.sandboxOn ? (ws.runtime?.error ?? null) : ws.sandboxCoolingDown ? (ws.sandboxUnavailableError ?? ws.data.sandboxError ?? m.sandbox_failed_body()) : null}
 												bind:device={ws.device}
 												mobileLayout={false}
 												showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
@@ -4473,13 +4475,13 @@
 												deviceLink={ws.deviceLink}
 												cursors={stageCursors}
 												followSync={previewFollowSync}
-												emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-												emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+												emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
+												emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
 												path={ws.previewFocus.path}
 												onNavigate={ws.goToPage}
 												onReload={() => void reloadPreview()}
-												onRetry={() => void ws.runtime?.retry()}
-												onAskToFix={ws.askToFix}
+												onRetry={() => void ws.retrySandbox()}
+												onAskToFix={ws.sandboxOn ? ws.askToFix : undefined}
 												onUseDevice={ws.useDevice}
 												onPointerTrack={handlePreviewPointerTrack}
 												bind:frame={ws.previewFrame}

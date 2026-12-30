@@ -306,4 +306,57 @@ describe('the sandbox runtime', () => {
 		expect(listener).toBeNull();
 		runtime.stop();
 	});
+
+	it('re-checks status and wakes a cold sandbox when a running tab returns to the foreground', async () => {
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		hidden.mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.waitFor(() => expect(count('start', 'POST')).toBe(1));
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+		hidden.mockRestore();
+	});
+
+	it('wakes a stopped sandbox with retry=true on ensureAwake even after auto-restarts ran out', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		for (let i = 0; i < 3; i++) {
+			await goes(runtime, 'stopped');
+			if (i < 2) await goes(runtime, 'running');
+		}
+		expect(runtime.phase).toBe('stopped');
+		const before = requests.filter((r) => r.method === 'POST').length;
+		await runtime.ensureAwake();
+		const retryStarts = requests.filter((r) => r.method === 'POST' && r.path === 'start?retry=true');
+		expect(retryStarts.length).toBe(1);
+		expect(requests.filter((r) => r.method === 'POST').length).toBe(before + 1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('refreshes and wakes a stale running sandbox on ensureAwake', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		await runtime.ensureAwake();
+		expect(count('start', 'POST')).toBe(1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('sends retry=true when retry() is called', async () => {
+		status = { ...status, state: 'error', phase: 'error', preview_url: null, error: 'provider failed' };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		requests = [];
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null, error: null };
+		await runtime.retry();
+		expect(requests.some((r) => r.method === 'POST' && r.path === 'start?retry=true')).toBe(true);
+		runtime.stop();
+	});
 });

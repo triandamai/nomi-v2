@@ -138,6 +138,14 @@ fn decode<T>(what: &str, value: &str, parsed: Option<T>) -> Result<T, sqlx::Erro
 /// Postgres LISTEN/NOTIFY channel woken whenever a sandbox is requested, files change, or a command is queued.
 pub const SANDBOX_NOTIFY_CHANNEL: &str = "sandbox_events_channel";
 
+async fn notify_project(conn: &mut PgConnection, project_id: Uuid) {
+    let _ = sqlx::query("SELECT pg_notify($1, $2)")
+        .bind(SANDBOX_NOTIFY_CHANNEL)
+        .bind(project_id.to_string())
+        .execute(conn)
+        .await;
+}
+
 /// isn't delayed; a repeat call, an errored row and an in-flight row keeps its `retry_at`; the walk lease is `leased_until`, which these never touch.
 pub async fn want_running(conn: &mut PgConnection, project_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -149,11 +157,36 @@ pub async fn want_running(conn: &mut PgConnection, project_id: Uuid, provider: &
     .bind(provider)
     .execute(&mut *conn)
     .await?;
-    let _ = sqlx::query("SELECT pg_notify($1, $2)")
-        .bind(SANDBOX_NOTIFY_CHANNEL)
-        .bind(project_id.to_string())
-        .execute(&mut *conn)
-        .await;
+    notify_project(conn, project_id).await;
+    Ok(())
+}
+
+/// Explicit user-triggered wake/retry: clears cooldown or backoff on an errored row, flags a
+/// running row for immediate liveness/dev-server inspection without waiting for the restart gap,
+/// and notifies the sandbox worker.
+pub async fn wake_now(conn: &mut PgConnection, project_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO project_sandboxes (project_id, provider, desired, last_active_at) VALUES ($1, $2, 'running', now())
+         ON CONFLICT (project_id) DO UPDATE SET
+             desired = 'running',
+             updated_at = now(),
+             last_active_at = now(),
+             retry_at = NULL,
+             attempts = 0,
+             last_error = NULL,
+             state = CASE
+                 WHEN project_sandboxes.state = 'error' THEN
+                     CASE WHEN project_sandboxes.sandbox_id IS NOT NULL THEN 'stopped' ELSE 'none' END
+                 ELSE project_sandboxes.state
+             END,
+             alive_checked_at = CASE WHEN project_sandboxes.state = 'running' THEN NULL ELSE project_sandboxes.alive_checked_at END,
+             devserver_restarted_at = CASE WHEN project_sandboxes.state = 'running' THEN NULL ELSE project_sandboxes.devserver_restarted_at END",
+    )
+    .bind(project_id)
+    .bind(provider)
+    .execute(&mut *conn)
+    .await?;
+    notify_project(conn, project_id).await;
     Ok(())
 }
 
@@ -396,6 +429,30 @@ pub async fn alive_due(conn: &mut PgConnection, every_secs: f64, limit: i64, ext
         .collect())
 }
 
+pub async fn alive_due_urgent(conn: &mut PgConnection, limit: i64, extend_before_secs: f64, restart_gap_secs: f64) -> Result<Vec<AliveDue>, sqlx::Error> {
+    let rows: Vec<(Uuid, String, bool, bool, bool)> = sqlx::query_as(
+        "SELECT project_id, sandbox_id, preview_url IS NOT NULL,
+                (auto_stop_at IS NULL OR auto_stop_at < now() + make_interval(secs => $2))
+                    AND (auto_stop_retry_at IS NULL OR auto_stop_retry_at <= now()),
+                devserver_restarted_at IS NULL OR devserver_restarted_at < now() - make_interval(secs => $3)
+         FROM project_sandboxes
+         WHERE state = 'running' AND sandbox_id IS NOT NULL
+           AND (leased_until IS NULL OR leased_until <= now())
+           AND alive_checked_at IS NULL
+         ORDER BY updated_at
+         LIMIT $1",
+    )
+    .bind(limit)
+    .bind(extend_before_secs)
+    .bind(restart_gap_secs)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(project_id, sandbox_id, has_preview, extend_auto_stop, may_restart_dev_server)| AliveDue { project_id, sandbox_id, has_preview, extend_auto_stop, may_restart_dev_server })
+        .collect())
+}
+
 /// The provider will stop this sandbox by itself at `deadline` (as it reported, or as asked on
 /// create, resume or an extension): record it and forget any extension backoff, so the liveness
 /// pass extends it before it comes.
@@ -447,8 +504,11 @@ pub async fn dev_server_down(conn: &mut PgConnection, project_id: Uuid, sandbox_
     .bind(project_id)
     .bind(sandbox_id)
     .bind(reason)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if done.rows_affected() > 0 {
+        notify_project(conn, project_id).await;
+    }
     Ok(done.rows_affected() > 0)
 }
 
@@ -468,8 +528,11 @@ pub async fn mark_dead(conn: &mut PgConnection, project_id: Uuid, sandbox_id: &s
     )
     .bind(project_id)
     .bind(sandbox_id)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if done.rows_affected() > 0 {
+        notify_project(conn, project_id).await;
+    }
     Ok(done.rows_affected() > 0)
 }
 
@@ -650,11 +713,14 @@ pub async fn defer_because(conn: &mut PgConnection, project_id: Uuid, retry_at: 
 /// The app behind a running sandbox's preview didn't answer: the next liveness pass looks at it,
 /// unless one just did.
 pub async fn check_soon(conn: &mut PgConnection, project_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE project_sandboxes SET alive_checked_at = NULL WHERE project_id = $1 AND state = 'running' AND alive_checked_at < now() - make_interval(secs => $2)")
+    let done = sqlx::query("UPDATE project_sandboxes SET alive_checked_at = NULL WHERE project_id = $1 AND state = 'running' AND alive_checked_at < now() - make_interval(secs => $2)")
         .bind(project_id)
         .bind(CHECK_AGAIN_SECS)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+    if done.rows_affected() > 0 {
+        notify_project(conn, project_id).await;
+    }
     Ok(())
 }
 
