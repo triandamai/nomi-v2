@@ -289,3 +289,24 @@ async fn admin_can_transfer_project_to_another_org_and_filter_by_org(pool: PgPoo
     assert_eq!(status, StatusCode::OK, "{moved_back}");
     assert_eq!(moved_back["org_id"], org_a.to_string());
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_admin_opens_one_project(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("admin@projects.test").await;
+    let owner = app.person("budi@projects.test").await;
+    let (bakery, _) = app.project(&owner, "roti-pagi").await;
+    sandbox(&pool, bakery, "box-1", "running").await;
+    issue(&pool, bakery, 1, "Checkout button does nothing", "open").await;
+
+    let path = format!("/api/admin/projects/{bakery}");
+    assert_eq!(app.get(&path, &app.person("ani@projects.test").await).await.0, StatusCode::FORBIDDEN);
+    let (status, body) = app.get(&path, &admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], bakery.to_string());
+    assert_eq!(body["name"], "roti-pagi");
+    assert_eq!(body["owner_email"], "budi@projects.test");
+    assert_eq!(body["sandbox_phase"], "running");
+    assert_eq!((body["open_issues"].as_i64(), body["issues"].as_i64()), (Some(1), Some(1)));
+    assert_eq!(app.get(&format!("/api/admin/projects/{}", Uuid::new_v4()), &admin).await.0, StatusCode::NOT_FOUND);
+}

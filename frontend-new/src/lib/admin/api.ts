@@ -828,6 +828,8 @@ export type AdminJourneys = {
 // Observability (admin_logs.rs): what happened, newest first, a page at a time.
 export type LogFeed<Entry> = { entries: Entry[]; page: number; more: boolean };
 
+export type LogEntry = SandboxEntry | TurnEntry | BuildEntry | DeploymentEntry;
+
 export type SandboxEntry = {
 	id: number;
 	project_id: string;

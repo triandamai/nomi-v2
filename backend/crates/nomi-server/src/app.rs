@@ -1046,7 +1046,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/admin/projects/:id",
-            patch(crate::routes::admin_projects::update)
+            get(crate::routes::admin_projects::show)
+                .patch(crate::routes::admin_projects::update)
                 .delete(crate::routes::admin_projects::delete),
         )
         .route(

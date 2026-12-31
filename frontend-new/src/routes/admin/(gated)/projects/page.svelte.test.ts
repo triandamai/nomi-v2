@@ -26,6 +26,14 @@ afterEach(() => {
 });
 
 describe('admin projects page', () => {
+	it('opens a project on its own page from its name', async () => {
+		await render(ProjectsPage, {
+			props: { data: { access: { projects: 'view' }, query: '', projects: { ok: true, data: [sampleProject] } } as never, form: null },
+		});
+
+		await expect.element(page.getByRole('link', { name: 'Open roti-pagi' })).toHaveAttribute('href', '/admin/projects/p1');
+	});
+
 	it('hides Transfer button for projects:view staff', async () => {
 		await render(ProjectsPage, {
 			props: {

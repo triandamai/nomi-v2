@@ -1393,6 +1393,34 @@ const server = createServer((req, res) => {
 			],
 		});
 	}
+	if (isAdminToken && /^\/api\/admin\/projects(\?.*)?$/.test(req.url ?? '')) {
+		const row = (n, name, owner_email, workspace, sandbox_phase, open_issues, issues) => ({ id: `c1a1c2d4-0000-4000-8000-00000000000${n}`, org_id: 'o-kopi', name, owner_email, workspace, runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase, sandbox_records: 2, open_issues, issues });
+		return sendJson(res, 200, {
+			projects: [
+				row(1, 'Kasir Kopi', 'sari@kopikita.id', 'Kopi Kita', 'running', 1, 2),
+				row(2, 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan', 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', 'Batik Nusantara', 'stopped', 0, 0),
+			],
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]$/.test(req.url ?? '')) {
+		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to read the project' });
+		const id = req.url.split('/').pop();
+		const kasir = id.endsWith('1');
+		return sendJson(res, 200, {
+			id, org_id: 'o-kopi', name: kasir ? 'Kasir Kopi' : 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan',
+			owner_email: kasir ? 'sari@kopikita.id' : 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', workspace: kasir ? 'Kopi Kita' : 'Batik Nusantara',
+			runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase: 'running', sandbox_records: 2, open_issues: 1, issues: 2,
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]\/issues$/.test(req.url ?? '')) {
+		return sendJson(res, 200, {
+			project: { id: req.url.split('/')[4], name: 'Kasir Kopi' },
+			issues: [
+				{ number: 2, title: 'Struk tidak tercetak setelah bayar', kind: 'bug', severity: 'high', status: 'open', column_name: 'To do', created_at: '2026-12-28T08:00:00Z', updated_at: '2026-12-29T08:00:00Z', closed_at: null },
+				{ number: 1, title: 'Typo di menu minuman', kind: 'bug', severity: 'low', status: 'closed', column_name: 'Done', created_at: '2026-12-20T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', closed_at: '2026-12-21T08:00:00Z' },
+			],
+		});
+	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/logs/')) {
 		const asked = new URL(req.url, 'http://stub');
 		const answer = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -1427,7 +1455,8 @@ const server = createServer((req, res) => {
 		const q = asked.searchParams.get('q')?.toLowerCase();
 		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (entry.problems ?? []).some((each) => each.kind !== 'retried');
 		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.split('/').pop()] ?? []);
-		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
+		const project = asked.searchParams.get('project');
+		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (!project || entry.project_id === project) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
 		const page = Number(asked.searchParams.get('page') ?? '1');
 		return answer(200, { entries, page, more: page === 1 && entries.length > 3 });
 	}
