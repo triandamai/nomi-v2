@@ -16,7 +16,7 @@ Build layouts that hold from 320px phones to wide desktops without overlaps, squ
 - Align elements to a small set of shared edges; indent nested levels by one spacing step (`16px`). Avoid near-tangents (edges 1-3px apart): either align flush or separate by at least `8px`.
 - Keep visual order equal to DOM/reading order: lead with identifying content, trail with metadata and actions. Never reorder visually with `order` or `row-reverse`.
 - One primary action per view. Move 4+ secondary actions into a menu. Give every interactive control a clear surface, border, underline or toolbar zone so it never looks like plain text.
-- Separate adjacent bordered/filled controls by `8-12px`; separate borderless icon/text controls by `16-24px` between visible glyphs.
+- Separate adjacent bordered/filled controls by `8-12px`; separate borderless icon/text controls by `16-24px` between visible glyphs. Separate adjacent options with whitespace rather than vertical dividers.
 - Keep full-width mobile buttons inside page margins (`16px` inline) unless they sit in bottom sheet/nav chrome. Full-bleed media may touch viewport edges while text and controls stay inside margins and `env(safe-area-inset-*)` (with `viewport-fit=cover`).
 - Set `scroll-padding-top` equal to any sticky header's height so focused or anchored targets never land underneath it.
 - Hint at off-screen horizontal content by letting the next item peek `16-32px` past the scroll edge or showing an explicit disclosure cue.

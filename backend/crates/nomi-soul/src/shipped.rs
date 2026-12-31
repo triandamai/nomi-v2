@@ -49,6 +49,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "a969ea483cc250c12926c0dbfce0e56af9762f902cfd105d792d155ac074191f",
         "322b04a885f1519afcffc46fc4c3282af2ac71fdb0d00a4a2523eea97508f2d8",
         "5cc810693731dcac4deb74cf727f877bf591ef6de07e8f15bdc4942d51957153",
+        "b9004b3277c846366cd70f77dd090f1a989eabe56e1fb665395e02d48a5f8fb7",
     ]),
     ("agents/files", &[
         "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",
@@ -124,6 +125,8 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/design-critic", &[
         "f6632312b5942cecac39db1cc1ddfdee211795e6ea969246076c2d39ef3a7b89",
+        "657ff4d8771aad4ad841e2859d1d7493d6f556592b8a2970c8401f5ef2990324",
+        "c2252aac516f1e965de55d47e20706e544ad85caf66033fdb8cb4003a98c036e",
     ]),
     ("core/finish-the-task", &[
         "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",
