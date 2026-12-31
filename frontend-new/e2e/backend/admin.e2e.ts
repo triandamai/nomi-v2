@@ -363,7 +363,7 @@ test.describe('models, providers and embedding', () => {
 		await expect(page.getByText('use an https:// address')).toBeVisible();
 	});
 
-	test('a connected provider is renamed, runs a model, can’t go while it does, then is disconnected', async ({ page, context }) => {
+	test('a connected provider is renamed, runs a model, then is disconnected with that model', async ({ page, context }) => {
 		const admin = await platformAdmin();
 		const tag = Math.random().toString(36).slice(2, 8);
 		const label = `E2E endpoint ${tag}`;
@@ -392,15 +392,12 @@ test.describe('models, providers and embedding', () => {
 			await open(page, '/admin/models/providers');
 			await expect(page.getByRole('region', { name: renamed }).getByText(`Used by ${renamed} model`)).toBeVisible();
 			await page.getByRole('region', { name: renamed }).getByRole('button', { name: 'Disconnect' }).click();
-			await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
-			await expect(page.getByText(`Still used by ${renamed} model. Move or delete those models first.`)).toBeVisible();
-
-			await deleteAdminModel(model.id);
-			await open(page, '/admin/models/providers');
-			await page.getByRole('region', { name: renamed }).getByRole('button', { name: 'Disconnect' }).click();
-			await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+			const confirm = page.getByRole('dialog');
+			await expect(confirm.getByText(`Its key is forgotten, and the models on it are deleted: ${renamed} model.`)).toBeVisible();
+			await confirm.getByRole('button', { name: 'Disconnect' }).click();
 			await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
 			await expect(page.getByRole('region', { name: renamed })).toHaveCount(0);
+			expect((await models(admin)).some((one) => one.id === model.id)).toBe(false);
 		} finally {
 			const left = (await models(admin)).find((one) => one.label === `${renamed} model`);
 			if (left) await deleteAdminModel(left.id);
