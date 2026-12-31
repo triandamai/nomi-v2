@@ -255,14 +255,82 @@ async fn admins_connect_providers_for_everyone_and_add_their_models(pool: PgPool
     assert_eq!(created["provider"], "openai");
     assert_eq!(created["api_key_masked"], "");
 
-    let (status, body, _) = request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
-    assert_eq!((status, body["error"].as_str(), body["models"].clone()), (StatusCode::CONFLICT, Some("in_use"), json!(["GPT-5"])));
     let (_, list, _) = request(router.clone(), "GET", "/api/admin/settings/llm/connections", Value::Null, Some(&admin)).await;
     assert_eq!(list["connections"][0]["models_in_use"], json!(["GPT-5"]));
 
     // People see where the model runs by name, not the client Nomi uses for it.
-    let (_, offered, _) = request(router, "GET", "/api/llm/models", Value::Null, Some(&person)).await;
+    let (_, offered, _) = request(router.clone(), "GET", "/api/llm/models", Value::Null, Some(&person)).await;
     assert_eq!(offered["admin_models"][0]["provider_label"], "OpenAI");
+
+    // Disconnecting a provider its models still run on takes those models with it, the default too.
+    let (status, _, text) = request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{text}");
+    let (_, list, _) = request(router.clone(), "GET", "/api/admin/settings/llm/connections", Value::Null, Some(&admin)).await;
+    assert!(list["connections"].as_array().unwrap().is_empty());
+    let (_, models, _) = request(router, "GET", "/api/admin/settings/llm/models", Value::Null, Some(&admin)).await;
+    assert_eq!(models, json!([]));
+}
+
+/// A provider speaking OpenAI's API that lists an embedding model, for these keys only.
+async fn openai_embeddings(keys: &[&str]) -> MockServer {
+    let server = MockServer::start().await;
+    for key in keys {
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .and(header("authorization", format!("Bearer {key}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": "gpt-5" }, { "id": "text-embedding-3-small" }] })))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn embedding_runs_on_a_provider_already_connected(pool: PgPool) {
+    let provider = openai_embeddings(&["sk-shared", "sk-rotated"]).await;
+    let router = build_router(test_state(pool.clone()));
+    let admin = sign_up_admin(router.clone(), &pool, "admin@example.com").await;
+    let connect = json!({ "provider_id": "openai", "api_key": "sk-shared", "base_url": provider.uri() });
+    let (_, connection, _) = request(router.clone(), "POST", "/api/admin/settings/llm/connections", connect, Some(&admin)).await;
+    let id = connection["id"].as_str().unwrap();
+
+    // Its models are found with the connection's own key: nothing is typed again.
+    let (status, found, text) = request(router.clone(), "POST", "/api/admin/settings/embedding/fetch-models", json!({ "connection_id": id }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(found["models"], json!([{ "id": "text-embedding-3-small", "label": null }]));
+
+    let save = json!({ "connection_id": id, "model_id": "text-embedding-3-small" });
+    let (status, saved, text) = request(router.clone(), "PUT", "/api/admin/settings/embedding", save, Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!((saved["provider"].as_str(), saved["connection_id"].as_str(), saved["connection_label"].as_str()), (Some("openai"), Some(id), Some("OpenAI")));
+    let (_, read, _) = request(router.clone(), "GET", "/api/admin/settings/embedding", Value::Null, Some(&admin)).await;
+    assert_eq!((read["connection_id"].as_str(), read["model_id"].as_str()), (Some(id), Some("text-embedding-3-small")));
+
+    // A key changed on the provider is the key embedding uses.
+    let (status, _, text) = request(router.clone(), "PUT", &format!("/api/admin/settings/llm/connections/{id}"), json!({ "api_key": "sk-rotated" }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let config = nomi_server::bootstrap::stored_embedding_config(&pool, &nomi_test_support::TEST_SETTINGS_KEY).await.unwrap();
+    assert_eq!((config.api_key.as_str(), config.base_url.as_deref(), config.model_id.as_str()), ("sk-rotated", Some(provider.uri().as_str()), "text-embedding-3-small"));
+
+    // Disconnected, embedding keeps the last key it had rather than stopping.
+    request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
+    let (_, read, _) = request(router, "GET", "/api/admin/settings/embedding", Value::Null, Some(&admin)).await;
+    assert_eq!((read["connection_id"].clone(), read["provider"].as_str()), (Value::Null, Some("openai")));
+    let config = nomi_server::bootstrap::stored_embedding_config(&pool, &nomi_test_support::TEST_SETTINGS_KEY).await.unwrap();
+    assert_eq!(config.api_key, "sk-rotated");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn embedding_refuses_a_provider_that_cannot_embed(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin = sign_up_admin(router.clone(), &pool, "admin@example.com").await;
+    sqlx::query("INSERT INTO llm_provider_connections (provider_id, label, kind, auth_type) VALUES ('deepseek', 'DeepSeek', 'deepseek', 'api_key')").execute(&pool).await.unwrap();
+    let (id,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM llm_provider_connections").fetch_one(&pool).await.unwrap();
+    let save = json!({ "connection_id": id, "model_id": "embed" });
+    let (status, _, text) = request(router.clone(), "PUT", "/api/admin/settings/embedding", save, Some(&admin)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    let (status, _, _) = request(router, "PUT", "/api/admin/settings/embedding", json!({ "connection_id": uuid::Uuid::new_v4(), "model_id": "embed" }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -277,7 +277,7 @@ export type Connection = {
 
 export type FetchedModel = { id: string; label: string | null };
 
-export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string };
+export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string; connection_id?: string | null; connection_label?: string | null };
 
 // Tools (tools.rs) -------------------------------------------------------------------------------
 

@@ -15,11 +15,13 @@ pub struct ProviderSettingsRow {
     pub model_id: String,
     pub api_key_encrypted: Vec<u8>,
     pub base_url: Option<String>,
+    /// The provider connection it runs on, when it was set up from one.
+    pub connection_id: Option<Uuid>,
 }
 
 pub async fn get_settings(pool: &PgPool, setting_type: &str) -> Result<Option<ProviderSettingsRow>, sqlx::Error> {
     sqlx::query_as::<_, ProviderSettingsRow>(
-        "SELECT setting_type, provider, model_id, api_key_encrypted, base_url \
+        "SELECT setting_type, provider, model_id, api_key_encrypted, base_url, connection_id \
          FROM provider_settings WHERE setting_type = $1",
     )
     .bind(setting_type)
@@ -33,15 +35,16 @@ pub struct UpsertInput<'a> {
     pub model_id: &'a str,
     pub api_key_encrypted: Vec<u8>,
     pub base_url: Option<&'a str>,
+    pub connection_id: Option<Uuid>,
     pub updated_by: Uuid,
 }
 
 pub async fn upsert_settings(pool: &PgPool, input: UpsertInput<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO provider_settings (setting_type, provider, model_id, api_key_encrypted, base_url, updated_by) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO provider_settings (setting_type, provider, model_id, api_key_encrypted, base_url, updated_by, connection_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
          ON CONFLICT (setting_type) DO UPDATE SET \
-         provider = $2, model_id = $3, api_key_encrypted = $4, base_url = $5, updated_by = $6, updated_at = now()",
+         provider = $2, model_id = $3, api_key_encrypted = $4, base_url = $5, updated_by = $6, connection_id = $7, updated_at = now()",
     )
     .bind(input.setting_type)
     .bind(input.provider)
@@ -49,6 +52,7 @@ pub async fn upsert_settings(pool: &PgPool, input: UpsertInput<'_>) -> Result<()
     .bind(input.api_key_encrypted)
     .bind(input.base_url)
     .bind(input.updated_by)
+    .bind(input.connection_id)
     .execute(pool)
     .await?;
     Ok(())

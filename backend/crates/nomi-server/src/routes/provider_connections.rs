@@ -351,7 +351,6 @@ async fn update(state: &AppState, scope: Scope, by: Uuid, id: Uuid, req: UpdateC
 async fn disconnect(state: &AppState, scope: Scope, id: Uuid) -> Result<StatusCode, RouteError> {
     connections::delete_connection(&state.pool, scope, id).await.map_err(|e| match e {
         connections::DeleteConnectionError::NotFound => error(StatusCode::NOT_FOUND, "not_found", None),
-        connections::DeleteConnectionError::InUse(models) => (StatusCode::CONFLICT, Json(json!({ "error": "in_use", "models": models }))),
         connections::DeleteConnectionError::Database(e) => server_error("failed to remove a provider", e),
     })?;
     Ok(StatusCode::NO_CONTENT)

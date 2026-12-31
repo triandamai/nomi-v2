@@ -1260,6 +1260,7 @@ const server = createServer((req, res) => {
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
+						'nomi:admin:models:[view,write,manage]',
 					],
 				}),
 			);
@@ -1420,6 +1421,23 @@ const server = createServer((req, res) => {
 				{ number: 1, title: 'Typo di menu minuman', kind: 'bug', severity: 'low', status: 'closed', column_name: 'Done', created_at: '2026-12-20T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', closed_at: '2026-12-21T08:00:00Z' },
 			],
 		});
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
+		if (req.method === 'DELETE') return res.writeHead(204).end();
+		const model = (id, label, model_id, over) => ({ id, label, provider: 'openai', model_id, base_url: null, is_default: false, api_key_masked: '', connection_id: 'conn-openai', connection_label: 'OpenAI', input_usd_per_mtok: 0.3, output_usd_per_mtok: 2.5, cached_input_usd_per_mtok: null, is_files_model: false, is_coding_model: false, is_design_model: false, is_design_pictures_model: false, media_inputs: null, media_support: ['image'], enabled: true, ...over });
+		return sendJson(res, 200, [
+			model('m-flash', 'DeepSeek V4.1 Flash', 'deepseek-v4.1-flash', { is_default: true, provider: 'deepseek', connection_id: 'conn-deepseek', connection_label: 'DeepSeek', media_support: [] }),
+			model('m-gpt', 'GPT-5 mini', 'gpt-5-mini', { is_files_model: true }),
+			model('m-old', 'GPT-4o', 'gpt-4o', { enabled: false }),
+		]);
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/connections')) {
+		const connection = (id, provider_id, label, kind, models_in_use) => ({ id, provider_id, label, kind, auth_type: 'api_key', base_url: null, header_names: [], api_key_masked: '...9f2c', created_at: '2026-12-01T08:00:00Z', models_in_use });
+		return sendJson(res, 200, { connections: [connection('conn-deepseek', 'deepseek', 'DeepSeek', 'deepseek', ['DeepSeek V4.1 Flash']), connection('conn-openai', 'openai', 'OpenAI', 'openai', ['GPT-5 mini', 'GPT-4o'])] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/embedding')) {
+		if (req.method === 'PUT') return sendJson(res, 200, { provider: 'openai', model_id: 'text-embedding-3-small', base_url: null, api_key_masked: '...9f2c', connection_id: 'conn-openai', connection_label: 'OpenAI' });
+		return sendJson(res, 404, { error: 'settings not configured' });
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/logs/')) {
 		const asked = new URL(req.url, 'http://stub');

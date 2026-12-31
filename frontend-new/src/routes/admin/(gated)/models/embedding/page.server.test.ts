@@ -41,4 +41,26 @@ describe('embedding', () => {
 		expect(await actions.findModels(finding)).toMatchObject({ action: 'findModels', ok: true, data: { models: [{ id: 'text-embedding-3-large' }] } });
 		expect(api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/admin/settings/embedding/fetch-models', body: { provider: 'openai', api_key: null, base_url: null } });
 	});
+
+	it('saves it on a provider already connected, with no key typed again', async () => {
+		const { api, event: saving } = event({ source: 'connection', connection_id: 'c1', model_id: 'text-embedding-3-small', provider: 'openai', api_key: 'typed-before' });
+		expect(await actions.save(saving)).toMatchObject({ action: 'save', ok: true });
+		expect(api.calls[0]).toMatchObject({ method: 'PUT', url: 'http://api.test/api/admin/settings/embedding' });
+		expect(api.calls[0].body).toEqual({ connection_id: 'c1', model_id: 'text-embedding-3-small' });
+	});
+
+	it('finds a connected provider’s embedding models with its own key', async () => {
+		const { api, event: finding } = event({ source: 'connection', connection_id: 'c1' }, () => json({ models: [] }));
+		expect(await actions.findModels(finding)).toMatchObject({ action: 'findModels', ok: true });
+		expect(api.calls[0].body).toEqual({ connection_id: 'c1' });
+	});
+
+	it('asks for a connected provider when that is where it runs', async () => {
+		for (const action of [actions.save, actions.findModels]) {
+			const { api, event: refused } = event({ source: 'connection', connection_id: '', model_id: 'v3' });
+			expect(await action(refused)).toMatchObject({ status: 400 });
+			expect(api.calls).toEqual([]);
+		}
+	});
 });
+
