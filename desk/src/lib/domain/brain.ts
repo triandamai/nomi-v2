@@ -226,7 +226,7 @@ export const CREW_ROSTER: CrewMemberDoc[] = [
 		bgVar: '--crew-koda-bg',
 		inkVar: '--crew-koda-ink',
 		role: 'Background full-stack software engineer writing code, migrations, and deploys.',
-		capabilities: ['Runs in background (up to 60 tool turns)', 'File read/write/edit/search tools', 'run_command (Boat / Nirvana sandbox or WebContainer)', 'Relay migrations, Deno functions, and typed SDK wiring', 'publish_project'],
+		capabilities: ['Runs in background (up to 60 tool turns)', 'File read/write/edit/search tools', 'run_command (Boat / Fly sandbox or WebContainer)', 'Relay migrations, Deno functions, and typed SDK wiring', 'publish_project'],
 		approvalPolicy: 'publish_project requires explicit user approval.',
 	},
 	{
@@ -340,7 +340,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 			'nomi-app hosts both nomi-orchestrator and standalone worker binaries; nomi-worker owns 14 background loops via spawn_all.',
 			'nomi-tool + 12 modular nomi-tools-* crates power built-in and dynamic crew capabilities via ToolCatalog.',
 			'nomi-render exports Sora decks (PDF, pure-Rust OOXML PPTX) and HTML videos (MP4) using on-demand headless Chromium + ffmpeg.',
-			'nomi-sandbox abstracts remote execution across BoatProvider (boat.dev) and NirvanaProvider (api.nirvanalabs.io/v1) with admin runtime switching.',
+			'nomi-sandbox abstracts remote execution across BoatProvider (boat.dev) and FlySpritesProvider (Fly.io Sprites) with admin runtime switching.',
 			'nomi-payment handles Xendit and DOKU hosted checkouts; nomi-storage uses Biznet NEO S3 in West Java.',
 		],
 	},
@@ -766,7 +766,7 @@ Read CLAUDE.md and AGENTS.md on origin/main (baseline v0.1.38 / staging/0.1.39),
 
 Core facts:
 - Product promise: "A serious tool, and your work belongs to you." Positioned like Linear / Vercel / Railway for Indonesian builders, freelancers, UMKM owners, and non-coders.
-- Monorepo workspaces: backend/ (48 Rust 1.99.1 crates: nomi-server, nomi-worker, 12 crew agents, 12 nomi-tools-* crates, nomi-render, nomi-sandbox [Boat + Nirvana]), frontend-new/ (SvelteKit 2 / Svelte 5 / Tailwind v4 rebuilt 1:1 from Nomi.pen), relay/ (multi-tenant & per-project BaaS + Deno functions + npm SDK/CLI), desk/ (internal team portal at portal.nomi.build), native/ (KMP Android/iOS/Desktop + Rust nomi-sdk).
+- Monorepo workspaces: backend/ (48 Rust 1.99.1 crates: nomi-server, nomi-worker, 12 crew agents, 12 nomi-tools-* crates, nomi-render, nomi-sandbox [Boat + Fly]), frontend-new/ (SvelteKit 2 / Svelte 5 / Tailwind v4 rebuilt 1:1 from Nomi.pen), relay/ (multi-tenant & per-project BaaS + Deno functions + npm SDK/CLI), desk/ (internal team portal at portal.nomi.build), native/ (KMP Android/iOS/Desktop + Rust nomi-sdk).
 - Crew: Nomi, Supervisor, Rena, Sora (UI previews + decks + HTML videos), Koda, Iris, Maya, Dana, Kala, Tara, Raga, Personality, plus custom Personal/Dynamic crew (soul.md + SKILL.md).
 - Non-negotiable rules:
   1. Never hallucinate or leave placeholders; confirm unknowns explicitly.

@@ -2,7 +2,6 @@
 //!
 //! - `WebContainerInteractor`: browser-hosted WebContainer (re-exported from `nomi-agent-coding`).
 //! - `BoatCodeInteractor`: server-side Linux sandbox on Boat (`boat.dev`).
-//! - `NirvanaCodeInteractor`: server-side Linux sandbox on Nirvana.
 //! - `RoutingCodeInteractor`: dynamically routes every operation to the project's active
 //!   environment (admin backend switch, rollout/allowance availability, project runtime, and
 //!   browser runner presence), keeping canonical project files shared across all three so
@@ -42,7 +41,7 @@ const TEST_MINUTES: u32 = 1_000_000;
 const TEST_STARTS: u32 = 1_000;
 
 /// Minimal, provider-agnostic runtime note shared by all remote sandbox interactors
-/// (Boat, Nirvana, and future backends) so Koda never needs provider-specific instructions.
+/// (Boat, Fly, and future backends) so Koda never needs provider-specific instructions.
 const REMOTE_SANDBOX_GUIDE_NOTE: &str =
     "This workspace runs in a managed remote sandbox with automatic file sync, a managed dev server \
      (port 5173), and headless command execution. Your file, command, dev-mode, and preview tools \
@@ -68,13 +67,12 @@ pub fn select_environment_kind(
     }
     match config.map(|c| &c.backend) {
         Some(SandboxBackend::Boat) => CodeEnvironmentKind::BoatSandbox,
-        Some(SandboxBackend::Nirvana { .. }) => CodeEnvironmentKind::NirvanaSandbox,
         Some(SandboxBackend::Fly { .. }) => CodeEnvironmentKind::FlySandbox,
         None => CodeEnvironmentKind::WebContainer,
     }
 }
 
-/// Shared engine backing server-side sandbox interactors (Boat, Nirvana, and future
+/// Shared engine backing server-side sandbox interactors (Boat, Fly, and future
 /// `SandboxProvider` backends).
 #[derive(Clone)]
 pub struct RemoteSandboxInteractor {
@@ -511,92 +509,6 @@ impl AgentCodeInteractor for BoatCodeInteractor {
     }
 }
 
-/// `AgentCodeInteractor` wrapping Nomi's Nirvana sandbox infrastructure.
-#[derive(Clone)]
-pub struct NirvanaCodeInteractor {
-    inner: RemoteSandboxInteractor,
-}
-
-impl NirvanaCodeInteractor {
-    pub fn new(pool: PgPool, storage: ProjectStore) -> Self {
-        Self::from_workspace(ProjectWorkspaceStore::new(pool, storage))
-    }
-
-    pub fn from_workspace(workspace: ProjectWorkspaceStore) -> Self {
-        Self {
-            inner: RemoteSandboxInteractor::new(
-                CodeEnvironmentKind::NirvanaSandbox,
-                "nirvana",
-                workspace,
-            ),
-        }
-    }
-
-    pub fn shared(pool: PgPool, storage: ProjectStore) -> SharedCodeInteractor {
-        Arc::new(Self::new(pool, storage))
-    }
-
-    pub fn with_config(mut self, config: SandboxConfig) -> Self {
-        self.inner = self.inner.with_config(config);
-        self
-    }
-
-    pub fn with_timing(mut self, poll: Duration, wait_cap: Option<Duration>) -> Self {
-        self.inner = self.inner.with_timing(poll, wait_cap);
-        self
-    }
-}
-
-#[async_trait]
-impl AgentCodeInteractor for NirvanaCodeInteractor {
-    async fn environment_kind(&self, project_id: Uuid) -> CodeEnvironmentKind {
-        self.inner.environment_kind(project_id).await
-    }
-    async fn capabilities(&self, project_id: Uuid) -> CodeCapabilities {
-        self.inner.capabilities(project_id).await
-    }
-    async fn agent_guide_note(&self, project_id: Uuid) -> Option<String> {
-        self.inner.agent_guide_note(project_id).await
-    }
-    async fn list_files(&self, ctx: CodeContext) -> Result<FileListing, String> {
-        self.inner.list_files(ctx).await
-    }
-    async fn read_file(&self, ctx: CodeContext, path: &str) -> Result<ReadFileResult, String> {
-        self.inner.read_file(ctx, path).await
-    }
-    async fn search_files(&self, ctx: CodeContext, req: SearchFilesRequest) -> Result<SearchFilesResult, String> {
-        self.inner.search_files(ctx, req).await
-    }
-    async fn write_file(&self, ctx: CodeContext, path: &str, content: &str) -> Result<FileWriteResult, String> {
-        self.inner.write_file(ctx, path, content).await
-    }
-    async fn write_files(&self, ctx: CodeContext, files: Vec<FileWriteSpec>) -> Result<Vec<FileWriteResult>, String> {
-        self.inner.write_files(ctx, files).await
-    }
-    async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
-        self.inner.edit_file(ctx, req).await
-    }
-
-    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
-        self.inner.change_files(ctx, changes).await
-    }
-    async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
-        self.inner.delete_file(ctx, path).await
-    }
-    async fn add_attachment(&self, ctx: CodeContext, req: AttachmentAddRequest) -> Result<AttachmentAddResult, String> {
-        self.inner.add_attachment(ctx, req).await
-    }
-    async fn run_command(&self, ctx: CodeContext, req: CommandRequest) -> Result<CommandStatus, String> {
-        self.inner.run_command(ctx, req).await
-    }
-    async fn ensure_dev_mode(&self, ctx: CodeContext, timeout: Duration) -> Result<DevModeStatus, String> {
-        self.inner.ensure_dev_mode(ctx, timeout).await
-    }
-    async fn get_preview_url(&self, ctx: CodeContext) -> Result<PreviewInfo, String> {
-        self.inner.get_preview_url(ctx).await
-    }
-}
-
 /// `AgentCodeInteractor` backed by a Fly.io Sprites sandbox (`FlySpritesProvider`).
 #[derive(Clone)]
 pub struct FlyCodeInteractor {
@@ -701,10 +613,9 @@ impl AgentCodeInteractor for FlyCodeInteractor {
 }
 
 /// Dynamic `AgentCodeInteractor` that dispatches each operation to the project's currently
-/// active runtime (`WebContainerInteractor`, `BoatCodeInteractor`, `NirvanaCodeInteractor`, or
-/// `FlyCodeInteractor`).
+/// active runtime (`WebContainerInteractor`, `BoatCodeInteractor` or `FlyCodeInteractor`).
 ///
-/// Whenever an admin switches sandbox provider (Boat ↔ Nirvana ↔ Fly ↔ Off) or a user switches
+/// Whenever an admin switches sandbox provider (Boat ↔ Fly ↔ Off) or a user switches
 /// their project between Browser and Sandbox, the very next call routes cleanly to the new
 /// runtime over the same canonical project files without Koda noticing or relearning anything.
 #[derive(Clone)]
@@ -712,7 +623,6 @@ pub struct RoutingCodeInteractor {
     pool: PgPool,
     webcontainer: WebContainerInteractor,
     boat: BoatCodeInteractor,
-    nirvana: NirvanaCodeInteractor,
     fly: FlyCodeInteractor,
     pages: AppPages,
     config_override: Option<SandboxConfig>,
@@ -726,7 +636,6 @@ impl RoutingCodeInteractor {
             pool,
             webcontainer: WebContainerInteractor::from_workspace(workspace.clone()),
             boat: BoatCodeInteractor::from_workspace(workspace.clone()),
-            nirvana: NirvanaCodeInteractor::from_workspace(workspace.clone()),
             fly: FlyCodeInteractor::from_workspace(workspace),
             config_override: None,
         }
@@ -738,7 +647,6 @@ impl RoutingCodeInteractor {
 
     pub fn with_config(mut self, config: SandboxConfig) -> Self {
         self.boat = self.boat.with_config(config.clone());
-        self.nirvana = self.nirvana.with_config(config.clone());
         self.fly = self.fly.with_config(config.clone());
         self.config_override = Some(config);
         self
@@ -767,7 +675,6 @@ impl RoutingCodeInteractor {
             warm_min: 1,
         };
         self.boat = self.boat.with_config(config.clone()).with_timing(poll, Some(cap));
-        self.nirvana = self.nirvana.with_config(config.clone()).with_timing(poll, Some(cap));
         self.fly = self.fly.with_config(config.clone()).with_timing(poll, Some(cap));
         self.config_override = Some(config);
         self
@@ -806,7 +713,6 @@ impl RoutingCodeInteractor {
     fn target_for(&self, kind: CodeEnvironmentKind) -> &dyn AgentCodeInteractor {
         match kind {
             CodeEnvironmentKind::BoatSandbox => &self.boat,
-            CodeEnvironmentKind::NirvanaSandbox => &self.nirvana,
             CodeEnvironmentKind::FlySandbox => &self.fly,
             CodeEnvironmentKind::WebContainer | CodeEnvironmentKind::Custom(_) => &self.webcontainer,
         }
@@ -948,17 +854,15 @@ mod tests {
     }
 
     #[test]
-    fn routes_between_webcontainer_boat_nirvana_and_fly_based_on_admin_and_project_state() {
+    fn routes_between_webcontainer_boat_and_fly_based_on_admin_and_project_state() {
         let boat = cfg(SandboxBackend::Boat);
-        let nirvana = cfg(SandboxBackend::Nirvana { vm_id: "vm-1".into(), image: "node:22".into() });
         let fly = cfg(SandboxBackend::Fly { image: None });
 
         // Sandbox disabled -> always WebContainer.
         assert_eq!(select_environment_kind(None, Some(RUNTIME_SANDBOX), true, false), CodeEnvironmentKind::WebContainer);
 
-        // Project explicitly set to browser -> WebContainer even if Boat, Nirvana, or Fly is enabled.
+        // Project explicitly set to browser -> WebContainer even if Boat or Fly is enabled.
         assert_eq!(select_environment_kind(Some(&boat), Some(RUNTIME_BROWSER), true, false), CodeEnvironmentKind::WebContainer);
-        assert_eq!(select_environment_kind(Some(&nirvana), Some(RUNTIME_BROWSER), true, false), CodeEnvironmentKind::WebContainer);
         assert_eq!(select_environment_kind(Some(&fly), Some(RUNTIME_BROWSER), true, false), CodeEnvironmentKind::WebContainer);
 
         // Sandbox unavailable (quota / rollout / cooldown) -> falls back to WebContainer.
@@ -970,37 +874,30 @@ mod tests {
         // Admin selects Boat -> BoatSandbox.
         assert_eq!(select_environment_kind(Some(&boat), Some(RUNTIME_SANDBOX), true, false), CodeEnvironmentKind::BoatSandbox);
 
-        // Admin switches to Nirvana -> NirvanaSandbox immediately.
-        assert_eq!(select_environment_kind(Some(&nirvana), Some(RUNTIME_SANDBOX), true, false), CodeEnvironmentKind::NirvanaSandbox);
-
         // Admin switches to Fly.io Sprites -> FlySandbox immediately.
         assert_eq!(select_environment_kind(Some(&fly), Some(RUNTIME_SANDBOX), true, false), CodeEnvironmentKind::FlySandbox);
     }
 
     #[tokio::test]
-    async fn boat_nirvana_and_fly_interactors_expose_identical_capabilities_and_guide_note() {
+    async fn boat_and_fly_interactors_expose_identical_capabilities_and_guide_note() {
         let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://localhost/unused").unwrap();
         let storage = ProjectStore::at(std::env::temp_dir());
         let project_id = Uuid::new_v4();
 
         let webcontainer = WebContainerInteractor::new(pool.clone(), storage.clone());
         let boat = BoatCodeInteractor::new(pool.clone(), storage.clone());
-        let nirvana = NirvanaCodeInteractor::new(pool.clone(), storage.clone());
         let fly = FlyCodeInteractor::new(pool, storage);
 
         assert_eq!(webcontainer.environment_kind(project_id).await, CodeEnvironmentKind::WebContainer);
         assert_eq!(boat.environment_kind(project_id).await, CodeEnvironmentKind::BoatSandbox);
-        assert_eq!(nirvana.environment_kind(project_id).await, CodeEnvironmentKind::NirvanaSandbox);
         assert_eq!(fly.environment_kind(project_id).await, CodeEnvironmentKind::FlySandbox);
 
         assert!(!webcontainer.capabilities(project_id).await.headless);
-        assert_eq!(boat.capabilities(project_id).await, nirvana.capabilities(project_id).await);
         assert_eq!(boat.capabilities(project_id).await, fly.capabilities(project_id).await);
         assert!(boat.capabilities(project_id).await.headless);
         assert!(boat.capabilities(project_id).await.has_remote_preview_url);
 
-        // Koda gets the exact same infra-agnostic guidance on Boat, Nirvana, and Fly.
-        assert_eq!(boat.agent_guide_note(project_id).await, nirvana.agent_guide_note(project_id).await);
+        // Koda gets the exact same infra-agnostic guidance on Boat and Fly.
         assert_eq!(boat.agent_guide_note(project_id).await, fly.agent_guide_note(project_id).await);
         let note = boat.agent_guide_note(project_id).await.unwrap();
         let lower = note.to_lowercase();

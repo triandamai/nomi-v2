@@ -73,7 +73,7 @@ encoded copy would not be caught. It opens that app's development data only. Fly
 command in the workspace's `/tmp`, so a checkpoint contains it too.
 
 Apps made before this keep the database inside the app while previewing: their code checks
-`NOMI_PREVIEW` first. Boat, Nirvana and browser previews are unchanged.
+`NOMI_PREVIEW` first. Boat and browser previews are unchanged.
 
 ### Differences from the brief
 
@@ -124,7 +124,7 @@ has a host of its own, `<project id without dashes><PREVIEW_HOST_SUFFIX>`:
 
 1. `GET /api/projects/:id/sandbox` gives a member a `preview_grant` for a private (Fly) workspace:
    signed, for that project and person, good for 6 to 12 hours, the same one for hours at a time so
-   the frame doesn't reload. Boat and Nirvana previews keep their own address.
+   the frame doesn't reload. Boat previews keep their own address.
 2. The frontend server turns it into `https://<host>/__nomi/open?grant=…`, which swaps it for a
    cookie the app can't read. The Worker (`cloudflare/proxy.js`) and `server.js` share
    `ws-proxy/preview-host.js` for this.
@@ -204,7 +204,7 @@ return success only after the API's completion frame, and verify an existing che
 treating a retry as success. Admin → Configuration → Sandbox now requires a saved Fly egress domain
 allowlist before Fly can create or resume workspaces. The existing `SandboxManager` passes HTTPS
 domain rules to the provider before creation and reapplies them before resume; missing policy keeps
-provider credentials available only for stop-only cleanup. Boat and Nirvana retain their existing
+provider credentials available only for stop-only cleanup. Boat retains its existing
 create/resume path. Fly rate-limit responses preserve `Retry-After`.
 When the worker loads a new Fly policy, it sweeps running Sprites under the existing workspace
 lease and applies the policy in bounded batches. Leased rows are retried on later worker ticks.
@@ -286,10 +286,10 @@ particular:
 - Keep the existing `shipyard`, `cloudflare`, and `fly` behavior for current projects. App Builder
   can select Cloud Run for its own deployment lifecycle; this audit does not recommend migrating
   existing projects or changing the platform's default provider.
-- **Do not use Nirvana in the App Builder path.** Development workspaces use Fly.io Sprites 2;
-  production builds/deployments use the separate immutable OCI/Artifact Registry and Cloud Run
-  path. Keep any existing Nirvana support for unrelated or legacy platform workflows unchanged;
-  do not expose Nirvana as an App Builder provider choice.
+- **Nirvana is retired.** Development workspaces use Fly.io Sprites 2; production
+  builds/deployments use the separate immutable OCI/Artifact Registry and Cloud Run path. Nirvana
+  is no longer a sandbox provider or build runner anywhere (migration `0249` drops its saved
+  settings).
 - Make App Builder operations configurable through the existing **Admin → Configuration** and
   admin scaffold surfaces. The architecture's provider choices remain fixed; admins configure
   credentials, resource policies, rollout, limits, and supported template activation rather than
@@ -365,8 +365,7 @@ second bus.
   and Cloudflare fields. `project_secrets` stores secret names while values are held outside
   Nomi's source/model path. Extend the existing Admin → Configuration sections for App Builder
   settings and add a Cloud Run/Secret Manager reference path; never pass platform or production
-  credentials to agent tools. Keep Nirvana fields that belong to existing non-App-Builder
-  workflows, but do not include Nirvana in the App Builder settings or provider choices. |
+  credentials to agent tools. Nirvana's fields are gone from every section. |
 | Agent execution and tool registration | **EXISTING** | `nomi-agent-core::ToolCatalog`, Koda's
   `TOOL_NAMES`, `CodingAgent::execute_tool`, and existing code-interactor traits own tool
   discovery and execution. No separate orchestration runtime is required. |
@@ -589,9 +588,8 @@ registered PostgreSQL connection; it must not call undocumented provisioning end
 Google Cloud and Cloudflare, checks should verify the configured APIs/permissions without deploying
 or mutating an application.
 
-Keep legacy settings that mention Nirvana for existing non-App-Builder workflows. Do not route
-App Builder workspaces or production builds through Nirvana, add Nirvana to the new App Builder
-settings, or remove/change the existing legacy provider behavior as part of this work.
+Nirvana has been removed as a provider and build runner; a saved choice of it falls back to the
+default (Boat).
 
 ## Command/event integration
 

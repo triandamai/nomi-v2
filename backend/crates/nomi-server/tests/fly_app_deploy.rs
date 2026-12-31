@@ -412,7 +412,7 @@ async fn publishes_serves_artifact_rolls_back_syncs_secrets_and_deletes_app_on_f
             "values": {
                 "primary": "shipyard",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "fly_enabled": "off",
                 "shipyard_enabled": "on",
                 "shipyard_builder_url": builder_server.uri(),
@@ -716,7 +716,7 @@ async fn records_compile_failure_cleanly_on_fly_publish(pool: PgPool) {
             "values": {
                 "primary": "shipyard",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "fly_enabled": "off",
                 "shipyard_enabled": "on",
                 "shipyard_builder_url": builder_server.uri(),
@@ -787,7 +787,7 @@ async fn a_publish_records_the_image_the_registry_holds(pool: PgPool) {
     let router = build_router(state.clone());
     let (token, user_id) = login_admin(router.clone(), &pool, "image@nomi.test").await;
     let hosting = json!({ "provider": "fly", "fly_api_token": "fm2_test_token_value", "fly_org_slug": "acme", "fly_api_base": fly.uri(), "fly_runtime_image": format!("{}/library/node:22-alpine", registry.host()) });
-    let runner = json!({ "primary": "shipyard", "boat_enabled": "off", "nirvana_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on", "shipyard_builder_url": builder.uri(), "shipyard_builder_key": "k", "shipyard_registry_key": registry::KEY, "shipyard_registry_repository": registry::REPOSITORY });
+    let runner = json!({ "primary": "shipyard", "boat_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on", "shipyard_builder_url": builder.uri(), "shipyard_builder_key": "k", "shipyard_registry_key": registry::KEY, "shipyard_registry_repository": registry::REPOSITORY });
     for (section, values) in [("hosting", hosting), ("build_runner", runner)] {
         let (st, saved) = request(router.clone(), "PUT", &format!("/api/admin/configuration/{section}"), &token, Some(json!({ "values": values }))).await;
         assert_eq!(st, StatusCode::OK, "{saved}");

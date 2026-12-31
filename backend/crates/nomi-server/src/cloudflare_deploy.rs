@@ -1,5 +1,5 @@
 //! Cloudflare Workers for Platforms app deployment orchestration: builds user projects through
-//! `RoutingBuildRunner` (`Boat` / `Nirvana` / `Shipyard`), uploads the compiled Worker + Static
+//! `RoutingBuildRunner` (`Boat` / `Fly` / `Shipyard`), uploads the compiled Worker + Static
 //! Assets into the Dispatch Namespace, stores compressed `BuildArtifact` bundles in
 //! `project_storage` for 1-second zero-rebuild rollbacks, and manages `<slug>.<apps_base_domain>`
 //! subdomains and KV offline/custom-domain routing.

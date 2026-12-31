@@ -107,11 +107,11 @@ export const fieldLabel = (section: string, field: string): string => messages[`
 
 export const TESTABLE = ['storage', 'hosting', 'sandbox', 'xendit', 'doku'];
 
-export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'fly', 'shipyard'] as const;
+export const BUILD_RUNNER_KINDS = ['boat', 'fly', 'shipyard'] as const;
 export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
 
 export function isBuildRunnerKind(value: string | null | undefined): value is BuildRunnerKind {
-	return value === 'boat' || value === 'nirvana' || value === 'fly' || value === 'shipyard';
+	return value === 'boat' || value === 'fly' || value === 'shipyard';
 }
 
 export function buildRunnerLabel(kind: BuildRunnerKind): string {
@@ -204,7 +204,7 @@ export function partitionHostingFields(fields: ConfigField[]): PartitionedHostin
 	return { provider: byName.get('provider'), byProvider, extra };
 }
 
-export const SANDBOX_PROVIDERS = ['boat', 'nirvana', 'fly'] as const;
+export const SANDBOX_PROVIDERS = ['boat', 'fly'] as const;
 export type SandboxProvider = (typeof SANDBOX_PROVIDERS)[number];
 
 export type SandboxProviderSpec = {
@@ -223,13 +223,6 @@ export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec
 		fieldNames: ['api_base', 'api_key'],
 		requiredFields: ['api_key'],
 	},
-	nirvana: {
-		id: 'nirvana',
-		enabledField: 'nirvana_enabled',
-		credentialField: 'nirvana_api_key',
-		fieldNames: ['nirvana_api_base', 'nirvana_api_key', 'nirvana_vm_id', 'nirvana_image'],
-		requiredFields: ['nirvana_api_key', 'nirvana_vm_id'],
-	},
 	fly: {
 		id: 'fly',
 		enabledField: 'fly_enabled',
@@ -240,7 +233,7 @@ export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec
 };
 
 export function isSandboxProvider(value: string | null | undefined): value is SandboxProvider {
-	return value === 'boat' || value === 'nirvana' || value === 'fly';
+	return value === 'boat' || value === 'fly';
 }
 
 export function sandboxProviderLabel(provider: SandboxProvider): string {
