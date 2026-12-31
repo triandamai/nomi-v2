@@ -60,9 +60,9 @@ export function pickerCounts(cards: ProviderCard[]): { providers: number; models
 	return { providers: cards.length, models: cards.reduce((sum, card) => sum + card.shown, 0) };
 }
 
-/** New chats can start with any model in the picker. */
+/** New chats can start with any model in the picker that the plan includes. */
 export function chatChoices(groups: ModelGroup[]): { value: string; label: string }[] {
-	return groups.flatMap((group) => group.models.filter((model) => model.enabled).map((model) => ({ value: model.key, label: `${model.label} · ${group.label}` })));
+	return groups.flatMap((group) => group.models.filter((model) => model.enabled && !model.locked).map((model) => ({ value: model.key, label: `${model.label} · ${group.label}` })));
 }
 
 /** Koda builds with Nomi's pick (an admin's choice), the chat's model, or one of Nomi's models. */

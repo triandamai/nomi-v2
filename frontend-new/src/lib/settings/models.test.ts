@@ -74,6 +74,11 @@ describe('the defaults', () => {
 		]);
 	});
 
+	it('leave out a model the plan doesn’t include', () => {
+		const locked = groups.map((group) => ({ ...group, models: group.models.map((model) => ({ ...model, locked: model.key === 'admin:a1' })) }));
+		expect(chatChoices(locked).map((choice) => choice.value)).toEqual(['conn:c1:claude-sonnet-5-5']);
+	});
+
 	it('offer Nomi’s pick, the same as chats, or one of Nomi’s models for Koda', () => {
 		const models: UserModels = {
 			admin_models: [{ id: 'a1', label: 'deepseek-flash', provider: 'deepseek', provider_label: 'DeepSeek', model_id: 'deepseek-flash' }],
