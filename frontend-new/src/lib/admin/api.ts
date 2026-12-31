@@ -277,7 +277,7 @@ export type Connection = {
 
 export type FetchedModel = { id: string; label: string | null };
 
-export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string };
+export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string; connection_id?: string | null; connection_label?: string | null };
 
 // Tools (tools.rs) -------------------------------------------------------------------------------
 
@@ -827,6 +827,8 @@ export type AdminJourneys = {
 
 // Observability (admin_logs.rs): what happened, newest first, a page at a time.
 export type LogFeed<Entry> = { entries: Entry[]; page: number; more: boolean };
+
+export type LogEntry = SandboxEntry | TurnEntry | BuildEntry | DeploymentEntry;
 
 export type SandboxEntry = {
 	id: number;

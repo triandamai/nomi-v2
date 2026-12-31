@@ -1,7 +1,7 @@
 use nomi_settings::llm_models::{
     create_admin_llm_model, delete_admin_llm_model, get_admin_llm_model, get_default_admin_llm_model,
     get_user_llm_selection, list_admin_llm_models, set_default_admin_llm_model, set_user_llm_selection_admin,
-    set_user_llm_selection_custom, update_admin_llm_model, CustomLlmSelection, DeleteAdminLlmModelError,
+    set_user_llm_selection_custom, update_admin_llm_model, CustomLlmSelection,
     NewAdminLlmModel, SetDefaultAdminLlmModelError, UpdateAdminLlmModel,
 };
 use sqlx::PgPool;
@@ -142,22 +142,24 @@ async fn update_of_a_nonexistent_model_returns_none(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn delete_rejects_the_only_model_since_it_is_always_the_default(pool: PgPool) {
+async fn delete_removes_the_only_model_though_it_is_the_default(pool: PgPool) {
     let user_id = insert_user(&pool).await;
     let model = create_admin_llm_model(&pool, new_model_input("Only", user_id)).await.unwrap();
 
-    let result = delete_admin_llm_model(&pool, model.id).await;
-    assert!(matches!(result, Err(DeleteAdminLlmModelError::IsDefault)));
+    delete_admin_llm_model(&pool, model.id).await.unwrap();
+    assert!(list_admin_llm_models(&pool).await.unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn delete_rejects_the_current_default_even_with_others_present(pool: PgPool) {
+async fn deleting_the_default_makes_the_oldest_remaining_model_the_default(pool: PgPool) {
     let user_id = insert_user(&pool).await;
     let first = create_admin_llm_model(&pool, new_model_input("First", user_id)).await.unwrap();
-    create_admin_llm_model(&pool, new_model_input("Second", user_id)).await.unwrap();
+    let second = create_admin_llm_model(&pool, new_model_input("Second", user_id)).await.unwrap();
+    create_admin_llm_model(&pool, new_model_input("Third", user_id)).await.unwrap();
 
-    let result = delete_admin_llm_model(&pool, first.id).await;
-    assert!(matches!(result, Err(DeleteAdminLlmModelError::IsDefault)));
+    delete_admin_llm_model(&pool, first.id).await.unwrap();
+    let defaults: Vec<_> = list_admin_llm_models(&pool).await.unwrap().into_iter().filter(|m| m.is_default).map(|m| m.id).collect();
+    assert_eq!(defaults, [second.id]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

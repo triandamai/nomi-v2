@@ -1015,7 +1015,6 @@ pub(crate) fn sandbox_preview_origins(
             config::SandboxProvider::Boat => {
                 push_unique(&mut origins, ".on.boat.dev".to_string());
             }
-            config::SandboxProvider::Nirvana => {}
         }
     }
     if let Some(domain) = hosting.get("share_domain").filter(|d| !d.trim().is_empty()) {

@@ -10,7 +10,6 @@
 	import SecretField from '$lib/ds/admin/SecretField.svelte';
 	import TextArea from '$lib/ds/admin/TextArea.svelte';
 	import ConfirmDialog from '$lib/ds/admin/ConfirmDialog.svelte';
-	import Notice from '$lib/ds/admin/Notice.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import EmptyState from '$lib/ds/lists/EmptyState.svelte';
@@ -18,9 +17,9 @@
 	import Outcome from '$lib/admin/ui/Outcome.svelte';
 
 	// Models → Providers (models: view): each provider connected for everyone, with the models
-	// that run on it; its name, key and address changed (write) or the provider disconnected once no
-	// model uses it (manage); and connecting another from the catalog (write). Keys are written,
-	// never read back.
+	// that run on it; its name, key and address changed (write) or the provider disconnected, the
+	// models on it deleted with it (manage); and connecting another from the catalog (write). Keys
+	// are written, never read back.
 	let { data, form } = $props();
 
 	const canWrite = $derived(can(data.access, 'models', 'write'));
@@ -30,7 +29,6 @@
 	let disconnecting = $state<Connection | null>(null);
 	let confirmOpen = $state(false);
 	let disconnectForm: HTMLFormElement | undefined = $state();
-	const inUse = $derived(form?.action === 'disconnect' && !form.ok && form.problem?.code === 'in_use' && 'models' in form.problem ? (form.problem.models ?? []) : null);
 </script>
 
 <PageHeader title={m.admin_page_providers()} intro={m.admin_providers_intro()} />
@@ -69,11 +67,7 @@
 			</FormSection>
 		</form>
 	{/each}
-	{#if inUse}
-		<Notice kind="error" text={m.admin_provider_disconnect_failed()} detail={m.admin_provider_in_use({ models: inUse.join(', ') })} />
-	{:else}
-		<Outcome {form} action="disconnect" done={m.admin_provider_disconnected()} failed={m.admin_provider_disconnect_failed()} />
-	{/if}
+	<Outcome {form} action="disconnect" done={m.admin_provider_disconnected()} failed={m.admin_provider_disconnect_failed()} />
 {:else}
 	<LoadFailed title={m.admin_providers_failed()} problem={data.connections.problem} />
 {/if}
@@ -103,7 +97,7 @@
 <ConfirmDialog
 	bind:open={confirmOpen}
 	title={m.admin_provider_disconnect_title({ provider: disconnecting?.label ?? '' })}
-	body={m.admin_provider_disconnect_body()}
+	body={disconnecting?.models_in_use.length ? m.admin_provider_disconnect_body_models({ models: disconnecting.models_in_use.join(', ') }) : m.admin_provider_disconnect_body()}
 	confirmLabel={m.admin_provider_disconnect()}
 	cancelLabel={m.admin_cancel()}
 	onconfirm={() => {

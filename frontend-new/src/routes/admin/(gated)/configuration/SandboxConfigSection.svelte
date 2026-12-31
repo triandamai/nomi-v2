@@ -50,7 +50,6 @@
 	);
 	const savedProviderEnabled = $derived<Record<SandboxProvider, boolean>>({
 		boat: sandboxProviderEnabled(fieldsByName, 'boat'),
-		nirvana: sandboxProviderEnabled(fieldsByName, 'nirvana'),
 		fly: sandboxProviderEnabled(fieldsByName, 'fly'),
 	});
 	const savedOn = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
@@ -70,7 +69,6 @@
 		const map = new Map(section.fields.map((field) => [field.name, field]));
 		return {
 			boat: sandboxProviderEnabled(map, 'boat'),
-			nirvana: sandboxProviderEnabled(map, 'nirvana'),
 			fly: sandboxProviderEnabled(map, 'fly'),
 		};
 	};

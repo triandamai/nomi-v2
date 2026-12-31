@@ -210,23 +210,33 @@ pub async fn update_admin_llm_model(
 pub enum DeleteAdminLlmModelError {
     #[error("model not found")]
     NotFound,
-    #[error("cannot delete the current default; set a different default first")]
-    IsDefault,
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 }
 
-/// There's no separate "last remaining model" guard: the first model ever created is always
-/// the default (see `create_admin_llm_model`), and defaults can never be deleted here — so the
-/// `IsDefault` check alone already guarantees at least one model always survives. A dedicated
-/// row-count check would be dead code, since a lone remaining row is always the default by
-/// construction.
+/// Deletes a model, the default too: the default then passes to the oldest model that is on (or,
+/// with none on, the oldest left), so chats keep a model to fall back on while any remain.
 pub async fn delete_admin_llm_model(pool: &PgPool, id: Uuid) -> Result<(), DeleteAdminLlmModelError> {
-    let model = get_admin_llm_model(pool, id).await?.ok_or(DeleteAdminLlmModelError::NotFound)?;
-    if model.is_default {
-        return Err(DeleteAdminLlmModelError::IsDefault);
+    let mut tx = pool.begin().await?;
+    let deleted = sqlx::query("DELETE FROM admin_llm_models WHERE id = $1").bind(id).execute(&mut *tx).await?;
+    if deleted.rows_affected() == 0 {
+        return Err(DeleteAdminLlmModelError::NotFound);
     }
-    sqlx::query("DELETE FROM admin_llm_models WHERE id = $1").bind(id).execute(pool).await?;
+    keep_a_default(&mut tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Makes the oldest model that is on the default (the oldest of all when none is on) unless one
+/// already is. Run after models are deleted.
+pub async fn keep_a_default(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE admin_llm_models SET is_default = true \
+         WHERE id = (SELECT id FROM admin_llm_models ORDER BY enabled DESC, created_at, id LIMIT 1) \
+           AND NOT EXISTS (SELECT 1 FROM admin_llm_models WHERE is_default)",
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

@@ -101,7 +101,7 @@ pub fn get_preview_url_tool_definition() -> ToolDefinition {
 }
 
 /// Canonical project file persistence shared across all runtime interactors (WebContainer,
-/// Boat, Nirvana, and future backends). Writing through this store updates `ProjectStore`,
+/// Boat, Fly, and future backends). Writing through this store updates `ProjectStore`,
 /// `project_files`, `project_versions`, bumps `projects.files_version`, and fires
 /// `sandbox_events_channel` so whichever runtime is active mirrors the change automatically.
 #[derive(Clone)]
@@ -329,7 +329,6 @@ fn sandbox_preview_info_from_row(row: Option<(String, String, Option<String>, Op
         Some((provider, state, preview_url, last_error)) => {
             let kind = match provider.as_str() {
                 "boat" => CodeEnvironmentKind::BoatSandbox,
-                "nirvana" => CodeEnvironmentKind::NirvanaSandbox,
                 "fly" => CodeEnvironmentKind::FlySandbox,
                 _ => CodeEnvironmentKind::Custom("sandbox"),
             };
@@ -598,7 +597,7 @@ mod tests {
     use nomi_agent_core::code_interactor::InMemoryCodeInteractor;
 
     #[tokio::test]
-    async fn koda_tools_run_identically_across_webcontainer_boat_and_nirvana() {
+    async fn koda_tools_run_identically_across_webcontainer_boat_and_fly() {
         let interactor = InMemoryCodeInteractor::new(CodeEnvironmentKind::WebContainer);
         let project_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
@@ -653,8 +652,8 @@ mod tests {
         .unwrap();
         assert!(boat_preview.display_text.contains("https://boat-app.preview.test"));
 
-        // Admin switches to Nirvana sandbox mid-session; Koda continues seamlessly.
-        interactor.switch_environment(CodeEnvironmentKind::NirvanaSandbox, Some("https://nirvana-app.preview.test".into()));
+        // Admin switches to Fly sandbox mid-session; Koda continues seamlessly.
+        interactor.switch_environment(CodeEnvironmentKind::FlySandbox, Some("https://fly-app.preview.test".into()));
         let dev = execute_tool(
             &interactor,
             user_id,
@@ -663,8 +662,8 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(dev.display_text.contains("Environment: nirvana"));
-        assert!(dev.display_text.contains("https://nirvana-app.preview.test"));
+        assert!(dev.display_text.contains("Environment: fly"));
+        assert!(dev.display_text.contains("https://fly-app.preview.test"));
 
         let read = execute_tool(
             &interactor,
@@ -861,9 +860,9 @@ mod tests {
         assert_eq!(boat.kind, CodeEnvironmentKind::BoatSandbox);
         assert!(boat.ready);
 
-        let nirvana = sandbox_preview_info_from_row(Some(("nirvana".into(), "error".into(), None, Some("boom".into()))));
-        assert_eq!(nirvana.kind, CodeEnvironmentKind::NirvanaSandbox);
-        assert!(!nirvana.ready && nirvana.status_note == "boom");
+        let failed = sandbox_preview_info_from_row(Some(("fly".into(), "error".into(), None, Some("boom".into()))));
+        assert_eq!(failed.kind, CodeEnvironmentKind::FlySandbox);
+        assert!(!failed.ready && failed.status_note == "boom");
 
         let fly = sandbox_preview_info_from_row(Some(("fly".into(), "running".into(), Some("https://f.sprites.app".into()), None)));
         assert_eq!(fly.kind, CodeEnvironmentKind::FlySandbox);

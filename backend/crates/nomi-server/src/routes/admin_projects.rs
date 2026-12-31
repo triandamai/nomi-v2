@@ -69,11 +69,10 @@ pub struct ProjectsResponse {
     pub projects: Vec<AdminProject>,
 }
 
-/// `GET /api/admin/projects?q=&org=`: newest first.
-pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<ProjectQuery>) -> Result<Json<ProjectsResponse>, Refused> {
-    require_admin(&claims, AREA, "view")?;
-    let search = query.q.map(|q| q.trim().to_string()).filter(|q| !q.is_empty());
-    let mut projects: Vec<AdminProject> = sqlx::query_as(&format!(
+/// Every project with its owner, workspace, live sandbox and issue counts; the caller adds the
+/// `WHERE`.
+fn project_rows() -> String {
+    format!(
         "SELECT p.id, p.org_id, p.name, {OWNER_EMAIL} AS owner_email, o.name AS workspace, p.runtime, p.created_at, \
                 s.state AS sandbox_state, \
                 (SELECT count(*) FROM sandbox_instances i WHERE i.project_id = p.id) AS sandbox_records, \
@@ -83,10 +82,20 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
          LEFT JOIN organizations o ON o.id = p.org_id \
          LEFT JOIN project_sandboxes s ON s.project_id = p.id \
          LEFT JOIN web_credentials w ON w.user_id = p.user_id \
-         LEFT JOIN google_identities g ON g.user_id = p.user_id \
+         LEFT JOIN google_identities g ON g.user_id = p.user_id"
+    )
+}
+
+/// `GET /api/admin/projects?q=&org=`: newest first.
+pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<ProjectQuery>) -> Result<Json<ProjectsResponse>, Refused> {
+    require_admin(&claims, AREA, "view")?;
+    let search = query.q.map(|q| q.trim().to_string()).filter(|q| !q.is_empty());
+    let mut projects: Vec<AdminProject> = sqlx::query_as(&format!(
+        "{} \
          WHERE ($1::text IS NULL OR p.name ILIKE '%' || $1 || '%' OR {OWNER_EMAIL} ILIKE '%' || $1 || '%' OR o.name ILIKE '%' || $1 || '%') \
            AND ($2::uuid IS NULL OR p.org_id = $2) \
-         ORDER BY p.created_at DESC LIMIT $3"
+         ORDER BY p.created_at DESC LIMIT $3",
+        project_rows()
     ))
     .bind(search)
     .bind(query.org)
@@ -165,6 +174,19 @@ pub async fn sandboxes(State(state): State<AppState>, AuthClaims(claims): AuthCl
         sandbox.phase = phase_of(&sandbox.state);
     }
     Ok(Json(SandboxesResponse { sandboxes, spares }))
+}
+
+/// `GET /api/admin/projects/:id`: one project, as the list shows it.
+pub async fn show(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<AdminProject>, Refused> {
+    require_admin(&claims, AREA, "view")?;
+    let mut project: AdminProject = sqlx::query_as(&format!("{} WHERE p.id = $1", project_rows()))
+        .bind(project_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(failed("failed to read the project"))?
+        .ok_or((StatusCode::NOT_FOUND, "no such project"))?;
+    project.sandbox_phase = project.sandbox_state.as_deref().map(phase_of);
+    Ok(Json(project))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
