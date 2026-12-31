@@ -1,15 +1,15 @@
 import { error } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { AREAS, LEVELS, accessPayload, can, type Area, type Level } from '$lib/admin/access';
-import type { AdminOrg, AdminPlan, AdminUserProject, Subscription, UserDetail, UserStorage } from '$lib/admin/api';
+import type { AdminOrg, AdminPlan, AdminUserModel, AdminUserProject, Subscription, UserDetail, UserStorage } from '$lib/admin/api';
 import { endOfDayUtc } from '$lib/admin/format';
 import { act, field, getJson, mustLoad, refuse, type Loaded } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
 
-export type UserTab = 'overview' | 'projects' | 'storage';
+export type UserTab = 'overview' | 'projects' | 'models' | 'storage';
 
 function parseTab(value: string | null): UserTab {
-	if (value === 'projects' || value === 'storage') return value;
+	if (value === 'projects' || value === 'models' || value === 'storage') return value;
 	return 'overview';
 }
 
@@ -25,12 +25,13 @@ export const load: PageServerLoad = async (event) => {
 	if (storageProjectId) storageParams.set('project_id', storageProjectId);
 	const storagePath = storageParams.size > 0 ? `/api/admin/users/${id}/storage?${storageParams}` : `/api/admin/users/${id}/storage`;
 
-	const [person, orgs, subscription, plans, userProjects, userStorage] = await Promise.all([
+	const [person, orgs, subscription, plans, userProjects, userModels, userStorage] = await Promise.all([
 		getJson<UserDetail>(event, `/api/admin/users/${id}`),
 		tab === 'overview' && can(access, 'user', 'write') ? getJson<AdminOrg[]>(event, '/api/admin/orgs') : null,
 		tab === 'overview' && can(access, 'plans', 'view') ? getJson<Subscription>(event, `/api/admin/users/${id}/subscription`) : null,
 		tab === 'overview' && can(access, 'plans', 'write') ? getJson<AdminPlan[]>(event, '/api/admin/plans') : null,
 		tab === 'projects' || tab === 'storage' ? getJson<{ projects: AdminUserProject[] }>(event, `/api/admin/users/${id}/projects`) : null,
+		tab === 'models' ? getJson<{ models: AdminUserModel[] }>(event, `/api/admin/users/${id}/models`) : null,
 		tab === 'storage' ? getJson<UserStorage>(event, storagePath) : null,
 	]);
 
@@ -42,6 +43,8 @@ export const load: PageServerLoad = async (event) => {
 			: userProjects
 		: null;
 
+	const models: Loaded<AdminUserModel[]> | null = userModels ? (userModels.ok ? { ok: true, data: userModels.data.models } : userModels) : null;
+
 	return {
 		title: person.ok ? person.data.email : m.admin_page_users(),
 		tab,
@@ -52,6 +55,7 @@ export const load: PageServerLoad = async (event) => {
 		subscription,
 		plans,
 		projects,
+		models,
 		storage: userStorage,
 	};
 };
@@ -124,6 +128,12 @@ export const actions: Actions = {
 		const permissionId = field(await event.request.formData(), 'permission_id');
 		if (!permissionId) return refuse('revoke', m.admin_user_grant_required());
 		return act(event, 'revoke', `/api/admin/users/${event.params.id}/permissions/${encodeURIComponent(permissionId)}`, 'DELETE');
+	},
+
+	deleteModel: async (event) => {
+		const modelId = field(await event.request.formData(), 'model_id');
+		if (!modelId) return refuse('deleteModel', m.admin_user_model_required());
+		return act(event, 'deleteModel', `/api/admin/users/${event.params.id}/models/${encodeURIComponent(modelId)}`, 'DELETE');
 	},
 
 	renameProject: async (event) => {

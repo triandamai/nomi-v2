@@ -422,6 +422,20 @@ pub async fn set_user_llm_selection_custom(
     Ok(())
 }
 
+/// Forgets the key the person saved the old way (without a connected provider). `false` when there
+/// is none.
+pub async fn delete_user_saved_key(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    let cleared = sqlx::query(
+        "UPDATE user_llm_selections SET custom_label = NULL, custom_provider = NULL, custom_model_id = NULL, \
+            custom_api_key_encrypted = NULL, custom_base_url = NULL, updated_at = now() \
+         WHERE user_id = $1 AND custom_provider IS NOT NULL AND custom_connection_id IS NULL",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(cleared.rows_affected() > 0)
+}
+
 /// Runs the person on `model_id` from one of their own connections, in place of any key saved the
 /// old way. `false` (nothing changed) when the connection isn't theirs.
 pub async fn set_user_llm_selection_connection(pool: &PgPool, user_id: Uuid, connection_id: Uuid, model_id: &str, label: &str) -> Result<bool, sqlx::Error> {

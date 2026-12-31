@@ -1130,6 +1130,7 @@ function createStubUuid(prefix) {
 	return `${prefix}-0000-4000-8000-${tail}`;
 }
 
+const deletedUserModels = {};
 const server = createServer((req, res) => {
 	if (req.method === 'POST' && req.url === '/api/auth/refresh') {
 		let body = '';
@@ -1247,6 +1248,7 @@ const server = createServer((req, res) => {
 	const authHeader = req.headers.authorization ?? '';
 	const isAdminToken =
 		authHeader === 'Bearer e2e-admin-token' ||
+		authHeader === 'Bearer e2e-admin-manager' ||
 		authHeader === 'Bearer e2e-admin-empty' ||
 		authHeader === 'Bearer e2e-admin-error';
 	if (isAdminToken && req.url === '/api/whoami') {
@@ -1256,7 +1258,7 @@ const server = createServer((req, res) => {
 				JSON.stringify({
 					permissions: [
 						'nomi:admin:dashboard:[view,write,manage]',
-						'nomi:admin:user:[view]',
+						authHeader === 'Bearer e2e-admin-manager' ? 'nomi:admin:user:[view,write,manage]' : 'nomi:admin:user:[view]',
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
@@ -1421,6 +1423,23 @@ const server = createServer((req, res) => {
 				{ number: 1, title: 'Typo di menu minuman', kind: 'bug', severity: 'low', status: 'closed', column_name: 'Done', created_at: '2026-12-20T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', closed_at: '2026-12-21T08:00:00Z' },
 			],
 		});
+	}
+	const adminUser = isAdminToken && /^\/api\/admin\/users\/(models-[a-z-]+)(\/models(?:\/([^/?]+))?)?$/.exec(req.url ?? '');
+	if (adminUser) {
+		const [, id, list, model] = adminUser;
+		const gone = (deletedUserModels[id] ??= new Set());
+		if (req.method === 'DELETE') {
+			gone.add(model);
+			return res.writeHead(204).end();
+		}
+		if (list) {
+			const models = [
+				{ id: 'conn-commandcode', label: 'CommandCode', provider: 'CommandCode', model_id: 'claude-fable-5', in_use: true, status: 'rejected', created_at: '2026-12-20T08:00:00Z' },
+				{ id: 'saved-key', label: 'My key', provider: 'OpenAI', model_id: 'gpt-5-mini', in_use: false, status: 'ok', created_at: null },
+			];
+			return sendJson(res, 200, { models: models.filter((each) => !gone.has(each.id)) });
+		}
+		return sendJson(res, 200, { id, email: 'sari@kopikita.id', created_at: '2026-06-01T08:00:00Z', is_platform_admin: false, display_name: 'Sari', username: 'sari', plan_name: 'Starter', custom_quota: false, monthly_tokens: 1_000_000, tokens_used: 120_000, tokens_all_time: 500_000, project_count: 2, permissions: [], memberships: [] });
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
 		if (req.method === 'DELETE') return res.writeHead(204).end();

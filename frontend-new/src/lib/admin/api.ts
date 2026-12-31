@@ -142,6 +142,16 @@ export type AdminUserProject = {
 	storage_bytes: number;
 };
 
+export type AdminUserModel = {
+	id: string;
+	label: string;
+	provider: string;
+	model_id: string | null;
+	in_use: boolean;
+	status: 'ok' | 'balance_empty' | 'rejected' | string;
+	created_at: string | null;
+};
+
 export type StorageCategory = 'project' | 'asset' | 'design_artifact';
 
 export type StorageFileItem = {

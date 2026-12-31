@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FolderKanban, HardDrive, User } from '@lucide/svelte';
+	import { Cpu, FolderKanban, HardDrive, User } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -20,6 +20,7 @@
 	import SectionLabel from '$lib/ds/status/SectionLabel.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import Outcome from '$lib/admin/ui/Outcome.svelte';
+	import UserModelsPanel from './UserModelsPanel.svelte';
 	import UserProjectsPanel from './UserProjectsPanel.svelte';
 	import UserStoragePanel from './UserStoragePanel.svelte';
 
@@ -110,6 +111,20 @@
 			<span class="font-mono text-label text-text-3">{full(person.project_count, language)}</span>
 		</a>
 		<a
+			href="/admin/users/{person.id}?tab=models"
+			aria-current={data.tab === 'models' ? 'page' : undefined}
+			class={[
+				'inline-flex h-8.5 items-center gap-1.5 rounded-sm px-3 text-ui transition-colors',
+				data.tab === 'models' ? 'bg-surface-2 font-medium text-text' : 'text-text-2 hover:bg-surface hover:text-text',
+			]}
+		>
+			<span class="inline-flex text-text-3"><Icon icon={Cpu} size={14} /></span>
+			<span>{m.admin_user_tab_models()}</span>
+			{#if data.models?.ok}
+				<span class="font-mono text-label text-text-3">{full(data.models.data.length, language)}</span>
+			{/if}
+		</a>
+		<a
 			href="/admin/users/{person.id}?tab=storage"
 			aria-current={data.tab === 'storage' ? 'page' : undefined}
 			class={[
@@ -133,6 +148,8 @@
 			{canDeleteProject}
 			{form}
 		/>
+	{:else if data.tab === 'models'}
+		<UserModelsPanel models={data.models} canDelete={canManage} {form} />
 	{:else if data.tab === 'storage'}
 		<UserStoragePanel
 			userId={person.id}
