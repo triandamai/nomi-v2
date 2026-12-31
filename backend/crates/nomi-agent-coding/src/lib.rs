@@ -37,6 +37,7 @@ use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInter
 use nomi_agent_core::context::TURN_BUDGET_CHARS;
 use nomi_agent_core::design_library::{NoDesignLibrary, SharedDesignLibrary};
 use nomi_agent_core::design_system::{self, SAVE_DESIGN_SYSTEM_TOOL_NAME};
+use nomi_agent_core::session_feedback::{self, SAVE_DESIGN_FEEDBACK_TOOL_NAME};
 use nomi_agent_core::mcp_ops::{NoMcpOps, SharedMcpOps, CARRY_ON, SORA_REFS};
 use nomi_agent_core::only_looking::OnlyLooking;
 use nomi_agent_core::project_name::{name_new_app_tool_definition, NEEDS_DATABASE, RENAME_PROJECT_TOOL_NAME};
@@ -69,13 +70,14 @@ pub use interactor::{
 
 pub const CODING_AGENT_TYPE: &str = "coding";
 pub const USE_CONNECTED_TOOL_NAME: &str = "use_connected_tool";
-const OWN_PROJECT_TOOL_NAMES: [&str; 7] = [
+const OWN_PROJECT_TOOL_NAMES: [&str; 8] = [
     RENAME_PROJECT_TOOL_NAME,
     BUILD_READY_TOOL_NAME,
     OPEN_APP_PAGE_TOOL_NAME,
     MAKE_PICTURES_TOOL_NAME,
     SAVE_TASTE_ANALYSIS_TOOL_NAME,
     SAVE_DESIGN_SYSTEM_TOOL_NAME,
+    SAVE_DESIGN_FEEDBACK_TOOL_NAME,
     USE_CONNECTED_TOOL_NAME,
 ];
 
@@ -432,6 +434,9 @@ impl SubAgent for CodingAgent {
         if name == SAVE_DESIGN_SYSTEM_TOOL_NAME {
             return design_system::save(&mut **conn, session_id, CODING_AGENT_TYPE, &input).await.map(ToolOutcome::text);
         }
+        if name == SAVE_DESIGN_FEEDBACK_TOOL_NAME {
+            return session_feedback::save(&mut **conn, session_id, CODING_AGENT_TYPE, &input).await.map(ToolOutcome::text);
+        }
         if name == USE_CONNECTED_TOOL_NAME {
             return call_connected_tool(self.mcp.as_ref(), user_id, &input).await;
         }
@@ -481,6 +486,7 @@ impl SubAgent for CodingAgent {
         }
         if is_build_first || self.mcp.has_references() {
             tools.push(design_system::save_tool_definition());
+            tools.push(session_feedback::save_tool_definition());
         }
         if self.mcp.has_references() {
             tools.push(use_connected_tool_definition());
@@ -828,6 +834,7 @@ mod tests {
         let agent = CodingAgent::new(nomi_storage::ProjectStore::at(std::env::temp_dir()));
         assert!(!agent.tool_call_needs_approval(SAVE_TASTE_ANALYSIS_TOOL_NAME, &serde_json::json!({"content": "notes"})));
         assert!(!agent.tool_call_needs_approval(SAVE_DESIGN_SYSTEM_TOOL_NAME, &serde_json::json!({"content": "tokens"})));
+        assert!(!agent.tool_call_needs_approval(SAVE_DESIGN_FEEDBACK_TOOL_NAME, &serde_json::json!({"entries": []})));
         assert!(!agent.tool_call_needs_approval(
             USE_CONNECTED_TOOL_NAME,
             &serde_json::json!({"server": SORA_REFS, "tool": "search_refs"})

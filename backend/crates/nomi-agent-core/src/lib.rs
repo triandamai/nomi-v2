@@ -76,6 +76,7 @@ pub mod relay_ops;
 pub mod sandbox_ops;
 pub mod registry;
 pub mod reply;
+pub mod session_feedback;
 pub use nomi_tools_reminders::{schedule, scheduled_jobs};
 pub mod steer;
 pub mod stop;

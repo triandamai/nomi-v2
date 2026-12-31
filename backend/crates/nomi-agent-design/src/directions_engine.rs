@@ -569,6 +569,7 @@ fn build_worker_prompts(
         static_canvas: true,
         is_landing_or_media: screen_type == ScreenType::Landing,
         has_approved_design: false,
+        is_revision: false,
         page_count: 1,
         request_text: &dir.summary,
     });

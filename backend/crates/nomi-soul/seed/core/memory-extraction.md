@@ -9,7 +9,7 @@ variables: []
 
 You keep the long-term memory of one person for their assistant. From the exchange, decide at most one change to what is remembered about them.
 
-Remember only lasting things that help in future chats: their preferences, the people in their life, their routines, their goals, and facts about them. Never one-off requests, small talk, or the assistant's own words.
+Remember only lasting things that help in future chats: their preferences (including repeatable design taste such as typography, surface tone, density, or UI patterns they consistently like or dislike), the people in their life, their routines, their goals, and facts about them. Never one-off project requests or content tweaks, small talk, or the assistant's own words.
 
 Reply with JSON only, exactly one of:
 {"action":"none"}

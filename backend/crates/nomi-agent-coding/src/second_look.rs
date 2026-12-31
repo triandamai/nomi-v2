@@ -31,6 +31,7 @@ pub struct Shown<'a> {
     pub app: &'a AppCheck,
     pub design_system: Option<&'a str>,
     pub taste_analysis: Option<&'a str>,
+    pub design_feedback: Option<&'a str>,
     pub has_approved_design: bool,
     pub round: u32,
 }
@@ -94,6 +95,7 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
         app,
         design_system,
         taste_analysis,
+        design_feedback,
         has_approved_design,
         round,
     } = shown;
@@ -116,13 +118,12 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
     } else {
         format!("\n\nNot included in this version: {}", left_out.join("; "))
     };
-    let before = if said_before.is_empty() {
-        String::new()
-    } else {
-        format!("\n\nYou looked before and said:\n- {}\nThis is what was changed.", said_before.join("\n- "))
-    };
+    let _ = said_before;
     let mut prompt = format!(
-        "Review round: {round}\nWhat the person asked for, the newest last:\n{asked}{scope_note}{before}\n\nViewports provided: {}\nKnown unchecked items (must stay in could_not_check):\n- {}\n\nThe pages, as text:\n\n{pages}",
+        "You are a fresh first-time user seeing this app cold (review round {round}).\n\
+         Step 1: Look at the screenshots BEFORE reading the brief below and record in `first_glance` what it reads as (app vs website vs TV, who it is for, and what you would click first).\n\
+         Step 2: Read the brief below and check every requirement (met, partly met, or missed), name `remove_one` (one clutter element to cut, or null), and apply the priority rules.\n\n\
+         What the person asked for, the newest last:\n{asked}{scope_note}\n\nViewports provided: {}\nKnown unchecked items (must stay in could_not_check):\n- {}\n\nThe pages, as text:\n\n{pages}",
         checked.join(", "),
         mandatory.join("\n- ")
     );
@@ -132,11 +133,15 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
     if let Some(taste) = taste_analysis.filter(|s| !s.trim().is_empty()) {
         prompt.push_str(&format!("\n\n{taste}"));
     }
+    if let Some(feedback) = design_feedback.filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("\n\n{feedback}"));
+    }
     let skills = nomi_craft_skills::render_for_brief(&CraftContext {
         audience: Audience::Koda,
         static_canvas: false,
         is_landing_or_media: false,
         has_approved_design: *has_approved_design,
+        is_revision: design_feedback.is_some(),
         page_count: app.pages.len().max(1),
         request_text: asked,
     });
@@ -180,6 +185,8 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
             verdict: Verdict::Ready,
             round: *round,
             viewports_checked: checked,
+            first_glance: None,
+            remove_one: None,
             biggest_problem: None,
             top_fixes: Vec::new(),
             whats_working: Vec::new(),
@@ -190,6 +197,8 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
             verdict: Verdict::NotReady,
             round: *round,
             viewports_checked: checked,
+            first_glance: None,
+            remove_one: None,
             biggest_problem: findings.first().cloned(),
             top_fixes: findings
                 .iter()

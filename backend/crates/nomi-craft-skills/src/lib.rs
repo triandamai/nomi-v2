@@ -68,6 +68,7 @@ pub struct CraftContext<'a> {
     pub static_canvas: bool,
     pub is_landing_or_media: bool,
     pub has_approved_design: bool,
+    pub is_revision: bool,
     pub page_count: usize,
     pub request_text: &'a str,
 }
@@ -127,6 +128,32 @@ const CANONICAL_ORDER: &[&str] = &[
     "motion",
     "product-showcase",
     "build-from-design",
+    "feedback-loop",
+];
+
+const FEEDBACK_KEYWORDS: &[&str] = &[
+    "feedback",
+    "critique",
+    "revisi",
+    "perbaiki",
+    "ganti font",
+    "font-nya",
+    "gak cocok",
+    "tidak cocok",
+    "terlalu rame",
+    "terlalu penuh",
+    "terlalu kaku",
+    "jangan diubah",
+    "jangan ubah",
+    "keep the",
+    "don't change",
+    "looks like slop",
+    "masih slop",
+    "too cluttered",
+    "too cramped",
+    "not suitable",
+    "redesign",
+    "bikin lebih",
 ];
 
 const SHOWCASE_KEYWORDS: &[&str] = &[
@@ -171,6 +198,7 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
         Delivery::AutoWhen => match skill.name {
             "product-showcase" => ctx.is_landing_or_media || matches_any(ctx.request_text, SHOWCASE_KEYWORDS),
             "build-from-design" => ctx.has_approved_design,
+            "feedback-loop" => ctx.is_revision || matches_any(ctx.request_text, FEEDBACK_KEYWORDS),
             _ => false,
         },
     }
@@ -204,7 +232,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 11);
+        assert_eq!(SKILLS.len(), 12);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -224,6 +252,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: false,
             has_approved_design: false,
+            is_revision: false,
             page_count: 1,
             request_text: "Buatkan kasir toko roti dengan daftar produk dan keranjang",
         };
@@ -240,6 +269,7 @@ mod tests {
             static_canvas: true,
             is_landing_or_media: false,
             has_approved_design: false,
+            is_revision: false,
             page_count: 1,
             request_text: "Dashboard kasir harian",
         };
@@ -262,6 +292,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: false,
             has_approved_design: false,
+            is_revision: false,
             page_count: 1,
             request_text: "Bikinin halaman depan buat villa keluarga di Sidemen",
         };
@@ -275,6 +306,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: false,
             has_approved_design: true,
+            is_revision: false,
             page_count: 4,
             request_text: "Buat landing page profil usaha dengan bento fitur",
         };
@@ -291,6 +323,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: true,
             has_approved_design: true,
+            is_revision: false,
             page_count: 6,
             request_text: "design system component kit landing page",
         };
@@ -308,6 +341,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: false,
             has_approved_design: false,
+            is_revision: false,
             page_count: 1,
             request_text: "Kasir toko kopi",
         };
@@ -325,6 +359,7 @@ mod tests {
             static_canvas: false,
             is_landing_or_media: false,
             has_approved_design: false,
+            is_revision: false,
             page_count: 1,
             request_text: "Dashboard operasional toko",
         };
@@ -346,6 +381,59 @@ mod tests {
             "must map font personality to theme and prevent quirky display fonts becoming a universal default"
         );
         assert!(!rendered.contains("figma-check") && !rendered.contains("Auto Layout") && !rendered.contains("kits/lime") && !rendered.contains("kits/coss-ui") && !rendered.contains("kits/bencho"));
+        assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
+    }
+
+    #[test]
+    fn feedback_loop_attaches_only_on_revision_or_critique_without_growing_v1_bundle() {
+        let fresh_v1 = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            is_revision: false,
+            page_count: 1,
+            request_text: "Buatkan aplikasi kasir warung bakso",
+        };
+        assert!(!names(&fresh_v1).contains(&"feedback-loop"));
+        assert!(render_for_brief(&fresh_v1).len() < 22_000);
+
+        let revision_turn = CraftContext {
+            is_revision: true,
+            ..fresh_v1
+        };
+        assert!(names(&revision_turn).contains(&"feedback-loop"));
+        let rendered_rev = render_for_brief(&revision_turn);
+        assert!(rendered_rev.contains("LOCKED") && rendered_rev.contains("save_design_feedback"));
+
+        let sora_critique = CraftContext {
+            audience: Audience::Sora,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            is_revision: false,
+            page_count: 1,
+            request_text: "Font-nya gak cocok, bikin lebih tenang tapi header jangan diubah",
+        };
+        assert!(names(&sora_critique).contains(&"feedback-loop"));
+    }
+
+    #[test]
+    fn founding_designer_craft_rules_present_within_budget() {
+        let ctx = CraftContext {
+            audience: Audience::Koda,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            is_revision: false,
+            page_count: 1,
+            request_text: "App catatan harian di desktop",
+        };
+        let rendered = render_for_brief(&ctx);
+        assert!(rendered.contains("one thumb") && rendered.contains("app or a website"), "layout must enforce device & format authenticity");
+        assert!(rendered.contains("Give each material one job"), "taste must enforce material-one-job discipline");
+        assert!(rendered.contains("Compose each screen in one go"), "taste must enforce cohesive composition");
+        assert!(rendered.contains("plain version"), "taste must include plain-version benchmark");
         assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
     }
 }
