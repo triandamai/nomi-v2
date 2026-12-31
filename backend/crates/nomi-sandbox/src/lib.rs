@@ -12,7 +12,6 @@ pub mod boat;
 pub mod error;
 pub mod fake;
 pub mod fly_sprites;
-pub mod nirvana;
 pub mod plan;
 pub mod redact;
 
@@ -20,7 +19,6 @@ pub use boat::{BoatConfig, BoatProvider};
 pub use error::SandboxError;
 pub use fake::FakeProvider;
 pub use fly_sprites::{FlySpritesConfig, FlySpritesProvider};
-pub use nirvana::{NirvanaConfig, NirvanaProvider};
 
 /// The provider's name for one sandbox.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

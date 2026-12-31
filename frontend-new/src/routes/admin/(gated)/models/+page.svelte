@@ -13,6 +13,7 @@
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Select from '$lib/ui/primitives/Select.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import ConfirmDialog from '$lib/ds/admin/ConfirmDialog.svelte';
 
 	type SortKey = 'name' | 'provider';
 	type NoteTone = 'ok' | 'warn' | 'danger';
@@ -20,6 +21,7 @@
 	let { data, form } = $props();
 
 	const canWrite = $derived(can(data.access, 'models', 'write'));
+	const canManage = $derived(can(data.access, 'models', 'manage'));
 	const models = $derived(data.models.ok ? data.models.data : []);
 	const current = $derived({
 		default: models.find((model) => model.is_default)?.id ?? '',
@@ -66,6 +68,11 @@
 	const rolesSaved = $derived(!saving && form?.action === 'roles' && form.ok);
 	const rolesProblem = $derived(!saving && form?.action === 'roles' && !form.ok ? form.problem : null);
 	const switchProblem = $derived(form?.action === 'enable' && !form.ok ? form.problem : null);
+
+	let deleting = $state<AdminModel | null>(null);
+	let confirmOpen = $state(false);
+	let deleteForm = $state<HTMLFormElement>();
+	const deleteProblem = $derived(form?.action === 'delete' && !form.ok ? form.problem : null);
 
 	function reason(problem: Problem | undefined): string | undefined {
 		if (!problem) return undefined;
@@ -211,6 +218,9 @@
 		{#if switchProblem}
 			<StateBanner kind="error" title={m.admin_model_enable_failed()} detail={reason(switchProblem)} />
 		{/if}
+		{#if deleteProblem}
+			<StateBanner kind="error" title={m.admin_model_delete_failed()} detail={reason(deleteProblem)} />
+		{/if}
 
 		<Card padding="none" class="am-list">
 			<table class="am-table" aria-label={m.admin_models_table()}>
@@ -248,6 +258,7 @@
 								</span>
 							</td>
 							<td class="am-num">
+								<span class="am-acts">
 								{#if canWrite}
 									<form method="POST" action="?/enable" use:enhance>
 										<input type="hidden" name="id" value={row.id} />
@@ -262,6 +273,12 @@
 										</Button>
 									</form>
 								{/if}
+								{#if canManage}
+									<Button variant="ghost" size="sm" ariaLabel={m.admin_model_delete_row({ model: row.label })} onclick={() => ((deleting = row), (confirmOpen = true))}>
+										<span>{m.admin_model_delete_short()}</span>
+									</Button>
+								{/if}
+								</span>
 							</td>
 						</tr>
 					{/each}
@@ -270,6 +287,23 @@
 		</Card>
 	{/if}
 </ConsolePage>
+
+{#if canManage}
+	<form bind:this={deleteForm} method="POST" action="?/delete" hidden use:enhance>
+		<input type="hidden" name="id" value={deleting?.id ?? ''} />
+	</form>
+	<ConfirmDialog
+		bind:open={confirmOpen}
+		title={m.admin_model_delete_title({ model: deleting?.label ?? '' })}
+		body={deleting?.is_default ? m.admin_model_delete_body_default() : m.admin_model_delete_body()}
+		confirmLabel={m.admin_model_delete()}
+		cancelLabel={m.admin_cancel()}
+		onconfirm={() => {
+			confirmOpen = false;
+			deleteForm?.requestSubmit();
+		}}
+	/>
+{/if}
 
 <style>
 	.am-group {
@@ -420,6 +454,13 @@
 		display: block;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-2);
+	}
+
+	.am-acts {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px;
 	}
 
 	.am-provider,

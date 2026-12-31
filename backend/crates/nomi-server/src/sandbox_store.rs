@@ -739,7 +739,9 @@ pub async fn defer(conn: &mut PgConnection, project_id: Uuid, retry_at: DateTime
 /// or running, and none finished within `idle_secs` either, so a sandbox Koda woke with no page
 /// open stays up while it works and for the same grace after its last command. Only the
 /// sandbox's own commands count (`ran_in_sandbox`), and a waiting one only while no browser page
-/// is open to claim it: commands the browser runtime runs never keep the sandbox awake.
+/// is open to claim it: commands the browser runtime runs never keep the sandbox awake. A turn the
+/// crew is running for one of the project's chats keeps it up too, page or not, while its worker
+/// holds the lease, and for the same grace after the turn ends; then it stops as any idle one does.
 pub async fn idle_candidates(conn: &mut PgConnection, idle_secs: u64) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT s.project_id FROM project_sandboxes s
@@ -747,7 +749,13 @@ pub async fn idle_candidates(conn: &mut PgConnection, idle_secs: u64) -> Result<
            AND (s.last_active_at IS NULL OR s.last_active_at < now() - make_interval(secs => $1))
            AND NOT EXISTS (SELECT 1 FROM project_runs r JOIN projects p ON p.id = r.project_id WHERE r.project_id = s.project_id
                            AND (r.status = 'pending' AND NOT COALESCE(p.runner_seen_at > now() - make_interval(secs => $2), false)
-                                OR r.ran_in_sandbox AND (r.status = 'running' OR r.finished_at >= now() - make_interval(secs => $1))))",
+                                OR r.ran_in_sandbox AND (r.status = 'running' OR r.finished_at >= now() - make_interval(secs => $1))))
+           AND NOT EXISTS (SELECT 1 FROM turn_jobs j JOIN sessions c ON c.id = j.session_id
+                           WHERE (c.in_project_id = s.project_id
+                                  OR EXISTS (SELECT 1 FROM projects p WHERE p.id = s.project_id AND p.session_id = c.id)
+                                  OR EXISTS (SELECT 1 FROM project_issues i WHERE i.project_id = s.project_id AND i.session_id = c.id))
+                             AND (j.status = 'processing' AND (j.lease_until > now() OR j.lease_until IS NULL AND j.claimed_at >= now() - make_interval(secs => $1))
+                                  OR j.completed_at >= now() - make_interval(secs => $1)))",
     )
     .bind(idle_secs as f64)
     .bind(crate::sandbox_runs::BROWSER_ONLINE_SECS)

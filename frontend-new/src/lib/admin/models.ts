@@ -13,6 +13,9 @@ export const OWN_KEY_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini',
 /** The embedding providers the backend knows (settings.rs). */
 export const EMBEDDING_PROVIDERS = ['openai', 'gemini', 'cohere', 'fake'] as const;
 
+/** The kinds of connected provider that make embeddings Nomi reads. */
+export const EMBEDDING_CONNECTION_KINDS = ['openai', 'gemini'] as const;
+
 type Prices = { input_usd_per_mtok: number | null; output_usd_per_mtok: number | null; cached_input_usd_per_mtok: number | null; media_inputs: string[] | null };
 export type ModelBody = ({ label: string; connection_id: string; model_id: string } | { label: string; provider: string; model_id: string; api_key: string | null; base_url: string | null }) & Prices;
 

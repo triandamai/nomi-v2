@@ -122,6 +122,35 @@ async fn idle_candidates_keep_a_sandbox_koda_woke_or_just_used(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn idle_candidates_keep_a_sandbox_up_while_the_crew_works_with_no_page_open(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app.person("crew-works@sandbox.test").await;
+    let (p, session) = app.project(&owner, "crew-works").await;
+    let mut conn = pool.acquire().await.unwrap();
+    store::want_running(&mut conn, p, PROVIDER).await.unwrap();
+    sqlx::query("UPDATE project_sandboxes SET last_active_at = now() - make_interval(secs => $2) WHERE project_id = $1")
+        .bind(p).bind(STALE_AGE_SECS as f64).execute(&pool).await.unwrap();
+    let turn: Uuid = sqlx::query_scalar(
+        "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, claimed_at, lease_until) \
+         VALUES ($1, $2, 'make the header blue', 'processing', now() - make_interval(secs => $3), now() + interval '2 minutes') RETURNING id",
+    )
+    .bind(session).bind(Uuid::new_v4()).bind(STALE_AGE_SECS as f64).fetch_one(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "Koda is still working, with no page open and no command for an hour");
+
+    sqlx::query("UPDATE turn_jobs SET lease_until = now() - interval '1 minute' WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert_eq!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap(), vec![p], "a turn whose worker is gone keeps nothing up");
+
+    sqlx::query("UPDATE turn_jobs SET lease_until = NULL, claimed_at = now() WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "a turn claimed without a lease a moment ago is work");
+
+    sqlx::query("UPDATE turn_jobs SET status = 'completed', completed_at = now(), lease_until = NULL WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "the turn just finished: the grace still runs");
+
+    sqlx::query("UPDATE turn_jobs SET completed_at = now() - make_interval(secs => $2) WHERE id = $1").bind(turn).bind(STALE_AGE_SECS as f64).execute(&pool).await.unwrap();
+    assert_eq!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap(), vec![p], "after the grace the sandbox stops");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn closing_the_page_drops_the_cooldown_of_an_errored_row(pool: PgPool) {
     let p = project(&pool, "cooled").await;
     let mut conn = pool.acquire().await.unwrap();
@@ -280,4 +309,41 @@ async fn browser_runs_do_not_keep_the_sandbox_awake(pool: PgPool) {
     // A command the sandbox itself is running does keep it up.
     sqlx::query("INSERT INTO project_runs (project_id, command, status, started_at, ran_in_sandbox) VALUES ($1, 'npm', 'running', now(), true)").bind(p).execute(&pool).await.unwrap();
     assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn retiring_nirvana_drops_its_saved_settings_and_falls_back_to_the_default(pool: PgPool) {
+    for (section, field, value) in [
+        ("sandbox", "provider", "nirvana"),
+        ("sandbox", "nirvana_vm_id", "vm-1"),
+        ("sandbox", "nirvana_enabled", "on"),
+        ("sandbox", "api_key", "boat-key"),
+        ("build_runner", "primary", "nirvana"),
+        ("build_runner", "nirvana_enabled", "on"),
+        ("build_runner", "boat_enabled", "on"),
+    ] {
+        sqlx::query("INSERT INTO app_config (section, field, value) VALUES ($1, $2, $3)").bind(section).bind(field).bind(value).execute(&pool).await.unwrap();
+    }
+    sqlx::query("UPDATE app_config SET value = 'fly' WHERE section = 'sandbox' AND field = 'provider'").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO app_config (section, field, value) VALUES ('hosting', 'nirvana_note', 'kept')").execute(&pool).await.unwrap();
+
+    sqlx::raw_sql(include_str!("../../../../migrations/0250_retire_nirvana.sql")).execute(&pool).await.unwrap();
+
+    let left: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT section, field, value FROM app_config ORDER BY section, field").fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        left,
+        vec![
+            ("build_runner".into(), "boat_enabled".into(), "on".into()),
+            ("hosting".into(), "nirvana_note".into(), "kept".into()),
+            ("sandbox".into(), "api_key".into(), "boat-key".into()),
+            ("sandbox".into(), "provider".into(), "fly".into()),
+        ],
+        "only Nirvana's own settings go; another provider's choice stays"
+    );
+
+    sqlx::query("UPDATE app_config SET value = 'nirvana' WHERE section = 'sandbox' AND field = 'provider'").execute(&pool).await.unwrap();
+    sqlx::raw_sql(include_str!("../../../../migrations/0250_retire_nirvana.sql")).execute(&pool).await.unwrap();
+    let provider: Option<String> = sqlx::query_scalar("SELECT value FROM app_config WHERE section = 'sandbox' AND field = 'provider'").fetch_optional(&pool).await.unwrap();
+    assert_eq!(provider, None, "a sandbox that chose Nirvana falls back to the default provider");
 }

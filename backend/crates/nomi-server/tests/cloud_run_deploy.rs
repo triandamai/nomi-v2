@@ -226,7 +226,7 @@ impl World {
             "cf_account_id": "acc", "cf_api_token": "cf-token-value", "cf_kv_namespace_id": "kv", "cf_api_base": cloudflare.uri(),
         });
         let runner = json!({
-            "primary": "shipyard", "boat_enabled": "off", "nirvana_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on",
+            "primary": "shipyard", "boat_enabled": "off", "fly_enabled": "off", "shipyard_enabled": "on",
             "shipyard_builder_url": builder.uri(), "shipyard_builder_key": "builder-key-value",
             "shipyard_registry_key": registry::KEY, "shipyard_registry_repository": registry::REPOSITORY,
         });

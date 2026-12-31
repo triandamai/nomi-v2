@@ -33,3 +33,29 @@ export function issueSummary(project: Pick<AdminProject, 'open_issues' | 'issues
 	if (project.open_issues === 0) return m.admin_projects_issues_none_open();
 	return project.open_issues === 1 ? m.admin_projects_issues_open_one() : m.admin_projects_issues_open({ count: String(project.open_issues) });
 }
+
+/** One project's page: its four logs, then its issues. */
+export const PROJECT_TABS = ['sandbox', 'crew', 'builds', 'deployments', 'issues'] as const;
+export type ProjectTab = (typeof PROJECT_TABS)[number];
+export type ProjectLogTab = Exclude<ProjectTab, 'issues'>;
+
+/** Which Observability log each tab narrows to the project. */
+export const PROJECT_LOGS: Record<ProjectLogTab, 'sandboxes' | 'turns' | 'builds' | 'deployments'> = { sandbox: 'sandboxes', crew: 'turns', builds: 'builds', deployments: 'deployments' };
+
+const TAB_LABELS: Record<ProjectTab, () => string> = {
+	sandbox: m.admin_project_tab_sandbox,
+	crew: m.admin_project_tab_crew,
+	builds: m.admin_project_tab_builds,
+	deployments: m.admin_project_tab_deployments,
+	issues: m.admin_project_tab_issues,
+};
+
+/** The tabs someone can open: the logs only with Observability. */
+export function projectTabs(logs: boolean): { id: ProjectTab; label: string }[] {
+	return PROJECT_TABS.filter((id) => logs || id === 'issues').map((id) => ({ id, label: TAB_LABELS[id]() }));
+}
+
+export function projectTab(asked: string | null, logs: boolean): ProjectTab {
+	const open = projectTabs(logs).map((tab) => tab.id);
+	return open.find((id) => id === asked) ?? open[0];
+}

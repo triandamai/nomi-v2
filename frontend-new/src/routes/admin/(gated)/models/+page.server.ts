@@ -24,6 +24,13 @@ export const actions: Actions = {
 		return act(event, 'enable', `/api/admin/settings/llm/models/${encodeURIComponent(id)}/enabled`, 'PUT', { enabled: form.get('enabled') === 'on' });
 	},
 
+	/** Deletes a model, the default too: the oldest model that is on then becomes the default. */
+	delete: async (event) => {
+		const id = field(await event.request.formData(), 'id');
+		if (!id) return refuse('delete', m.admin_model_required());
+		return act(event, 'delete', `/api/admin/settings/llm/models/${encodeURIComponent(id)}`, 'DELETE');
+	},
+
 	roles: async (event) => {
 		const form = await event.request.formData();
 		const changes: RoleChange[] = [];

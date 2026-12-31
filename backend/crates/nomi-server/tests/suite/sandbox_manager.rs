@@ -437,13 +437,14 @@ async fn first_start_creates_syncs_and_runs(pool: PgPool) {
 async fn a_sandbox_from_the_previous_provider_is_queued_for_it_and_replaced(pool: PgPool) {
     let f = fixture(pool, GENEROUS_LIMIT).await;
     let old = f.run().await;
-    let nirvana = SandboxConfig { backend: SandboxBackend::Nirvana { vm_id: "vm-budi-1".to_string(), image: "node:22-bookworm".to_string() }, ..config(GENEROUS_LIMIT) };
-    let manager = SandboxManager::new(f.provider.clone(), f.steps.clone(), f.pool.clone(), nirvana);
+    f.provider.support_network_policy();
+    let fly = fly_config(policy("registry.npmjs.org"));
+    let manager = SandboxManager::new(f.provider.clone(), f.steps.clone(), f.pool.clone(), fly);
 
     assert_eq!(manager.reconcile(f.row().await).await, ReconcileOutcome::Settled);
 
     let row = f.row().await;
-    assert_eq!(row.provider, "nirvana");
+    assert_eq!(row.provider, "fly");
     assert_eq!(row.state, State::Running);
     assert_ne!(row.sandbox_id.as_deref(), Some(old.0.as_str()));
     let queued: Vec<(String, String)> = sqlx::query_as("SELECT provider, sandbox_id FROM sandbox_deletions WHERE project_id = $1").bind(f.project).fetch_all(&f.pool).await.unwrap();

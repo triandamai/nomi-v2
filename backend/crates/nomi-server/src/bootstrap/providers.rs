@@ -728,6 +728,44 @@ async fn resolve_llm_model_with_media(pool: &PgPool, user_id: uuid::Uuid, settin
     (config, tag, support)
 }
 
+/// The embedding model saved under Models → Embedding, if one is. One set up from a connected
+/// provider uses that provider's key and address as they are now; once the provider is removed, the
+/// ones copied from it.
+pub async fn stored_embedding_config(pool: &PgPool, settings_key: &[u8; 32]) -> Option<EmbeddingConfig> {
+    let row = settings::get_settings(pool, "embedding").await.expect("failed to query provider_settings")?;
+    let provider = match embedding_provider_kind_from_str(&row.provider) {
+        Ok(provider) => provider,
+        Err(e) => {
+            tracing::error!(error = %e, "stored embedding provider settings are invalid; falling back to env vars");
+            return None;
+        }
+    };
+    let connection = match row.connection_id {
+        Some(id) => settings::provider_connections::get_connection(pool, settings::provider_connections::Scope::Admin, id)
+            .await
+            .map_err(|e| tracing::error!(%id, error = %e, "failed to load the embedding provider connection; using the saved key"))
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let (encrypted, base_url) = match &connection {
+        Some(connection) => (connection.api_key_encrypted.clone().unwrap_or_default(), connection.base_url.clone()),
+        None => (row.api_key_encrypted.clone(), row.base_url.clone()),
+    };
+    let api_key = if encrypted.is_empty() {
+        String::new()
+    } else {
+        match settings::crypto::decrypt(settings_key, &encrypted) {
+            Ok(key) => key,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to decrypt stored embedding api key; falling back to env vars");
+                return None;
+            }
+        }
+    };
+    Some(EmbeddingConfig { provider, model_id: row.model_id, api_key, base_url })
+}
+
 /// The embedding model Nomi uses, metered for `user_id` (Admin → Usage).
 pub async fn build_embedding_provider_from_settings_or_env(
     pool: &PgPool,
@@ -735,25 +773,7 @@ pub async fn build_embedding_provider_from_settings_or_env(
     http_client: reqwest::Client,
     user_id: Option<uuid::Uuid>,
 ) -> Arc<dyn EmbeddingProvider> {
-    let row = settings::get_settings(pool, "embedding").await.expect("failed to query provider_settings");
-
-    let from_row = row.and_then(|row| {
-        let api_key = match settings::crypto::decrypt(settings_key, &row.api_key_encrypted) {
-            Ok(key) => key,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to decrypt stored embedding api key; falling back to env vars");
-                return None;
-            }
-        };
-        let provider = match embedding_provider_kind_from_str(&row.provider) {
-            Ok(provider) => provider,
-            Err(e) => {
-                tracing::error!(error = %e, "stored embedding provider settings are invalid; falling back to env vars");
-                return None;
-            }
-        };
-        Some(EmbeddingConfig { provider, model_id: row.model_id, api_key, base_url: row.base_url })
-    });
+    let from_row = stored_embedding_config(pool, settings_key).await;
 
     let embedding_config = match from_row {
         Some(config) => config,

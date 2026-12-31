@@ -45,7 +45,6 @@
 		const map = new Map(section.fields.map((f) => [f.name, f]));
 		return {
 			boat: buildRunnerEnabled(map, 'boat'),
-			nirvana: buildRunnerEnabled(map, 'nirvana'),
 			fly: buildRunnerEnabled(map, 'fly'),
 			shipyard: buildRunnerEnabled(map, 'shipyard'),
 		};
@@ -76,7 +75,7 @@
 
 	const extraFields = $derived(
 		section.fields.filter(
-			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'fly_enabled', 'shipyard_enabled'].includes(f.name),
+			(f) => !['primary', 'boat_enabled', 'fly_enabled', 'shipyard_enabled'].includes(f.name),
 		),
 	);
 

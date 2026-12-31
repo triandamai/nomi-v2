@@ -83,6 +83,11 @@ impl FakeProvider {
         self
     }
 
+    /// Starts accepting network policies, as a provider that enforces them does.
+    pub fn support_network_policy(&self) {
+        self.lock().network_policy_supported = true;
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }

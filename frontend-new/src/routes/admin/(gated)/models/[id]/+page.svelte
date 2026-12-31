@@ -20,7 +20,8 @@
 
 	// Models → a model (models: write; view shows it): the name people see, where it runs (a
 	// provider connected for everyone, or its own provider and key), its id, found from what the
-	// provider serves, its prices per million tokens, and what it opens. Delete needs manage.
+	// provider serves, its prices per million tokens, and what it opens. Delete needs manage; the
+	// default can go too, and the oldest model that is on takes its place.
 	let { data, form } = $props();
 
 	const canWrite = $derived(can(data.access, 'models', 'write'));
@@ -156,7 +157,7 @@
 		<ConfirmDialog
 			bind:open={deleting}
 			title={m.admin_model_delete_title({ model: existing.label })}
-			body={m.admin_model_delete_body()}
+			body={existing.is_default ? m.admin_model_delete_body_default() : m.admin_model_delete_body()}
 			confirmLabel={m.admin_model_delete()}
 			cancelLabel={m.admin_cancel()}
 			onconfirm={() => {

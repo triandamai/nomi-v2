@@ -18,6 +18,12 @@ describe('models', () => {
 		expect(api.calls[0].url).toBe('http://api.test/api/admin/settings/llm/models');
 	});
 
+	it('deletes a model, the default too', async () => {
+		const { api, event } = run({ id: 'm1' });
+		expect(await actions.delete(event)).toMatchObject({ action: 'delete', ok: true });
+		expect(sent(api)).toEqual([['DELETE', '/api/admin/settings/llm/models/m1', undefined]]);
+	});
+
 	it('turns a model on or off', async () => {
 		const { api, event } = run({ id: 'm1', enabled: '' });
 		expect(await actions.enable(event)).toMatchObject({ action: 'enable', ok: true });
