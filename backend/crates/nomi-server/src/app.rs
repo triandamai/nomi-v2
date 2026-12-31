@@ -1116,6 +1116,14 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::routes::admin_projects::list_for_user),
         )
         .route(
+            "/api/admin/users/:id/models",
+            get(crate::routes::admin_user_models::list),
+        )
+        .route(
+            "/api/admin/users/:id/models/:model_id",
+            delete(crate::routes::admin_user_models::remove),
+        )
+        .route(
             "/api/admin/users/:id/storage",
             get(crate::routes::admin_storage::list_user_storage),
         )

@@ -20,7 +20,7 @@ fn require_user_permission(claims: &Claims, action: &str) -> Result<(), (StatusC
     }
 }
 
-fn require_user_or_people_permission(claims: &Claims, action: &str) -> Result<(), (StatusCode, &'static str)> {
+pub(crate) fn require_user_or_people_permission(claims: &Claims, action: &str) -> Result<(), (StatusCode, &'static str)> {
     if claims.has_permission("admin", "user", action) || claims.has_permission("admin", "people", action) {
         Ok(())
     } else {

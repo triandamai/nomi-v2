@@ -109,6 +109,20 @@ pub fn provider(id: &str) -> Option<&'static ProviderDefinition> {
     providers().iter().find(|p| p.id == id)
 }
 
+const COMMANDCODE_SESSION_HEADER: &str = "CommandCode-Session-Id";
+
+/// The header a provider refuses calls without: one steady value per conversation.
+pub fn session_header(provider_id: &str) -> Option<&'static str> {
+    (provider_id == "commandcode").then_some(COMMANDCODE_SESSION_HEADER)
+}
+
+/// Gives a provider's session header, if `headers` carry one, this conversation's id.
+pub fn keep_session(headers: &mut [(String, String)], session_id: &str) {
+    for (_, value) in headers.iter_mut().filter(|(name, _)| name == COMMANDCODE_SESSION_HEADER) {
+        *value = session_id.to_string();
+    }
+}
+
 /// What a model is good at, as the model lists tag it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
