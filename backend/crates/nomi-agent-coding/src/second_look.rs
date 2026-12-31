@@ -118,7 +118,6 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
     } else {
         format!("\n\nNot included in this version: {}", left_out.join("; "))
     };
-    let _ = said_before;
     let mut prompt = format!(
         "You are a fresh first-time user seeing this app cold (review round {round}).\n\
          Step 1: Look at the screenshots BEFORE reading the brief below and record in `first_glance` what it reads as (app vs website vs TV, who it is for, and what you would click first).\n\
@@ -135,6 +134,13 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
     }
     if let Some(feedback) = design_feedback.filter(|s| !s.trim().is_empty()) {
         prompt.push_str(&format!("\n\n{feedback}"));
+    }
+    if !said_before.is_empty() {
+        prompt.push_str(&format!(
+            "\n\nStep 3, only once steps 1 and 2 are done: check what was fixed. You looked before and said:\n- {}\n\
+             Report any of these you can still see. Do not let them change `first_glance`, and do not repeat one that is fixed.",
+            said_before.join("\n- ")
+        ));
     }
     let skills = nomi_craft_skills::render_for_brief(&CraftContext {
         audience: Audience::Koda,
