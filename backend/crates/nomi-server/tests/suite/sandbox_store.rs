@@ -327,7 +327,7 @@ async fn retiring_nirvana_drops_its_saved_settings_and_falls_back_to_the_default
     sqlx::query("UPDATE app_config SET value = 'fly' WHERE section = 'sandbox' AND field = 'provider'").execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO app_config (section, field, value) VALUES ('hosting', 'nirvana_note', 'kept')").execute(&pool).await.unwrap();
 
-    sqlx::raw_sql(include_str!("../../../../migrations/0249_retire_nirvana.sql")).execute(&pool).await.unwrap();
+    sqlx::raw_sql(include_str!("../../../../migrations/0250_retire_nirvana.sql")).execute(&pool).await.unwrap();
 
     let left: Vec<(String, String, String)> =
         sqlx::query_as("SELECT section, field, value FROM app_config ORDER BY section, field").fetch_all(&pool).await.unwrap();
@@ -343,7 +343,7 @@ async fn retiring_nirvana_drops_its_saved_settings_and_falls_back_to_the_default
     );
 
     sqlx::query("UPDATE app_config SET value = 'nirvana' WHERE section = 'sandbox' AND field = 'provider'").execute(&pool).await.unwrap();
-    sqlx::raw_sql(include_str!("../../../../migrations/0249_retire_nirvana.sql")).execute(&pool).await.unwrap();
+    sqlx::raw_sql(include_str!("../../../../migrations/0250_retire_nirvana.sql")).execute(&pool).await.unwrap();
     let provider: Option<String> = sqlx::query_scalar("SELECT value FROM app_config WHERE section = 'sandbox' AND field = 'provider'").fetch_optional(&pool).await.unwrap();
     assert_eq!(provider, None, "a sandbox that chose Nirvana falls back to the default provider");
 }

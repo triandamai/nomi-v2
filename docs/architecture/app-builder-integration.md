@@ -288,7 +288,7 @@ particular:
   existing projects or changing the platform's default provider.
 - **Nirvana is retired.** Development workspaces use Fly.io Sprites 2; production
   builds/deployments use the separate immutable OCI/Artifact Registry and Cloud Run path. Nirvana
-  is no longer a sandbox provider or build runner anywhere (migration `0249` drops its saved
+  is no longer a sandbox provider or build runner anywhere (migration `0250` drops its saved
   settings).
 - Make App Builder operations configurable through the existing **Admin → Configuration** and
   admin scaffold surfaces. The architecture's provider choices remain fixed; admins configure
