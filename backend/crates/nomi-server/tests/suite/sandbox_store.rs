@@ -122,6 +122,35 @@ async fn idle_candidates_keep_a_sandbox_koda_woke_or_just_used(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn idle_candidates_keep_a_sandbox_up_while_the_crew_works_with_no_page_open(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app.person("crew-works@sandbox.test").await;
+    let (p, session) = app.project(&owner, "crew-works").await;
+    let mut conn = pool.acquire().await.unwrap();
+    store::want_running(&mut conn, p, PROVIDER).await.unwrap();
+    sqlx::query("UPDATE project_sandboxes SET last_active_at = now() - make_interval(secs => $2) WHERE project_id = $1")
+        .bind(p).bind(STALE_AGE_SECS as f64).execute(&pool).await.unwrap();
+    let turn: Uuid = sqlx::query_scalar(
+        "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, claimed_at, lease_until) \
+         VALUES ($1, $2, 'make the header blue', 'processing', now() - make_interval(secs => $3), now() + interval '2 minutes') RETURNING id",
+    )
+    .bind(session).bind(Uuid::new_v4()).bind(STALE_AGE_SECS as f64).fetch_one(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "Koda is still working, with no page open and no command for an hour");
+
+    sqlx::query("UPDATE turn_jobs SET lease_until = now() - interval '1 minute' WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert_eq!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap(), vec![p], "a turn whose worker is gone keeps nothing up");
+
+    sqlx::query("UPDATE turn_jobs SET lease_until = NULL, claimed_at = now() WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "a turn claimed without a lease a moment ago is work");
+
+    sqlx::query("UPDATE turn_jobs SET status = 'completed', completed_at = now(), lease_until = NULL WHERE id = $1").bind(turn).execute(&pool).await.unwrap();
+    assert!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap().is_empty(), "the turn just finished: the grace still runs");
+
+    sqlx::query("UPDATE turn_jobs SET completed_at = now() - make_interval(secs => $2) WHERE id = $1").bind(turn).bind(STALE_AGE_SECS as f64).execute(&pool).await.unwrap();
+    assert_eq!(store::idle_candidates(&mut conn, IDLE_SECS).await.unwrap(), vec![p], "after the grace the sandbox stops");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn closing_the_page_drops_the_cooldown_of_an_errored_row(pool: PgPool) {
     let p = project(&pool, "cooled").await;
     let mut conn = pool.acquire().await.unwrap();
