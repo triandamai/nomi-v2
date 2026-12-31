@@ -359,13 +359,17 @@ pub async fn set_chat_model(
     let label = match &key {
         ModelKey::Admin(id) => {
             if locked_by(plan_entitlements(&state, claims.sub).await.as_ref(), *id) {
+                tracing::info!(user_id = %claims.sub, %session_id, model = %id, "chat model refused: not in the person's plan");
                 return Err(model_locked());
             }
             llm_models::get_admin_llm_model(&state.pool, *id)
                 .await
                 .map_err(|e| server_error("failed to load a model", e))?
                 .filter(|m| m.enabled)
-                .ok_or_else(|| error(StatusCode::NOT_FOUND, "not_found"))?;
+                .ok_or_else(|| {
+                    tracing::info!(user_id = %claims.sub, %session_id, model = %id, "chat model refused: no such model, or it is off");
+                    error(StatusCode::NOT_FOUND, "not_found")
+                })?;
             None
         }
         ModelKey::Connection { connection_id, model_id } => {
@@ -373,7 +377,10 @@ pub async fn set_chat_model(
             let connection = connections::get_connection(&state.pool, Scope::User(claims.sub), *connection_id)
                 .await
                 .map_err(|e| server_error("failed to load a provider", e))?
-                .ok_or_else(|| error(StatusCode::NOT_FOUND, "not_found"))?;
+                .ok_or_else(|| {
+                    tracing::info!(user_id = %claims.sub, %session_id, %connection_id, "chat model refused: not one of the person's providers");
+                    error(StatusCode::NOT_FOUND, "not_found")
+                })?;
             catalog_model_name(&connection.provider_id, model_id)
         }
     };
