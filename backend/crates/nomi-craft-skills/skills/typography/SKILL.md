@@ -12,7 +12,11 @@ source: Nomi
 Set clear hierarchy with few typefaces, disciplined scale steps and clean numeric alignment.
 
 ## Fonts and scale
-- Use at most 2 typefaces (1 sans for apps; optional paired display/serif only when the brand direction asks for it). Never pair two near-identical sans-serifs. Reserve monospace for code, IDs and aligned technical values, not UI labels.
+- Match font personality to the subject (at most 2 typefaces; never stock Inter, never Instrument Serif, never pair two near-identical sans-serifs):
+  - Tools, SaaS, finance, payroll, POS, dashboards: 1 clean sans throughout (Geist, Plus Jakarta Sans, Instrument Sans, DM Sans, IBM Plex Sans, or Manrope)—no quirky display font on headings.
+  - Craft, fashion, hospitality, editorial, food, luxury: pair a restrained serif (Newsreader, Lora, Fraunces, or Cormorant Garamond) with a quiet sans body, or one understated grotesque.
+  - Playful, indie, creative, or youth brands only: expressive display grotesques (Bricolage Grotesque, Space Grotesk, Syne) belong here—never as a universal default.
+  - Reserve monospace for real code, IDs and aligned technical values, not UI labels.
 - Map headings strictly downward (`h1 > h2 > h3 >= body`). Never make a heading smaller than body text unless it is a deliberate uppercase overline.
 - Keep weight `400` or heavier below `18px`; reserve weights `100-300` for `28px+` display headings.
 - Apply `-webkit-font-smoothing: antialiased` once on the root, never per component.
