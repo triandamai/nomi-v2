@@ -249,6 +249,10 @@ impl LlmProvider for OpenAiProvider {
                 without_room().insert(service.clone());
                 continue;
             }
+            if has_room && status == reqwest::StatusCode::PAYMENT_REQUIRED {
+                has_room = false;
+                continue;
+            }
             return Err(LlmError::ProviderError(format!("{} returned {status}: {text}", self.error_name)));
         };
 
