@@ -243,3 +243,33 @@ async fn a_service_with_a_lower_limit_gets_the_smaller_one_from_then_on() {
     assert_eq!(sent.len(), first + 1);
     assert_eq!(room(sent.last().unwrap()), 100);
 }
+
+const KEY_BUDGET_TOO_LOW: &str = "{\"error\":{\"type\":\"payment_required\",\"message\":\"This API key's remaining budget does not cover this request. Raise the key's budget to continue.\"}}";
+
+#[tokio::test]
+async fn a_key_whose_budget_cannot_cover_the_extra_room_is_asked_again_without_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| room(request) <= 4_096)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).with_priority(2).mount(&server).await;
+
+    ask(&server, "budget/model", false).await.unwrap();
+
+    let sent = server.received_requests().await.unwrap();
+    assert_eq!(sent.iter().map(room).collect::<Vec<_>>(), [100 + 8192, 100]);
+}
+
+#[tokio::test]
+async fn a_key_out_of_budget_even_without_the_extra_room_says_so() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).mount(&server).await;
+
+    let error = ask(&server, "empty-budget/model", false).await.unwrap_err();
+
+    assert!(error.to_string().contains("402"), "{error}");
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
