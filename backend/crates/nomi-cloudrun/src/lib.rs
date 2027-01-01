@@ -8,15 +8,26 @@ use std::future::Future;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
+use chrono::{DateTime, Utc};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 
 const RUN_API: &str = "https://run.googleapis.com";
 const SECRETS_API: &str = "https://secretmanager.googleapis.com";
 const IAM_API: &str = "https://iam.googleapis.com";
 const LOGGING_API: &str = "https://logging.googleapis.com";
+const BUILD_API: &str = "https://cloudbuild.googleapis.com";
+const STORAGE_API: &str = "https://storage.googleapis.com";
+/// How long a build may wait for a machine.
+const BUILD_QUEUE: Duration = Duration::from_secs(5 * 60);
+/// Between the end of a build's own time and Google saying so.
+const BUILD_GRACE: Duration = Duration::from_secs(60);
+/// The longest Cloud Run holds one request open, and the most one instance takes at once.
+const LONGEST_REQUEST: &str = "3600s";
+const MOST_REQUESTS: u32 = 1000;
 /// Google's own limit for one page.
 const MOST_LOG_LINES: u32 = 1000;
 const TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
@@ -104,10 +115,14 @@ pub struct CloudRunConfig {
     pub cpu: u64,
     pub memory_mb: u64,
     pub max_instances: u64,
+    /// The VPC network that leads to a private address, such as a database's.
+    pub network: Option<String>,
     run_api: String,
     secrets_api: String,
     iam_api: String,
     logging_api: String,
+    build_api: String,
+    storage_api: String,
     poll_every: Duration,
     give_up_after: Duration,
 }
@@ -126,7 +141,10 @@ impl CloudRunConfig {
             run_api: RUN_API.into(),
             secrets_api: SECRETS_API.into(),
             iam_api: IAM_API.into(),
+            network: None,
             logging_api: LOGGING_API.into(),
+            build_api: BUILD_API.into(),
+            storage_api: STORAGE_API.into(),
             poll_every: POLL_EVERY,
             give_up_after: GIVE_UP_AFTER,
         }
@@ -137,7 +155,9 @@ impl CloudRunConfig {
         self.run_api = base.clone();
         self.secrets_api = base.clone();
         self.iam_api = base.clone();
-        self.logging_api = base;
+        self.logging_api = base.clone();
+        self.build_api = base.clone();
+        self.storage_api = base;
         self
     }
 
@@ -151,6 +171,42 @@ impl CloudRunConfig {
     pub fn identity_email(&self, account_id: &str) -> String {
         format!("{account_id}@{}.iam.gserviceaccount.com", self.project)
     }
+
+    /// An address that lets whoever has it `method` one object until `lasts` is over, signed with
+    /// Nomi's own key. It names no login, so a build can use it without having one.
+    pub fn signed_url(&self, method: &str, bucket: &str, object: &str, now: DateTime<Utc>, lasts: Duration) -> Result<String, CloudRunError> {
+        let host = self.storage_api.split_once("://").map_or(self.storage_api.as_str(), |(_, host)| host);
+        let (path, query, to_sign) = to_sign(&self.key.client_email, method, host, bucket, object, now, lasts);
+        let signer = jsonwebtoken::EncodingKey::from_rsa_pem(self.key.private_key.as_bytes()).map_err(|_| CloudRunError::Key("its private key can't be read"))?;
+        let signature = jsonwebtoken::crypto::sign(to_sign.as_bytes(), &signer, jsonwebtoken::Algorithm::RS256).map_err(|_| CloudRunError::Key("it couldn't sign"))?;
+        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(signature).map_err(|_| CloudRunError::Key("it couldn't sign"))?;
+        Ok(format!("{}{path}?{query}&X-Goog-Signature={}", self.storage_api, hex::encode(signature)))
+    }
+
+    fn vpc_access(&self) -> Option<Value> {
+        let network = self.network.as_deref().filter(|name| !name.is_empty())?;
+        Some(json!({ "networkInterfaces": [{ "network": network }], "egress": "PRIVATE_RANGES_ONLY" }))
+    }
+}
+
+fn encoded(text: &str, kept: &[u8]) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b) || kept.contains(&b);
+    text.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Google's V4 signing of a bare request: the path, the query, and what gets signed.
+fn to_sign(email: &str, method: &str, host: &str, bucket: &str, object: &str, now: DateTime<Utc>, lasts: Duration) -> (String, String, String) {
+    let (day, at) = (now.format("%Y%m%d"), now.format("%Y%m%dT%H%M%SZ"));
+    let scope = format!("{day}/auto/storage/goog4_request");
+    let path = format!("/{bucket}/{}", encoded(object, b"/"));
+    let query = format!(
+        "X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential={}&X-Goog-Date={at}&X-Goog-Expires={}&X-Goog-SignedHeaders=host",
+        encoded(&format!("{email}/{scope}"), b""),
+        lasts.as_secs()
+    );
+    let request = format!("{method}\n{path}\n{query}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD");
+    let to_sign = format!("GOOG4-RSA-SHA256\n{at}\n{scope}\n{}", hex::encode(Sha256::digest(request.as_bytes())));
+    (path, query, to_sign)
 }
 
 /// `pushed` (`host/repository@sha256:…`) as Cloud Run reads it, through `repository`. `None` when
@@ -158,6 +214,17 @@ impl CloudRunConfig {
 pub fn image_path(repository: &str, pushed: &str) -> Option<String> {
     let (_, path) = pushed.split_once('/')?;
     has_digest(path).then(|| format!("{}/{path}", repository.trim_end_matches('/')))
+}
+
+/// `image` where Cloud Run can pull it: one from Google or Docker Hub as it is, any other through
+/// `repository`, which reads Nomi's registry.
+pub fn in_cloud(repository: &str, image: &str) -> String {
+    let hosted = image.split_once('/').filter(|(host, _)| host.contains('.') || host.contains(':'));
+    match hosted {
+        None => format!("docker.io/{image}"),
+        Some((host, _)) if host == "docker.io" || host.ends_with(".pkg.dev") => image.to_string(),
+        Some((_, path)) => format!("{}/{path}", repository.trim_end_matches('/')),
+    }
 }
 
 fn has_digest(image: &str) -> bool {
@@ -176,6 +243,67 @@ pub struct ServiceSpec {
     pub labels: BTreeMap<String, String>,
     /// The revision that keeps the traffic while this one starts; `None` on the first deploy.
     pub serving: Option<String>,
+}
+
+/// One part of a service Nomi runs for itself.
+#[derive(Clone)]
+pub struct ContainerSpec {
+    pub name: String,
+    pub image: String,
+    /// Set on the one part that visitors reach.
+    pub port: Option<u16>,
+    /// The path that answers once it has started.
+    pub ready_at: Option<String>,
+    pub env: BTreeMap<String, String>,
+    pub secrets: BTreeMap<String, (String, String)>,
+    /// The parts that have to have started before it.
+    pub after: Vec<String>,
+}
+
+/// A service Nomi runs for itself. One instance at most: what it keeps in memory has one place.
+#[derive(Clone)]
+pub struct SystemSpec {
+    pub service: String,
+    pub identity: String,
+    pub containers: Vec<ContainerSpec>,
+    /// Never sleeps, and works between requests too.
+    pub always_on: bool,
+    /// Whether it may reach the private network.
+    pub private_network: bool,
+    pub memory_mb: u64,
+}
+
+fn variables(env: &BTreeMap<String, String>, secrets: &BTreeMap<String, (String, String)>) -> Vec<Value> {
+    let plain = env.iter().map(|(name, value)| json!({ "name": name, "value": value }));
+    let secret = secrets.iter().map(|(name, (secret, version))| json!({ "name": name, "valueSource": { "secretKeyRef": { "secret": secret, "version": version } } }));
+    plain.chain(secret).collect()
+}
+
+#[derive(Debug, Clone)]
+pub struct BuildStep {
+    pub image: String,
+    pub script: String,
+    pub env: Vec<(String, String)>,
+}
+
+/// Work for Cloud Build. Its steps share `/workspace`.
+#[derive(Debug, Clone)]
+pub struct BuildSpec {
+    /// Where it runs; the apps' region when `None`.
+    pub region: Option<String>,
+    /// What its steps can act as at Google, so it should be allowed next to nothing.
+    pub identity: String,
+    pub timeout: Duration,
+    pub steps: Vec<BuildStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildEnd {
+    Done,
+    Failed(String),
+    TookTooLong,
+    /// Google's doing, not the work's.
+    NeverRan(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -385,13 +513,11 @@ impl<'a> CloudRunClient<'a> {
         if !has_digest(&spec.image) {
             return Err(CloudRunError::Rejected("an image has to be named by its digest".into()));
         }
-        let plain = spec.env.iter().map(|(name, value)| json!({ "name": name, "value": value }));
-        let secret = spec.secrets.iter().map(|(name, (secret, version))| json!({ "name": name, "valueSource": { "secretKeyRef": { "secret": secret, "version": version } } }));
         let traffic = match &spec.serving {
             Some(revision) => Traffic::serve(revision).body(),
             None => json!({ "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100 }),
         };
-        let body = json!({
+        let mut body = json!({
             "labels": spec.labels,
             "ingress": OPEN,
             "invokerIamDisabled": true,
@@ -403,12 +529,101 @@ impl<'a> CloudRunClient<'a> {
                 "scaling": { "minInstanceCount": 0, "maxInstanceCount": self.config.max_instances },
                 "containers": [{
                     "image": spec.image,
-                    "env": plain.chain(secret).collect::<Vec<_>>(),
+                    "env": variables(&spec.env, &spec.secrets),
                     "resources": { "limits": { "cpu": self.config.cpu.to_string(), "memory": format!("{}Mi", self.config.memory_mb) }, "cpuIdle": true },
                 }],
             },
         });
+        if let Some(access) = self.config.vpc_access() {
+            body["template"]["vpcAccess"] = access;
+        }
         self.patch(&spec.service, &[("allowMissing", "true")], &body).await
+    }
+
+    /// Creates or updates a service Nomi runs for itself, and waits until it's ready.
+    pub async fn deploy_system(&self, spec: &SystemSpec) -> Result<Service, CloudRunError> {
+        let containers = spec.containers.iter().map(|part| {
+            let mut body = json!({
+                "name": part.name,
+                "image": part.image,
+                "env": variables(&part.env, &part.secrets),
+                "resources": { "limits": { "cpu": "1", "memory": format!("{}Mi", spec.memory_mb) }, "cpuIdle": !spec.always_on },
+            });
+            if let Some(port) = part.port {
+                body["ports"] = json!([{ "containerPort": port }]);
+                if let Some(path) = &part.ready_at {
+                    body["startupProbe"] = json!({ "httpGet": { "path": path, "port": port }, "periodSeconds": 5, "timeoutSeconds": 4, "failureThreshold": 48 });
+                }
+            }
+            if !part.after.is_empty() {
+                body["dependsOn"] = json!(part.after);
+            }
+            body
+        });
+        let mut body = json!({
+            "ingress": OPEN,
+            "invokerIamDisabled": true,
+            "traffic": [{ "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100 }],
+            "template": {
+                "serviceAccount": spec.identity,
+                "timeout": LONGEST_REQUEST,
+                "maxInstanceRequestConcurrency": MOST_REQUESTS,
+                "scaling": { "minInstanceCount": u8::from(spec.always_on), "maxInstanceCount": 1 },
+                "containers": containers.collect::<Vec<_>>(),
+            },
+        });
+        if let Some(access) = self.config.vpc_access().filter(|_| spec.private_network) {
+            body["template"]["vpcAccess"] = access;
+        }
+        self.patch(&spec.service, &[("allowMissing", "true")], &body).await
+    }
+
+    /// Runs `spec` on Cloud Build and waits for its end.
+    pub async fn run_build(&self, spec: &BuildSpec) -> Result<BuildEnd, CloudRunError> {
+        let region = spec.region.as_deref().unwrap_or(&self.config.region);
+        let builds = format!("{}/v1/projects/{}/locations/{region}/builds", self.config.build_api, self.config.project);
+        let steps = spec.steps.iter().map(|step| {
+            let env: Vec<String> = step.env.iter().map(|(name, value)| format!("{name}={value}")).collect();
+            json!({ "name": step.image, "script": step.script, "env": env })
+        });
+        let body = json!({
+            "steps": steps.collect::<Vec<_>>(),
+            "timeout": format!("{}s", spec.timeout.as_secs()),
+            "queueTtl": format!("{}s", BUILD_QUEUE.as_secs()),
+            "serviceAccount": format!("projects/{}/serviceAccounts/{}", self.config.project, spec.identity),
+            "options": { "logging": "CLOUD_LOGGING_ONLY" },
+        });
+        let started = self.send(self.http.post(&builds).json(&body)).await?;
+        let id = started["metadata"]["build"]["id"].as_str().ok_or_else(|| CloudRunError::Unavailable("it didn't say which build it started".into()))?;
+        let waiting = async {
+            loop {
+                tokio::time::sleep(self.config.poll_every).await;
+                let build = match self.send(self.http.get(format!("{builds}/{id}"))).await {
+                    Ok(build) => build,
+                    Err(CloudRunError::Unavailable(why)) => {
+                        tracing::warn!(%why, "couldn't look at a build");
+                        continue;
+                    }
+                    Err(refused) => return Err(refused),
+                };
+                let why = || build["failureInfo"]["detail"].as_str().unwrap_or_default().chars().take(ERROR_PREVIEW_CHARS).collect();
+                match build["status"].as_str().unwrap_or_default() {
+                    "SUCCESS" => return Ok(BuildEnd::Done),
+                    "FAILURE" => return Ok(BuildEnd::Failed(why())),
+                    "TIMEOUT" => return Ok(BuildEnd::TookTooLong),
+                    status @ ("INTERNAL_ERROR" | "CANCELLED" | "EXPIRED") => return Ok(BuildEnd::NeverRan(status.to_string())),
+                    _ => {}
+                }
+            }
+        };
+        let most = if spec.timeout.is_zero() { self.config.give_up_after } else { spec.timeout + BUILD_QUEUE + BUILD_GRACE };
+        if let Ok(ended) = tokio::time::timeout(most, waiting).await {
+            return ended;
+        }
+        if let Err(why) = self.send(self.http.post(format!("{builds}/{id}:cancel")).json(&json!({}))).await {
+            tracing::warn!(%why, "couldn't cancel a build that took too long");
+        }
+        Ok(BuildEnd::TookTooLong)
     }
 
     /// Splits visitors over revisions that already exist, and opens the service if it was closed.
@@ -512,6 +727,13 @@ impl<'a> CloudRunClient<'a> {
         Ok(missing(self.send(self.http.get(format!("{}/versions/latest", self.secret(id))))).await?.as_ref().and_then(version_of))
     }
 
+    /// What's kept there now; `None` when nothing was.
+    pub async fn secret_value(&self, id: &str) -> Result<Option<String>, CloudRunError> {
+        let Some(kept) = missing(self.send(self.http.get(format!("{}/versions/latest:access", self.secret(id))))).await? else { return Ok(None) };
+        let data = kept["payload"]["data"].as_str().and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok());
+        Ok(data.and_then(|bytes| String::from_utf8(bytes).ok()))
+    }
+
     pub async fn delete_secret(&self, id: &str) -> Result<(), CloudRunError> {
         missing(self.send(self.http.delete(self.secret(id)))).await.map(|_| ())
     }
@@ -530,5 +752,26 @@ async fn missing(answer: impl Future<Output = Result<Value, CloudRunError>>) -> 
         Ok(found) => Ok(Some(found)),
         Err(CloudRunError::NotFound(_)) => Ok(None),
         Err(why) => Err(why),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Simple GET" and "Simple PUT" from Google's own conformance tests for V4 signatures.
+    #[test]
+    fn a_signed_address_follows_googles_published_cases() {
+        let now = DateTime::parse_from_rfc3339("2019-02-01T09:00:00Z").unwrap().to_utc();
+        for (method, hash) in [
+            ("GET", "00e2fb794ea93d7adb703edaebdd509821fcc7d4f1a79ac5c8d2b394df109320"),
+            ("PUT", "78742860705da91404222d5d66ff89850292471199c3c2808d116ad12e6177b4"),
+        ] {
+            let email = "test-iam-credentials@dummy-project-id.iam.gserviceaccount.com";
+            let (path, query, signed) = to_sign(email, method, "storage.googleapis.com", "test-bucket", "test-object", now, Duration::from_secs(10));
+            assert_eq!(path, "/test-bucket/test-object");
+            assert!(query.ends_with("X-Goog-Date=20190201T090000Z&X-Goog-Expires=10&X-Goog-SignedHeaders=host"), "{query}");
+            assert_eq!(signed, format!("GOOG4-RSA-SHA256\n20190201T090000Z\n20190201/auto/storage/goog4_request\n{hash}"));
+        }
     }
 }
