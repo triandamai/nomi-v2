@@ -457,6 +457,14 @@ impl<'a> CloudflareClient<'a> {
         self.kv_put(kv_id, &format!("app:{slug}"), &route).await.map(|_| true)
     }
 
+    /// What the router shows Nomi when it brings in a visitor of a shared development link.
+    pub async fn put_preview_key(&self, environment: &str, key: &str) -> Result<bool, CloudflareError> {
+        let Some(kv_id) = self.config.kv_namespace_id.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(false);
+        };
+        self.kv_put(kv_id, &format!("previews{environment}"), &json!({ "key": key })).await.map(|_| true)
+    }
+
     pub async fn delete_app_origin(&self, slug: &str) -> Result<(), CloudflareError> {
         self.set_app_offline(slug, false).await
     }

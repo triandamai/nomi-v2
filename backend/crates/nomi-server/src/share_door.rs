@@ -21,12 +21,14 @@ use uuid::Uuid;
 use crate::app::AppState;
 use crate::configuration::{sandbox_config, SandboxBackend};
 use crate::public_url;
+use crate::routes::domain::env_suffix;
 use crate::routes::preview_shares::report;
 use crate::routes::project_sandbox::availability;
 use crate::routes::shares::{reporter, REPORT_REASONS};
 use crate::sandbox_store::{self as store, Desired, State as SandboxState};
 
 const TOKEN_LENGTH: usize = 32;
+const ROUTER: &str = "x-nomi-router";
 const REPORT_PATH: &str = "/_nomi/report";
 const NOMI_SITE: &str = "https://nomi.build";
 const TRY_AGAIN_SECONDS: &str = "3";
@@ -85,14 +87,63 @@ pub fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-pub fn share_url(token: &str, domain: &str) -> String {
-    format!("https://{token}.{domain}/")
+/// Where shared links live: `dev-<token>` next to the published apps, or `<token>` under a domain
+/// of their own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShareHome {
+    before: &'static str,
+    after: &'static str,
+    pub domain: String,
 }
 
-pub async fn share_domain(pool: &sqlx::PgPool) -> Option<String> {
-    let domain = config::current_in(pool, &config::HOSTING).await.get("share_domain")?;
+impl ShareHome {
+    fn with_the_apps(domain: String) -> Self {
+        Self { before: BESIDE_APPS, after: env_suffix().unwrap_or_default(), domain }
+    }
+
+    fn of_its_own(domain: String) -> Self {
+        Self { before: "", after: "", domain }
+    }
+
+    pub fn url(&self, token: &str) -> String {
+        format!("https://{}{token}{}.{}/", self.before, self.after, self.domain)
+    }
+
+    fn token_in(&self, host: &str) -> Option<String> {
+        let label = host.strip_suffix(&self.domain)?;
+        if self.before.is_empty() {
+            return (label.is_empty() || label.ends_with('.')).then(|| label.trim_end_matches('.').to_string());
+        }
+        label.strip_suffix('.')?.strip_prefix(self.before)?.strip_suffix(self.after).filter(|token| is_token(token)).map(str::to_string)
+    }
+}
+
+const BESIDE_APPS: &str = "dev-";
+
+fn is_token(text: &str) -> bool {
+    text.len() == TOKEN_LENGTH && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether an app named `label` would sit where a shared link does.
+pub fn is_share_label(label: &str) -> bool {
+    label.strip_prefix(BESIDE_APPS).is_some_and(|rest| is_token(rest.strip_suffix("-staging").unwrap_or(rest)))
+}
+
+/// Every address shared links answer at; new ones are made at the first.
+async fn share_homes(pool: &sqlx::PgPool) -> Vec<ShareHome> {
+    let apps = config::current_in(pool, &config::DOMAINS).await.get("apps_base_domain").map(ShareHome::with_the_apps);
+    let own = config::current_in(pool, &config::HOSTING).await.get("share_domain").map(ShareHome::of_its_own);
     let nomi = public_url::app_url().and_then(|url| Url::parse(&url).ok()?.host_str().map(str::to_string));
-    apart_from(&domain, nomi.as_deref()).then_some(domain)
+    [apps, own].into_iter().flatten().filter(|home| apart_from(&home.domain, nomi.as_deref())).collect()
+}
+
+pub async fn share_home(pool: &sqlx::PgPool) -> Option<ShareHome> {
+    share_homes(pool).await.into_iter().next()
+}
+
+/// What Nomi's router at Cloudflare shows to say which address a visitor opened.
+pub fn router_key(key: &[u8; 32]) -> String {
+    hex::encode(Sha256::new().chain_update(key).chain_update(b"preview-router").finalize())
 }
 
 fn apart_from(domain: &str, nomi: Option<&str>) -> bool {
@@ -100,17 +151,31 @@ fn apart_from(domain: &str, nomi: Option<&str>) -> bool {
     !domain.is_empty() && nomi.is_none_or(|nomi| site(nomi) != site(domain))
 }
 
-fn token_in(request: &Request, domain: &str) -> Option<String> {
-    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).or_else(|| request.uri().host())?;
-    let host = host.split(':').next()?.trim_end_matches('.').to_lowercase();
-    let token = host.strip_suffix(domain)?;
-    (token.is_empty() || token.ends_with('.')).then(|| token.trim_end_matches('.').to_string())
+/// Puts the address the visitor opened in `Host` when Nomi's router brought the request.
+fn as_opened(request: &mut Request, key: &[u8; 32]) {
+    let headers = request.headers_mut();
+    let Some(shown) = headers.remove(ROUTER) else { return };
+    if Sha256::digest(shown.as_bytes()) != Sha256::digest(router_key(key)) {
+        return;
+    }
+    if let Some(opened) = headers.get("x-forwarded-host").cloned() {
+        headers.insert(header::HOST, opened);
+    }
 }
 
-pub async fn at_the_door(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let matched = share_domain(&state.pool).await.and_then(|domain| token_in(&request, &domain).map(|token| (domain, token)));
+fn host_of(request: &Request) -> Option<String> {
+    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).or_else(|| request.uri().host())?;
+    Some(host.split(':').next()?.trim_end_matches('.').to_lowercase())
+}
+
+pub async fn at_the_door(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    as_opened(&mut request, &state.settings_key);
+    let matched = match host_of(&request) {
+        Some(host) => share_homes(&state.pool).await.into_iter().find_map(|home| home.token_in(&host).map(|token| (home, token))),
+        None => None,
+    };
     match matched {
-        Some((domain, token)) => Visit::new(&request).open(&state, &domain, &token, request).await,
+        Some((home, token)) => Visit::new(&request).open(&state, &home.domain, &token, request).await,
         None => next.run(request).await,
     }
 }
@@ -512,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_token_is_read_from_the_address_only() {
-        let at = |host: &str| token_in(&Request::builder().header("host", host).body(Body::empty()).unwrap(), "cobain.app");
+        let at = |host: &str| ShareHome::of_its_own("cobain.app".into()).token_in(&host_of(&Request::builder().header("host", host).body(Body::empty()).unwrap())?);
         assert_eq!(at("ab12.cobain.app").as_deref(), Some("ab12"));
         assert_eq!(at("AB12.Cobain.App:443").as_deref(), Some("ab12"));
         assert_eq!(at("cobain.app").as_deref(), Some(""));

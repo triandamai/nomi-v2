@@ -1382,7 +1382,7 @@
 	"admin_cfg_relay": "Relay",
 	"admin_cfg_relay_desc": "Image dan paket yang dipakai untuk membangun backend proyek.",
 	"admin_cfg_domains": "Domain",
-	"admin_cfg_domains_desc": "Domain dasar untuk alamat setiap aplikasi yang diterbitkan (<slug>.<apps_base_domain>) di Cloudflare Workers for Platforms atau Shipyard.",
+	"admin_cfg_domains_desc": "Aplikasi yang diterbitkan beralamat di <nama>.<domain>, dan pratinjau yang dibagikan di dev-<kode>.<domain>.",
 	"admin_cfg_xendit": "Pembayaran · Xendit",
 	"admin_cfg_xendit_desc": "Key untuk membayar paket. Uji setelah disimpan.",
 	"admin_cfg_sandbox": "Sandbox",

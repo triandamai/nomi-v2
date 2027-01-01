@@ -13,9 +13,10 @@ use nomi_auth::extractor::AuthClaims;
 use crate::app::AppState;
 use crate::configuration::sandbox_config;
 use crate::routes::admin_access::require_admin_owned;
+use crate::routes::domain::env_suffix;
 use crate::routes::deploy::{internal, require_builder, ApiError};
 use crate::routes::project_sandbox::RUNTIME_SANDBOX;
-use crate::share_door::{share_domain, share_url, token_for, token_hash};
+use crate::share_door::{router_key, share_home, token_for, token_hash, ShareHome};
 
 const LASTS_DAYS: i64 = 7;
 const ADMIN_REPORTS_LIMIT: i64 = 200;
@@ -46,10 +47,10 @@ struct Last {
 }
 
 impl Last {
-    fn open(self, key: &[u8; 32], domain: &str) -> Option<PreviewShare> {
+    fn open(self, key: &[u8; 32], home: &ShareHome) -> Option<PreviewShare> {
         let token = token_for(key, self.id);
         let works = self.closed_by.is_none() && self.expires_at > Utc::now() && token_hash(&token) == self.token_hash;
-        works.then(|| PreviewShare { id: self.id, url: share_url(&token, domain), created_at: self.created_at, expires_at: self.expires_at })
+        works.then(|| PreviewShare { id: self.id, url: home.url(&token), created_at: self.created_at, expires_at: self.expires_at })
     }
 
     fn closed_by_nomi(&self) -> Option<String> {
@@ -64,33 +65,44 @@ async fn last(conn: &mut sqlx::PgConnection, project_id: Uuid) -> Result<Option<
         .await
 }
 
-async fn domain_for(pool: &PgPool, project_id: Uuid) -> Result<Option<String>, ApiError> {
+async fn home_for(pool: &PgPool, project_id: Uuid) -> Result<Option<ShareHome>, ApiError> {
     let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(pool).await.map_err(internal("failed to look up project"))?;
     if runtime != RUNTIME_SANDBOX || sandbox_config().await.is_none() {
         return Ok(None);
     }
-    Ok(share_domain(pool).await)
+    Ok(share_home(pool).await)
 }
 
 pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Json<PreviewShares>, ApiError> {
     require_builder(&state.pool, project_id, claims.sub).await?;
-    let domain = domain_for(&state.pool, project_id).await?;
+    let home = home_for(&state.pool, project_id).await?;
     let mut conn = state.pool.acquire().await.map_err(internal("failed to read the shared links"))?;
     let last = last(&mut conn, project_id).await.map_err(internal("failed to read the shared links"))?;
     let closed_by = last.as_ref().and_then(Last::closed_by_nomi);
-    let shares = domain.as_deref().zip(last).and_then(|(domain, last)| last.open(&state.settings_key, domain)).into_iter().collect();
-    Ok(Json(PreviewShares { available: domain.is_some(), shares, closed_by }))
+    let shares = home.as_ref().zip(last).and_then(|(home, last)| last.open(&state.settings_key, home)).into_iter().collect();
+    Ok(Json(PreviewShares { available: home.is_some(), shares, closed_by }))
 }
 
 fn refused(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({ "error": code }))).into_response()
 }
 
+/// Gives the router at Cloudflare the key it brings visitors of shared links in with. Without
+/// Cloudflare in Admin the links only work where the domain points straight at Nomi.
+async fn tell_the_router(state: &AppState) {
+    let Some(cloudflare) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await else { return };
+    let client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cloudflare);
+    if let Err(error) = client.put_preview_key(env_suffix().unwrap_or_default(), &router_key(&state.settings_key)).await {
+        tracing::error!(%error, "the router wasn't told about shared links; they may not open");
+    }
+}
+
 pub async fn create(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Response, ApiError> {
     require_builder(&state.pool, project_id, claims.sub).await?;
-    let Some(domain) = domain_for(&state.pool, project_id).await? else {
+    let Some(home) = home_for(&state.pool, project_id).await? else {
         return Ok(refused(StatusCode::CONFLICT, "not_available"));
     };
+    tell_the_router(&state).await;
     let failed = internal("failed to share the app");
     let mut tx = state.pool.begin().await.map_err(&failed)?;
     sqlx::query("SELECT 1 FROM projects WHERE id = $1 FOR UPDATE").bind(project_id).execute(&mut *tx).await.map_err(&failed)?;
@@ -98,7 +110,7 @@ pub async fn create(State(state): State<AppState>, AuthClaims(claims): AuthClaim
         if last.closed_by_nomi().as_deref() == Some("staff") {
             return Ok(refused(StatusCode::FORBIDDEN, "closed_by_staff"));
         }
-        if let Some(share) = last.open(&state.settings_key, &domain) {
+        if let Some(share) = last.open(&state.settings_key, &home) {
             return Ok(Json(share).into_response());
         }
     }
@@ -114,7 +126,7 @@ pub async fn create(State(state): State<AppState>, AuthClaims(claims): AuthClaim
         .await
         .map_err(&failed)?;
     tx.commit().await.map_err(&failed)?;
-    Ok((StatusCode::CREATED, Json(PreviewShare { id, url: share_url(&token, &domain), created_at, expires_at })).into_response())
+    Ok((StatusCode::CREATED, Json(PreviewShare { id, url: home.url(&token), created_at, expires_at })).into_response())
 }
 
 pub async fn close(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path((project_id, share_id)): Path<(Uuid, Uuid)>) -> Result<StatusCode, ApiError> {

@@ -385,6 +385,58 @@ async fn without_a_domain_apart_from_nomi_there_are_no_links(pool: PgPool) {
     nomi_settings::config::forget();
 }
 
+async fn apps_live_at(pool: &PgPool, user: Uuid, domain: &str) {
+    let values: BTreeMap<String, String> = [("apps_base_domain".to_string(), domain.to_string())].into();
+    nomi_settings::config::save(pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::DOMAINS, &values, user).await.unwrap();
+    nomi_settings::config::forget();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_link_is_a_dev_address_next_to_the_published_apps(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let old = shop.share().await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+
+    let share = shop.share().await;
+    let host = host(&share);
+    let token = host.strip_prefix("dev-").and_then(|rest| rest.strip_suffix(".apps.test")).unwrap_or_else(|| panic!("{share}"));
+    assert_eq!(token.len(), 32);
+    assert_eq!((share["id"].clone(), shop.visit(&share, "/").await.0), (old["id"].clone(), StatusCode::OK));
+    assert_eq!(shop.visit(&old, "/").await.0, StatusCode::OK, "a link already sent keeps working");
+
+    let elsewhere = json!({ "url": "https://kopi-senja-1a2b3c.apps.test/" });
+    assert_eq!(shop.visit(&elsewhere, "/").await.0, StatusCode::NOT_FOUND, "a published app's address isn't a shared link");
+    std::env::set_var("SHARE_DOMAIN", "");
+    nomi_settings::config::forget();
+    let (_, listed) = shop.app.get(&shop.shares(), &shop.owner).await;
+    std::env::set_var("SHARE_DOMAIN", DOMAIN);
+    nomi_settings::config::forget();
+    assert_eq!((&listed["available"], &listed["shares"][0]["url"]), (&json!(true), &share["url"]), "no other domain is needed");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+    let share = shop.share().await;
+    let opened = host(&share);
+    let nomi = json!({ "url": "https://api.nomi.test/" });
+    let key = nomi_server::share_door::router_key(&nomi_test_support::TEST_SETTINGS_KEY);
+
+    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[("x-forwarded-host", &opened), ("x-nomi-router", &key)], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.starts_with(PAGE), "{page}");
+    let passed_on = shop.running.received_requests().await.unwrap();
+    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-router"), "the key never reaches an app");
+
+    for headers in [vec![("x-forwarded-host", opened.as_str())], vec![("x-forwarded-host", opened.as_str()), ("x-nomi-router", "guess")]] {
+        let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
+        assert!(!page.contains("Kasir Kopi Senja"), "an app never opens at Nomi's own address: {page}");
+    }
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_cold_shared_app_that_returns_502_triggers_urgent_liveness(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
