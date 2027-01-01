@@ -59,7 +59,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		response.headers.set('X-Frame-Options', 'DENY');
 		response.headers.set('X-Content-Type-Options', 'nosniff');
 		response.headers.set('Referrer-Policy', 'same-origin');
-		if (/^\/(brain|wiki|api\/brain|api\/wiki)(\/|$)/.test(path)) {
+		if (/^\/(brain|wiki|learn|api\/brain|api\/wiki|api\/learn)(\/|$)/.test(path)) {
 			response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 		}
 		return response;
