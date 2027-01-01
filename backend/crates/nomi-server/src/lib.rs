@@ -11,6 +11,7 @@ pub mod billing;
 pub mod bootstrap;
 pub mod build_runner;
 pub mod chat_events;
+pub mod cloud_build;
 pub mod cloud_run_deploy;
 pub mod cloudflare_deploy;
 pub mod code_interactor;

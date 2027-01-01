@@ -518,6 +518,8 @@ pub struct BuildRunnerSettings {
     pub shipyard_registry_url: Option<String>,
     pub shipyard_registry_key: Option<String>,
     pub shipyard_registry_repository: Option<String>,
+    pub cloud_build_bucket: Option<String>,
+    pub cloud_build_region: Option<String>,
 }
 
 pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
@@ -529,6 +531,8 @@ pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettin
         shipyard_registry_url: section.get("shipyard_registry_url").map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()),
         shipyard_registry_key: section.get("shipyard_registry_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         shipyard_registry_repository: section.get("shipyard_registry_repository").map(|s| s.trim().trim_matches('/').to_string()).filter(|s| !s.is_empty()),
+        cloud_build_bucket: section.get("cloud_build_bucket").map(|s| s.trim().trim_start_matches("gs://").trim_matches('/').to_string()).filter(|s| !s.is_empty()),
+        cloud_build_region: section.get("cloud_build_region").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
     }
 }
 
