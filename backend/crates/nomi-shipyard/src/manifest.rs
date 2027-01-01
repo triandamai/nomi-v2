@@ -99,7 +99,7 @@ pub struct Images {
 /// PostgREST's image when none is set.
 pub const DEFAULT_POSTGREST_IMAGE: &str = "postgrest/postgrest:v12.2.3";
 /// The Relay version to run when none is set (the npm packages' version when this was written).
-pub const DEFAULT_RELAY_VERSION: &str = "0.1.5";
+pub const DEFAULT_RELAY_VERSION: &str = "0.1.6";
 /// What a backend's services listen on.
 pub const RELAY_PORT: u16 = 8080;
 const POSTGREST_PORT: u16 = 3000;

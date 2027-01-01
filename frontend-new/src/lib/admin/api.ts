@@ -481,7 +481,9 @@ export type ShipyardBuilderStatus = {
 	url: string | null;
 };
 
-export type TestResult = { success: boolean; message: string };
+export type HostingCheckPart = 'run' | 'build' | 'registry' | 'database' | 'relay' | 'address';
+export type HostingCheck = { part: HostingCheckPart; ok: boolean; message: string };
+export type TestResult = { success: boolean; message: string; checks?: HostingCheck[] };
 
 export type SandboxTestStep = 'create' | 'start' | 'command' | 'packages';
 export type SandboxTestReason =

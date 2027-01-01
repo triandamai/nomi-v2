@@ -24,6 +24,7 @@ pub mod dns;
 pub mod fly_deploy;
 pub mod github;
 pub mod google_databases;
+pub mod google_readiness;
 pub mod import_review;
 pub mod routes;
 pub mod notification_settings;

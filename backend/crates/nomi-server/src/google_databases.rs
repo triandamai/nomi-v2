@@ -85,6 +85,23 @@ impl Server {
         Ok(addresses)
     }
 
+    /// Whether its administrator can make databases and logins, and apps have a private way in.
+    pub(crate) async fn check(&self) -> Result<(), String> {
+        let mut admin = connect(self.admin.as_str()).await.ok_or("The database server didn't answer. Check the administrator address, and that its authorized networks hold this server's address.")?;
+        let may: bool = sqlx::query_scalar("SELECT rolsuper OR (rolcreatedb AND rolcreaterole) FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(&mut admin)
+            .await
+            .map_err(|_| "The database server didn't say what its administrator may do.".to_string())?;
+        let _ = admin.close().await;
+        if !may {
+            return Err("The administrator login can't make databases and logins.".into());
+        }
+        if !self.has_private_address() {
+            return Err("Add the server's private address: apps reach their database through it.".into());
+        }
+        Ok(())
+    }
+
     /// [`Self::ensure`] for a login that makes logins of its own, as Relay does for its projects.
     pub(crate) async fn ensure_for_relay(&self, name: &str, password: &str, most_connections: u32) -> Result<Addresses, String> {
         let addresses = self.ensure(name, password, most_connections).await?;

@@ -121,7 +121,7 @@ export default {
 		if (url.pathname === '/__nomi_router_health') {
 			return Response.json(
 				{ status: 'ok', base_domain: baseDomain },
-				{ headers: { 'cache-control': 'no-store' } }
+				{ headers: { 'cache-control': 'no-store', 'x-nomi-router-previews': '1' } }
 			);
 		}
 

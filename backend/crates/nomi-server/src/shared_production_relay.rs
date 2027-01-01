@@ -45,6 +45,7 @@ const MISSING: &str = "Set Google Cloud Run, the database server at Google and R
 /// The first version that runs on a database server whose administrator isn't a superuser.
 const FIRST_VERSION: [u32; 3] = [0, 1, 6];
 const TOO_OLD: &str = "Relay has to be version 0.1.6 or newer to run at Google. Once that image is in the registry, set the image version above and try again.";
+const NOT_SET_UP: &str = "Apps publish to Google here, but the backend they share isn't set up yet. A Nomi operator has to press Set up in Admin → Configuration → Relay → Backend for published apps.";
 const STILL_SETTING_UP: &str = "The backend for published apps is still being set up. Try again in a few minutes.";
 const NOT_WORKING: &str = "The backend for published apps couldn't be set up. A Nomi operator has to look at it in Admin → Configuration → Relay.";
 
@@ -365,12 +366,34 @@ async fn reached(row: &Row, settings_key: &[u8; 32]) -> Result<RelayConfig, Stri
     RelayConfig::from_values(row.url.as_deref(), Some(&keys.control)).ok_or_else(|| NOT_WORKING.to_string())
 }
 
+/// Whether the project's live backend, and maybe people's data, is already somewhere. A first try
+/// at Shipyard that never worked leaves an address too, but with no app ever online there's nothing
+/// behind it.
+async fn lives_elsewhere(pool: &PgPool, project_id: Uuid) -> Result<bool, String> {
+    let Some(stack) = project_relays::stack(pool, project_id, PRODUCTION).await? else { return Ok(false) };
+    if stack.url.is_none() {
+        return Ok(false);
+    }
+    if stack.state != project_relays::FAILED && stack.state != project_relays::CREATING {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "SELECT r.version = $3 OR EXISTS (SELECT 1 FROM project_publishes p WHERE p.project_id = $1 AND p.environment = $2 AND p.status = 'succeeded') \
+         FROM project_relays r WHERE r.project_id = $1 AND r.env = $2",
+    )
+    .bind(project_id)
+    .bind(PRODUCTION)
+    .bind(project_relays::SHARED_DEV_VERSION)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| format!("couldn't read the project's backend: {e}"))
+}
+
 /// Gives the project its live backend here when that's where it belongs: it publishes to Cloud Run
-/// and has no live backend anywhere. Answers whether it has one here now.
+/// and has no live backend anywhere. Answers whether it has one here now. An app for Cloud Run
+/// doesn't get one at Shipyard instead: until an operator has set this up, its publish says so.
 pub(crate) async fn join(pool: &PgPool, http: &reqwest::Client, settings_key: &[u8; 32], project_id: Uuid) -> Result<bool, String> {
-    let Some(row) = row(pool).await? else { return Ok(false) };
-    // One that ever had an address may have people's data behind it.
-    if project_relays::stack(pool, project_id, PRODUCTION).await?.is_some_and(|stack| stack.url.is_some()) {
+    if lives_elsewhere(pool, project_id).await? {
         return Ok(false);
     }
     let target = crate::shipyard::load_target(pool, project_id).await.map_err(|e| e.to_string())?.ok_or("the project no longer exists")?;
@@ -379,6 +402,7 @@ pub(crate) async fn join(pool: &PgPool, http: &reqwest::Client, settings_key: &[
     if choose_deploy_provider(configured, &target, Database::None, true) != DeployProviderKind::CloudRun {
         return Ok(false);
     }
+    let row = row(pool).await?.ok_or(NOT_SET_UP)?;
     let shared = reached(&row, settings_key).await?;
     let relay = Relay::new(http, &shared);
     ensure_backend_with_retry(&relay, project_id, &target.name).await.map_err(|e| {
@@ -422,5 +446,16 @@ pub(crate) async fn forget(pool: &PgPool, http: &reqwest::Client, settings_key: 
     match Relay::new(http, &shared).delete_backend(project_id).await {
         Ok(_) | Err(nomi_relay_client::RelayError::NotFound(_)) => Ok(()),
         Err(e) => Err(describe(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::too_old;
+
+    #[test]
+    fn the_version_used_when_none_is_set_runs_at_google() {
+        assert!(too_old("0.1.5"));
+        assert!(!too_old(nomi_shipyard::manifest::DEFAULT_RELAY_VERSION));
     }
 }

@@ -1,0 +1,55 @@
+name: Deploy app router
+
+# The Worker in front of every published app and shared preview (infra/cf-app-router, *.nomiapp.web.id).
+# Called by release.yml; it can also be run on its own. Staging and production share it.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test and deploy
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-router
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/cf-app-router
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Test
+        run: npm test
+
+      - name: Deploy Worker
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required repository secrets."
+            exit 1
+          fi
+          npx --yes wrangler@4.151.1 deploy
+
+      - name: Check that it answers
+        run: |
+          base=$(grep -oE '"APPS_BASE_DOMAIN": "[^"]+"' wrangler.jsonc | cut -d'"' -f4)
+          for _ in $(seq 1 12); do
+            if curl -fsS -m 10 -D - -o /dev/null "https://router-check.$base/__nomi_router_health" | grep -qi '^x-nomi-router-previews: 1'; then
+              echo "The router answers at *.$base"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The router was deployed but doesn't answer at *.$base. Check the zone's Worker route and the proxied * DNS record."
+          exit 1

@@ -89,9 +89,10 @@ export const load: PageServerLoad = async (event) => {
 			error(page.status >= 500 ? 503 : page.status, { message: m.error_title() });
 		}
 		const modelsReady = chatApi.modelOptions(event).catch(() => ({ groups: [], current: null }));
+		const deployReady = loadDeploy(event, id).catch(() => null);
 		const extras: Promise<WorkspaceExtras> = Promise.all([
 			loadProjectListMeta(event, id),
-			loadDeploy(event, id),
+			deployReady,
 			loadDomain(event, id),
 			tools.loadPeople(event, id),
 			tools.loadSecrets(event, id),
@@ -180,6 +181,7 @@ export const load: PageServerLoad = async (event) => {
 			live: null as { url: string; deploys: number } | null,
 			domain: null as string | null,
 			deploy: null as DeployOverview | null,
+			deployReady,
 			address: null as ProjectDomain | null,
 			people: null as ProjectMembers | null,
 			secrets: null as ProjectSecrets | null,
@@ -212,7 +214,7 @@ export const load: PageServerLoad = async (event) => {
 	const start = sandboxStart(sandboxLoaded);
 	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 	event.locals.isolated = deviceRun;
-	return { ...chat, v4: true as const, preview, title: project.name, project, live: meta.live, domain: meta.domain, deploy, address, people, secrets, showcase, ...start.facts, deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null, extras: undefined as Promise<WorkspaceExtras> | undefined };
+	return { ...chat, v4: true as const, preview, title: project.name, project, live: meta.live, domain: meta.domain, deploy, address, people, secrets, showcase, ...start.facts, deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null, deployReady: undefined as Promise<DeployOverview | null> | undefined, extras: undefined as Promise<WorkspaceExtras> | undefined };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });
