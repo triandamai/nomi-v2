@@ -33,4 +33,13 @@ describe('LogView', () => {
 		await rerender(props({ rows: [], more: false, query: '' }));
 		await expect.element(page.getByText('Nothing here yet')).toBeVisible();
 	});
+
+	it('sits inside a page of its own, keeping that page’s tab in every link', async () => {
+		const { container } = await render(LogView, { props: props({ heading: 'none', path: '/admin/projects/p1', keep: { tab: 'crew' } }) });
+		await expect.element(page.getByRole('heading', { name: 'Agent turn log' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('list', { name: 'Agent turn log' })).toBeVisible();
+		await expect.element(page.getByRole('link', { name: 'Problems only' })).toHaveAttribute('href', '/admin/projects/p1?tab=crew&query=roti&problems=true');
+		await expect.element(page.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/admin/projects/p1?tab=crew&query=roti&page=2');
+		expect(container.querySelector<HTMLInputElement>('input[type="hidden"][name="tab"]')?.value).toBe('crew');
+	});
 });

@@ -188,7 +188,7 @@ async fn update_keeps_the_existing_key_when_none_given(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn delete_rejects_the_last_remaining_model(pool: PgPool) {
+async fn the_default_model_can_be_deleted_even_when_it_is_the_last_one(pool: PgPool) {
     let router = build_router(test_state(pool.clone()));
     let token = register_admin_and_login(router.clone(), &pool, "admin4@example.com").await;
 
@@ -202,8 +202,31 @@ async fn delete_rejects_the_last_remaining_model(pool: PgPool) {
     .await;
     let id = create_body["id"].as_str().unwrap();
 
-    let (status, _) = json_request(router, "DELETE", &format!("/api/admin/settings/llm/models/{id}"), Value::Null, Some(&token)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = json_request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/models/{id}"), Value::Null, Some(&token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = json_request(router, "GET", "/api/admin/settings/llm/models", Value::Null, Some(&token)).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(0), "{list}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn deleting_the_default_model_hands_the_default_to_a_model_that_is_on(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let token = register_admin_and_login(router.clone(), &pool, "admin6@example.com").await;
+    let mut ids = Vec::new();
+    for (label, model_id) in [("First", "claude-haiku-4-5"), ("Off", "gpt-4o-mini"), ("Third", "gpt-4o")] {
+        let body = json!({ "label": label, "provider": "openai", "model_id": model_id, "api_key": "sk-key", "base_url": null });
+        let (_, created) = json_request(router.clone(), "POST", "/api/admin/settings/llm/models", body, Some(&token)).await;
+        ids.push(created["id"].as_str().unwrap().to_string());
+    }
+    let (status, _) = json_request(router.clone(), "PUT", &format!("/api/admin/settings/llm/models/{}/enabled", ids[1]), json!({ "enabled": false }), Some(&token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = json_request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/models/{}", ids[0]), Value::Null, Some(&token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, list) = json_request(router, "GET", "/api/admin/settings/llm/models", Value::Null, Some(&token)).await;
+    let defaults: Vec<&str> = list.as_array().unwrap().iter().filter(|m| m["is_default"] == true).map(|m| m["label"].as_str().unwrap()).collect();
+    assert_eq!(defaults, ["Third"], "{list}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

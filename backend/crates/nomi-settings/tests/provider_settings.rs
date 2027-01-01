@@ -27,6 +27,7 @@ async fn upsert_then_get_roundtrips_the_row(pool: PgPool) {
             model_id: "claude-haiku-4-5",
             api_key_encrypted: vec![1, 2, 3],
             base_url: None,
+            connection_id: None,
             updated_by: user_id,
         },
     )
@@ -53,6 +54,7 @@ async fn upsert_twice_updates_the_same_row_instead_of_inserting_a_second_one(poo
                 model_id,
                 api_key_encrypted: vec![1, 2, 3],
                 base_url: None,
+                connection_id: None,
                 updated_by: user_id,
             },
         )
@@ -82,6 +84,7 @@ async fn llm_and_embedding_rows_are_independent(pool: PgPool) {
             model_id: "claude-haiku-4-5",
             api_key_encrypted: vec![1],
             base_url: None,
+            connection_id: None,
             updated_by: user_id,
         },
     )
@@ -95,6 +98,7 @@ async fn llm_and_embedding_rows_are_independent(pool: PgPool) {
             model_id: "text-embedding-3-small",
             api_key_encrypted: vec![2],
             base_url: None,
+            connection_id: None,
             updated_by: user_id,
         },
     )

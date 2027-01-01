@@ -116,7 +116,7 @@ async fn a_request_without_thinking_says_so() {
     let server = MockServer::start().await;
     answers(&server, Some("off")).await;
 
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_request_without_thinking_says_so/model", false).await.unwrap();
 
     assert_eq!(asked_for(&server).await, ["off"]);
 }
@@ -126,7 +126,7 @@ async fn a_request_that_thinks_leaves_the_setting_to_the_service() {
     let server = MockServer::start().await;
     answers(&server, None).await;
 
-    ask(&server, "some/model", true).await.unwrap();
+    ask(&server, "a_request_that_thinks_leaves_the_setting_to_the_service/model", true).await.unwrap();
 
     assert_eq!(asked_for(&server).await, [serde_json::Value::Null]);
 }
@@ -136,8 +136,8 @@ async fn a_service_with_another_word_for_no_thinking_is_asked_in_that_word_from_
     let server = MockServer::start().await;
     answers(&server, Some("none")).await;
 
-    ask(&server, "some/model", false).await.unwrap();
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_service_with_another_word_for_no_thinking_is_asked_in_that_word_from_then_on/model", false).await.unwrap();
+    ask(&server, "a_service_with_another_word_for_no_thinking_is_asked_in_that_word_from_then_on/model", false).await.unwrap();
 
     assert_eq!(asked_for(&server).await, ["off", "none", "none"]);
 }
@@ -147,8 +147,8 @@ async fn a_service_that_does_not_know_the_setting_still_answers() {
     let server = MockServer::start().await;
     answers(&server, None).await;
 
-    ask(&server, "some/model", false).await.unwrap();
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_service_that_does_not_know_the_setting_still_answers/model", false).await.unwrap();
+    ask(&server, "a_service_that_does_not_know_the_setting_still_answers/model", false).await.unwrap();
 
     let sent = asked_for(&server).await;
     assert_eq!(sent, [serde_json::json!("off"), serde_json::json!("none"), serde_json::Value::Null, serde_json::Value::Null]);
@@ -176,9 +176,9 @@ async fn a_request_that_is_wrong_for_another_reason_teaches_nothing() {
         .await;
     Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream")).with_priority(2).mount(&server).await;
 
-    let error = ask(&server, "some/model", false).await.unwrap_err();
+    let error = ask(&server, "a_request_that_is_wrong_for_another_reason_teaches_nothing/model", false).await.unwrap_err();
     assert!(error.to_string().contains("too long"), "{error}");
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_request_that_is_wrong_for_another_reason_teaches_nothing/model", false).await.unwrap();
 
     assert_eq!(asked_for(&server).await.last().unwrap(), "off");
 }
@@ -188,7 +188,7 @@ async fn a_busy_or_refusing_service_is_not_asked_three_times() {
     let server = MockServer::start().await;
     Mock::given(method("POST")).respond_with(ResponseTemplate::new(429).set_body_string("slow down")).mount(&server).await;
 
-    ask(&server, "some/model", false).await.unwrap_err();
+    ask(&server, "a_busy_or_refusing_service_is_not_asked_three_times/model", false).await.unwrap_err();
 
     assert_eq!(asked_for(&server).await, ["off"]);
 }
@@ -235,11 +235,41 @@ async fn a_service_with_a_lower_limit_gets_the_smaller_one_from_then_on() {
         .mount(&server)
         .await;
 
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_service_with_a_lower_limit_gets_the_smaller_one_from_then_on/model", false).await.unwrap();
     let first = server.received_requests().await.unwrap().len();
-    ask(&server, "some/model", false).await.unwrap();
+    ask(&server, "a_service_with_a_lower_limit_gets_the_smaller_one_from_then_on/model", false).await.unwrap();
 
     let sent = server.received_requests().await.unwrap();
     assert_eq!(sent.len(), first + 1);
     assert_eq!(room(sent.last().unwrap()), 100);
+}
+
+const KEY_BUDGET_TOO_LOW: &str = "{\"error\":{\"type\":\"payment_required\",\"message\":\"This API key's remaining budget does not cover this request. Raise the key's budget to continue.\"}}";
+
+#[tokio::test]
+async fn a_key_whose_budget_cannot_cover_the_extra_room_is_asked_again_without_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| room(request) <= 4_096)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).with_priority(2).mount(&server).await;
+
+    ask(&server, "budget/model", false).await.unwrap();
+
+    let sent = server.received_requests().await.unwrap();
+    assert_eq!(sent.iter().map(room).collect::<Vec<_>>(), [100 + 8192, 100]);
+}
+
+#[tokio::test]
+async fn a_key_out_of_budget_even_without_the_extra_room_says_so() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).mount(&server).await;
+
+    let error = ask(&server, "empty-budget/model", false).await.unwrap_err();
+
+    assert!(error.to_string().contains("402"), "{error}");
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }

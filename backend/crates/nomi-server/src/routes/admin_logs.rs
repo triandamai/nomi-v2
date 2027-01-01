@@ -35,6 +35,8 @@ type Refused = (StatusCode, &'static str);
 pub struct LogQuery {
     /// Part of a project's name or a person's email.
     pub q: Option<String>,
+    /// Only this project's.
+    pub project: Option<Uuid>,
     /// Only what went wrong.
     #[serde(default)]
     pub problems: bool,
@@ -54,7 +56,8 @@ fn containing(q: Option<&str>) -> Option<String> {
     Some(format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
 }
 
-/// One page of `sql`, which takes the search as `$1`, problems only as `$2`, then limit and offset.
+/// One page of `sql`, which takes the search as `$1`, problems only as `$2`, limit and offset as
+/// `$3` and `$4`, and the one project as `$5`.
 async fn page_of<T>(state: &AppState, query: &LogQuery, sql: &str) -> Result<LogPage<T>, Refused>
 where
     T: for<'r> FromRow<'r, PgRow> + Send + Unpin,
@@ -65,6 +68,7 @@ where
         .bind(query.problems)
         .bind(PAGE_SIZE + 1)
         .bind((page - 1) * PAGE_SIZE)
+        .bind(query.project)
         .fetch_all(&state.pool)
         .await
         .map_err(|error| {
@@ -89,7 +93,7 @@ fn clean_output(text: &mut Option<String>) {
 }
 
 const OWNER: &str = "LEFT JOIN web_credentials w ON w.user_id = p.user_id LEFT JOIN google_identities g ON g.user_id = p.user_id";
-const FOUND: &str = "($1::text IS NULL OR p.name ILIKE $1 OR COALESCE(w.email, g.email) ILIKE $1)";
+const FOUND: &str = "($1::text IS NULL OR p.name ILIKE $1 OR COALESCE(w.email, g.email) ILIKE $1) AND ($5::uuid IS NULL OR p.id = $5)";
 
 #[derive(Serialize, FromRow)]
 pub struct SandboxEntry {
@@ -106,7 +110,7 @@ pub struct SandboxEntry {
     pub created_at: DateTime<Utc>,
 }
 
-/// `GET /api/admin/logs/sandboxes?q=&problems=&page=`
+/// `GET /api/admin/logs/sandboxes?q=&project=&problems=&page=`
 pub async fn sandboxes(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<LogQuery>) -> Result<Json<LogPage<SandboxEntry>>, Refused> {
     require_admin(&claims, AREA, "view")?;
     let mut page: LogPage<SandboxEntry> = page_of(
@@ -151,7 +155,7 @@ pub struct TurnEntry {
     pub created_at: DateTime<Utc>,
 }
 
-/// `GET /api/admin/logs/turns?q=&problems=&page=`
+/// `GET /api/admin/logs/turns?q=&project=&problems=&page=`
 pub async fn turns(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<LogQuery>) -> Result<Json<LogPage<TurnEntry>>, Refused> {
     require_admin(&claims, AREA, "view")?;
     let mut page: LogPage<TurnEntry> = page_of(
@@ -175,7 +179,10 @@ pub async fn turns(State(state): State<AppState>, AuthClaims(claims): AuthClaims
                    UNION ALL \
                    SELECT r.id, m.session_id, 'approval', s.user_id, NULL, r.status, r.attempts, r.claimed_at, r.completed_at, r.error, r.created_at \
                    FROM approval_resumes r JOIN messages m ON m.id = r.message_id JOIN sessions s ON s.id = m.session_id) t \
-             LEFT JOIN LATERAL (SELECT id, name FROM projects WHERE session_id = t.session_id ORDER BY created_at DESC LIMIT 1) p ON true \
+             LEFT JOIN LATERAL (SELECT q.id, q.name FROM projects q WHERE q.session_id = t.session_id \
+                                  OR q.id = (SELECT c.in_project_id FROM sessions c WHERE c.id = t.session_id) \
+                                  OR q.id IN (SELECT i.project_id FROM project_issues i WHERE i.session_id = t.session_id) \
+                                ORDER BY COALESCE(q.session_id = t.session_id, false) DESC, q.created_at DESC LIMIT 1) p ON true \
              LEFT JOIN web_credentials w ON w.user_id = t.user_id LEFT JOIN google_identities g ON g.user_id = t.user_id \
              WHERE {FOUND} AND (NOT $2 OR t.status = 'failed' OR EXISTS (SELECT 1 FROM turn_problems x WHERE {ITS_PROBLEMS} AND x.kind <> 'retried')) ORDER BY t.created_at DESC, t.id LIMIT $3 OFFSET $4"
         ),
@@ -205,7 +212,7 @@ pub struct BuildEntry {
     pub created_at: DateTime<Utc>,
 }
 
-/// `GET /api/admin/logs/builds?q=&problems=&page=`
+/// `GET /api/admin/logs/builds?q=&project=&problems=&page=`
 pub async fn builds(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<LogQuery>) -> Result<Json<LogPage<BuildEntry>>, Refused> {
     require_admin(&claims, AREA, "view")?;
     let mut page: LogPage<BuildEntry> = page_of(
@@ -262,7 +269,7 @@ pub struct DeploymentEntry {
     pub created_at: DateTime<Utc>,
 }
 
-/// `GET /api/admin/logs/deployments?q=&problems=&page=`
+/// `GET /api/admin/logs/deployments?q=&project=&problems=&page=`
 pub async fn deployments(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<LogQuery>) -> Result<Json<LogPage<DeploymentEntry>>, Refused> {
     require_admin(&claims, AREA, "view")?;
     let mut page: LogPage<DeploymentEntry> = page_of(

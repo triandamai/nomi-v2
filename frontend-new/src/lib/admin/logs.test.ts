@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildEntry, DeploymentEntry, SandboxEntry, TurnEntry } from './api';
-import { buildRow, deploymentRow, duration, sandboxRow, turnRow } from './logs';
+import { buildRow, deploymentRow, duration, inProject, sandboxRow, turnRow } from './logs';
 
 const at = '2026-12-29T07:31:00Z';
 const project = { project_id: 'p1', project_name: 'roti-pagi', owner_email: 'budi@kopi.test' };
@@ -83,3 +83,14 @@ describe('a deployment', () => {
 		expect(row.reasons[0].text).toBe('no room');
 	});
 });
+
+describe('a log inside one project', () => {
+	it('leads each line with what happened, not the project it is already in', () => {
+		const line = inProject(buildRow(build(), 'en'));
+		expect([line.title, line.about]).toEqual(['npm run build', '']);
+		expect(line.facts.map((fact) => fact.label)).not.toContain('Owner');
+		expect(inProject(sandboxRow(sandbox(), 'en')).facts.map((fact) => fact.label)).toEqual(['Provider', 'Sandbox']);
+		expect(inProject(turnRow(turn(), 'en')).title).toBe('Koda, budi@kopi.test');
+	});
+});
+

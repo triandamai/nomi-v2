@@ -359,7 +359,7 @@ async fn publishes_renames_rolls_back_syncs_secrets_and_deletes_app_on_cloudflar
             "values": {
                 "primary": "shipyard",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "shipyard_enabled": "on",
                 "shipyard_builder_url": builder_server.uri(),
                 "shipyard_builder_key": "builder-key-xyz",
@@ -908,7 +908,7 @@ async fn cloudflare_publish_falls_back_to_shipyard_integration_when_build_runner
             "values": {
                 "primary": "fly",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "fly_enabled": "on",
                 "shipyard_enabled": "on"
             }

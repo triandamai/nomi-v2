@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminProject } from './api';
-import { issueSummary, phaseLabel, providerLabel, sandboxSummary } from './projects';
+import { PROJECT_LOGS, issueSummary, phaseLabel, projectTab, projectTabs, providerLabel, sandboxSummary } from './projects';
 
 const project = (over: Partial<AdminProject>): AdminProject => ({
 	id: 'p1',
@@ -38,5 +38,25 @@ describe('admin projects', () => {
 	it('names a phase, an unknown one as idle', () => {
 		expect(phaseLabel('waking')).toBe('Waking up');
 		expect(phaseLabel('nope' as never)).toBe('Idle');
+	});
+
+	it('opens one project on a tab, and on its issues when the logs are not someone’s to read', () => {
+		expect(projectTab(null, true)).toBe('sandbox');
+		expect(projectTab('crew', true)).toBe('crew');
+		expect(projectTab('nope', true)).toBe('sandbox');
+		expect(projectTab('crew', false)).toBe('issues');
+		expect(projectTab(null, false)).toBe('issues');
+		expect(PROJECT_LOGS).toEqual({ sandbox: 'sandboxes', crew: 'turns', builds: 'builds', deployments: 'deployments' });
+	});
+
+	it('names each tab, with Crew for the crew’s turns', () => {
+		expect(projectTabs(true).map((tab) => [tab.id, tab.label])).toEqual([
+			['sandbox', 'Sandbox'],
+			['crew', 'Crew'],
+			['builds', 'Builds'],
+			['deployments', 'Deployments'],
+			['issues', 'Issues'],
+		]);
+		expect(projectTabs(false).map((tab) => tab.id)).toEqual(['issues']);
 	});
 });

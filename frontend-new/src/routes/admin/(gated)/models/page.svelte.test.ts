@@ -38,8 +38,8 @@ function model(id: string, label: string, over: Partial<AdminModel> = {}): Admin
 const chat = model('deepseek', 'DeepSeek V4.1 Flash', { is_default: true });
 const reader = model('hydrogen', 'Gemini 4 Hydrogen', { media_support: ['image'] });
 
-function show(models: AdminModel[], form: PageProps['form'] = null) {
-	const data = { theme: 'dark', access: { models: 'write' }, models: { ok: true, data: models } } as PageProps['data'];
+function show(models: AdminModel[], form: PageProps['form'] = null, level = 'write') {
+	const data = { theme: 'dark', access: { models: level }, models: { ok: true, data: models } } as PageProps['data'];
 	render(ModelsPage, { data, form, params: {} } as PageProps);
 }
 
@@ -74,5 +74,18 @@ describe('the models page', () => {
 		await page.viewport(1280, 800);
 		show([chat]);
 		await expect.element(page.getByRole('cell', { name: '$0.30 / $2.50' })).toBeVisible();
+	});
+
+	it('deletes a model from the list after asking, the default too', async () => {
+		await page.viewport(1280, 800);
+		show([chat, reader], null, 'manage');
+		await page.getByRole('button', { name: 'Delete DeepSeek V4.1 Flash' }).click();
+		await expect.element(page.getByRole('heading', { name: 'Delete DeepSeek V4.1 Flash?' })).toBeVisible();
+		await expect.element(page.getByText('The oldest model that’s on becomes the default.', { exact: false })).toBeVisible();
+	});
+
+	it('offers delete only to someone who can manage models', async () => {
+		show([chat]);
+		await expect.element(page.getByRole('button', { name: 'Delete DeepSeek V4.1 Flash' })).not.toBeInTheDocument();
 	});
 });

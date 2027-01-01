@@ -27,15 +27,19 @@
 		page?: number;
 		more?: boolean;
 		problem?: Problem;
+		/** `none` when the log sits inside a page that has its own header. */
+		heading?: 'page' | 'none';
+		/** What else the address keeps on every link and search (that page's tab). */
+		keep?: Record<string, string>;
 	};
-	let { title, intro, path, query, problems, rows = [], page = 1, more = false, problem }: Props = $props();
+	let { title, intro, path, query, problems, rows = [], page = 1, more = false, problem, heading = 'page', keep = {} }: Props = $props();
 
 	const language = getLocale();
 	const zone = timeZone(() => null);
 	let typed = $derived(query);
 
 	function at(change: { problems?: boolean; page?: number }): string {
-		const search = new URLSearchParams();
+		const search = new URLSearchParams(keep);
 		if (query) search.set('query', query);
 		if (change.problems ?? problems) search.set('problems', 'true');
 		if (change.page && change.page > 1) search.set('page', String(change.page));
@@ -51,9 +55,11 @@
 	);
 </script>
 
-<PageHeader {title} {intro} />
+{#if heading === 'page'}
+	<PageHeader {title} {intro} />
+{/if}
 
-<FilterBar label={m.admin_logs_search()} placeholder={m.admin_logs_search_placeholder()} bind:query={typed} submitLabel={m.admin_logs_search_submit()} keep={problems ? { problems: 'true' } : {}}>
+<FilterBar label={m.admin_logs_search()} placeholder={m.admin_logs_search_placeholder()} bind:query={typed} submitLabel={m.admin_logs_search_submit()} keep={problems ? { ...keep, problems: 'true' } : keep}>
 	{#snippet filters()}
 		<Button label={problems ? m.admin_logs_everything() : m.admin_logs_problems()} variant="secondary" href={at({ problems: !problems })} />
 	{/snippet}
@@ -77,7 +83,7 @@
 										<span class="min-w-0 text-ui font-medium break-words text-text">{row.title}</span>
 										<Tag kind={row.state.kind} label={row.state.label} />
 									</span>
-									<span class="text-caption break-words text-text-2">{row.about}</span>
+									{#if row.about}<span class="text-caption break-words text-text-2">{row.about}</span>{/if}
 								</span>
 								<span class="flex shrink-0 items-center gap-3 font-mono text-label tabular-nums text-text-2 sm:h-5">
 									{#if row.took}<span>{row.took}</span>{/if}

@@ -258,3 +258,38 @@ async fn long_logs_come_a_page_at_a_time(pool: PgPool) {
     let (_, literal) = app.get("/api/admin/logs/deployments?q=%25", &admin).await;
     assert_eq!(literal["entries"].as_array().unwrap().len(), 0, "a percent sign is only a character");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn each_log_can_show_one_project(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let (admin, bakery, chat, cafe) = two_projects(&app).await;
+    for project in [bakery, cafe] {
+        sqlx::query("INSERT INTO project_sandboxes (project_id, provider) VALUES ($1, 'fly')").bind(project).execute(&pool).await.unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        sandbox_store::set_state(&mut conn, project, State::Starting, None).await.unwrap();
+        sqlx::query("INSERT INTO project_runs (project_id, command, args, status) VALUES ($1, 'npm', '[]', 'done')").bind(project).execute(&pool).await.unwrap();
+        publish(&pool, project, "succeeded", None).await;
+    }
+    let filed: Uuid = sqlx::query_scalar(
+        "INSERT INTO sessions (org_id, channel, chat_id, in_project_id) SELECT org_id, channel, 'filed-chat', $2 FROM sessions WHERE id = $1 RETURNING id",
+    )
+    .bind(chat)
+    .bind(bakery)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for session in [chat, filed] {
+        sqlx::query("INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text) VALUES ($1, gen_random_uuid(), 'hi')").bind(session).execute(&pool).await.unwrap();
+    }
+
+    for path in LOGS {
+        let all = entries(&app, path, &admin).await;
+        let only = entries(&app, &format!("{path}?project={bakery}"), &admin).await;
+        assert!(!only.is_empty(), "{path}");
+        assert!(only.iter().all(|e| e["project_id"] == json!(bakery) && e["project_name"] == "roti-pagi"), "{path}: {only:?}");
+        assert!(only.len() < all.len() || path.ends_with("turns"), "{path}");
+    }
+    assert_eq!(entries(&app, &format!("/api/admin/logs/turns?project={bakery}"), &admin).await.len(), 2, "a chat filed in the project counts as the project's");
+    assert!(entries(&app, &format!("/api/admin/logs/turns?project={cafe}"), &admin).await.is_empty());
+    assert_eq!(app.get("/api/admin/logs/turns?project=nope", &admin).await.0, StatusCode::BAD_REQUEST);
+}

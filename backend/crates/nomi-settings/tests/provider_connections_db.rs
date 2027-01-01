@@ -81,25 +81,29 @@ async fn updating_keeps_what_was_not_given(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn an_instance_connection_in_use_by_models_cannot_be_removed(pool: PgPool) {
+async fn removing_an_instance_connection_removes_its_models_and_passes_the_default_on(pool: PgPool) {
     let admin = insert_user(&pool).await;
     let connection = create_connection(&pool, Scope::Admin, api_key_connection("openai", "openai", admin)).await.unwrap();
     sqlx::query(
-        "INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, connection_id, updated_by) VALUES ('GPT', 'openai', 'gpt-5', NULL, $1, $2)",
+        "INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, connection_id, is_default, updated_by) VALUES ('GPT', 'openai', 'gpt-5', NULL, $1, true, $2)",
     )
     .bind(connection.id)
     .bind(admin)
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, updated_by) VALUES ('Own', 'anthropic', 'claude', $1, $2)")
+        .bind(b"key".to_vec())
+        .bind(admin)
+        .execute(&pool)
+        .await
+        .unwrap();
 
     assert_eq!(models_using(&pool, connection.id).await.unwrap(), ["GPT"]);
-    let result = delete_connection(&pool, Scope::Admin, connection.id).await;
-    assert!(matches!(result, Err(DeleteConnectionError::InUse(models)) if models == ["GPT"]));
-
-    sqlx::query("DELETE FROM admin_llm_models").execute(&pool).await.unwrap();
     delete_connection(&pool, Scope::Admin, connection.id).await.unwrap();
     assert!(list_connections(&pool, Scope::Admin).await.unwrap().is_empty());
+    let left: Vec<(String, bool)> = sqlx::query_as("SELECT label, is_default FROM admin_llm_models").fetch_all(&pool).await.unwrap();
+    assert_eq!(left, [("Own".to_string(), true)]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

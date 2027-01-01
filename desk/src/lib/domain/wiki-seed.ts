@@ -349,7 +349,7 @@ Nomi runs as a modular monorepo with five core workspaces: backend services and 
 - **48 Cargo crates** under \`backend/crates/*\`. Rust is pinned to \`1.99.1\` due to \`sqlx 0.7.4\` compatibility.
 - **Server & Worker split:** \`nomi-app\` builds both \`nomi-orchestrator\` (API + optional inline workers) and standalone \`worker\`. \`nomi-server\` holds Axum routes; \`nomi-worker\` runs 14 background loops via \`spawn_all\`.
 - **Modular crew & tools:** 12 built-in agent crates + \`nomi-agent-core\` (\`engine.rs\`) + \`nomi-tool\` + 12 \`nomi-tools-*\` crates + \`nomi-skills\` (\`SKILL.md\` parser).
-- **Rendering & Sandboxes:** \`nomi-render\` exports Sora decks (PDF, pure-Rust OOXML PPTX) and HTML videos (MP4) via on-demand headless Chromium + \`ffmpeg\`. \`nomi-sandbox\` supports \`BoatProvider\` (\`boat.dev\`) and \`NirvanaProvider\` (\`api.nirvanalabs.io/v1\`).
+- **Rendering & Sandboxes:** \`nomi-render\` exports Sora decks (PDF, pure-Rust OOXML PPTX) and HTML videos (MP4) via on-demand headless Chromium + \`ffmpeg\`. \`nomi-sandbox\` supports \`BoatProvider\` (\`boat.dev\`) and \`FlySpritesProvider\` (Fly.io Sprites).
 
 ### 2. \`frontend-new/\` & \`frontend/\` (SvelteKit 2 · Svelte 5 · Tailwind v4 · Cloudflare Workers)
 

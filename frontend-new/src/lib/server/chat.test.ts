@@ -161,6 +161,16 @@ describe('the chat on the server', () => {
 		expect(await chat.homeSummary(eventWith(() => new Response('', { status: 500 })).event)).toBeNull();
 	});
 
+	it('offers only the models the plan includes, and still names the one in use', async () => {
+		const model = (key: string, locked: boolean) => ({ key, label: key, model_id: key, free: false, enabled: true, locked });
+		const group = (id: string, models: ReturnType<typeof model>[]) => ({ id, source: 'nomi', provider_id: id, has_logo: false, label: id, connection_id: null, error: null, models });
+		const { event } = eventWith(() =>
+			json({ groups: [group('a', [model('admin:1', true), model('admin:2', false), model('admin:3', true)]), group('b', [model('admin:4', true)])], current: { key: 'admin:3' } }),
+		);
+		const options = await chat.modelOptions(event);
+		expect(options.groups.map((one) => one.models.map((option) => option.key))).toEqual([['admin:2', 'admin:3']]);
+	});
+
 	it('lets a sign-in that ran out through as the redirect it is', async () => {
 		const { event } = eventWith(() => new Response('', { status: 401 }));
 		expect(await thrown(() => chat.sendMessage(event, 's1', 'x'))).toMatchObject({ status: 303, location: '/sign-in' });

@@ -269,7 +269,7 @@ impl CodingAgent {
         self
     }
 
-    /// Unified workspace & runtime interactor (WebContainer, Boat, Nirvana, or a router).
+    /// Unified workspace & runtime interactor (WebContainer, Boat, Fly, or a router).
     /// Also bridges `sandbox_ops` automatically so brief generation and runtime stay aligned.
     pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
         self.sandbox_ops = std::sync::Arc::new(CodeInteractorSandboxOps::new(interactor.clone()));
