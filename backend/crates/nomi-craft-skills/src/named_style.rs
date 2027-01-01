@@ -2,6 +2,47 @@
 pub enum Style {
     Minimalist,
     Professional,
+    Bold,
+    Elegant,
+    Editorial,
+    Playful,
+    Retro,
+    Futuristic,
+    Natural,
+    Soft,
+    Nusantara,
+}
+
+impl Style {
+    pub const ALL: [Style; 11] = [
+        Style::Minimalist,
+        Style::Professional,
+        Style::Bold,
+        Style::Elegant,
+        Style::Editorial,
+        Style::Playful,
+        Style::Retro,
+        Style::Futuristic,
+        Style::Natural,
+        Style::Soft,
+        Style::Nusantara,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Style::Minimalist => "minimalist",
+            Style::Professional => "professional",
+            Style::Bold => "bold",
+            Style::Elegant => "elegant",
+            Style::Editorial => "editorial",
+            Style::Playful => "playful",
+            Style::Retro => "retro",
+            Style::Futuristic => "futuristic",
+            Style::Natural => "natural",
+            Style::Soft => "soft",
+            Style::Nusantara => "nusantara",
+        }
+    }
 }
 
 struct Wish {
@@ -14,13 +55,32 @@ const STYLE_STEM: &str = "minimalis";
 const SHORT_FORM: &str = "minimal";
 const PLAIN_WORDS: &[&str] = &["clean", "simpel", "simple", "sederhana", "bersih", "polos"];
 const LOOK_WORDS: &[&str] = &["design", "designs", "desain", "style", "gaya", "look", "tampilan", "layout", "ui", "aesthetic", "estetika"];
-const PROFESSIONAL: &[&str] = &["profesional", "professional"];
-const SEEN_AS: &[&str] = &["kelihatan", "keliatan", "terlihat", "terkesan", "kesan", "nuansa", "looks", "feel", "vibe"];
+const SAYS_A_LOOK: &[(Style, &[&str])] = &[
+    (Style::Professional, &["profesional", "professional", "corporate", "korporat"]),
+    (Style::Bold, &["mencolok", "ngejreng", "brutalist", "brutalis"]),
+    (Style::Elegant, &["elegan", "elegant", "mewah", "berkelas", "luxury", "luxurious"]),
+    (Style::Playful, &["playful", "ceria", "lucu", "imut", "cute"]),
+    (Style::Retro, &["retro", "vintage", "jadul", "klasik", "classic", "tempodulu"]),
+    (Style::Futuristic, &["futuristik", "futuristic", "cyberpunk", "scifi"]),
+];
+const OFTEN_SOMETHING_ELSE: &[(Style, &[&str])] = &[
+    (Style::Professional, &["formal"]),
+    (Style::Bold, &["bold", "berani"]),
+    (Style::Elegant, &["premium"]),
+    (Style::Editorial, &["editorial", "majalah", "magazine"]),
+    (Style::Playful, &["kartun", "cartoon"]),
+    (Style::Futuristic, &["canggih"]),
+    (Style::Natural, &["natural", "alami", "organik", "organic", "rustic", "rustik", "earthtone"]),
+    (Style::Soft, &["soft", "pastel", "kalem", "lembut", "feminin", "feminine"]),
+    (Style::Nusantara, &["nusantara", "tradisional", "traditional", "etnik", "ethnic", "batik", "wayang", "adat"]),
+];
+const TWO_WORDS: &[(&str, &str)] = &[("tempo dulu", "tempodulu"), ("sci-fi", "scifi"), ("earth tone", "earthtone")];
+const COLOURS: &[&str] = &["warna", "color", "colors", "colour", "colours"];
+const SEEN_AS: &[&str] = &["kelihatan", "keliatan", "terlihat", "terkesan", "kesan", "nuansa", "bernuansa", "looks", "feel", "vibe"];
 const WHAT_IS_BUILT: &[&str] = &["website", "web", "situs", "site", "page", "halaman", "dashboard"];
 const MORE_OF_IT: &[&str] = &["lebih", "kurang", "more"];
-const TOO_MUCH: &[&str] = &["terlalu", "too", "jangan"];
 const AFTER_A_BARE_WISH: &[&str] = &["aja", "saja", "ya", "dong", "please", "dan", "and"];
-const BETWEEN_LOOK_AND_WORD: &[&str] = &["yang", "yg", "harus", "lebih", "super", "is", "should", "be", "dan", "and", "modern", "elegan", "elegant"];
+const BETWEEN_LOOK_AND_WORD: &[&str] = &["yang", "yg", "harus", "lebih", "super", "is", "should", "be", "dan", "and", "modern"];
 const SOLD_AS_MINIMALIST: &[&str] = &[
     "rumah", "hunian", "perumahan", "properti", "furniture", "furnitur", "mebel", "perabot", "dapur", "interior", "lemari", "meja", "kursi", "sofa", "house", "houses",
     "home", "homes",
@@ -54,30 +114,35 @@ fn names_minimalist(words: &[String], at: usize) -> bool {
     PLAIN_WORDS.contains(&word) && (look_follows || look_leads)
 }
 
-fn names_professional(words: &[String], at: usize) -> bool {
-    if !PROFESSIONAL.contains(&words[at].as_str()) {
-        return false;
+fn in_list(list: &[(Style, &[&str])], word: &str) -> Option<Style> {
+    list.iter().find(|(_, names)| names.contains(&word)).map(|(style, _)| *style)
+}
+
+fn named_by_its_look(words: &[String], at: usize) -> Option<Style> {
+    let word = words[at].as_str();
+    let (style, is_plain) = match in_list(SAYS_A_LOOK, word) {
+        Some(style) => (style, true),
+        None => (in_list(OFTEN_SOMETHING_ELSE, word)?, false),
+    };
+    let is_look = |near: &str| {
+        LOOK_WORDS.contains(&near) || SEEN_AS.contains(&near) || (is_plain && WHAT_IS_BUILT.contains(&near)) || (style == Style::Soft && COLOURS.contains(&near))
+    };
+    if words.get(at + 1).is_some_and(|after| is_look(after)) || turned_down(&words[..at]) {
+        return Some(style);
     }
-    let is_look = |word: &str| LOOK_WORDS.contains(&word) || SEEN_AS.contains(&word) || WHAT_IS_BUILT.contains(&word);
-    if words.get(at + 1).is_some_and(|after| is_look(after)) {
-        return true;
+    if is_plain && at.checked_sub(1).is_some_and(|i| MORE_OF_IT.contains(&words[i].as_str())) {
+        return Some(style);
     }
-    if at.checked_sub(1).is_some_and(|i| [MORE_OF_IT, TOO_MUCH].iter().any(|near| near.contains(&words[i].as_str()))) {
-        return true;
-    }
-    let passed = |near: &str| BETWEEN_LOOK_AND_WORD.contains(&near) || PLAIN_WORDS.contains(&near);
-    match words[..at].iter().map(String::as_str).rev().find(|near| !passed(near)) {
+    let passed = |near: &str| BETWEEN_LOOK_AND_WORD.contains(&near) || PLAIN_WORDS.contains(&near) || MORE_OF_IT.contains(&near);
+    let is_named = match words[..at].iter().map(String::as_str).rev().find(|near| !passed(near)) {
         Some(near) => is_look(near),
-        None => words.get(at + 1).is_none_or(|after| AFTER_A_BARE_WISH.contains(&after.as_str())),
-    }
+        None => is_plain && words.get(at + 1).is_none_or(|after| AFTER_A_BARE_WISH.contains(&after.as_str())),
+    };
+    is_named.then_some(style)
 }
 
 fn named_at(words: &[String], at: usize) -> Option<Style> {
-    if names_professional(words, at) {
-        Some(Style::Professional)
-    } else {
-        names_minimalist(words, at).then_some(Style::Minimalist)
-    }
+    named_by_its_look(words, at).or_else(|| names_minimalist(words, at).then_some(Style::Minimalist))
 }
 
 fn turned_down(before: &[String]) -> bool {
@@ -88,12 +153,14 @@ fn turned_down(before: &[String]) -> bool {
 }
 
 pub fn may_name_it() -> String {
-    std::iter::once(SHORT_FORM).chain(PLAIN_WORDS.iter().copied()).chain(PROFESSIONAL.iter().copied()).collect::<Vec<_>>().join("|")
+    let names = [SAYS_A_LOOK, OFTEN_SOMETHING_ELSE].into_iter().flatten().flat_map(|(_, names)| names.iter().copied());
+    let two_words = TWO_WORDS.iter().map(|(said, _)| *said);
+    std::iter::once(SHORT_FORM).chain(PLAIN_WORDS.iter().copied()).chain(two_words).chain(names).collect::<Vec<_>>().join("|")
 }
 
 fn wishes(text: &str) -> Vec<Wish> {
-    text.to_lowercase()
-        .replace('\u{2019}', "'")
+    let text = TWO_WORDS.iter().fold(text.to_lowercase(), |text, (said, kept)| text.replace(said, kept));
+    text.replace('\u{2019}', "'")
         .split([',', '.', ';', ':', '!', '?', '(', ')', '\n'])
         .flat_map(|clause| {
             let words = words(clause);
@@ -165,7 +232,7 @@ mod tests {
     #[test]
     fn every_word_that_can_name_the_style_is_searched_for() {
         let searched = may_name_it();
-        for word in PLAIN_WORDS.iter().chain(PROFESSIONAL).chain([&SHORT_FORM, &STYLE_STEM]) {
+        for word in PLAIN_WORDS.iter().chain([&SHORT_FORM, &STYLE_STEM]).chain(TWO_WORDS.iter().map(|(said, _)| said)) {
             assert!(searched.split('|').any(|part| word.contains(part)), "{word} is missing from {searched}");
         }
     }
@@ -239,6 +306,7 @@ mod tests {
             "terlalu profesional, bikin santai",
             "jangan terlalu profesional",
             "not a professional look, more fun",
+            "website resmi desa Sukamaju",
         ] {
             assert_eq!(heard(ask), None, "{ask}");
         }
@@ -259,5 +327,92 @@ mod tests {
         assert_eq!(latest_wish(["oke lanjut", "bikin toko sepatu"]), None);
         assert_eq!(latest_wish(["gayanya profesional aja", shoes]), Some(Style::Professional));
         assert_eq!(latest_wish(["terlalu minimalis", shoes, "gaya profesional"]), Some(Style::Professional));
+    }
+
+    #[test]
+    fn every_style_is_heard_in_the_words_people_type() {
+        for (ask, style) in [
+            ("tampilannya bold dan berani", Style::Bold),
+            ("a bold design for a boxing gym", Style::Bold),
+            ("desainnya yang mencolok", Style::Bold),
+            ("website villa di Ubud, gayanya elegan", Style::Elegant),
+            ("bikin lebih mewah", Style::Elegant),
+            ("desain elegan dan profesional", Style::Elegant),
+            ("desain yang clean dan elegan", Style::Elegant),
+            ("an elegant website for my jewellery", Style::Elegant),
+            ("gaya majalah", Style::Editorial),
+            ("layout editorial buat portofolio", Style::Editorial),
+            ("magazine style, big photos", Style::Editorial),
+            ("desainnya lucu dan ceria buat anak TK", Style::Playful),
+            ("playful aja", Style::Playful),
+            ("gaya kartun", Style::Playful),
+            ("toko kaset, tampilan jadul", Style::Retro),
+            ("gaya tempo dulu", Style::Retro),
+            ("website retro buat barbershop", Style::Retro),
+            ("make it look retro", Style::Retro),
+            ("desain futuristik", Style::Futuristic),
+            ("a sci-fi look", Style::Futuristic),
+            ("kesan natural", Style::Natural),
+            ("tampilannya alami, banyak kayu", Style::Natural),
+            ("warna pastel", Style::Soft),
+            ("tampilan yang soft dan kalem", Style::Soft),
+            ("bernuansa batik", Style::Nusantara),
+            ("desain tradisional Jawa", Style::Nusantara),
+        ] {
+            assert_eq!(heard(ask), Some(style), "{ask}");
+        }
+    }
+
+    #[test]
+    fn what_a_business_sells_is_not_its_style() {
+        for ask in [
+            "toko batik di Solo",
+            "website batik tulis",
+            "website majalah kampus",
+            "jual kamera vintage",
+            "skincare natural",
+            "website sayur organik",
+            "toko kue lembut",
+            "jual pastel dan risol",
+            "aplikasi soft launch",
+            "software kasir",
+            "judulnya lebih bold",
+            "teks harga yang bold",
+            "akun premium",
+            "halaman premium khusus member",
+            "sewa villa mewah",
+            "toko baju anak lucu",
+            "upacara adat Bali",
+            "musik klasik",
+            "komik dan kartun",
+            "aplikasi canggih buat gudang",
+            "baju formal",
+        ] {
+            assert_eq!(heard(ask), None, "{ask}");
+        }
+    }
+
+    #[test]
+    fn a_style_they_no_longer_want_is_let_go() {
+        for (no, before) in [
+            ("gak mau retro", "gaya retro"),
+            ("terlalu ngejreng", "tampilan yang bold"),
+            ("jangan pakai batik", "tampilan etnik"),
+            ("terlalu ceria buat kantor", "desainnya ceria"),
+        ] {
+            assert!(latest_wish([before]).is_some(), "{before}");
+            assert_eq!(latest_wish([no, before]), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn every_style_but_minimalist_has_its_words_and_no_word_names_two() {
+        let all: Vec<(Style, &str)> = [SAYS_A_LOOK, OFTEN_SOMETHING_ELSE].into_iter().flatten().flat_map(|(style, names)| names.iter().map(|name| (*style, *name))).collect();
+        for style in Style::ALL.into_iter().filter(|style| *style != Style::Minimalist) {
+            assert!(all.iter().any(|(named, _)| *named == style), "{style:?}");
+        }
+        for (_, name) in &all {
+            assert_eq!(all.iter().filter(|(_, other)| other == name).count(), 1, "{name}");
+        }
     }
 }

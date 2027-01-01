@@ -50,6 +50,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "322b04a885f1519afcffc46fc4c3282af2ac71fdb0d00a4a2523eea97508f2d8",
         "5cc810693731dcac4deb74cf727f877bf591ef6de07e8f15bdc4942d51957153",
         "b9004b3277c846366cd70f77dd090f1a989eabe56e1fb665395e02d48a5f8fb7",
+        "e73aa3ea09a3dd932c3cb00210720d414111b378603fdc5c76d1d38e878e9c27",
     ]),
     ("agents/files", &[
         "c717ae04c33a026453a3a18f4aa64dd7298ae159341a2342d386ce866d870658",

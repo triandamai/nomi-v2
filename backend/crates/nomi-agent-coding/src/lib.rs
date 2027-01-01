@@ -294,11 +294,7 @@ impl CodingAgent {
             Some(true) => relay::give_a_database(conn, &self.storage, self.relay_ops.as_ref(), session_id, user_id).await?,
             _ => None,
         };
-        let designs = if self.mcp.has_references() {
-            None
-        } else {
-            designs::give(conn, self.design_library.as_ref(), session_id, user_id, input).await.map_err(|e| e.to_string())?
-        };
+        let designs = designs::give(conn, self.design_library.as_ref(), session_id, user_id, input).await.map_err(|e| e.to_string())?;
         let said = [Some(renamed), database, designs.as_ref().map(|given| given.text.clone())];
         Ok((said.into_iter().flatten().collect::<Vec<_>>().join("\n\n"), designs))
     }

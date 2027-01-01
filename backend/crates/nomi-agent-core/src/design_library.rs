@@ -65,7 +65,9 @@ const LUCK: f64 = 0.9;
 const TOO_FAR_OFF: f64 = 10.0;
 
 const WEAKEST: u8 = 1;
+const GOOD: u8 = 2;
 const STRONGEST: u8 = 3;
+const ONLY_GOOD: f64 = 8.0;
 const LOOK_FROM_ANOTHER_TRADE: f64 = 3.0;
 const LOOK_WITH_OTHER_WORDS: f64 = 0.5;
 const LOOK_WITHOUT_A_SCREEN: f64 = 0.3;
@@ -103,6 +105,8 @@ pub struct DesignNote {
     pub level: u8,
     #[serde(default)]
     pub look: String,
+    #[serde(default)]
+    pub folder: String,
 }
 
 impl DesignNote {
@@ -137,10 +141,16 @@ impl DesignNote {
     }
 
     fn cost_as_look(&self, wanted: &Wanted, sought: &Sought) -> Option<f64> {
-        if self.level != STRONGEST || self.look.is_empty() {
+        let is_screen = SCREEN_KINDS.contains(&self.kind.as_str());
+        let is_strong = self.level == STRONGEST && !self.look.is_empty();
+        let fits = match wanted.style {
+            Some(style) => self.folder == style && (is_strong || (self.level == GOOD && is_screen)),
+            None => is_strong,
+        };
+        if !fits {
             return None;
         }
-        let costs = [(self.subject != wanted.subject, LOOK_FROM_ANOTHER_TRADE), (!SCREEN_KINDS.contains(&self.kind.as_str()), LOOK_WITHOUT_A_SCREEN)];
+        let costs = [(self.subject != wanted.subject, LOOK_FROM_ANOTHER_TRADE), (!is_screen, LOOK_WITHOUT_A_SCREEN), (!is_strong, ONLY_GOOD)];
         let far = costs.iter().filter(|(applies, _)| *applies).map(|(_, cost)| cost).sum::<f64>();
         Some(far + LOOK_WITH_OTHER_WORDS * (1.0 - sought.share_in(&self.words())) + LUCK_WITH_LOOKS * luck(wanted.project_id, &self.id))
     }
@@ -189,10 +199,12 @@ impl Sought {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Wanted<'a> {
     pub screen: &'a str,
     pub like: &'a str,
     pub subject: &'a str,
+    pub style: Option<&'a str>,
     pub seen: &'a [String],
     pub project_id: Uuid,
 }
@@ -272,7 +284,7 @@ mod tests {
     }
 
     fn ids(designs: &[DesignNote], project: u128, seen: &[String], count: usize) -> Vec<String> {
-        let wanted = Wanted { screen: "take-orders", like: "", subject: "food", seen, project_id: Uuid::from_u128(project) };
+        let wanted = Wanted { screen: "take-orders", like: "", subject: "food", style: None, seen, project_id: Uuid::from_u128(project) };
         choose(designs, &wanted, count).into_iter().map(|design| design.id.clone()).collect()
     }
 
@@ -298,7 +310,7 @@ mod tests {
         let designs = [website, design("app", |_| {})];
         assert!((0..40).all(|project| ids(&designs, project, &[], 1) == ["app"]));
         let pages: Vec<DesignNote> = designs.iter().cloned().map(|d| DesignNote { uses: vec!["present".into()], ..d }).collect();
-        let first = |project| choose(&pages, &Wanted { screen: "present", like: "", subject: "food", seen: &[], project_id: Uuid::from_u128(project) }, 1)[0].id.clone();
+        let first = |project| choose(&pages, &Wanted { screen: "present", like: "", subject: "food", style: None, seen: &[], project_id: Uuid::from_u128(project) }, 1)[0].id.clone();
         assert!((0..40).any(|project| first(project) == "site"));
     }
 
@@ -322,7 +334,7 @@ mod tests {
     }
 
     fn like(designs: &[DesignNote], words: &str, screen: &str) -> Vec<String> {
-        let wanted = Wanted { screen, like: words, subject: "event", seen: &[], project_id: Uuid::from_u128(1) };
+        let wanted = Wanted { screen, like: words, subject: "event", style: None, seen: &[], project_id: Uuid::from_u128(1) };
         choose(designs, &wanted, 1).into_iter().map(|design| design.id.clone()).collect()
     }
 
@@ -412,7 +424,11 @@ mod tests {
     }
 
     fn look_ids(designs: &[DesignNote], project: u128, seen: &[String]) -> Vec<String> {
-        let wanted = Wanted { screen: "take-orders", like: "coffee shop till", subject: "food", seen, project_id: Uuid::from_u128(project) };
+        look_ids_in(None, designs, project, seen)
+    }
+
+    fn look_ids_in(style: Option<&str>, designs: &[DesignNote], project: u128, seen: &[String]) -> Vec<String> {
+        let wanted = Wanted { screen: "take-orders", like: "coffee shop till", subject: "food", style, seen, project_id: Uuid::from_u128(project) };
         choose_looks(designs, &wanted, 3).into_iter().map(|design| design.id.clone()).collect()
     }
 
@@ -437,6 +453,46 @@ mod tests {
         assert!(sets.iter().collect::<HashSet<_>>().len() > 15);
         let second = look_ids(&designs, 1, &sets[1]);
         assert!(second.iter().all(|id| !sets[1].contains(id)), "{second:?}");
+    }
+
+    #[test]
+    fn a_named_style_only_gets_looks_of_that_style() {
+        let mut designs: Vec<DesignNote> = (0..9).map(|at| strong(&format!("bold{at}"), |d| d.folder = "bold".into())).collect();
+        designs.extend((0..3).map(|at| {
+            strong(&format!("retro{at}"), |d| {
+                d.folder = "retro".into();
+                d.subject = "tech".into();
+            })
+        }));
+        for project in 0..40 {
+            assert!(look_ids_in(Some("retro"), &designs, project, &[]).iter().all(|id| id.starts_with("retro")), "project {project}");
+        }
+        let layouts = Wanted { screen: "present", like: "", subject: "food", style: Some("retro"), seen: &[], project_id: Uuid::from_u128(1) };
+        assert!(choose(&designs, &layouts, 1)[0].id.starts_with("bold"), "a layout comes from the same kind of screen, whatever its style");
+    }
+
+    #[test]
+    fn a_style_with_few_strong_designs_is_filled_with_good_screens_of_that_style() {
+        let soft = |d: &mut DesignNote| d.folder = "soft".into();
+        let mut designs = vec![strong("strong", soft), design("weak", |d| (d.level, d.folder) = (1, "soft".into())), design("unrated", soft)];
+        designs.push(design("poster", |d| (d.level, d.folder, d.kind) = (2, "soft".into(), "poster".into())));
+        designs.extend(many(4, "good", |d| (d.level, d.folder) = (2, "soft".into())));
+        for project in 0..40 {
+            let looks = look_ids_in(Some("soft"), &designs, project, &[]);
+            assert!(looks[0] == "strong" && looks[1].starts_with("good") && looks[2].starts_with("good"), "{looks:?}");
+        }
+    }
+
+    #[test]
+    fn a_library_without_that_style_gives_no_look_of_it() {
+        let designs: Vec<DesignNote> = (0..4).map(|at| strong(&format!("strong{at}"), |_| {})).collect();
+        assert!(look_ids_in(Some("elegant"), &designs, 1, &[]).is_empty());
+    }
+
+    #[test]
+    fn nomi_and_the_library_use_the_same_style_names() {
+        let folders = ["minimalist", "professional", "bold", "elegant", "editorial", "playful", "retro", "futuristic", "natural", "soft", "nusantara"];
+        assert_eq!(nomi_craft_skills::named_style::Style::ALL.map(|style| style.key()), folders);
     }
 
     #[test]

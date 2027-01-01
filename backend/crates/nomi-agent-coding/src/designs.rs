@@ -5,8 +5,10 @@ use uuid::Uuid;
 use nomi_agent_core::brand_kit;
 use nomi_agent_core::build_flow::{app_exists, build_first_project, facts};
 use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, Wanted, SCREENS, SUBJECTS};
+use nomi_agent_core::what_was_asked::named_style;
 use nomi_agent_core::project_name::{IN_ENGLISH, MAIN_SCREEN, MOST_OTHER_SCREENS, OTHER_SCREENS, SUBJECT};
 use nomi_agent_core::ToolMedia;
+use nomi_craft_skills::named_style::Style;
 
 use crate::pictures::can_be_made;
 use nomi_agent_core::prompts::{DESIGN_NEEDS_OWN_PICTURES, DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
@@ -24,7 +26,7 @@ struct Asked<'a> {
 
 impl Asked<'_> {
     fn wanted<'a>(&'a self, screen: &'a str, seen: &'a [String], project_id: Uuid) -> Wanted<'a> {
-        Wanted { screen, like: self.like, subject: self.subject, seen, project_id }
+        Wanted { screen, like: self.like, subject: self.subject, style: None, seen, project_id }
     }
 }
 
@@ -78,7 +80,10 @@ fn lines_where(note: &str, kept: impl Fn(&str) -> bool) -> String {
 fn lesson(design: &DesignNote, teaches: Teaches) -> Lesson {
     let mut text = match teaches {
         Teaches::Everything => design.note.clone(),
-        Teaches::TheLook => format!("Look: {}\n{}", design.look, lines_where(&design.note, |line| !line.starts_with(LAYOUT_LINES[0]))),
+        Teaches::TheLook => {
+            let look = if design.look.is_empty() { String::new() } else { format!("Look: {}\n", design.look) };
+            look + &lines_where(&design.note, |line| !line.starts_with(LAYOUT_LINES[0]))
+        }
         Teaches::TheLayout => lines_where(&design.note, is_about_layout),
     };
     if teaches != Teaches::TheLayout && !design.palette.is_empty() {
@@ -111,6 +116,16 @@ async fn may_be_given(conn: &mut PgConnection, session_id: Uuid, project_id: Uui
     Ok(!already_given && !app_exists(&mut *conn, project_id).await? && facts(conn, session_id).await?.approved_version.is_none())
 }
 
+fn looks<'a>(designs: &'a [DesignNote], wanted: Wanted, style: Option<Style>) -> (String, Vec<&'a DesignNote>) {
+    if let Some(style) = style.map(Style::key) {
+        let in_that_style = choose_looks(designs, &Wanted { style: Some(style), ..wanted }, TO_PICK_FROM);
+        if !in_that_style.is_empty() {
+            return (format!("The look of the whole app, in the {style} style they asked for: pick one"), in_that_style);
+        }
+    }
+    ("The look of the whole app: pick one".to_string(), choose_looks(designs, &wanted, TO_PICK_FROM))
+}
+
 pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_id: Uuid, user_id: Uuid, input: &Value) -> Result<Option<Given>, sqlx::Error> {
     let (Some(asked), Some(project_id)) = (asked(input), build_first_project(&mut *conn, session_id).await) else { return Ok(None) };
     if !may_be_given(&mut *conn, session_id, project_id).await? {
@@ -121,14 +136,14 @@ pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_
     let designs = library.designs().await;
 
     let mut groups: Vec<(String, Teaches, Vec<&DesignNote>)> = Vec::new();
-    let looks = if own_brand { Vec::new() } else { choose_looks(&designs, &asked.wanted(asked.main, &seen, project_id), TO_PICK_FROM) };
+    let (looks_heading, looks) = if own_brand { Default::default() } else { looks(&designs, asked.wanted(asked.main, &seen, project_id), named_style(&mut *conn, session_id).await) };
     let (main_teaches, for_the_main_screen) = match (own_brand, looks.is_empty()) {
         (true, _) => (Teaches::TheLayout, TO_PICK_FROM),
         (false, true) => (Teaches::Everything, TO_PICK_FROM),
         (false, false) => (Teaches::TheLayout, 1),
     };
     seen.extend(looks.iter().map(|design| design.id.clone()));
-    groups.push(("The look of the whole app: pick one".to_string(), Teaches::TheLook, looks));
+    groups.push((looks_heading, Teaches::TheLook, looks));
     let others = asked.others.iter().map(|screen| (*screen, "Another screen, for its layout", Teaches::TheLayout, 1));
     for (screen, heading, teaches, count) in std::iter::once((asked.main, "The main screen", main_teaches, for_the_main_screen)).chain(others) {
         let chosen = choose(&designs, &asked.wanted(screen, &seen, project_id), count);
