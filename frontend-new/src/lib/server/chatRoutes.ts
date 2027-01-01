@@ -129,7 +129,7 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				const theme = reqUrl.searchParams.get('theme')?.trim();
 				if (target) forward.set('target', target);
 				if (theme) forward.set('theme', theme);
-				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?${forward.toString()}`));
+				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?${forward.toString()}`, undefined, { file: true }));
 			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'stop') {
 				const stopped = await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/stop`, { method: 'POST' });
@@ -149,7 +149,7 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			const base = `/api/sessions/${encodeURIComponent(sessionId)}/files/${fileId}`;
 			if (method === 'GET' && path.length === 3 && path[2] === 'content') {
 				const range = request.headers.get('range');
-				const response = await apiFetch(event, `${base}/content`, range ? { headers: { range } } : undefined);
+				const response = await apiFetch(event, `${base}/content`, range ? { headers: { range } } : undefined, { file: true });
 				if (!response.ok) return json({ error: 'file_unavailable' }, { status: response.status });
 				const headers = new Headers();
 				for (const name of ['content-type', 'content-disposition', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'x-content-type-options']) {

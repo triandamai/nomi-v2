@@ -9,7 +9,7 @@ export const GET: RequestHandler = async (event) => {
 		event,
 		`/api/shared/${encodeURIComponent(event.params.token)}/files/${encodeURIComponent(event.params.fileId)}`,
 		range ? { headers: { range } } : undefined,
-		{ signedOut: 'return' },
+		{ signedOut: 'return', file: true },
 	);
 	const headers = new Headers();
 	for (const name of KEPT) {

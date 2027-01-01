@@ -12,6 +12,9 @@ const apiBase = () => env.API_URL ?? 'http://localhost:8080';
 
 const SSR_READ_TIMEOUT_MS = 4_000;
 const AUTH_REFRESH_TIMEOUT_MS = 5_000;
+const FILE_START_TIMEOUT_MS = 60_000;
+
+type FetchOptions = { signedOut?: 'redirect' | 'return'; file?: boolean };
 
 function readTimeoutSignal(init: RequestInit | undefined, timeoutMs: number): AbortSignal | undefined {
 	if (init?.signal || timeoutMs <= 0 || typeof AbortSignal?.timeout !== 'function') return init?.signal ?? undefined;
@@ -91,12 +94,12 @@ const isRead = (init: RequestInit | undefined) => ['GET', 'HEAD'].includes((init
 
 const sessionsInRequest = new WeakMap<App.Locals, Promise<Response>>();
 
-async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
+async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: FetchOptions = {}): Promise<Response> {
 	const response = await fetchRenewing(event, path, init, options);
 	return isRead(init) ? withWholeJson(response) : response;
 }
 
-async function fetchRenewing(event: ApiEvent, path: string, init: RequestInit | undefined, options: { signedOut?: 'redirect' | 'return' }): Promise<Response> {
+async function fetchRenewing(event: ApiEvent, path: string, init: RequestInit | undefined, options: FetchOptions): Promise<Response> {
 	const sentWith = event.locals.accessToken;
 	const origin = (event as { url?: URL }).url?.origin;
 	const response = await event.fetch(apiUrl(path), withAuth(init, sentWith, origin));
@@ -111,7 +114,22 @@ async function fetchRenewing(event: ApiEvent, path: string, init: RequestInit | 
 	return event.fetch(apiUrl(path), withAuth(init, renewed, origin));
 }
 
-export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
+async function fetchFile(event: ApiEvent, path: string, init: RequestInit | undefined, options: FetchOptions): Promise<Response> {
+	const waiting = new AbortController();
+	const timer = setTimeout(() => waiting.abort(new DOMException('The file took too long to start', 'TimeoutError')), FILE_START_TIMEOUT_MS);
+	try {
+		return await fetchRenewing(event, path, { ...init, signal: waiting.signal }, options);
+	} catch (error) {
+		if (!waiting.signal.aborted) throw error;
+		console.error(`GET ${path.split('?')[0]} sent nothing for ${FILE_START_TIMEOUT_MS / 1000}s`);
+		return new Response(null, { status: 504 });
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit, options: FetchOptions = {}): Promise<Response> {
+	if (options.file) return fetchFile(event, path, init, options);
 	const isGet = !init?.method || init.method.toUpperCase() === 'GET';
 	if (isGet && path === '/api/sessions' && !init?.headers && !init?.signal && event.locals) {
 		let pending = sessionsInRequest.get(event.locals);
