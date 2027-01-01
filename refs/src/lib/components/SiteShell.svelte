@@ -9,9 +9,14 @@
 
 	let { actions, children }: { actions?: Snippet; children: Snippet } = $props();
 
-	const isHere = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
+	const isInStyle = $derived(page.url.pathname === '/' && page.url.searchParams.has('folder'));
+	const isHere = (href: string) => {
+		if (href === '/') return page.url.pathname === '/' && !isInStyle;
+		return page.url.pathname.startsWith(href) || (href === '/styles' && isInStyle);
+	};
 	const links = $derived([
 		{ href: '/', label: 'Library' },
+		{ href: '/styles', label: 'Styles' },
 		{ href: '/boards', label: 'Moodboards' },
 		{ href: '/removed', label: 'Removed' },
 		...(page.data.waiting ? [{ href: '/waiting', label: `Waiting ${page.data.waiting}` }] : []),

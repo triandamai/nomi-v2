@@ -26,8 +26,8 @@ suite('notes', () => {
 	afterAll(() => db?.close());
 
 	const editOf = async (id: string) => {
-		const { title, take, skip, kind, styles, topics, moves, uses, subject, character, readable, note } = (await refs.openRef(id))!;
-		return { title, take, skip, kind, styles, topics, moves, uses, subject, character, readable, note };
+		const { title, take, skip, kind, folder, styles, topics, moves, uses, subject, character, readable, note } = (await refs.openRef(id))!;
+		return { title, take, skip, kind, folder, styles, topics, moves, uses, subject, character, readable, note };
 	};
 
 	it('gives designs their note, also one whose title a person changed', async () => {
@@ -76,6 +76,7 @@ suite('notes', () => {
 			id: '0001',
 			title: 'Cake till on two screens',
 			kind: 'app',
+			folder: '',
 			subject: 'food',
 			character: 'calm',
 			styles: ['type'],

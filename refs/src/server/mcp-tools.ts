@@ -23,7 +23,7 @@ const READING_TOOLS = [
 	{
 		name: 'list_categories',
 		title: 'List the categories',
-		description: 'Every type, topic, style, way to build, subject and character in the library, with its key, its rule and how many designs it has. Call it once before searching.',
+		description: 'Every type, style, topic, detail, way to build, subject and character in the library, with its key, its rule and how many designs it has. Call it once before searching.',
 		inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 		annotations: { readOnlyHint: true },
 	},
@@ -77,7 +77,7 @@ const clip = (note: string) => (note.length > LONGEST_NOTE ? `${note.slice(0, LO
 
 const labelLines = (ref: RefLabels) =>
 	GROUP_KEYS.flatMap((group) => {
-		const keys = [ref[group]].flat();
+		const keys = [ref[group]].flat().filter(Boolean);
 		return keys.length ? [`${GROUPS[group].label}: ${keys.map((key) => labelOf(group, key)).join(', ')}`] : [];
 	});
 

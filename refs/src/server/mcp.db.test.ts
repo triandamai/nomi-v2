@@ -23,7 +23,7 @@ suite('the MCP', () => {
 		process.env.REFS_PICTURES_DIR = folder;
 		const long = 'Panjang sekali. '.repeat(18);
 		await db.add(
-			sampleRef('0001', { title: 'Kopi Kenangan poster', styles: ['stamp', 'one-colour'], topics: ['coffee'], subject: 'food', character: 'bold', take: 'One red field.', skip: 'The small logo.' }),
+			sampleRef('0001', { title: 'Kopi Kenangan poster', folder: 'nusantara', styles: ['stamp', 'one-colour'], topics: ['coffee'], subject: 'food', character: 'bold', take: 'One red field.', skip: 'The small logo.' }),
 			sampleRef('0002', { title: 'Wallet Rp 249.000', kind: 'app', styles: ['dark'], topics: ['wallet-and-bank-app'], subject: 'money', uses: ['pay'], readable: 'yes', note: 'Layout: One card fills the top third.\nWorth learning: The balance is the largest number.' }),
 			sampleRef('0003', { title: 'Removed poster', topics: ['coffee'], state: 'hidden' }),
 			sampleRef('0004', { title: 'Mint and black recipe', kind: 'website', styles: ['dark'], width: null, height: null }),
@@ -51,6 +51,15 @@ suite('the MCP', () => {
 		expect(result.instructions).toContain('make_moodboard');
 		expect((await ask('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion).toBe('2025-06-18');
 		expect(await ask('ping')).toMatchObject({ result: {} });
+	});
+
+	it('finds designs of one style and names it', async () => {
+		const { text } = await call('search_refs', { folder: 'Nusantara', pictures: false });
+		expect(text).toContain('1 designs fit');
+		expect(text).toContain('Style: Nusantara');
+		expect((await call('search_refs', { text: 'wallet', pictures: false })).text).not.toContain('Style:');
+		expect((await call('search_refs', { folder: 'modern' })).text).toContain('Choose from: minimalist, professional');
+		expect((await call('list_categories')).text).toContain('- nusantara: Nusantara (1).');
 	});
 
 	it('offers tools that only read the library, and tools for moodboards', async () => {
@@ -151,7 +160,7 @@ suite('the MCP', () => {
 	it('opens one design with a large picture', async () => {
 		const { text, pictures } = await call('open_ref', { id: '0001' });
 		expect(text).toContain('Kopi Kenangan poster');
-		expect(text).toContain('Style: Stamp or postcard, One colour leads');
+		expect(text).toContain('Detail: Stamp or postcard, One colour leads');
 		expect(pictures).toHaveLength(1);
 	});
 

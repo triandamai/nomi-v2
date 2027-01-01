@@ -3,6 +3,7 @@ import { UnknownCategoryError } from './search-query.ts';
 
 export type RefLabels = {
 	kind: string;
+	folder: string;
 	styles: string[];
 	topics: string[];
 	moves: string[];
@@ -23,10 +24,11 @@ export function noteProblem({ readable, note }: { readable: string; note: string
 export function labelProblem(labels: Partial<RefLabels>): string | null {
 	for (const group of GROUP_KEYS) {
 		const unknown = [labels[group] ?? []].flat().find((key) => !findCategory(group, key));
+		if (unknown === '' && group === 'folder') continue;
 		if (unknown === '') return `Choose a ${GROUPS[group].label.toLowerCase()}.`;
 		if (unknown !== undefined) return new UnknownCategoryError(group, unknown).message;
 	}
-	return labels.styles?.length === 0 ? 'A design needs at least one style.' : null;
+	return labels.styles?.length === 0 ? 'A design needs at least one detail.' : null;
 }
 
 export function isWebAddress(address: string): boolean {
