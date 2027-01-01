@@ -24,6 +24,12 @@ on:
       - 'relay/Dockerfile'
       - 'relay/functions-runtime/**'
       - '.github/workflows/relay-service.yml'
+    # A release's backend builds projects' Relays from these images, so each one puts them in the
+    # registry again: an image the registry cleaned up would stop every first publish. GitHub
+    # ignores `paths` for tags. Staging tags aren't production.
+    tags:
+      - 'v*.*.*'
+      - '!v*.*.*-staging*'
   workflow_dispatch:
 
 concurrency:
@@ -91,7 +97,7 @@ jobs:
   # packages' version and with its commit.
   images:
     name: Relay images (Shipyard registry)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [test, functions-runtime]
     runs-on: ubuntu-latest
     permissions:

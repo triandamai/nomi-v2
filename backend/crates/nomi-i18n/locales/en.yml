@@ -251,6 +251,7 @@ deploy:
   publish_failed_body: "The hosting stopped the publish: %{detail}. Open the project's deployments to see the log, or ask Koda to fix it."
   backend_setup_failed_title: "%{name}'s backend couldn't be set up"
   backend_setup_failed_body: "%{detail} Open the project's Relay sheet and choose Try again."
+  backend_not_made: "The app's own database and backend couldn't be set up, so nothing was published. Publish again to try once more."
   backend_failed_body: "Relay refused the database changes: %{detail}. The version that was live keeps running; ask Koda to fix it."
   secrets_left_behind_title: "%{name} needs its keys once more"
   secrets_left_behind_body: "The live version of your app can't use these keys yet: %{detail}. Save them again in Advanced > Secrets and it can."
@@ -391,6 +392,8 @@ help:
 shared_app:
   opening_title: "Opening the app..."
   opening_text: "The app is waking up. This page opens by itself when it’s ready."
+  inactive_title: "This preview isn’t active"
+  inactive_text: "Ask the app’s owner to open it in Nomi. This page opens by itself once the preview is active."
   gone_title: "This link no longer works"
   gone_text: "Ask the person who sent it for a new one."
   resting_title: "This app can’t be opened right now"
