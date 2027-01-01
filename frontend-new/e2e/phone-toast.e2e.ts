@@ -22,7 +22,7 @@ for (const { width, height, theme } of [
 		const composer = page.locator('[data-chat-dock]');
 		const other = page.getByRole('dialog').getByRole('button', { name: /^Claude Sonnet 4\.5/ });
 		await expect(async () => {
-			await composer.getByRole('button', { name: 'DeepSeek V4 Flash', exact: true }).click({ timeout: 1_000 });
+			if (!(await other.isVisible())) await composer.getByRole('button', { name: 'DeepSeek V4 Flash', exact: true }).click({ timeout: 1_000 });
 			await expect(other).toBeVisible({ timeout: 1_000 });
 		}).toPass();
 		await other.click();
