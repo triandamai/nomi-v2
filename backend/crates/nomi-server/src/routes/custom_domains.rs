@@ -341,17 +341,13 @@ pub(crate) async fn check_one(
         if all_found
             && crate::deploy_interactor::nomi_deploys(&deploy_provider)
         {
-            if let (Some(shipyard), Some(key)) = (
-                nomi_shipyard::ShipyardConfig::from_env(),
-                crate::relay_connection::settings_key_from_env(),
-            ) {
+            if let Some(key) = crate::relay_connection::settings_key_from_env() {
                 let pool_bg = pool.clone();
                 let http_bg = crate::http_client();
                 tokio::spawn(async move {
                     crate::relay_backend::refresh_production_origins(
                         &pool_bg,
                         &http_bg,
-                        &shipyard,
                         &key,
                         project_id,
                     )

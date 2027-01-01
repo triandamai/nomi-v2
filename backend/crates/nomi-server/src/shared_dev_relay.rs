@@ -405,7 +405,7 @@ async fn provision(deps: &Deps<'_>, updated_by: Option<Uuid>) -> Result<(), Fail
 
     at(deps.pool, STEP_SETUP).await?;
     let relay = Relay::new(deps.http, &config);
-    let settings = relay_settings(deps, &url, DEV).await.map_err(fail(STEP_SETUP))?;
+    let settings = relay_settings(deps.pool, deps.settings_key, &url, DEV).await.map_err(fail(STEP_SETUP))?;
     save_settings_with_retry(&relay, settings).await.map_err(|e| Failed { step: STEP_SETUP, message: describe(&e) })?;
     Ok(())
 }

@@ -24,6 +24,13 @@ const PREFIX: &str = "nomi_dev_";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Several people may have one app open; one app can't take every seat on the server.
 const MOST_CONNECTIONS: u32 = 10;
+/// For whom `make` makes a database, so its errors name the right server.
+pub(crate) struct MadeFor {
+    pub server: &'static str,
+    pub most_connections: u32,
+}
+
+const DEVELOPMENT: MadeFor = MadeFor { server: "the shared development server", most_connections: MOST_CONNECTIONS };
 const DROPS_PER_PASS: i64 = 20;
 const HIDDEN: &str = "[hidden]";
 
@@ -67,7 +74,7 @@ fn server_of(url: &Url) -> String {
     format!("{}:{}", url.host_str().unwrap_or_default().to_lowercase(), url.port().unwrap_or(5432))
 }
 
-fn own_address(shared: &Url, name: &str, password: &str) -> Option<String> {
+pub(crate) fn own_address(shared: &Url, name: &str, password: &str) -> Option<String> {
     let mut url = shared.clone();
     url.set_username(name).ok()?;
     url.set_password(Some(password)).ok()?;
@@ -170,7 +177,7 @@ pub async fn assign(
     .await
     .map_err(unsaved)?;
 
-    tokio::time::timeout(SETUP_TIMEOUT, make(shared.direct.as_str(), &name, &password))
+    tokio::time::timeout(SETUP_TIMEOUT, make(shared.direct.as_str(), &name, &password, &DEVELOPMENT))
         .await
         .map_err(|_| "the shared development server took too long".to_string())??;
     let pooled = shared.pooler.as_ref().and_then(|pooler| own_address(pooler, &name, &password));
@@ -197,20 +204,21 @@ pub async fn assign(
 
 /// The login and the database, each only if it isn't there yet. `name` and `password` are hex and
 /// a fixed prefix, so they can stand in the statements, which take no parameters.
-async fn make(admin_url: &str, name: &str, password: &str) -> Result<(), String> {
-    let mut admin = connect(admin_url).await.ok_or_else(|| "the shared development server didn't answer".to_string())?;
+pub(crate) async fn make(admin_url: &str, name: &str, password: &str, place: &MadeFor) -> Result<(), String> {
+    let MadeFor { server, most_connections } = *place;
+    let mut admin = connect(admin_url).await.ok_or_else(|| format!("{server} didn't answer"))?;
     let refused = |step: &'static str| {
         move |e: sqlx::Error| {
             let code = e.as_database_error().and_then(|said| said.code().map(|c| c.to_string()));
-            tracing::warn!(step, code = code.as_deref().unwrap_or("none"), "workspace: the shared development server refused");
-            format!("the shared development server refused to {step}")
+            tracing::warn!(step, code = code.as_deref().unwrap_or("none"), "workspace: {server} refused");
+            format!("{server} refused to {step}")
         }
     };
     let has_login = exists(&mut admin, "pg_roles", "rolname", name).await.map_err(refused("list its logins"))?;
     let login = if has_login {
         format!("ALTER ROLE \"{name}\" LOGIN PASSWORD '{password}'")
     } else {
-        format!("CREATE ROLE \"{name}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT {MOST_CONNECTIONS} PASSWORD '{password}'")
+        format!("CREATE ROLE \"{name}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT {most_connections} PASSWORD '{password}'")
     };
     admin.execute(login.as_str()).await.map_err(refused("make a login"))?;
     // An administrator who isn't a superuser has to belong to a login to make things for it.

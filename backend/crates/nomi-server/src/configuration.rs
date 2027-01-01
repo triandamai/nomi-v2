@@ -471,6 +471,7 @@ pub fn cloud_run_from_section(section: &config::Section) -> Option<nomi_cloudrun
     if let Some(image) = text("gcp_runtime_image") {
         cfg.runtime_image = image;
     }
+    cfg.network = text("gcp_vpc_network").or_else(|| text("gcp_sql_private_host").map(|_| "default".to_string()));
     if let Some(base) = text("gcp_api_base") {
         cfg = cfg.with_api_base(base);
     }

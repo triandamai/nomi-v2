@@ -298,7 +298,8 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
 pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
-/// `fly` Machines). Relay + Postgres stay on Shipyard.
+/// `fly` Machines, or Google `cloud_run`). Relay and Postgres of apps on Cloud Run are at Google too
+/// once the database server there and the shared production Relay are set up; otherwise on Shipyard.
 pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
@@ -324,6 +325,9 @@ pub const HOSTING: SectionDef = SectionDef {
         field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
         field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
         field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        field("gcp_sql_admin_url", "GCP_APPS_SQL_ADMIN_URL", Kind::Secret),
+        field("gcp_sql_private_host", "GCP_APPS_SQL_PRIVATE_HOST", Kind::Text),
+        field("gcp_vpc_network", "GCP_APPS_VPC_NETWORK", Kind::Text),
         saved_only("gcp_max_apps", Kind::Number),
         saved_only("gcp_publishes_per_day", Kind::Number),
     ],

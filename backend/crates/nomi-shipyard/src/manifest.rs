@@ -124,7 +124,7 @@ pub fn secret_name(base: &str, env: &str) -> String {
     }
 }
 /// The login PostgREST uses (Relay creates it).
-const AUTHENTICATOR: &str = "authenticator";
+pub const AUTHENTICATOR: &str = "authenticator";
 
 /// The manifest for a project: a `web` service, a database or volume as its data needs, and
 /// the secrets its owners stored for it (bound by name, never by value).
