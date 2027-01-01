@@ -8,7 +8,7 @@ const INSTRUCTIONS = `A private library of designs to look at before you design.
 Make a moodboard before you draw anything:
 1. Say the idea of the brief in one sentence.
 2. Call list_categories once.
-3. Call search_refs at least three times, each from another side: the same type, the same feeling in another type, a way to build that carries the idea. Search in English with the categories. Keep local words such as warung or batik in text.
+3. Call search_refs at least three times, each from another side: the same type, the same feeling in another type, a way to build that carries the idea. When the brief names a style, such as minimalist or retro, give it as folder. Search in English with the categories. Keep local words such as warung or batik in text.
 4. Look at the numbered picture, then call open_ref on the three to five that serve the idea best. At most two may come from the customer's own field.
 5. For each, write what you take and what you skip. Take principles: proportion, rhythm, type, colour, structure.
 6. Call make_moodboard with a short title for the direction and every design that fits it: 6, 12 or 23 fill a template. Make one board for each direction you propose.

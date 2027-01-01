@@ -1,5 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { checkBundle, readBundlePicture, type BundleRef, type ImportResult } from '../src/server/import-refs.ts';
+import type { FolderRow, FoldersResult } from '../src/server/folders.ts';
 import type { Level, LevelsResult } from '../src/server/levels.ts';
 import type { NotesResult, SavedNote } from '../src/server/notes.ts';
 
@@ -7,8 +8,8 @@ const AT_ONCE = 6;
 const ROWS_AT_ONCE = 200;
 
 export type Site = { site: string; key: string; fetch?: typeof fetch; waits?: number[] };
-export type Library = { designs: BundleRef[]; notes: SavedNote[]; levels: Level[] };
-export type Filled = { designs: ImportResult; notes: NotesResult; levels: LevelsResult };
+export type Library = { designs: BundleRef[]; notes: SavedNote[]; levels: Level[]; folders: FolderRow[] };
+export type Filled = { designs: ImportResult; notes: NotesResult; levels: LevelsResult; folders: FoldersResult };
 
 type Sending = { part: keyof Library; body: BodyInit; name: string };
 
@@ -40,15 +41,15 @@ function addTo(total: Record<string, number>, more: Record<string, number>): voi
 	for (const [name, count] of Object.entries(more)) total[name] += count;
 }
 
-async function sendRows(site: Site, part: 'notes' | 'levels', rows: unknown[], total: Record<string, number>): Promise<void> {
+async function sendRows(site: Site, part: 'notes' | 'levels' | 'folders', rows: unknown[], total: Record<string, number>): Promise<void> {
 	for (let from = 0; from < rows.length; from += ROWS_AT_ONCE) {
 		addTo(total, await post(site, { part, body: JSON.stringify(rows.slice(from, from + ROWS_AT_ONCE)), name: part }));
 	}
 }
 
-export async function sendLibrary(site: Site, { designs, notes, levels }: Library, onProgress?: (done: number) => void): Promise<Filled> {
+export async function sendLibrary(site: Site, { designs, notes, levels, folders }: Library, onProgress?: (done: number) => void): Promise<Filled> {
 	checkBundle(designs);
-	const filled: Filled = { designs: { added: 0, updated: 0, kept: 0 }, notes: { written: 0, kept: 0, unknown: 0 }, levels: { written: 0, unknown: 0 } };
+	const filled: Filled = { designs: { added: 0, updated: 0, kept: 0 }, notes: { written: 0, kept: 0, unknown: 0 }, levels: { written: 0, unknown: 0 }, folders: { written: 0, kept: 0, unknown: 0 } };
 	const waiting = designs.values();
 	let done = 0;
 	const work = async () => {
@@ -60,5 +61,6 @@ export async function sendLibrary(site: Site, { designs, notes, levels }: Librar
 	await Promise.all(Array.from({ length: AT_ONCE }, work));
 	await sendRows(site, 'notes', notes, filled.notes);
 	await sendRows(site, 'levels', levels.map((level) => ({ look: '', ...level })), filled.levels);
+	await sendRows(site, 'folders', folders, filled.folders);
 	return filled;
 }

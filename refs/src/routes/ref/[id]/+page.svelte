@@ -24,7 +24,7 @@
 	const isRemoved = $derived(ref.state === 'hidden');
 	const isWaiting = $derived(ref.state === 'waiting');
 	const sourceHost = $derived(ref.sourceUrl ? new URL(ref.sourceUrl).hostname.replace(/^www\./, '') : '');
-	const rows = $derived(GROUP_KEYS.map((group) => ({ group, keys: [ref[group]].flat() })).filter(({ keys }) => keys.length));
+	const rows = $derived(GROUP_KEYS.map((group) => ({ group, keys: [ref[group]].flat().filter(Boolean) })).filter(({ keys }) => keys.length));
 
 	let chooser = $state<BoardChooser>();
 	let cameFromHere = $state(false);

@@ -39,7 +39,7 @@ suite('filling the library through the site', () => {
 		const event = { url, request, locals: {}, params: { part: url.pathname.split('/').at(-1) }, cookies: { get: () => undefined }, setHeaders: () => {} } as unknown as RequestEvent;
 		return handle({ event, resolve: (inner: RequestEvent) => (POST as unknown as (event: RequestEvent) => Promise<Response>)(inner) } as unknown as Parameters<typeof handle>[0]);
 	};
-	const send = (library: Partial<Library>, key = fillKey, through = site) => sendLibrary({ site: SITE, key, fetch: through, waits: [0, 0] }, { designs: [], notes: [], levels: [], ...library });
+	const send = (library: Partial<Library>, key = fillKey, through = site) => sendLibrary({ site: SITE, key, fetch: through, waits: [0, 0] }, { designs: [], notes: [], levels: [], folders: [], ...library });
 	const saved = async (id: string) => (await sql()`SELECT * FROM refs WHERE id = ${id}`)[0];
 
 	beforeAll(async () => {
@@ -67,9 +67,9 @@ suite('filling the library through the site', () => {
 	});
 
 	it('saves designs with both pictures, their notes and their levels', async () => {
-		const answer = await send({ designs: [poster, card], notes: [{ id: '0276', readable: 'yes', uses: ['book'], note: 'Layout: One card.' }], levels: [{ id: '0276', level: 3, look: 'One big field of orange.' }] });
-		expect(answer).toEqual({ designs: { added: 2, updated: 0, kept: 0 }, notes: { written: 1, kept: 0, unknown: 0 }, levels: { written: 1, unknown: 0 } });
-		expect(await saved('0276')).toMatchObject({ title: 'Temurun coffee', state: 'live', source_url: 'https://www.pinterest.com/pin/1/', found_in: ['batik'], picture_width: 1600, picture_height: 2133, picture_tag: hashOf(original), palette: [expect.toSatisfy((colour: string) => isNearly(colour, '#d64500'))], note: 'Layout: One card.', level: 3, look: 'One big field of orange.' });
+		const answer = await send({ designs: [poster, card], notes: [{ id: '0276', readable: 'yes', uses: ['book'], note: 'Layout: One card.' }], levels: [{ id: '0276', level: 3, look: 'One big field of orange.' }], folders: [{ id: '0276', folder: 'natural' }] });
+		expect(answer).toEqual({ designs: { added: 2, updated: 0, kept: 0 }, notes: { written: 1, kept: 0, unknown: 0 }, levels: { written: 1, unknown: 0 }, folders: { written: 1, kept: 0, unknown: 0 } });
+		expect(await saved('0276')).toMatchObject({ title: 'Temurun coffee', state: 'live', source_url: 'https://www.pinterest.com/pin/1/', found_in: ['batik'], picture_width: 1600, picture_height: 2133, picture_tag: hashOf(original), palette: [expect.toSatisfy((colour: string) => isNearly(colour, '#d64500'))], note: 'Layout: One card.', level: 3, look: 'One big field of orange.', folder: 'natural' });
 		expect(await saved('r448')).toMatchObject({ picture_width: null, picture_tag: null, palette: [] });
 		const widths = await Promise.all(['small', 'large'].map(async (size) => (await sharp(await new Response(await pictureStore(process.env).read(`0276/${size}.webp`)).arrayBuffer()).metadata()).width));
 		expect(widths).toEqual([480, 1600]);
@@ -110,7 +110,7 @@ suite('filling the library through the site', () => {
 	it.each([
 		['an id that is a path', () => form({ ...plain, id: '../x' }), 'not a reference id'],
 		['a title that is no text', () => form({ ...plain, title: 7 }), '"title"'],
-		['an unknown style', () => form({ ...plain, styles: ['shiny'] }), '"shiny" is not a style'],
+		['an unknown detail', () => form({ ...plain, styles: ['shiny'] }), '"shiny" is not a detail'],
 		['a link that is no web address', () => form({ ...plain, sourceUrl: 'javascript:alert(1)' }), 'not a web address'],
 		['a picture that is not WebP', () => form({ ...plain, look }, { small: original, large: original }), 'WebP'],
 		['a picture without its colours', () => form({ ...plain, look: { ...look, palette: ['red;'] } }, { small: original, large: original }), 'colours'],
@@ -126,6 +126,7 @@ suite('filling the library through the site', () => {
 		['notes', '[{"id":"0276","readable":"maybe","uses":[],"note":"x"}]', 400],
 		['levels', '[{"id":"0276","level":9,"look":""}]', 400],
 		['levels', 'not json', 400],
+		['folders', '[{"id":"0276","folder":"modern"}]', 400],
 		['people', '[]', 404],
 	])('refuses %s %s', async (part, body, status) => {
 		expect((await post(part, body)).status).toBe(status);

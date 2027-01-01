@@ -27,7 +27,7 @@ export type RefEdit = RefLabels & { title: string; take: string; skip: string; r
 export async function openRef(id: string): Promise<OpenedRef | null> {
 	const [ref] = await sql()<OpenedRef[]>`
 		SELECT refs.id, title, maker, source_url AS "sourceUrl", take, skip, readable, note, palette, picture_width AS width, picture_height AS height,
-			kind, refs.uses, styles, topics, moves, subject, character, state, agent_keys.name AS "savedBy", people.name AS "editedBy", edited_at AS "editedAt"
+			kind, folder, refs.uses, styles, topics, moves, subject, character, state, agent_keys.name AS "savedBy", people.name AS "editedBy", edited_at AS "editedAt"
 		FROM refs LEFT JOIN people ON people.id = edited_by LEFT JOIN agent_keys ON agent_keys.id = saved_with WHERE refs.id = ${id}`;
 	return ref ?? null;
 }
@@ -37,7 +37,7 @@ export type RefNotes = RefLabels & { id: string; title: string; take: string; sk
 export async function describeRefs(ids: string[]): Promise<RefNotes[]> {
 	return [
 		...(await sql()<RefNotes[]>`
-			SELECT id, title, take, skip, kind, uses, styles, topics, moves, subject, character
+			SELECT id, title, take, skip, kind, folder, uses, styles, topics, moves, subject, character
 			FROM refs WHERE id = ANY(${ids}) AND state = 'live' ORDER BY array_position(${ids}::text[], id)`),
 	];
 }
@@ -72,12 +72,13 @@ function editProblem(edit: RefEdit): string | null {
 export async function saveRef(id: string, edit: RefEdit, personId: number): Promise<string | null> {
 	const problem = editProblem(edit);
 	if (problem) return problem;
-	const { kind, styles, topics, moves, subject, character, uses, readable } = edit;
+	const { kind, folder, styles, topics, moves, subject, character, uses, readable } = edit;
 	const note = edit.note.replace(/\r\n/g, '\n').trim();
-	const row = { kind, styles, topics, moves, subject, character, uses, readable, note, title: edit.title.trim(), take: edit.take.trim(), skip: edit.skip.trim(), edited_by: personId };
+	const row = { kind, folder, styles, topics, moves, subject, character, uses, readable, note, title: edit.title.trim(), take: edit.take.trim(), skip: edit.skip.trim(), edited_by: personId };
 	await sql()`
 		UPDATE refs SET ${sql()(row)}, edited_at = now(),
-			note_edited_at = CASE WHEN (uses, readable, note) IS DISTINCT FROM (${uses}::text[], ${readable}::text, ${note}::text) THEN now() ELSE note_edited_at END
+			note_edited_at = CASE WHEN (uses, readable, note) IS DISTINCT FROM (${uses}::text[], ${readable}::text, ${note}::text) THEN now() ELSE note_edited_at END,
+			folder_edited_at = CASE WHEN folder <> ${folder} THEN now() ELSE folder_edited_at END
 		WHERE id = ${id}`;
 	return null;
 }

@@ -69,6 +69,7 @@
 					<Textarea name="note" label="How it is built" value={start.note} rows={8} maxlength={3000} />
 					<div class="selects">
 						<Select name="kind" label={GROUPS.kind.label} options={choices('kind')} value={start.kind} />
+						<Select name="folder" label={GROUPS.folder.label} options={[{ value: '', label: 'No style' }, ...choices('folder')]} value={start.folder} />
 						<Select name="subject" label={GROUPS.subject.label} options={choices('subject')} value={start.subject} />
 						<Select name="character" label={GROUPS.character.label} options={choices('character')} value={start.character} />
 						<Select name="readable" label="Can the screen be read?" options={READABLE_CHOICES} value={start.readable} />
