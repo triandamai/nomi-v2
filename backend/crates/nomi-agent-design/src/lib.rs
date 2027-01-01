@@ -5,18 +5,16 @@ pub mod board_edits;
 pub mod directions_engine;
 pub mod first_set;
 pub mod fonts;
-pub mod for_code;
+pub mod formats;
 pub mod handoff;
 pub mod icons;
 pub mod library;
 pub mod live_drawing;
 pub mod palette_swap;
-pub mod reading;
 pub mod references;
 pub mod reference_browser;
 pub mod render;
 pub mod project;
-pub mod taste_lint;
 pub mod tools;
 pub mod verifier;
 
@@ -176,6 +174,20 @@ impl SubAgent for DesignAgent {
         tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker))
     }
 
+    async fn chat_tools(
+        &self,
+        _conn: &mut PoolConnection<Postgres>,
+        _session_id: Uuid,
+        _user_id: Uuid,
+        _messages: &[nomi_llm::LlmMessage],
+    ) -> Vec<ToolDefinition> {
+        vec![
+            nomi_agent_core::design_system::save_tool_definition(),
+            nomi_agent_core::session_feedback::save_tool_definition(),
+            tools::review_design_tool_definition(),
+        ]
+    }
+
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -197,6 +209,19 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
+        if name == tools::SAVE_DESIGN_SYSTEM {
+            return nomi_agent_core::design_system::save(&mut **conn, ctx.session_id, DESIGN_AGENT_TYPE, &input)
+                .await
+                .map(nomi_agent_core::ToolOutcome::text);
+        }
+        if name == tools::SAVE_DESIGN_FEEDBACK {
+            return nomi_agent_core::session_feedback::save(&mut **conn, ctx.session_id, DESIGN_AGENT_TYPE, &input)
+                .await
+                .map(nomi_agent_core::ToolOutcome::text);
+        }
+        if name == tools::REVIEW_DESIGN {
+            return tools::execute_review_design(conn, ctx, input).await;
+        }
         let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
             Some(tool) => tool.execute(conn, ctx, input).await,
@@ -232,9 +257,6 @@ impl SubAgent for DesignAgent {
         Some(format!("Use {} on {}", text("tool")?, text("server")?))
     }
 
-    /// The rules for the steps this chat has reached (`stage_rules`), then the chat's newest design
-    /// brief, when Rena saved one, the directions already proposed, the preview built last, the
-    /// feedback still waiting on a new version and what the person approved.
     async fn domain_context(
         &self,
         conn: &mut PoolConnection<Postgres>,
@@ -269,29 +291,58 @@ impl SubAgent for DesignAgent {
         let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
         let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
+        let last_user = messages
+            .iter()
+            .rev()
+            .find(|m| m.role == nomi_llm::LlmRole::User)
+            .and_then(|m| {
+                m.content.iter().find_map(|b| match b {
+                    nomi_llm::ContentBlock::Text { text } => Some(text.as_str()),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
         let has_references = self.mcp.has_references();
+        let study = if has_references { "study `refs.nomi.build` via `sora-refs` (`save_taste_analysis`), and " } else { "and " };
+        let pipeline = format!("## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every design—answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than stalling:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, {study}lock palette swatches, theme-matched typography, radii, and semantic tokens with `save_design_system`.\n3. The product — settle page sections, interaction model, density, real content, and mandatory states before styling; generate real photography in one batch with `generate_image`.\n4. The interface — spread your 3 visual directions across the Style Dial (Functional, Balanced Editorial, Expressive Material) on the key screen so the user can pick or mix, give each material one job, compose in one go on `DESIGN-SYSTEM.md` tokens (`bits-ui` + `shadcn-svelte`), and save desktop (1440px) + mobile (390px) previews.\n5. Fresh first-user review — call `review_design` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready) before presenting.");
+        let design_system = nomi_agent_core::design_system::load(&mut **conn, session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|ds| nomi_agent_core::design_system::format_for_prompt(&ds));
+        let taste_analysis = nomi_agent_core::taste_analysis::load(&mut **conn, session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|text| nomi_agent_core::taste_analysis::format_for_prompt(&text));
+        let session_feedback = nomi_agent_core::session_feedback::load(&mut **conn, session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|fb| nomi_agent_core::session_feedback::format_for_prompt(&fb));
+        let craft = format!(
+            "## Design Craft\n{}\n\n{pipeline}\n\n{}",
+            nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES),
+            nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
+                audience: nomi_craft_skills::Audience::Sora,
+                static_canvas: false,
+                is_landing_or_media: media,
+                has_approved_design: false,
+                is_revision: newest.is_some() || session_feedback.is_some(),
+                page_count: 1,
+                request_text: last_user,
+            })
+        );
         let reference_rules =
             has_references.then(|| nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_REFERENCES_RULES));
         let first_set = directions.is_none() && newest.is_none();
-        let guides = first_set.then(|| first_set::guides().to_string());
-        let start = if first_set { first_set::start(&mut **conn, session_id, !has_references).await } else { None };
+        let start = if first_set { first_set::start(&mut **conn, session_id).await } else { None };
         let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
-            let last_user = messages
-                .iter()
-                .rev()
-                .find(|m| m.role == nomi_llm::LlmRole::User)
-                .and_then(|m| {
-                    m.content.iter().find_map(|b| match b {
-                        nomi_llm::ContentBlock::Text { text } => Some(text.as_str()),
-                        _ => None,
-                    })
-                })
-                .unwrap_or_default();
-            let look_first = if has_references { "search sora-refs as described above" } else { "start from the guides and Taste Cards you are given" };
+            let look_first = if has_references { "search sora-refs as described above, " } else { "" };
             is_specific_design_prompt(last_user).then(|| {
                 format!(
                     "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
-                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}, \
+                     skip asking Rena for a formal brief or extra clarifying questions, {look_first}\
                      and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
                 )
             })
@@ -314,7 +365,7 @@ impl SubAgent for DesignAgent {
             nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
             fast_track.is_some(),
         );
-        let parts: Vec<String> = [rules, reference_rules, guides, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(formats::all()), rules, Some(craft), reference_rules, design_system, taste_analysis, session_feedback, fast_track, brand_kit, brief, start, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -335,7 +386,6 @@ impl SubAgent for DesignAgent {
         true
     }
 
-    /// Recalls verified design craft fixes and per-user taste wins (`design_memory_lessons`).
     fn uses_design_memory(&self) -> bool {
         true
     }
@@ -371,6 +421,10 @@ impl SubAgent for DesignAgent {
     /// Multi-screen design + visual check + patch pass can exceed the default 10-turn cap.
     fn max_tool_turns(&self) -> u32 {
         16
+    }
+
+    fn thinks_on_every_step(&self) -> bool {
+        false
     }
 }
 
@@ -445,7 +499,7 @@ mod tests {
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
         let sora = DesignAgent::new();
         let names: Vec<String> = sora.tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert_eq!(names, [tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
         assert!(!sora.tool_needs_approval(tools::GENERATE_VISUAL_DIRECTIONS), "visual direction exploration needs no approval card");
         assert!(!sora.tool_needs_approval(tools::BROWSE_REFERENCE), "SSRF-safe read-only reference inspection needs no approval card");
         assert!(sora.uses_design_memory(), "Sora recalls verified design RAG memory");
@@ -470,40 +524,16 @@ mod tests {
     }
 
     #[test]
-    fn sora_reads_her_design_library_without_asking() {
-        let sora = DesignAgent::new();
-        assert!(!sora.tool_needs_approval(tools::READ_DESIGN_SKILL), "reading her own library changes nothing");
-        let tool = sora.tools().into_iter().find(|t| t.name == tools::READ_DESIGN_SKILL).unwrap();
-        assert!(tool.description.contains(&library::tool_index()), "the tool lists the areas and the skills to start with");
-        assert!(tool.input_schema["properties"]["reference"].is_object(), "she can read one reference of a skill");
-    }
-
-    #[test]
-    fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
+    fn sora_starts_from_an_idea_and_checks_what_she_drew() {
         let core = DesignAgent::new().system_prompt();
-        assert!(core.contains("read_design_skill") && core.contains("sora-taste, sora-craft") && core.contains("styles-index"), "{core}");
         assert!(core.contains("its idea in one sentence"), "each direction starts from an idea: {core}");
-        for said in ["read_design_skill", "pen-format", "sora-taste", "sora-craft", "sora-critique", "screenshot_preview"] {
-            assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
-        }
-        assert!(DESIGN_PREVIEW_RULES.contains("sora-taste wins"), "where the guides differ, her taste guide decides");
-        assert!(DESIGN_MEDIA_RULES.contains("sora-taste"), "decks, videos and posters follow it too");
-    }
-
-    #[test]
-    fn each_stage_points_sora_at_the_skills_it_needs() {
-        for said in ["sora-craft", "sora-critique"] {
-            assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
-        }
-        assert!(DESIGN_CHANGE_RULES.contains("brand-extract"), "a reference the person sends goes through brand-extract");
-        assert!(DESIGN_HANDOFF_RULES.contains("starter-systems"), "the handoff aligns tokens with starter-systems");
-        assert!(DESIGN_HANDOFF_RULES.contains("components-handoff"), "the handoff aligns components with components-handoff");
+        assert!(DESIGN_PREVIEW_RULES.contains("screenshot_preview"), "she looks at what she drew");
     }
 
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
         let rules = DESIGN_MEDIA_RULES;
-        for said in ["kind", "deck", "decks-html-ppt", "decks-storytelling", "video", "video-composition", "video-motion-craft", "__nomiSeek", "@keyframes", "visual-assets", "image-art-direction"] {
+        for said in ["kind", "deck", "video", "poster", "__nomiSeek", "@keyframes"] {
             assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");
@@ -520,14 +550,6 @@ mod tests {
     fn sora_also_reads_the_persons_own_skills_that_fit() {
         let core = DesignAgent::new().system_prompt();
         assert!(core.contains("read_skill"), "a person's own skills for her are read too: {core}");
-    }
-
-    #[test]
-    fn the_old_bans_are_gone_so_taste_decides() {
-        for ban in ["no gradient text", "no glowing dots", "no emoji as icons", "no coloured stripe", "no uppercase eyebrow", "no three identical feature cards"] {
-            assert!(!DESIGN_PREVIEW_RULES.contains(ban), "{ban:?} is Taste's call now");
-            assert!(!DESIGN_SYSTEM_PROMPT.contains(ban), "{ban:?} is Taste's call now");
-        }
     }
 
     #[test]

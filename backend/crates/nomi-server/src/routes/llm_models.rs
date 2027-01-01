@@ -309,9 +309,6 @@ pub async fn delete_admin_model(
     crate::routes::admin_access::require_admin(&claims, "models", "manage")?;
     llm_models::delete_admin_llm_model(&state.pool, id).await.map_err(|e| match e {
         llm_models::DeleteAdminLlmModelError::NotFound => (StatusCode::NOT_FOUND, "model not found"),
-        llm_models::DeleteAdminLlmModelError::IsDefault => {
-            (StatusCode::BAD_REQUEST, "cannot delete the current default; set a different default first")
-        }
         llm_models::DeleteAdminLlmModelError::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "failed to delete model"),
     })?;
     Ok(StatusCode::NO_CONTENT)

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { previewAddress, previewProject } from '../ws-proxy/preview-host.js';
 import { createCloudflareHandler, isSameOrigin, readCookie } from './proxy.js';
 
 function makeFakeSocket() {
@@ -354,6 +356,35 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(headers.get('x-asset-path')).toBe('waitlist%2Fhero.mp4');
 	});
 
+	it('streams a part of a project file with its upload headers', async () => {
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const fetcher = vi.fn(async () => Response.json({ part_number: 3, etag: 'e3' }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request(`https://app.nomi.test/projects/${projectId}/media/upload/part`, {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'application/octet-stream',
+					'x-upload-id': 'up-1',
+					'x-part-number': '3',
+					'x-media-id': 'm-1',
+					'x-file-name': 'promo%20video.mp4',
+				},
+				body: 'chunk-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(200);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe(`https://api.nomi.test/api/projects/${projectId}/media/upload/part`);
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+		expect([headers.get('x-upload-id'), headers.get('x-part-number'), headers.get('x-media-id'), headers.get('x-file-name')]).toEqual(['up-1', '3', 'm-1', 'promo%20video.mp4']);
+	});
+
 	it('gives a workspace’s preview host to the workspace, socket included, and never to Nomi', async () => {
 		const label = '11111111222233334444555555555555';
 		const socket = /** @type {Response} */ (/** @type {unknown} */ ({ status: 101, webSocket: makeFakeSocket() }));
@@ -375,10 +406,202 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(sveltekit.fetch).not.toHaveBeenCalled();
 	});
 
+	it('streams project media, branding icon, seo banner, and showcase screenshot uploads without waking SvelteKit', async () => {
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const calls = /** @type {{ url: string; headers: Headers; body: string }[]} */ ([]);
+		const fetcher = vi.fn(async (input, init) => {
+			const body = init?.body ? await new Response(init.body).text() : '';
+			calls.push({ url: String(input), headers: new Headers(init?.headers), body });
+			return new Response(JSON.stringify({ ok: true }), { status: 201, headers: { 'content-type': 'application/json' } });
+		});
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+
+		const mediaRes = await handler.fetch(
+			new Request(`https://app.nomi.test/projects/${projectId}/media/upload`, {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok-media',
+					'content-type': 'image/png',
+					'x-file-name': 'hero%20banner.png',
+					'x-folder-path': 'photos',
+				},
+				body: 'png-data',
+			}),
+			env,
+			{},
+		);
+		expect(mediaRes.status).toBe(201);
+		expect(calls[0].url).toBe(`https://api.nomi.test/api/projects/${projectId}/media/upload`);
+		expect(calls[0].headers.get('authorization')).toBe('Bearer tok-media');
+		expect(calls[0].headers.get('content-type')).toBe('image/png');
+		expect(calls[0].headers.get('x-file-name')).toBe('hero%20banner.png');
+		expect(calls[0].headers.get('x-folder-path')).toBe('photos');
+		expect(calls[0].body).toBe('png-data');
+
+		for (const suffix of ['branding/icon', 'seo/banner', 'showcase/screenshots']) {
+			const res = await handler.fetch(
+				new Request(`https://app.nomi.test/projects/${projectId}/${suffix}`, {
+					method: 'POST',
+					headers: {
+						origin: 'https://app.nomi.test',
+						cookie: 'access_token=tok-media',
+						'content-type': 'image/webp',
+					},
+					body: `bytes-${suffix}`,
+				}),
+				env,
+				{},
+			);
+			expect(res.status).toBe(201);
+		}
+		expect(calls.slice(1).map((c) => c.url)).toEqual([
+			`https://api.nomi.test/api/projects/${projectId}/branding/icon`,
+			`https://api.nomi.test/api/projects/${projectId}/seo/banner`,
+			`https://api.nomi.test/api/projects/${projectId}/showcase/screenshots`,
+		]);
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+	});
+
+	it('refreshes an expired access_token JWT before forwarding uploads and returns Set-Cookie', async () => {
+		const part = (/** @type {object} */ obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+		const expiredJwt = `${part({ alg: 'HS256' })}.${part({ exp: Math.floor(Date.now() / 1000) - 30 })}.sig`;
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const fetcher = vi.fn(async (url) => {
+			if (String(url).endsWith('/api/auth/refresh')) {
+				return new Response(JSON.stringify({ access_token: 'fresh-jwt' }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				});
+			}
+			return new Response(JSON.stringify({ id: 'm1' }), {
+				status: 201,
+				headers: { 'content-type': 'application/json' },
+			});
+		});
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request(`https://app.nomi.test/projects/${projectId}/media/upload`, {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: `access_token=${expiredJwt}; refresh_token=ref999`,
+					'content-type': 'image/png',
+					'x-file-name': 'photo.png',
+				},
+				body: 'photo-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(201);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		expect(String(fetcher.mock.calls[0][0])).toBe('https://api.nomi.test/api/auth/refresh');
+		expect(String(fetcher.mock.calls[1][0])).toBe(`https://api.nomi.test/api/projects/${projectId}/media/upload`);
+		expect(new Headers(fetcher.mock.calls[1][1].headers).get('authorization')).toBe('Bearer fresh-jwt');
+		const setCookie = res.headers.get('set-cookie') ?? '';
+		expect(setCookie).toContain('access_token=fresh-jwt');
+		expect(setCookie).toContain('HttpOnly');
+		expect(setCookie).toContain('SameSite=Lax');
+		expect(setCookie).toContain('Secure');
+	});
+
+	it('proxies public site media GET with Range and HEAD unauthenticated without waking SvelteKit', async () => {
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const mediaId = '22222222-3333-4444-5555-666666666666';
+		const fetcher = vi.fn(async (_url, init) => {
+			if (init?.method === 'HEAD') {
+				return new Response(null, {
+					status: 200,
+					headers: {
+						'content-type': 'video/mp4',
+						'content-length': '16',
+						'accept-ranges': 'bytes',
+						'cache-control': 'public, max-age=31536000, immutable',
+					},
+				});
+			}
+			return new Response('0123', {
+				status: 206,
+				headers: {
+					'content-type': 'video/mp4',
+					'content-range': 'bytes 0-3/16',
+					'accept-ranges': 'bytes',
+					'content-length': '4',
+					'access-control-allow-origin': '*',
+					'cross-origin-resource-policy': 'cross-origin',
+				},
+			});
+		});
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+
+		const getRes = await handler.fetch(
+			new Request(`https://app.nomi.test/hooks/sites/${projectId}/media/${mediaId}/hero%20banner.mp4`, {
+				headers: { range: 'bytes=0-3' },
+			}),
+			env,
+			{},
+		);
+		expect(getRes.status).toBe(206);
+		expect(getRes.headers.get('content-type')).toBe('video/mp4');
+		expect(getRes.headers.get('content-range')).toBe('bytes 0-3/16');
+		expect(getRes.headers.get('accept-ranges')).toBe('bytes');
+		expect(getRes.headers.get('content-length')).toBe('4');
+		expect(getRes.headers.get('access-control-allow-origin')).toBe('*');
+		expect(getRes.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+		expect(await getRes.text()).toBe('0123');
+		expect(String(fetcher.mock.calls[0][0])).toBe(`https://api.nomi.test/api/hooks/sites/${projectId}/media/${mediaId}/hero%20banner.mp4`);
+		expect(new Headers(fetcher.mock.calls[0][1].headers).get('range')).toBe('bytes=0-3');
+
+		const headRes = await handler.fetch(
+			new Request(`https://app.nomi.test/hooks/sites/${projectId}/media/${mediaId}/hero%20banner.mp4`, {
+				method: 'HEAD',
+			}),
+			env,
+			{},
+		);
+		expect(headRes.status).toBe(200);
+		expect(await headRes.text()).toBe('');
+		expect(headRes.headers.get('content-length')).toBe('16');
+		expect(headRes.headers.get('accept-ranges')).toBe('bytes');
+		expect(headRes.headers.get('access-control-allow-origin')).toBe('*');
+		expect(headRes.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+		expect(fetcher.mock.calls[1][1].method).toBe('HEAD');
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+	});
+
 	it('delegates normal requests to SvelteKit', async () => {
 		const handler = createCloudflareHandler(fallback);
 		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});
 		expect(res.status).toBe(200);
 		expect(await res.text()).toBe('from-sveltekit');
+	});
+});
+
+describe('what a release deploys', () => {
+	const { assets, env } = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+	const project = '11111111-2222-3333-4444-555555555555';
+
+	it('runs the worker first for dynamic project upload routes', () => {
+		for (const pattern of [
+			'/projects/*/media/upload',
+			'/projects/*/media/upload/part',
+			'/projects/*/branding/icon',
+			'/projects/*/seo/banner',
+			'/projects/*/showcase/screenshots',
+		]) {
+			expect(assets.run_worker_first).toContain(pattern);
+		}
+	});
+
+	it.each([
+		['production', '11111111222233334444555555555555-preview.nomi.build'],
+		['staging', '11111111222233334444555555555555-preview-staging.nomi.build'],
+	])('gives each workspace a preview host of its own (%s)', (name, host) => {
+		const suffix = env[name].vars.PREVIEW_HOST_SUFFIX;
+		expect(new URL(previewAddress(project, 'g.1.x', suffix) ?? 'about:blank').host).toBe(host);
+		expect(previewProject(host, suffix)).toBe(project);
 	});
 });

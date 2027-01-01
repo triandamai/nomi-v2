@@ -142,6 +142,16 @@ export type AdminUserProject = {
 	storage_bytes: number;
 };
 
+export type AdminUserModel = {
+	id: string;
+	label: string;
+	provider: string;
+	model_id: string | null;
+	in_use: boolean;
+	status: 'ok' | 'balance_empty' | 'rejected' | string;
+	created_at: string | null;
+};
+
 export type StorageCategory = 'project' | 'asset' | 'design_artifact';
 
 export type StorageFileItem = {
@@ -245,7 +255,7 @@ export type AdminModel = {
 	enabled: boolean;
 };
 
-export type PictureTest = { result: 'reads' | 'cannot_read' | 'connection_cannot_send' | 'failed'; said: string | null };
+export type PictureTest = { result: 'reads' | 'cannot_read' | 'no_answer' | 'connection_cannot_send' | 'failed'; said: string | null };
 
 export type CatalogProvider = {
 	id: string;
@@ -277,7 +287,7 @@ export type Connection = {
 
 export type FetchedModel = { id: string; label: string | null };
 
-export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string };
+export type EmbeddingSettings = { provider: string; model_id: string; base_url: string | null; api_key_masked: string; connection_id?: string | null; connection_label?: string | null };
 
 // Tools (tools.rs) -------------------------------------------------------------------------------
 
@@ -451,6 +461,20 @@ export type SharedDevRelayStatus = {
 	updated_at: string | null;
 };
 
+export type SharedProductionRelayStatus = {
+	google_configured: boolean;
+	database_configured: boolean;
+	images_configured: boolean;
+	can_provision: boolean;
+	state: 'not_provisioned' | 'creating' | 'ready' | 'failed';
+	url: string | null;
+	version: string | null;
+	step: string | null;
+	error: string | null;
+	updated_at: string | null;
+	projects: number;
+};
+
 export type ShipyardBuilderStatus = {
 	configured: boolean;
 	shipyard_available: boolean;
@@ -458,6 +482,26 @@ export type ShipyardBuilderStatus = {
 };
 
 export type TestResult = { success: boolean; message: string };
+
+export type SandboxTestStep = 'create' | 'start' | 'command' | 'packages';
+export type SandboxTestReason =
+	| 'not_set_up'
+	| 'refused'
+	| 'billing'
+	| 'no_room'
+	| 'rate_limited'
+	| 'unreachable'
+	| 'too_slow'
+	| 'command_failed'
+	| 'other';
+export type SandboxTestResult = TestResult & {
+	provider?: string;
+	step?: SandboxTestStep | null;
+	reason?: SandboxTestReason | null;
+	said?: string | null;
+	missing?: string[];
+	left_behind?: string | null;
+};
 
 // Integrations: Shipyard (deploy.rs, admin_shipyard.rs) ------------------------------------------
 
@@ -532,8 +576,21 @@ export type AdminCrewMember = { agent_type: string; name: string; role: string; 
 
 export type SandboxPhase = 'running' | 'waking' | 'stopping' | 'stopped' | 'idle' | 'error';
 
+export type AdminOrganization = {
+	id: string;
+	name: string;
+	is_personal: boolean;
+	owner_email: string | null;
+	member_count: number;
+	project_count: number;
+	created_at: string;
+};
+
+export type AdminOrganizationList = { organizations: AdminOrganization[]; total: number };
+
 export type AdminProject = {
 	id: string;
+	org_id: string;
 	name: string;
 	owner_email: string | null;
 	workspace: string | null;
@@ -579,6 +636,15 @@ export type AdminSandbox = {
 	created_at: string;
 	updated_at: string;
 	ended_at: string | null;
+};
+
+/** Made ahead for new projects, so in no project yet; `sandbox_id` is null until it exists. */
+export type SpareSandbox = {
+	id: string;
+	provider: string;
+	sandbox_id: string | null;
+	state: 'making' | 'ready';
+	created_at: string;
 };
 
 export type AdminIssue = {
@@ -781,4 +847,76 @@ export type AdminJourneys = {
 	stops: number | null;
 	cost_per_first_version_usd: number | null;
 	moments: { moment: JourneyMoment; reached: number; seconds: number | null }[];
+};
+
+// Observability (admin_logs.rs): what happened, newest first, a page at a time.
+export type LogFeed<Entry> = { entries: Entry[]; page: number; more: boolean };
+
+export type LogEntry = SandboxEntry | TurnEntry | BuildEntry | DeploymentEntry;
+
+export type SandboxEntry = {
+	id: number;
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	provider: string;
+	sandbox_id: string | null;
+	from_state: string;
+	state: string;
+	attempts: number;
+	error: string | null;
+	created_at: string;
+};
+
+export type TurnProblem = { kind: 'no_answer' | 'cut_off' | 'hand_off' | 'retried'; agent: string; model: string | null; detail: string };
+
+export type TurnEntry = {
+	id: string;
+	lane: string;
+	project_id: string | null;
+	project_name: string | null;
+	person_email: string | null;
+	crew: string[];
+	status: string;
+	attempts: number;
+	waited_seconds: number;
+	ran_seconds: number | null;
+	error: string | null;
+	problems: TurnProblem[];
+	created_at: string;
+};
+
+export type BuildEntry = {
+	id: string;
+	kind: 'command' | 'publish';
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	command: string | null;
+	runner: string | null;
+	status: string;
+	exit_code: number | null;
+	seconds: number | null;
+	error: string | null;
+	output: string | null;
+	created_at: string;
+};
+
+export type DeploymentEntry = {
+	id: string;
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	environment: string;
+	provider: string;
+	status: string;
+	url: string | null;
+	version: number | null;
+	rollback: boolean;
+	seconds: number | null;
+	phase: string | null;
+	step: string | null;
+	error: string | null;
+	output: string | null;
+	created_at: string;
 };

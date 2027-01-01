@@ -75,6 +75,16 @@ impl StartLimiter {
         self.starts.push_back(now);
         Ok(())
     }
+
+    /// Records a start for a sandbox no project asked for yet, only while less than half of each
+    /// window is used: the other half is kept for people opening their projects.
+    pub fn try_acquire_spare(&mut self, now: Instant) -> bool {
+        let room = [(self.per_minute, MINUTE_WINDOW_SECS), (self.per_hour, HOUR_WINDOW_SECS)].into_iter().all(|(limit, window)| {
+            let used = self.starts.iter().filter(|s| now.saturating_duration_since(**s) < Duration::from_secs(window)).count();
+            used < (limit / 2) as usize
+        });
+        room && self.try_acquire(now).is_ok()
+    }
 }
 
 /// One step of bringing a sandbox's files up to date.
@@ -199,6 +209,31 @@ mod tests {
         l.try_acquire(t0 + Duration::from_secs(120)).unwrap();
         let wait = l.try_acquire(t0 + Duration::from_secs(240)).unwrap_err();
         assert_eq!(wait, Duration::from_secs(3600 - 240));
+    }
+
+    #[test]
+    fn spares_leave_half_of_each_window_for_projects() {
+        let t0 = Instant::now();
+        let mut hourly = StartLimiter::new(100, 4);
+        assert!(hourly.try_acquire_spare(t0));
+        assert!(hourly.try_acquire_spare(t0));
+        assert!(!hourly.try_acquire_spare(t0));
+        assert!(hourly.try_acquire(t0).is_ok());
+        assert!(hourly.try_acquire(t0).is_ok());
+        assert!(hourly.try_acquire(t0).is_err());
+
+        let mut minutely = StartLimiter::new(2, 100);
+        assert!(minutely.try_acquire_spare(t0));
+        assert!(!minutely.try_acquire_spare(t0));
+        assert!(minutely.try_acquire_spare(t0 + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn a_limit_too_small_to_share_is_kept_for_projects() {
+        let t0 = Instant::now();
+        let mut l = StartLimiter::new(1, 1);
+        assert!(!l.try_acquire_spare(t0));
+        assert!(l.try_acquire(t0).is_ok());
     }
 
     #[test]

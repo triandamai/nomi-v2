@@ -145,6 +145,7 @@
 		display: flex;
 		min-height: 100svh;
 		flex-direction: column;
+		overflow-x: clip;
 		container: auth / inline-size;
 		color: var(--nv-text);
 	}
@@ -156,6 +157,7 @@
 		min-height: 100svh;
 		flex: 1;
 		flex-direction: column;
+		overflow-x: clip;
 		background: var(--nv-bg);
 	}
 
@@ -511,7 +513,12 @@
 		}
 
 		.as-crew-strip {
-			display: none;
+			gap: 5px;
+		}
+
+		.as-crew-pill {
+			padding: 4px 8px 4px 6px;
+			font-size: 11.5px;
 		}
 
 		.as-actions {

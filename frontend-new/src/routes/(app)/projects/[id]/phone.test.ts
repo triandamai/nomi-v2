@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DeployOverview, PublishRow } from '$lib/adapters/api';
 import type { TreeEntry } from '$lib/projects/code';
-import { failedPublish, phoneTree, publishPill, settledLive } from './phone';
+import { failedPublish, phoneTree, publishPill, runningPublish, settledLive } from './phone';
 
 // The phone workspace's own logic (Mobile Build contract): the publish pill per role, the failed
 // publish's card (G3, G8), the publish that went live while it was open, and Code's tree.
@@ -51,6 +51,25 @@ describe('the publish pill', () => {
 		expect(publishPill({ state: 'failed' }, 'viewer', false, actions)).toEqual({ kind: 'failed' });
 		expect(publishPill({ state: 'idle' }, 'viewer', false, actions)).toEqual({ kind: 'idle' });
 		expect(publishPill({ state: 'off' }, 'viewer', false, actions)).toEqual({ kind: 'none' });
+	});
+});
+
+describe('the publish going on, in the list of deployments', () => {
+	it('is there from the moment Publish is pressed, also while the app’s backend is made first', () => {
+		const before = [row({ id: 'p1', version: 1, is_live: true })];
+		expect(runningPublish(overview(before, { backend_setup: { state: 'creating' } }), 2, '')).toEqual({ id: null, version: 2, elapsed: '' });
+		expect(runningPublish(overview(before, { backend_setup: { state: 'preparing', started_at: '2026-11-18T08:45:00Z' } }), 2, '0:12')).toEqual({ id: null, version: 2, elapsed: '0:12' });
+	});
+
+	it('is the publish itself once it runs', () => {
+		const running = row({ id: 'p2', version: 2, status: 'running', finished_at: null });
+		expect(runningPublish(overview([running]), 3, '0:20')).toEqual({ id: 'p2', version: 2, elapsed: '0:20' });
+	});
+
+	it('is nothing when none is going on, its backend couldn’t be made, or the overview hasn’t come', () => {
+		expect(runningPublish(overview([row({})]), 2, '')).toBeNull();
+		expect(runningPublish(overview([], { backend_setup: { state: 'failed' } }), 1, '')).toBeNull();
+		expect(runningPublish(null, 1, '')).toBeNull();
 	});
 });
 

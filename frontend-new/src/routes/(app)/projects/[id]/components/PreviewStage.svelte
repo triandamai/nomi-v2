@@ -43,6 +43,7 @@
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import PeerCursor from '$lib/ui/blocks/PeerCursor.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import { typedPath } from '$lib/projects/previewFrame';
 	import { latestLine, type SandboxPhase } from '$lib/projects/sandbox';
 
 	type StatusTone = 'neutral' | 'accent' | 'warn' | 'danger';
@@ -59,6 +60,7 @@
 		live?: PreviewLive | null;
 		sandboxOn?: boolean;
 		sandboxPhase?: SandboxPhase;
+		creating?: boolean;
 		sandboxLog?: string;
 		error?: string | null;
 		state?: PreviewStageState;
@@ -75,6 +77,8 @@
 		emptyTitle?: string;
 		emptyDetail?: string;
 		emptyActionLabel?: string;
+		path?: string;
+		onNavigate?: (path: string) => void;
 		onReload?: () => void;
 		onRetry?: () => void;
 		onAskToFix?: () => void;
@@ -102,6 +106,7 @@
 		live = null,
 		sandboxOn = false,
 		sandboxPhase = 'loading',
+		creating = false,
 		sandboxLog = '',
 		error = null,
 		state: stageState = 'auto',
@@ -118,6 +123,8 @@
 		emptyTitle,
 		emptyDetail,
 		emptyActionLabel,
+		path = '/',
+		onNavigate,
 		onReload,
 		onRetry,
 		onAskToFix,
@@ -229,7 +236,7 @@
 			if (sandboxPhase === 'failed') return { label: 'Needs attention', tone: 'danger' };
 			if (sandboxPhase === 'stopped') return { label: 'Stopped', tone: 'neutral' };
 			if (sandboxPhase === 'building') return { label: 'Building…', tone: 'warn' };
-			if (sandboxPhase === 'waking') return { label: 'Waking up…', tone: 'warn' };
+			if (sandboxPhase === 'waking') return { label: creating ? m.sandbox_creating_title() : 'Waking up…', tone: 'warn' };
 			return { label: 'Starting…', tone: 'warn' };
 		}
 		if (effectiveState === 'error') return { label: 'Needs attention', tone: 'danger' };
@@ -240,14 +247,31 @@
 
 	const resolvedShownUrl = $derived(normalizeShownUrl(shownUrl, sandboxOn));
 
+	const canNavigate = $derived(Boolean(onNavigate) && effectiveState === 'populated');
+	const publishedHost = $derived(safeOpenUrl ? resolvedShownUrl : null);
+	let draft = $state<string | null>(null);
+
+	function openTyped(event: SubmitEvent) {
+		event.preventDefault();
+		const next = typedPath(draft ?? path);
+		(document.activeElement as HTMLElement | null)?.blur();
+		draft = null;
+		onNavigate?.(next);
+	}
+
+	function handleAddressKeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		if (event.key !== 'Escape') return;
+		event.stopPropagation();
+		draft = null;
+		event.currentTarget.blur();
+	}
+
 	const loadingHeading = $derived(
-		live ? (sandboxPhase === 'starting' ? m.preview_starting() : m.preview_place()) : sandboxPhase === 'building'
+		sandboxPhase === 'waking' ? (creating ? m.sandbox_creating_title() : m.sandbox_waking_title()) : live ? (sandboxPhase === 'starting' ? m.preview_starting() : m.preview_place()) : sandboxPhase === 'building'
 			? m.sandbox_building_title()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_title()
-				: sandboxPhase === 'loading'
-					? m.sandbox_loading_title()
-					: m.sandbox_waking_title(),
+				: m.sandbox_loading_title(),
 	);
 
 	const loadingDetail = $derived(
@@ -255,7 +279,9 @@
 			? m.sandbox_building_body()
 			: sandboxPhase === 'starting'
 				? m.sandbox_starting_body()
-				: m.sandbox_waking_body(),
+				: creating
+					? m.sandbox_creating_body()
+					: m.sandbox_waking_body(),
 	);
 
 	const progressLine = $derived(
@@ -487,7 +513,30 @@
 			{/if}
 
 			<div class="pvs-url-pill" title={resolvedShownUrl}>
-				<span class="pvs-url-text">{resolvedShownUrl}</span>
+				{#if canNavigate}
+					{#if publishedHost}
+						<span class="pvs-url-text pvs-url-host">{publishedHost}</span>
+					{/if}
+					<form class="pvs-path-form" onsubmit={openTyped}>
+						<input
+							class="pvs-path"
+							type="text"
+							inputmode="url"
+							enterkeyhint="go"
+							autocapitalize="off"
+							autocomplete="off"
+							spellcheck="false"
+							aria-label={m.preview_page_address()}
+							value={draft ?? path}
+							oninput={(event) => (draft = event.currentTarget.value)}
+							onfocus={(event) => event.currentTarget.select()}
+							onblur={() => (draft = null)}
+							onkeydown={handleAddressKeydown}
+						/>
+					</form>
+				{:else}
+					<span class="pvs-url-text">{resolvedShownUrl}</span>
+				{/if}
 				{#if deployLabel}
 					<span class="pvs-deploy">{deployLabel}</span>
 				{/if}
@@ -782,6 +831,43 @@
 		white-space: nowrap;
 	}
 
+	.pvs-url-host {
+		flex: 0 1 auto;
+		max-width: 50%;
+		margin-inline-end: -8px;
+		color: var(--nv-text-3);
+	}
+
+	.pvs-path-form {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-self: stretch;
+	}
+
+	.pvs-path {
+		width: 100%;
+		min-width: 0;
+		height: 100%;
+		padding: 0;
+		border: 0;
+		outline: none;
+		background: transparent;
+		font: inherit;
+		color: var(--nv-text);
+		text-overflow: ellipsis;
+	}
+
+	.pvs-url-pill .pvs-path-form .pvs-path:focus-visible {
+		outline: none;
+		box-shadow: none;
+	}
+
+	.pvs-url-pill:has(.pvs-path:focus-visible) {
+		border-color: var(--nv-accent);
+		box-shadow: 0 0 0 3px var(--nv-accent-soft);
+	}
+
 	.pvs-deploy {
 		flex-shrink: 0;
 		font-variant-numeric: tabular-nums;
@@ -1036,7 +1122,7 @@
 		min-height: 0;
 		flex: 1;
 		overflow: hidden;
-		border-radius: 12px;
+		border-radius: 0;
 		border: 0;
 		outline: none;
 		background: var(--nv-surface);
@@ -1463,6 +1549,15 @@
 			min-height: 40px;
 		}
 
+		.pvs-url-host {
+			display: none;
+		}
+
+		.pvs-path {
+			min-height: 38px;
+			font-size: 16px;
+		}
+
 		.pvs-icon-btn {
 			width: 40px;
 			height: 40px;
@@ -1498,6 +1593,26 @@
 		.pvs-device-link {
 			min-height: 44px;
 		}
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-bar {
+		flex-wrap: nowrap;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-bar-actions {
+		position: relative;
+		flex: 0 0 auto;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-device-group {
+		padding: 2px;
+	}
+
+	.pvs-root[data-mobile-layout='true'] .pvs-status {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
 	}
 
 	@container (max-width: 360px) {

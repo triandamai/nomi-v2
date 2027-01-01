@@ -9,7 +9,7 @@ export const LEVELS = ['view', 'write', 'manage'] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** Every admin area, in the backend's console order (ADMIN_RESOURCES). */
-export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist'] as const;
+export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist', 'observability', 'people', 'organizations'] as const;
 export type Area = (typeof AREAS)[number];
 
 export type Access = Partial<Record<Area, Level>>;
@@ -51,7 +51,9 @@ export type PageKey =
 	| 'live'
 	| 'usage'
 	| 'analytics'
+	| 'people'
 	| 'users'
+	| 'organizations'
 	| 'plans'
 	| 'terms'
 	| 'coupons'
@@ -77,10 +79,14 @@ export type PageKey =
 	| 'waitlist'
 	| 'waitlistPeople'
 	| 'waitlistReferrals'
-	| 'waitlistEmail';
+	| 'waitlistEmail'
+	| 'sandboxLog'
+	| 'turnLog'
+	| 'buildLog'
+	| 'deploymentLog';
 
 export type AdminPage = { key: PageKey; href: string; area: Area };
-export type NavGroupKey = 'dashboard' | 'people' | 'billing' | 'crew' | 'projects' | 'operations';
+export type NavGroupKey = 'dashboard' | 'people' | 'billing' | 'crew' | 'projects' | 'observability' | 'operations';
 
 const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 	{
@@ -95,7 +101,9 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 	{
 		key: 'people',
 		pages: [
+			{ key: 'people', href: '/admin/people', area: 'people' },
 			{ key: 'users', href: '/admin/users', area: 'user' },
+			{ key: 'organizations', href: '/admin/organizations', area: 'organizations' },
 			{ key: 'notifications', href: '/admin/notifications', area: 'notifications' },
 			{ key: 'legal', href: '/admin/legal', area: 'legal' },
 			{ key: 'waitlist', href: '/admin/waitlist', area: 'waitlist' },
@@ -131,6 +139,15 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'projects', href: '/admin/projects', area: 'projects' },
 			{ key: 'scaffolds', href: '/admin/scaffolds', area: 'projects' },
 			{ key: 'sandboxes', href: '/admin/sandboxes', area: 'projects' },
+		],
+	},
+	{
+		key: 'observability',
+		pages: [
+			{ key: 'sandboxLog', href: '/admin/observability/sandboxes', area: 'observability' },
+			{ key: 'turnLog', href: '/admin/observability/turns', area: 'observability' },
+			{ key: 'buildLog', href: '/admin/observability/builds', area: 'observability' },
+			{ key: 'deploymentLog', href: '/admin/observability/deployments', area: 'observability' },
 		],
 	},
 	{

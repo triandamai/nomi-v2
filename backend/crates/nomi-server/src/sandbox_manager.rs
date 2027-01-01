@@ -232,7 +232,7 @@ fn db<T>(result: Result<T, sqlx::Error>) -> Result<T, Exit> {
     result.map_err(|e| ReconcileOutcome::Failed(format!("database: {e}")))
 }
 
-fn network_policy_for_backend<'a>(
+pub(crate) fn network_policy_for_backend<'a>(
     backend: &SandboxBackend,
     policy: Option<&'a NetworkPolicy>,
 ) -> Result<Option<&'a NetworkPolicy>, SandboxError> {
@@ -244,7 +244,7 @@ fn network_policy_for_backend<'a>(
     Ok(policy)
 }
 
-async fn create_provider_sandbox(
+pub(crate) async fn create_provider_sandbox(
     provider: &dyn SandboxProvider,
     spec: CreateSpec,
     policy: Option<&NetworkPolicy>,
@@ -360,14 +360,6 @@ impl SandboxManager {
             self.network_policy_sweep_complete.store(true, Ordering::SeqCst);
             return false;
         }
-        let policy = match self.network_policy() {
-            Ok(Some(policy)) => Ok(policy.clone()),
-            Ok(None) => Err(SandboxError::Refused(
-                "Fly network policy is unavailable".to_string(),
-            )),
-            Err(error) => Err(error),
-        };
-
         let already_applied = self
             .network_policy_applied
             .lock()
@@ -396,9 +388,12 @@ impl SandboxManager {
 
         for (project_id, raw_id) in targets {
             let id = SandboxId(raw_id);
-            let applied = match &policy {
-                Ok(policy) => self.provider.set_network_policy(&id, policy.clone()).await,
-                Err(error) => Err(error.clone()),
+            let applied = match self.network_policy_for_project(project_id).await {
+                Ok(Some(policy)) => self.provider.set_network_policy(&id, policy).await,
+                Ok(None) => Err(SandboxError::Refused(
+                    "Fly network policy is unavailable".to_string(),
+                )),
+                Err(error) => Err(error),
             };
             match applied {
                 Ok(()) => {
@@ -506,10 +501,10 @@ impl SandboxManager {
         }
     }
 
-    async fn apply_current_network_policy(&self, id: &SandboxId) -> Result<(), SandboxError> {
-        let policy = self.network_policy()?;
+    async fn apply_current_network_policy(&self, project_id: Uuid, id: &SandboxId) -> Result<(), SandboxError> {
+        let policy = self.network_policy_for_project(project_id).await?;
         if let Some(policy) = policy {
-            self.provider.set_network_policy(id, policy.clone()).await?;
+            self.provider.set_network_policy(id, policy).await?;
         }
         Ok(())
     }
@@ -530,7 +525,7 @@ impl SandboxManager {
         if already_applied {
             return Ok(());
         }
-        match self.apply_current_network_policy(id).await {
+        match self.apply_current_network_policy(row.project_id, id).await {
             Ok(()) => {
                 self.network_policy_applied
                     .lock()
@@ -698,6 +693,24 @@ impl SandboxManager {
         }
     }
 
+    /// `defer`, saying why on the row and to the project's open pages.
+    async fn defer_because(&self, project_id: Uuid, at: DateTime<Utc>, why: &str) -> Exit {
+        let result = async {
+            let mut conn = self.pool.acquire().await?;
+            store::defer_because(&mut conn, project_id, at, &self.redact(why)).await
+        }
+        .await;
+        match result {
+            Ok(state) => {
+                if let Some(state) = state {
+                    crate::project_events::sandbox_changed(project_id, state.phase());
+                }
+                ReconcileOutcome::RetryAt(at)
+            }
+            Err(e) => ReconcileOutcome::Failed(format!("database: {e}")),
+        }
+    }
+
     /// How long to wait after a failure: what the provider asked for (at most
     /// `MAX_PROVIDER_WAIT`), or a growing delay.
     fn wait_after(attempts: i32, err: Option<&SandboxError>) -> Duration {
@@ -718,7 +731,7 @@ impl SandboxManager {
                 why = %self.redact(&why),
                 "sandbox: provider call deferred"
             );
-            return self.defer(row.project_id, at).await;
+            return self.defer_because(row.project_id, at, &why).await;
         }
         // The state, the reason and the retry time are saved together, and the pages told only
         // after: a page that reloads on the event must see the error message too.
@@ -765,7 +778,7 @@ impl SandboxManager {
                     retry_at = %at,
                     "sandbox: start rate-limited, deferring"
                 );
-                Err(self.defer(row.project_id, at).await)
+                Err(self.defer_because(row.project_id, at, "waiting to start: this Nomi has used up its sandbox starts for now, and tries again by itself").await)
             }
         }
     }
@@ -862,11 +875,11 @@ impl SandboxManager {
             idempotency_key: format!("nomi-project-{}-{n}", row.project_id),
             labels: BTreeMap::from([(PROJECT_LABEL.to_string(), row.project_id.to_string())]),
         };
-        let policy = match self.network_policy() {
+        let policy = match self.network_policy_for_project(row.project_id).await {
             Ok(policy) => policy,
             Err(e) => return Err(self.provider_failed(row, e).await),
         };
-        let info = match create_provider_sandbox(self.provider.as_ref(), spec, policy).await {
+        let info = match create_provider_sandbox(self.provider.as_ref(), spec, policy.as_ref()).await {
             Ok(info) => info,
             Err(e) => return Err(self.provider_failed(row, e).await),
         };
@@ -889,9 +902,16 @@ impl SandboxManager {
     /// Poll the provider until the sandbox reports running, or the wait runs out.
     async fn wait_ready(&self, row: &SandboxRow, id: &SandboxId) -> Result<(), Exit> {
         let started = Instant::now();
+        let mut woke_stopped = false;
         loop {
             match self.provider.get(id).await {
                 Ok(info) if info.state == SandboxState::Running => return Ok(()),
+                Ok(info) if info.state == SandboxState::Stopped && !woke_stopped => {
+                    woke_stopped = true;
+                    tracing::info!(project_id = %row.project_id, sandbox_id = %id.0, "sandbox settled into warm/stopped while starting; waking it");
+                    let _ = self.provider.resume(id, ResumeSpec { ttl: self.ttl() }).await;
+                    let _ = self.provider.extend_auto_stop(id, self.ttl()).await;
+                }
                 Ok(info) if matches!(info.state, SandboxState::Gone | SandboxState::Error) => {
                     self.forget_inner(row.project_id, row.attempts, info.state == SandboxState::Error).await?;
                     let at = Utc::now() + Self::wait_after(row.attempts, None);
@@ -952,7 +972,7 @@ impl SandboxManager {
                     SandboxState::Stopped => {
                         self.take_start(&row).await?;
                         self.set_state(project_id, State::Starting).await?;
-                        let policy = match self.network_policy() {
+                        let policy = match self.network_policy_for_project(project_id).await {
                             Ok(policy) => policy,
                             Err(e) => return Ok(self.provider_failed(&row, e).await),
                         };
@@ -960,7 +980,7 @@ impl SandboxManager {
                             self.provider.as_ref(),
                             &existing,
                             ResumeSpec { ttl: self.ttl() },
-                            policy,
+                            policy.as_ref(),
                         )
                         .await
                         {
@@ -1157,6 +1177,26 @@ impl SandboxManager {
                 return 0;
             }
         };
+        self.inspect_alive(due).await
+    }
+
+    pub async fn check_urgent_alive(&self) -> usize {
+        let due = async {
+            let mut conn = self.pool.acquire().await?;
+            store::alive_due_urgent(&mut conn, LIVENESS_BATCH, extend_before(self.auto_stop()).as_secs_f64(), DEVSERVER_RESTART_GAP.as_secs_f64()).await
+        }
+        .await;
+        let due = match due {
+            Ok(due) => due,
+            Err(e) => {
+                tracing::warn!(error = %e, "sandbox liveness: looking for urgent running sandboxes failed");
+                return 0;
+            }
+        };
+        self.inspect_alive(due).await
+    }
+
+    async fn inspect_alive(&self, due: Vec<store::AliveDue>) -> usize {
         let mut down = 0;
         for item in due {
             let project_id = item.project_id;
@@ -1225,6 +1265,33 @@ impl SandboxManager {
 
     fn network_policy(&self) -> Result<Option<&NetworkPolicy>, SandboxError> {
         network_policy_for_backend(&self.cfg.backend, self.cfg.network_policy.as_ref())
+    }
+
+    async fn network_policy_for_project(&self, project_id: Uuid) -> Result<Option<NetworkPolicy>, SandboxError> {
+        let Some(mut policy) = self.network_policy()?.cloned() else {
+            return Ok(None);
+        };
+        let relay_url: Option<String> = match sqlx::query_scalar(
+            "SELECT url FROM project_relays WHERE project_id = $1 AND env = 'dev' AND url IS NOT NULL",
+        )
+        .bind(project_id)
+        .fetch_optional(&self.pool)
+        .await
+        {
+            Ok(url) => url.flatten(),
+            Err(error) => {
+                tracing::debug!(%project_id, %error, "sandbox: couldn't read per-project dev Relay URL for egress policy");
+                return Ok(Some(policy));
+            }
+        };
+        if let Some(url) = relay_url {
+            if let Some(rule) = crate::configuration::relay_egress_rule(&url) {
+                if !policy.rules.contains(&rule) {
+                    policy.rules.push(rule);
+                }
+            }
+        }
+        Ok(Some(policy))
     }
 
     /// The auto-stop deadline assumed when the provider reports none: `auto_stop` from now.

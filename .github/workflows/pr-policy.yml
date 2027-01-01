@@ -72,3 +72,41 @@ jobs:
             exit 1
           fi
           echo "The backend boundary holds."
+
+  migration-numbers:
+    name: Every migration has its own number
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The PR merged into its base, so HEAD^1 is the base as it is now.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Test the check
+        run: .github/scripts/migration-numbers.test.sh
+
+      - name: Compare with the base branch and the other open PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          folders=(backend/migrations relay/migrations)
+          work="$(mktemp -d)"
+          git ls-tree -r --name-only HEAD "${folders[@]}" > "$work/files"
+          git diff --name-only --diff-filter=AR HEAD^1 HEAD -- "${folders[@]}" > "$work/added"
+          : > "$work/others"
+          if [[ -s "$work/added" ]]; then
+            gh api --paginate --method GET "repos/$REPO/pulls" -f state=open -f base="$BASE_REF" -F per_page=100 --jq '.[].number' > "$work/prs"
+            while read -r other; do
+              [[ "$other" == "$PR" ]] && continue
+              gh api --paginate "repos/$REPO/pulls/$other/files?per_page=100" \
+                --jq '.[] | select(.status == "added" or .status == "renamed") | .filename | select(test("^(backend|relay)/migrations/"))' \
+                | awk -v pr="$other" '{ print pr "\t" $0 }' >> "$work/others"
+            done < "$work/prs"
+          fi
+          .github/scripts/migration-numbers.sh "$work/files" "$work/added" "$work/others"

@@ -5,7 +5,7 @@
 	import {
 		BookOpen,
 		CalendarDays,
-		FolderKanban,
+		FolderKanban, GraduationCap,
 		Hash,
 		Inbox,
 		Keyboard,
@@ -102,6 +102,7 @@
 			{ id: 'nav-projects', group: 'Go to', label: 'Projects directory', shortcut: 'G P', kind: 'nav', icon: FolderKanban, run: () => { close(); goto('/projects'); } },
 			{ id: 'nav-issues', group: 'Go to', label: 'All Issues', shortcut: 'G L', kind: 'nav', icon: ListChecks, run: () => { close(); goto('/issues'); } },
 			{ id: 'nav-cal', group: 'Go to', label: 'Unified Calendar', shortcut: 'G C', kind: 'nav', icon: CalendarDays, run: () => { close(); goto('/calendar'); } },
+			{ id: 'nav-learn', group: 'Go to', label: 'Learn', kind: 'nav', icon: GraduationCap, run: () => { close(); goto('/learn'); } },
 			{ id: 'nav-wiki', group: 'Go to', label: 'Team Wiki', shortcut: 'G W', kind: 'nav', icon: Library, run: () => { close(); goto('/wiki'); } },
 			{ id: 'nav-brain', group: 'Go to', label: 'Source Brain', shortcut: 'G B', kind: 'nav', icon: BookOpen, run: () => { close(); goto('/brain'); } },
 			{ id: 'nav-sora-labs', group: 'Go to', label: 'Sora Labs', shortcut: 'G D', kind: 'nav', icon: Palette, run: () => { close(); goto('/sora-labs'); } },

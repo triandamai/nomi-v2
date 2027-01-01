@@ -4,7 +4,7 @@ import type { RequestHandler } from './$types';
 
 /** A project's files as a zip, passed through from the backend as it streams. */
 export const GET: RequestHandler = async (event) => {
-	const response = await apiFetch(event, `/api/projects/${encodeURIComponent(event.params.id)}/export/zip`);
+	const response = await apiFetch(event, `/api/projects/${encodeURIComponent(event.params.id)}/export/zip`, undefined, { file: true });
 	if (!response.ok || !response.body) error(response.status === 404 ? 404 : 502, { message: 'export failed' });
 	const headers = new Headers({ 'content-type': response.headers.get('content-type') ?? 'application/zip' });
 	const disposition = response.headers.get('content-disposition');

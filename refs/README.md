@@ -34,6 +34,18 @@ npm run import -- path/to/bundle.json
 
 A bundle is a JSON list. Each entry has an id, title, maker, source link, categories, what to take, what to skip and the path of its picture (or `null`). The import checks every entry before it writes anything. It is safe to run again: it updates designs that nobody touched and leaves alone the ones the team has edited or removed.
 
+### Fill the site that is online
+
+No database address or storage key is needed for this. An admin makes a key on the People page with **Can fill the library** ticked and puts the line it shows in `.env`. Then one command sends the designs, and if you like the notes and the levels too:
+
+```bash
+npm run fill -- path/to/bundle.json notes.jsonl levels.jsonl
+```
+
+To only set the style of designs that are already there, leave the bundle out: `npm run fill -- --folders folders.jsonl`, with one `{"id", "folder"}` a line. A design that a person moved to another style on its edit page stays there.
+
+The pictures are made smaller on your computer first. It can be stopped and started again, and it follows the same rules as the import. It sends to `https://refs.nomi.build`, or to the address in `REFS_SITE`. Only an admin's key can fill the library, and it stops doing so when that person is no longer an admin. Turn the key off when you are done.
+
 ## Notes for Koda
 
 Koda builds apps and cannot look through 2,000 pictures. So every design has a note in words: how the screen is laid out, its type, colour and space, and what is worth learning from it. Each note also says what people do on the screen (take orders, keep a list, book a time) and whether the screen can be read well.
@@ -71,14 +83,16 @@ There is no limit on calls. Agents that can only sign in with OAuth, such as con
 
 | Path | What it holds |
 |---|---|
-| `src/lib/categories.ts` | Every type, topic, style, way to build, subject and character, with its rule |
+| `src/lib/categories.ts` | Every type, style, topic, detail, way to build, subject and character, with its rule |
 | `src/server/search.ts` | The one search, `searchRefs`, used by the wall and by agents |
 | `src/server/mcp.ts` | What an agent is told; `mcp-tools.ts` has its tools |
 | `src/server/save-ref.ts` | Designs that agents add |
 | `src/server/agent-keys.ts` | The keys agents use |
 | `src/server/import-refs.ts` | The import |
+| `src/server/fill-library.ts` | `POST /api/library/designs`, `notes`, `levels` and `folders`: the same import, over the site |
 | `src/server/notes.ts` | Notes for Koda; `picture-note.ts` has the question and checks the answer |
 | `src/server/levels.ts` | How strong each design looks, 1 to 3, and why. Koda learns the look of an app from the strongest. `npm run import-levels -- <levels.jsonl>` writes them |
+| `src/server/folders.ts` | The eleven styles on the Styles page. Each design has one, or none |
 | `src/server/pictures.ts` | Pictures in a folder, or in an S3-compatible bucket |
 | `src/hooks.server.ts` | The sign-in wall in front of every page and picture |
 | `migrations/` | The database, applied on the first request |
@@ -105,7 +119,7 @@ The site runs on a Cloudflare Worker, with Postgres on our own servers and the p
 4. Put the bucket's `S3_ENDPOINT`, `S3_BUCKET` and `S3_REGION` in `wrangler.jsonc`. Set each secret with `npx wrangler secret put <name>`: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `REFS_PORTAL_KEY`. `npm run check:worker` says what is still missing.
 5. Give Portal the same key as `DESK_SIGN_IN_KEY`.
 6. Release it from Portal → Releases: pick **Refs**, or make a Nomi production release, which deploys it too. The release stops before deploying if a setting from step 4 is missing. Without Hyperdrive, set `DATABASE_URL` as a secret too. GitHub's `CLOUDFLARE_API_TOKEN` needs Workers Scripts and Workers Routes edit rights, and DNS edit rights on `nomi.build` for the address. To deploy from a computer instead, run `npm run deploy`.
-7. Fill the library from a computer: put the same database and `S3_*` settings in `.env`, leave `REFS_PICTURES_DIR` empty, and run the import.
+7. Fill the library, as described under [Fill the site that is online](#fill-the-site-that-is-online).
 
 The Worker needs the paid Workers plan, because drawing a search sheet takes about a third of a second of computing. New pictures are made smaller by Cloudflare Images: two changes for each design an agent adds, and one a month for each larger design an agent opens. Searches and moodboards use none.
 

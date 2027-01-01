@@ -4,7 +4,7 @@ import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
 import { loadCheck, publishWith } from '$lib/projects/publishCheck';
 import { sanitizeUiError } from './panels/plainError';
-import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
+import { deployRows, finished, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type {
 	AnalyticsRangeKey,
 	BoardColumn,
@@ -37,6 +37,7 @@ import type {
 	PersonalizeScope,
 	ProjectAnalyticsMode,
 	ProjectNotificationPrefs,
+	SandboxStatus,
 	SeoAuditCheck,
 } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
@@ -45,6 +46,8 @@ import type { DatabaseView, Monitoring, RelayView, TransferTarget } from '$lib/s
 import { analyticsSummary, clientErrorRows, monitorStats, resourceRows, siteStats, sourceRows, topPageRows, trafficBars } from '$lib/projects/monitor';
 import { usageView } from '$lib/projects/usage';
 import { getLocale } from '$lib/paraglide/runtime';
+import { colourFile } from '$lib/code/colour';
+import { pageAddress } from '$lib/projects/previewFrame';
 import { fileTree, firstFile, quoteLines } from '$lib/projects/code';
 
 export type PaneView = 'preview' | 'design' | 'code' | 'terminal';
@@ -52,6 +55,7 @@ export type SubdomainCheck = { state: 'idle' } | { state: 'checking' } | { state
 export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'comment' | 'punct';
 export type CodeToken = { text: string; kind?: CodeKind };
 export type CodeLine = CodeToken[];
+import { usesSandbox, type SandboxPhase } from '$lib/projects/sandbox';
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { keepPicture, lastPicture } from '$lib/projects/lastPicture';
 import { previewFrame } from '$lib/projects/previewFrame';
@@ -59,16 +63,19 @@ import { PreviewFrames } from '$lib/projects/previewFrames.svelte';
 import { projectModes, type BuildMode } from '$lib/adapters/build';
 import type { PreviewLive } from './components/PreviewStage.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
-import { loadsAgainIsolated } from '$lib/projects/isolation';
-import { deviceHref } from '$lib/projects/device';
+import { loadsAgainIsolated, loadsAgainShared } from '$lib/projects/isolation';
+import { DEVICE_RUNTIME_ON, deviceHref } from '$lib/projects/device';
 import { ProjectLive } from '$lib/projects/live.svelte';
+import { uploadProjectFile } from '$lib/projects/mediaUpload';
 import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
 import { closeLink, loadSharing, makeLink, type Sharing } from '$lib/projects/share';
 import { goBackTo, loadVersions } from '$lib/projects/versions';
 import { closestPlace, follow, type WaitingMessages } from '$lib/chat/build/waiting';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type AskQueue, type OwnFix, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
-import { page } from '$app/state';
+import { settledRefresh } from '$lib/live/settle';
+import { navigating, page } from '$app/state';
+import type { StudioApproval } from '$lib/design/designStudio';
 import type { ChatEvent } from '$lib/chat/events';
 import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 import { editingApi } from '$lib/canvas/api';
@@ -108,6 +115,16 @@ export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth
 const BOARD_POLL_MS = 15_000;
 const LINE_EVERY_MS = 5_000;
 const PICTURE_AFTER_MS = 20_000;
+/** Changes the project's own data doesn't carry: only the panel showing them reads again, if it has. */
+const PANEL_EVENTS: Record<string, (ws: Workspace) => void> = {
+	'issues.changed': (ws) => void (ws.board && ws.loadBoard()),
+	'comments.changed': (ws) => void (ws.commentsLoaded && ws.loadComments()),
+	'roadmap.updated': (ws) => void (ws.roadmapData && ws.loadRoadmap()),
+	'publish_request.changed': () => {},
+	'memory.updated': () => {},
+	'personalize.updated': () => {},
+	'skills.updated': () => {},
+};
 const PEER_TONES = { 1: '#0f766e', 2: '#c2410c' } as const;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
 export type OpenRequest = { open: string; file: string | null };
@@ -139,14 +156,23 @@ export class Workspace {
 	readonly #data: () => PageData;
 	readonly time = appClock();
 
-	constructor(data: () => PageData) {
+	constructor(data: () => PageData, opened: () => unknown = data) {
 		this.#data = data;
 		this.deploy = untrack(() => data().deploy);
 		this.showcased = untrack(() => data().showcase?.showcase ?? false);
 		this.codePath = untrack(() => firstFile(data().project.files));
 
 		$effect(() => {
-			this.deploy = this.#data().deploy;
+			const next = this.#data().deploy;
+			untrack(() => {
+				if (next) this.settled(this.deploy, next);
+				this.deploy = next;
+			});
+		});
+		$effect(() => {
+			const approval = this.#data().design?.approval ?? null;
+			const id = this.projectId;
+			untrack(() => this.#approvalShown(id, approval));
 		});
 		$effect(() => {
 			this.showcased = this.#data().showcase?.showcase ?? false;
@@ -165,7 +191,7 @@ export class Workspace {
 		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
-			if (!this.sandboxOn || (this.onDevice && loadsAgainIsolated(this.projectId))) return;
+			if (!this.sandboxOn || (this.onDevice ? loadsAgainIsolated(this.projectId) : loadsAgainShared(this.projectId))) return;
 			const one = this.onDevice ? new DeviceRuntime(this.projectId) : new SandboxRuntime(this.projectId);
 			this.runtime = one;
 			void one.start();
@@ -173,6 +199,41 @@ export class Workspace {
 				one.stop();
 				this.runtime = null;
 			};
+		});
+		$effect(() => {
+			void opened();
+			untrack(() => {
+				const initialState = this.data.sandboxState;
+				this.sandboxResolved = null;
+				this.sandboxProbing = false;
+				this.sandboxUnavailable = null;
+				this.sandboxUnavailableError = null;
+				this.#probing = null;
+				if (initialState === 'retry') void this.probeSandbox();
+			});
+		});
+		$effect(() => {
+			const pane = this.workspaceView;
+			const view = this.view;
+			const previewVisible = this.phone || Boolean(this.data.phone) ? pane === 'pane' : view === 'preview';
+			if (!previewVisible) return;
+			untrack(() => {
+				if (this.runtime instanceof SandboxRuntime) {
+					void this.runtime.ensureAwake();
+				} else if (
+					!this.sandboxOn &&
+					!this.onDevice &&
+					!this.frame &&
+					this.project.stack !== 'static' &&
+					this.project.status === 'ready' &&
+					(this.sandboxNotice === 'retry' ||
+						this.sandboxNotice === 'cooling_down' ||
+						this.sandboxNotice === 'allowance_exceeded' ||
+						this.data.sandboxState === undefined)
+				) {
+					void this.probeSandbox();
+				}
+			});
 		});
 		$effect(() => {
 			const { id, status } = this.project;
@@ -197,6 +258,7 @@ export class Workspace {
 			untrack(() => {
 				if (base) this.frames.serve(base, answered?.version ?? null);
 				else if (phase === 'stopped' || phase === 'failed') this.frames.clear();
+				else if (phase === 'starting' || phase === 'waking') this.frames.restarting();
 				if (answered) this.frames.answered(answered);
 			});
 		});
@@ -367,10 +429,20 @@ export class Workspace {
 		$effect(() => {
 			const link = this.live;
 			if (!link) return;
-			return link.onDeployChange(() => {
+			const project = settledRefresh(() => void invalidate('app:workspace-project'), () => !!navigating.to);
+			let openedBefore = false;
+			const stop = link.onDeployChange((event) => {
 				void this.loadRequests();
 				void this.refresh();
+				const panels = event ? PANEL_EVENTS[event] : undefined;
+				if (panels) return panels(this);
+				if (event || openedBefore) project.schedule();
+				if (!event) openedBefore = true;
 			});
+			return () => {
+				stop();
+				project.cancel();
+			};
 		});
 		$effect(() => {
 			const link = this.live;
@@ -432,11 +504,19 @@ export class Workspace {
 		this.deploy = next;
 	}
 
+	#approvalSeen: { id: string; at: number } | null = null;
+	#approvalShown(id: string, approval: StudioApproval | null) {
+		const before = this.#approvalSeen;
+		const at = approval ? Date.parse(approval.created_at) : 0;
+		this.#approvalSeen = { id, at };
+		if (!approval || before?.id !== id || at <= before.at || !this.me || approval.user_id === this.me) return;
+		const name = this.people?.people.find((one) => one.user_id === approval.user_id)?.name;
+		if (name) toasts.show({ kind: 'success', title: m.studio_approved_by({ name, version: approval.version }) });
+	}
+
 	/** A publish that has just finished says so: live with a way back, or failed with its reason. */
 	settled(before: DeployOverview | null, after: DeployOverview) {
-		const was = before?.publishes.find((one) => one.status === 'running');
-		if (!was) return;
-		const done = after.publishes.find((one) => one.id === was.id);
+		const done = finished(before, after);
 		if (done?.status === 'succeeded') {
 			const previous = after.publishes.find((one) => one.status === 'succeeded' && one.id !== done.id && one.can_roll_back && one.environment === done.environment);
 			// A phone says a roll back as the pen draws it (J1r3Q): which build it is, and Restore.
@@ -503,8 +583,24 @@ export class Workspace {
 	// ── The sandbox ───────────────────────────────────────────────────────────────────────────
 	/** The project runs on this device (WebContainer) instead of the sandbox: the person chose "Use your device instead". */
 	readonly onDevice = $derived(Boolean(this.data.deviceRun));
+	sandboxResolved = $state<boolean | null>(null);
+	sandboxProbing = $state(false);
+	sandboxUnavailable = $state<'cooling_down' | 'allowance_exceeded' | 'disabled' | 'retry' | null>(null);
+	sandboxUnavailableError = $state<string | null>(null);
+	#probing: Promise<void> | null = null;
+	readonly sandboxEffective = $derived(this.sandboxResolved ?? this.data.sandbox);
 	/** A runtime serves the preview and the terminal: the backend's sandbox, or this device. */
-	readonly sandboxOn = $derived(this.data.sandbox || this.onDevice);
+	readonly sandboxOn = $derived(this.sandboxEffective || this.onDevice);
+	readonly sandboxNotice = $derived(
+		this.sandboxEffective
+			? null
+			: (this.sandboxUnavailable ??
+				(this.data.sandboxState && this.data.sandboxState !== 'active' && this.data.sandboxState !== 'browser'
+					? this.data.sandboxState
+					: null)),
+	);
+	readonly sandboxCoolingDown = $derived(!this.sandboxOn && this.sandboxNotice === 'cooling_down');
+	readonly sandboxAllowanceExceeded = $derived(!this.sandboxOn && this.sandboxNotice === 'allowance_exceeded');
 	readonly projectId = $derived(this.project.id);
 	runtime = $state<SandboxRuntime | DeviceRuntime | null>(null);
 	readonly sandboxPhase = $derived(this.runtime?.phase ?? 'loading');
@@ -512,7 +608,7 @@ export class Workspace {
 	readonly #savedMode = $derived(this.modes.chat_mode);
 	chatMode = $derived(this.#savedMode);
 	#setMode = (mode: BuildMode) => void (this.chatMode = mode);
-	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.data.sandbox && !this.onDevice);
+	readonly stacked = $derived(this.modes.build_order === 'build_first' && this.sandboxEffective && !this.onDevice);
 	readonly frames = new PreviewFrames(() => this.previewFocus.path);
 	readonly starter = $derived(this.runtime instanceof SandboxRuntime && this.runtime.starter);
 	picture = $state<string | null>(null);
@@ -541,18 +637,112 @@ export class Workspace {
 		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
 		this.frames.open(path);
 	};
-	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
-	readonly needsComputer = $derived(Boolean(this.data.phone) && !this.sandboxOn && !this.frame && this.project.stack !== 'static' && this.project.status === 'ready');
+	goToPage = (path: string) => {
+		this.previewFocus = { ...this.previewFocus, path, scrollX: 0, scrollY: 0 };
+		if (this.stacked) return this.frames.open(path);
+		this.#asked = { base: this.#home, path };
+		this.reloads += 1;
+	};
+	#asked = $state.raw<{ base: string | null; path: string } | null>(null);
+	readonly #home = $derived(this.sandboxOn ? (this.runtime?.previewUrl ?? null) : (this.staticPreview ?? this.liveUrl));
+	readonly frame = $derived(this.stacked ? this.#onScreen.url : this.#home && this.#asked?.base === this.#home ? pageAddress(this.#home, this.#asked.path) : this.#home);
+	readonly sandboxCantStart = $derived(
+		!this.sandboxOn &&
+			!this.sandboxProbing &&
+			!this.sandboxCoolingDown &&
+			!this.sandboxAllowanceExceeded &&
+			!this.frame &&
+			this.project.stack !== 'static' &&
+			this.project.status === 'ready',
+	);
+	readonly stageError = $derived(
+		this.sandboxOn
+			? (this.runtime?.error ?? null)
+			: this.sandboxCoolingDown
+				? (this.sandboxUnavailableError ?? this.data.sandboxError ?? m.sandbox_failed_body())
+				: this.sandboxCantStart
+					? m.sandbox_cant_start_body()
+					: null,
+	);
+	readonly stagePhase = $derived<SandboxPhase>(this.sandboxOn ? this.sandboxPhase : this.sandboxCoolingDown || this.sandboxCantStart ? 'failed' : 'loading');
+	readonly stageOn = $derived(this.sandboxOn || this.sandboxProbing || this.sandboxCoolingDown || this.sandboxCantStart);
+	readonly creating = $derived(this.runtime instanceof SandboxRuntime && this.runtime.creating);
 	/**
 	 * Where "Use your device instead" goes, offered when the sandbox is off or can't be used (it
 	 * failed or stopped): the workspace again, isolated so WebContainer can run (a full load).
 	 */
 	readonly deviceLink = $derived(
-		this.onDevice || this.needsComputer ? null : !this.data.sandbox ? (this.frame ? null : deviceHref(this.projectId)) : this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped' ? deviceHref(this.projectId) : null,
+		!DEVICE_RUNTIME_ON || this.onDevice || Boolean(this.data.phone)
+			? null
+			: this.sandboxCoolingDown
+				? deviceHref(this.projectId)
+				: !this.sandboxEffective
+					? this.frame
+						? null
+						: deviceHref(this.projectId)
+					: this.sandboxPhase === 'failed' || this.sandboxPhase === 'stopped'
+						? deviceHref(this.projectId)
+						: null,
 	);
+	async probeSandbox() {
+		if (this.#probing) return this.#probing;
+		const id = this.projectId;
+		const showLoading = this.sandboxNotice === 'retry';
+		const run = (async () => {
+			if (showLoading) this.sandboxProbing = true;
+			try {
+				const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/status`).catch(() => null);
+				if (id !== this.projectId || !response?.ok) return;
+				const status = (await response.json().catch(() => null)) as SandboxStatus | null;
+				if (id !== this.projectId || !status) return;
+				if (usesSandbox(status)) {
+					this.sandboxResolved = true;
+					this.sandboxUnavailable = null;
+					this.sandboxUnavailableError = null;
+				} else if (status.runtime === 'sandbox') {
+					this.sandboxResolved = false;
+					this.sandboxUnavailable =
+						status.unavailable_reason === 'cooling_down' || status.unavailable_reason === 'allowance_exceeded'
+							? status.unavailable_reason
+							: 'disabled';
+					this.sandboxUnavailableError = status.error ?? null;
+				} else if (status.runtime === 'browser') {
+					this.sandboxResolved = false;
+					this.sandboxUnavailable = null;
+					this.sandboxUnavailableError = null;
+				}
+			} finally {
+				if (id === this.projectId) this.sandboxProbing = false;
+				this.#probing = null;
+			}
+		})();
+		this.#probing = run;
+		return run;
+	}
+	async retrySandbox() {
+		if (this.runtime) {
+			await this.runtime.retry();
+			return;
+		}
+		const id = this.projectId;
+		this.sandboxProbing = true;
+		try {
+			const response = await fetch(`/projects/${encodeURIComponent(id)}/sandbox/start`, { method: 'POST', body: JSON.stringify({ retry: true }) }).catch(() => null);
+			if (id !== this.projectId) return;
+			if (response?.ok) {
+				this.sandboxResolved = true;
+				this.sandboxUnavailable = null;
+				this.sandboxUnavailableError = null;
+			} else {
+				await this.probeSandbox();
+			}
+		} finally {
+			if (id === this.projectId) this.sandboxProbing = false;
+		}
+	}
 	/** Leaving the sandbox for the device stops it, so it doesn't keep running (and billing) beside it; best effort. */
 	useDevice = () => {
-		if (this.data.sandbox) void fetch(`/projects/${encodeURIComponent(this.projectId)}/sandbox/stop`, { method: 'POST' }).catch(() => undefined);
+		if (this.sandboxEffective) void fetch(`/projects/${encodeURIComponent(this.projectId)}/sandbox/stop`, { method: 'POST' }).catch(() => undefined);
 	};
 	/** Ask Koda to fix: the sandbox's error quoted above the composer, on the chat. */
 	askToFix = () => {
@@ -1149,7 +1339,7 @@ export class Workspace {
 	workspaceView = $state<'chat' | 'pane'>('chat');
 	codePath = $state<string | null>(null);
 	codeText = $state<string | null>(null);
-	/** The file's lines as the server highlighted them; null until it's read (or when it couldn't be). */
+	/** The file's lines once coloured; null until then, while the code view shows them plain. */
 	codeLines = $state<CodeLine[] | null>(null);
 	codeBinary = $state(false);
 	codeSaving = $state(false);
@@ -1167,12 +1357,19 @@ export class Workspace {
 		this.codePath = path;
 	};
 	async readFile(path: string) {
-		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}`).catch(() => null);
-		const file = response?.ok ? ((await response.json()) as { content?: string; binary: boolean; lines?: CodeLine[] }) : null;
+		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}&plain=1`).catch(() => null);
+		const file = response?.ok ? ((await response.json()) as { content?: string; binary: boolean }) : null;
 		if (path !== this.codePath) return;
 		this.codeBinary = file?.binary ?? false;
 		this.codeText = file && !file.binary ? (file.content ?? '') : null;
-		this.codeLines = file?.lines ?? null;
+		this.codeLines = null;
+		await this.#colour(path);
+	}
+	async #colour(path: string) {
+		const text = this.codeText;
+		if (!text) return;
+		const lines = await colourFile(text, path);
+		if (path === this.codePath && text === this.codeText) this.codeLines = lines;
 	}
 	saveFile = async (path: string, content: string): Promise<boolean> => {
 		this.codeSaving = true;
@@ -1180,14 +1377,14 @@ export class Workspace {
 			const response = await fetch(`/projects/${this.project.id}/file`, {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ path, content })
+				body: JSON.stringify({ path, content, plain: true })
 			}).catch(() => null);
 			if (!response?.ok) return false;
-			const saved = (await response.json().catch(() => null)) as { lines?: CodeLine[] } | null;
 			if (this.codePath === path) {
 				this.codeText = content;
 				this.codeBinary = false;
-				this.codeLines = saved?.lines ?? null;
+				this.codeLines = null;
+				void this.#colour(path);
 			}
 			await invalidate('app:workspace-project');
 			return true;
@@ -1848,25 +2045,30 @@ export class Workspace {
 		if (!files.length || this.mediaUploading) return;
 		this.mediaUploading = true;
 		let uploaded = 0;
+		let failedMessage: string | null = null;
+		const maxBytes = this.mediaList?.max_file_bytes ?? null;
 		for (const file of files) {
-			const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/media/upload`, {
-				method: 'POST',
-				headers: {
-					'content-type': file.type || 'application/octet-stream',
-					'x-file-name': encodeURIComponent(file.name),
-					'x-folder-path': this.mediaFolder,
-				},
-				body: file,
-			}).catch(() => null);
-			if (response?.ok) uploaded += 1;
+			const outcome = await uploadProjectFile(this.project.id, file, this.mediaFolder || null, maxBytes);
+			if (outcome === 'ok') {
+				uploaded += 1;
+				continue;
+			}
+			if (!failedMessage) {
+				if (outcome === 'too_large') failedMessage = m.media_upload_too_large({ mb: Math.floor((maxBytes ?? 500 * 1024 * 1024) / 1024 / 1024) });
+				else if (outcome === 'expired') failedMessage = m.media_upload_session_expired();
+				else if (outcome === 'no_permission') failedMessage = m.media_upload_no_permission();
+				else if (outcome === 'empty') failedMessage = m.media_upload_empty();
+				else if (outcome === 'offline') failedMessage = m.media_upload_offline();
+				else failedMessage = m.media_upload_failed();
+			}
 		}
 		this.mediaUploading = false;
-		if (uploaded === 0) {
-			toasts.show({ kind: 'error', title: m.media_upload_failed() });
+		if (uploaded > 0) await this.loadMedia(this.mediaFolder);
+		if (failedMessage) {
+			toasts.show({ kind: 'error', title: failedMessage });
 			return;
 		}
 		toasts.show({ kind: 'success', title: m.media_upload_done() });
-		await this.loadMedia(this.mediaFolder);
 	}
 	async createMediaFolder(name: string): Promise<boolean> {
 		const trimmed = name.trim();
@@ -2074,11 +2276,17 @@ export class Workspace {
 	async uploadShowcaseScreenshot(file: File) {
 		if (this.showcaseUploading) return;
 		this.showcaseUploading = true;
-		const response = await fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots`, {
-			method: 'POST',
-			headers: { 'content-type': file.type || 'image/png' },
-			body: file,
-		}).catch(() => null);
+		const send = () =>
+			fetch(`/projects/${encodeURIComponent(this.project.id)}/showcase/screenshots`, {
+				method: 'POST',
+				headers: { 'content-type': file.type || 'image/png' },
+				body: file,
+			}).catch(() => null);
+		let response = await send();
+		if (response?.status === 401) {
+			const renewed = await fetch('/attachments/session', { method: 'POST' }).catch(() => null);
+			if (renewed?.ok) response = await send();
+		}
 		this.showcaseUploading = false;
 		if (!response?.ok) {
 			const err = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;

@@ -1,9 +1,11 @@
 import { renderLlmsFull } from '$lib/domain/brain';
+import { learnIdFromParam, learnParam, learnTitle } from '$lib/domain/learn';
 import { isSafeSlug } from '$lib/domain/sora-labs';
 import { ISSUE_STATUSES } from '$lib/domain/types';
 import { activeBoard, AgentTaskError, assignTask, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from './agent-tasks';
 import { ChatError, createMessage } from './chat-repo';
 import { sql } from './db';
+import { getLearnPage, listLearnPages } from './learn-repo';
 import { loadWorkspace } from './repo';
 import { getSoraReferenceDetail, searchSoraMoodboard } from './sora-labs-repo';
 import { getWikiPage, listWikiPages } from './wiki-repo';
@@ -25,6 +27,14 @@ type RpcResponse = { jsonrpc: '2.0'; id: string | number | null; result?: unknow
 const str = { type: 'string' } as const;
 const STATUS_ENUM = { type: 'string', enum: [...ISSUE_STATUSES] } as const;
 const agentNameProp = { agentName: { type: 'string', description: 'Your name as a coding agent, e.g. "Claude Code", "Antigravity", "Cursor", "Codex". Defaults to the token name.' } };
+
+async function readLearn(slug: string | undefined) {
+	if (!slug) return { pages: (await listLearnPages()).map((p) => ({ slug: learnParam(p), title: learnTitle(p), parentId: p.parentId })) };
+	const id = learnIdFromParam(slug);
+	const page = id ? await getLearnPage(id) : null;
+	if (!page) throw new AgentTaskError(404, `No Learn page "${slug}". Call nomi_read_context with source "learn" and no slug to list them.`);
+	return { slug: learnParam(page), title: learnTitle(page), body: page.body };
+}
 
 export const TOOLS = [
 	{
@@ -123,8 +133,8 @@ export const TOOLS = [
 	{
 		name: 'nomi_read_context',
 		title: 'Read team context',
-		description: 'Read the live Nomi Source Brain (llms-full.txt), or a Team Wiki page by slug. Without a slug, source "wiki" lists the pages.',
-		inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['brain', 'wiki'] }, slug: str }, required: ['source'] },
+		description: 'Read the live Nomi Source Brain (llms-full.txt), a Team Wiki page, or a Learn page (lessons, prompts, playbooks and guides for the team) by slug. Without a slug, source "wiki" or "learn" lists the pages.',
+		inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['brain', 'wiki', 'learn'] }, slug: str }, required: ['source'] },
 		annotations: { readOnlyHint: true },
 	},
 	{
@@ -250,6 +260,7 @@ async function callTool(name: string, args: Json, base: AgentCaller): Promise<un
 		case 'nomi_read_context': {
 			if (args.source === 'brain') return { text: await brainText(caller.origin) };
 			const slug = s(args.slug)?.trim();
+			if (args.source === 'learn') return readLearn(slug);
 			if (!slug) return { pages: (await listWikiPages()).map((p) => ({ slug: p.slug, title: p.title, summary: p.summary })) };
 			const page = await getWikiPage(slug);
 			if (!page) throw new AgentTaskError(404, `No wiki page "${slug}". Call nomi_read_context with source "wiki" and no slug to list them.`);

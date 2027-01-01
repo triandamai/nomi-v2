@@ -3,7 +3,7 @@ import type { ShownPicture } from './contact-sheet';
 import { pictureKey, pictureStore, type PictureSize } from './pictures';
 
 type Part = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: ShownPicture['mimeType'] };
-export type Caller = Agent & { origin: string };
+export type Caller = Pick<Agent, 'keyId' | 'canAdd'> & { origin: string };
 export type ToolAnswer = { content: Part[]; isError?: true };
 
 export const text = (words: string): Part => ({ type: 'text', text: words });

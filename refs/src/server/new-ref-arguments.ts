@@ -16,7 +16,7 @@ const TEXTS = {
 	skip: { type: 'string', maxLength: LONGEST.skip, description: 'What not to learn from it.' },
 };
 
-const isOne = (group: GroupKey) => group === 'kind' || group === 'subject' || group === 'character';
+const isOne = (group: GroupKey) => group === 'kind' || group === 'folder' || group === 'subject' || group === 'character';
 const schemaOf = (group: GroupKey) => {
 	const description = `${GROUPS[group].label}: ${isOne(group) ? 'one key' : 'the keys that are clearly true'} from list_categories.`;
 	return isOne(group) ? { type: 'string', description } : { type: 'array', items: { type: 'string' }, description };
@@ -56,6 +56,7 @@ export function newRefArguments(args: Arguments): NewRef {
 		take: needed(textOf(args, 'take', LONGEST.take), 'take'),
 		skip: textOf(args, 'skip', LONGEST.skip) ?? '',
 		kind: oneOf(args, 'kind'),
+		folder: args.folder === undefined ? '' : oneOf(args, 'folder'),
 		subject: oneOf(args, 'subject'),
 		character: oneOf(args, 'character'),
 		styles: needed(categoriesOf(args, 'styles'), 'styles'),

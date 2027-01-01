@@ -354,3 +354,67 @@ async fn s3_config_lists_heads_and_reads_bytes() {
     assert_eq!(ct.as_deref(), Some("image/png"));
     assert_eq!(config.get_object_bytes("avatars/u1/missing.png").await.unwrap(), None);
 }
+
+/// SumoPod (NetApp StorageGRID) answers a join with 200 at once, then sends nothing until the
+/// parts are joined, which for a video takes longer than the SDK's 20 s stalled-stream limit.
+#[tokio::test]
+async fn joining_parts_waits_for_storage_that_goes_quiet_while_it_works() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = vec![0u8; 16 * 1024];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                if !request[..read].starts_with(b"POST ") {
+                    let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+                    return;
+                }
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ntransfer-encoding: chunked\r\n\r\n").await;
+                tokio::time::sleep(std::time::Duration::from_secs(24)).await;
+                let body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><CompleteMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>nomi-test</Bucket><Key>clip.mp4</Key><ETag>\"done\"</ETag></CompleteMultipartUploadResult>";
+                let _ = socket.write_all(format!("{:x}\r\n{body}\r\n0\r\n\r\n", body.len()).as_bytes()).await;
+            });
+        }
+    });
+    let config = nomi_storage::build_from(move |field| match field {
+        "bucket" => Some("nomi-test".to_string()),
+        "access_key_id" => Some("AKIDTEST".to_string()),
+        "secret_access_key" => Some("secret".to_string()),
+        "endpoint_url" => Some(uri.clone()),
+        _ => None,
+    })
+    .await
+    .expect("a full config builds");
+
+    BlobStore::S3(config)
+        .complete_multipart_upload("clip.mp4", "up-1", vec![nomi_storage::UploadedPart { part_number: 1, etag: "\"p-1\"".into() }])
+        .await
+        .expect("a slow join still finishes");
+}
+
+#[tokio::test]
+async fn a_new_files_join_whose_answer_was_lost_counts_as_done_when_the_file_is_there() {
+    let s3 = FakeS3::start().await;
+    let store = BlobStore::S3(s3.config().await);
+    let parts = || vec![nomi_storage::UploadedPart { part_number: 1, etag: "\"p-1\"".into() }];
+    s3.fail("POST", "NoSuchUpload", 404);
+
+    assert!(store.complete_new_multipart_upload("clip.mp4", "up-1", parts()).await.is_err());
+
+    s3.insert("clip.mp4", b"joined");
+    store.complete_new_multipart_upload("clip.mp4", "up-1", parts()).await.expect("the file is already joined");
+}
+
+#[tokio::test]
+async fn a_failed_join_over_an_older_file_is_still_a_failure() {
+    let s3 = FakeS3::start().await;
+    let store = BlobStore::S3(s3.config().await);
+    s3.insert("public/demo.mp4", b"the older video");
+    s3.fail("POST", "AccessDenied", 403);
+
+    let parts = vec![nomi_storage::UploadedPart { part_number: 1, etag: "\"p-1\"".into() }];
+    assert!(store.complete_multipart_upload("public/demo.mp4", "up-1", parts).await.is_err());
+}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { m } from '$lib/paraglide/messages';
 import { SandboxRuntime } from './sandbox.svelte';
 
 const SECRET = 'https://p1-preview.nomi.test/__nomi/open?grant=s3cr3t';
@@ -7,7 +8,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null; preview_ready?: boolean };
 let status: Status;
 let logs: (offset: number) => { text: string; next_offset: number };
-let requests: { path: string; method: string }[];
+let requests: { path: string; method: string; retry?: boolean }[];
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -18,7 +19,7 @@ beforeEach(() => {
 		'fetch',
 		vi.fn(async (url: string, init?: RequestInit) => {
 			const path = String(url).replace('/projects/p1/sandbox/', '');
-			requests.push({ path, method: init?.method ?? 'GET' });
+			requests.push({ path, method: init?.method ?? 'GET', retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
 			if (path === 'status') return json(status);
 			if (path.startsWith('logs')) return json(logs(Number(new URLSearchParams(path.split('?')[1]).get('offset'))));
 			return new Response(null, { status: 204 });
@@ -66,6 +67,27 @@ describe('the sandbox runtime', () => {
 			expect(runtime.phase, phase).toBe('running');
 			runtime.stop();
 		}
+	});
+
+	it.each([
+		['none', 'idle', true],
+		['gone', 'idle', true],
+		['stopped', 'stopped', false],
+		['stopping', 'stopping', false],
+	])('knows whether opening the project makes its environment or continues it (%s)', async (state, phase, creating) => {
+		status = { ...status, state, phase, preview_url: null };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect([runtime.phase, runtime.creating]).toEqual(['waking', creating]);
+		status = { ...status, state: creating ? 'creating' : 'starting', phase: 'waking' };
+		await runtime.onSandboxChange();
+		status = { ...status, state: 'starting', phase: 'waking' };
+		await runtime.onSandboxChange();
+		expect([runtime.phase, runtime.creating], 'the same words until it is up').toEqual(['waking', creating]);
+		status = { ...status, state: 'running', phase: 'running', preview_url: SECRET };
+		await runtime.onSandboxChange();
+		expect([runtime.phase, runtime.creating]).toEqual(['running', false]);
+		runtime.stop();
 	});
 
 	it('shows a running sandbox’s preview and keeps it awake while open', async () => {
@@ -225,6 +247,67 @@ describe('the sandbox runtime', () => {
 		runtime.stop();
 	});
 
+	it('keeps asking while it wakes, so a missed event never leaves it loading for ever', async () => {
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('waking');
+		status = { ...status, state: 'running', phase: 'running', preview_url: SECRET };
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.waitFor(() => expect([runtime.phase, runtime.previewUrl]).toEqual(['running', SECRET]));
+		const reads = count('status');
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(count('status'), 'once it runs there is nothing to ask').toBe(reads);
+		runtime.stop();
+	});
+
+	it('says so when waking gets nowhere, keeps trying, and shows the app if it still comes up', async () => {
+		status = { ...status, state: 'starting', phase: 'waking', preview_url: null, error: 'sprite_start_failed' };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		await vi.advanceTimersByTimeAsync(100_000);
+		expect(runtime.phase).toBe('waking');
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(runtime.phase).toBe('failed');
+		expect(runtime.error).toBe(m.sandbox_slow_body());
+		const starts = count('start', 'POST');
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect([runtime.phase, count('start', 'POST')], 'it stays said, and nothing is started behind it').toEqual(['failed', starts]);
+		await runtime.retry();
+		expect([runtime.phase, runtime.error]).toEqual(['waking', null]);
+		await vi.advanceTimersByTimeAsync(130_000);
+		expect(runtime.phase).toBe('failed');
+		status = { ...status, state: 'running', phase: 'running', preview_url: SECRET, error: null };
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.waitFor(() => expect([runtime.phase, runtime.error]).toEqual(['running', null]));
+		runtime.stop();
+	});
+
+	it('opens the project once the status can be read, when the first read failed', async () => {
+		let down = true;
+		const answer = vi.mocked(fetch).getMockImplementation()!;
+		vi.mocked(fetch).mockImplementation(async (url, init) => (down && String(url).endsWith('/status') ? new Response(null, { status: 503 }) : answer(url, init)));
+		status = { ...status, state: 'none', phase: 'idle', preview_url: null };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('loading');
+		down = false;
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.waitFor(() => expect([runtime.phase, count('start', 'POST')]).toEqual(['waking', 1]));
+		runtime.stop();
+	});
+
+	it('gives a slow start its time while its log still moves', async () => {
+		let line = 0;
+		logs = (offset) => ({ text: `step ${(line += 1)}\n`, next_offset: offset + 7 });
+		status = { ...status, state: 'starting', phase: 'waking', preview_url: null };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
 	it('listens to MQTT sandbox changes via listen()', async () => {
 		let listener: ((phase: string) => void) | null = null;
 		const subscribe = (fn: (phase: string) => void) => {
@@ -242,6 +325,59 @@ describe('the sandbox runtime', () => {
 		await vi.waitFor(() => expect(count('status')).toBeGreaterThan(reads));
 		unlisten();
 		expect(listener).toBeNull();
+		runtime.stop();
+	});
+
+	it('re-checks status and wakes a cold sandbox when a running tab returns to the foreground', async () => {
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		hidden.mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.waitFor(() => expect(count('start', 'POST')).toBe(1));
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+		hidden.mockRestore();
+	});
+
+	it('wakes a stopped sandbox with retry=true on ensureAwake even after auto-restarts ran out', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		for (let i = 0; i < 3; i++) {
+			await goes(runtime, 'stopped');
+			if (i < 2) await goes(runtime, 'running');
+		}
+		expect(runtime.phase).toBe('stopped');
+		const before = requests.filter((r) => r.method === 'POST').length;
+		await runtime.ensureAwake();
+		const retryStarts = requests.filter((r) => r.method === 'POST' && r.path === 'start' && r.retry);
+		expect(retryStarts.length).toBe(1);
+		expect(requests.filter((r) => r.method === 'POST').length).toBe(before + 1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('refreshes and wakes a stale running sandbox on ensureAwake', async () => {
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase).toBe('running');
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+		await runtime.ensureAwake();
+		expect(count('start', 'POST')).toBe(1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('sends retry=true when retry() is called', async () => {
+		status = { ...status, state: 'error', phase: 'error', preview_url: null, error: 'provider failed' };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		requests = [];
+		status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null, error: null };
+		await runtime.retry();
+		expect(requests.some((r) => r.method === 'POST' && r.path === 'start' && r.retry)).toBe(true);
 		runtime.stop();
 	});
 });

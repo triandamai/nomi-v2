@@ -1,5 +1,5 @@
 //! End-to-end verification that `AgentCodeInteractor` (`RoutingCodeInteractor` wrapping
-//! `WebContainerInteractor`, `BoatCodeInteractor`, and `NirvanaCodeInteractor`) preserves
+//! `WebContainerInteractor`, `BoatCodeInteractor`, and `FlyCodeInteractor`) preserves
 //! files, dev mode, and preview URLs across environment switches.
 
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use nomi_render::pages::{AppVisit, PageLook};
 use nomi_sandbox::{CreateSpec, ExecOutput, FakeProvider, SandboxProvider, Size, Ttl};
 use nomi_server::app_check::PageOpener;
 use nomi_server::code_interactor::{
-    BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
+    BoatCodeInteractor, FlyCodeInteractor, RoutingCodeInteractor,
     WebContainerInteractor,
 };
 use nomi_server::configuration::{Rollout, SandboxBackend, SandboxConfig};
@@ -28,7 +28,7 @@ const FAST_POLL: Duration = Duration::from_millis(10);
 const FAST_CAP: Duration = Duration::from_secs(2);
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat_and_nirvana(pool: PgPool) {
+async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat_and_fly(pool: PgPool) {
     let app = App::new(pool.clone());
     let owner = app.person(&format!("interactor-{}@test.local", Uuid::new_v4())).await;
     let project_id = app.project(&owner, "interactor-demo").await.0;
@@ -85,29 +85,7 @@ async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat
     assert!(boat_preview.ready);
     assert_eq!(boat_preview.url.as_deref(), Some("https://boat-preview.test"));
 
-    // 3. Admin switches backend to Nirvana; Koda continues seamlessly on the exact same workspace.
-    sqlx::query("UPDATE project_sandboxes SET provider = 'nirvana', preview_url = 'https://nirvana-preview.test' WHERE project_id = $1")
-        .bind(project_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-
-    let nirvana_router = RoutingCodeInteractor::new(pool.clone(), storage.clone()).for_tests(
-        SandboxBackend::Nirvana { vm_id: "vm-1".into(), image: "node:22".into() },
-        FAST_POLL,
-        FAST_CAP,
-    );
-    assert_eq!(nirvana_router.environment_kind(project_id).await, CodeEnvironmentKind::NirvanaSandbox);
-
-    let read = nirvana_router.read_file(ctx, "src/routes/+page.svelte").await.unwrap();
-    assert_eq!(read.format_for_agent("src/routes/+page.svelte"), "<h1>V2</h1>");
-
-    let nirvana_preview = nirvana_router.get_preview_url(ctx).await.unwrap();
-    assert_eq!(nirvana_preview.kind, CodeEnvironmentKind::NirvanaSandbox);
-    assert!(nirvana_preview.ready);
-    assert_eq!(nirvana_preview.url.as_deref(), Some("https://nirvana-preview.test"));
-
-    // 4. Admin switches backend to Fly.io Sprites; files and preview URL remain seamless.
+    // 3. Admin switches backend to Fly.io Sprites; files and preview URL remain seamless.
     sqlx::query("UPDATE project_sandboxes SET provider = 'fly', preview_url = 'https://fly-demo.sprites.app' WHERE project_id = $1")
         .bind(project_id)
         .execute(&pool)
@@ -127,11 +105,10 @@ async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat
 
     // Explicit provider interactors also share canonical workspace state.
     let boat = BoatCodeInteractor::new(pool.clone(), storage.clone());
-    let nirvana = NirvanaCodeInteractor::new(pool.clone(), storage.clone());
     let fly = FlyCodeInteractor::new(pool.clone(), storage);
     assert_eq!(boat.read_file(ctx, "src/routes/+page.svelte").await.unwrap().format_for_agent("src/routes/+page.svelte"), "<h1>V2</h1>");
     assert_eq!(fly.read_file(ctx, "src/routes/+page.svelte").await.unwrap().format_for_agent("src/routes/+page.svelte"), "<h1>V2</h1>");
-    let deleted = nirvana.delete_file(ctx, "src/routes/+page.svelte").await.unwrap();
+    let deleted = fly.delete_file(ctx, "src/routes/+page.svelte").await.unwrap();
     assert!(deleted.existed);
     assert_eq!(wc.read_file(ctx, "src/routes/+page.svelte").await.unwrap(), ReadFileResult::NotFound);
 }
@@ -312,4 +289,23 @@ async fn a_page_is_opened_once_the_app_has_the_newest_files(pool: PgPool) {
 
     sqlx::query("UPDATE project_sandboxes SET synced_version = synced_version + 1 WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
     assert!(looking.await.unwrap().unwrap().ok());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_works_in_the_sandbox_even_with_an_older_project_open_in_a_browser_tab(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app.person(&format!("sandbox-only-{}@test.local", Uuid::new_v4())).await;
+    let project_id = app.project(&owner, "older-project").await.0;
+    sqlx::query("UPDATE projects SET runtime = 'browser', stack = 'sveltekit' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    app.get(&format!("/api/projects/{project_id}/runtime?wait=0"), &owner).await;
+
+    let router = RoutingCodeInteractor::new(pool.clone(), nomi_test_support::test_project_storage()).for_tests(SandboxBackend::Boat, FAST_POLL, FAST_CAP);
+    assert_eq!(router.environment_kind(project_id).await, CodeEnvironmentKind::BoatSandbox);
+    let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(runtime, "sandbox", "it moved in for good");
+
+    sqlx::query("UPDATE projects SET runtime = 'browser', stack = 'static' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    router.environment_kind(project_id).await;
+    let runtime: String = sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(runtime, "browser", "a site of plain files needs no sandbox");
 }

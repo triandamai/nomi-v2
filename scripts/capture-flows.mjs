@@ -744,6 +744,36 @@ async function openContext(browser, { width, height, theme, auth = true, extraCo
 	return { context, page };
 }
 
+async function openPublish(page) {
+	const items = ['tables_locked', 'no_secret_in_code'].map((id) => ({ id, ok: true, detail: null }));
+	await page.route(`**/projects/${BUILD_WEB_PROJECT_ID}/deploy/check`, (route) => route.fulfill({ json: { ready: true, items, data: { first_publish: false, tables: [] } } }));
+	await page.getByRole('button', { name: /^Publish/ }).first().click();
+	const publish = page.getByRole('dialog').getByRole('button', { name: 'Publish', exact: true });
+	await publish.waitFor();
+	await page.waitForTimeout(350);
+	return publish;
+}
+
+async function publishBeingPrepared(page) {
+	let asked = false;
+	await page.route(`**/projects/${BUILD_WEB_PROJECT_ID}/deploy`, async (route) => {
+		if (route.request().method() === 'POST') {
+			asked = true;
+			return route.fulfill({ status: 202, json: { preparing: true } });
+		}
+		const response = await route.fetch();
+		const overview = await response.json();
+		const started_at = new Date(Date.now() - 95_000).toISOString();
+		return route.fulfill({ response, json: asked ? { ...overview, backend_setup: { state: 'preparing', step: null, error: null, started_at } } : overview });
+	});
+	const dialog = page.getByRole('dialog');
+	await (await openPublish(page)).click();
+	await dialog.waitFor({ state: 'hidden' });
+	await page.getByRole('button', { name: /Publishing/ }).first().click();
+	await dialog.getByText('Getting its data and backend ready first').waitFor();
+	await page.waitForTimeout(350);
+}
+
 const CAPTURE_SPECS = [
 	{
 		key: 'AUTH-02/register-desktop',
@@ -1195,6 +1225,18 @@ const CAPTURE_SPECS = [
 		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
 	},
 	{
+		key: 'BUILD-01/preview-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: async (page) => {
+			await page.getByRole('radio', { name: 'Preview' }).click();
+			await page.getByRole('button', { name: 'Preview tools' }).waitFor();
+			await page.waitForTimeout(600);
+		},
+	},
+	{
 		key: 'BUILD-02/design-desktop',
 		width: 1280,
 		height: 800,
@@ -1338,11 +1380,23 @@ const CAPTURE_SPECS = [
 		height: 800,
 		auth: true,
 		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
-		act: async (page) => {
-			const pubBtn = page.getByRole('button', { name: /^Publish/i }).first();
-			if (await pubBtn.count()) await pubBtn.click();
-			await page.waitForTimeout(350);
-		},
+		act: openPublish,
+	},
+	{
+		key: 'BUILD-07/publish-preparing',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishBeingPrepared,
+	},
+	{
+		key: 'BUILD-07/publish-preparing-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishBeingPrepared,
 	},
 	{
 		key: 'BUILD-07/panel-deployments',
@@ -1817,14 +1871,16 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-01-main', title: 'BUILD-01 — Build Workspace & Live Preview', frameIds: ['build-01-desktop', 'build-01-mobile'] },
+				{ id: 'build-01-main', title: 'BUILD-01 — Build Workspace & Live Preview', frameIds: ['build-01-desktop', 'build-01-mobile', 'build-01-mobile-preview'] },
 			],
 			frames: [
 				{ id: 'build-01-desktop', name: '1 · Build Workspace (Desktop)', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Unified v4 AppShell + collapsible Chat Pane with Aura composer + full-bleed Preview stage.', captures: cap('BUILD-01/workspace-desktop') },
 				{ id: 'build-01-mobile', name: '2 · Build Workspace (Mobile 390px)', x: 1420, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: '2-row mobile PreviewBar with Chat | Stage toggle, Tools bottom sheet, and Publish CTA.', captures: cap('BUILD-01/workspace-mobile') },
+				{ id: 'build-01-mobile-preview', name: '3 · Preview (Mobile 390px)', x: 1960, y: 0, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Edge-to-edge preview with a one-row address bar and the composer behind a floating pencil.', captures: cap('BUILD-01/preview-mobile') },
 			],
 			edges: [
 				{ id: 'build-01-e1', fromFrameId: 'build-01-desktop', toFrameId: 'build-01-mobile', fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+				{ id: 'build-01-e2', fromFrameId: 'build-01-mobile', toFrameId: 'build-01-mobile-preview', fromSide: 'right', toSide: 'left', label: 'Tap Preview', kind: 'happy' },
 			],
 		},
 		'BUILD-02': {
@@ -1913,14 +1969,17 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments'] },
+				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile'] },
 			],
 			frames: [
 				{ id: 'build-07-publish', name: '1 · Confirm Publish dialog', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review change summary and publish live with one click.', captures: cap('BUILD-07/publish-dialog') },
 				{ id: 'build-07-deployments', name: '2 · Deployments & Rollback', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Version timeline with live marker and one-click rollback.', captures: cap('BUILD-07/panel-deployments') },
+				{ id: 'build-07-preparing', name: '3 · Getting ready to publish', x: 0, y: 940, width: 1280, height: 800, state: 'loading', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-light.webp' } },
+				{ id: 'build-07-preparing-mobile', name: '4 · Getting ready on a phone', x: 1420, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp' } },
 			],
 			edges: [
 				{ id: 'build-07-e1', fromFrameId: 'build-07-publish', toFrameId: 'build-07-deployments', fromSide: 'right', toSide: 'left', label: 'View history', kind: 'happy' },
+				{ id: 'build-07-e2', fromFrameId: 'build-07-publish', toFrameId: 'build-07-preparing', fromSide: 'bottom', toSide: 'top', label: 'Publish', kind: 'happy' },
 			],
 		},
 		'BUILD-08': {

@@ -1,5 +1,5 @@
 import { m } from '$lib/paraglide/messages';
-import type { ConfigField, ConfigSection } from './api';
+import type { ConfigField, ConfigSection, SandboxTestReason, SandboxTestResult, SandboxTestStep } from './api';
 
 const messages = m as unknown as Record<string, (() => string) | undefined>;
 const humanize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
@@ -105,13 +105,13 @@ export function sectionLabel(section: string): { title: string; description: str
 
 export const fieldLabel = (section: string, field: string): string => messages[`admin_cfg_${section}_${field}`]?.() ?? humanize(field);
 
-export const TESTABLE = ['storage', 'hosting', 'xendit', 'doku'];
+export const TESTABLE = ['storage', 'hosting', 'sandbox', 'xendit', 'doku'];
 
-export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'fly', 'shipyard'] as const;
+export const BUILD_RUNNER_KINDS = ['boat', 'fly', 'shipyard', 'cloud_build'] as const;
 export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
 
 export function isBuildRunnerKind(value: string | null | undefined): value is BuildRunnerKind {
-	return value === 'boat' || value === 'nirvana' || value === 'fly' || value === 'shipyard';
+	return (BUILD_RUNNER_KINDS as readonly (string | null | undefined)[]).includes(value);
 }
 
 export function buildRunnerLabel(kind: BuildRunnerKind): string {
@@ -121,12 +121,12 @@ export function buildRunnerLabel(kind: BuildRunnerKind): string {
 export function buildRunnerEnabled(fields: Map<string, ConfigField>, kind: BuildRunnerKind): boolean {
 	const toggle = fields.get(`${kind}_enabled`);
 	if (toggle?.source === 'saved') return toggle.value !== 'off';
-	return true;
+	return kind !== 'cloud_build' || fields.get('primary')?.value === 'cloud_build';
 }
 
 export function computeBuildRunnerOrder(
 	primary: BuildRunnerKind,
-	enabled: Record<BuildRunnerKind, boolean>,
+	enabled: Partial<Record<BuildRunnerKind, boolean>>,
 ): BuildRunnerKind[] {
 	const ordered: BuildRunnerKind[] = [primary];
 	for (const kind of BUILD_RUNNER_KINDS) {
@@ -167,6 +167,9 @@ export const HOSTING_PROVIDER_SPECS: Record<HostingProvider, readonly string[]> 
 		'gcp_api_base',
 		'gcp_max_apps',
 		'gcp_publishes_per_day',
+		'gcp_sql_admin_url',
+		'gcp_sql_private_host',
+		'gcp_vpc_network',
 	],
 };
 
@@ -204,7 +207,7 @@ export function partitionHostingFields(fields: ConfigField[]): PartitionedHostin
 	return { provider: byName.get('provider'), byProvider, extra };
 }
 
-export const SANDBOX_PROVIDERS = ['boat', 'nirvana', 'fly'] as const;
+export const SANDBOX_PROVIDERS = ['boat', 'fly'] as const;
 export type SandboxProvider = (typeof SANDBOX_PROVIDERS)[number];
 
 export type SandboxProviderSpec = {
@@ -212,6 +215,7 @@ export type SandboxProviderSpec = {
 	enabledField: string;
 	credentialField: string;
 	fieldNames: readonly string[];
+	requiredFields: readonly string[];
 };
 
 export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec> = {
@@ -220,23 +224,19 @@ export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec
 		enabledField: 'boat_enabled',
 		credentialField: 'api_key',
 		fieldNames: ['api_base', 'api_key'],
-	},
-	nirvana: {
-		id: 'nirvana',
-		enabledField: 'nirvana_enabled',
-		credentialField: 'nirvana_api_key',
-		fieldNames: ['nirvana_api_base', 'nirvana_api_key', 'nirvana_vm_id', 'nirvana_image'],
+		requiredFields: ['api_key'],
 	},
 	fly: {
 		id: 'fly',
 		enabledField: 'fly_enabled',
 		credentialField: 'fly_api_token',
-		fieldNames: ['fly_api_base', 'fly_api_token', 'fly_image'],
+		fieldNames: ['fly_api_base', 'fly_api_token', 'fly_egress_domains', 'fly_image'],
+		requiredFields: ['fly_api_token', 'fly_egress_domains'],
 	},
 };
 
 export function isSandboxProvider(value: string | null | undefined): value is SandboxProvider {
-	return value === 'boat' || value === 'nirvana' || value === 'fly';
+	return value === 'boat' || value === 'fly';
 }
 
 export function sandboxProviderLabel(provider: SandboxProvider): string {
@@ -248,6 +248,10 @@ export function sandboxProviderEnabled(fields: Map<string, ConfigField>, provide
 	const toggle = fields.get(spec.enabledField);
 	if (toggle?.source === 'saved') return toggle.value === 'on';
 	return Boolean(fields.get(spec.credentialField)?.set);
+}
+
+export function sandboxFieldsMissing(fields: Map<string, ConfigField>, provider: SandboxProvider): string[] {
+	return SANDBOX_PROVIDER_SPECS[provider].requiredFields.filter((name) => fields.get(name)?.set === false);
 }
 
 export type SandboxProviderFields = {
@@ -279,4 +283,49 @@ export function partitionSandboxFields(fields: ConfigField[]): PartitionedSandbo
 	});
 	const shared = fields.filter((field) => !owned.has(field.name));
 	return { enabled: byName.get('enabled'), provider: byName.get('provider'), providers, shared };
+}
+
+export type SandboxTestFeedback = { ok: true; result: SandboxTestResult } | { ok: false; detail?: string } | null;
+
+const SANDBOX_TEST_STEP: Record<SandboxTestStep, (inputs: { provider: string }) => string> = {
+	create: m.admin_cfg_sandbox_test_step_create,
+	start: m.admin_cfg_sandbox_test_step_start,
+	command: m.admin_cfg_sandbox_test_step_command,
+	packages: m.admin_cfg_sandbox_test_step_packages,
+};
+
+const SANDBOX_TEST_REASON: Record<Exclude<SandboxTestReason, 'not_set_up'>, (inputs: { provider: string }) => string> = {
+	refused: m.admin_cfg_sandbox_test_why_refused,
+	billing: m.admin_cfg_sandbox_test_why_billing,
+	no_room: m.admin_cfg_sandbox_test_why_no_room,
+	rate_limited: m.admin_cfg_sandbox_test_why_rate_limited,
+	unreachable: m.admin_cfg_sandbox_test_why_unreachable,
+	too_slow: m.admin_cfg_sandbox_test_why_too_slow,
+	command_failed: m.admin_cfg_sandbox_test_why_command_failed,
+	other: m.admin_cfg_sandbox_test_why_other,
+};
+
+export function sandboxTestNotice(result: SandboxTestResult): { kind: 'success' | 'warning' | 'error'; text: string; detail?: string } {
+	const provider = isSandboxProvider(result.provider) ? sandboxProviderLabel(result.provider) : m.admin_cfg_sandbox();
+	const leftBehind = result.left_behind ? m.admin_cfg_sandbox_test_left_behind({ provider, name: result.left_behind }) : null;
+	if (result.success) {
+		return leftBehind
+			? { kind: 'warning', text: m.admin_cfg_sandbox_test_ok_left_behind({ provider }), detail: leftBehind }
+			: { kind: 'success', text: m.admin_cfg_sandbox_test_ok({ provider }) };
+	}
+	if (result.reason === 'not_set_up') {
+		return {
+			kind: 'error',
+			text: m.admin_cfg_sandbox_test_not_set_up({ provider }),
+			detail: (result.missing ?? []).map((name) => fieldLabel('sandbox', name)).join('\n') || undefined,
+		};
+	}
+	const step = result.step ? SANDBOX_TEST_STEP[result.step] : undefined;
+	const why = result.reason ? SANDBOX_TEST_REASON[result.reason] : undefined;
+	const said = result.said ? m.admin_cfg_sandbox_test_said({ said: result.said }) : null;
+	return {
+		kind: 'error',
+		text: step ? step({ provider }) : m.admin_config_test_failed(),
+		detail: [why?.({ provider }), said, leftBehind].filter(Boolean).join('\n') || undefined,
+	};
 }

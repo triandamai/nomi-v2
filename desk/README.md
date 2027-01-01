@@ -21,6 +21,7 @@ Built with SvelteKit and Postgres, using Nomi's own design system straight from
   stays deleted. Admins change the order on Channels, and future slots still without a topic follow it.
 - **Posts, Stats, Ideas, Plan, Channels, Budget, Team, Wiki, Source brain.**
 - **Team Wiki (`/wiki`)**: GitBook-style handbook for both non-technical and technical teammates, pre-seeded with 11 verified chapters across 4 spaces (*Company & Product*, *GTM & Operations*, *Design & UX*, *Engineering & Architecture*). All `@nomi.build` teammates can read; founders and admins start with edit access and can grant or revoke editing per member. Includes browser Markdown editing with live preview, revision history + restore, and `/api/wiki/export.md`.
+- **Learn (`/learn`)**: Notion-style pages for lessons, prompts, playbooks and guides. Pages nest, edit in place block by block, and save on their own. Everyone on the team can read; the people who can edit the Wiki can edit Learn. Agents open pages with `nomi_read_context` and source `learn`. Page content lives only in the database, never in this repo.
 - **Source brain (`/brain`)**: Nomi's internal quick-reference knowledge base and AI-agent fast-boot hub — synced with live Team, Launch Plan, and Team Wiki chapters via `/api/brain/llms.txt`, `/api/brain/llms-full.txt`, and `/api/brain/context.json` (optionally accessible via `Authorization: Bearer <DESK_BRAIN_TOKEN>`).
 
 Everyone sees each other's changes: pages refresh every 30 seconds and when you come back to the tab.
@@ -82,11 +83,11 @@ you edit them, then publish creates the tag and the GitHub release:
   Builds on your machine read the backend from `nomi.apiUrl=https://…` in `~/.gradle/gradle.properties`.
 
 Production needs 2 approvals from people other than its creator, on the exact commit. When anyone but
-the founder created the release, one approval must come from the founder or the CTO and the other from
-a co-founder (anyone marked Founder on the Team page; the founder and the CTO count). The founder's own
-releases take any 2 other people. The founder or the CTO can also publish any production release
-without approvals. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account emails; until
-both are set, nothing can be published to production. If the branch moves, publishing is blocked until
+the founder created the release, one approval must come from the founder or a CTO and the other from
+a co-founder (anyone marked Founder on the Team page; the founder and the CTOs count). The founder's own
+releases take any 2 other people. The founder or any CTO can also publish any production release
+without approvals. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account emails, with
+commas between several CTOs; until both are set, nothing can be published to production. If the branch moves, publishing is blocked until
 someone uses "Use latest commit" to point the release at the new head; that clears the approvals, so
 the new commit needs 2 approvals again. Each release shows its pipeline job by job, refreshed every
 10 s while it runs and every 30 s otherwise.

@@ -55,7 +55,8 @@ pub struct CheckInResponse {
     pub runs: Vec<ClaimedRun>,
 }
 
-/// `GET /api/projects/:id/runtime?since=&wait=&runtime=`: marks the page online and returns the
+/// `GET /api/projects/:id/runtime?since=&wait=&runtime=`: marks the page online (while
+/// `runtime::BROWSER_RUNTIME_ON`; otherwise it only follows the files) and returns the
 /// files version and any commands to run, waiting up to `wait` seconds for either to change. The
 /// sandbox page (`runtime=sandbox`) keeps its sandbox awake instead and gets no commands.
 pub async fn check_in(
@@ -73,10 +74,11 @@ pub async fn check_in(
         Some(_) => crate::configuration::sandbox_config().await,
         None => None,
     };
-    let (mut files_version, mut runs, in_sandbox) = {
+    let (mut files_version, mut runs, only_follows) = {
         let mut conn = state.pool.acquire().await.map_err(internal)?;
         match crate::sandbox_manager::sandbox_check_in(&mut conn, project_id, claims.sub, query.runtime.as_deref(), config.as_ref()).await.map_err(internal)? {
             Some(version) => (version, Vec::new(), true),
+            None if !runtime::BROWSER_RUNTIME_ON => (runtime::files_version(&mut conn, project_id).await.map_err(internal)?, Vec::new(), true),
             None => {
                 let (version, runs) = runtime::check_in(&mut conn, project_id).await.map_err(internal)?;
                 (version, runs, false)
@@ -96,11 +98,11 @@ pub async fn check_in(
         let (current_version, current_runs) = {
             let mut conn = state.pool.acquire().await.map_err(internal)?;
             // The sandbox page never marks the browser runner online.
-            if !in_sandbox && last_touched.elapsed() >= Duration::from_secs(runtime::RUNNER_TOUCH_EVERY_SECS as u64) {
+            if !only_follows && last_touched.elapsed() >= Duration::from_secs(runtime::RUNNER_TOUCH_EVERY_SECS as u64) {
                 runtime::touch_runner(&mut conn, project_id).await.map_err(internal)?;
                 last_touched = Instant::now();
             }
-            if in_sandbox {
+            if only_follows {
                 (runtime::files_version(&mut conn, project_id).await.map_err(internal)?, Vec::new())
             } else {
                 runtime::poll(&mut conn, project_id).await.map_err(internal)?

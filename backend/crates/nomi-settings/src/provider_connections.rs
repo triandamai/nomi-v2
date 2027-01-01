@@ -76,9 +76,6 @@ pub enum CreateConnectionError {
 pub enum DeleteConnectionError {
     #[error("not found")]
     NotFound,
-    /// Admin models still come from it: the labels of those models.
-    #[error("in use")]
-    InUse(Vec<String>),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -150,17 +147,24 @@ pub async fn models_using(pool: &PgPool, id: Uuid) -> Result<Vec<String>, sqlx::
     sqlx::query_scalar("SELECT label FROM admin_llm_models WHERE connection_id = $1 ORDER BY label").bind(id).fetch_all(pool).await
 }
 
-/// Removes the connection. A personal one also takes the person's saved own key with it, so their
+/// Removes the connection and the models that run on it. A personal one also takes the person's saved own key with it, so their
 /// chats go back to Nomi's models rather than quietly to the key saved the old way.
 pub async fn delete_connection(pool: &PgPool, scope: Scope, id: Uuid) -> Result<(), DeleteConnectionError> {
     if get_connection(pool, scope, id).await?.is_none() {
         return Err(DeleteConnectionError::NotFound);
     }
-    let models = models_using(pool, id).await?;
-    if !models.is_empty() {
-        return Err(DeleteConnectionError::InUse(models));
-    }
     let mut tx = pool.begin().await?;
+    // The models that run on it go with it; the default, if it was one of them, passes on.
+    sqlx::query("DELETE FROM admin_llm_models WHERE connection_id = $1").bind(id).execute(&mut *tx).await?;
+    crate::llm_models::keep_a_default(&mut tx).await?;
+    // Embedding set up from it keeps the provider's last key and address, and runs on those.
+    sqlx::query(
+        "UPDATE provider_settings s SET api_key_encrypted = COALESCE(c.api_key_encrypted, s.api_key_encrypted), base_url = c.base_url, connection_id = NULL \
+         FROM llm_provider_connections c WHERE c.id = $1 AND s.connection_id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     if let Scope::User(user_id) = scope {
         sqlx::query(
             "UPDATE user_llm_selections SET custom_label = NULL, custom_provider = NULL, custom_model_id = NULL, \

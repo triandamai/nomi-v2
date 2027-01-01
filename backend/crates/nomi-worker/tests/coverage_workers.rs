@@ -124,3 +124,55 @@ async fn learning_and_sweeping_settle_what_was_queued(pool: PgPool) {
     nomi_worker::memory_worker::learn(&pool, &KEY, &http).await;
     let _ = json!({});
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn memory_never_calls_a_provider_the_person_connected(pool: PgPool) {
+    use nomi_settings::provider_connections::{create_connection, NewConnection, Scope};
+    let theirs = wiremock::MockServer::start().await;
+    let (user, session) = person_and_chat(&pool).await;
+    let identity: Uuid = nomi_turn::bootstrap::ensure_web_channel_identity(&pool, user).await.unwrap();
+    let connection = create_connection(
+        &pool,
+        Scope::User(user),
+        NewConnection {
+            provider_id: "commandcode",
+            label: "CommandCode",
+            kind: "openai_compatible",
+            auth_type: "api_key",
+            api_key_encrypted: Some(nomi_settings::crypto::encrypt(&KEY, "sk-theirs")),
+            base_url: Some(&theirs.uri()),
+            headers_encrypted: None,
+            updated_by: user,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    assert!(nomi_settings::llm_models::set_user_llm_selection_connection(&pool, user, connection, "their/model", "Theirs").await.unwrap());
+    sqlx::query("INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, is_default, updated_by) VALUES ('Nomi model', 'fake', 'fake', $1, true, $2)")
+        .bind(nomi_settings::crypto::encrypt(&KEY, "nomi-key"))
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for i in 0..60 {
+        sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content, created_at) VALUES ($1, $2, $3, now() - make_interval(mins => $4))")
+            .bind(session)
+            .bind((i % 2 == 0).then_some(identity))
+            .bind(format!("message {i}: I take the MRT to work"))
+            .bind(120 - i)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let mut conn = pool.acquire().await.unwrap();
+    nomi_agent_core::memory::queue_learning(&mut conn, user, session, "chitchat", "I take the MRT to work", "Noted!").await;
+    drop(conn);
+    assert!(!nomi_agent_core::working_memory::sessions_to_summarize(&pool, 5).await.unwrap().is_empty(), "a chat long enough to fold");
+
+    let http = reqwest::Client::new();
+    nomi_worker::memory_worker::learn(&pool, &KEY, &http).await;
+    nomi_worker::memory_worker::sweep(&pool, &KEY, &http).await;
+
+    assert_eq!(theirs.received_requests().await.unwrap().len(), 0);
+}

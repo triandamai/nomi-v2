@@ -27,7 +27,7 @@ async function open(page: Page, context: BrowserContext, account: Account, path:
 	await page.goto(path, { waitUntil: 'networkidle' });
 }
 
-test('below 768 the workspace is the phone’s screen: the nav, Chat | Preview, the Ask bar, and no desktop split', async ({ page, context }) => {
+test('below 768 the workspace is the phone’s screen: the nav, Chat | Preview, the pencil, and no desktop split', async ({ page, context }) => {
 	const mario = await createAccount();
 	const id = await siteProject(mario);
 	await open(page, context, mario, `/projects/${id}`);
@@ -42,7 +42,7 @@ test('below 768 the workspace is the phone’s screen: the nav, Chat | Preview, 
 	// Only one layout is in the page: one composer.
 	await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(1);
 
-	// Preview: the site full width, the Ask bar floating; Phone / Desktop.
+	// Preview: the site full width, the pencil floating; Phone / Desktop.
 	await switcher.getByRole('radio', { name: 'Preview' }).click();
 	const frame = page.frameLocator(`iframe[src^="/projects/${id}/preview/~"]`);
 	await expect(frame.getByRole('heading', { name: 'Warung Kopi Bu Siti' })).toBeVisible();
@@ -59,7 +59,8 @@ test('below 768 the workspace is the phone’s screen: the nav, Chat | Preview, 
 	expect(card?.height).toBe(240);
 	await expect(page.locator(`iframe[src^="/projects/${id}/preview/~"]`)).toHaveAttribute('style', /width: 1440px/);
 
-	// The Ask bar goes to the chat with the composer ready.
+	// The pencil brings the Ask bar, which goes to the chat with the composer ready.
+	await page.getByRole('button', { name: 'Preview tools' }).click();
 	await page.getByRole('button', { name: 'Ask Koda for a change…' }).click();
 	await expect(switcher.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
 	await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
@@ -261,8 +262,9 @@ test('two people on phones: the strip says who’s here and where, and Follow go
 	const sariPage = await theirs.newPage();
 	await open(sariPage, theirs, sari, `/projects/${id}`);
 
-	await expect(page.getByText('Sari Wulandari is here · Preview')).toBeVisible();
-	await page.getByRole('button', { name: /Sari Wulandari is here/ }).click();
+	const bubbles = page.getByRole('button', { name: 'People here: Sari Wulandari' });
+	await expect(bubbles).toHaveText('SW');
+	await bubbles.click();
 	const here = page.getByRole('dialog', { name: 'In this project' });
 	await expect(here.getByText('2 people · live now')).toBeVisible();
 	await expect(here.getByText('Viewing Preview')).toBeVisible();

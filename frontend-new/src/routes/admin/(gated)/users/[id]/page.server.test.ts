@@ -158,4 +158,21 @@ describe('a person in the console', () => {
 		expect(await actions.deleteProject(deleting.event)).toMatchObject({ action: 'deleteProject', ok: true });
 		expect(deleting.api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/admin/projects/p1' });
 	});
+
+	it('loads the models they added on the models tab, and only there', async () => {
+		const models = [{ id: 'c1', label: 'CommandCode', provider: 'CommandCode', model_id: 'their/model', in_use: true, status: 'ok', created_at: null }];
+		const { api, event: open } = event({ access: { user: 'view' }, search: '?tab=models', answer: (call) => (call.url.endsWith('/models') ? json({ models }) : json(detail)) });
+		expect(await load(open)).toMatchObject({ tab: 'models', models: { ok: true, data: models } });
+		expect(urls(api).sort()).toEqual(['GET /api/admin/users/u1', 'GET /api/admin/users/u1/models']);
+	});
+
+	it('deletes one of their models', async () => {
+		const { api, event: deleting } = event({ access: { user: 'manage' }, form: { model_id: 'c1' }, answer: () => new Response(null, { status: 204 }) });
+		expect(await actions.deleteModel(deleting)).toMatchObject({ action: 'deleteModel', ok: true });
+		expect(urls(api)).toEqual(['DELETE /api/admin/users/u1/models/c1']);
+
+		const nothing = event({ access: { user: 'manage' }, form: {} });
+		expect(await actions.deleteModel(nothing.event)).toMatchObject({ status: 400, data: { action: 'deleteModel', ok: false } });
+		expect(nothing.api.calls).toEqual([]);
+	});
 });

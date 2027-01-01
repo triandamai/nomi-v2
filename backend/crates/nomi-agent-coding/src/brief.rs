@@ -12,7 +12,7 @@ use nomi_llm::{ContentBlock, LlmMessage, LlmRole};
 
 use crate::guides;
 use nomi_agent_core::prompts::{
-    KODA_BRIEF_DESIGN_COMPONENTS_REACT, KODA_BRIEF_DESIGN_COMPONENTS_SVELTE, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
+    KODA_BRIEF_DESIGN_COMPONENTS, KODA_BRIEF_DESIGN_INTRO, KODA_BRIEF_DESIGN_LEFT_OUT, KODA_BRIEF_DONE_PLAN_BUILT, KODA_BRIEF_DONE_RUNNING, KODA_BRIEF_GUIDE_LEFT_OUT,
     KODA_BRIEF_BUILD_FIRST, KODA_BRIEF_INTRO, KODA_BRIEF_NO_FILES, KODA_BRIEF_NO_PLAN, KODA_BRIEF_PLAN_AGREED, KODA_BRIEF_PLAN_DONE, KODA_BRIEF_PLAN_UNREADABLE, KODA_BRIEF_RELAY_INTRO, KODA_BRIEF_RELAY_NO_TABLES,
     KODA_BRIEF_RELAY_PACKAGES, KODA_BRIEF_RELAY_STARTING, KODA_BRIEF_RELAY_UNREADABLE, KODA_BRIEF_SECRETS, KODA_BRIEF_STARTER_PARTS,
 };
@@ -186,12 +186,7 @@ fn clip(text: &str, max: usize) -> &str {
 /// The approved design as Koda starts from it: Sora's handoff, then the approved preview's own
 /// files (pages first) for the exact markup and styles.
 fn design_section(handoff: &str, artifact_version: i32, files: &[nomi_agent_core::design_artifact::ArtifactFile], stack_guide: &str) -> String {
-    // Named, not inlined: the components guide is long and only needed once he writes UI.
-    let components = match stack_guide {
-        "sveltekit" => format!(" {KODA_BRIEF_DESIGN_COMPONENTS_SVELTE}"),
-        "react" => format!(" {KODA_BRIEF_DESIGN_COMPONENTS_REACT}"),
-        _ => String::new(),
-    };
+    let components = if stack_guide == "sveltekit" { format!(" {KODA_BRIEF_DESIGN_COMPONENTS}") } else { String::new() };
     let mut section = format!(
         "## The approved design\n{KODA_BRIEF_DESIGN_INTRO}{components}\n\n{}\n\n### The approved preview's files (version {artifact_version})\n",
         handoff.trim()
@@ -329,6 +324,15 @@ pub async fn task_brief_with_interactor(
         brief.push('\n');
     }
 
+    let request_text_for_media = request_context_text(messages, "");
+    let chat_project_id = nomi_agent_core::chat_project::of_chat(&mut **conn, session_id, user_id).await.map(|(id, _)| id);
+    if chat_project_id != Some(project_id) {
+        let media = nomi_agent_core::project_media::load_for_project(&mut **conn, project_id, None, None, 100).await;
+        if let Some(media_section) = nomi_agent_core::project_media::format_prompt_section(&media, &request_text_for_media, 40) {
+            brief.push_str(&format!("{media_section}\n\n"));
+        }
+    }
+
     if let Some(section) = crate::hand_edits::brief_section(conn, project_id).await {
         brief.push_str(&section);
     }
@@ -367,9 +371,13 @@ pub async fn task_brief_with_interactor(
     }
 
     let agreed = nomi_agent_core::plan_parts::current(&mut **conn, session_id).await.ok().flatten();
+    let mut plan_hint = String::new();
     match latest_plan_by(conn, s3, session_id, "planning").await.filter(|_| agreed.is_none()) {
         Some(plan) => match plan.content {
             Some(content) => {
+                plan_hint.push_str(&plan.title);
+                plan_hint.push('\n');
+                plan_hint.push_str(content.trim());
                 brief.push_str(&format!(
                     "## The plan Rena agreed with the person: \"{}\" (version {})\n{}\n\n",
                     plan.title,
@@ -391,7 +399,12 @@ pub async fn task_brief_with_interactor(
                 plan.title, plan.version
             )),
         },
-        None if agreed.is_some() => brief.push_str(&agreed.as_ref().map(agreed_plan_section).unwrap_or_default()),
+        None if agreed.is_some() => {
+            if let Some(plan) = agreed.as_ref() {
+                plan_hint.push_str(&plan.as_json());
+                brief.push_str(&agreed_plan_section(plan));
+            }
+        }
         None => {
             let build_first = nomi_agent_core::build_flow::build_first_project(&mut **conn, session_id).await == Some(project_id);
             brief.push_str(&format!("## Plan\n{}\n\n", if build_first { KODA_BRIEF_BUILD_FIRST } else { KODA_BRIEF_NO_PLAN }));
@@ -442,7 +455,66 @@ pub async fn task_brief_with_interactor(
             brief.push_str(&format!("## Guide: {topic} (already read for you)\n{content}\n\n"));
         }
     }
+    let page_count = count_pages(&files, agreed.as_ref());
+    let request_text = request_context_text(messages, &plan_hint);
+    let session_feedback = nomi_agent_core::session_feedback::load(&mut **conn, session_id).await.ok().flatten();
+    let is_revision = session_feedback.is_some() || (!files.is_empty() && messages.iter().filter(|m| m.role == LlmRole::User).count() > 1);
+    brief.push_str(&craft_section_for(has_handoff, page_count, &request_text, is_revision));
+    if let Ok(Some(ds)) = nomi_agent_core::design_system::load(&mut **conn, session_id).await {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::design_system::format_for_prompt(&ds)));
+    }
+    if let Ok(Some(taste)) = nomi_agent_core::taste_analysis::load(&mut **conn, session_id).await {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::taste_analysis::format_for_prompt(&taste)));
+    }
+    if let Some(fb) = session_feedback {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::session_feedback::format_for_prompt(&fb)));
+    }
     Some(brief.trim_end().to_string())
+}
+
+fn count_pages(files: &[(String, i32)], agreed: Option<&CurrentPlan>) -> usize {
+    let from_plan = agreed.map(|plan| plan.parts.pages.len()).unwrap_or(0);
+    let from_files = files.iter().filter(|(path, _)| path.ends_with("+page.svelte") || path.ends_with(".html")).count();
+    from_plan.max(from_files).max(1)
+}
+
+fn request_context_text(messages: &[LlmMessage], plan_hint: &str) -> String {
+    let last_user = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == LlmRole::User)
+        .and_then(|m| {
+            m.content.iter().find_map(|block| match block {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .unwrap_or_default();
+    if plan_hint.is_empty() {
+        last_user.to_string()
+    } else {
+        format!("{last_user}\n{plan_hint}")
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn craft_section(has_handoff: bool, page_count: usize, request_text: &str) -> String {
+    craft_section_for(has_handoff, page_count, request_text, false)
+}
+
+pub(crate) fn craft_section_for(has_handoff: bool, page_count: usize, request_text: &str, is_revision: bool) -> String {
+    let rules = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES);
+    let skills = nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
+        audience: nomi_craft_skills::Audience::Koda,
+        static_canvas: false,
+        is_landing_or_media: false,
+        has_approved_design: has_handoff,
+        is_revision,
+        page_count,
+        request_text,
+    });
+    let pipeline = "## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every new build—self-answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than interrupting them:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, study `refs.nomi.build` via `sora-refs` when available (`save_taste_analysis`), and lock palette swatches, theme-matched typography, radii, and semantic tokens with `save_design_system`.\n3. The product — settle sections, primary journey, density, real content, and all states before styling; generate or attach real photography with `make_pictures`.\n4. The interface — pick the right point on the Style Dial (Functional to Expressive) for this brief, give each material one job, compose in one go on `$lib/components/ui/` (`bits-ui` + `shadcn-svelte`) and locked `DESIGN-SYSTEM.md` tokens, and verify the running preview.\n5. Fresh first-user review — call `build_ready` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready).";
+    format!("## Design Craft\n{rules}\n\n{pipeline}\n\n{skills}\n\n")
 }
 
 fn agreed_plan_section(plan: &CurrentPlan) -> String {
@@ -637,22 +709,12 @@ mod design_tests {
     }
 
     #[test]
-    fn the_design_wins_over_the_design_guides_list() {
+    fn a_design_is_built_from_the_starters_own_parts_where_it_has_them() {
         let section = design_section("# Design handoff (version 1)", 1, &[], "sveltekit");
-        assert!(section.contains("It wins over the design guide too, its refuse list included"), "{section}");
-    }
-
-    #[test]
-    fn a_sveltekit_or_react_build_of_the_design_is_pointed_at_the_components_guide() {
-        for stack in ["sveltekit", "react"] {
-            let section = design_section("# Design handoff (version 1)", 1, &[], stack);
-            let note = section.find("read_guide components").unwrap_or_else(|| panic!("{stack}: {section}"));
-            assert!(note < section.find("# Design handoff").unwrap(), "before the handoff it explains: {section}");
-        }
-        assert!(design_section("# Design handoff (version 1)", 1, &[], "sveltekit").contains("shadcn-svelte"));
-        assert!(design_section("# Design handoff (version 1)", 1, &[], "react").contains("shadcn/ui"));
-        for stack in ["vue", "astro"] {
-            assert!(!design_section("# Design handoff (version 1)", 1, &[], stack).contains("read_guide components"), "{stack} has no kit");
+        let note = section.find("starter parts listed above").unwrap_or_else(|| panic!("{section}"));
+        assert!(note < section.find("# Design handoff").unwrap(), "before the handoff it explains: {section}");
+        for stack in ["react", "vue", "astro"] {
+            assert!(!design_section("# Design handoff (version 1)", 1, &[], stack).contains("starter parts"), "{stack} has none");
         }
     }
 
@@ -775,5 +837,28 @@ mod brand_kit_tests {
         assert!(brief.contains("## Workspace Brand Kit"), "{brief}");
         assert!(brief.contains("Studio Atlas"), "{brief}");
         assert!(brief.ends_with("\n\n"), "{brief}");
+    }
+}
+
+#[cfg(test)]
+mod craft_brief_tests {
+    use super::*;
+
+    #[test]
+    fn injects_all_seven_core_skills_automatically_without_role_extras_on_simple_app() {
+        let section = craft_section(false, 1, "Kasir toko roti");
+        for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Design System Standard", "# Writing", "# Accessibility", "# Motion"] {
+            assert!(section.contains(heading), "missing {heading}");
+        }
+        assert!(!section.contains("# Product Showcase"));
+        assert!(!section.contains("# Build from Approved Design"));
+    }
+
+    #[test]
+    fn auto_attaches_role_and_showcase_skills_when_context_matches() {
+        let section = craft_section(true, 4, "Landing page profil usaha dengan bento fitur");
+        assert!(section.contains("# Product Showcase"));
+        assert!(section.contains("# Build from Approved Design"));
+        assert!(section.contains("# Design System Standard"));
     }
 }

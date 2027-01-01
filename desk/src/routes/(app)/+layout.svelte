@@ -15,6 +15,7 @@
 		FolderKanban,
 		GanttChart,
 		GitBranch,
+		GraduationCap,
 		Inbox,
 		LayoutDashboard,
 		Library,
@@ -45,6 +46,7 @@
 	} from '@lucide/svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import { PROJECT_STATUS_META } from '$lib/domain/projects';
+	import { learnHref, learnIdFromParam, learnTitle, learnTrail } from '$lib/domain/learn';
 	import type { Project } from '$lib/domain/types';
 	import AgentPanel from '$lib/ui/AgentPanel.svelte';
 	import CommandPalette from '$lib/ui/CommandPalette.svelte';
@@ -95,6 +97,7 @@
 			path.startsWith('/issues') ||
 			path.startsWith('/inbox') ||
 			path.startsWith('/wiki') ||
+			path.startsWith('/learn') ||
 			path.startsWith('/brain') ||
 			path.startsWith('/calendar'),
 	);
@@ -190,6 +193,10 @@
 			if (view === 'saved') return [{ label: 'Chat', href: getPreferredChatHref() }, { label: 'Saved', href: null }];
 			return [{ label: 'Chat', href: '/chat' }];
 		}
+		if (path.startsWith('/learn/')) {
+			const trail = learnTrail(page.data.learnPages ?? [], learnIdFromParam(path.split('/')[2]) ?? 0);
+			return [{ label: 'Learn', href: '/learn' }, ...trail.map((p) => ({ label: learnTitle(p), href: learnHref(p) }))];
+		}
 		if (path.startsWith('/teams/')) {
 			const slug = path.split('/')[2];
 			const tm = pm.teams.find((t) => t.slug.toLowerCase() === slug?.toLowerCase());
@@ -222,6 +229,7 @@
 			['/stats', 'Stats'],
 			['/branches', 'Branches'],
 			['/releases', 'Releases'],
+			['/learn', 'Learn'],
 			['/wiki', 'Team Wiki'],
 			['/brain', 'Source Brain'],
 			['/sora-labs', 'Sora Labs'],
@@ -512,6 +520,9 @@
 				<a href="/releases" title="Releases" class={['flex size-8 items-center justify-center rounded-sm', active('/releases') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
 					<Rocket size={16} strokeWidth={1.75} />
 				</a>
+				<a href="/learn" title="Learn" class={['flex size-8 items-center justify-center rounded-sm', active('/learn') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<GraduationCap size={16} strokeWidth={1.75} />
+				</a>
 				<a href="/wiki" title="Team Wiki (G W)" class={['flex size-8 items-center justify-center rounded-sm', active('/wiki') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
 					<Library size={16} strokeWidth={1.75} />
 				</a>
@@ -739,6 +750,10 @@
 
 				<!-- KNOWLEDGE -->
 				<div class="mt-4 mb-1 px-2.5 font-mono text-label tracking-label text-text-3 uppercase">Knowledge</div>
+				<a href="/learn" class={navRow(active('/learn'))}>
+					<GraduationCap size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Learn</span>
+				</a>
 				<a href="/wiki" class={navRow(active('/wiki'))}>
 					<Library size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
 					<span class="truncate">Team Wiki</span>
@@ -805,10 +820,10 @@
 
 			<!-- Breadcrumbs -->
 			<nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-caption">
-				{#each breadcrumbs as crumb, idx (crumb.label)}
-					{#if idx > 0}<span class="text-text-3">/</span>{/if}
+				{#each breadcrumbs as crumb, idx (idx)}
+					{#if idx > 0}<span class={['text-text-3', active('/learn') && 'max-md:hidden']}>/</span>{/if}
 					{#if crumb.href && idx < breadcrumbs.length - 1}
-						<a href={crumb.href} class="truncate text-text-3 hover:text-text">{crumb.label}</a>
+						<a href={crumb.href} class={['truncate text-text-3 hover:text-text', active('/learn') && 'max-md:hidden']}>{crumb.label}</a>
 					{:else}
 						<span class="truncate font-medium text-text">{crumb.label}</span>
 					{/if}

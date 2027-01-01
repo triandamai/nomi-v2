@@ -133,6 +133,9 @@ fn relay_env(source: DataSource) -> &'static str {
 impl ProjectOps for ServerProjectOps {
     async fn publish(&self, user_id: Uuid, project_id: Uuid, environment: &str, agent: Option<&str>) -> Result<String, String> {
         require_admin(&self.pool, project_id, user_id).await.map_err(message)?;
+        if crate::publish_start::going_on(&self.pool, project_id, environment).await.map_err(|e| e.to_string())?.is_some() {
+            return Err(message(crate::publish_start::already_running()));
+        }
         let data_tables = crate::publish_data::suggested(self, project_id, environment).await.map_err(message)?;
         let brought = if data_tables.is_empty() { String::new() } else { format!(" What they filled in while trying goes live with it: {}. Orders and accounts from trying don't. Say so.", data_tables.join(", ")) };
         let row = match crate::routes::deploy::begin_publish(self, project_id, user_id, environment, agent, &data_tables).await.map_err(message)? {

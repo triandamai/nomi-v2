@@ -438,8 +438,8 @@
 				<div class="ac-picker-wrap">
 					<ModelPicker
 						models={pickerModels}
-						selectedModel={selectedPickerModel}
-						selectedThinking={selectedPickerThinking}
+						bind:selectedModel={() => selectedPickerModel, () => {}}
+						bind:selectedThinking={() => selectedPickerThinking, () => {}}
 						align="start"
 						onSelectModel={(key) => onmodel?.(key)}
 						onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
@@ -451,8 +451,8 @@
 			<div class="ac-picker-wrap">
 				<ModelPicker
 					models={pickerModels}
-					selectedModel={selectedPickerModel}
-					selectedThinking={selectedPickerThinking}
+					bind:selectedModel={() => selectedPickerModel, () => {}}
+					bind:selectedThinking={() => selectedPickerThinking, () => {}}
 					align={layout === 'stacked' ? 'start' : 'end'}
 					onSelectModel={(key) => onmodel?.(key)}
 					onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}

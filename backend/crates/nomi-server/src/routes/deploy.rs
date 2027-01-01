@@ -238,14 +238,22 @@ pub struct BackendSetup {
     pub state: String,
     pub step: Option<String>,
     pub error: Option<String>,
+    /// When the publish being prepared (`state` is `preparing`) was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
 }
 
-/// The production backend of a project with a Relay of its own, when it isn't ready yet.
+/// The publish being prepared, or the project's own production backend while it's made (or when
+/// that failed). One that merely sleeps is woken by the next visit or publish.
 async fn backend_setup(pool: &sqlx::PgPool, project_id: Uuid) -> Result<Option<BackendSetup>, ApiError> {
+    let preparing = crate::publish_start::going_on(pool, project_id, DEFAULT_ENV).await.map_err(internal("failed to check publishes"))?;
+    if preparing.is_some() {
+        return Ok(Some(BackendSetup { state: "preparing".to_string(), step: None, error: None, started_at: preparing }));
+    }
     let stack = crate::project_relays::stack(pool, project_id, DEFAULT_ENV).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(stack
-        .filter(|s| s.state != crate::project_relays::READY)
-        .map(|s| BackendSetup { state: s.state, step: s.step, error: s.error }))
+        .filter(|s| s.state == crate::project_relays::CREATING || s.state == crate::project_relays::FAILED)
+        .map(|s| BackendSetup { state: s.state, step: s.step, error: s.error, started_at: None }))
 }
 
 /// The project's files, as Shipyard gets them (without excluded paths).
@@ -463,7 +471,8 @@ pub async fn publish(
     require_admin(&state.pool, project_id, claims.sub).await?;
     let PublishRequest { environment, data_tables } = body.map(|Json(b)| b).unwrap_or_default();
     let environment = environment.unwrap_or_else(|| DEFAULT_ENV.to_string());
-    let body = match begin_publish(&state, project_id, claims.sub, &environment, None, &data_tables).await? {
+    valid_env(&environment)?;
+    let body = match crate::publish_start::begin_within(&state, project_id, claims.sub, &environment, &data_tables, crate::publish_start::ANSWER_WITHIN).await? {
         Started::Publishing(row) => serde_json::to_value(row).map_err(internal("failed to describe the publish"))?,
         Started::Preparing(message) => json!({ "preparing": true, "message": message }),
         Started::NotSafe(NotReady { check, fixing }) => return Ok((StatusCode::CONFLICT, Json(json!({ "error": "check_failed", "check": check, "fixing": fixing })))),
@@ -472,9 +481,9 @@ pub async fn publish(
 }
 
 /// What starting a publish came to.
-pub(crate) enum Started {
+pub enum Started {
     Publishing(PublishRow),
-    /// The app's own backend is being set up first; the publish follows by itself.
+    /// The app's backend is being made, woken or updated first; the publish follows by itself.
     Preparing(String),
     NotSafe(NotReady),
 }
@@ -523,7 +532,7 @@ pub(crate) async fn start_publish(
     .await
     .map_err(internal("failed to check publishes"))?;
     if running {
-        return Err((StatusCode::CONFLICT, "a publish is already running".to_string()));
+        return Err(crate::publish_start::already_running());
     }
 
     let target = target(state, project_id).await?;
@@ -570,7 +579,11 @@ pub(crate) async fn start_publish(
     let database = manifest::detect_database(&files);
     let on_relay = crate::relay_ops::on_relay(state.pool(), project_id).await.unwrap_or(false);
     let settings_key = state.settings_key();
-    let relay = crate::project_relays::for_request(state.pool(), settings_key.as_ref(), project_id, "production").await?;
+    let relay = if on_relay {
+        crate::project_relays::for_request(state.pool(), settings_key.as_ref(), project_id, "production").await?
+    } else {
+        None
+    };
 
     let configured_hosting = crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await;
     match crate::deploy_interactor::choose_deploy_provider(configured_hosting, &target, database, on_relay) {
@@ -740,6 +753,9 @@ pub(crate) async fn fallback_publish_to_shipyard(
     }
     .map_err(|e| format!("Shipyard publish failed: {e}"))?;
 
+    // The publish and its project move together, so nobody reads one without the other.
+    let unsaved = |e: sqlx::Error| format!("failed to update publish row for Shipyard fallback: {e}");
+    let mut tx = pool.begin().await.map_err(unsaved)?;
     sqlx::query(
         "UPDATE project_publishes \
          SET deploy_provider = 'shipyard', shipyard_publish_id = $2, url = COALESCE($3, url), \
@@ -751,14 +767,15 @@ pub(crate) async fn fallback_publish_to_shipyard(
     .bind(&accepted.url)
     .bind(&manifest)
     .bind(&source_key)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
-    .map_err(|e| format!("failed to update publish row for Shipyard fallback: {e}"))?;
-
-    let _ = sqlx::query("UPDATE projects SET deploy_provider = 'shipyard' WHERE id = $1")
+    .map_err(unsaved)?;
+    sqlx::query("UPDATE projects SET deploy_provider = 'shipyard' WHERE id = $1")
         .bind(project_id)
-        .execute(pool)
-        .await;
+        .execute(&mut *tx)
+        .await
+        .map_err(unsaved)?;
+    tx.commit().await.map_err(unsaved)?;
 
     crate::project_events::changed(project_id, "publish.updated");
     Ok(())
@@ -1303,6 +1320,9 @@ pub async fn delete_project(
                 Err(e) => tracing::warn!(error = %e, %project_id, "couldn't delete project from shared development Relay"),
             }
         }
+    }
+    if let Err(error) = crate::shared_production_relay::forget(&state.pool, &state.http_client, &state.settings_key, project_id).await {
+        tracing::warn!(%error, %project_id, "couldn't delete a project from the shared production Relay");
     }
     for prefix in [
         project_id.to_string(),

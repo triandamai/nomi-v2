@@ -228,3 +228,22 @@ async fn a_personal_workspace_isnt_named(pool: PgPool) {
     let (_, apps) = request(router, "GET", "/api/showcase", None, None).await;
     assert_eq!(apps[0]["team"], Value::Null);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_showcase_names_the_persons_public_profile(pool: PgPool) {
+    let shipyard = MockServer::start().await;
+    let router = build_router(test_state(pool.clone(), &shipyard));
+    let owner = register(router.clone(), "ana@example.com", json!({ "mode": "create", "name": "Acme Studio" })).await;
+    let project = new_project(router.clone(), &owner).await;
+    sqlx::query(
+        "INSERT INTO user_profiles (user_id, username) SELECT user_id, 'ana_k' FROM projects WHERE id = $1 \
+         ON CONFLICT (user_id) DO UPDATE SET username = 'ana_k'",
+    )
+    .bind(project)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, body) = request(router, "GET", &format!("/api/projects/{project}/showcase"), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["profile_url"], "nomi.build/@ana_k");
+}

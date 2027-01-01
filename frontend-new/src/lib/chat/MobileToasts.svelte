@@ -6,6 +6,7 @@
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { raise, topLayer } from '$lib/ds/overlays/topLayer';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
+	import { toastPlace } from './toastPlace.svelte';
 
 	type Props = {
 		theme?: 'light' | 'dark' | 'system';
@@ -20,14 +21,6 @@
 				? 'light'
 				: 'dark',
 	);
-
-	const ERROR_MS = 10_000;
-
-	$effect(() => {
-		const errors = toasts.items.filter((toast) => toast.kind === 'error');
-		const timers = errors.map((toast) => setTimeout(() => toasts.dismiss(toast.id), ERROR_MS));
-		return () => timers.forEach(clearTimeout);
-	});
 
 	let region = $state<HTMLElement>();
 	$effect(() => {
@@ -44,6 +37,8 @@
 		data-theme={resolvedTheme}
 		aria-label={m.toast_region()}
 		class="mt-region"
+		style:top={toastPlace.bottom === null ? undefined : 'auto'}
+		style:bottom={toastPlace.bottom === null ? undefined : `${toastPlace.bottom}px`}
 	>
 		{#each toasts.items as toast (toast.id)}
 			{@const glyph = toast.icon ?? (toast.kind === 'success' ? Check : toast.kind === 'error' ? CircleAlert : Info)}

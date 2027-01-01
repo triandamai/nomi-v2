@@ -15,8 +15,16 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 ## Acceptance
 - Unified v4 layout on `$lib/ui/shells/AppShell.svelte`: `54px` primary spine + `256px` workspace sidebar + resizable Chat Pane (`270–620px` via keyboard-operable `role="separator"`) + unified inline Workspace Stage (no legacy `40px` tool rail and no floating scrim drawers).
 - Each prompt produces a new version (`vN`) with a short summary in `MilestoneCard` and a confirmation `Toast`.
+- A failed turn or a refused model switch says so in a short `Toast` with the next step and a dismiss button. It leaves on its own after 10 seconds, and on a phone it sits just above the composer.
+- `Deployments` lists every publish from the moment it starts, also while the app's own database and backend are still being set up. One that stops there stays in the list as failed, with the reason in plain words and the details in its log.
 - The live preview runs the real app inside `PreviewStage` with desktop/phone frame switching and collapsed-by-default `BuildConsole`.
+- The preview's address bar shows the page on screen and can be edited: type a path and press Enter to open it, Escape to leave it as it was. It follows the app as it moves, but never over what is being typed.
+- Code in chat and in the Code view is coloured in the browser as it comes on screen; the words are readable before the colours arrive.
+- Apps run in the project's sandbox only, never in the person's browser. Opening a project whose sandbox is asleep or not made yet wakes it at once and says **Creating environment** or **Continuing environment**; Koda runs every command there.
 - On mobile (`390×844` / `320px`), a 2-row `PreviewBar` hosts a `Chat | Stage` toggle and opens all tools from a bottom sheet.
+- On mobile, the preview fills the screen edge to edge with square corners. The composer and the Edit, Select, Draw and Comment tools stay hidden behind a floating pencil; tapping it brings them back, and Done puts them away.
+- On mobile, reload, the page address and the desktop/phone buttons share one row, with no status word.
+- On mobile, teammates show as initial bubbles beside the `Chat | Stage` toggle (two, then `+N`); tapping them opens the people sheet with Follow.
 
 ## Happy path
 1. Open an app in `/(app)/projects/[id]` inside `AppShell.svelte`.
@@ -29,8 +37,8 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 | State | Behaviour |
 |---|---|
 | **Empty** | Brand-new app before the first build shows `StateBanner` (`empty`) in the Workspace Stage with a bare live Koda mascot (`idle`), plain title ("Nothing built yet"), and guidance ("Describe what you want to build in chat and Koda will assemble your live preview.") with a single action focusing the composer. |
-| **Loading** | While Koda works on a prompt, `ThinkingTimeline` streams live steps inside the Chat Pane while the previous preview remains interactive. While the sandbox boots (`waking` or first build), the stage shows `StateBanner` (`loading`) with calm `Skeleton` placeholders and plain status ("Starting your preview…") without blocking the composer. |
-| **Error** | Build failure, unreachable sandbox, or crashed preview renders `StateBanner` (`error`) on the stage (and `RunStateCard` `failed` in chat when a turn fails) in plain human language — zero raw HTTP status numbers, backend codes, or stack traces — offering **Ask Koda to fix** and **Restart preview** while preserving the user's draft prompt and keeping `BuildConsole` one tap away. |
+| **Loading** | While Koda works on a prompt, `ThinkingTimeline` streams live steps inside the Chat Pane while the previous preview remains interactive. While the sandbox boots (`waking` or first build), the stage shows `StateBanner` (`loading`) with calm `Skeleton` placeholders and plain status ("Creating environment" for a new sandbox, "Continuing environment" for one that was asleep, then "Starting the app") without blocking the composer. The page asks again every 5 seconds while it waits. After 2 minutes with nothing new it moves to **Error**, says it is taking longer than usual, offers **Start again**, and still shows the app if it comes up. |
+| **Error** | Build failure, unreachable sandbox, crashed preview, or an environment that can't be started right now renders `StateBanner` (`error`) on the stage (and `RunStateCard` `failed` in chat when a turn fails) in plain human language — zero raw HTTP status numbers, backend codes, or stack traces — offering **Ask Koda to fix** and **Restart preview** while preserving the user's draft prompt and keeping `BuildConsole` one tap away. |
 | **Populated** | `AppShell.svelte` (`54px` spine + `256px` sidebar) frames the resizable Chat Pane beside the unified inline Workspace Stage (`PreviewBar`, live sandboxed app preview with desktop/phone toggle, `MilestoneCard` snapshots with `tabular-nums`, and collapsed-by-default `BuildConsole` dock). |
 | **Mobile** | Compact 2-row `PreviewBar` (`>=44px` touch targets, `< Back`, project status, Tools bottom-sheet trigger, emerald `Publish`, and `Chat | Stage` toggle); one pane visible at a time inside `100dvh` with safe-area padding, `>=16px` composer input, and zero horizontal overflow at `390×844` and `320px`. |
 
@@ -66,7 +74,7 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 
 ## Backend boundary
 - Preview lifecycle reads real `SandboxStatus.phase` (`idle | waking | running | stopping | stopped | error`) and `preview_ready` from `GET /api/projects/:id/sandbox`, keeps the sandbox awake via `GET /api/projects/:id/runtime?runtime=sandbox`, and restarts via `POST /api/projects/:id/sandbox/start|stop`.
-- A private workspace's preview is framed from a host of its own (`ws-proxy/preview-host.js`), live reload included. If the workspace stopped, that host says it is waking up and opens the app when it is ready; expired links, lost access and an app that doesn't answer each get a plain sentence and the next step.
+- A private workspace's preview is framed from a host of its own (`ws-proxy/preview-host.js`), live reload included. If the workspace stopped, that host says it is waking up and opens the app when it is ready; expired links, lost access and an app that doesn't answer each get a plain sentence and the next step. An app that doesn't answer is looked at right away and started again, and the preview reloads once it is back.
 - Static projects render through signed `/projects/[id]/preview/~<grant>/` without starting a container sandbox.
 
 ## Verification

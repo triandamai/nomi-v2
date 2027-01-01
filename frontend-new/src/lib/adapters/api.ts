@@ -166,7 +166,7 @@ export type MessageVersion = {
 export type ThinkingLevel = 'low' | 'medium' | 'high' | 'max';
 
 /** One model a chat can use. `key` is `admin:<id>` or `conn:<connection>:<model>`. */
-export type ModelOption = { key: string; label: string; model_id: string; free: boolean; enabled: boolean; /** What it's good at (`vision`: it can see images), where the backend says. */ capabilities?: string[]; /** How much it reads, in tokens, where known. */ context?: number | null };
+export type ModelOption = { key: string; label: string; model_id: string; free: boolean; enabled: boolean; /** The plan leaves it out: the backend refuses it. */ locked?: boolean; /** What it's good at (`vision`: it can see images), where the backend says. */ capabilities?: string[]; /** How much it reads, in tokens, where known. */ context?: number | null };
 
 /** `GET /api/llm/model-options`: models grouped by who pays, Nomi's credits (`nomi`) or the
  * person's own key (`connection`). */
@@ -651,7 +651,8 @@ export type DeployOverview = {
 	role: string;
 	url: string | null;
 	publishes: PublishRow[];
-	backend_setup: { message?: string } | null;
+	/** The app's backend being made, or a publish being prepared (`state: 'preparing'`), before the publish has a row. */
+	backend_setup: { message?: string; state?: string; started_at?: string | null } | null;
 	unpublished_changes: number | null;
 };
 
@@ -662,6 +663,7 @@ export type DeployOverview = {
 export type SandboxStatus = {
 	runtime: string;
 	available: boolean;
+	unavailable_reason?: 'disabled' | 'rollout' | 'allowance_exceeded' | 'cooling_down' | null;
 	state: string;
 	phase: 'idle' | 'waking' | 'running' | 'stopping' | 'stopped' | 'error';
 	preview_url: string | null;
@@ -849,6 +851,7 @@ export type ProjectMediaList = {
 	items: ProjectMediaItem[];
 	total_bytes: number;
 	count: number;
+	max_file_bytes?: number;
 };
 
 export type EmailDnsRecord = { record_type: string; host: string; value: string };

@@ -10,6 +10,7 @@ pub mod projects;
 pub mod queue;
 pub mod routing;
 
+use nomi_agent_core::turn_problems;
 pub use nomi_agent_core::TurnError;
 
 use std::sync::Arc;
@@ -272,7 +273,7 @@ pub async fn process_turn(
             Err(TurnError::HandedOver)
         }
         Err(err) => {
-            tracing::error!(%session_id, %turn_job_id, error = %err, "turn job execution failed");
+            tracing::error!(%session_id, %turn_job_id, %user_id, model = provider.model_label().as_deref().unwrap_or("unknown"), error = %err, "turn job execution failed");
             record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             // Best-effort: an MQTT publish failure never changes the turn's outcome.
             let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
@@ -740,10 +741,23 @@ async fn follow_hand_offs(
         let target = if hand_offs < MAX_HAND_OFFS { resolve_agent(conn, ctx.registry, ctx.catalog, &target_agent).await } else { None };
         let Some(target) = target else {
             let locale = nomi_agent_core::chat_locale(conn, ctx.user_id, session_id).await;
-            let ack = nomi_agent_core::delegation::create_delegation(conn, mqtt, session_id, agent.agent_type().as_ref(), &target_agent, &task, ctx.user_id)
-                .await
-                .map(|_| locale.tf("turn.handed_off", &[("agent", &capitalize(&target_agent))]))
-                .unwrap_or_else(|_| locale.t("engine.no_answer"));
+            let handed = nomi_agent_core::delegation::create_delegation(conn, mqtt, session_id, agent.agent_type().as_ref(), &target_agent, &task, ctx.user_id).await;
+            let ack = match handed {
+                Ok(_) => locale.tf("turn.handed_off", &[("agent", &capitalize(&target_agent))]),
+                Err(why) => {
+                    let agent_type = agent.agent_type();
+                    let problem = turn_problems::Problem {
+                        session_id,
+                        turn_job_id,
+                        agent_type: agent_type.as_ref(),
+                        model: None,
+                        kind: turn_problems::Kind::HandOff,
+                        detail: format!("Passing the work to {target_agent} failed: {why}"),
+                    };
+                    turn_problems::record(conn, problem).await;
+                    locale.t("engine.no_answer")
+                }
+            };
             outcome = nomi_agent_core::LoopOutcome::Reply { text: ack, memory_ids_used: vec![], input_tokens: 0, output_tokens: 0 };
             break;
         };
@@ -987,6 +1001,7 @@ pub async fn resume_paused_turn_with(
             Ok(TurnOutcome { session_id, reply, message_id: resumed_message_id })
         }
         Err(err) => {
+            tracing::error!(%session_id, %message_id, model = provider.model_label().as_deref().unwrap_or("unknown"), error = %err, "resumed turn failed");
             close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
             record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             let retry = nomi_agent_core::content_block::RetryTarget::LastMessage;

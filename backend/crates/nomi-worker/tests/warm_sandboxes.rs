@@ -67,10 +67,14 @@ struct Machines {
 
 impl Machines {
     fn new(pool: PgPool, warm_min: u32) -> Machines {
+        Machines::with(pool, config(warm_min))
+    }
+
+    fn with(pool: PgPool, config: SandboxConfig) -> Machines {
         std::env::set_var("NEW_PROJECT_BUILD_ORDER", "build_first");
         let provider = Arc::new(FakeProvider::new());
         let steps = Arc::new(Steps::default());
-        let manager = Arc::new(SandboxManager::new(provider.clone(), steps.clone(), pool.clone(), config(warm_min)));
+        let manager = Arc::new(SandboxManager::new(provider.clone(), steps.clone(), pool.clone(), config));
         let worker = SandboxWorker::new(pool.clone(), manager, 600).with_lanes(4).with_reaper_mode(ReaperMode::Delete);
         Machines { app: App::new(pool.clone()), pool, provider, steps, worker }
     }
@@ -106,6 +110,28 @@ async fn a_ready_made_sandbox_sleeps_with_the_starter_installed(pool: PgPool) {
     let at = |what: &str| calls.iter().position(|call| call.contains(what)).unwrap_or_else(|| panic!("{what}: {calls:?}"));
     assert!(at("upload_archive") < at("npm install") && at("npm install") < at("stop "));
     assert_eq!(machines.worker.keep_warm().await, 0, "enough are waiting");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn making_some_ahead_leaves_starts_for_projects(pool: PgPool) {
+    let machines = Machines::with(pool, SandboxConfig { starts_per_hour: 4, ..config(4) });
+    machines.worker.keep_warm().await;
+    assert_eq!(machines.created().len(), 2, "half of the hour's starts stay free");
+    machines.worker.keep_warm().await;
+    assert_eq!(machines.created().len(), 2, "trying again uses none of them");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn keeping_none_makes_none_and_throws_the_waiting_ones_away(pool: PgPool) {
+    let some = Machines::new(pool.clone(), 1);
+    assert_eq!(some.worker.keep_warm().await, 1);
+    let none = Machines::new(pool, 0);
+    for name in ["ana", "budi", "citra", "dewi"] {
+        none.opened(name).await;
+    }
+    assert_eq!(none.worker.keep_warm().await, 0);
+    assert!(none.ready().await.is_empty());
+    assert!(none.created().is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations")]

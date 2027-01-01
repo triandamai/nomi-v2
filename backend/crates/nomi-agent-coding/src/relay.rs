@@ -47,6 +47,11 @@ fn is_function_source(path: &str) -> bool {
     path.starts_with(FUNCTIONS_DIR) && FUNCTION_SOURCE_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
 }
 
+/// Whether saving `path` also changes the project's backend.
+pub(crate) fn is_backend_file(path: &str) -> bool {
+    is_migration(path) || path == BACKEND_JSON_PATH || is_function_source(path)
+}
+
 /// The paths a file tool's input touches.
 fn touched_paths(input: &Value) -> Vec<String> {
     let single = input.get("path").and_then(Value::as_str).map(str::to_string);

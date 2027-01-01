@@ -15,7 +15,7 @@ use crate::prompts::{BUILDER_WRITES_NO_PLAN, PLAN_MODE_CHANGES_NOTHING, PLAN_MOD
 use crate::tool_catalog::ToolCatalog;
 use crate::tools::ToolSwitches;
 
-const READS_THE_PROJECT: [&str; 3] = ["list_files", "read_file", "search_files"];
+const READS_THE_PROJECT: [&str; 4] = ["list_files", "list_project_media", "read_file", "search_files"];
 
 const PLAN_TOOLS: [&str; 9] = [
     COMPLETE_TASK_TOOL_NAME,

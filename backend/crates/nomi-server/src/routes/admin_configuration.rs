@@ -18,6 +18,7 @@ use nomi_settings::config::{self, ConfigError, FieldView, SectionDef};
 use crate::app::AppState;
 use crate::routes::admin_access::require_admin_owned;
 use crate::routes::deploy::ApiError;
+use crate::sandbox_check::{self, Reason, Step};
 
 const AREA: &str = "configuration";
 
@@ -141,6 +142,15 @@ pub async fn save(
         });
     }
 
+    if def.name == config::SANDBOX.name || def.name == config::HOSTING.name || def.name == config::RELAY.name {
+        let pool = state.pool.clone();
+        let http = state.http_client.clone();
+        let key = state.settings_key;
+        tokio::spawn(async move {
+            crate::relay_backend::refresh_shared_dev_origins(&pool, &http, Some(&key)).await;
+        });
+    }
+
     Ok(Json(section_view(&state, def).await?))
 }
 
@@ -226,6 +236,29 @@ pub async fn provision_shared_dev_relay(
         .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "Shipyard isn't configured on this Nomi.".to_string()))?;
     let view = crate::shared_dev_relay::start_provision(state.pool.clone(), state.http_client.clone(), shipyard, state.settings_key, claims.sub).await?;
     tracing::info!(user = %claims.sub, state = %view.state, "shared development Relay provisioning triggered");
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
+/// `GET /api/admin/configuration/relay/production`: how the Relay that published apps share at
+/// Google Cloud stands.
+pub async fn get_shared_production_relay(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<Json<crate::shared_production_relay::AdminView>, ApiError> {
+    require_admin_owned(&claims, AREA, VIEW)?;
+    let view = crate::shared_production_relay::admin_view(&state.pool, &state.settings_key).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(view))
+}
+
+/// `POST /api/admin/configuration/relay/production/provision`: sets it up, or updates it, in the
+/// background.
+pub async fn provision_shared_production_relay(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<(StatusCode, Json<crate::shared_production_relay::AdminView>), ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let view = crate::shared_production_relay::start_provision(state.pool.clone(), state.http_client.clone(), state.settings_key, claims.sub).await?;
+    tracing::info!(user = %claims.sub, state = %view.state, "shared production Relay setup triggered");
     Ok((StatusCode::ACCEPTED, Json(view)))
 }
 
@@ -329,6 +362,76 @@ pub async fn test_hosting(
             }
         }
     }
+}
+
+#[derive(Serialize)]
+pub struct TestSandboxResponse {
+    pub success: bool,
+    pub message: String,
+    pub provider: String,
+    pub step: Option<Step>,
+    pub reason: Option<Reason>,
+    /// What the provider or the command answered, without its codes.
+    pub said: Option<String>,
+    /// Fields to fill in before it can be tested.
+    pub missing: Vec<&'static str>,
+    /// The test sandbox, when it could not be deleted.
+    pub left_behind: Option<String>,
+}
+
+/// `POST /api/admin/configuration/sandbox/test`: makes a real sandbox with the provided or saved
+/// values, uses it and deletes it. It costs money at the provider, so it takes `manage`.
+pub async fn test_sandbox(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<TestStorageRequest>,
+) -> Result<Json<TestSandboxResponse>, ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let read = |def| config::load(&state.pool, Some(&state.settings_key), def);
+    let unreadable = |e: sqlx::Error| (StatusCode::INTERNAL_SERVER_ERROR, format!("couldn't read the sandbox configuration: {e}"));
+    let saved = read(&config::SANDBOX).await.map_err(unreadable)?.with_env(env);
+    let shared = read(&config::SUMOPOD).await.map_err(unreadable)?.with_env(env);
+    let section = config::Section::from_pairs(config::SANDBOX.fields.iter().filter_map(|field| {
+        let typed = req.values.get(field.name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        typed.or_else(|| saved.get(field.name)).map(|value| (field.name, value))
+    }));
+    let provider_name = config::sandbox_provider(&section).to_string();
+    let cfg = match crate::configuration::sandbox_to_test(&section, &shared) {
+        Ok(cfg) => cfg,
+        Err(missing) => {
+            return Ok(Json(TestSandboxResponse {
+                success: false,
+                message: "Some settings are still empty.".to_string(),
+                provider: provider_name,
+                step: None,
+                reason: Some(Reason::NotSetUp),
+                said: None,
+                missing,
+                left_behind: None,
+            }))
+        }
+    };
+    tracing::info!(user = %claims.sub, provider = %provider_name, "sandbox test: started");
+    // On its own task, so a closed tab can't stop it before the sandbox is deleted.
+    let outcome = tokio::spawn(async move {
+        let provider = crate::configuration::build_sandbox_provider(&cfg, &state.http_client);
+        sandbox_check::run(&state.pool, provider.as_ref(), &cfg).await
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("the sandbox test stopped: {e}")))?;
+    let success = outcome.failure.is_none();
+    tracing::info!(provider = %provider_name, success, failure = ?outcome.failure, left_behind = ?outcome.left_behind, "sandbox test: finished");
+    let (step, reason, said) = outcome.failure.map_or((None, None, None), |f| (Some(f.step), Some(f.reason), f.said));
+    Ok(Json(TestSandboxResponse {
+        success,
+        message: if success { "The test sandbox worked." } else { "The test sandbox didn't work." }.to_string(),
+        provider: provider_name,
+        step,
+        reason,
+        said,
+        missing: Vec::new(),
+        left_behind: outcome.left_behind.map(|id| id.0),
+    }))
 }
 
 /// `GET /api/admin/configuration/build_runner/shipyard`: status of the Shipyard sandbox build

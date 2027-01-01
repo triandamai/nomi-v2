@@ -359,7 +359,7 @@ async fn publishes_renames_rolls_back_syncs_secrets_and_deletes_app_on_cloudflar
             "values": {
                 "primary": "shipyard",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "shipyard_enabled": "on",
                 "shipyard_builder_url": builder_server.uri(),
                 "shipyard_builder_key": "builder-key-xyz",
@@ -908,7 +908,7 @@ async fn cloudflare_publish_falls_back_to_shipyard_integration_when_build_runner
             "values": {
                 "primary": "fly",
                 "boat_enabled": "off",
-                "nirvana_enabled": "off",
+               
                 "fly_enabled": "on",
                 "shipyard_enabled": "on"
             }
@@ -918,6 +918,14 @@ async fn cloudflare_publish_falls_back_to_shipyard_integration_when_build_runner
     assert_eq!(st, StatusCode::OK);
 
     let project_id = seed_sveltekit_project(&state, admin_id).await;
+    // A slow write of the project's provider: the publish must not say it moved before the project does.
+    sqlx::raw_sql(
+        "CREATE FUNCTION slow_provider() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$; \
+         CREATE TRIGGER slow_provider BEFORE UPDATE ON projects FOR EACH ROW WHEN (NEW.deploy_provider = 'shipyard') EXECUTE FUNCTION slow_provider()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let (st, created) = request(
         router.clone(),

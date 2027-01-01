@@ -8,6 +8,7 @@ import '$lib/ui/tokens.css';
 
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
 const invalidated = vi.hoisted(() => [] as unknown[]);
+const projectFeeds = vi.hoisted(() => new Set<(event: string) => void>());
 
 const mockLiveState = vi.hoisted(() => ({
 	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
@@ -48,8 +49,9 @@ vi.mock('$lib/projects/live.svelte', () => {
 		point() {}
 		sendFocus() {}
 		requestFollowSync() {}
-		onDeployChange() {
-			return () => {};
+		onDeployChange(listener: (event: string) => void) {
+			projectFeeds.add(listener);
+			return () => projectFeeds.delete(listener);
 		}
 		onSandboxChange() {
 			return () => {};
@@ -426,17 +428,20 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('separator', { name: 'Resize chat' })).toBeVisible();
 		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		const consoleBar = () => container.querySelector('.ws-console-dock .bc-bar') as HTMLButtonElement | null;
+		const consoleTool = page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: /^Console/ });
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('false');
+		await userEvent.click(consoleBar()!);
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await tick();
-		const consoleBtn = container.querySelector('.bc-bar') as HTMLButtonElement | null;
-		expect(consoleBtn).not.toBeNull();
-		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('false');
-		await userEvent.click(consoleBtn!);
-		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('true');
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
 		await page.getByRole('radio', { name: 'Preview' }).click();
 		await tick();
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('true');
+		await consoleTool.click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toHaveAttribute('aria-checked', 'true');
+		expect(consoleBar()?.getAttribute('aria-expanded')).toBe('false');
 
 		const presenceBtn = page.getByRole('button', { name: 'People here: Sari Wulandari' });
 		await expect.element(presenceBtn).toBeVisible();
@@ -633,6 +638,71 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
+	it.each([
+		[390, 1, ['SW']],
+		[320, 1, ['SW']],
+		[390, 3, ['SW', 'BS', '+1']],
+		[361, 3, ['SW', 'BS', '+1']],
+		[320, 3, ['SW', 'BS', '+1']],
+	])('shows teammates as initials beside Chat and Preview, not as a row of their own (%i, %i here)', async (width, count, shown) => {
+		await page.viewport(width, 844);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'preview' as const, path: null },
+			{ user_id: 'u3', name: 'Budi Santoso', view: 'code' as const, path: null },
+			{ user_id: 'u4', name: 'Citra Lestari', view: 'preview' as const, path: null },
+		].slice(0, count);
+		setupFetch();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true }) } });
+		const here = page.getByRole('button', { name: /^People here: Sari Wulandari/ });
+		await expect.element(here).toBeVisible();
+		await expect.element(page.getByText(/is here|are here/)).not.toBeInTheDocument();
+		expect([...here.element().children].map((bubble) => bubble.textContent?.trim())).toEqual(shown);
+
+		const bubbles = [...here.element().children].map((bubble) => bubble.getBoundingClientRect());
+		bubbles.slice(1).forEach((bubble, n) => expect(bubble.left, 'no bubble covers the initials before it').toBeGreaterThanOrEqual(bubbles[n].right));
+
+		const box = here.element().getBoundingClientRect();
+		const row = page.getByRole('radiogroup', { name: 'Chat or preview' }).element();
+		const switcher = row.getBoundingClientRect();
+		expect(box.top + box.height / 2).toBeCloseTo(switcher.top + switcher.height / 2, 0);
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+		for (const tab of row.querySelectorAll('button')) expect(tab.scrollWidth, tab.textContent ?? '').toBeLessThanOrEqual(tab.clientWidth);
+		for (const tab of row.querySelectorAll('button')) {
+			const words = document.createRange();
+			words.selectNodeContents(tab);
+			expect(tab.clientWidth - words.getBoundingClientRect().width, `room around ${tab.textContent}`).toBeGreaterThanOrEqual(8);
+		}
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+
+		await here.click();
+		await expect.element(page.getByRole('button', { name: 'Follow Sari Wulandari' })).toBeVisible();
+	});
+
+	it.each([390, 320])('says a turn failed in a short toast above the composer on a %ipx phone, with a way out', async (width) => {
+		await page.viewport(width, 844);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true, theme: 'light' }) } });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+
+		chatFeeds.at(-1)!.event({
+			kind: 'TurnFailed',
+			turn_job_id: 't1',
+			error: "I couldn't reply because your AI provider account is out of credits for this request. Add credits or raise the API key's limit with your provider, then send your message again.",
+		});
+
+		const stack = container.querySelector('.nv-toast-stack')!;
+		await expect.element(page.getByText('Out of credits', { exact: true })).toBeVisible();
+		expect(stack.textContent).not.toContain('raise the API key');
+		const dock = container.querySelector('[data-chat-dock]')!;
+		await expect.poll(() => Math.round(dock.getBoundingClientRect().top - stack.getBoundingClientRect().bottom)).toBe(8);
+		expect(stack.getBoundingClientRect().height).toBeLessThanOrEqual(80);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+		await expect.element(page.getByRole('button', { name: 'Choose a model' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+		await expect.element(page.getByText('Out of credits', { exact: true })).not.toBeInTheDocument();
+	});
+
 	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
@@ -682,6 +752,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		const cardEl = scaledFrame.parentElement?.parentElement as HTMLElement;
 		expect(Math.round(cardEl.getBoundingClientRect().height)).toBe(240);
 
+		await page.getByRole('button', { name: 'Preview tools' }).click();
 		const askBar = page.getByRole('button', { name: 'Ask Koda for a change…' });
 		expect(askBar.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 		await askBar.click();
@@ -714,7 +785,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('stage');
 	});
 
-	it('renders empty state, ?run=device reload link, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
+	it('renders empty state, no way to run it in the browser, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
 		const { container } = await render(WorkspacePage, {
@@ -733,9 +804,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByText('Nothing to preview yet')).toBeVisible();
 		expect(container.querySelectorAll('button[aria-label^="Publish"]').length).toBe(0);
 		expect(Array.from(container.querySelectorAll('button')).filter((b) => /^Publish/.test(b.textContent?.trim() ?? '')).length).toBe(0);
-		const deviceAnchor = container.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement | null;
-		expect(deviceAnchor).not.toBeNull();
-		expect(deviceAnchor?.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect(container.querySelector('a[href*="run=device"]')).toBeNull();
 		expect(container.textContent).not.toMatch(/\b[45]\d{2}\s*·|\bERR_[A-Z0-9_]+/);
 	});
 
@@ -973,7 +1042,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await userEvent.keyboard('{Escape}');
 		expect(appCard?.getAttribute('aria-expanded')).toBe('false');
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(container.querySelector('.ws-console-dock')).not.toBeNull();
 		await page.getByRole('radio', { name: 'Code' }).click();
 		await tick();
 		const consoleDockWrap = container.querySelector('.ws-console-dock') as HTMLElement;
@@ -1085,6 +1154,52 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(invalidated).toContain('app:workspace-project');
 	});
 
+	const tellPage = (event: string) => projectFeeds.forEach((listener) => listener(event));
+
+	it('loads the project again when someone else changes it, once for a burst of changes', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		projectFeeds.clear();
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ hasDesign: true }) } });
+		await vi.waitFor(() => expect(projectFeeds.size).toBe(1));
+		invalidated.length = 0;
+
+		tellPage('');
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(invalidated).toEqual([]);
+
+		tellPage('design.changed');
+		tellPage('design.approved');
+		await vi.waitFor(() => expect(invalidated).toEqual(['app:workspace-project']));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(invalidated).toHaveLength(1);
+
+		tellPage('');
+		await vi.waitFor(() => expect(invalidated).toHaveLength(2));
+	});
+
+	it('says who approved the design, to everyone but them', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const show = vi.spyOn(toasts, 'show');
+		onTestFinished(() => show.mockRestore());
+		const said = () => show.mock.calls.map(([toast]) => toast.title);
+		const data = makeData({ hasDesign: true });
+		const approvedBy = (user_id: string, created_at: string) => ({ ...data, design: { ...data.design!, approval: { version: 2, note: null, user_id, created_at } } }) as WorkspaceData;
+		const [me, other] = [data.people!.me, data.people!.people.find((one) => one.user_id !== data.people!.me)!];
+
+		const { rerender } = await render(WorkspacePage, { target: mountTarget(), props: { data: approvedBy(other.user_id, '2026-12-27T01:00:00Z') } });
+		await tick();
+		expect(said()).not.toContain(`${other.name} approved version 2 of the design`);
+
+		await rerender({ data: approvedBy(me, '2026-12-27T02:00:00Z') });
+		await tick();
+		expect(said().filter((title) => title.includes('approved version'))).toEqual([]);
+
+		await rerender({ data: approvedBy(other.user_id, '2026-12-27T03:00:00Z') });
+		await vi.waitFor(() => expect(said()).toContain(`${other.name} approved version 2 of the design`));
+	});
+
 	it('shows the app by itself once its first version is ready, also when Sora’s looks were open', async () => {
 		await page.viewport(1280, 800);
 		setupFetch();
@@ -1108,15 +1223,287 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('radio', { name: 'Code' })).toBeChecked();
 	});
 
-	it('says on a phone where the app can be seen when only a computer can run it', async () => {
+	it.each([
+		['phone', 390, 844],
+		['computer', 1280, 800],
+	] as const)('says the environment can’t start and offers to try again when no sandbox can be used (%s)', async (kind, width, height) => {
+		await page.viewport(width, height);
+		setupFetch();
+		const data = makeData({ phone: kind === 'phone', preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, status: 'ready', stack: 'sveltekit' }, sandboxState: 'disabled' } as unknown as WorkspaceData } });
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByText('The environment can’t start right now.', { exact: false })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start again' })).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
+		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
+	});
+
+	it('probes and wakes the sandbox on a phone when the initial server sandbox check failed transiently', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
-		const data = makeData({ phone: true, preview: null, liveUrl: null });
-		const target = mountTarget();
-		await render(WorkspacePage, { target, props: { data: { ...data, project: { ...data.project, status: 'ready', stack: 'sveltekit' } } as unknown as WorkspaceData } });
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string }[] = [];
+		let started = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: true,
+						state: started ? 'starting' : 'stopped',
+						phase: started ? 'waking' : 'stopped',
+						preview_url: null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				started = true;
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: {
+					...data,
+					sandboxState: 'retry',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
 		await page.getByRole('radio', { name: 'Preview' }).click();
-		await expect.element(page.getByText('Open it on a computer')).toBeVisible();
+		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.includes('/sandbox/start'))).toBe(true));
+		expect(document.body.textContent).not.toContain('Open it on a computer');
+	});
+
+	it('keeps the sandbox it already woke when the rest of a new project arrives', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		let arrived = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.endsWith('/sandbox/status')) {
+				if (arrived) return new Promise<Response>(() => undefined);
+				return new Response(JSON.stringify({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'https://p1-preview.nomi.test/', error: null }), { status: 200 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		let arrive!: (extras: object) => void;
+		const extras = new Promise<object>((resolve) => (arrive = resolve));
+		await render(WorkspacePage, {
+			target,
+			props: { data: { ...data, sandboxState: 'retry', extras, project: { ...data.project, version: 0, status: 'building', stack: 'sveltekit' } } as unknown as WorkspaceData },
+		});
+		const preview = () => target.querySelector('iframe[src^="https://p1-preview.nomi.test"]');
+		await vi.waitFor(() => expect(preview()).not.toBeNull());
+		const shown = preview();
+		arrived = true;
+		arrive({ secrets: null });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(preview()).toBe(shown);
+	});
+
+	it('keeps a new project’s open panel, and what is typed in it, while the project reloads', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const person = { user_id: 'u1', name: 'Raka', project_role: 'admin', is_owner: true };
+		const people = { access: 'org', my_role: 'admin', me: 'u1', people: [person] };
+		const base = makeData({ preview: null, liveUrl: null, sandbox: false });
+		const reading = (extras: Promise<object>, id = 'p1') =>
+			({ ...base, people: null, secrets: null, extras, project: { ...base.project, id, version: 0, status: 'building' } }) as unknown as WorkspaceData;
+		const target = mountTarget();
+		const view = await render(WorkspacePage, { target, props: { data: reading(Promise.resolve({ people })) } });
+		await vi.waitFor(() => expect(target.textContent).toContain('Team & Access'));
+		[...target.querySelectorAll<HTMLButtonElement>('button')].find((one) => one.textContent?.includes('Team & Access'))!.click();
+		const email = () => target.querySelector<HTMLInputElement>('input[type="email"]');
+		await vi.waitFor(() => expect(email()).not.toBeNull());
+		const typing = email()!;
+		typing.value = 'budi@kopi.id';
+		typing.dispatchEvent(new Event('input', { bubbles: true }));
+
+		let arrive!: (extras: object) => void;
+		await view.rerender({ data: reading(new Promise((resolve) => (arrive = resolve))) });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(email()).toBe(typing);
+		arrive({ people: { ...people, access: 'members' } });
+		await vi.waitFor(() => expect(target.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain('Only people added'));
+		expect(email()).toBe(typing);
+		expect(typing.value).toBe('budi@kopi.id');
+
+		await view.rerender({ data: reading(new Promise(() => {}), 'p2') });
+		await vi.waitFor(() => expect(email()).toBeNull());
+	});
+
+	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string; retry: boolean }[] = [];
+		let retried = false;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method, retry: init?.body ? JSON.parse(String(init.body)).retry === true : false });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: retried,
+						unavailable_reason: retried ? undefined : 'cooling_down',
+						state: retried ? 'starting' : 'error',
+						phase: retried ? 'waking' : 'error',
+						preview_url: null,
+						error: retried ? null : 'The workspace needs a fresh start',
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				retried = true;
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		await render(WorkspacePage, {
+			target,
+			props: {
+				data: {
+					...data,
+					sandboxState: 'cooling_down',
+					sandboxError: 'The workspace needs a fresh start',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('button', { name: /Start again/i })).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
 		expect(target.querySelector('a[href*="run=device"]')).toBeNull();
+		await page.getByRole('button', { name: /Start again/i }).click();
+		await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sandbox/start') && c.retry)).toBe(true));
+	});
+
+	it('explains monthly preview limit reached instead of Open it on a computer on a phone', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: false,
+						unavailable_reason: 'allowance_exceeded',
+						state: 'stopped',
+						phase: 'stopped',
+						preview_url: null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: false });
+		const target = mountTarget();
+		await render(WorkspacePage, {
+			target,
+			props: {
+				data: {
+					...data,
+					sandboxState: 'allowance_exceeded',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByText('Monthly preview limit reached')).toBeVisible();
+		expect(target.textContent).not.toContain('Open it on a computer');
+	});
+
+	it('wakes a stopped sandbox when tapping the Preview tab on a phone', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		const calls: { url: string; method: string }[] = [];
+		let phase: 'running' | 'stopped' | 'waking' = 'running';
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+			calls.push({ url, method });
+			if (url.endsWith('/sandbox/status')) {
+				return new Response(
+					JSON.stringify({
+						runtime: 'sandbox',
+						available: true,
+						state: phase === 'waking' ? 'starting' : phase,
+						phase,
+						preview_url: phase === 'running' ? 'https://p1-preview.nomi.test/__nomi/open?grant=s3cr3t' : null,
+						error: null,
+					}),
+					{ status: 200 },
+				);
+			}
+			if (url.includes('/sandbox/start') && method === 'POST') {
+				phase = 'waking';
+				return new Response(null, { status: 204 });
+			}
+			return baseFetch(input, init);
+		});
+		const data = makeData({ phone: true, preview: null, liveUrl: null, sandbox: true });
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: {
+					...data,
+					sandboxState: 'active',
+					project: { ...data.project, status: 'ready', stack: 'sveltekit' },
+				} as unknown as WorkspaceData,
+			},
+		});
+		await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/sandbox/status'))).toBe(true));
+		expect(calls.filter((c) => c.method === 'POST' && c.url.includes('/sandbox/start')).length).toBe(0);
+		phase = 'stopped';
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await vi.waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.url.includes('/sandbox/start')).length).toBe(1));
+	});
+
+	it('opens the page typed into the preview address, and keeps it on reload', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ preview: '/projects/p1/preview/~g/' }) } });
+		const src = () => container.querySelector('.pvs-root iframe')?.getAttribute('src');
+		expect(src()).toBe('/projects/p1/preview/~g/');
+		await page.getByRole('textbox', { name: 'Page address' }).fill('menu/kopi.html?ukuran=besar');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(src()).toBe('/projects/p1/preview/~g/menu/kopi.html?ukuran=besar'));
+		await page.getByRole('button', { name: 'Reload' }).click();
+		await tick();
+		expect(src()).toBe('/projects/p1/preview/~g/menu/kopi.html?ukuran=besar');
+	});
+
+	it('reads a file as text and colours it in the browser', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData() } });
+		await userEvent.click(container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement);
+		await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/file?path=index.html&plain=1'))).toBe(true));
+		await expect.element(page.getByText('Kopi susu gula aren')).toBeVisible();
+		await vi.waitFor(() => expect(container.querySelector('.cb-tok[data-token="type"]')).not.toBeNull(), 10_000);
 	});
 
 	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
@@ -1133,7 +1520,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 			},
 		});
 
-		expect(container.querySelector('.ws-console-dock')).toBeNull();
+		expect(container.querySelector('.ws-console-dock')).not.toBeNull();
 		expect(container.querySelector('.pvs-url-pill .pvs-deploy')).toBeNull();
 
 		const codeTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement;
@@ -1621,6 +2008,47 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(target.scrollWidth).toBeLessThanOrEqual(width);
 	});
 
+	it.each([
+		[390, 844],
+		[320, 568],
+	])('a phone gives the app the whole screen until the pencil brings the composer (%ix%i)', async (width, height) => {
+		const { target } = await openApp(width, height, true);
+		const ask = page.getByRole('button', { name: 'Ask Koda for a change…' });
+		const toolbar = page.getByRole('toolbar', { name: 'Preview tools' });
+		const pencil = page.getByRole('button', { name: 'Preview tools' });
+		await expect.element(ask).toBeVisible();
+		await expect.element(toolbar).toBeVisible();
+		await expect.element(pencil).not.toBeInTheDocument();
+
+		await toolbar.getByRole('button', { name: 'Done' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await expect.element(toolbar).not.toBeInTheDocument();
+		await expect.element(pencil).toHaveFocus();
+		const frame = target.querySelector('iframe')!;
+		const app = frame.getBoundingClientRect();
+		const float = pencil.element().getBoundingClientRect();
+		expect(app.bottom).toBe(target.querySelector('[data-nv-root]')!.getBoundingClientRect().bottom);
+		expect(app.width).toBe(width);
+		expect(Math.min(float.width, float.height)).toBeGreaterThanOrEqual(44);
+		expect(document.elementFromPoint(float.left + float.width / 2, float.top + float.height / 2)?.closest('button')).toBe(pencil.element());
+		for (let box: Element | null = frame; box && box !== target; box = box.parentElement) expect(getComputedStyle(box).borderRadius, box.className).toBe('0px');
+
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+		const dock = await vi.waitFor(() => target.querySelector('.ws-m-console-dock')!.getBoundingClientRect());
+		expect(pencil.element().getBoundingClientRect().bottom, 'the pencil stays off the console').toBeLessThanOrEqual(dock.top);
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+
+		await pencil.click();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await expect.element(ask).not.toBeInTheDocument();
+		await toolbar.getByRole('button', { name: 'Select' }).click();
+		await ask.click();
+		await expect.element(page.getByRole('textbox', { name: 'Message' })).toHaveFocus();
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(pencil).toBeVisible();
+		await expect.element(ask).not.toBeInTheDocument();
+	});
+
 	it('an element can be taken off again, and what stays goes along with the message', async () => {
 		const { inApp } = await openApp(1280, 800, false);
 		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Select' }).click();
@@ -1656,6 +2084,25 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		window.dispatchEvent(new MessageEvent('message', { data: message }));
 		await tick();
 		await expect.element(page.getByText('Button “Palsu”')).not.toBeInTheDocument();
+	});
+
+	it('reads only the comments again when a teammate comments, once they have been opened', async () => {
+		projectFeeds.clear();
+		await openApp(1280, 800, false);
+		await vi.waitFor(() => expect(projectFeeds.size).toBe(1));
+		const reads = () => fetchSpy.mock.calls.filter(([url, init]: unknown[]) => String(url).endsWith('/comments') && !(init as RequestInit | undefined)?.method).length;
+		const hear = async () => {
+			projectFeeds.forEach((listener) => listener('comments.changed'));
+			await new Promise((resolve) => setTimeout(resolve, 600));
+		};
+		invalidated.length = 0;
+		await hear();
+		expect(reads()).toBe(0);
+		await page.getByRole('toolbar', { name: 'Preview tools' }).getByRole('button', { name: 'Comment' }).click();
+		await vi.waitFor(() => expect(reads()).toBe(1));
+		await hear();
+		expect(reads()).toBe(2);
+		expect(invalidated).toEqual([]);
 	});
 
 	it('leaves a comment where the person clicks', async () => {

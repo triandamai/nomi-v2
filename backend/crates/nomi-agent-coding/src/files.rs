@@ -11,7 +11,7 @@ use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
 use nomi_agent_core::code_interactor::{
-    AttachmentAddRequest, AttachmentAddResult, CodeContext, FileDeleteResult, FileEditRequest, FileListing,
+    AttachmentAddRequest, AttachmentAddResult, CodeContext, FileChange, FileDeleteResult, FileEditRequest, FileListing,
     FileWriteResult, FileWriteSpec, ProjectFileEntry, ReadFileResult, SearchFilesRequest, SearchFilesResult,
     SearchMatch,
 };
@@ -22,6 +22,7 @@ use nomi_storage::ProjectStore;
 use crate::badge;
 use crate::design_line::{self, DesignLine};
 use crate::hand_edits::{hold_files, mark_seen, refuse_unseen, unseen};
+use crate::saves::{change_one, upload, Draft};
 
 /// Largest text file Koda or the editor may save (source files).
 pub const MAX_FILE_BYTES: usize = 512 * 1024;
@@ -31,7 +32,7 @@ pub const MAX_BINARY_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILES: i64 = 600;
 /// Most files one write_files call may write.
 const MAX_BATCH: usize = 40;
-const FILES_AT_ONCE: usize = 16;
+pub(crate) const FILES_AT_ONCE: usize = 16;
 /// How much of a file read_file returns before cutting it off.
 const READ_LIMIT: usize = 120 * 1024;
 const SEARCH_MAX_MATCHES: usize = 80;
@@ -129,7 +130,7 @@ pub async fn read_body(storage: &ProjectStore, project_id: Uuid, path: &str) -> 
     }))
 }
 
-fn binary_note(path: &str, size: usize) -> String {
+pub(crate) fn binary_note(path: &str, size: usize) -> String {
     format!(
         "{path} is a binary file ({} KB, {}), so it can't be read or edited as text. Use it by its path: \
          reference it from the code (an <img src>, a CSS url(), an import) where the stack serves it from.",
@@ -380,16 +381,7 @@ pub async fn save_bytes(
         None
     };
     let content_type = guess_content_type(path);
-    if let Err(e) = storage.put_bytes(&key, content.to_vec(), content_type).await {
-        tracing::error!(%project_id, %path, %key, error = %e, "failed to save file to project storage");
-        return Err(format!("failed to save {path} to storage: {e}"));
-    }
-    // The content is kept by its hash too, so the versions holding it can be restored.
-    let sha = content_sha(content);
-    if let Err(e) = storage.put_bytes(&version_blob_key(project_id, &sha), content.to_vec(), content_type).await {
-        tracing::error!(%project_id, %path, error = %e, "failed to keep the file's content for its version");
-        return Err(format!("failed to save {path} to storage: {e}"));
-    }
+    let sha = upload(storage, project_id, path, content).await?;
     sqlx::query(
         "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT (project_id, path) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, \
@@ -407,12 +399,44 @@ pub async fn save_bytes(
     Ok(previous)
 }
 
-pub async fn save_together(
+pub struct UploadedFile {
+    pub path: String,
+    pub content_type: &'static str,
+    pub size_bytes: i32,
+    pub blob_sha: String,
+}
+
+async fn check_batch_limits(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    paths: &[String],
+    bytes: i64,
+) -> Result<(), String> {
+    let (kept, replaced, replaced_bytes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE path <> ALL($2)), count(*) FILTER (WHERE path = ANY($2)), \
+                COALESCE(sum(size_bytes) FILTER (WHERE path = ANY($2)), 0)::bigint \
+         FROM project_files WHERE project_id = $1",
+    )
+    .bind(project_id)
+    .bind(paths)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    if paths.len() as i64 > replaced && kept + paths.len() as i64 > MAX_FILES {
+        return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
+    }
+    if let Err(hit) = nomi_usage::entitlements::check_project_storage_in(&mut *conn, project_id, bytes - replaced_bytes).await.map_err(|e| e.to_string())? {
+        return Err(hit.message());
+    }
+    Ok(())
+}
+
+pub async fn prepare_and_upload_files(
     conn: &mut PgConnection,
     storage: &ProjectStore,
     project_id: Uuid,
     files: impl IntoIterator<Item = (String, Vec<u8>)>,
-) -> Result<(), String> {
+) -> Result<Vec<UploadedFile>, String> {
     use futures_util::stream::{self, StreamExt, TryStreamExt};
 
     let files: std::collections::BTreeMap<String, Vec<u8>> = files.into_iter().collect();
@@ -423,25 +447,10 @@ pub async fn save_together(
         }
     }
     let paths: Vec<String> = files.keys().cloned().collect();
-    let (kept, replaced, replaced_bytes): (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE path <> ALL($2)), count(*) FILTER (WHERE path = ANY($2)), \
-                COALESCE(sum(size_bytes) FILTER (WHERE path = ANY($2)), 0)::bigint \
-         FROM project_files WHERE project_id = $1",
-    )
-    .bind(project_id)
-    .bind(&paths)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
-    if paths.len() as i64 > replaced && kept + paths.len() as i64 > MAX_FILES {
-        return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
-    }
     let bytes: i64 = files.values().map(|content| content.len() as i64).sum();
-    if let Err(hit) = nomi_usage::entitlements::check_project_storage_in(&mut *conn, project_id, bytes - replaced_bytes).await.map_err(|e| e.to_string())? {
-        return Err(hit.message());
-    }
+    check_batch_limits(conn, project_id, &paths, bytes).await?;
 
-    let saved: Vec<(String, &'static str, i32, String)> = stream::iter(files)
+    stream::iter(files)
         .map(|(path, content)| async move {
             let content_type = guess_content_type(&path);
             let sha = content_sha(&content);
@@ -451,33 +460,61 @@ pub async fn save_together(
                 tracing::error!(%project_id, %path, error = %e, "failed to save file to project storage");
                 format!("failed to save {path} to storage: {e}")
             })?;
-            Ok::<_, String>((path, content_type, size, sha))
+            Ok::<_, String>(UploadedFile { path, content_type, size_bytes: size, blob_sha: sha })
         })
         .buffer_unordered(FILES_AT_ONCE)
         .try_collect()
-        .await?;
-    let mut rows: (Vec<String>, Vec<&'static str>, Vec<i32>, Vec<String>) = Default::default();
-    for (path, content_type, size, sha) in saved {
-        rows.0.push(path);
-        rows.1.push(content_type);
-        rows.2.push(size);
-        rows.3.push(sha);
+        .await
+}
+
+pub async fn commit_uploaded_files(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    saved: &[UploadedFile],
+    overwrite: bool,
+) -> Result<(), String> {
+    let paths: Vec<String> = saved.iter().map(|file| file.path.clone()).collect();
+    let bytes: i64 = saved.iter().map(|file| file.size_bytes as i64).sum();
+    check_batch_limits(conn, project_id, &paths, bytes).await?;
+
+    let mut content_types = Vec::with_capacity(saved.len());
+    let mut sizes = Vec::with_capacity(saved.len());
+    let mut shas = Vec::with_capacity(saved.len());
+    for file in saved {
+        content_types.push(file.content_type);
+        sizes.push(file.size_bytes);
+        shas.push(file.blob_sha.as_str());
     }
-    sqlx::query(
+    let sql = if overwrite {
         "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) \
          SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::int[], $5::text[]) \
          ON CONFLICT (project_id, path) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, \
-         blob_sha = EXCLUDED.blob_sha, updated_at = now()",
-    )
-    .bind(project_id)
-    .bind(&rows.0)
-    .bind(&rows.1)
-    .bind(&rows.2)
-    .bind(&rows.3)
-    .execute(&mut *conn)
-    .await
-    .map_err(|e| e.to_string())?;
+         blob_sha = EXCLUDED.blob_sha, updated_at = now()"
+    } else {
+        "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) \
+         SELECT $1, * FROM UNNEST($2::text[], $3::text[], $4::int[], $5::text[]) \
+         ON CONFLICT (project_id, path) DO NOTHING"
+    };
+    sqlx::query(sql)
+        .bind(project_id)
+        .bind(&paths)
+        .bind(&content_types)
+        .bind(&sizes)
+        .bind(&shas)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+pub async fn save_together(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    files: impl IntoIterator<Item = (String, Vec<u8>)>,
+) -> Result<(), String> {
+    let saved = prepare_and_upload_files(conn, storage, project_id, files).await?;
+    commit_uploaded_files(conn, project_id, &saved, true).await
 }
 
 /// Deletes one file and its row, without bumping the version. False when there was no such file.
@@ -630,9 +667,9 @@ pub fn search_files_tool_definition() -> ToolDefinition {
     }
 }
 
-const REWRITE_WORTH_STOPPING_LINES: usize = 60;
+pub(crate) const REWRITE_WORTH_STOPPING_LINES: usize = 60;
 
-fn lines_that_stay(before: &str, after: &str) -> (usize, usize) {
+pub(crate) fn lines_that_stay(before: &str, after: &str) -> (usize, usize) {
     let mut after_lines: HashMap<&str, usize> = HashMap::new();
     for line in after.lines().filter(|line| !line.trim().is_empty()) {
         *after_lines.entry(line).or_default() += 1;
@@ -642,51 +679,32 @@ fn lines_that_stay(before: &str, after: &str) -> (usize, usize) {
     (stay, before.len())
 }
 
-async fn refuse_rewrite(storage: &ProjectStore, project_id: Uuid, path: &str, content: &str) -> Result<(), String> {
-    let Some(FileBody::Text(before)) = read_body(storage, project_id, path).await? else { return Ok(()) };
-    let (stay, all) = lines_that_stay(&before, content);
-    if before == content || all < REWRITE_WORTH_STOPPING_LINES || stay * 3 < all * 2 {
-        return Ok(());
-    }
-    Err(format!(
-        "Not saved: {path} already exists, and {stay} of its {all} lines would stay the same. Change only what differs with edit_file, \
-         one call for each place, all in one go. Rewriting a whole page loses details that were already right."
-    ))
-}
-
-async fn note_first_page(conn: &mut PgConnection, project_id: Uuid, paths: &[&str]) {
+pub(crate) async fn note_first_page(conn: &mut PgConnection, project_id: Uuid, paths: &[&str]) {
     if paths.iter().any(|path| nomi_agent_core::journey::is_page(path)) {
         nomi_agent_core::journey::mark(conn, project_id, nomi_agent_core::journey::Moment::FirstPage).await;
     }
 }
 
-async fn with_what_must_stay(storage: &ProjectStore, project_id: Uuid, path: &str, before: &str, after: String) -> Result<String, String> {
+pub(crate) async fn with_what_must_stay(draft: &Draft<'_>, path: &str, before: &str, after: String) -> Result<String, String> {
     if path.ends_with(".html") {
         return Ok(badge::kept(before, after));
     }
     let Some(kept) = DesignLine::of(before) else { return Ok(after) };
     let now = DesignLine::of(&after);
-    if now.as_ref().is_some_and(|now| now.loads == kept.loads) || !loads_a_file(storage, project_id, path, &kept).await? {
+    if now.as_ref().is_some_and(|now| now.loads == kept.loads) || !loads_a_file(draft, path, &kept).await? {
         return Ok(after);
     }
     match now {
         None => Ok(kept.put_back(path, after)),
-        Some(now) if now.loads.starts_with('.') && !loads_a_file(storage, project_id, path, &now).await? => Ok(after.replacen(now.line, kept.line, 1)),
+        Some(now) if now.loads.starts_with('.') && !loads_a_file(draft, path, &now).await? => Ok(after.replacen(now.line, kept.line, 1)),
         Some(_) => Ok(after),
     }
 }
 
-async fn loads_a_file(storage: &ProjectStore, project_id: Uuid, path: &str, design: &DesignLine<'_>) -> Result<bool, String> {
+async fn loads_a_file(draft: &Draft<'_>, path: &str, design: &DesignLine<'_>) -> Result<bool, String> {
     match design_line::file_it_loads(path, design.loads) {
-        Some(css) => Ok(read_body(storage, project_id, &css).await?.is_some()),
+        Some(css) => draft.has(&css).await,
         None => Ok(false),
-    }
-}
-
-async fn rewritten(storage: &ProjectStore, project_id: Uuid, path: &str, content: String) -> Result<String, String> {
-    match read_body(storage, project_id, path).await? {
-        Some(FileBody::Text(before)) => with_what_must_stay(storage, project_id, path, &before, content).await,
-        _ => Ok(content),
     }
 }
 
@@ -697,26 +715,7 @@ pub async fn write_file_typed(
     path: &str,
     content: &str,
 ) -> Result<FileWriteResult, String> {
-    verify_project_access(conn, ctx).await?;
-    let mut held = hold_files(conn, ctx.project_id).await?;
-    refuse_unseen(&mut held, ctx.project_id, &[path]).await?;
-    refuse_rewrite(storage, ctx.project_id, path, content).await?;
-    let content = rewritten(storage, ctx.project_id, path, content.to_string()).await?;
-    let previous_content = match save_file(&mut held, storage, ctx.project_id, path, &content).await {
-        Ok(prev) => prev,
-        Err(e) => {
-            tracing::error!(project_id = %ctx.project_id, %path, error = %e, "write_file failed");
-            return Err(e);
-        }
-    };
-    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
-    held.commit().await.map_err(|e| e.to_string())?;
-    note_first_page(conn, ctx.project_id, &[path]).await;
-    Ok(FileWriteResult {
-        path: path.to_string(),
-        content,
-        previous_content,
-    })
+    change_one(conn, storage, ctx, &FileChange::Write(FileWriteSpec { path: path.to_string(), content: content.to_string() })).await
 }
 
 pub async fn write_file(
@@ -842,9 +841,9 @@ pub async fn write_files_typed(
             return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
         }
     }
-    for (path, content) in batch.iter_mut().filter(|(path, _)| existing.contains(path)) {
-        refuse_rewrite(storage, project_id, path, content).await?;
-        *content = rewritten(storage, project_id, path, std::mem::take(content)).await?;
+    let draft = Draft::read(storage, project_id, existing.iter().cloned()).await;
+    for (path, content) in &mut batch {
+        *content = draft.rewritten(path, std::mem::take(content)).await?;
     }
     for (path, content) in &batch {
         match nomi_usage::entitlements::check_file_write(&mut *held, project_id, path, content.len() as i64).await {
@@ -862,47 +861,17 @@ pub async fn write_files_typed(
         previous_content: Option<String>,
     }
 
-    let existing_ref = &existing;
+    let draft = &draft;
     let staged_results: Vec<Result<StagedWrite, (String, String)>> = stream::iter(batch)
         .map(|(path, content)| async move {
-            let key = project_file_key(project_id, &path);
-            let bytes = content.as_bytes();
-            let content_type = guess_content_type(&path);
-            let sha = content_sha(bytes);
-            let blob_key = version_blob_key(project_id, &sha);
-
-            let prev_fut = async {
-                if existing_ref.contains(&path) {
-                    storage
-                        .get_bytes(&key)
-                        .await
-                        .map(|opt| opt.and_then(as_text))
-                        .map_err(|e| e.to_string())
-                } else {
-                    Ok(None)
-                }
+            let staged = async {
+                let previous_content = draft.text(&path)?.map(str::to_string);
+                Ok((previous_content, upload(storage, project_id, &path, content.as_bytes()).await?))
             };
-            let previous_content = match prev_fut.await {
-                Ok(prev) => prev,
-                Err(e) => {
-                    tracing::error!(%project_id, %path, %key, error = %e, "failed to read existing file from project storage");
-                    return Err((path, e));
-                }
-            };
-            let (live_res, blob_res) = futures_util::future::join(
-                storage.put_bytes(&key, bytes.to_vec(), content_type),
-                storage.put_bytes(&blob_key, bytes.to_vec(), content_type),
-            )
-            .await;
-            if let Err(e) = live_res {
-                tracing::error!(%project_id, %path, %key, error = %e, "failed to save file to project storage");
-                return Err((path.clone(), format!("failed to save {path} to storage: {e}")));
+            match staged.await {
+                Ok((previous_content, sha)) => Ok(StagedWrite { content_type: guess_content_type(&path), path, content, sha, previous_content }),
+                Err(e) => Err((path, e)),
             }
-            if let Err(e) = blob_res {
-                tracing::error!(%project_id, %path, error = %e, "failed to keep the file's content for its version");
-                return Err((path.clone(), format!("failed to save {path} to storage: {e}")));
-            }
-            Ok(StagedWrite { path, content, content_type, sha, previous_content })
         })
         .buffered(FILES_AT_ONCE)
         .collect()
@@ -978,33 +947,7 @@ pub async fn edit_file_typed(
     ctx: CodeContext,
     req: FileEditRequest,
 ) -> Result<FileWriteResult, String> {
-    verify_project_access(conn, ctx).await?;
-    validate_path(&req.path)?;
-    if req.old_string.is_empty() {
-        return Err("old_string is empty; use write_file to write a whole file".to_string());
-    }
-    let mut held = hold_files(conn, ctx.project_id).await?;
-    let current = match read_body(storage, ctx.project_id, &req.path).await? {
-        Some(FileBody::Text(text)) => text,
-        Some(FileBody::Binary(bytes)) => return Err(binary_note(&req.path, bytes.len())),
-        None => return Err(format!("{} doesn't exist; use write_file to create it", req.path)),
-    };
-    let count = current.matches(&req.old_string).count();
-    let updated = match (count, req.replace_all) {
-        (0, _) => return Err(format!("old_string isn't in {}. Read the file and copy the text exactly, including spaces and tabs.", req.path)),
-        (1, _) | (_, true) => current.replace(&req.old_string, &req.new_string),
-        (n, false) => return Err(format!("old_string is in {} {n} times. Add surrounding lines to make it unique, or set replace_all.", req.path)),
-    };
-    let updated = with_what_must_stay(storage, ctx.project_id, &req.path, &current, updated).await?;
-    save_file(&mut held, storage, ctx.project_id, &req.path, &updated).await?;
-    bump_files_version(&mut held, ctx.project_id).await.map_err(|e| e.to_string())?;
-    held.commit().await.map_err(|e| e.to_string())?;
-    note_first_page(conn, ctx.project_id, &[&req.path]).await;
-    Ok(FileWriteResult {
-        path: req.path,
-        content: updated,
-        previous_content: Some(current),
-    })
+    change_one(conn, storage, ctx, &FileChange::Edit(req)).await
 }
 
 pub async fn edit_file(
@@ -1149,6 +1092,49 @@ pub async fn list_files(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inpu
     let project_id = parse_project_id(&input)?;
     let listing = list_files_typed(&mut **conn, CodeContext::new(project_id, user_id)).await?;
     Ok(listing.format_for_agent())
+}
+
+pub const LIST_PROJECT_MEDIA_TOOL_NAME: &str = "list_project_media";
+
+pub fn list_project_media_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: LIST_PROJECT_MEDIA_TOOL_NAME.to_string(),
+        description: "List files uploaded in the project's Files & Media tab (images, videos like .mp4, audio, documents) along with their ready-to-use public URLs. Filter optionally by folder or search query.".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "folder": {"type": "string", "description": "Optional folder path to filter by, e.g. 'banners'"},
+                "query": {"type": "string", "description": "Optional filename or content-type substring, e.g. 'xxx.mp4'"}
+            },
+            "required": ["project_id"]
+        }),
+    }
+}
+
+pub async fn list_project_media(conn: &mut PoolConnection<Postgres>, user_id: Uuid, input: Value) -> Result<String, String> {
+    let project_id = parse_project_id(&input)?;
+    verify_project_access(&mut **conn, CodeContext::new(project_id, user_id)).await?;
+    let folder = input.get("folder").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let query = input.get("query").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let items = nomi_agent_core::project_media::load_for_project(&mut **conn, project_id, folder, query, 100).await;
+    if items.is_empty() {
+        return Ok("No matching files in Files & Media.".to_string());
+    }
+    let lines: Vec<String> = items
+        .iter()
+        .map(|entry| {
+            format!(
+                "- `{}` ({}, {}, {}) — {}",
+                entry.display_path(),
+                entry.category,
+                entry.content_type,
+                nomi_agent_core::project_media::format_size(entry.size_bytes),
+                entry.public_url
+            )
+        })
+        .collect();
+    Ok(format!("Files & Media ({}):\n{}", items.len(), lines.join("\n")))
 }
 
 struct Sought {

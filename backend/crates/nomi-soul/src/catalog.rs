@@ -22,6 +22,8 @@ pub mod ids {
     pub const CHAT_FILE_NOTE: &str = "core/chat-file-note";
     pub const WORK_NOTES: &str = "core/work-notes";
     pub const SECOND_LOOK: &str = "core/second-look";
+    pub const DESIGN_CRITIC: &str = "core/design-critic";
+    pub const DESIGN_CRAFT_RULES: &str = "core/design-craft-rules";
     pub const SESSION_TITLE: &str = "core/session-title";
     pub const BUILD_FLOW_GUIDE: &str = "core/build-flow-guide";
     pub const MEDIA_FLOW_GUIDE: &str = "core/media-flow-guide";
@@ -54,7 +56,6 @@ pub mod ids {
     pub const DESIGN_CHANGE_RULES: &str = "agents/design-change-rules";
     pub const DESIGN_HANDOFF_RULES: &str = "agents/design-handoff-rules";
     pub const CODING: &str = "agents/coding";
-    pub const CODING_DESIGN_RULES: &str = "agents/coding-design-rules";
     pub const INSPECTOR: &str = "agents/inspector";
     pub const MONEY: &str = "agents/money";
     pub const FILES: &str = "agents/files";
@@ -223,6 +224,26 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: false,
         required_vars: &[],
         seed_md: include_str!("../seed/core/second-look.md"),
+    },
+    SoulSpec {
+        id: ids::DESIGN_CRITIC,
+        group: SoulGroup::Core,
+        slug: "design-critic",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/design-critic.md"),
+    },
+    SoulSpec {
+        id: ids::DESIGN_CRAFT_RULES,
+        group: SoulGroup::Core,
+        slug: "design-craft-rules",
+        agent_type: None,
+        is_primary_agent: false,
+        remixable: false,
+        required_vars: &[],
+        seed_md: include_str!("../seed/core/design-craft-rules.md"),
     },
     SoulSpec {
         id: ids::CHAT_FILE_NOTE,
@@ -515,16 +536,6 @@ pub const CATALOG: &[SoulSpec] = &[
         remixable: true,
         required_vars: &[],
         seed_md: include_str!("../seed/agents/coding.md"),
-    },
-    SoulSpec {
-        id: ids::CODING_DESIGN_RULES,
-        group: SoulGroup::Agents,
-        slug: "coding-design-rules",
-        agent_type: Some("coding"),
-        is_primary_agent: false,
-        remixable: false,
-        required_vars: &["rules"],
-        seed_md: include_str!("../seed/agents/coding-design-rules.md"),
     },
     SoulSpec {
         id: ids::INSPECTOR,

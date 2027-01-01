@@ -34,6 +34,18 @@ pub trait SubAgent: Send + Sync {
         None
     }
 
+    /// Whether this call may be made together with the ones like it that follow it in the same
+    /// response (`execute_together`).
+    fn goes_together(&self, _name: &str, _input: &Value) -> bool {
+        false
+    }
+
+    /// Makes several calls that `goes_together` at once, with one outcome for each, in order.
+    /// `None` has them made one by one.
+    async fn execute_together(&self, _db: &mut Db, _ctx: &ToolContext<'_>, _calls: &[(&str, &Value)]) -> Option<Vec<Result<ToolOutcome, String>>> {
+        None
+    }
+
     /// Fed verbatim into the intent classifier's prompt. Never called for the agent that
     /// returns `true` from `is_default()` — that agent is the fallback, not something the
     /// classifier picks between.
@@ -183,8 +195,6 @@ pub trait SubAgent: Send + Sync {
         false
     }
 
-    /// The skills compiled into this member (SKILL.md, like Sora's library). A person's own skills
-    /// for it come on top, from Settings › Crew; `read_skill` reads both.
     fn builtin_skills(&self) -> &'static [nomi_skills::BuiltinSkill] {
         &[]
     }

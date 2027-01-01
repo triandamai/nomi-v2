@@ -12,7 +12,7 @@ use uuid::Uuid;
 use nomi_agent_core::code_interactor::{
     AgentCodeInteractor, AttachmentAddRequest, AttachmentAddResult, CodeCapabilities, CodeContext,
     CodeEnvironmentKind, CommandRequest, CommandStatus, DevModeState, DevModeStatus,
-    FileDeleteResult, FileEditRequest, FileListing, FileWriteResult, FileWriteSpec, PreviewInfo,
+    FileChange, FileDeleteResult, FileEditRequest, FileListing, FileWriteResult, FileWriteSpec, PreviewInfo,
     ReadFileResult, SearchFilesRequest, SearchFilesResult, SharedCodeInteractor,
 };
 use nomi_agent_core::prompts::{
@@ -28,6 +28,7 @@ use crate::files::{
     parse_project_id, read_file_typed, search_files_typed, str_field, verify_project_access,
     write_file_typed, write_files_typed,
 };
+use crate::saves::change_files_typed;
 use crate::runtime::{
     self, parse_command, queue_and_wait_run, runner_online, DEFAULT_TIMEOUT_SECS,
     SANDBOX_START_WAIT,
@@ -100,7 +101,7 @@ pub fn get_preview_url_tool_definition() -> ToolDefinition {
 }
 
 /// Canonical project file persistence shared across all runtime interactors (WebContainer,
-/// Boat, Nirvana, and future backends). Writing through this store updates `ProjectStore`,
+/// Boat, Fly, and future backends). Writing through this store updates `ProjectStore`,
 /// `project_files`, `project_versions`, bumps `projects.files_version`, and fires
 /// `sandbox_events_channel` so whichever runtime is active mirrors the change automatically.
 #[derive(Clone)]
@@ -146,6 +147,13 @@ impl ProjectWorkspaceStore {
     pub async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String> {
         let mut conn = self.pool.acquire().await.map_err(|e| e.to_string())?;
         edit_file_typed(&mut conn, &self.storage, ctx, req).await
+    }
+
+    pub async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        match self.pool.acquire().await {
+            Ok(mut conn) => change_files_typed(&mut conn, &self.storage, ctx, changes).await,
+            Err(e) => changes.iter().map(|_| Err(e.to_string())).collect(),
+        }
     }
 
     pub async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
@@ -217,6 +225,10 @@ impl AgentCodeInteractor for WebContainerInteractor {
         self.workspace.edit_file(ctx, req).await
     }
 
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        self.workspace.change_files(ctx, changes).await
+    }
+
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String> {
         self.workspace.delete_file(ctx, path).await
     }
@@ -281,7 +293,7 @@ pub fn webcontainer_preview_info(online: bool) -> PreviewInfo {
         status_note: if online {
             "The live dev preview is running inside the user's open browser tab.".to_string()
         } else {
-            "The preview starts automatically in the browser as soon as the user opens the project.".to_string()
+            "The preview starts by itself as soon as the project's sandbox can be used.".to_string()
         },
     }
 }
@@ -317,7 +329,6 @@ fn sandbox_preview_info_from_row(row: Option<(String, String, Option<String>, Op
         Some((provider, state, preview_url, last_error)) => {
             let kind = match provider.as_str() {
                 "boat" => CodeEnvironmentKind::BoatSandbox,
-                "nirvana" => CodeEnvironmentKind::NirvanaSandbox,
                 "fly" => CodeEnvironmentKind::FlySandbox,
                 _ => CodeEnvironmentKind::Custom("sandbox"),
             };
@@ -390,6 +401,63 @@ pub async fn get_preview_url_with_conn(
     Ok(webcontainer_preview_info(online).format_for_agent())
 }
 
+fn write_spec(input: &Value) -> Result<FileWriteSpec, String> {
+    Ok(FileWriteSpec { path: str_field(input, "path")?.to_string(), content: str_field(input, "content")?.to_string() })
+}
+
+fn edit_request(input: &Value) -> Result<FileEditRequest, String> {
+    Ok(FileEditRequest {
+        path: str_field(input, "path")?.to_string(),
+        old_string: str_field(input, "old_string")?.to_string(),
+        new_string: str_field(input, "new_string")?.to_string(),
+        replace_all: input.get("replace_all").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn wrote(project_id: Uuid, file: FileWriteResult) -> ToolOutcome {
+    file_card(project_id, format!("📝 Wrote `{}`", file.path), file)
+}
+
+fn edited(project_id: Uuid, file: FileWriteResult) -> ToolOutcome {
+    file_card(project_id, format!("✏️ Edited `{}`", file.path), file)
+}
+
+fn file_card(project_id: Uuid, display_text: String, file: FileWriteResult) -> ToolOutcome {
+    ToolOutcome {
+        display_text,
+        block: Some(ContentBlock::FileWrite { project_id, path: file.path, content: file.content, previous_content: file.previous_content }),
+        media: Vec::new(),
+    }
+}
+
+/// Whether a call changes one file and nothing else, so it can be saved with others.
+pub(crate) fn changes_one_file(name: &str) -> bool {
+    matches!(name, "write_file" | "edit_file")
+}
+
+/// Several `write_file` and `edit_file` calls on one project, saved together. One outcome for
+/// each, in order; `None` when they aren't all for the same project.
+pub(crate) async fn change_files(interactor: &dyn AgentCodeInteractor, user_id: Uuid, calls: &[(&str, &Value)]) -> Option<Vec<Result<ToolOutcome, String>>> {
+    let project_id = parse_project_id(calls.first()?.1).ok()?;
+    if !calls.iter().all(|(name, input)| changes_one_file(name) && parse_project_id(input) == Ok(project_id)) {
+        return None;
+    }
+    let asked: Vec<Result<FileChange, String>> = calls
+        .iter()
+        .map(|(name, input)| if *name == "edit_file" { edit_request(input).map(FileChange::Edit) } else { write_spec(input).map(FileChange::Write) })
+        .collect();
+    let mut saved = interactor.change_files(CodeContext::new(project_id, user_id), asked.iter().flatten().cloned().collect()).await.into_iter();
+    let outcomes = asked.into_iter().map(|change| {
+        let change = change?;
+        let file = saved.next().unwrap_or_else(|| Err("the change wasn't saved".to_string()))?;
+        Ok(match change {
+            FileChange::Write(_) => wrote(project_id, file),
+            FileChange::Edit(_) => edited(project_id, file),
+        })
+    });
+    Some(outcomes.collect())
+}
+
 /// Dispatches any Koda workspace/runtime tool call through `AgentCodeInteractor`.
 pub async fn execute_tool(
     interactor: &dyn AgentCodeInteractor,
@@ -416,20 +484,9 @@ pub async fn execute_tool(
             Ok(ToolOutcome::text(res.format_for_agent()))
         }
         "write_file" => {
-            let path = str_field(&input, "path")?;
-            let content = str_field(&input, "content")?;
-            files::validate_path(path)?;
-            let written = interactor.write_file(ctx, path, content).await?;
-            Ok(ToolOutcome {
-                display_text: format!("📝 Wrote `{}`", written.path),
-                block: Some(ContentBlock::FileWrite {
-                    project_id,
-                    path: written.path,
-                    content: written.content,
-                    previous_content: written.previous_content,
-                }),
-                media: Vec::new(),
-            })
+            let FileWriteSpec { path, content } = write_spec(&input)?;
+            files::validate_path(&path)?;
+            Ok(wrote(project_id, interactor.write_file(ctx, &path, &content).await?))
         }
         "write_files" => {
             let files = input.get("files").and_then(|v| v.as_array()).ok_or("files is required")?;
@@ -453,24 +510,9 @@ pub async fn execute_tool(
             })
         }
         "edit_file" => {
-            let path = str_field(&input, "path")?.to_string();
-            files::validate_path(&path)?;
-            let old_string = str_field(&input, "old_string")?.to_string();
-            let new_string = str_field(&input, "new_string")?.to_string();
-            let replace_all = input.get("replace_all").and_then(|v| v.as_bool()).unwrap_or(false);
-            let edited = interactor
-                .edit_file(ctx, FileEditRequest { path, old_string, new_string, replace_all })
-                .await?;
-            Ok(ToolOutcome {
-                display_text: format!("✏️ Edited `{}`", edited.path),
-                block: Some(ContentBlock::FileWrite {
-                    project_id,
-                    path: edited.path,
-                    content: edited.content,
-                    previous_content: edited.previous_content,
-                }),
-                media: Vec::new(),
-            })
+            let req = edit_request(&input)?;
+            files::validate_path(&req.path)?;
+            Ok(edited(project_id, interactor.edit_file(ctx, req).await?))
         }
         "delete_file" => {
             let path = str_field(&input, "path")?;
@@ -555,7 +597,7 @@ mod tests {
     use nomi_agent_core::code_interactor::InMemoryCodeInteractor;
 
     #[tokio::test]
-    async fn koda_tools_run_identically_across_webcontainer_boat_and_nirvana() {
+    async fn koda_tools_run_identically_across_webcontainer_boat_and_fly() {
         let interactor = InMemoryCodeInteractor::new(CodeEnvironmentKind::WebContainer);
         let project_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
@@ -610,8 +652,8 @@ mod tests {
         .unwrap();
         assert!(boat_preview.display_text.contains("https://boat-app.preview.test"));
 
-        // Admin switches to Nirvana sandbox mid-session; Koda continues seamlessly.
-        interactor.switch_environment(CodeEnvironmentKind::NirvanaSandbox, Some("https://nirvana-app.preview.test".into()));
+        // Admin switches to Fly sandbox mid-session; Koda continues seamlessly.
+        interactor.switch_environment(CodeEnvironmentKind::FlySandbox, Some("https://fly-app.preview.test".into()));
         let dev = execute_tool(
             &interactor,
             user_id,
@@ -620,8 +662,8 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(dev.display_text.contains("Environment: nirvana"));
-        assert!(dev.display_text.contains("https://nirvana-app.preview.test"));
+        assert!(dev.display_text.contains("Environment: fly"));
+        assert!(dev.display_text.contains("https://fly-app.preview.test"));
 
         let read = execute_tool(
             &interactor,
@@ -818,9 +860,9 @@ mod tests {
         assert_eq!(boat.kind, CodeEnvironmentKind::BoatSandbox);
         assert!(boat.ready);
 
-        let nirvana = sandbox_preview_info_from_row(Some(("nirvana".into(), "error".into(), None, Some("boom".into()))));
-        assert_eq!(nirvana.kind, CodeEnvironmentKind::NirvanaSandbox);
-        assert!(!nirvana.ready && nirvana.status_note == "boom");
+        let failed = sandbox_preview_info_from_row(Some(("fly".into(), "error".into(), None, Some("boom".into()))));
+        assert_eq!(failed.kind, CodeEnvironmentKind::FlySandbox);
+        assert!(!failed.ready && failed.status_note == "boom");
 
         let fly = sandbox_preview_info_from_row(Some(("fly".into(), "running".into(), Some("https://f.sprites.app".into()), None)));
         assert_eq!(fly.kind, CodeEnvironmentKind::FlySandbox);

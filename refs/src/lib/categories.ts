@@ -16,6 +16,20 @@ export const KINDS = [
 	category('photo', 'Photo', 'A photograph with almost no design added.'),
 ] as const satisfies readonly Category[];
 
+export const FOLDERS = [
+	category('minimalist', 'Minimalist', 'Open space leads. Few words, few text sizes, almost no boxes.'),
+	category('professional', 'Professional', 'Calm software or business: neutral, tidy, the product itself in view.'),
+	category('bold', 'Bold', 'Huge letters, strong colour over large areas or heavy shapes.'),
+	category('elegant', 'Elegant', 'Calm and precious: fine letters and one great photo or object.'),
+	category('editorial', 'Editorial', 'Like a magazine: columns, captions and pictures of different sizes.'),
+	category('playful', 'Playful', 'Drawings, characters, round shapes and happy colours.'),
+	category('retro', 'Retro', 'An old era: vintage print, stamps, pixels or old labels.'),
+	category('futuristic', 'Futuristic', 'Dark or glowing technology: strong light, glass or a mood of code.'),
+	category('natural', 'Natural', 'Real wood, plants, fabric, stone and daylight.'),
+	category('soft', 'Soft', 'Light, pastel, airy and gentle.'),
+	category('nusantara', 'Nusantara', 'Clearly Indonesian culture: batik, wayang, local lettering or craft.'),
+] as const satisfies readonly Category[];
+
 export const STYLES = [
 	category('type', 'Type leads', 'The words are the main picture.'),
 	category('one-colour', 'One colour leads', 'One strong colour fills the page or is the only colour in it.'),
@@ -190,9 +204,10 @@ export const TOPICS = [
 
 export const GROUPS = {
 	kind: { label: 'Type', options: KINDS, picks: 'any' },
+	folder: { label: 'Style', options: FOLDERS, picks: 'any' },
 	uses: { label: 'What people do', options: USES, picks: 'any' },
 	topics: { label: 'Topic', options: TOPICS, picks: 'any' },
-	styles: { label: 'Style', options: STYLES, picks: 'all' },
+	styles: { label: 'Detail', options: STYLES, picks: 'all' },
 	moves: { label: 'Way to build', options: MOVES, picks: 'all' },
 	subject: { label: 'Subject', options: SUBJECTS, picks: 'any' },
 	character: { label: 'Character', options: CHARACTERS, picks: 'any' },

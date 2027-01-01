@@ -218,6 +218,13 @@ describe.skipIf(!DB_URL)('agent board tracking (tokens, MCP, PR sync)', () => {
 		expect(keys).toEqual(expect.arrayContaining(['AGT-3', 'AGT-7']));
 		const wiki = await tool('nomi_read_context', { source: 'wiki' });
 		expect(wiki.structuredContent.pages.length).toBeGreaterThan(0);
+		const { createLearnPage } = await import('./learn-repo');
+		const lesson = await createLearnPage({ parentId: null, title: 'Landing page prompt', icon: 'prompt', body: 'Tulis judul.', sourceUrl: null }, caller.user.id);
+		const learnList = await tool('nomi_read_context', { source: 'learn' });
+		expect(learnList.structuredContent.pages).toEqual([{ slug: `landing-page-prompt-${lesson.id}`, title: 'Landing page prompt', parentId: null }]);
+		const opened = await tool('nomi_read_context', { source: 'learn', slug: learnList.structuredContent.pages[0].slug });
+		expect(opened.structuredContent.body).toBe('Tulis judul.');
+		expect((await tool('nomi_read_context', { source: 'learn', slug: 'nothing-here' })).isError).toBe(true);
 		const found = await tool('nomi_find_tasks', { query: 'push banner', projectKey: 'AGT' });
 		expect(found.structuredContent.tasks.map((t: { key: string }) => t.key).sort()).toEqual(['AGT-4', 'AGT-5', 'AGT-8']);
 		const posted = await tool('nomi_post_chat', { channel: '#ship-log', body: 'AGT-7 dark mode is on staging.' });

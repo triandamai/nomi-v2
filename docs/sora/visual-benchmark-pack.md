@@ -8,7 +8,7 @@ Every benchmark prompt runs in fresh isolated sessions on the same model and rea
 
 - **Condition A (Baseline):** Legacy 128-skill library and 36 deck themes.
 - **Condition B (Curated PD):** 24 consolidated Nomi core skills, 10 curated deck themes, House Art Direction, and 14 gold structural exemplars.
-- **Condition C (Minimal Control):** Technical format contracts only (`pen-format`, `decks-runtime-notes`, `video-composition`), zero taste or style prose.
+- **Condition C (Minimal Control):** Technical format contracts only (`nomi-agent-design/formats/`: canvas, slide deck, video), zero taste or style prose.
 
 ### Pre-Registered Prune Rule
 1. **Beat Baseline (B vs. A):** Condition B must score >= +2.0 median Taste points higher than A (out of 25), or match/beat Taste score with >= 40% fewer automated `audit_taste_diagnostics` warnings and >= 30% lower input token cost.

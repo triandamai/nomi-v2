@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { colourCode } from '$lib/code/colour';
+
 	type Props = {
 		html: string;
 		dimmed?: boolean;
@@ -7,7 +9,7 @@
 	let { html, dimmed = false, phone = false }: Props = $props();
 </script>
 
-<div class="cp-prose" data-phone={phone ? 'true' : undefined} data-dimmed={dimmed ? 'true' : undefined}>
+<div class="cp-prose" data-phone={phone ? 'true' : undefined} data-dimmed={dimmed ? 'true' : undefined} {@attach colourCode(html)}>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 	{@html html}
 </div>

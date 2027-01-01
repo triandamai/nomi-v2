@@ -4,9 +4,8 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use chrono::{DateTime, Utc};
-use nomi_agent_core::design_library::{DesignLibrary, DesignNote, SharedDesignLibrary, TasteCard};
+use nomi_agent_core::design_library::{DesignLibrary, DesignNote, SharedDesignLibrary};
 use nomi_agent_core::ToolMedia;
-use nomi_agent_design::library::{closest_reference, taste_fonts, Mode};
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -136,15 +135,6 @@ impl DesignLibrary for KeptDesignLibrary {
             tracing::warn!(error = %e, "the kept design library could not be read");
             Designs::default()
         })
-    }
-
-    fn closest_card(&self, about: &str, seen: &[String]) -> Option<TasteCard> {
-        let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
-        closest_reference(about, "", Mode::Light, &seen).map(|card| TasteCard { name: card.name.to_string(), text: card.text.to_string() })
-    }
-
-    fn fonts(&self) -> Vec<String> {
-        taste_fonts()
     }
 
     async fn picture(&self, design_id: &str, name: String) -> Option<ToolMedia> {

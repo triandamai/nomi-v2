@@ -49,6 +49,10 @@ struct Inner {
     /// The deadline every extension reports, when set.
     reported_auto_stop: Option<String>,
     queued_failures: Vec<SandboxError>,
+    /// (what a call must start with, what it then fails with), until taken away.
+    failing_calls: Vec<(String, SandboxError)>,
+    /// The state a new sandbox is in, when not running at once.
+    created_state: Option<SandboxState>,
     /// (text a command must contain, what it answers); the latest matching rule wins.
     exec_rules: Vec<(String, ExecOutput)>,
     /// When set, a background process exits with the code after this many status checks.
@@ -79,6 +83,11 @@ impl FakeProvider {
         self
     }
 
+    /// Starts accepting network policies, as a provider that enforces them does.
+    pub fn support_network_policy(&self) {
+        self.lock().network_policy_supported = true;
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -86,6 +95,19 @@ impl FakeProvider {
     /// Make the next call (any method) fail with `err`; later calls work again.
     pub fn fail_next(&self, err: SandboxError) {
         self.lock().queued_failures.push(err);
+    }
+
+    /// Make every later call starting with `prefix` (such as `delete`) fail with `err`, or work
+    /// again with `None`.
+    pub fn fail_calls(&self, prefix: &str, err: Option<SandboxError>) {
+        let mut g = self.lock();
+        g.failing_calls.retain(|(failing, _)| failing != prefix);
+        g.failing_calls.extend(err.map(|err| (prefix.to_string(), err)));
+    }
+
+    /// Leave every later new sandbox in `state` instead of running.
+    pub fn start_as(&self, state: SandboxState) {
+        self.lock().created_state = Some(state);
     }
 
     /// Answer every later `exec` whose command contains `contains` with `output`. The latest
@@ -154,7 +176,11 @@ impl FakeProvider {
     /// Records the call and returns the queued failure, if any.
     fn enter(&self, call: String) -> Result<MutexGuard<'_, Inner>, SandboxError> {
         let mut g = self.lock();
+        let failing = g.failing_calls.iter().find(|(prefix, _)| call.starts_with(prefix.as_str())).map(|(_, err)| err.clone());
         g.calls.push(call);
+        if let Some(err) = failing {
+            return Err(err);
+        }
         if g.queued_failures.is_empty() {
             Ok(g)
         } else {
@@ -188,13 +214,14 @@ impl SandboxProvider for FakeProvider {
             let labels = g.sandbox(&id)?.labels.clone();
             return Ok(SandboxInfo { id, state, labels });
         }
+        let state = g.created_state.unwrap_or(SandboxState::Running);
         g.next_id += 1;
         let id = SandboxId(format!("fake-{}", g.next_id));
         g.by_key.insert(spec.idempotency_key.clone(), id.clone());
         g.sandboxes.insert(
             id.clone(),
             Sandbox {
-                state: SandboxState::Running,
+                state,
                 files: BTreeMap::new(),
                 processes: BTreeMap::new(),
                 checkpoints: BTreeMap::new(),
@@ -204,9 +231,18 @@ impl SandboxProvider for FakeProvider {
         );
         Ok(SandboxInfo {
             id,
-            state: SandboxState::Running,
+            state,
             labels: spec.labels,
         })
+    }
+
+    async fn create_with_network_policy(&self, spec: CreateSpec, policy: NetworkPolicy) -> Result<SandboxInfo, SandboxError> {
+        if !self.lock().network_policy_supported {
+            return Err(SandboxError::Other("network policy is not supported by this sandbox provider".to_string()));
+        }
+        let info = self.create(spec).await?;
+        self.set_network_policy(&info.id, policy).await?;
+        Ok(info)
     }
 
     async fn get(&self, id: &SandboxId) -> Result<SandboxInfo, SandboxError> {

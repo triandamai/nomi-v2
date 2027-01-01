@@ -20,6 +20,8 @@
 	const phone = phoneView(guess());
 	const SETTINGS: Record<string, () => string> = {
 		'/(app)/settings/general': m.settings_general,
+		'/(app)/settings/preferences': m.settings_preferences,
+		'/(app)/settings/notifications': m.settings_notifications,
 		'/(app)/settings/profile': m.settings_profile,
 		'/(app)/settings/plan': m.settings_plan,
 		'/(app)/settings/crew': m.settings_crew,
@@ -30,6 +32,8 @@
 		'/(app)/settings/workspaces': m.settings_workspaces,
 		'/(app)/settings/workspaces/[id]': m.settings_workspaces,
 		'/(app)/settings/connections': m.settings_connections,
+		'/(app)/settings/help': m.account_help,
+		'/(app)/settings/legal': m.settings_legal,
 	};
 	const settingsTitle = $derived(page.status !== 404 ? SETTINGS[page.route.id ?? '']?.() : undefined);
 	let retrying = $state(false);

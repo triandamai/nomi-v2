@@ -883,6 +883,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::admin_configuration::test_hosting),
         )
         .route(
+            "/api/admin/configuration/sandbox/test",
+            post(crate::routes::admin_configuration::test_sandbox),
+        )
+        .route(
             "/api/admin/configuration/build_runner/shipyard",
             get(crate::routes::admin_configuration::get_shipyard_builder),
         )
@@ -897,6 +901,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/configuration/relay/dev/provision",
             post(crate::routes::admin_configuration::provision_shared_dev_relay),
+        )
+        .route(
+            "/api/admin/configuration/relay/production",
+            get(crate::routes::admin_configuration::get_shared_production_relay),
+        )
+        .route(
+            "/api/admin/configuration/relay/production/provision",
+            post(crate::routes::admin_configuration::provision_shared_production_relay),
         )
         .route(
             "/api/admin/configuration/:section",
@@ -1042,12 +1054,17 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/admin/projects/:id",
-            patch(crate::routes::admin_projects::update)
+            get(crate::routes::admin_projects::show)
+                .patch(crate::routes::admin_projects::update)
                 .delete(crate::routes::admin_projects::delete),
         )
         .route(
             "/api/admin/projects/:id/issues",
             get(crate::routes::admin_projects::issues),
+        )
+        .route(
+            "/api/admin/projects/:id/transfer",
+            post(crate::routes::admin_projects::transfer),
         )
         .route(
             "/api/admin/databases",
@@ -1063,6 +1080,10 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::put(crate::routes::admin_databases::register)
                 .delete(crate::routes::admin_databases::forget),
         )
+        .route("/api/admin/logs/sandboxes", get(crate::routes::admin_logs::sandboxes))
+        .route("/api/admin/logs/turns", get(crate::routes::admin_logs::turns))
+        .route("/api/admin/logs/builds", get(crate::routes::admin_logs::builds))
+        .route("/api/admin/logs/deployments", get(crate::routes::admin_logs::deployments))
         .route(
             "/api/admin/sandboxes",
             get(crate::routes::admin_projects::sandboxes),
@@ -1101,6 +1122,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/users/:id/projects",
             get(crate::routes::admin_projects::list_for_user),
+        )
+        .route(
+            "/api/admin/users/:id/models",
+            get(crate::routes::admin_user_models::list),
+        )
+        .route(
+            "/api/admin/users/:id/models/:model_id",
+            delete(crate::routes::admin_user_models::remove),
         )
         .route(
             "/api/admin/users/:id/storage",
@@ -1264,6 +1293,7 @@ pub fn build_router(state: AppState) -> Router {
             put(tools_routes::save_tool_settings),
         )
         .route("/api/admin/orgs", get(admin_users_routes::list_orgs))
+        .route("/api/admin/organizations", get(crate::routes::admin_orgs::list))
         .route(
             "/api/admin/settings/embedding",
             get(settings_routes::get_embedding_settings)
@@ -1845,6 +1875,14 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::project_media::upload_media)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_media::MAX_MEDIA_BYTES + 1024)),
         )
+        .route("/api/projects/:id/media/upload/init", post(crate::routes::project_media::start_media_parts))
+        .route(
+            "/api/projects/:id/media/upload/part",
+            post(crate::routes::project_media::send_media_part)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_media::MAX_MEDIA_PART_BYTES + 1024)),
+        )
+        .route("/api/projects/:id/media/upload/complete", post(crate::routes::project_media::finish_media_parts))
+        .route("/api/projects/:id/media/upload/abort", post(crate::routes::project_media::abort_media_parts))
         .route(
             "/api/projects/:id/media/bulk-delete",
             post(crate::routes::project_media::bulk_delete_media),

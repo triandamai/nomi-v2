@@ -23,7 +23,6 @@ use serde_json::{json, Value};
 
 use crate::contact_sheet::{render_contact_sheet_png, ContactSheetItem};
 use crate::lessons::{record_lesson, render_seed_sql, LessonEntry};
-use nomi_agent_design::taste_lint::lint_pen_files;
 
 fn strip_frontmatter(text: &str) -> &str {
     if let Some(rest) = text.strip_prefix("---\n") {
@@ -39,7 +38,6 @@ fn strip_frontmatter(text: &str) -> &str {
     text.trim()
 }
 
-/// Loads Sora's prompt markdown from `worktree/backend/crates/nomi-soul/seed/agents/design*.md`.
 pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String> {
     let stage_norm = stage.trim().to_ascii_lowercase();
     let files: &[&str] = match stage_norm.as_str() {
@@ -63,8 +61,17 @@ pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String
         }
     };
 
+    let mut parts = Vec::new();
+    let formats: &[&str] = match stage_norm.as_str() {
+        "preview" => &["canvas.md"],
+        "media" | "all" | "" => &["canvas.md", "deck.md", "video.md"],
+        _ => &[],
+    };
+    for file in formats {
+        let path = worktree.join("backend/crates/nomi-agent-design/formats").join(file);
+        parts.push(std::fs::read_to_string(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?);
+    }
     let agents_dir = worktree.join("backend/crates/nomi-soul/seed/agents");
-    let mut parts = Vec::with_capacity(files.len());
     for file in files {
         let path = agents_dir.join(file);
         let raw = std::fs::read_to_string(&path)
@@ -148,7 +155,7 @@ fn read_worktree_skill(skill_dir: &Path, topic: &str, reference: Option<&str>) -
         body.to_string()
     } else if stems.len() > 30 {
         format!(
-            "{body}\n\nSearch all {} references with read_design_skill(topic: \"search:<vertical mood>\") or read one directly with reference: \"<slug>\".",
+            "{body}\n\nThis skill has {} references: read one with read_design_skill and reference: \"<slug>\".",
             stems.len()
         )
     } else {
@@ -166,12 +173,7 @@ pub fn read_skill(worktree: &Path, topic: &str, reference: Option<&str>) -> Resu
     let ref_norm = reference.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
 
     let delegates_to_compiled = topic_norm.is_empty()
-        || topic_norm == "index"
-        || topic_norm.starts_with("index:")
-        || topic_norm.starts_with("search:")
-        || ref_norm
-            .as_deref()
-            .is_some_and(|r| r.to_ascii_lowercase().starts_with("search:"));
+        || topic_norm == "index";
 
     if !delegates_to_compiled {
         if let Some(skill_dir) = find_worktree_skill_dir(worktree, &topic_norm) {
@@ -204,12 +206,6 @@ fn screen_type_of(input: &Value) -> ScreenType {
 
 pub fn live_drawing_briefs(input: &Value) -> Result<Vec<DrawingBrief>, String> {
     let set = DesignDirections::parse(input)?;
-    let slugs: Vec<Option<String>> = input["directions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|direction| direction.get("taste_card_slug").and_then(Value::as_str).map(str::to_string))
-        .collect();
     Ok(drawing_briefs(DirectionsJob {
         session_id: uuid::Uuid::nil(),
         user_id: uuid::Uuid::nil(),
@@ -219,7 +215,6 @@ pub fn live_drawing_briefs(input: &Value) -> Result<Vec<DrawingBrief>, String> {
         hero_image: input.get("hero_image").and_then(Value::as_str),
         photos: &[],
         inline_pens: &[],
-        taste_slugs: &slugs,
         moodboards: &[],
         rag_memory: None,
         live: None,
@@ -314,52 +309,26 @@ fn collect_images(files: &[(&str, &str)], extra_dirs: &[PathBuf]) -> HashMap<Str
     images
 }
 
-fn apply_reference_mode(files: &[(&str, &str)], reference_mode: bool) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::with_capacity(files.len());
-    for &(path, content) in files {
-        if reference_mode && path.ends_with(".pen") {
-            let mut val: Value = serde_json::from_str(content)
-                .map_err(|e| format!("{path} is not valid JSON: {e}"))?;
-            if let Some(obj) = val.as_object_mut() {
-                obj.insert("referenceMode".to_string(), Value::Bool(true));
-            }
-            let updated = serde_json::to_string(&val)
-                .map_err(|e| format!("failed to serialize {path}: {e}"))?;
-            out.push((path.to_string(), updated));
-        } else {
-            out.push((path.to_string(), content.to_string()));
-        }
-    }
-    Ok(out)
-}
-
 async fn render_pen_with_search_dirs(
     files: &[(&str, &str)],
     out_dir: &Path,
     target: Option<&str>,
     theme: Option<&str>,
     offline: bool,
-    reference_mode: bool,
     extra_dirs: &[PathBuf],
 ) -> Result<Value, String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("failed to create output dir {}: {e}", out_dir.display()))?;
 
-    let prepared = apply_reference_mode(files, reference_mode)?;
-    let prepared_refs: Vec<(&str, &str)> = prepared
-        .iter()
-        .map(|(p, c)| (p.as_str(), c.as_str()))
-        .collect();
-
-    let images = collect_images(&prepared_refs, extra_dirs);
+    let images = collect_images(files, extra_dirs);
     let fontdb = if offline {
         FontCache::global().current_db()
     } else {
-        let families = extract_font_families(&prepared_refs);
+        let families = extract_font_families(files);
         FontCache::global().ensure_loaded(&families).await
     };
 
-    let primary = render_pen_screenshot_with_assets(&prepared_refs, target, theme, &images, fontdb.clone())?;
+    let primary = render_pen_screenshot_with_assets(files, target, theme, &images, fontdb.clone())?;
     let mut rendered_files = Vec::new();
 
     let requested = target
@@ -381,7 +350,7 @@ async fn render_pen_with_search_dirs(
     if requested.is_none() {
         for screen in &primary.screens {
             let shot = render_pen_screenshot_with_assets(
-                &prepared_refs,
+                files,
                 Some(&screen.id),
                 theme,
                 &images,
@@ -398,7 +367,6 @@ async fn render_pen_with_search_dirs(
         }
     }
 
-    let taste_lint = lint_pen_files(&prepared_refs);
     let screens: Vec<Value> = primary
         .screens
         .iter()
@@ -432,14 +400,12 @@ async fn render_pen_with_search_dirs(
         "target_kind": primary.target_kind,
         "theme": primary.theme,
         "offline": offline,
-        "reference_mode": reference_mode,
         "width": primary.width,
         "height": primary.height,
         "screens": screens,
         "elements": elements,
         "diagnostics": primary.diagnostics,
         "balance": primary.balance,
-        "taste_lint": taste_lint,
         "rendered_files": rendered_files,
     });
 
@@ -460,23 +426,11 @@ pub async fn render_pen_to_dir(
     theme: Option<&str>,
     offline: bool,
 ) -> Result<Value, String> {
-    render_pen_to_dir_with_reference_mode(files, out_dir, target, theme, offline, false).await
-}
-
-/// Renders `.pen` files to `out_dir` with optional reference-mode palette preservation.
-pub async fn render_pen_to_dir_with_reference_mode(
-    files: &[(&str, &str)],
-    out_dir: &Path,
-    target: Option<&str>,
-    theme: Option<&str>,
-    offline: bool,
-    reference_mode: bool,
-) -> Result<Value, String> {
     let extra_dirs = out_dir
         .parent()
         .map(|p| vec![p.to_path_buf()])
         .unwrap_or_default();
-    render_pen_with_search_dirs(files, out_dir, target, theme, offline, reference_mode, &extra_dirs).await
+    render_pen_with_search_dirs(files, out_dir, target, theme, offline, &extra_dirs).await
 }
 
 /// Applies surgical JSON patch ops to `.pen` files and renders the updated result to `out_dir`.
@@ -485,17 +439,6 @@ pub async fn patch_pen_and_render(
     ops: &[Value],
     out_dir: &Path,
     offline: bool,
-) -> Result<Value, String> {
-    patch_pen_and_render_with_reference_mode(files, ops, out_dir, offline, false).await
-}
-
-/// Applies surgical JSON patch ops to `.pen` files and renders the updated result with optional reference mode.
-pub async fn patch_pen_and_render_with_reference_mode(
-    files: &[ArtifactFile],
-    ops: &[Value],
-    out_dir: &Path,
-    offline: bool,
-    reference_mode: bool,
 ) -> Result<Value, String> {
     let updated = apply_pen_patch(files, ops)?;
     std::fs::create_dir_all(out_dir)
@@ -517,7 +460,7 @@ pub async fn patch_pen_and_render_with_reference_mode(
         .iter()
         .map(|f| (f.path.as_str(), f.content.as_str()))
         .collect();
-    let render = render_pen_to_dir_with_reference_mode(&refs, out_dir, None, None, offline, reference_mode).await?;
+    let render = render_pen_to_dir(&refs, out_dir, None, None, offline).await?;
     Ok(json!({
         "patched_files": written,
         "render": render,
@@ -608,16 +551,6 @@ pub fn validate_media(kind: &str, files: &[ArtifactFile]) -> Result<Value, Strin
             }
         }
         "asset" => {
-            let refs: Vec<(&str, &str)> = files
-                .iter()
-                .map(|f| (f.path.as_str(), f.content.as_str()))
-                .collect();
-            let lint = lint_pen_files(&refs);
-            if !lint.passed {
-                for issue in lint.issues {
-                    errors.push(format!("{}: {}", issue.rule, issue.detail));
-                }
-            }
             if let Some(html) = entry_html {
                 let lower = html.to_ascii_lowercase();
                 for weed in ["gsap", "fx-runtime.js"] {
@@ -1439,7 +1372,6 @@ pub async fn run_cli(args: &[String]) -> Result<String, String> {
             let target = flag_value(rest, "--target")?;
             let theme = flag_value(rest, "--theme")?;
             let offline = has_flag(rest, "--offline");
-            let reference_mode = has_flag(rest, "--reference-mode");
             let (files, extra_dirs) = collect_artifact_files_from_path(Path::new(&input), Some("pen"))?;
             let refs: Vec<(&str, &str)> = files
                 .iter()
@@ -1451,7 +1383,6 @@ pub async fn run_cli(args: &[String]) -> Result<String, String> {
                 target.as_deref(),
                 theme.as_deref(),
                 offline,
-                reference_mode,
                 &extra_dirs,
             )
             .await?;
@@ -1462,7 +1393,6 @@ pub async fn run_cli(args: &[String]) -> Result<String, String> {
             let ops_arg = required_flag(rest, "--ops")?;
             let out = required_flag(rest, "--out")?;
             let offline = has_flag(rest, "--offline");
-            let reference_mode = has_flag(rest, "--reference-mode");
             let (files, _) = collect_artifact_files_from_path(Path::new(&input), Some("pen"))?;
             let ops_raw = if Path::new(&ops_arg).is_file() {
                 std::fs::read_to_string(&ops_arg)
@@ -1472,7 +1402,7 @@ pub async fn run_cli(args: &[String]) -> Result<String, String> {
             };
             let ops: Vec<Value> = serde_json::from_str(&ops_raw)
                 .map_err(|e| format!("invalid ops JSON array: {e}"))?;
-            let val = patch_pen_and_render_with_reference_mode(&files, &ops, Path::new(&out), offline, reference_mode).await?;
+            let val = patch_pen_and_render(&files, &ops, Path::new(&out), offline).await?;
             format_json(&val)
         }
         "adherence" => {
@@ -1782,6 +1712,9 @@ mod tests {
         let all = load_prompt_bundle(&root, "all").unwrap();
         assert!(all.contains("Sora"));
         assert!(all.contains("Decks, videos and assets"));
+        assert!(all.contains("# The canvas format") && all.contains("# The slide deck format") && all.contains("# The video format"));
+        assert!(all.starts_with("# The canvas format"), "the formats come first, as in a real chat");
+        assert!(!core.contains("# The canvas format"));
 
         assert!(load_prompt_bundle(&root, "preview").is_ok());
         assert!(load_prompt_bundle(&root, "change").is_ok());
@@ -1791,36 +1724,30 @@ mod tests {
     }
 
     #[test]
-    fn reads_skills_with_worktree_override_and_compiled_fallback() {
-        let root = workspace_root();
-        let compiled_index = read_skill(&root, "index", None).unwrap();
-        assert!(compiled_index.contains("areas"));
-
-        let search = read_skill(&root, "search:fintech", None).unwrap();
-        assert!(search.contains("read_design_skill"));
+    fn a_new_skill_is_read_from_the_worktree_and_an_unknown_one_is_refused() {
+        assert_eq!(read_skill(&workspace_root(), "index", None).unwrap(), "");
 
         let fake_wt = tempdir().unwrap();
         let skill_dir = fake_wt
             .path()
-            .join("backend/crates/nomi-agent-design/library/taste/sora-critique");
+            .join("backend/crates/nomi-agent-design/library/canvas/demo");
         std::fs::create_dir_all(skill_dir.join("references")).unwrap();
         std::fs::write(
             skill_dir.join("SKILL.md"),
-            "---\nname: sora-critique\ndescription: Custom override\nlicense: MIT\nsource: test\n---\n# Override Critique\n\nHot-reloaded body.",
+            "---\nname: demo\ndescription: Custom override\nlicense: MIT\nsource: test\n---\n# Override Format\n\nHot-reloaded body.",
         )
         .unwrap();
         std::fs::write(skill_dir.join("references/checklist.md"), "# Checklist\n\nItem 1").unwrap();
 
-        let body = read_skill(fake_wt.path(), "sora-critique", None).unwrap();
-        assert!(body.starts_with("# Override Critique"));
+        let body = read_skill(fake_wt.path(), "demo", None).unwrap();
+        assert!(body.starts_with("# Override Format"));
         assert!(body.contains("checklist"));
 
-        let ref_body = read_skill(fake_wt.path(), "sora-critique", Some("checklist")).unwrap();
+        let ref_body = read_skill(fake_wt.path(), "demo", Some("checklist")).unwrap();
         assert_eq!(ref_body, "# Checklist\n\nItem 1");
-        assert!(read_skill(fake_wt.path(), "sora-critique", Some("missing")).is_err());
+        assert!(read_skill(fake_wt.path(), "demo", Some("missing")).is_err());
 
-        let fallback = read_skill(fake_wt.path(), "pen-format", None).unwrap();
-        assert!(fallback.contains("The Canvas Format (.pen)"));
+        assert!(read_skill(fake_wt.path(), "sora-taste", None).unwrap_err().contains("none yet"));
     }
 
     #[test]
@@ -1962,8 +1889,8 @@ mod tests {
         assert!(validate_media("asset", &asset_ok).is_ok());
 
         let asset_bad = vec![ArtifactFile {
-            path: "canvas.pen".into(),
-            content: r##"{ "children": [{ "id": "s", "type": "text", "content": "Lorem ipsum" }] }"##.into(),
+            path: "index.html".into(),
+            content: "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body><script>gsap.to('.x', {})</script></body></html>".into(),
         }];
         assert!(validate_media("asset", &asset_bad).is_err());
         assert!(validate_media("podcast", &asset_ok).is_err());
@@ -1990,11 +1917,11 @@ mod tests {
             "--worktree".into(),
             root.to_string_lossy().into_owned(),
             "--topic".into(),
-            "sora-critique".into(),
+            "index".into(),
         ])
         .await
         .unwrap();
-        assert!(!skill_out.is_empty());
+        assert_eq!(skill_out, "");
 
         let dir_file = tmp.path().join("dirs.json");
         std::fs::write(&dir_file, sample_directions_json()).unwrap();
@@ -2162,130 +2089,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cli_render_and_patch_support_reference_mode_flag() {
-        let tmp = tempdir().unwrap();
-        let pen_file = tmp.path().join("brand.pen");
-        let brand_pen = r##"{
-            "version": "1.0",
-            "themes": { "theme": ["dark"] },
-            "variables": { "bg": { "value": "#031323" }, "ink": { "value": "#FFFFFF" } },
-            "children": [
-                {
-                    "type": "frame",
-                    "id": "brand-hero",
-                    "name": "Brand Hero",
-                    "x": 0,
-                    "y": 0,
-                    "width": 390,
-                    "height": 400,
-                    "layout": "vertical",
-                    "padding": 24,
-                    "gap": 12,
-                    "theme": { "theme": "dark" },
-                    "fill": "$bg",
-                    "children": [
-                        { "type": "ellipse", "id": "dot-blue", "width": 16, "height": 16, "fill": "#4285F4" },
-                        { "type": "ellipse", "id": "dot-gold", "width": 16, "height": 16, "fill": "#FBBC05" },
-                        { "type": "text", "id": "hero-title", "content": "Brand Hero", "fontSize": 28, "fontWeight": 700, "fill": "$ink" }
-                    ]
-                }
-            ]
-        }"##;
-        std::fs::write(&pen_file, brand_pen).unwrap();
-
-        let default_out = tmp.path().join("default-render");
-        let default_json: Value = serde_json::from_str(
-            &run_cli(&[
-                "render".into(),
-                "--input".into(),
-                pen_file.to_string_lossy().into_owned(),
-                "--out".into(),
-                default_out.to_string_lossy().into_owned(),
-                "--offline".into(),
-            ])
-            .await
-            .unwrap(),
-        )
-        .unwrap();
-        let default_diags: Vec<&str> = default_json["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(
-            default_diags.iter().any(|d| d.contains("Taste (neon)")),
-            "expected Taste (neon) without --reference-mode, got: {default_diags:?}"
-        );
-        assert!(
-            default_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "expected Taste (surface neutrality) without --reference-mode, got: {default_diags:?}"
-        );
-
-        let ref_out = tmp.path().join("ref-render");
-        let ref_json: Value = serde_json::from_str(
-            &run_cli(&[
-                "render".into(),
-                "--input".into(),
-                pen_file.to_string_lossy().into_owned(),
-                "--out".into(),
-                ref_out.to_string_lossy().into_owned(),
-                "--offline".into(),
-                "--reference-mode".into(),
-            ])
-            .await
-            .unwrap(),
-        )
-        .unwrap();
-        let ref_diags: Vec<&str> = ref_json["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(
-            !ref_diags.iter().any(|d| d.contains("Taste (neon)")),
-            "--reference-mode should suppress Taste (neon), got: {ref_diags:?}"
-        );
-        assert!(
-            !ref_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "--reference-mode should suppress Taste (surface neutrality), got: {ref_diags:?}"
-        );
-
-        let patch_out = tmp.path().join("ref-patch");
-        let patch_json: Value = serde_json::from_str(
-            &run_cli(&[
-                "patch".into(),
-                "--input".into(),
-                pen_file.to_string_lossy().into_owned(),
-                "--ops".into(),
-                r#"[{"op":"update","id":"hero-title","props":{"content":"Updated Brand"}}]"#.into(),
-                "--out".into(),
-                patch_out.to_string_lossy().into_owned(),
-                "--offline".into(),
-                "--reference-mode".into(),
-            ])
-            .await
-            .unwrap(),
-        )
-        .unwrap();
-        let patch_diags: Vec<&str> = patch_json["render"]["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(
-            !patch_diags.iter().any(|d| d.contains("Taste (neon)")),
-            "patch --reference-mode should suppress Taste (neon), got: {patch_diags:?}"
-        );
-        assert!(
-            !patch_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
-            "patch --reference-mode should suppress Taste (surface neutrality), got: {patch_diags:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn covers_skill_reading_and_cli_error_branches() {
         let tmp = tempdir().unwrap();
 
@@ -2307,7 +2110,7 @@ mod tests {
 
         let many = read_skill(tmp.path(), "custom-many", None).unwrap();
         assert!(many.contains("Main Skill Body"));
-        assert!(many.contains("Search all 32 references"));
+        assert!(many.contains("This skill has 32 references"));
 
         let specific = read_skill(tmp.path(), "custom-many", Some("ref-05")).unwrap();
         assert_eq!(specific, "Ref 5");
@@ -2321,12 +2124,8 @@ mod tests {
         std::fs::create_dir_all(&broken_skill).unwrap();
         assert!(read_skill(tmp.path(), "broken-skill", None).is_err());
 
-        let search_out = read_skill(&workspace_root(), "taste-references", Some("search:dark")).unwrap();
-        assert!(!search_out.is_empty());
-
         assert!(validate_directions_json("{bad json").is_err());
         assert!(check_adherence("{bad json", &[]).is_err());
-        assert!(apply_reference_mode(&[("a.pen", "{bad json")], true).is_err());
         assert!(validate_media("deck", &[]).is_err());
 
         let empty_dir = tmp.path().join("empty");

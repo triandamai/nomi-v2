@@ -198,6 +198,37 @@ async fn waits_never_count_toward_the_limit(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_wake_that_has_to_wait_says_why(pool: PgPool) {
+    let f = fixture(pool).await;
+    f.run().await;
+    f.want(Desired::Stopped).await;
+    assert_eq!(f.reconcile().await, ReconcileOutcome::Settled);
+    f.want(Desired::Running).await;
+    f.provider.fail_next(SandboxError::Unavailable("sprite_start_failed: no room on its host".into()));
+    assert!(matches!(f.reconcile().await, ReconcileOutcome::RetryAt(_)));
+    let row = f.row().await;
+    assert!(row.last_error.as_deref().unwrap_or("").contains("sprite_start_failed"), "{:?}", row.last_error);
+    assert_eq!(row.attempts, 0, "a wait is not a failed attempt");
+    let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_events WHERE project_id = $1 AND error LIKE '%sprite_start_failed%'").bind(f.project).fetch_one(&f.pool).await.unwrap();
+    assert_eq!(logged, 1, "the sandbox log has it too");
+
+    f.sql("retry_at = now()").await;
+    assert_eq!(f.reconcile().await, ReconcileOutcome::Settled);
+    assert_eq!(f.row().await.last_error, None, "it is up: nothing to say any more");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_running_sandbox_that_could_not_be_asked_keeps_its_preview(pool: PgPool) {
+    let f = fixture(pool).await;
+    f.run().await;
+    f.sql("synced_version = 0").await;
+    f.provider.fail_next(SandboxError::Unavailable("down".into()));
+    assert!(matches!(f.reconcile().await, ReconcileOutcome::RetryAt(_)));
+    let row = f.row().await;
+    assert_eq!((row.state, row.last_error), (State::Running, None), "a reason would stop its preview from being started again");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn provider_outage_does_not_hot_loop(pool: PgPool) {
     let f = fixture(pool).await;
     f.want(Desired::Running).await;

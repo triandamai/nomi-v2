@@ -2,7 +2,7 @@
 //! reading, searching, writing, editing, and deleting files, attaching assets, running
 //! commands, ensuring dev mode is running, and retrieving the live preview URL.
 //!
-//! Concrete environments (browser WebContainer, Boat sandbox, Nirvana sandbox, or any
+//! Concrete environments (browser WebContainer, Boat sandbox, Fly sandbox, or any
 //! future runtime) implement `AgentCodeInteractor`. A coding agent talks only to this
 //! trait so switching sandboxes or moving between browser and server execution needs no
 //! prompt changes or workflow relearning.
@@ -39,8 +39,6 @@ pub enum CodeEnvironmentKind {
     WebContainer,
     /// Remote Linux sandbox managed by Boat (`boat.dev`).
     BoatSandbox,
-    /// Remote Linux sandbox managed by Nirvana.
-    NirvanaSandbox,
     /// Remote Linux sandbox managed by Fly.io Sprites.
     FlySandbox,
     /// Any future or custom runtime implementation.
@@ -52,7 +50,6 @@ impl CodeEnvironmentKind {
         match self {
             Self::WebContainer => "webcontainer",
             Self::BoatSandbox => "boat",
-            Self::NirvanaSandbox => "nirvana",
             Self::FlySandbox => "fly",
             Self::Custom(name) => name,
         }
@@ -185,6 +182,22 @@ pub struct FileEditRequest {
     pub old_string: String,
     pub new_string: String,
     pub replace_all: bool,
+}
+
+/// One change in a group saved together (`change_files`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileChange {
+    Write(FileWriteSpec),
+    Edit(FileEditRequest),
+}
+
+impl FileChange {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Write(file) => &file.path,
+            Self::Edit(req) => &req.path,
+        }
+    }
 }
 
 /// Result of deleting a file from the workspace.
@@ -390,7 +403,7 @@ impl PreviewInfo {
 }
 
 /// Unified workspace and runtime interface for coding agents across WebContainer, Boat,
-/// Nirvana, and any future sandbox/execution provider.
+/// Fly, and any future sandbox/execution provider.
 #[async_trait]
 pub trait AgentCodeInteractor: Send + Sync {
     /// Identifies which runtime environment currently handles `project_id`.
@@ -411,6 +424,20 @@ pub trait AgentCodeInteractor: Send + Sync {
     async fn write_file(&self, ctx: CodeContext, path: &str, content: &str) -> Result<FileWriteResult, String>;
     async fn write_files(&self, ctx: CodeContext, files: Vec<FileWriteSpec>) -> Result<Vec<FileWriteResult>, String>;
     async fn edit_file(&self, ctx: CodeContext, req: FileEditRequest) -> Result<FileWriteResult, String>;
+
+    /// Makes several changes in order, with one answer for each. A workspace that can save them
+    /// together does; otherwise they are saved one by one.
+    async fn change_files(&self, ctx: CodeContext, changes: Vec<FileChange>) -> Vec<Result<FileWriteResult, String>> {
+        let mut saved = Vec::with_capacity(changes.len());
+        for change in changes {
+            saved.push(match change {
+                FileChange::Write(file) => self.write_file(ctx, &file.path, &file.content).await,
+                FileChange::Edit(req) => self.edit_file(ctx, req).await,
+            });
+        }
+        saved
+    }
+
     async fn delete_file(&self, ctx: CodeContext, path: &str) -> Result<FileDeleteResult, String>;
     async fn add_attachment(&self, ctx: CodeContext, req: AttachmentAddRequest) -> Result<AttachmentAddResult, String>;
 
@@ -484,7 +511,7 @@ impl SandboxOps for CodeInteractorSandboxOps {
 }
 
 /// Pure in-memory `AgentCodeInteractor` for fast, database-free unit tests and prototyping
-/// across any `CodeEnvironmentKind` (WebContainer, Boat, Nirvana, or Custom).
+/// across any `CodeEnvironmentKind` (WebContainer, Boat, Fly, or Custom).
 pub struct InMemoryCodeInteractor {
     state: Mutex<InMemoryState>,
 }
@@ -801,7 +828,7 @@ mod tests {
             .await
             .unwrap();
 
-        // Switch from WebContainer -> Boat -> Nirvana seamlessly without losing workspace state.
+        // Switch from WebContainer -> Boat -> Fly seamlessly without losing workspace state.
         interactor.switch_environment(CodeEnvironmentKind::BoatSandbox, Some("https://boat-1.preview.test".into()));
         assert_eq!(interactor.environment_kind(ctx.project_id).await, CodeEnvironmentKind::BoatSandbox);
         assert!(interactor.capabilities(ctx.project_id).await.headless);
@@ -813,11 +840,11 @@ mod tests {
         assert!(preview.ready);
         assert_eq!(preview.url.as_deref(), Some("https://boat-1.preview.test"));
 
-        interactor.switch_environment(CodeEnvironmentKind::NirvanaSandbox, Some("https://nirvana-1.preview.test".into()));
-        assert_eq!(interactor.environment_kind(ctx.project_id).await, CodeEnvironmentKind::NirvanaSandbox);
+        interactor.switch_environment(CodeEnvironmentKind::FlySandbox, Some("https://fly-1.preview.test".into()));
+        assert_eq!(interactor.environment_kind(ctx.project_id).await, CodeEnvironmentKind::FlySandbox);
         let dev = interactor.ensure_dev_mode(ctx, Duration::from_secs(10)).await.unwrap();
         assert_eq!(dev.state, DevModeState::Running);
-        assert_eq!(dev.preview_url.as_deref(), Some("https://nirvana-1.preview.test"));
+        assert_eq!(dev.preview_url.as_deref(), Some("https://fly-1.preview.test"));
 
         let cmd = interactor
             .run_command(ctx, CommandRequest { command: "npm run check".into(), timeout: Duration::from_secs(30) })
@@ -838,7 +865,7 @@ mod tests {
 
         assert!(!ops.uses_sandbox(project_id).await);
 
-        inner.switch_environment(CodeEnvironmentKind::NirvanaSandbox, Some("https://n.test".into()));
+        inner.switch_environment(CodeEnvironmentKind::FlySandbox, Some("https://n.test".into()));
         assert!(ops.uses_sandbox(project_id).await);
         assert_eq!(ops.wake_and_wait(project_id, Duration::from_secs(5)).await, WakeOutcome::Running);
     }
@@ -852,6 +879,9 @@ mod tests {
         };
         assert_eq!(done.format_for_agent("npm test"), "$ npm test\nexit code 1\n… (earlier output cut)\nboom");
         assert_eq!(CommandStatus::NotOpen.format_for_agent("npm test"), KODA_NOT_OPEN);
+        for said in [KODA_NOT_OPEN, crate::prompts::SANDBOX_UNAVAILABLE_NOW, crate::prompts::RUN_COMMAND_DESCRIPTION] {
+            assert!(said.contains("sandbox") && !said.contains("browser"), "commands only run in the sandbox: {said}");
+        }
         assert_eq!(CommandStatus::Starting.format_for_agent("npm test"), SANDBOX_STARTING);
         assert!(CommandStatus::FailedToStart { reason: "quota".into() }.format_for_agent("npm test").contains("quota"));
     }

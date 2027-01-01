@@ -28,6 +28,7 @@ const KINDS: Record<string, LiveActivityStep['kind']> = {
 	read_web_page: 'read',
 	read_guide: 'read',
 	list_files: 'read',
+	list_project_media: 'read',
 };
 
 function phaseToActivity(by: string, phase: string, detail: string | null, subject: string | null): LiveActivityStep | null {

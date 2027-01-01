@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
@@ -11,6 +12,27 @@ use crate::thinking_words::{as_it_is, first_understood, Way};
 
 const SAY_NOTHING: &[Way] = &[as_it_is];
 const WORDS_FOR_NO_THINKING: &[Way] = &[|body| body["reasoning_effort"] = json!("off"), |body| body["reasoning_effort"] = json!("none"), as_it_is];
+
+/// Services that refused the room for unrequested thinking as more than their model can write.
+static WITHOUT_ROOM: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+fn without_room() -> MutexGuard<'static, HashSet<String>> {
+    WITHOUT_ROOM.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A key with a spending cap is charged up front for the longest reply a request allows. When it
+/// can't cover that, a shorter one may still fit; below this a reply is too short to work with.
+const SHORTEST_USEFUL_REPLY: u64 = 4_096;
+
+fn shorter_reply(body: &serde_json::Value) -> Option<(&'static str, u64)> {
+    let name = ["max_tokens", "max_completion_tokens"].into_iter().find(|name| body.get(name).is_some())?;
+    let now = body[name].as_u64()?;
+    (now > SHORTEST_USEFUL_REPLY).then(|| (name, (now / 2).max(SHORTEST_USEFUL_REPLY)))
+}
+
+fn refuses_the_limit(status: reqwest::StatusCode, text: &str) -> bool {
+    matches!(status.as_u16(), 400 | 422) && ["max_tokens", "max_completion_tokens"].iter().any(|name| text.contains(name))
+}
 
 pub struct OpenAiProvider {
     client: reqwest::Client,
@@ -42,11 +64,16 @@ impl OpenAiProvider {
     }
 
     fn ways_to_ask(&self, request: &LlmRequest) -> &'static [Way] {
-        let any_service = self.path_prefix.is_empty();
-        match any_service && !request.enable_reasoning && !is_reasoning_model(&self.model) {
+        match self.may_think_unasked(request) {
             true => WORDS_FOR_NO_THINKING,
             false => SAY_NOTHING,
         }
+    }
+
+    /// Many models behind other services think even when asked not to, and that counts against the
+    /// same limit as the answer, so without room for it the answer can come back empty.
+    fn may_think_unasked(&self, request: &LlmRequest) -> bool {
+        self.path_prefix.is_empty() && !request.enable_reasoning && !is_reasoning_model(&self.model)
     }
 
     pub fn default_base_url() -> String {
@@ -208,27 +235,53 @@ async fn fetch_model_list(client: &reqwest::Client, url: &str, api_key: &str, ex
 #[async_trait]
 impl LlmProvider for OpenAiProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
-        let body = self.build_body(&request, true);
+        let mut body = self.build_body(&request, true);
 
         let url = format!("{}{}/chat/completions", self.base_url, self.path_prefix);
-        let response = first_understood(&format!("{url} {}", self.model), self.ways_to_ask(&request), body, |body| {
-            authorize(self.client.post(&url), &self.api_key, &self.extra_headers).json(&body).send()
-        })
-        .await?;
-
-        if !response.status().is_success() {
+        let service = format!("{url} {}", self.model);
+        let mut has_room = self.may_think_unasked(&request) && !without_room().contains(&service);
+        let response = loop {
+            let mut asked = body.clone();
+            if has_room {
+                asked["max_tokens"] = json!(request.max_tokens + crate::types::UNREQUESTED_THINKING_ALLOWANCE);
+            }
+            let response = first_understood(&service, self.ways_to_ask(&request), asked, |body| {
+                authorize(self.client.post(&url), &self.api_key, &self.extra_headers).json(&body).send()
+            })
+            .await?;
             let status = response.status();
+            if status.is_success() {
+                break response;
+            }
             let text = response.text().await.unwrap_or_default();
+            if has_room && refuses_the_limit(status, &text) {
+                has_room = false;
+                without_room().insert(service.clone());
+                continue;
+            }
+            if status == reqwest::StatusCode::PAYMENT_REQUIRED {
+                if has_room {
+                    has_room = false;
+                    continue;
+                }
+                if let Some((name, shorter)) = shorter_reply(&body) {
+                    tracing::info!(model = %self.model, max_tokens = shorter, "the key can't cover this request: asking for a shorter reply");
+                    body[name] = json!(shorter);
+                    continue;
+                }
+            }
             return Err(LlmError::ProviderError(format!("{} returned {status}: {text}", self.error_name)));
-        }
+        };
 
         let mut events = response.bytes_stream().eventsource();
 
         let stream = try_stream! {
             let mut next_index: usize = 0;
             let mut text_index: Option<usize> = None;
+            let mut thinking_index: Option<usize> = None;
             let mut tool_index_map: BTreeMap<u64, usize> = BTreeMap::new();
             let mut open_indices: Vec<usize> = Vec::new();
+            let mut saw_tool_calls = false;
             let mut stop_reason = StopReason::Other("unknown".to_string());
             let mut input_tokens: u32 = 0;
             let mut cached_input_tokens: u32 = 0;
@@ -241,6 +294,12 @@ impl LlmProvider for OpenAiProvider {
                 };
 
                 if event.data == "[DONE]" {
+                    for index in open_indices.drain(..) {
+                        yield StreamEvent::ContentBlockDone { index };
+                    }
+                    if saw_tool_calls && stop_reason != StopReason::MaxTokens {
+                        stop_reason = StopReason::ToolUse;
+                    }
                     if cached_input_tokens > 0 {
                         yield StreamEvent::CacheUsage { cached_input_tokens };
                     }
@@ -264,6 +323,24 @@ impl LlmProvider for OpenAiProvider {
                     continue;
                 };
 
+                if let Some(text) = choice
+                    .get("delta")
+                    .and_then(|d| d.get("reasoning").or_else(|| d.get("reasoning_content")))
+                    .and_then(|c| c.as_str())
+                {
+                    let is_first = thinking_index.is_none();
+                    let index = *thinking_index.get_or_insert_with(|| {
+                        let idx = next_index;
+                        next_index += 1;
+                        open_indices.push(idx);
+                        idx
+                    });
+                    if is_first {
+                        yield StreamEvent::ContentBlockStart { index, block: PartialBlock::Thinking };
+                    }
+                    yield StreamEvent::ThinkingDelta { index, text: text.to_string() };
+                }
+
                 if let Some(text) = choice.get("delta").and_then(|d| d.get("content")).and_then(|c| c.as_str()) {
                     let is_first = text_index.is_none();
                     let index = *text_index.get_or_insert_with(|| {
@@ -280,6 +357,7 @@ impl LlmProvider for OpenAiProvider {
 
                 if let Some(tool_calls) = choice.get("delta").and_then(|d| d.get("tool_calls")).and_then(|t| t.as_array()) {
                     for tc in tool_calls {
+                        saw_tool_calls = true;
                         let raw_index = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
                         let is_new = !tool_index_map.contains_key(&raw_index);
                         let index = *tool_index_map.entry(raw_index).or_insert_with(|| {
@@ -309,6 +387,7 @@ impl LlmProvider for OpenAiProvider {
 
                 if let Some(finish_reason) = choice.get("finish_reason").and_then(|f| f.as_str()) {
                     stop_reason = match finish_reason {
+                        "stop" if saw_tool_calls => StopReason::ToolUse,
                         "stop" => StopReason::EndTurn,
                         "tool_calls" => StopReason::ToolUse,
                         "length" => StopReason::MaxTokens,

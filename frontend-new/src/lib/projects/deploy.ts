@@ -6,7 +6,7 @@ import type { DeployOverview, PublishRow } from '$lib/adapters/api';
 // preview until Publish; the count is what goes live. A failed publish keeps the last live deploy
 // running. Rolling back is a publish too, so it's always reversible.
 
-export type PublishState = { state: 'off' } | { state: 'idle' } | { state: 'ready'; count: number } | { state: 'publishing'; elapsed: string } | { state: 'failed' };
+export type PublishState = { state: 'off' } | { state: 'idle' } | { state: 'ready'; count: number } | { state: 'publishing'; elapsed: string; preparing?: true } | { state: 'failed' };
 
 const elapsed = (from: string, now: Date) => {
 	const seconds = Math.max(0, Math.round((now.getTime() - Date.parse(from)) / 1000));
@@ -32,7 +32,10 @@ export function publishState(overview: DeployOverview, stages: number, now: Date
 	if (!overview.available) return { state: 'off' };
 	const [newest] = production(overview);
 	if (newest?.status === 'running') return { state: 'publishing', elapsed: elapsed(newest.created_at, now) };
-	if (overview.backend_setup) return { state: 'publishing', elapsed: '' };
+	const setup = overview.backend_setup;
+	if (setup?.state === 'preparing' && setup.started_at) return { state: 'publishing', elapsed: elapsed(setup.started_at, now), preparing: true };
+	if (setup?.state === 'failed') return { state: 'failed' };
+	if (setup) return { state: 'publishing', elapsed: '' };
 	if (newest?.status === 'failed') return { state: 'failed' };
 	const waiting = overview.unpublished_changes ?? (production(overview).some((one) => one.status === 'succeeded') ? 0 : stages);
 	return waiting > 0 ? { state: 'ready', count: waiting } : { state: 'idle' };
@@ -40,7 +43,16 @@ export function publishState(overview: DeployOverview, stages: number, now: Date
 
 /** While a publish runs (or its backend is being set up), the workspace keeps looking. */
 export function publishing(overview: DeployOverview): boolean {
-	return Boolean(overview.backend_setup) || production(overview).some((one) => one.status === 'running');
+	return (Boolean(overview.backend_setup) && overview.backend_setup?.state !== 'failed') || production(overview).some((one) => one.status === 'running');
+}
+
+/** The publish that finished between two looks: the one that ran, or the one that was being prepared. */
+export function finished(before: DeployOverview | null, after: DeployOverview): PublishRow | undefined {
+	const ran = before?.publishes.find((one) => one.status === 'running');
+	if (ran) return after.publishes.find((one) => one.id === ran.id && one.status !== 'running');
+	if (!before?.backend_setup || after.backend_setup) return undefined;
+	const [newest] = production(after);
+	return newest && newest.status !== 'running' && !before.publishes.some((one) => one.id === newest.id) ? newest : undefined;
 }
 
 export type DeployRowData = {

@@ -2,7 +2,7 @@
 //! log (`agent_events`) goes after 180 days unless configured otherwise.
 
 use chrono::{Duration, Utc};
-use nomi_worker::retention_worker::{prune_agent_steps, AGENT_STEPS_RETENTION_DAYS, 
+use nomi_worker::retention_worker::{prune_agent_steps, prune_observability, AGENT_STEPS_RETENTION_DAYS, OBSERVABILITY_RETENTION_DAYS,
     prune_product_events, retention_days, run_once, DEFAULT_RETENTION_DAYS,
     PRODUCT_EVENTS_RETENTION_DAYS,
 };
@@ -91,4 +91,19 @@ async fn an_agents_steps_are_kept_for_30_days(pool: PgPool) {
     sqlx::query("DELETE FROM sessions WHERE id = $1").bind(chat).execute(&pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_steps").fetch_one(&pool).await.unwrap();
     assert_eq!(left, 0, "they go with the chat");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sandbox_history_and_turn_problems_are_kept_for_30_days(pool: PgPool) {
+    let org: uuid::Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Acme') RETURNING id").fetch_one(&pool).await.unwrap();
+    let user: uuid::Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
+    let session: uuid::Uuid = sqlx::query_scalar("INSERT INTO sessions (org_id, channel, chat_id) VALUES ($1, 'web', 'c') RETURNING id").bind(org).fetch_one(&pool).await.unwrap();
+    let project: uuid::Uuid = sqlx::query_scalar("INSERT INTO projects (user_id, org_id, session_id, name) VALUES ($1, $2, $3, 'roti') RETURNING id").bind(user).bind(org).bind(session).fetch_one(&pool).await.unwrap();
+    for days in [0, 29, 31, 32, 90] {
+        sqlx::query("INSERT INTO sandbox_events (project_id, provider, from_state, state, attempts, created_at) VALUES ($1, 'fly', 'none', 'starting', 0, now() - make_interval(days => $2))").bind(project).bind(days).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO turn_problems (session_id, agent_type, kind, detail, created_at) VALUES ($1, 'coding', 'no_answer', 'x', now() - make_interval(days => $2))").bind(session).bind(days).execute(&pool).await.unwrap();
+    }
+    assert_eq!(prune_observability(&pool, Utc::now(), OBSERVABILITY_RETENTION_DAYS, 2).await.unwrap(), 6, "in batches of two, until none is left");
+    let left: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM sandbox_events), (SELECT count(*) FROM turn_problems)").fetch_one(&pool).await.unwrap();
+    assert_eq!(left, (2, 2));
 }

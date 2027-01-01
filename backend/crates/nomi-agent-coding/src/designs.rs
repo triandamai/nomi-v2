@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use nomi_agent_core::brand_kit;
 use nomi_agent_core::build_flow::{app_exists, build_first_project, facts};
-use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, TasteCard, Wanted, SCREENS, SUBJECTS};
+use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, Wanted, SCREENS, SUBJECTS};
 use nomi_agent_core::project_name::{IN_ENGLISH, MAIN_SCREEN, MOST_OTHER_SCREENS, OTHER_SCREENS, SUBJECT};
 use nomi_agent_core::ToolMedia;
 
@@ -63,11 +63,6 @@ pub struct Given {
     with_pictures: Vec<String>,
 }
 
-pub struct LearnedFrom {
-    pub lesson: String,
-    pub picture: ToolMedia,
-}
-
 fn letter(place: usize) -> char {
     (b'A' + place as u8) as char
 }
@@ -93,10 +88,6 @@ fn lesson(design: &DesignNote, teaches: Teaches) -> Lesson {
         text.push_str(&format!("\nLeave out: {}", design.skip));
     }
     Lesson { design_id: design.id.clone(), text }
-}
-
-fn from_card(card: TasteCard) -> Lesson {
-    Lesson { design_id: card.name, text: card.text }
 }
 
 fn does(screen: &str) -> &'static str {
@@ -160,13 +151,7 @@ pub async fn give(conn: &mut PgConnection, library: &dyn DesignLibrary, session_
         }
     }
     if lessons.is_empty() {
-        let Some(card) = library.closest_card(asked.like, &seen).map(from_card) else { return Ok(None) };
-        parts.push(format!("### {}\n{}", letter(0), card.text));
-        lessons.push(card);
-    }
-    let fonts = library.fonts();
-    if !own_brand && !fonts.is_empty() {
-        parts.push(format!("Choose the fonts from this list, by what suits the app: {}.", fonts.join(", ")));
+        return Ok(None);
     }
     if can_be_made(&mut *conn, session_id, user_id).await {
         parts.push(DESIGN_NEEDS_OWN_PICTURES.to_string());

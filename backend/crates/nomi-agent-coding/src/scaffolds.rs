@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::files::{project_file_key, save_bytes, save_together, validate_path};
+use crate::files::{commit_uploaded_files, prepare_and_upload_files, project_file_key, save_bytes, save_together, validate_path};
 
 pub const ADMIN_DASHBOARD_MODULE: &str = "admin-dashboard";
 pub const SVELTEKIT_RELAY_STACK: &str = "sveltekit-relay";
@@ -1007,29 +1007,105 @@ pub async fn ensure_seeded_with_relay(
     project_id: Uuid,
     relay_sdk: Option<(&str, &str)>,
 ) -> Result<bool, String> {
-    let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
-    let untouched: Option<(String, String, String, bool)> = sqlx::query_as(
+    ensure_seeded_inner(conn, storage, project_id, relay_sdk, true, None::<fn(&mut Vec<(String, Vec<u8>)>)>).await
+}
+
+pub async fn ensure_seeded_new_project(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    transform: impl FnMut(&mut Vec<(String, Vec<u8>)>),
+) -> Result<bool, String> {
+    ensure_seeded_inner(conn, storage, project_id, None, false, Some(transform)).await
+}
+
+async fn ensure_seeded_inner(
+    conn: &mut PgConnection,
+    storage: &ProjectStore,
+    project_id: Uuid,
+    relay_sdk: Option<(&str, &str)>,
+    require_empty_files: bool,
+    mut transform: Option<impl FnMut(&mut Vec<(String, Vec<u8>)>)>,
+) -> Result<bool, String> {
+    let check_sql = if require_empty_files {
         "SELECT name, stack, backend, include_admin FROM projects p \
          WHERE id = $1 AND kind = 'web' AND version = 0 AND template IS NULL \
-           AND NOT EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id) FOR UPDATE",
-    )
-    .bind(project_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
-    let Some((name, stack, backend, include_admin)) = untouched else { return Ok(false) };
-    let template = desired_template(&stack, &backend);
-    if template == ADMIN_DASHBOARD_MODULE || !save_starter(&mut tx, storage, project_id, &name, &template, include_admin, relay_sdk).await? {
-        return Ok(false);
+           AND NOT EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id)"
+    } else {
+        "SELECT name, stack, backend, include_admin FROM projects p \
+         WHERE id = $1 AND kind = 'web' AND version = 0 AND template IS NULL AND files_version = 0"
+    };
+    let lock_sql = if require_empty_files {
+        "SELECT stack, backend, include_admin FROM projects p \
+         WHERE id = $1 AND kind = 'web' AND version = 0 AND template IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM project_files f WHERE f.project_id = p.id) FOR UPDATE"
+    } else {
+        "SELECT stack, backend, include_admin FROM projects p \
+         WHERE id = $1 AND kind = 'web' AND version = 0 AND template IS NULL AND files_version = 0 FOR UPDATE"
+    };
+
+    for _ in 0..2 {
+        let untouched: Option<(String, String, String, bool)> = sqlx::query_as(check_sql)
+            .bind(project_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some((name, stack, backend, include_admin)) = untouched else { return Ok(false) };
+        let template = desired_template(&stack, &backend);
+        if template == ADMIN_DASHBOARD_MODULE {
+            return Ok(false);
+        }
+        let Some(mut files) = render_starter_files(conn, &name, &template, include_admin, relay_sdk).await? else {
+            return Ok(false);
+        };
+        if let Some(ref mut apply) = transform {
+            apply(&mut files);
+        }
+        let uploaded = prepare_and_upload_files(conn, storage, project_id, files).await?;
+
+        let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
+        let still_untouched: Option<(String, String, bool)> = sqlx::query_as(lock_sql)
+            .bind(project_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some((cur_stack, cur_backend, cur_admin)) = still_untouched else {
+            return Ok(false);
+        };
+        if desired_template(&cur_stack, &cur_backend) != template || cur_admin != include_admin {
+            drop(tx);
+            continue;
+        }
+        commit_uploaded_files(&mut tx, project_id, &uploaded, require_empty_files).await?;
+        sqlx::query("UPDATE projects SET template = $2, files_version = files_version + 1, updated_at = now() WHERE id = $1")
+            .bind(project_id)
+            .bind(&template)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        return Ok(true);
     }
-    sqlx::query("UPDATE projects SET template = $2, files_version = files_version + 1, updated_at = now() WHERE id = $1")
-        .bind(project_id)
-        .bind(&template)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-    tx.commit().await.map_err(|e| e.to_string())?;
-    Ok(true)
+    Ok(false)
+}
+
+async fn render_starter_files(
+    conn: &mut PgConnection,
+    name: &str,
+    template: &str,
+    include_admin: bool,
+    relay_sdk: Option<(&str, &str)>,
+) -> Result<Option<Vec<(String, Vec<u8>)>>, String> {
+    let Some(starter) = load_scaffold(conn, template).await.map_err(|e| e.to_string())? else { return Ok(None) };
+    let sdk = relay_sdk.filter(|_| template == SVELTEKIT_RELAY_STACK);
+    let mut files: Vec<(String, Vec<u8>)> =
+        starter.files.iter().map(|file| (file.path.clone(), render_file_content(&file.path, &file.content, name, sdk).into_bytes())).collect();
+    if include_admin && ["sveltekit", SVELTEKIT_RELAY_STACK].contains(&template) {
+        if let Some(admin) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE).await.map_err(|e| e.to_string())? {
+            files.extend(admin.files.into_iter().map(|file| (file.path, file.content.into_bytes())));
+        }
+    }
+    Ok(Some(files))
 }
 
 async fn save_starter(
@@ -1041,15 +1117,7 @@ async fn save_starter(
     include_admin: bool,
     relay_sdk: Option<(&str, &str)>,
 ) -> Result<bool, String> {
-    let Some(starter) = load_scaffold(conn, template).await.map_err(|e| e.to_string())? else { return Ok(false) };
-    let sdk = relay_sdk.filter(|_| template == SVELTEKIT_RELAY_STACK);
-    let mut files: Vec<(String, Vec<u8>)> =
-        starter.files.iter().map(|file| (file.path.clone(), render_file_content(&file.path, &file.content, name, sdk).into_bytes())).collect();
-    if include_admin && ["sveltekit", SVELTEKIT_RELAY_STACK].contains(&template) {
-        if let Some(admin) = load_scaffold(conn, ADMIN_DASHBOARD_MODULE).await.map_err(|e| e.to_string())? {
-            files.extend(admin.files.into_iter().map(|file| (file.path, file.content.into_bytes())));
-        }
-    }
+    let Some(files) = render_starter_files(conn, name, template, include_admin, relay_sdk).await? else { return Ok(false) };
     save_together(conn, storage, project_id, files).await?;
     Ok(true)
 }
@@ -1262,9 +1330,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_starters_boxes_keep_the_space_the_shared_rules_ask_for() {
-        let rules = nomi_agent_design::for_code::part_for_code("sora-craft/space-and-boxes").unwrap();
-        assert!(rules.contains("card and panel `16`, dialog and sheet `24`"), "{rules}");
+    fn the_starters_boxes_keep_space_inside() {
         let wanted: [(&str, &[&str]); 11] = [
             ("card/card", &["gap-4", "py-4"]),
             ("card/card-header", &["px-4"]),

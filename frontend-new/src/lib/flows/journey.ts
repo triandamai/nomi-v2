@@ -51,6 +51,7 @@ const STORY_CREW_FALLBACK: Record<string, CrewId[]> = {
 	'HOME-01': ['nomi', 'rena'],
 	'HOME-02': ['nomi', 'koda', 'rena', 'sora', 'dana', 'kala', 'maya', 'tara', 'raga', 'iris'],
 	'HOME-05': ['nomi', 'koda', 'dana'],
+	'HOME-06': ['nomi', 'koda', 'sora'],
 	'CHAT-01': ['nomi', 'dana', 'supervisor'],
 	'CHAT-02': ['rena', 'sora', 'koda'],
 	'CHAT-03': ['dana', 'koda'],
@@ -185,8 +186,8 @@ export const JOURNEY_STAGES: JourneyStageSpec[] = [
 		subtitle:
 			'Single Aura prompt composer, 6-tier turn router, 1:1 & multi-crew messenger directory, ⌘K search palette, workspace switcher, and custom crew builder.',
 		authLabel: 'Signed in',
-		crew: ['nomi', 'rena', 'koda', 'dana', 'kala', 'tara', 'raga'],
-		storyIds: ['HOME-01', 'HOME-02', 'HOME-03', 'HOME-04', 'HOME-05'],
+		crew: ['nomi', 'rena', 'koda', 'sora', 'dana', 'kala', 'tara', 'raga'],
+		storyIds: ['HOME-01', 'HOME-06', 'HOME-02', 'HOME-03', 'HOME-04', 'HOME-05'],
 		fallbackDomains: ['HOME'],
 	},
 	{

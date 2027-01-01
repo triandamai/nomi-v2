@@ -55,8 +55,6 @@ describe('sora-lab corpus integrity', () => {
 
 			assert.equal(typeof entry.prompt, 'string');
 			assert.ok(entry.prompt.length > 20, `prompt too short on ${entry.id}`);
-
-			assert.ok(Array.isArray(entry.expected_skills) && entry.expected_skills.length > 0, `missing expected_skills on ${entry.id}`);
 		}
 
 		for (const requiredModality of ['design', 'deck', 'video', 'asset', 'handoff']) {
@@ -80,14 +78,12 @@ describe('sora-lab corpus integrity', () => {
 		assert.equal(rea.modality, 'design');
 		assert.match(rea.prompt, /stripe/i);
 		assert.match(rea.prompt, /browse_reference/);
-		assert.ok(rea.expected_skills.includes('reverse-engineer-web'));
 
 		const handoff = byId.get('HANDOFF-01');
 		assert.ok(handoff, 'missing HANDOFF-01');
 		assert.equal(handoff.modality, 'handoff');
 		assert.match(handoff.prompt, /scan_build_adherence/);
 		assert.match(handoff.prompt, /Package|handoff/i);
-		assert.ok(handoff.expected_skills.includes('components-handoff'));
 	});
 });
 

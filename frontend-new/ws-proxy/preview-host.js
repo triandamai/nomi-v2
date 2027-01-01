@@ -138,13 +138,15 @@ const backendPath = (projectId, pathAndQuery) => `/api/projects/${projectId}/san
  */
 export async function servePreview(request, projectId, { apiUrl, fetcher = fetch }) {
 	const url = new URL(request.url);
-	if (url.pathname === OPEN_PATH) {
+	if (url.pathname === OPEN_PATH || url.pathname.startsWith(`${OPEN_PATH}/`)) {
 		const grant = url.searchParams.get('grant') ?? '';
 		if (!GRANT.test(grant)) return explain(request, 'expired', 401);
+		url.searchParams.delete('grant');
+		const page = url.pathname.slice(OPEN_PATH.length).replace(/^\/+/, '');
 		return new Response(null, {
 			status: 303,
 			headers: {
-				location: '/',
+				location: `/${page}${url.search}`,
 				'set-cookie': `${GRANT_COOKIE}=${grant}; Path=/; Max-Age=${GRANT_SECONDS}; HttpOnly; Secure; SameSite=None; Partitioned`,
 				'cache-control': 'no-store',
 				'referrer-policy': 'no-referrer',

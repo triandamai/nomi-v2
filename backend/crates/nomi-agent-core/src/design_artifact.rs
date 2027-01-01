@@ -296,28 +296,28 @@ fn check_kind(kind: Kind, files: &[ArtifactFile]) -> Result<(), String> {
         Kind::Deck => {
             let html = entry().ok_or_else(|| format!("a deck is HTML: its slides go in {ENTRY_PAGE}"))?;
             if !(html.contains("class=\"deck\"") && html.contains("class=\"slide\"")) {
-                return Err(format!("{ENTRY_PAGE} needs a <div class=\"deck\"> holding one <section class=\"slide\"> per slide (read decks-html-ppt)"));
+                return Err(format!("{ENTRY_PAGE} needs a <div class=\"deck\"> holding one <section class=\"slide\"> per slide"));
             }
             let lower = html.to_ascii_lowercase();
             if lower.contains("fx-runtime.js") {
-                return Err(format!("{ENTRY_PAGE} references removed fx-runtime.js: use only the 10 curated themes in _runtime/html-ppt/themes/ (read decks-html-ppt)"));
+                return Err(format!("{ENTRY_PAGE} references removed fx-runtime.js: use only the 10 curated themes in _runtime/html-ppt/themes/"));
             }
             if let Some(banned) = BANNED_DECK_THEMES.iter().find(|t| lower.contains(&format!("themes/{t}.css"))) {
-                return Err(format!("{ENTRY_PAGE} links retired theme \"{banned}.css\": pick one of the 10 curated studio themes (read decks-html-ppt)"));
+                return Err(format!("{ENTRY_PAGE} links retired theme \"{banned}.css\": pick one of the 10 curated studio themes"));
             }
             Ok(())
         }
         Kind::Video => {
             let html = entry().ok_or_else(|| format!("a video is a composition: its root goes in {ENTRY_PAGE}"))?;
             if !(html.contains("data-composition-id") && html.contains("data-duration")) {
-                return Err(format!("{ENTRY_PAGE} needs a root element with data-composition-id, data-start, data-width, data-height and data-duration (read video-composition)"));
+                return Err(format!("{ENTRY_PAGE} needs a root element with data-composition-id, data-start, data-width, data-height and data-duration"));
             }
             let lower = html.to_ascii_lowercase();
             if lower.contains("gsap") {
-                return Err(format!("{ENTRY_PAGE} uses GSAP, whose licence is not cleared for Nomi: animate with CSS @keyframes or WAAPI and window.__nomiSeek(t_ms) (read video-composition)"));
+                return Err(format!("{ENTRY_PAGE} uses GSAP, whose licence is not cleared for Nomi: animate with CSS @keyframes or WAAPI and window.__nomiSeek(t_ms)"));
             }
             if lower.contains("npx hyperframes") || lower.contains("@hyperframes") {
-                return Err(format!("{ENTRY_PAGE} references external hyperframes packages: write a self-contained HTML composition with window.__nomiSeek(t_ms) (read video-composition)"));
+                return Err(format!("{ENTRY_PAGE} references external hyperframes packages: write a self-contained HTML composition with window.__nomiSeek(t_ms)"));
             }
             Ok(())
         }

@@ -1,62 +1,218 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
+import type { AgentStatus, DeployOverview, ModelChoice, ModelOptions, ProjectDomain, ProjectMembers, ProjectSecrets, ProjectShowcase, SandboxStatus, SessionSummary, ThinkingLevel } from '$lib/adapters/api';
+import * as chatApi from '$lib/server/chat';
 import { loadChatPage } from '$lib/server/chatPage';
 import { loadStudio } from '$lib/server/designStudio';
 import { loadDeck } from '$lib/server/deckStudio';
+import { loadGenUiSources } from '$lib/server/genUiSources';
 import { loadOnboarding } from '$lib/server/onboarding';
 import { loadVideo } from '$lib/server/videoStudio';
 import * as tools from '$lib/server/workspace';
-import { changeDomain, loadDeploy, loadDomain, loadProject, rollBack, takeDown, transfer } from '$lib/server/workspace';
+import { changeDomain, loadDeploy, loadDomain, loadProject, loadProjectListMeta, loadProjectOnly, rollBack, takeDown, transfer } from '$lib/server/workspace';
+import type { OwnDomain } from '$lib/projects/domains';
 import { deleteProject, renameProject } from '$lib/server/projects';
-import { usesSandbox } from '$lib/projects/sandbox';
+import { sandboxView, usesSandbox } from '$lib/projects/sandbox';
 import { DEVICE_PARAM, DEVICE_VALUE, runsOnDevice } from '$lib/projects/device';
 import { looksLikePhone } from '$lib/phone';
 import { sealPreview } from '$lib/server/previewGrant';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * A project's workspace (Flow / Build): the project, where it's live, and its chat. Whether it runs
- * in the sandbox is all the page is told here: the sandbox's preview address (a secret) is read by
- * the page's runtime and never written into the page.
- */
+export type WorkspaceExtras = {
+	live: { url: string; deploys: number } | null;
+	domain: string | null;
+	deploy: DeployOverview | null;
+	address: ProjectDomain | null;
+	people: ProjectMembers | null;
+	secrets: ProjectSecrets | null;
+	showcase: ProjectShowcase | null;
+	ownDomains: OwnDomain[] | null;
+	design: Awaited<ReturnType<typeof loadStudio>>['studio'];
+	askLater: NonNullable<Awaited<ReturnType<typeof loadOnboarding>>>['answers'] | null;
+	models: ModelOptions;
+	model: ModelChoice | null;
+	thinking: ThinkingLevel | null;
+	projects: Awaited<ReturnType<typeof chatApi.moveTargets>>;
+	agentStatus: AgentStatus | null;
+	genUiEnabled: boolean;
+	subSessions: SessionSummary[];
+};
+
+type SandboxInitialState = 'active' | 'cooling_down' | 'allowance_exceeded' | 'disabled' | 'browser' | 'retry';
+
+function sandboxStart({ status, transient }: Awaited<ReturnType<typeof tools.loadSandboxResult>>) {
+	const sandbox = usesSandbox(status);
+	const reason = status?.unavailable_reason;
+	let sandboxState: SandboxInitialState = 'browser';
+	if (sandbox) sandboxState = 'active';
+	else if (transient) sandboxState = 'retry';
+	else if (status?.runtime === 'sandbox') sandboxState = reason === 'cooling_down' || reason === 'allowance_exceeded' ? reason : 'disabled';
+	return {
+		facts: { sandbox, sandboxState, sandboxError: sandboxState === 'cooling_down' ? (status?.error ?? null) : null },
+		holdsDevice: sandbox || sandboxState === 'retry' || sandboxState === 'cooling_down',
+	};
+}
+
+function joinShared(event: Parameters<PageServerLoad>[0], status: SandboxStatus | null) {
+	if (event.isDataRequest || event.url.searchParams.get(DEVICE_PARAM) !== DEVICE_VALUE) return;
+	if (!status || !usesSandbox(status) || sandboxView(status).phase !== 'running') return;
+	const shared = new URL(event.url);
+	shared.searchParams.delete(DEVICE_PARAM);
+	redirect(303, `${shared.pathname}${shared.search}`);
+}
+
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:workspace-project');
-	const loaded = await loadProject(event, event.params.id);
-	if (!loaded.project) error(loaded.status === 404 || loaded.status === 403 ? 404 : 503, { message: loaded.status === 404 || loaded.status === 403 ? m.workspace_project_missing() : m.error_title() });
 	const id = event.params.id;
-	if (loaded.project.kind === 'video') {
-		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadVideo(event, loaded.project.session_id)]);
-		return { ...chat, v4: true as const, kind: 'video' as const, title: loaded.project.name, project: loaded.project, studio };
+	const only = await loadProjectOnly(event, id);
+	if (!only.project) error(only.status === 404 || only.status === 403 ? 404 : 503, { message: only.status === 404 || only.status === 403 ? m.workspace_project_missing() : m.error_title() });
+	const project = only.project;
+	if (project.kind === 'video') {
+		const [chat, studio] = await Promise.all([loadChatPage(event, project.session_id), loadVideo(event, project.session_id)]);
+		return { ...chat, v4: true as const, kind: 'video' as const, title: project.name, project, studio };
 	}
-	if (loaded.project.kind === 'presentation') {
-		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadDeck(event, loaded.project.session_id)]);
-		return { ...chat, v4: true as const, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
+	if (project.kind === 'presentation') {
+		const [chat, studio] = await Promise.all([loadChatPage(event, project.session_id), loadDeck(event, project.session_id)]);
+		return { ...chat, v4: true as const, kind: 'presentation' as const, title: project.name, project, studio };
 	}
-	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
-	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded, onboarding] = await Promise.all([
-		loadChatPage(event, loaded.project.session_id),
+	const token = event.locals.accessToken;
+	const preview = project.stack === 'static' && project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
+	const { headers } = event.request;
+	const phone = looksLikePhone(headers.get('user-agent') ?? '', headers.get('sec-ch-ua-mobile'));
+	const built = project.version !== 0 || project.status === 'ready';
+
+	if (!built) {
+		event.depends('chat:page');
+		const [page, sandboxLoaded] = await Promise.all([chatApi.messagePage(event, project.session_id), tools.loadSandboxResult(event, id)]);
+		if (!page.messages) {
+			if (page.status === 404 || page.status === 403) error(404, { message: m.chat_missing_title() });
+			error(page.status >= 500 ? 503 : page.status, { message: m.error_title() });
+		}
+		const modelsReady = chatApi.modelOptions(event).catch(() => ({ groups: [], current: null }));
+		const extras: Promise<WorkspaceExtras> = Promise.all([
+			loadProjectListMeta(event, id),
+			loadDeploy(event, id),
+			loadDomain(event, id),
+			tools.loadPeople(event, id),
+			tools.loadSecrets(event, id),
+			tools.loadShowcase(event, id),
+			tools.loadOwnDomains(event, id),
+			loadStudio(event, project.session_id),
+			loadOnboarding(event),
+			modelsReady,
+			chatApi.sessionModel(event, project.session_id),
+			chatApi.thinkingLevel(event, project.session_id),
+			chatApi.moveTargets(event),
+			chatApi.agentStatus(event, project.session_id),
+			loadGenUiSources(event),
+		])
+			.then(([meta, deploy, address, people, secrets, showcase, ownDomains, designLoaded, onboarding, models, model, thinking, moveTargets, activeAgent, genUi]) => ({
+				live: meta.live,
+				domain: meta.domain,
+				deploy,
+				address,
+				people,
+				secrets,
+				showcase,
+				ownDomains,
+				design: designLoaded.studio,
+				askLater: onboarding?.askLater ? onboarding.answers : null,
+				models,
+				model,
+				thinking,
+				projects: moveTargets,
+				agentStatus: activeAgent.ok ? activeAgent.data : null,
+				genUiEnabled: Boolean(genUi?.selected_id),
+				subSessions: [],
+			}))
+			.catch(() => ({
+				live: null,
+				domain: null,
+				deploy: null,
+				address: null,
+				people: null,
+				secrets: null,
+				showcase: null,
+				ownDomains: [],
+				design: null,
+				askLater: null,
+				models: { groups: [], current: null },
+				model: null,
+				thinking: null,
+				projects: [],
+				agentStatus: null,
+				genUiEnabled: false,
+				subSessions: [],
+			}));
+		joinShared(event, sandboxLoaded.status);
+		const start = sandboxStart(sandboxLoaded);
+		const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
+		event.locals.isolated = deviceRun;
+		return {
+			v4: true as const,
+			preview,
+			title: project.name,
+			meta: project.name,
+			chat: {
+				id: project.session_id,
+				title: project.name,
+				meta: project.name,
+				pinned: false,
+				inProjectId: project.id,
+				chatType: null,
+				parentSessionId: null,
+				parentTitle: null,
+				externalRefId: null,
+				subSessionCount: 0,
+			},
+			subSessions: [] as SessionSummary[],
+			messages: page.messages,
+			hasOlder: page.hasOlder,
+			projects: [] as Awaited<ReturnType<typeof chatApi.moveTargets>>,
+			thinking: null as ThinkingLevel | null,
+			models: { groups: [], current: null } as ModelOptions,
+			modelsReady,
+			model: null as ModelChoice | null,
+			agentStatus: null as AgentStatus | null,
+			genUiEnabled: false,
+			fromSupport: false,
+			project,
+			live: null as { url: string; deploys: number } | null,
+			domain: null as string | null,
+			deploy: null as DeployOverview | null,
+			address: null as ProjectDomain | null,
+			people: null as ProjectMembers | null,
+			secrets: null as ProjectSecrets | null,
+			showcase: null as ProjectShowcase | null,
+			...start.facts,
+			deviceRun,
+			database: project.stack !== 'static',
+			ownDomains: null as OwnDomain[] | null,
+			design: null as Awaited<ReturnType<typeof loadStudio>>['studio'],
+			askLater: null as NonNullable<Awaited<ReturnType<typeof loadOnboarding>>>['answers'] | null,
+			extras,
+		};
+	}
+
+	const [meta, chat, deploy, address, people, secrets, showcase, sandboxLoaded, database, ownDomains, designLoaded, onboarding] = await Promise.all([
+		loadProjectListMeta(event, id),
+		loadChatPage(event, project.session_id),
 		loadDeploy(event, id),
 		loadDomain(event, id),
 		tools.loadPeople(event, id),
 		tools.loadSecrets(event, id),
 		tools.loadShowcase(event, id),
-		tools.loadSandbox(event, id),
-		loaded.project.stack === 'static' ? tools.hasTables(event, id) : true,
+		tools.loadSandboxResult(event, id),
+		project.stack === 'static' ? tools.hasTables(event, id) : true,
 		tools.loadOwnDomains(event, id),
-		loadStudio(event, loaded.project.session_id),
+		loadStudio(event, project.session_id),
 		loadOnboarding(event),
 	]);
-	// Static files and server-side workspace previews use the same project-scoped grant. The
-	// workspace proxy keeps Fly's private Sprite credential on the server, never in the browser.
-	const token = event.locals.accessToken;
-	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
-	const { headers } = event.request;
-	const phone = looksLikePhone(headers.get('user-agent') ?? '', headers.get('sec-ch-ua-mobile'));
-	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
-	const built = loaded.project.version !== 0 || loaded.project.status === 'ready';
-	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: usesSandbox(sandbox), stack: loaded.project.stack, phone, built });
+	joinShared(event, sandboxLoaded.status);
+	const start = sandboxStart(sandboxLoaded);
+	const deviceRun = runsOnDevice({ asked: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, sandbox: start.holdsDevice, stack: project.stack, phone, built });
 	event.locals.isolated = deviceRun;
-	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null };
+	return { ...chat, v4: true as const, preview, title: project.name, project, live: meta.live, domain: meta.domain, deploy, address, people, secrets, showcase, ...start.facts, deviceRun, database, ownDomains, design: designLoaded.studio, askLater: onboarding?.askLater ? onboarding.answers : null, extras: undefined as Promise<WorkspaceExtras> | undefined };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });

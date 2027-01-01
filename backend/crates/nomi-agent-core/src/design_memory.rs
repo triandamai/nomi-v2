@@ -670,7 +670,7 @@ async fn query_craft_vector(
              SELECT id, scope, vertical, lesson_kind, summary, weight, \
                     (1 - (embedding <=> $4::vector)) AS similarity \
              FROM design_memory_lessons \
-             WHERE ((scope = 'global_craft' AND user_id IS NULL) OR (scope IN ('user', 'workspace') AND user_id = $1)) \
+             WHERE ((scope = 'global_craft' AND user_id IS NULL AND evidence->>'rule' = ANY($7)) OR (scope IN ('user', 'workspace') AND user_id = $1)) \
                AND lesson_kind IN ('self_fix', 'visual_qa_fix') \
                AND embedding_provider = $2 \
                AND embedding_model = $3 \
@@ -686,6 +686,7 @@ async fn query_craft_vector(
     .bind(literal)
     .bind(limit)
     .bind(MIN_SIMILARITY)
+    .bind(CraftRule::slugs())
     .fetch_all(conn)
     .await
     .unwrap_or_default();
@@ -753,7 +754,7 @@ async fn query_craft_fallback(
     let rows: Vec<(Uuid, String, String, String, String, f64)> = sqlx::query_as(
         "SELECT id, scope, vertical, lesson_kind, summary, weight \
          FROM design_memory_lessons \
-         WHERE ((scope = 'global_craft' AND user_id IS NULL) OR (scope IN ('user', 'workspace') AND user_id = $1)) \
+         WHERE ((scope = 'global_craft' AND user_id IS NULL AND evidence->>'rule' = ANY($4)) OR (scope IN ('user', 'workspace') AND user_id = $1)) \
            AND lesson_kind IN ('self_fix', 'visual_qa_fix') \
            AND archived_at IS NULL \
          ORDER BY (CASE WHEN vertical = $2 THEN 2.0 WHEN vertical = 'general' THEN 1.2 ELSE 0.8 END) * sqrt(weight) DESC, \
@@ -763,6 +764,7 @@ async fn query_craft_fallback(
     .bind(user_id)
     .bind(vertical)
     .bind(limit)
+    .bind(CraftRule::slugs())
     .fetch_all(conn)
     .await
     .unwrap_or_default();

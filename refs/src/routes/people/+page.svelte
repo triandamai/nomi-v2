@@ -54,7 +54,7 @@
 				</ul>
 			</div>
 		{/if}
-		<AgentSetup keys={data.keys} address={data.mcpAddress} name={form?.agent} problem={form?.agentProblem} />
+		<AgentSetup keys={data.keys} address={data.mcpAddress} isAdmin={data.people !== null} name={form?.agent} problem={form?.agentProblem} />
 	</ListPage>
 </SiteShell>
 

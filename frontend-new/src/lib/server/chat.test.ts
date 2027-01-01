@@ -31,6 +31,16 @@ describe('the chat on the server', () => {
 		expect(page.messages?.[0].content_html).toContain('<strong>a</strong>');
 	});
 
+	it('leaves the colours of code to the browser, on a page, a live message and an earlier take', async () => {
+		const code = message('a', { content: '```ts\nconst x = 1;\n```' });
+		const { event } = eventWith((call) => json(call.url.includes('/versions') ? { versions: [{ replies: [code] }] } : call.url.includes('/messages?') ? { messages: [code] } : code));
+		const page = await chat.messagePage(event, 's1');
+		const one = await chat.message(event, 's1', 'a');
+		const takes = await chat.messageVersions(event, 's1', 'a');
+		const plain = '<pre data-lang="ts" class="shiki-fallback"><code>const x = 1;</code></pre>';
+		expect([page.messages?.[0].content_html, one.ok && one.data.content_html, takes.ok && takes.data[0].replies[0].content_html].map((html) => html && html.trim())).toEqual([plain, plain, plain]);
+	});
+
 	it('says a chat that is gone is gone', async () => {
 		const { event } = eventWith(() => new Response('session not found', { status: 404 }));
 		expect(await chat.messagePage(event, 's1')).toEqual({ status: 404, messages: null, hasOlder: false });
@@ -149,6 +159,16 @@ describe('the chat on the server', () => {
 		expect(await chat.homeSummary(event)).toEqual(summary);
 		expect(backend.calls[0].url).toBe('http://api.test/api/home');
 		expect(await chat.homeSummary(eventWith(() => new Response('', { status: 500 })).event)).toBeNull();
+	});
+
+	it('offers only the models the plan includes, and still names the one in use', async () => {
+		const model = (key: string, locked: boolean) => ({ key, label: key, model_id: key, free: false, enabled: true, locked });
+		const group = (id: string, models: ReturnType<typeof model>[]) => ({ id, source: 'nomi', provider_id: id, has_logo: false, label: id, connection_id: null, error: null, models });
+		const { event } = eventWith(() =>
+			json({ groups: [group('a', [model('admin:1', true), model('admin:2', false), model('admin:3', true)]), group('b', [model('admin:4', true)])], current: { key: 'admin:3' } }),
+		);
+		const options = await chat.modelOptions(event);
+		expect(options.groups.map((one) => one.models.map((option) => option.key))).toEqual([['admin:2', 'admin:3']]);
 	});
 
 	it('lets a sign-in that ran out through as the redirect it is', async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PlugZap } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import type { ConfigField, ConfigSection } from '$lib/admin/api';
@@ -6,10 +7,13 @@
 		fieldLabel,
 		isSandboxProvider,
 		partitionSandboxFields,
+		sandboxFieldsMissing,
 		sandboxProviderEnabled,
 		sandboxProviderLabel,
+		sandboxTestNotice,
 		sectionLabel,
 		type SandboxProvider,
+		type SandboxTestFeedback,
 	} from '$lib/admin/configuration';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
@@ -29,8 +33,12 @@
 		section: ConfigSection;
 		canManage: boolean;
 		feedback: SaveFeedback;
+		testFeedback?: SandboxTestFeedback;
 	};
-	let { section, canManage, feedback }: Props = $props();
+	let { section, canManage, feedback, testFeedback = null }: Props = $props();
+
+	let testing = $state(false);
+	const testNotice = $derived(testFeedback?.ok ? sandboxTestNotice(testFeedback.result) : null);
 
 	const label = $derived(sectionLabel(section.name));
 	const fieldsByName = $derived(new Map(section.fields.map((field) => [field.name, field])));
@@ -42,10 +50,15 @@
 	);
 	const savedProviderEnabled = $derived<Record<SandboxProvider, boolean>>({
 		boat: sandboxProviderEnabled(fieldsByName, 'boat'),
-		nirvana: sandboxProviderEnabled(fieldsByName, 'nirvana'),
 		fly: sandboxProviderEnabled(fieldsByName, 'fly'),
 	});
-	const savedLive = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
+	const savedOn = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
+	const savedStatus = $derived.by(() => {
+		const provider = sandboxProviderLabel(savedProvider);
+		if (!savedOn) return { kind: 'idle' as const, label: m.admin_cfg_sandbox_status_off() };
+		if (sandboxFieldsMissing(fieldsByName, savedProvider).length > 0) return { kind: 'attention' as const, label: m.admin_cfg_sandbox_status_not_set_up({ provider }) };
+		return { kind: 'live' as const, label: m.admin_cfg_sandbox_status_on({ provider }) };
+	});
 
 	const initialEnabled = () => section.fields.find((field) => field.name === 'enabled')?.value === 'on';
 	const initialProvider = (): SandboxProvider => {
@@ -56,7 +69,6 @@
 		const map = new Map(section.fields.map((field) => [field.name, field]));
 		return {
 			boat: sandboxProviderEnabled(map, 'boat'),
-			nirvana: sandboxProviderEnabled(map, 'nirvana'),
 			fly: sandboxProviderEnabled(map, 'fly'),
 		};
 	};
@@ -65,6 +77,8 @@
 	let activeProvider = $state<SandboxProvider>(initialProvider());
 	let selectedProvider = $state<SandboxProvider>(initialProvider());
 	let providerEnabled = $state<Record<SandboxProvider, boolean>>(initialProviderEnabled());
+
+	const activeMissing = $derived(sandboxFieldsMissing(fieldsByName, activeProvider).map((name) => fieldLabel(section.name, name)));
 
 	const visibleProviders = $derived.by(() => {
 		const supported = partitioned.providers.filter((group) => group.enabledField !== undefined || group.fields.length > 0);
@@ -133,20 +147,38 @@
 {/snippet}
 
 {#snippet footer()}
-	<Button label={m.admin_save()} variant="inverse" type="submit" />
+	<Button
+		label={testing ? m.admin_cfg_sandbox_test_running() : m.admin_cfg_sandbox_test()}
+		variant="secondary"
+		iconStart={PlugZap}
+		loading={testing}
+		onclick={(event) => {
+			const owner = (event.currentTarget as HTMLElement).closest('form');
+			owner?.requestSubmit(owner.querySelector<HTMLButtonElement>('button[data-test]'));
+		}}
+	/>
+	<Button label={m.admin_save()} variant="inverse" type="submit" disabled={testing} />
 {/snippet}
 
-<form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
+<form
+	method="POST"
+	action="?/save"
+	use:enhance={({ action }) => {
+		testing = action.search === '?/test';
+		return async ({ update }) => {
+			await update({ reset: false });
+			testing = false;
+		};
+	}}
+>
 	<input type="hidden" name="section" value={section.name} />
 	<input type="hidden" name="value_enabled" value={sandboxEnabled ? 'on' : 'off'} />
 	<input type="hidden" name="value_provider" value={activeProvider} />
+	<button type="submit" formaction="?/test" data-test hidden tabindex="-1" aria-hidden="true"></button>
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
 		{#snippet aside()}
-			<Status
-				kind={savedLive ? 'live' : 'idle'}
-				label={savedLive ? m.admin_cfg_sandbox_status_on({ provider: sandboxProviderLabel(savedProvider) }) : m.admin_cfg_sandbox_status_off()}
-			/>
+			<Status kind={savedStatus.kind} label={savedStatus.label} />
 		{/snippet}
 
 		<div class="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-border bg-surface p-3.5">
@@ -175,6 +207,8 @@
 
 		{#if sandboxEnabled && !providerEnabled[activeProvider]}
 			<Notice kind="info" text={m.admin_cfg_sandbox_active_disabled_warning({ provider: sandboxProviderLabel(activeProvider) })} />
+		{:else if sandboxEnabled && activeMissing.length > 0}
+			<Notice kind="warning" text={m.admin_cfg_sandbox_missing({ provider: sandboxProviderLabel(activeProvider) })} detail={activeMissing.join('\n')} />
 		{/if}
 
 		<div class="flex flex-col gap-4">
@@ -227,12 +261,22 @@
 			</div>
 		{/if}
 
+		{#if canManage}
+			<p class="text-caption text-text-2">{m.admin_cfg_sandbox_test_hint()}</p>
+		{/if}
+
 		{#if feedback}
 			<Notice
 				kind={feedback.ok ? 'success' : 'error'}
 				text={feedback.ok ? m.admin_config_saved() : m.admin_config_save_failed()}
 				detail={!feedback.ok ? feedback.detail : undefined}
 			/>
+		{:else if testing}
+			<Notice kind="info" text={m.admin_cfg_sandbox_test_wait()} />
+		{:else if testNotice}
+			<Notice kind={testNotice.kind} text={testNotice.text} detail={testNotice.detail} />
+		{:else if testFeedback && !testFeedback.ok}
+			<Notice kind="error" text={m.admin_config_test_failed()} detail={testFeedback.detail} />
 		{/if}
 	</FormSection>
 </form>

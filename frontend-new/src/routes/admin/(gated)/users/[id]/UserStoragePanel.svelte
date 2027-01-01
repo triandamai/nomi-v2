@@ -18,13 +18,14 @@
 
 	type Props = {
 		userId: string;
+		basePath?: string;
 		storage: Loaded<UserStorage> | null;
 		projects: Loaded<AdminUserProject[]> | null;
 		activeCategory: string;
 		activeProjectId: string;
 		canDeleteFile: boolean;
 	};
-	let { userId, storage, projects, activeCategory, activeProjectId, canDeleteFile }: Props = $props();
+	let { userId, basePath = '/admin/users', storage, projects, activeCategory, activeProjectId, canDeleteFile }: Props = $props();
 
 	const language = getLocale();
 	const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
@@ -65,14 +66,14 @@
 	function fileUrl(item: StorageFileItem, download = false): string {
 		const params = new URLSearchParams({ source: item.source, key: item.storage_key });
 		if (download) params.set('download', 'true');
-		return `/admin/users/${encodeURIComponent(userId)}/storage/file?${params}`;
+		return `${basePath}/${encodeURIComponent(userId)}/storage/file?${params}`;
 	}
 
 	function filterHref(category: string, projectId = ''): string {
 		const params = new URLSearchParams({ tab: 'storage' });
 		if (category && category !== 'all') params.set('category', category);
 		if (projectId) params.set('project', projectId);
-		return `/admin/users/${encodeURIComponent(userId)}?${params}`;
+		return `${basePath}/${encodeURIComponent(userId)}?${params}`;
 	}
 
 	function isImage(ct: string): boolean {

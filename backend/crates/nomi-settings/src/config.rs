@@ -24,6 +24,8 @@ pub enum Kind {
     Text,
     /// A whole number above zero.
     Number,
+    /// A whole number where zero is a choice of its own: none.
+    Count,
     /// Encrypted, and never shown back.
     Secret,
     Choice(&'static [&'static str]),
@@ -71,6 +73,7 @@ pub const ATTACHMENTS: SectionDef = SectionDef {
         field("max_message_mb", "ATTACHMENT_MAX_MESSAGE_MB", Kind::Number),
         field("max_files", "ATTACHMENT_MAX_FILES", Kind::Number),
         field("quota_mb", "ATTACHMENT_QUOTA_MB", Kind::Number),
+        field("max_project_file_mb", "PROJECT_FILE_MAX_MB", Kind::Number),
     ],
 };
 
@@ -231,11 +234,6 @@ pub const SANDBOX: SectionDef = SectionDef {
         saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
         field("api_base", "BOAT_API_BASE", Kind::Text),
         field("api_key", "BOAT_API_KEY", Kind::Secret),
-        saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
-        field("nirvana_api_base", "NIRVANA_API_BASE", Kind::Text),
-        field("nirvana_api_key", "NIRVANA_API_KEY", Kind::Secret),
-        saved_only("nirvana_vm_id", Kind::Text),
-        saved_only("nirvana_image", Kind::Text),
         saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
         field("fly_api_base", "FLY_SPRITES_API_BASE", Kind::Text),
         field("fly_api_token", "FLY_SPRITES_API_TOKEN", Kind::Secret),
@@ -257,7 +255,7 @@ pub const SANDBOX: SectionDef = SectionDef {
         // (`dry_run`, the default) or delete them (`delete`).
         saved_only("reaper_mode", Kind::Choice(&["dry_run", "delete"])),
         saved_only("lanes", Kind::Number),
-        saved_only("warm_min", Kind::Number),
+        saved_only("warm_min", Kind::Count),
     ],
 };
 
@@ -300,7 +298,8 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
 pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
-/// `fly` Machines). Relay + Postgres stay on Shipyard.
+/// `fly` Machines, or Google `cloud_run`). Relay and Postgres of apps on Cloud Run are at Google too
+/// once the database server there and the shared production Relay are set up; otherwise on Shipyard.
 pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
@@ -326,12 +325,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
         field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
         field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        field("gcp_sql_admin_url", "GCP_APPS_SQL_ADMIN_URL", Kind::Secret),
+        field("gcp_sql_private_host", "GCP_APPS_SQL_PRIVATE_HOST", Kind::Text),
+        field("gcp_vpc_network", "GCP_APPS_VPC_NETWORK", Kind::Text),
         saved_only("gcp_max_apps", Kind::Number),
         saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
-pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "nirvana", "fly", "shipyard"];
+pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "fly", "shipyard", "cloud_build"];
 
 /// Which sandbox build runner executes `npm install && npm run build` when publishing user apps,
 /// and which fallback runners are enabled.
@@ -340,7 +342,6 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
     fields: &[
         field("primary", "APP_BUILD_RUNNER_PRIMARY", Kind::Choice(BUILD_RUNNER_KINDS)),
         saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
-        saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
         saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
         saved_only("shipyard_enabled", Kind::Choice(&["off", "on"])),
         field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
@@ -349,6 +350,9 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
         field("shipyard_registry_url", "SHIPYARD_REGISTRY_URL", Kind::Domain),
         field("shipyard_registry_key", "SHIPYARD_REGISTRY_KEY", Kind::Secret),
         saved_only("shipyard_registry_repository", Kind::Text),
+        saved_only("cloud_build_enabled", Kind::Choice(&["off", "on"])),
+        field("cloud_build_bucket", "CLOUD_BUILD_BUCKET", Kind::Text),
+        field("cloud_build_region", "CLOUD_BUILD_REGION", Kind::Text),
     ],
 };
 
@@ -489,6 +493,7 @@ fn check(field: &Field, value: &str) -> Result<(), ConfigError> {
     let fail = |why: &str| Err(ConfigError::Invalid(format!("{}: {why}", field.name)));
     match field.kind {
         Kind::Number if !value.parse::<u64>().is_ok_and(|n| n > 0) => fail("use a whole number above 0"),
+        Kind::Count if value.parse::<u32>().is_err() => fail("use a whole number, or 0 for none"),
         Kind::Choice(choices) if !choices.contains(&value) => fail(&format!("use one of {}", choices.join(", "))),
         Kind::Domain if !is_domain(value) => fail("use a domain name such as apps.example.com, without https:// or a path"),
         Kind::DomainList => {
@@ -637,7 +642,7 @@ pub async fn view(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDe
                 env: field.env,
                 kind: match field.kind {
                     Kind::Text => "text",
-                    Kind::Number => "number",
+                    Kind::Number | Kind::Count => "number",
                     Kind::Secret => "secret",
                     Kind::Choice(_) => "choice",
                     Kind::Domain => "domain",
@@ -660,9 +665,16 @@ fn pool_slot() -> &'static RwLock<Option<PgPool>> {
     POOL.get_or_init(|| RwLock::new(None))
 }
 
-fn cache() -> &'static Mutex<HashMap<&'static str, (Instant, Section)>> {
-    static CACHE: OnceLock<Mutex<HashMap<&'static str, (Instant, Section)>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct Cache {
+    read: HashMap<&'static str, (Instant, Section)>,
+    /// How many times it was dropped: a read that began before the last time is out of date.
+    dropped: u64,
+}
+
+fn cache() -> &'static Mutex<Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
 }
 
 /// Where `current` reads saved values from: the server and the worker call this once at start.
@@ -670,9 +682,12 @@ pub fn install(pool: PgPool) {
     *pool_slot().write().unwrap_or_else(|e| e.into_inner()) = Some(pool);
 }
 
-/// Drops what this process cached, so the next read sees the database.
+/// Drops what this process cached, so the next read sees the database. A read already on its way
+/// isn't kept either: it may have found the values from before a change.
 pub fn forget() {
-    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.read.clear();
+    cache.dropped += 1;
 }
 
 /// `def` as the code should use it now: saved values (when `install` was called), else the
@@ -688,61 +703,66 @@ pub async fn current_in(pool: &PgPool, def: &'static SectionDef) -> Section {
 }
 
 async fn current_through(pool: Option<PgPool>, def: &'static SectionDef) -> Section {
-    let last = match last_read(def.name) {
+    let (last, dropped) = match last_read(def.name) {
         LastRead::Trusted(section) => return section,
-        LastRead::MineToRefresh(section) => Some(section),
-        LastRead::Never => None,
+        LastRead::MineToRefresh(section, dropped) => (Some(section), dropped),
+        LastRead::Never(dropped) => (None, dropped),
     };
     let saved = match pool {
         Some(pool) => load(&pool, settings_key().as_ref(), def).await.ok(),
         None => None,
     };
-    remember(def, saved, last)
+    remember(def, saved, last, dropped)
 }
 
 /// `current` for code that already holds a connection: reading through the pool there waits for a
 /// second one, and on a full pool nobody gets it.
 pub async fn current_on(conn: &mut sqlx::PgConnection, def: &'static SectionDef) -> Result<Section, sqlx::Error> {
-    let last = match last_read(def.name) {
+    let (last, dropped) = match last_read(def.name) {
         LastRead::Trusted(section) => return Ok(section),
-        LastRead::MineToRefresh(section) => Some(section),
-        LastRead::Never => None,
+        LastRead::MineToRefresh(section, dropped) => (Some(section), dropped),
+        LastRead::Never(dropped) => (None, dropped),
     };
     let saved = match installed() {
         Some(_) => Some(load(conn, settings_key().as_ref(), def).await?),
         None => None,
     };
-    Ok(remember(def, saved, last))
+    Ok(remember(def, saved, last, dropped))
 }
 
 fn installed() -> Option<PgPool> {
     pool_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>) -> Section {
+fn remember(def: &'static SectionDef, saved: Option<Saved>, last: Option<Section>, dropped: u64) -> Section {
     let section = match (saved, last) {
         (Some(saved), _) => saved.with_env(process_env),
         (None, Some(last)) => last,
         (None, None) => Saved { def, values: BTreeMap::new() }.with_env(process_env),
     };
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(def.name, (Instant::now(), section.clone()));
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    if cache.dropped == dropped {
+        cache.read.insert(def.name, (Instant::now(), section.clone()));
+    }
     section
 }
 
+/// What the cache holds, and its `dropped` when the caller is to read the database.
 enum LastRead {
     Trusted(Section),
-    MineToRefresh(Section),
-    Never,
+    MineToRefresh(Section, u64),
+    Never(u64),
 }
 
 fn last_read(name: &str) -> LastRead {
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
-    let Some((read_at, section)) = cache.get_mut(name) else { return LastRead::Never };
+    let dropped = cache.dropped;
+    let Some((read_at, section)) = cache.read.get_mut(name) else { return LastRead::Never(dropped) };
     if read_at.elapsed() < Duration::from_secs(CACHE_SECONDS) {
         return LastRead::Trusted(section.clone());
     }
     *read_at = Instant::now();
-    LastRead::MineToRefresh(section.clone())
+    LastRead::MineToRefresh(section.clone(), dropped)
 }
 
 /// The project runs in the user's browser (WebContainer).
@@ -845,12 +865,11 @@ pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid)
     Ok(())
 }
 
-const SANDBOX_PROVIDERS: &[&str] = &["boat", "nirvana", "fly"];
+const SANDBOX_PROVIDERS: &[&str] = &["boat", "fly"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxProvider {
     Boat,
-    Nirvana,
     Fly,
 }
 
@@ -860,7 +879,6 @@ impl SandboxProvider {
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "boat" => Some(Self::Boat),
-            "nirvana" => Some(Self::Nirvana),
             "fly" => Some(Self::Fly),
             _ => None,
         }
@@ -869,7 +887,6 @@ impl SandboxProvider {
     fn name(self) -> &'static str {
         match self {
             Self::Boat => "boat",
-            Self::Nirvana => "nirvana",
             Self::Fly => "fly",
         }
     }
@@ -877,7 +894,6 @@ impl SandboxProvider {
     fn switch(self) -> &'static str {
         match self {
             Self::Boat => "boat_enabled",
-            Self::Nirvana => "nirvana_enabled",
             Self::Fly => "fly_enabled",
         }
     }
@@ -885,7 +901,6 @@ impl SandboxProvider {
     fn fields(self) -> &'static [&'static str] {
         match self {
             Self::Boat => &["api_key"],
-            Self::Nirvana => &["nirvana_api_key", "nirvana_vm_id"],
             Self::Fly => &["fly_api_token"],
         }
     }
@@ -1004,20 +1019,20 @@ pub fn hosting_provider(section: &Section) -> HostingProvider {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildRunnerKind {
     Boat,
-    Nirvana,
     Fly,
     Shipyard,
+    CloudBuild,
 }
 
 impl BuildRunnerKind {
-    pub const ALL: [Self; 4] = [Self::Boat, Self::Nirvana, Self::Fly, Self::Shipyard];
+    pub const ALL: [Self; 4] = [Self::Boat, Self::Fly, Self::Shipyard, Self::CloudBuild];
 
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "boat" => Some(Self::Boat),
-            "nirvana" => Some(Self::Nirvana),
             "fly" => Some(Self::Fly),
             "shipyard" => Some(Self::Shipyard),
+            "cloud_build" => Some(Self::CloudBuild),
             _ => None,
         }
     }
@@ -1025,19 +1040,24 @@ impl BuildRunnerKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Boat => "boat",
-            Self::Nirvana => "nirvana",
             Self::Fly => "fly",
             Self::Shipyard => "shipyard",
+            Self::CloudBuild => "cloud_build",
         }
     }
 
     pub fn switch(self) -> &'static str {
         match self {
             Self::Boat => "boat_enabled",
-            Self::Nirvana => "nirvana_enabled",
             Self::Fly => "fly_enabled",
             Self::Shipyard => "shipyard_enabled",
+            Self::CloudBuild => "cloud_build_enabled",
         }
+    }
+
+    /// Whether it builds without anyone having switched it on.
+    fn on_by_default(self) -> bool {
+        self != Self::CloudBuild
     }
 }
 
@@ -1048,8 +1068,8 @@ impl std::fmt::Display for BuildRunnerKind {
 }
 
 /// Ordered chain of enabled build runners: `primary` first (default `Boat`), followed by the
-/// remaining runners in `[Boat, Nirvana, Shipyard]` fallback order, skipping any runner explicitly
-/// switched `"off"`.
+/// remaining runners in `[Boat, Fly, Shipyard, CloudBuild]` fallback order, skipping any runner
+/// explicitly switched `"off"`. Cloud Build takes part once it's primary or switched `"on"`.
 pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
     let primary = section
         .get("primary")
@@ -1065,7 +1085,11 @@ pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
     }
     candidates
         .into_iter()
-        .filter(|kind| section.get(kind.switch()).as_deref() != Some("off"))
+        .filter(|kind| match section.get(kind.switch()).as_deref() {
+            Some("off") => false,
+            Some("on") => true,
+            _ => *kind == primary || kind.on_by_default(),
+        })
         .collect()
 }
 
@@ -1162,16 +1186,6 @@ mod tests {
     #[test]
     fn new_project_runtime_uses_the_active_providers_fields() {
         let user = Uuid::new_v4();
-        let nirvana = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
-        assert_eq!(runtime_for_section(&nirvana, user), RUNTIME_SANDBOX, "boat's key is not what Nirvana runs on");
-
-        let no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
-        assert_eq!(runtime_for_section(&no_vm, user), RUNTIME_BROWSER);
-        let blank_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", " ")]);
-        assert_eq!(runtime_for_section(&blank_vm, user), RUNTIME_BROWSER);
-        let no_key = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_vm_id", "vm-1")]);
-        assert_eq!(runtime_for_section(&no_key, user), RUNTIME_BROWSER);
-
         let boat = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key")]);
         assert_eq!(runtime_for_section(&boat, user), RUNTIME_SANDBOX);
         let boat_default = sandbox_section(&[("enabled", "on"), ("api_key", "boat-key")]);
@@ -1191,15 +1205,22 @@ mod tests {
     }
 
     #[test]
+    fn nirvana_is_gone_and_a_saved_choice_of_it_reads_as_the_default() {
+        assert!(!SANDBOX_PROVIDERS.contains(&"nirvana"));
+        assert!(!BUILD_RUNNER_KINDS.contains(&"nirvana"));
+        assert!(SANDBOX.fields.iter().chain(BUILD_RUNNER.fields).all(|field| !field.name.contains("nirvana")));
+        let saved = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key")]);
+        assert_eq!(sandbox_provider(&saved), SandboxProvider::Boat);
+        assert_eq!(build_runner_order(&Section::from_pairs([("primary", "nirvana")]))[0], BuildRunnerKind::Boat);
+    }
+
+    #[test]
     fn a_provider_switched_off_is_off_not_missing_its_fields() {
         let boat_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("boat_enabled", "off")]);
         assert_eq!(sandbox_setup(&boat_off), SandboxSetup::Off);
 
-        let kill_switch = sandbox_section(&[("enabled", "off"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
+        let kill_switch = sandbox_section(&[("enabled", "off"), ("provider", "fly"), ("fly_api_token", "fm2_tok"), ("fly_egress_domains", "registry.npmjs.org")]);
         assert_eq!(sandbox_setup(&kill_switch), SandboxSetup::Off);
-
-        let nirvana_no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
-        assert_eq!(sandbox_setup(&nirvana_no_vm), SandboxSetup::Missing { fields: vec!["nirvana_vm_id"] });
 
         let fly_off = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_enabled", "off")]);
         assert_eq!(sandbox_setup(&fly_off), SandboxSetup::Off);
@@ -1270,7 +1291,6 @@ mod tests {
             build_runner_order(&default_runners),
             vec![
                 BuildRunnerKind::Boat,
-                BuildRunnerKind::Nirvana,
                 BuildRunnerKind::Fly,
                 BuildRunnerKind::Shipyard,
             ]
@@ -1284,7 +1304,6 @@ mod tests {
             build_runner_order(&shipyard_primary),
             vec![
                 BuildRunnerKind::Shipyard,
-                BuildRunnerKind::Nirvana,
                 BuildRunnerKind::Fly,
             ]
         );
@@ -1296,6 +1315,15 @@ mod tests {
             let kind = BuildRunnerKind::from_name(name).unwrap();
             assert!(BUILD_RUNNER.fields.iter().any(|f| f.name == kind.switch()));
         }
+    }
+
+    #[test]
+    fn cloud_build_builds_once_chosen_and_falls_back_to_the_others() {
+        use BuildRunnerKind::{Boat, CloudBuild, Fly, Shipyard};
+        let order = |saved: &[(&'static str, &str)]| build_runner_order(&Section::from_pairs(saved.iter().copied()));
+        assert_eq!(order(&[("primary", "cloud_build")]), [CloudBuild, Boat, Fly, Shipyard]);
+        assert_eq!(order(&[("cloud_build_enabled", "on")]), [Boat, Fly, Shipyard, CloudBuild]);
+        assert_eq!(order(&[("primary", "cloud_build"), ("cloud_build_enabled", "off")]), [Boat, Fly, Shipyard]);
     }
 
     #[test]

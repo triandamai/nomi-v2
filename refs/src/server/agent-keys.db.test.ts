@@ -33,7 +33,7 @@ suite('agent keys', () => {
 	it('lets an agent in with its key, counts each use, and stores only a hash', async () => {
 		const key = keyIn(await makeKey('Claude Code', mario, true));
 		expect(key).toMatch(/^refs_[\w-]{43}$/);
-		expect(await recordKeyUse(key)).toEqual({ keyId: expect.any(Number), canAdd: true });
+		expect(await recordKeyUse(key)).toEqual({ keyId: expect.any(Number), canAdd: true, canFill: false });
 		await recordKeyUse(key);
 		const [row] = (await listKeys(mario)).filter(({ name }) => name === 'Claude Code');
 		expect(row).toMatchObject({ uses: 2, start: key.slice(0, 9), madeBy: 'Mario', canAdd: true, off: false });
@@ -46,6 +46,16 @@ suite('agent keys', () => {
 		expect(await recordKeyUse('')).toBeNull();
 		expect(await makeKey('   ', mario, false)).toEqual({ problem: 'Give the key a name, such as Claude Code.' });
 		expect(await makeKey('x'.repeat(61), mario, false)).toEqual({ problem: 'Use at most 60 characters.' });
+	});
+
+	it('lets only an admin make a key that fills the library, for as long as they are one', async () => {
+		expect(await makeKey('Library', budi, false, true)).toEqual({ problem: 'Only an admin can make a key that fills the library.' });
+		const key = keyIn(await makeKey('Library', mario, false, true));
+		expect(await recordKeyUse(key)).toMatchObject({ canAdd: false, canFill: true });
+		expect((await listKeys(mario)).find(({ name }) => name === 'Library')).toMatchObject({ canFill: true });
+		await sql()`UPDATE people SET role = 'member' WHERE id = ${mario.id}`;
+		expect(await recordKeyUse(key)).toMatchObject({ canFill: false });
+		await sql()`UPDATE people SET role = 'admin' WHERE id = ${mario.id}`;
 	});
 
 	it('stops a key the moment it is turned off', async () => {

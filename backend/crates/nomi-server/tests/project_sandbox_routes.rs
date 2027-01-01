@@ -106,6 +106,52 @@ async fn start_sets_desired_running_and_returns_phase(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn one_person_leaving_does_not_stop_the_sandbox_someone_else_is_using(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let teammate = app.person("teammate@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    switch(&pool, owner.id, true, "all").await;
+    set_state(&pool, project, State::Running).await;
+
+    here(&pool, project, owner.id, 0.0, false).await;
+    here(&pool, project, teammate.id, 0.0, false).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Running, "the teammate is still looking at the same sandbox");
+
+    here(&pool, project, teammate.id, 0.0, true).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Stopped, "the teammate left, so nobody else needs it");
+
+    sqlx::query("UPDATE project_sandboxes SET desired = 'running' WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    here(&pool, project, teammate.id, 3600.0, false).await;
+    assert_eq!(stop(&app, project, &owner).await, Desired::Stopped, "a page that went quiet long ago doesn't count");
+}
+
+/// `person` was last seen in the project `secs_ago`, and has `left` it or still has it open.
+async fn here(pool: &PgPool, project: Uuid, person: Uuid, secs_ago: f64, left: bool) {
+    sqlx::query(
+        "INSERT INTO project_presence (project_id, user_id, last_seen, left_at) \
+         VALUES ($1, $2, now() - make_interval(secs => $3), CASE WHEN $4 THEN now() END) \
+         ON CONFLICT (project_id, user_id) DO UPDATE SET last_seen = EXCLUDED.last_seen, left_at = EXCLUDED.left_at",
+    )
+    .bind(project)
+    .bind(person)
+    .bind(secs_ago)
+    .bind(left)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Asks to stop the sandbox, and returns what the project then wants it to be doing.
+async fn stop(app: &App, project: Uuid, who: &Person) -> Desired {
+    let (status, body) = app.call("POST", &format!("/api/projects/{project}/sandbox/stop"), Some(&who.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut conn = app.pool.acquire().await.unwrap();
+    store::get(&mut conn, project).await.unwrap().unwrap().desired
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn available_false_when_kill_switch_off(pool: PgPool) {
     let _g = GLOBALS.lock().await;
     let app = App::new(pool.clone());
@@ -194,6 +240,70 @@ async fn new_project_gets_sandbox_runtime_only_when_switch_on_and_rollout_includ
     assert_eq!(create().await, "sandbox");
 }
 
+async fn runtime_of(pool: &PgPool, project: Uuid) -> String {
+    sqlx::query_scalar("SELECT runtime FROM projects WHERE id = $1").bind(project).fetch_one(pool).await.unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn opening_a_project_made_before_sandboxes_moves_it_into_one(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+
+    let (status, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((body["runtime"].as_str(), body["available"].as_bool()), (Some("sandbox"), Some(true)));
+    assert_eq!(runtime_of(&pool, project).await, "sandbox");
+
+    let (status, body) = app.call("POST", &format!("/api/projects/{project}/sandbox/start"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = store::get(&mut pool.acquire().await.unwrap(), project).await.unwrap().unwrap();
+    assert_eq!(row.desired, Desired::Running);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_older_project_stays_in_the_browser_while_its_owner_has_no_sandbox(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    let uri = format!("/api/projects/{project}/sandbox");
+    for (on, rollout) in [(false, "all"), (true, "off"), (true, "allowlist")] {
+        switch(&pool, owner.id, on, rollout).await;
+        let (_, body) = app.get(&uri, &owner).await;
+        assert_eq!(body["runtime"], "browser", "on: {on}, rollout: {rollout}");
+        assert_eq!(runtime_of(&pool, project).await, "browser");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_older_static_site_keeps_its_own_preview(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    sqlx::query("UPDATE projects SET stack = 'static' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+    let (_, body) = app.get(&format!("/api/projects/{project}/sandbox"), &owner).await;
+    assert_eq!(body["runtime"], "browser", "a static site needs no server to preview");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_stranger_opening_a_project_moves_nothing(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let stranger = app.person("stranger@other.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    switch(&pool, owner.id, true, "all").await;
+    let (status, _) = app.get(&format!("/api/projects/{project}/sandbox"), &stranger).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(runtime_of(&pool, project).await, "browser");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_running_sandbox_whose_preview_failed_shows_why_and_can_retry(pool: PgPool) {
     let _g = GLOBALS.lock().await;
@@ -214,6 +324,187 @@ async fn a_running_sandbox_whose_preview_failed_shows_why_and_can_retry(pool: Pg
     assert_eq!(status, StatusCode::OK);
     let error: Option<String> = sqlx::query_scalar("SELECT last_error FROM project_sandboxes WHERE project_id = $1").bind(project).fetch_one(&pool).await.unwrap();
     assert_eq!(error, None, "retrying clears the failure, so the worker tries the preview again");
+}
+
+async fn switch_with(pool: &PgPool, owner: Uuid, extra: &[(&str, &str)]) {
+    std::env::set_var("SETTINGS_ENCRYPTION_KEY", hex::encode(nomi_test_support::TEST_SETTINGS_KEY));
+    nomi_settings::config::install(pool.clone());
+    let mut values: BTreeMap<String, String> = [
+        ("enabled", "on"),
+        ("api_key", "boat-key-123"),
+        ("rollout", "all"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    for (k, v) in extra {
+        values.insert((*k).to_string(), (*v).to_string());
+    }
+    nomi_settings::config::save(pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::SANDBOX, &values, owner).await.unwrap();
+    nomi_settings::config::forget();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_collaborator_in_the_rollout_moves_an_older_shared_project_into_a_sandbox(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let collaborator = app.person("collab@acme.test").await;
+    let project = sandbox_project(&app, &owner, "browser").await;
+    app.joins(&collaborator, project, "member").await;
+    let allowlist = collaborator.id.to_string();
+    switch_with(&pool, owner.id, &[("rollout", "allowlist"), ("rollout_allowlist", &allowlist)]).await;
+
+    let (status, body) = app.get(&format!("/api/projects/{project}/sandbox"), &collaborator).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((body["runtime"].as_str(), body["available"].as_bool()), (Some("sandbox"), Some(true)), "{body}");
+    assert_eq!(runtime_of(&pool, project).await, "sandbox");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn unavailable_reason_explains_disabled_allowance_and_cooldown(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    let uri = format!("/api/projects/{project}/sandbox");
+
+    switch(&pool, owner.id, false, "all").await;
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(false), Some("disabled")), "{body}");
+
+    switch_with(&pool, owner.id, &[("monthly_minutes_per_user", "1")]).await;
+    sqlx::query("INSERT INTO sandbox_sessions (project_id, user_id, started_at, stopped_at) VALUES ($1, $2, now() - interval '2 minutes', now())")
+        .bind(project)
+        .bind(owner.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(false), Some("allowance_exceeded")), "{body}");
+
+    sqlx::query("DELETE FROM sandbox_sessions WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(true), None), "{body}");
+
+    let mut conn = pool.acquire().await.unwrap();
+    store::want_running(&mut conn, project, "boat").await.unwrap();
+    store::enter_cooldown(&mut conn, project, chrono::Utc::now() + chrono::Duration::minutes(30), "provider down").await.unwrap();
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(false), Some("cooling_down")), "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn someone_opening_the_project_joins_the_running_sandbox_after_the_minutes_ran_out(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let uri = format!("/api/projects/{project}/sandbox");
+    switch_with(&pool, owner.id, &[("monthly_minutes_per_user", "1")]).await;
+    sqlx::query("INSERT INTO sandbox_sessions (project_id, user_id, started_at) VALUES ($1, $2, now() - interval '5 minutes')").bind(project).bind(owner.id).execute(&pool).await.unwrap();
+    store::want_running(&mut pool.acquire().await.unwrap(), project, "boat").await.unwrap();
+    sqlx::query("UPDATE project_sandboxes SET state = 'running', sandbox_id = 'sb-1', preview_url = 'https://preview.example.test', last_active_at = now() - interval '5 minutes' WHERE project_id = $1")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(true), None), "{body}");
+    assert_eq!(body["preview_url"], "https://preview.example.test", "{body}");
+
+    for start in ["start", "start?retry=true"] {
+        let (status, body) = app.call("POST", &format!("{uri}/{start}"), Some(&owner.token), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let idle: bool = sqlx::query_scalar("SELECT last_active_at < now() - interval '4 minutes' FROM project_sandboxes WHERE project_id = $1").bind(project).fetch_one(&pool).await.unwrap();
+    assert!(idle, "joining doesn't keep it awake past the allowance");
+
+    sqlx::query("UPDATE project_sandboxes SET state = 'stopped', preview_url = NULL WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    let (_, body) = app.get(&uri, &owner).await;
+    assert_eq!((body["available"].as_bool(), body["unavailable_reason"].as_str()), (Some(false), Some("allowance_exceeded")), "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn explicit_retry_wakes_a_cooling_down_sandbox_and_respects_allowance_and_switch(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let uri = format!("/api/projects/{project}/sandbox");
+
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        store::want_running(&mut conn, project, "boat").await.unwrap();
+        sqlx::query("UPDATE project_sandboxes SET sandbox_id = 'sprite-1' WHERE project_id = $1").bind(project).execute(&mut *conn).await.unwrap();
+        store::want_stopped(&mut conn, project).await.unwrap();
+        store::enter_cooldown(&mut conn, project, chrono::Utc::now() + chrono::Duration::minutes(30), "boom").await.unwrap();
+    }
+
+    switch(&pool, owner.id, false, "all").await;
+    let (status, _) = app.call("POST", &format!("{uri}/start?retry=true"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "switch off still refuses explicit retry");
+
+    switch_with(&pool, owner.id, &[("monthly_minutes_per_user", "1")]).await;
+    sqlx::query("INSERT INTO sandbox_sessions (project_id, user_id, started_at, stopped_at) VALUES ($1, $2, now() - interval '2 minutes', now())")
+        .bind(project)
+        .bind(owner.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, _) = app.call("POST", &format!("{uri}/start?retry=true"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "over allowance still refuses explicit retry");
+
+    sqlx::query("DELETE FROM sandbox_sessions WHERE project_id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+    let (status, _) = app.call("POST", &format!("{uri}/start"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "plain start preserves automatic cooldown protection");
+
+    let (status, body) = app.call("POST", &format!("{uri}/start?retry=true"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["available"], true, "{body}");
+
+    let mut conn = pool.acquire().await.unwrap();
+    let row = store::get(&mut conn, project).await.unwrap().unwrap();
+    assert_eq!((row.desired, row.state, row.attempts, row.last_error.as_deref()), (Desired::Running, State::Stopped, 0, None));
+    let retry_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT retry_at FROM project_sandboxes WHERE project_id = $1").bind(project).fetch_one(&mut *conn).await.unwrap();
+    assert_eq!(retry_at, None);
+    let due = store::claim_due(&mut conn, 10).await.unwrap();
+    assert_eq!(due.iter().map(|r| r.project_id).collect::<Vec<_>>(), vec![project]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn explicit_retry_on_a_running_row_flags_immediate_liveness_and_clears_restart_gap(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let project = sandbox_project(&app, &owner, "sandbox").await;
+    sqlx::query("UPDATE projects SET files_version = 3 WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    switch(&pool, owner.id, true, "all").await;
+
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        store::want_running(&mut conn, project, "boat").await.unwrap();
+        store::set_state(&mut conn, project, State::Running, None).await.unwrap();
+        sqlx::query("UPDATE project_sandboxes SET sandbox_id = 'sprite-1', preview_url = $2, alive_checked_at = now(), devserver_restarted_at = now() WHERE project_id = $1")
+            .bind(project)
+            .bind(PREVIEW)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
+    let (status, body) = app.call("POST", &format!("/api/projects/{project}/sandbox/start?retry=true"), Some(&owner.token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let mut conn = pool.acquire().await.unwrap();
+    let urgent = store::alive_due_urgent(&mut conn, 10, 0.0, 600.0).await.unwrap();
+    assert_eq!(urgent.len(), 1);
+    assert_eq!((urgent[0].project_id, urgent[0].may_restart_dev_server), (project, true));
 }
 
 /// The live preview of a project in a Fly workspace, through Nomi's proxy. The provider is a
@@ -418,6 +709,60 @@ mod preview {
 
         running(&pool, project, "https://attacker.example").await;
         assert_eq!(open(&app, project, "/", Some(&grant)).await.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn an_app_that_does_not_answer_is_looked_at_soon(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, "http://127.0.0.1:9").await;
+        running(&pool, project, "http://127.0.0.1:9").await;
+        let grant = grant(&app, project, &owner).await;
+        let checked = |ago: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(&format!("UPDATE project_sandboxes SET sandbox_id = 'demo', alive_checked_at = now() - interval '{ago}' WHERE project_id = $1")).bind(project).execute(&pool).await.unwrap();
+            }
+        };
+        let due = || async {
+            let mut conn = pool.acquire().await.unwrap();
+            store::alive_due(&mut conn, 120.0, 10, 0.0, 600.0).await.unwrap().len()
+        };
+
+        checked("30 seconds").await;
+        assert_eq!(due().await, 0);
+        assert_eq!(open(&app, project, "/", Some(&grant)).await.headers()[STATE], "unanswered");
+        assert_eq!(due().await, 1, "its dev server may be gone: the worker looks now, not in two minutes");
+
+        checked("1 second").await;
+        open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(due().await, 0, "a page asking for many files doesn't make it look all the time");
+    }
+
+    /// A request wakes a cold sprite by itself, but not the dev server that ran in it.
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn flys_own_error_is_never_shown_as_the_app(pool: PgPool) {
+        let _g = GLOBALS.lock().await;
+        let upstream = MockServer::start().await;
+        let fly_says = json!({ "error": { "code": "service_unreachable", "message": "nothing listens on port 5173", "details": {}, "request_id": null } });
+        Mock::given(path("/")).respond_with(ResponseTemplate::new(502).set_body_json(fly_says)).mount(&upstream).await;
+        Mock::given(path("/own")).respond_with(ResponseTemplate::new(503).set_body_string("the shop is closed")).mount(&upstream).await;
+        let app = App::new(pool.clone());
+        let owner = app.person("owner@acme.test").await;
+        let project = sandbox_project(&app, &owner, "sandbox").await;
+        fly(&pool, owner.id, &upstream.uri()).await;
+        running(&pool, project, &upstream.uri()).await;
+        let grant = grant(&app, project, &owner).await;
+
+        let response = open(&app, project, "/", Some(&grant)).await;
+        assert_eq!(response.headers()[STATE], "unanswered");
+        assert!(!text(response).await.contains("service_unreachable"));
+
+        let own = open(&app, project, "/own", Some(&grant)).await;
+        assert_eq!((own.status(), own.headers().get(STATE)), (StatusCode::SERVICE_UNAVAILABLE, None), "the app's own error stays the app's");
+        assert_eq!(text(own).await, "the shop is closed");
     }
 
     #[sqlx::test(migrations = "../../migrations")]

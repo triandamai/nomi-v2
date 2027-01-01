@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "storyId": "HOME-06",
+  "route": "/(app)",
+  "sections": [
+    {
+      "id": "home-06-primary",
+      "title": "HOME-06 — Preview an example or remix a community app",
+      "frameIds": [
+        "home-06-home-showcase",
+        "home-06-remixed-workspace",
+        "home-06-mobile"
+      ]
+    },
+    {
+      "id": "home-06-states",
+      "title": "Loading, Empty Filter & Error Recovery",
+      "frameIds": [
+        "home-06-empty",
+        "home-06-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "home-06-home-showcase",
+      "name": "HOME-06 / Home · Starters & Community Showcase",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "agents": [
+        "nomi",
+        "koda",
+        "sora"
+      ],
+      "caption": "Browse starter chips (ExamplePeek preview) or filter 16:9 Community Showcase apps by stack on Home."
+    },
+    {
+      "id": "home-06-remixed-workspace",
+      "name": "HOME-06 / Build Workspace · Remixed App Opened",
+      "x": 1440,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/proj_demo",
+      "agents": [
+        "koda",
+        "sora"
+      ],
+      "caption": "One-tap Remix clones the community app into /(app)/projects/[id] with Koda and the live preview ready to customize."
+    },
+    {
+      "id": "home-06-mobile",
+      "name": "HOME-06 / Mobile · 390px Showcase & Sheet Peek",
+      "x": 2880,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "agents": [
+        "nomi",
+        "koda"
+      ],
+      "caption": "Horizontal starter swipe, bottom-sheet ExamplePeek, and single-column CommunityCard stack on 390px mobile."
+    },
+    {
+      "id": "home-06-empty",
+      "name": "HOME-06 / Loading Skeletons & Filtered Empty State",
+      "x": 0,
+      "y": 960,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "agents": [
+        "nomi"
+      ],
+      "caption": "3 calm Skeleton cards while showcase streams; StateBanner with Show all reset if a category filter has 0 matches."
+    },
+    {
+      "id": "home-06-error",
+      "name": "HOME-06 / Showcase or Remix Error Recovery",
+      "x": 1440,
+      "y": 960,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "agents": [
+        "nomi",
+        "koda"
+      ],
+      "caption": "Actionable StateBanner on showcase load or remix failure with Try again / Dismiss while preserving composer draft."
+    }
+  ],
+  "edges": [
+    {
+      "id": "home-06-e1",
+      "fromFrameId": "home-06-home-showcase",
+      "toFrameId": "home-06-remixed-workspace",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tap Remix on CommunityCard",
+      "kind": "happy"
+    },
+    {
+      "id": "home-06-e2",
+      "fromFrameId": "home-06-remixed-workspace",
+      "toFrameId": "home-06-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Responsive 390px layout",
+      "kind": "branch"
+    },
+    {
+      "id": "home-06-e3",
+      "fromFrameId": "home-06-empty",
+      "toFrameId": "home-06-home-showcase",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "Stream resolves / Show all",
+      "kind": "happy"
+    },
+    {
+      "id": "home-06-e4",
+      "fromFrameId": "home-06-home-showcase",
+      "toFrameId": "home-06-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Showcase or remix fails",
+      "kind": "error"
+    }
+  ]
+}

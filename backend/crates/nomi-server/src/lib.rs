@@ -11,6 +11,7 @@ pub mod billing;
 pub mod bootstrap;
 pub mod build_runner;
 pub mod chat_events;
+pub mod cloud_build;
 pub mod cloud_run_deploy;
 pub mod cloudflare_deploy;
 pub mod code_interactor;
@@ -22,6 +23,7 @@ pub mod disposable_email;
 pub mod dns;
 pub mod fly_deploy;
 pub mod github;
+pub mod google_databases;
 pub mod import_review;
 pub mod routes;
 pub mod notification_settings;
@@ -36,14 +38,17 @@ pub mod project_ops;
 pub mod public_url;
 pub mod publish_check;
 mod publish_data;
+pub mod publish_start;
 pub mod project_relays;
 pub mod relay_backend;
 pub mod relay_connection;
 pub mod relay_ops;
 pub mod shared_dev_relay;
+pub mod shared_production_relay;
 pub mod push;
 pub mod quota;
 mod sandbox_canvas;
+pub mod sandbox_check;
 pub mod sandbox_devserver;
 pub mod sandbox_manager;
 pub mod sandbox_ops;
@@ -107,7 +112,7 @@ fn build_agent_registry_inner(
         None => mcp_ops::ServerMcpOps::shared_for_sora(pool.clone()),
     };
     let mut sora = nomi_agent_design::DesignAgent::new()
-        .with_mcp_ops(mcp_ops)
+        .with_mcp_ops(mcp_ops.clone())
         .with_static_publisher(static_publisher::ShipyardStaticPublisher::shared(pool.clone()))
         .with_project_source(project_source);
     if let Some(worker) = direction_worker {
@@ -123,7 +128,14 @@ fn build_agent_registry_inner(
         Box::new(nomi_agent_personality::PersonalityAgent),
         Box::new(nomi_agent_supervisor::SupervisorAgent),
         Box::new(nomi_agent_planning::PlanningAgent::new().with_project_ops(project_ops.clone()).with_relay_ops(relay_ops.clone())),
-        Box::new(nomi_agent_coding::CodingAgent::new(project_storage).with_project_ops(project_ops.clone()).with_relay_ops(relay_ops).with_code_interactor(code_interactor.clone()).with_design_library(design_library::KeptDesignLibrary::shared(pool.clone()))),
+        Box::new(
+            nomi_agent_coding::CodingAgent::new(project_storage)
+                .with_project_ops(project_ops.clone())
+                .with_relay_ops(relay_ops)
+                .with_code_interactor(code_interactor.clone())
+                .with_design_library(design_library::KeptDesignLibrary::shared(pool.clone()))
+                .with_mcp_ops(mcp_ops),
+        ),
         Box::new(nomi_agent_inspector::InspectorAgent::new().with_project_ops(project_ops).with_code_interactor(code_interactor)),
         // Sora: off for everyone until Admin → Configuration → Design rolls her out.
         Box::new(sora),

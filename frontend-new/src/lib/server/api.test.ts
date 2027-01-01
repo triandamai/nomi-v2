@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cookies } from '@sveltejs/kit';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
@@ -88,6 +88,40 @@ describe('apiFetch', () => {
 		expect(jar.has('access_token')).toBe(false);
 		expect(jar.has('refresh_token')).toBe(false);
 	});
+
+	it('preserves Headers instances and lowercase content-type without duplicating application/json', async () => {
+		const seen: Headers[] = [];
+		const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			seen.push(new Headers(init?.headers));
+			return Response.json({ ok: true });
+		}) as unknown as typeof fetch;
+		const { cookies } = cookieJar({ access_token: 'a1' });
+
+		await apiFetch(
+			{ fetch: fetchFn, cookies, locals: { accessToken: 'a1' } },
+			'/api/projects/p1/media/upload',
+			{
+				method: 'POST',
+				headers: new Headers({ 'content-type': 'image/png', 'x-file-name': 'a.png', 'x-folder-path': 'photos' }),
+				body: new Uint8Array([1, 2, 3]),
+			},
+		);
+		expect(seen[0].get('content-type')).toBe('image/png');
+		expect(seen[0].get('x-file-name')).toBe('a.png');
+		expect(seen[0].get('x-folder-path')).toBe('photos');
+		expect(seen[0].get('authorization')).toBe('Bearer a1');
+
+		await apiFetch(
+			{ fetch: fetchFn, cookies, locals: { accessToken: 'a1' } },
+			'/api/projects/p1/media/upload',
+			{
+				method: 'POST',
+				headers: { 'content-type': 'image/webp' },
+				body: new Uint8Array([4, 5, 6]),
+			},
+		);
+		expect(seen[1].get('content-type')).toBe('image/webp');
+	});
 });
 
 function cutOff(contentType: string) {
@@ -160,5 +194,59 @@ describe('authenticate', () => {
 		await authenticate({ fetch: api.fetch, cookies, locals });
 		expect(locals.accessToken).toBeUndefined();
 		expect(api.calls).toEqual([]);
+	});
+});
+
+describe('apiFetch for a file', () => {
+	const event = (answer: (signal: AbortSignal | undefined) => Promise<Response>) => ({
+		fetch: ((_: unknown, init?: RequestInit) => answer(init?.signal ?? undefined)) as unknown as typeof fetch,
+		cookies: cookieJar({ access_token: 'a1' }).cookies,
+		locals: { accessToken: 'a1' },
+	});
+	const whenStopped = (signal: AbortSignal | undefined) => new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+			const stop = new AbortController();
+			setTimeout(() => stop.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), ms);
+			return stop.signal;
+		});
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	it('waits for a slow file past the limit a page read has, and never cuts off its download', async () => {
+		let sent: AbortSignal | undefined;
+		const asked = apiFetch(
+			event(async (signal) => {
+				sent = signal;
+				await new Promise((resolve) => setTimeout(resolve, 20_000));
+				return new Response('video', { headers: { 'content-type': 'video/mp4' } });
+			}),
+			'/api/attachments/f1/content',
+			undefined,
+			{ file: true },
+		);
+		await vi.advanceTimersByTimeAsync(20_000);
+		const response = await asked;
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(sent?.aborted).toBe(false);
+		expect(await response.text()).toBe('video');
+	});
+
+	it('answers that the file took too long, with the reason in the log, when it never starts', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const asked = apiFetch(event(whenStopped), '/api/attachments/f1/content', undefined, { file: true });
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect((await asked).status).toBe(504);
+		expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/api/attachments/f1/content'));
+		log.mockRestore();
+	});
+
+	it('still reports any other failure as it was', async () => {
+		await expect(apiFetch(event(async () => Promise.reject(new TypeError('fetch failed'))), '/api/attachments/f1/content', undefined, { file: true })).rejects.toThrow('fetch failed');
 	});
 });

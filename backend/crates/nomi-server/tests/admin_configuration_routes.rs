@@ -248,6 +248,13 @@ async fn admin_can_toggle_enabled_and_the_next_read_sees_it(pool: PgPool) {
     assert_eq!(config.idle_stop_secs, 600);
     assert_eq!((config.starts_per_minute, config.starts_per_hour), (10, 50));
     assert_eq!(config.rollout, nomi_server::configuration::Rollout::All);
+    assert_eq!(config.warm_min, 3);
+
+    let none_waiting = json!({ "values": { "warm_min": "0" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(none_waiting)).await.0, StatusCode::OK);
+    assert_eq!(nomi_server::configuration::sandbox_config().await.expect("still on").warm_min, 0);
+    let refused = json!({ "values": { "warm_min": "-1" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(refused)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
 
     let off = json!({ "values": { "enabled": "off" } });
     assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(off)).await.0, StatusCode::OK);
@@ -269,21 +276,139 @@ async fn admin_can_switch_providers_and_toggle_each_provider(pool: PgPool) {
             "provider": "boat",
             "boat_enabled": "off",
             "api_key": "boat-key-123",
-            "nirvana_enabled": "on",
-            "nirvana_api_key": "nirvana-key-456",
-            "nirvana_vm_id": "vm-42"
+            "fly_enabled": "on",
+            "fly_api_token": "fm2_key_456",
+            "fly_egress_domains": "registry.npmjs.org"
         }
     });
     assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(setup)).await.0, StatusCode::OK);
     assert!(nomi_server::configuration::sandbox_config().await.is_none());
 
-    let switch_to_nirvana = json!({ "values": { "provider": "nirvana" } });
-    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(switch_to_nirvana)).await.0, StatusCode::OK);
-    let config = nomi_server::configuration::sandbox_config().await.expect("nirvana enabled");
-    assert_eq!(config.backend.name(), "nirvana");
-    assert_eq!(config.api_key, "nirvana-key-456");
+    let switch_to_fly = json!({ "values": { "provider": "fly" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(switch_to_fly)).await.0, StatusCode::OK);
+    let config = nomi_server::configuration::sandbox_config().await.expect("fly enabled");
+    assert_eq!(config.backend.name(), "fly");
+    assert_eq!(config.api_key, "fm2_key_456");
 
-    let disable_nirvana = json!({ "values": { "nirvana_enabled": "off" } });
-    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(disable_nirvana)).await.0, StatusCode::OK);
+    let disable_fly = json!({ "values": { "fly_enabled": "off" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(disable_fly)).await.0, StatusCode::OK);
     assert!(nomi_server::configuration::sandbox_config().await.is_none());
+}
+
+mod sandbox_test_button {
+    use super::*;
+    use wiremock::matchers::{header, method, path, path_regex};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const TOKEN: &str = "fly-token-never-shown";
+    const TEST: &str = "/api/admin/configuration/sandbox/test";
+
+    fn typed(fly: &MockServer) -> Value {
+        json!({ "values": { "provider": "fly", "fly_enabled": "on", "fly_api_base": fly.uri(), "fly_api_token": TOKEN, "fly_egress_domains": "registry.npmjs.org" } })
+    }
+
+    fn sprite(status: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(json!({ "name": "nomi-sandbox-test-x", "status": status, "labels": [] }))
+    }
+
+    async fn answers(fly: &MockServer, verb: &str, at: &str, response: ResponseTemplate) {
+        Mock::given(method(verb)).and(path_regex(at)).respond_with(response).mount(fly).await;
+    }
+
+    async fn deleted(fly: &MockServer) -> usize {
+        fly.received_requests().await.unwrap().iter().filter(|r| r.method.as_str() == "DELETE").count()
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn makes_a_real_sandbox_uses_it_and_deletes_it(pool: PgPool) {
+        let fly = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/sprites"))
+            .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "name": "nomi-sandbox-test-x", "status": "cold", "labels": [] })))
+            .expect(1)
+            .mount(&fly)
+            .await;
+        answers(&fly, "POST", "/policy/network$", ResponseTemplate::new(200).set_body_json(json!({ "ok": true }))).await;
+        answers(&fly, "POST", "/start$", sprite("running")).await;
+        answers(&fly, "GET", "^/v1/sprites/", sprite("running")).await;
+        answers(&fly, "POST", "/exec$", ResponseTemplate::new(200).set_body_json(json!({ "type": "exec", "exit_code": 0, "stdout": "nomi-ready\n", "stderr": "" }))).await;
+        answers(&fly, "PUT", "/services/http$", ResponseTemplate::new(200).set_body_json(json!({ "endpoint": { "port": 5173, "protocol": "http" } }))).await;
+        Mock::given(method("PUT"))
+            .and(path_regex("^/v1/sprites/[^/]+$"))
+            .and(wiremock::matchers::body_partial_json(json!({ "url_settings": { "auth": "sprite", "private_access": "org_users" } })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "name": "nomi-sandbox-test-x", "url": "https://nomi-sandbox-test-x.sprites.app" })))
+            .expect(1)
+            .mount(&fly)
+            .await;
+        answers(&fly, "DELETE", "^/v1/sprites/", ResponseTemplate::new(204)).await;
+        let router = build_router(test_state(pool.clone()));
+        let token = login(router.clone(), &pool, "root@nomi.test", true).await;
+
+        let (status, body) = request(router, "POST", TEST, &token, Some(typed(&fly))).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["success"], true, "{body}");
+        assert_eq!(body["provider"], "fly");
+        assert_eq!(deleted(&fly).await, 1);
+        assert!(!body.to_string().contains(TOKEN));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn a_refused_rule_is_told_and_the_sandbox_is_deleted(pool: PgPool) {
+        let fly = MockServer::start().await;
+        answers(&fly, "POST", "^/v1/sprites$", ResponseTemplate::new(201).set_body_json(json!({ "name": "nomi-sandbox-test-x", "status": "cold", "labels": [] }))).await;
+        answers(&fly, "POST", "/policy/network$", ResponseTemplate::new(400).set_body_json(json!({ "error": "invalid_request", "message": "port is not allowed on a domain rule" }))).await;
+        answers(&fly, "DELETE", "^/v1/sprites/", ResponseTemplate::new(204)).await;
+        let router = build_router(test_state(pool.clone()));
+        let token = login(router.clone(), &pool, "root@nomi.test", true).await;
+
+        let (_, body) = request(router, "POST", TEST, &token, Some(typed(&fly))).await;
+
+        assert_eq!((&body["success"], &body["step"], &body["reason"]), (&json!(false), &json!("create"), &json!("refused")), "{body}");
+        assert_eq!(body["said"], "port is not allowed on a domain rule");
+        assert_eq!(deleted(&fly).await, 1);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn one_that_cannot_be_deleted_is_queued_for_the_worker(pool: PgPool) {
+        let fly = MockServer::start().await;
+        answers(&fly, "POST", "^/v1/sprites$", ResponseTemplate::new(201).set_body_json(json!({ "name": "nomi-sandbox-test-x", "status": "cold", "labels": [] }))).await;
+        answers(&fly, "POST", "/policy/network$", ResponseTemplate::new(400)).await;
+        answers(&fly, "DELETE", "^/v1/sprites/", ResponseTemplate::new(503)).await;
+        let router = build_router(test_state(pool.clone()));
+        let token = login(router.clone(), &pool, "root@nomi.test", true).await;
+
+        let (_, body) = request(router, "POST", TEST, &token, Some(typed(&fly))).await;
+
+        let queued: Vec<(String, String)> = sqlx::query_as("SELECT provider, sandbox_id FROM sandbox_deletions").fetch_all(&pool).await.unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].0, "fly");
+        assert_eq!(body["left_behind"], queued[0].1, "{body}");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn missing_fields_are_named_before_anything_is_made(pool: PgPool) {
+        let router = build_router(test_state(pool.clone()));
+        let token = login(router.clone(), &pool, "root@nomi.test", true).await;
+        let values = json!({ "values": { "provider": "fly", "fly_api_token": TOKEN } });
+
+        let (status, body) = request(router, "POST", TEST, &token, Some(values)).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((&body["success"], &body["reason"]), (&json!(false), &json!("not_set_up")));
+        assert_eq!(body["missing"], json!(["fly_egress_domains"]));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn only_a_manager_may_start_one(pool: PgPool) {
+        let router = build_router(test_state(pool.clone()));
+        login(router.clone(), &pool, "viewer@nomi.test", false).await;
+        grant(&pool, "viewer@nomi.test", &["view"]).await;
+        let viewer = login(router.clone(), &pool, "viewer@nomi.test", false).await;
+
+        let (status, _) = request(router, "POST", TEST, &viewer, Some(json!({ "values": {} }))).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
 }

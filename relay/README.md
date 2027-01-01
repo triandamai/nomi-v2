@@ -120,6 +120,10 @@ Today each app carries its own backend, written fresh by Koda every time:
     `db-config` is on by default): the JWT secret, which Relay makes and nobody types;
     `jwt_role_claim_key = .db_role`; and `db_schemas`, kept equal to the free projects' schemas
     there. Relay grants each project's roles to that login role.
+  - Only a superuser may put settings on a role, and a managed Postgres (Cloud SQL) has none to
+    give. There Relay keeps them in `nomi_postgrest.settings`, which only PostgREST's login can
+    read. Start that PostgREST with `PGRST_DB_PRE_CONFIG=nomi_postgrest.pre_config`, and after
+    Relay: it stops for good when its login isn't there yet.
   - After each migration, and when a free project is added to or removed from a shared database,
     the control plane sends `NOTIFY pgrst, 'reload schema'` (and `'reload config'` when the
     schema list changes).

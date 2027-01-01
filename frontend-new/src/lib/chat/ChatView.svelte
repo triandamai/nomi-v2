@@ -8,10 +8,13 @@
 	import '$lib/ui/tokens.css';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
-	import type { AgentStatus, MessageItem, MessageVersion, RenderedMessage, RerunResult, ThinkingLevel } from '$lib/adapters/api';
+	import type { AgentStatus, MessageItem, MessageVersion, ModelOptions, RenderedMessage, RerunResult, ThinkingLevel } from '$lib/adapters/api';
 	import { chatCrewRows, crewIdOf, failureView, mentionOptions, modelMenu, type FailureAction } from '$lib/adapters/chat';
 	import { clock as appClock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
+	import { modelSwitchProblem } from '$lib/chat/modelSwitch';
+	import { failureKind, failureOf, type Failure } from '$lib/chat/failure';
+	import { keepToastsAbove } from '$lib/chat/toastPlace.svelte';
 	import { clock, elapsedLabel } from '$lib/chat/dates';
 	import { connectChat, type ChatEvent } from '$lib/chat/events';
 	import { chatFileName, chatMarkdown } from '$lib/chat/exportChat';
@@ -93,6 +96,7 @@
 	import { blockedReason, composeMessage, extensionOf, formatBytes, hiddenLine, kindLabel, progressParts, readyCount, seesImages, splitAttachments, visionSplit, type SentFile } from '$lib/chat/attachments';
 	import { ComposerUploads, type Chip } from '$lib/chat/uploads.svelte';
 	import { clearDraft, loadDraft, saveDraft } from '$lib/chat/draft';
+	import { opening as projectOpening } from '$lib/projects/opening.svelte';
 	import { forwardScrollTo } from '$lib/chat/scroll';
 	import type { Shell } from '$lib/server/shell';
 
@@ -107,7 +111,7 @@
 	// replayed), and what each call answers. Rich reply blocks, attachments and voice come later
 	// and slot in where a reply's prose goes and in the composer's attach and voice.
 	type Props = {
-		data: ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+		data: Omit<ChatPageData, 'modelsReady'> & { modelsReady?: Promise<ModelOptions> } & Pick<Shell, 'crew' | 'usage'>;
 		/** In a project's workspace: the 520 chat pane, 20 in, with the project's own placeholder. */
 		pane?: boolean;
 		/** When this chat is a 1:1 agent DM, summoning another @agent opens a dedicated group chat session. */
@@ -144,7 +148,28 @@
 		buildable?: boolean;
 		build?: BuildContext | null;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
+	let { data: rawData, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
+
+	let streamedModels = $state.raw<ModelOptions | null>(null);
+	$effect(() => {
+		const ready = rawData.modelsReady;
+		streamedModels = null;
+		if (!ready) return;
+		let active = true;
+		void ready.then((loaded) => {
+			if (!active) return;
+			streamedModels = loaded;
+			if (!modelKey && loaded.current?.key) modelKey = loaded.current.key;
+		});
+		return () => {
+			active = false;
+		};
+	});
+	const data = $derived(
+		streamedModels && rawData.models.groups.length === 0 && !rawData.models.current
+			? { ...rawData, models: streamedModels }
+			: rawData,
+	);
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
@@ -307,7 +332,13 @@
 	let tickNow = $state(Date.now());
 	let pending = $state<Pending[]>([]);
 	let nextKey = 1;
-	let draft = $state('');
+	let draft = $state(
+		untrack(() => {
+			const carried = projectOpening.draft;
+			if (carried) projectOpening.draft = '';
+			return carried;
+		}),
+	);
 	let field: HTMLTextAreaElement | undefined = $state();
 	let editing = $state<string | null>(null);
 	let versions = $state<Record<string, MessageVersion[]>>({});
@@ -574,10 +605,7 @@
 			case 'TurnFailed':
 				retryWait = null;
 				imageSince = null;
-				toasts.show({
-					kind: 'error',
-					title: event.error || m.action_failed(),
-				});
+				sayItFailed(event.error);
 				break;
 			case 'TurnCompleted':
 				imageSince = null;
@@ -948,7 +976,13 @@
 	async function useModel(key: string): Promise<boolean> {
 		const result = await callJson(`${api}/model`, { method: 'PUT', body: { key } });
 		if (!result.ok) {
-			toasts.show({ kind: 'error', title: m.model_failed() });
+			const refused = result.status === 402 || result.status === 404;
+			toasts.show({
+				kind: 'error',
+				title: m.model_failed(),
+				detail: modelSwitchProblem(result),
+				action: refused ? { label: m.action_choose_model(), onclick: chooseModel } : { label: m.action_retry(), onclick: () => void useModel(key) },
+			});
 			return false;
 		}
 		modelKey = key;
@@ -991,6 +1025,34 @@
 			new_chat: { label: m.action_new_chat(), icon: FilePlus2, href: '/chat/new' },
 		};
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
+	}
+
+	const chooseModel = () => (phone ? void (sheet = { kind: 'model' }) : openModelPicker());
+
+	function wayOut(message: RenderedMessage, failure: Failure) {
+		if (phone) return phoneFailure(message, failure).primary;
+		const { actions } = failureActions(message, failure);
+		return failure.kind === 'no_credits' ? actions.at(-1) : actions[0];
+	}
+
+	function sayItFailed(error: string) {
+		const failure: Failure = { kind: failureKind(error), text: error, retry: true };
+		const label = wayOut({ id: '' } as RenderedMessage, failure)?.label;
+		toasts.show({
+			kind: 'error',
+			title: failureView(failure.kind, { retry: true, canUseCredits }).title,
+			detail: failure.kind === 'other' ? error || undefined : undefined,
+			action: label ? { label, onclick: takeTheWayOut } : undefined,
+		});
+	}
+
+	function takeTheWayOut() {
+		const message = messages.findLast((one) => failureOf(one));
+		const failure = message && failureOf(message);
+		const way = message && failure && wayOut(message, failure);
+		if (!way) return void jumpToLatest(true);
+		if (way.href) return void goto(way.href);
+		way.onclick?.();
 	}
 
 	const peopleHelp = $derived(
@@ -1199,7 +1261,7 @@
 
 	// Delete reply (Share & delete yoVD6, steps 4–5): asked first in an action sheet that says what
 	// goes with it (the backend's preview: what the reply's cards made); then a placeholder stands
-	// in the thread and the toast offers Undo for ten seconds before the reply goes for good, as a
+	// in the thread and offers Undo (on a computer a toast does too) for ten seconds before the reply goes for good, as a
 	// deleted chat does (the backend can't bring a reply back). Leaving the page deletes it at once.
 	let replyDelete = $state<{ message: RenderedMessage; body: string } | null>(null);
 	let deletedReplies = $state<Record<string, 'waiting' | 'gone'>>({});
@@ -1230,7 +1292,7 @@
 			},
 			10_000,
 		);
-		toasts.show({ kind: 'info', icon: Trash2, title: m.reply_deleted(), detail: m.reply_deleted_detail(), duration: 10_000, action: { label: m.action_undo(), onclick: () => undoDeleteReply(id) } });
+		if (!phone) toasts.show({ kind: 'info', icon: Trash2, title: m.reply_deleted(), detail: m.reply_deleted_detail(), duration: 10_000, action: { label: m.action_undo(), onclick: () => undoDeleteReply(id) } });
 	}
 	function undoDeleteReply(id: string) {
 		if (!later.undo(`reply:${id}`)) return;
@@ -2855,7 +2917,7 @@
 		</div>
 	</div>
 
-	<div use:forwardScrollTo={() => scroller} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
+	<div use:forwardScrollTo={() => scroller} {@attach keepToastsAbove} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
 		<div class="cv-jump" data-phone={phone ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
 			{#if phone}
 				<button

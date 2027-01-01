@@ -612,6 +612,147 @@ async fn project_media_folders_uploads_public_serving_and_deletes(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_file_uploads_in_parts_up_to_the_configured_size(pool: PgPool) {
+    let app = App::new(pool);
+    let owner = app.person("big-file-owner@example.com").await;
+    let stranger = app.person("big-file-stranger@example.com").await;
+    let (project, _) = app.project(&owner, "Big File App").await;
+    let base = format!("/api/projects/{project}/media/upload");
+    let init = json!({ "name": "promo video.mp4", "folder": "videos", "content_type": "video/mp4", "size_bytes": 55 * 1024 * 1024 });
+
+    let (status, _) = app.send("POST", &format!("{base}/init"), &stranger, init.clone()).await;
+    assert!(status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND, "{status}");
+    let (status, _) = app
+        .send("POST", &format!("{base}/init"), &owner, json!({ "name": "huge.mp4", "size_bytes": 500 * 1024 * 1024 + 1 }))
+        .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, _) = app.send("POST", &format!("{base}/init"), &owner, json!({ "name": "empty.mp4", "size_bytes": 0 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, started) = app.send("POST", &format!("{base}/init"), &owner, init).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert!(started["part_size"].as_u64().unwrap() >= 5 * 1024 * 1024);
+    let upload_id = started["upload_id"].as_str().unwrap().to_string();
+    let media_id = started["media_id"].as_str().unwrap().to_string();
+    let part_headers = |n: &'static str| {
+        vec![("x-upload-id", upload_id.clone()), ("x-part-number", n.to_string()), ("x-media-id", media_id.clone()), ("x-file-name", "promo%20video.mp4".to_string())]
+    };
+    let send_part = |n: &'static str, bytes: Vec<u8>| {
+        let headers = part_headers(n);
+        let app = &app;
+        let owner = &owner;
+        let uri = format!("{base}/part");
+        async move {
+            let borrowed: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            upload_raw(app, &uri, owner, "application/octet-stream", &borrowed, &bytes).await
+        }
+    };
+
+    let (status, _) = send_part("1", vec![0u8; 10 * 1024 * 1024 + 1]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    let (status, second) = send_part("2", b"world!".to_vec()).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    let (status, first) = send_part("1", b"hello ".to_vec()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+
+    let (status, saved) = app
+        .send(
+            "POST",
+            &format!("{base}/complete"),
+            &owner,
+            json!({ "upload_id": upload_id, "media_id": media_id, "name": "promo video.mp4", "folder": "videos", "content_type": "video/mp4", "parts": [second, first] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(saved["id"], media_id.as_str());
+    assert_eq!(saved["name"], "promo video.mp4");
+    assert_eq!(saved["folder"], "videos");
+    assert_eq!(saved["category"], "media");
+    assert_eq!(saved["size_bytes"], 12);
+
+    let (status, listed) = app.get(&format!("/api/projects/{project}/media?folder=videos"), &owner).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listed["count"], 1);
+    assert_eq!(listed["max_file_bytes"], 500 * 1024 * 1024);
+    let served = Request::builder()
+        .method("GET")
+        .uri(format!("/api/hooks/sites/{project}/media/{media_id}/promo%20video.mp4"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = app.raw(served).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(&bytes[..], b"hello world!");
+
+    let (status, again) = app.send("POST", &format!("{base}/init"), &owner, json!({ "name": "cancel.mp4", "size_bytes": 12 })).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = app
+        .send("POST", &format!("{base}/abort"), &owner, json!({ "upload_id": again["upload_id"], "media_id": again["media_id"], "name": "cancel.mp4" }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, listed) = app.get(&format!("/api/projects/{project}/media"), &owner).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(listed["items"].as_array().unwrap().iter().all(|item| item["name"] != "cancel.mp4"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn project_media_public_range_head_cors_and_video_mime(pool: PgPool) {
+    let app = App::new(pool);
+    let owner = app.person("video-owner@example.com").await;
+    let (project, _) = app.project(&owner, "Video App").await;
+    let base = format!("/api/projects/{project}/media");
+    let payload: &[u8] = b"0123456789abcdef";
+
+    let (status, vid) = upload_raw(
+        &app,
+        &format!("{base}/upload"),
+        &owner,
+        "application/octet-stream",
+        &[("x-file-name", "banner.mp4")],
+        payload,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(vid["category"], "media");
+    assert_eq!(vid["content_type"], "video/mp4");
+    let vid_id = vid["id"].as_str().unwrap();
+    let uri = format!("/api/hooks/sites/{project}/media/{vid_id}/banner.mp4");
+
+    let head_req = Request::builder().method("HEAD").uri(&uri).body(Body::empty()).unwrap();
+    let (status, headers, body) = app.raw(head_req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.is_empty());
+    assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "video/mp4");
+    assert_eq!(headers.get(header::CONTENT_LENGTH).unwrap(), "16");
+    assert_eq!(headers.get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+    assert_eq!(headers.get("cross-origin-resource-policy").unwrap(), "cross-origin");
+
+    let range_req = Request::builder()
+        .method("GET")
+        .uri(&uri)
+        .header(header::RANGE, "bytes=0-3")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, body) = app.raw(range_req).await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(headers.get(header::CONTENT_RANGE).unwrap(), "bytes 0-3/16");
+    assert_eq!(headers.get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*");
+    assert_eq!(headers.get("cross-origin-resource-policy").unwrap(), "cross-origin");
+    assert_eq!(&body[..], b"0123");
+
+    let bad_range_req = Request::builder()
+        .method("GET")
+        .uri(&uri)
+        .header(header::RANGE, "bytes=999-1000")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = app.raw(bad_range_req).await;
+    assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(headers.get(header::CONTENT_RANGE).unwrap(), "bytes */16");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn project_email_identities_sending_suppressions_and_csv(pool: PgPool) {
     let app = App::new(pool);
     let owner = app.person("email-owner@example.com").await;

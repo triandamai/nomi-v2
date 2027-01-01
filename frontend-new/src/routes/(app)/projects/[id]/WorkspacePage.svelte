@@ -59,6 +59,7 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/toasts';
+	import { toastPlace } from '$lib/chat/toastPlace.svelte';
 	import { leavesByFullLoad } from '$lib/projects/isolation';
 	import { fromChat } from '$lib/projects/fromChat';
 	import { terminalLines } from '$lib/projects/terminal';
@@ -115,7 +116,6 @@
 		type TurnPublishRequest,
 		type TurnQueueAsk,
 	} from './components/TurnQueueTray.svelte';
-	import type { RunningPublishInfo } from './panels/DeploymentsPanel.svelte';
 	import type FilesMediaPanel from './panels/FilesMediaPanel.svelte';
 	import type SkillsPanel from './panels/SkillsPanel.svelte';
 	import LazyPanel from './panels/LazyPanel.svelte';
@@ -127,6 +127,7 @@
 	import { sanitizeUiError } from './panels/plainError';
 	import {
 		failedPublish,
+		runningPublish as publishGoingOn,
 		phoneTree,
 		publishPill,
 		settledLive,
@@ -135,16 +136,37 @@
 	} from './phone';
 	import { Workspace, type PaneView, type ToolSheet } from './workspace.svelte';
 	import type { PageData } from './$types';
+	import type { WorkspaceExtras } from './+page.server';
 
 	type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
 	type MobileScreen = 'code' | 'file' | 'terminal' | 'log' | 'design';
 
 	type Props = {
-		data: WorkspaceData;
+		data: Omit<WorkspaceData, 'extras' | 'modelsReady'> & {
+			extras?: Promise<WorkspaceExtras>;
+			modelsReady?: WorkspaceData['modelsReady'];
+		};
 		themeOverride?: 'dark' | 'light' | 'system';
 	};
 
-	let { data, themeOverride }: Props = $props();
+	let { data: rawData, themeOverride }: Props = $props();
+	let streamed = $state.raw<{ project: string; extras: WorkspaceExtras } | null>(null);
+	$effect(() => {
+		const pending = rawData.extras;
+		const project = rawData.project.id;
+		if (!pending) return;
+		let active = true;
+		void pending.then((loaded) => {
+			if (active) streamed = { project, extras: loaded };
+		});
+		return () => {
+			active = false;
+		};
+	});
+	const streamedExtras = $derived(rawData.extras && streamed?.project === rawData.project.id ? streamed.extras : null);
+	const data = $derived<WorkspaceData>(
+		(streamedExtras ? { ...rawData, ...streamedExtras } : rawData) as WorkspaceData,
+	);
 
 	const themeCtx = getThemeContext();
 	let systemLight = $state(false);
@@ -207,7 +229,7 @@
 		});
 	});
 
-	const ws = new Workspace(() => data);
+	const ws = new Workspace(() => data, () => rawData);
 	const phoneMq = new MediaQuery('(max-width: 768px)', untrack(() => Boolean(data.phone)));
 	const touch = new MediaQuery('(pointer: coarse)');
 	let viewportMobile = $state(
@@ -328,6 +350,8 @@
 	function plainLines(text: string): CodeLine[] {
 		return text.split('\n').map((line) => (line ? [{ text: line }] : []));
 	}
+
+	const MOBILE_BUBBLES = 2;
 
 	function peerTone(peer?: 1 | 2): PresenceTone {
 		if (peer === 1) return 'teal';
@@ -642,18 +666,8 @@
 		ws.deploy?.publishes.find((one) => one.id === wentLive && one.is_live) ?? null,
 	);
 	const failure = $derived(ws.deploy ? failedPublish(ws.deploy, ws.time.timeZone) : null);
-	const runningPublish = $derived<RunningPublishInfo | null>(
-		(() => {
-			const row = ws.deploy?.publishes.find(
-				(one) => one.environment === 'production' && one.status === 'running',
-			);
-			if (!row) return null;
-			return {
-				id: row.id,
-				version: row.version,
-				elapsed: ws.button.state === 'publishing' ? ws.button.elapsed : '',
-			};
-		})(),
+	const runningPublish = $derived(
+		publishGoingOn(ws.deploy, ws.nextNumber, ws.button.state === 'publishing' ? ws.button.elapsed : ''),
 	);
 
 	const workspaceRole = $derived<'admin' | 'member' | 'viewer' | null>(
@@ -771,10 +785,12 @@
 					: m.ws_preview(),
 	);
 
+	const hasConsole = (view: PaneView) => view === 'preview' || view === 'code';
+
 	function selectStageView(next: PaneView) {
 		ws.sheet = null;
 		ws.view = next;
-		if (next !== 'code') consoleOpen = false;
+		if (!hasConsole(next)) consoleOpen = false;
 		chatOpen = true;
 		tabletPane = 'trailing';
 		if (isTablet) railOpen = false;
@@ -789,9 +805,9 @@
 	}
 
 	function toggleConsoleFromRail() {
-		if (ws.sheet || ws.view !== 'code') {
+		if (ws.sheet || !hasConsole(ws.view)) {
 			ws.sheet = null;
-			ws.view = 'code';
+			if (!hasConsole(ws.view)) ws.view = 'code';
 			chatOpen = true;
 			consoleOpen = true;
 		} else {
@@ -977,26 +993,13 @@
 			asking: ws.asking,
 		}),
 	);
-	const mobileHereText = $derived(
-		ws.peers.length === 1
-			? m.pb_here({
-					name: ws.peers[0].name,
-					where: whereLabel(ws.peers[0].view, ws.peers[0].path, ws.where),
-				})
-			: ws.peers.length > 1
-				? m.pb_here_many({
-						name: ws.peers[0].name,
-						count: ws.peers.length - 1,
-						where: whereLabel(ws.peers[0].view, ws.peers[0].path, ws.where),
-					})
-				: '',
-	);
 	const mobileToastEntries = $derived<ToastEntry[]>(
 		toasts.items.map((item) => ({
 			id: item.id,
 			title: item.title,
 			detail: item.detail,
 			tone: item.kind === 'error' ? 'danger' : item.kind === 'info' ? 'info' : 'ok',
+			action: item.action,
 		})),
 	);
 
@@ -1027,6 +1030,19 @@
 	}
 
 	let mobileToolsOpen = $state(false);
+	let mobilePencil = $state<HTMLButtonElement | null>(null);
+	const mobileFloating = $derived(Boolean(ws.frame) && !mobileToolsOpen && ws.canvas.edit.count === 0);
+
+	async function closeMobileTools() {
+		mobileToolsOpen = false;
+		await tick();
+		mobilePencil?.focus({ preventScroll: true });
+	}
+
+	function askFromPreview() {
+		mobileToolsOpen = false;
+		void toMobileChat(true);
+	}
 
 	const hasPeek = $derived(Boolean(ws.build && (ws.frame || (ws.liveStage?.note === 'asleep' && ws.picture))));
 	const peekNote = $derived(ws.liveStage?.note === 'starter' ? m.preview_starter() : ws.liveStage?.note === 'updating' ? m.peek_updating() : undefined);
@@ -1431,7 +1447,9 @@
 	data-mobile-pane={phone.current ? (mobileTab === 'chat' ? 'chat' : 'stage') : undefined}
 >
 	{#if phone.current}
-		<Toast items={mobileToastEntries} />
+		<div class="contents" style:--nv-toast-bottom={toastPlace.bottom === null ? undefined : `${toastPlace.bottom}px`}>
+			<Toast items={mobileToastEntries} dismissLabel={m.toast_dismiss()} onDismiss={(id) => toasts.dismiss(Number(id))} />
+		</div>
 
 		{#if ws.followed}
 			<div class="ws-m-follow">
@@ -1826,6 +1844,22 @@
 							{/if}
 						</button>
 					</div>
+					{#if ws.peers.length > 0}
+						<button
+							type="button"
+							class="ws-m-presence-btn"
+							aria-label={presenceAriaLabel}
+							aria-haspopup="dialog"
+							onclick={() => openMobileSheet('presence')}
+						>
+							{#each ws.peers.slice(0, MOBILE_BUBBLES) as person (person.user_id)}
+								<span class="ws-m-peer-dot" data-tone={peerTone(person.peer)}>{person.initials}</span>
+							{/each}
+							{#if ws.peers.length > MOBILE_BUBBLES}
+								<span class="ws-m-peer-dot">+{ws.peers.length - MOBILE_BUBBLES}</span>
+							{/if}
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="ws-m-console-btn"
@@ -1849,23 +1883,6 @@
 					</button>
 				</div>
 			</header>
-
-			{#if ws.peers.length > 0 && ws.canvas.mode !== 'edit'}
-				<div class="ws-m-presence-strip">
-					<button
-						type="button"
-						class="ws-m-presence-btn"
-						aria-haspopup="dialog"
-						onclick={() => openMobileSheet('presence')}
-					>
-						<span class="ws-m-peer-dot" data-tone={peerTone(ws.peers[0].peer)}>
-							{ws.peers[0].initials}
-						</span>
-						<span class="ws-m-presence-text">{mobileHereText}</span>
-						<Icon icon={ChevronRight} size={14} />
-					</button>
-				</div>
-			{/if}
 
 			<div class="ws-m-chat-pane" data-hidden={mobileTab !== 'chat' ? 'true' : undefined}>
 				<ChatView
@@ -1912,10 +1929,11 @@
 							: ws.shownUrl}
 						openUrl={ws.sandboxOn ? null : ws.liveUrl}
 						liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-						sandboxOn={ws.sandboxOn}
-						sandboxPhase={ws.sandboxPhase}
+						sandboxOn={ws.stageOn}
+						sandboxPhase={ws.stagePhase}
+						creating={ws.creating}
 						sandboxLog={ws.runtime?.log ?? ''}
-						error={ws.runtime?.error ?? null}
+						error={ws.stageError}
 						bind:device={ws.device}
 						mobileLayout={true}
 						showAddressBar={mobileTab === 'preview' && Boolean(ws.frame) && ws.canvas.mode !== 'edit'}
@@ -1923,14 +1941,18 @@
 						reloadKey={ws.reloads}
 						deviceLink={ws.deviceLink}
 						followSync={previewFollowSync}
-						emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-						emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+						emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : undefined}
+						emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+						path={ws.previewFocus.path}
+						onNavigate={ws.goToPage}
 						onReload={() => void reloadPreview()}
-						onRetry={() => void ws.runtime?.retry()}
-						onAskToFix={() => {
-							ws.askToFix();
-							void toMobileChat(true);
-						}}
+						onRetry={() => void ws.retrySandbox()}
+						onAskToFix={ws.sandboxOn
+							? () => {
+									ws.askToFix();
+									void toMobileChat(true);
+								}
+							: undefined}
 						onUseDevice={ws.useDevice}
 						bind:frame={ws.previewFrame}
 						onFrameLoading={ws.frameLoading}
@@ -1938,6 +1960,13 @@
 						onPreviewMessage={ws.reportPreviewMessage}
 						overlay={onTheApp}
 					/>
+					{#if mobileFloating}
+						<div class="ws-m-float">
+							<button type="button" class="ws-m-tools-btn" bind:this={mobilePencil} aria-label={m.canvas_tools()} aria-expanded="false" onclick={() => (mobileToolsOpen = true)}>
+								<Icon icon={PenLine} size={18} />
+							</button>
+						</div>
+					{/if}
 					{#if consoleOpen}
 						<div class="ws-m-console-dock">
 							<BuildConsole
@@ -1957,33 +1986,31 @@
 						</div>
 					{/if}
 					{#if ws.canvas.mode === 'edit'}<div class="ws-m-edit">{@render editPanel()}</div>{/if}
-					<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
-						{#if (mobileToolsOpen || ws.canvas.edit.count > 0) && ws.frame}
-							{#if ws.canvas.mode === 'select'}
-								<div class="ws-m-picked" role="status">
-									<span>{pickedLine}</span>
-									{#if ws.canvas.about.length > 0}
-										<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
-									{/if}
-								</div>
-							{/if}
-							{#if ws.canvas.edit.count > 0}
-								<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
-							{:else if ws.canvas.mode !== 'edit'}
-								<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={() => (mobileToolsOpen = false)} />
-							{/if}
-						{:else}
-							<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
-								<Mascot agent="koda" size={20} live={false} />
-								<span>{m.pb_ask_bar()}</span>
-							</button>
+					{#if !mobileFloating}
+						<div class="ws-m-ask-wrap" data-empty={ws.canvas.mode === 'edit' && ws.canvas.edit.count === 0 ? '' : undefined}>
 							{#if ws.frame}
-								<button type="button" class="ws-m-tools-btn" aria-label={m.canvas_tools()} onclick={() => (mobileToolsOpen = true)}>
-									<Icon icon={PenLine} size={18} />
+								{#if ws.canvas.mode === 'select'}
+									<div class="ws-m-picked" role="status">
+										<span>{pickedLine}</span>
+										{#if ws.canvas.about.length > 0}
+											<Button size="sm" variant="primary" onclick={askAboutPicked}>{m.canvas_ask_koda()}</Button>
+										{/if}
+									</div>
+								{/if}
+								{#if ws.canvas.edit.count > 0}
+									<CanvasSaveBar editing={ws.canvas.edit} phone onsave={() => void ws.canvas.edit.save()} />
+								{:else if ws.canvas.mode !== 'edit'}
+									<CanvasToolbar phone mode={ws.canvas.mode} pointing={ws.canvas.pointing} comments={ws.openCommentsCount} tools={ws.canvasTools} onmode={ws.canvas.use} onclose={closeMobileTools} />
+								{/if}
+							{/if}
+							{#if !ws.frame || (ws.canvas.mode === 'browse' && ws.canvas.edit.count === 0)}
+								<button type="button" class="ws-m-ask-btn" onclick={askFromPreview}>
+									<Mascot agent="koda" size={20} live={false} />
+									<span>{m.pb_ask_bar()}</span>
 								</button>
 							{/if}
-						{/if}
-					</div>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		{/if}
@@ -4452,10 +4479,11 @@
 													: ws.shownUrl}
 												openUrl={ws.sandboxOn ? null : ws.liveUrl}
 												liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-												sandboxOn={ws.sandboxOn}
-												sandboxPhase={ws.sandboxPhase}
+												sandboxOn={ws.stageOn}
+												sandboxPhase={ws.stagePhase}
+												creating={ws.creating}
 												sandboxLog={ws.runtime?.log ?? ''}
-												error={ws.runtime?.error ?? null}
+												error={ws.stageError}
 												bind:device={ws.device}
 												mobileLayout={false}
 												showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
@@ -4464,11 +4492,13 @@
 												deviceLink={ws.deviceLink}
 												cursors={stageCursors}
 												followSync={previewFollowSync}
-												emptyTitle={ws.needsComputer ? m.workspace_needs_computer_title() : undefined}
-												emptyDetail={ws.needsComputer ? m.workspace_needs_computer_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+												emptyTitle={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_title() : undefined}
+												emptyDetail={ws.sandboxAllowanceExceeded ? m.sandbox_allowance_body() : ws.project.status === 'building' ? m.workspace_nothing_building() : m.workspace_nothing_body()}
+												path={ws.previewFocus.path}
+												onNavigate={ws.goToPage}
 												onReload={() => void reloadPreview()}
-												onRetry={() => void ws.runtime?.retry()}
-												onAskToFix={ws.askToFix}
+												onRetry={() => void ws.retrySandbox()}
+												onAskToFix={ws.sandboxOn ? ws.askToFix : undefined}
 												onUseDevice={ws.useDevice}
 												onPointerTrack={handlePreviewPointerTrack}
 												bind:frame={ws.previewFrame}
@@ -4481,7 +4511,7 @@
 									{/if}
 								</div>
 
-								{#if ws.view === 'code'}
+								{#if hasConsole(ws.view)}
 									<div class="ws-console-dock">
 										<BuildConsole
 											bind:open={consoleOpen}
@@ -4534,7 +4564,7 @@
 		lastFailed={ws.button.state === 'failed'}
 		load={ws.checkBeforePublish}
 		publish={ws.startPublish}
-		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed } : null}
+		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed, preparing: ws.button.preparing } : null}
 		stopping={ws.cancellingPublish}
 		onstop={() => void ws.cancelPublish()}
 		language={getLocale()}
@@ -5756,36 +5786,25 @@
 		background: var(--nv-accent);
 	}
 
-	.ws-m-presence-strip {
-		flex-shrink: 0;
-		padding: 8px 12px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
 	.ws-m-presence-btn {
-		display: flex;
-		width: 100%;
-		min-height: 44px;
+		display: inline-flex;
+		min-width: 44px;
+		height: 44px;
+		flex-shrink: 0;
 		align-items: center;
-		gap: 8px;
-		padding: 0 12px;
-		border-radius: var(--nv-r-md);
+		justify-content: center;
+		gap: 4px;
+		padding: 0 4px;
 		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: var(--nv-text-control);
 		cursor: pointer;
 		touch-action: manipulation;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ws-m-presence-text {
-		min-width: 0;
-		flex: 1;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		text-align: start;
+	.ws-m-presence-btn:active {
+		transform: scale(0.96);
 	}
 
 	.ws-m-peer-dot,
@@ -5866,18 +5885,31 @@
 		min-height: 44px;
 	}
 
+	.ws-m-float {
+		position: relative;
+		z-index: 5;
+		height: 0;
+		flex-shrink: 0;
+	}
+
 	.ws-m-tools-btn {
+		position: absolute;
+		right: max(16px, env(safe-area-inset-right, 0px));
+		bottom: max(16px, env(safe-area-inset-bottom, 0px));
 		display: grid;
-		width: 46px;
-		height: 46px;
+		width: 48px;
+		height: 48px;
 		flex-shrink: 0;
 		place-items: center;
 		padding: 0;
 		border: 1px solid var(--nv-border-strong);
-		border-radius: var(--nv-r-xl);
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-elevated);
-		color: var(--nv-text-2);
+		color: var(--nv-text);
+		box-shadow: var(--nv-shadow-float);
+		cursor: pointer;
 		touch-action: manipulation;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
 	.ws-m-tools-btn:active {
@@ -6304,6 +6336,10 @@
 		min-width: 0;
 	}
 
+	.ws-m-seg-row:has(.ws-m-presence-btn) .ws-m-switch {
+		grid-template-columns: repeat(2, auto);
+	}
+
 	.ws-m-console-btn {
 		position: relative;
 		display: inline-flex;
@@ -6572,6 +6608,10 @@
 	@media (max-width: 360px) {
 		.ws-m-build-bar {
 			padding: 8px 12px 12px;
+		}
+
+		.ws-m-seg-row:has(.ws-m-presence-btn) .ws-m-switch-btn :global(svg) {
+			display: none;
 		}
 
 		.ws-m-back-btn {

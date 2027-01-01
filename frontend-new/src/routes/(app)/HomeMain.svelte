@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { preloadCode } from '$app/navigation';
 	import { ArrowUpRight, AtSign, Check, ChevronDown, Layers, Moon, PanelLeftOpen, Search, Settings, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -46,7 +47,14 @@
 	let draggingFiles = $state(false);
 	let mention = $state<{ start: number; query: string } | null>(null);
 	let mentionActive = $state(0);
+	let workspacePreloaded = false;
 	const voice = new VoiceDictation();
+
+	$effect(() => {
+		if (workspacePreloaded || !draft.trim()) return;
+		workspacePreloaded = true;
+		void preloadCode('/projects/preload').catch(() => {});
+	});
 	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
 
 	const mentionableCrew = $derived.by<HomeCrewMember[]>(() => {
@@ -311,6 +319,26 @@
 			draft = '';
 			mention = null;
 		}
+	}
+
+	function onCategoryTabKeyDown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
+		const tabs = [...(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])];
+		if (tabs.length < 2) return;
+		const idx = tabs.indexOf(event.currentTarget as HTMLButtonElement);
+		if (idx < 0) return;
+		event.preventDefault();
+		const nextIdx =
+			event.key === 'Home'
+				? 0
+				: event.key === 'End'
+					? tabs.length - 1
+					: event.key === 'ArrowRight'
+						? (idx + 1) % tabs.length
+						: (idx - 1 + tabs.length) % tabs.length;
+		const nextTab = tabs[nextIdx];
+		nextTab?.focus();
+		nextTab?.click();
 	}
 
 	async function selectWorkspace(id: string) {
@@ -684,6 +712,7 @@
 								event.preventDefault();
 								pickMention(member);
 							}}
+							onclick={() => pickMention(member)}
 						>
 							<span class="hm-crew-av" aria-hidden="true">
 								<Mascot
@@ -707,7 +736,7 @@
 			</section>
 		</div>
 
-		{#if store.showcaseFailed || visibleShowcase.length > 0}
+		{#if (store.streamLoading && store.showcase.length === 0) || store.showcaseFailed || store.showcase.length > 0}
 			<section class="hm-community" aria-labelledby="hm-comm-heading">
 				<div class="hm-comm-head">
 					<h2 id="hm-comm-heading">{m.home_community_heading()}</h2>
@@ -716,9 +745,11 @@
 							<button
 								type="button"
 								role="tab"
+								tabindex={stackFilter === '__all__' ? 0 : -1}
 								aria-selected={stackFilter === '__all__'}
 								class="hm-cat-pill"
 								data-active={stackFilter === '__all__'}
+								onkeydown={onCategoryTabKeyDown}
 								onclick={() => {
 									stackFilter = '__all__';
 									track('home.community_click', { stack: '__all__', action: 'filter' });
@@ -731,9 +762,11 @@
 								<button
 									type="button"
 									role="tab"
+									tabindex={stackFilter === stack ? 0 : -1}
 									aria-selected={stackFilter === stack}
 									class="hm-cat-pill"
 									data-active={stackFilter === stack}
+									onkeydown={onCategoryTabKeyDown}
 									onclick={() => {
 										stackFilter = stack;
 										track('home.community_click', { stack, action: 'filter' });
@@ -748,16 +781,36 @@
 				</div>
 
 				{#if store.remixError}
-					<StateBanner kind="error" title={m.home_remix_failed()} detail={store.remixError} />
+					<StateBanner
+						kind="error"
+						title={m.home_remix_failed()}
+						detail={store.remixError}
+						actionLabel={m.home_retry()}
+						onAction={() => (store.remixError = null)}
+					/>
 				{/if}
 
-				{#if store.showcaseFailed}
+				{#if store.streamLoading && store.showcase.length === 0 && !store.showcaseFailed}
+					<div class="hm-comm-grid" role="status" aria-busy="true" aria-label={m.app_loading()}>
+						{#each [0, 1, 2] as idx (idx)}
+							<Skeleton shape="card" height="220px" />
+						{/each}
+					</div>
+				{:else if store.showcaseFailed}
 					<StateBanner
 						kind="error"
 						title={m.home_community_error_title()}
 						detail={m.home_community_error_body()}
 						actionLabel={m.home_retry()}
 						onAction={() => void store.retryHomeData()}
+					/>
+				{:else if visibleShowcase.length === 0}
+					<StateBanner
+						kind="empty"
+						title={m.home_community_heading()}
+						detail={m.home_community_all()}
+						actionLabel={m.home_community_all()}
+						onAction={() => (stackFilter = '__all__')}
 					/>
 				{:else}
 					<div class="hm-comm-grid">
@@ -1475,7 +1528,7 @@
 	@media (max-width: 768px) {
 		.hm-topbar {
 			display: grid;
-			grid-template-columns: 38px minmax(0, 1fr) 38px;
+			grid-template-columns: 44px minmax(0, 1fr) 44px;
 			align-items: center;
 			gap: 8px;
 			height: auto;
@@ -1490,8 +1543,8 @@
 		.hm-mobile-drawer {
 			display: inline-flex;
 			justify-self: start;
-			width: 38px;
-			height: 38px;
+			width: 44px;
+			height: 44px;
 			border-color: var(--nv-border);
 			background: color-mix(in oklab, var(--nv-surface) 74%, transparent);
 			box-shadow: none;
@@ -1514,10 +1567,10 @@
 		}
 
 		.hm-ws-trigger {
-			height: 34px;
+			height: 44px;
 			max-width: 100%;
 			min-width: 0;
-			padding-inline: 10px 8px;
+			padding-inline: 12px 10px;
 			border-radius: 999px;
 			border-color: transparent;
 			background: transparent;
@@ -1545,8 +1598,8 @@
 		}
 
 		.hm-search-btn {
-			width: 38px;
-			height: 38px;
+			width: 44px;
+			height: 44px;
 			padding: 0;
 			border-radius: 999px;
 			justify-content: center;
@@ -1598,9 +1651,14 @@
 		}
 
 		.hm-mention-trigger {
-			width: 34px;
-			height: 34px;
+			width: 44px;
+			height: 44px;
 			border-radius: var(--nv-r-pill);
+		}
+
+		.hm-cat-pill {
+			min-height: 44px;
+			padding-inline: 14px;
 		}
 	}
 

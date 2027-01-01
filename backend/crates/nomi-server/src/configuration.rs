@@ -124,7 +124,6 @@ pub enum ReaperMode {
 pub enum SandboxBackend {
     #[default]
     Boat,
-    Nirvana { vm_id: String, image: String },
     Fly { image: Option<String> },
 }
 
@@ -132,7 +131,6 @@ impl SandboxBackend {
     pub fn name(&self) -> &'static str {
         match self {
             SandboxBackend::Boat => "boat",
-            SandboxBackend::Nirvana { .. } => "nirvana",
             SandboxBackend::Fly { .. } => "fly",
         }
     }
@@ -177,7 +175,44 @@ pub async fn sandbox_config() -> Option<SandboxConfig> {
     let section = config::current(&config::SANDBOX).await;
     let mut cfg = sandbox_from_section(&section)?;
     reach_development_server(&mut cfg, &config::current(&config::SUMOPOD).await);
+    reach_relay_server(&mut cfg, &config::current(&config::RELAY).await);
     Some(cfg)
+}
+
+/// Parses a Relay base URL into a Fly egress allowlist rule for public HTTPS hosts.
+pub fn relay_egress_rule(raw_url: &str) -> Option<serde_json::Value> {
+    let url = reqwest::Url::parse(raw_url.trim()).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || !host.contains('.')
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || host == "localhost"
+        || [".localhost", ".internal", ".local", ".lan", ".home.arpa"].iter().any(|suffix| host.ends_with(suffix))
+    {
+        return None;
+    }
+    Some(json!({ "domain": host, "port": url.port().unwrap_or(443) }))
+}
+
+/// Adds a Relay HTTPS host to an existing egress allowlist without creating one when absent.
+pub fn allow_egress_url(cfg: &mut SandboxConfig, raw_url: &str) {
+    let Some(policy) = cfg.network_policy.as_mut() else { return };
+    let Some(rule) = relay_egress_rule(raw_url) else { return };
+    if !policy.rules.contains(&rule) {
+        policy.rules.push(rule);
+    }
+}
+
+fn reach_relay_server(cfg: &mut SandboxConfig, relay: &config::Section) {
+    if let Some(url) = relay.get("shared_dev_url") {
+        allow_egress_url(cfg, &url);
+    }
+    if let Ok(url) = std::env::var(nomi_relay_client::ENV_CONTROL_URL) {
+        allow_egress_url(cfg, &url);
+    }
 }
 
 /// Lets workspaces with an allowlist reach the shared development server, on its database ports
@@ -191,6 +226,33 @@ fn reach_development_server(cfg: &mut SandboxConfig, shared: &config::Section) {
         if !policy.rules.contains(&rule) {
             policy.rules.push(rule);
         }
+    }
+}
+
+/// The settings in `section` whatever its switches say, to test them before they are turned on, or
+/// the fields still empty.
+pub fn sandbox_to_test(section: &config::Section, shared: &config::Section) -> Result<SandboxConfig, Vec<&'static str>> {
+    let mut missing = config::sandbox_fields_missing(section);
+    if config::sandbox_provider(section) == config::SandboxProvider::Fly && section.get("fly_egress_domains").is_none_or(|domains| domains.trim().is_empty()) {
+        missing.push("fly_egress_domains");
+    }
+    let mut cfg = parse_sandbox(section).filter(|_| missing.is_empty()).ok_or(missing)?;
+    reach_development_server(&mut cfg, shared);
+    Ok(cfg)
+}
+
+/// The provider the settings name, signed in with their key.
+pub fn build_sandbox_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> std::sync::Arc<dyn nomi_sandbox::SandboxProvider> {
+    match &cfg.backend {
+        SandboxBackend::Boat => std::sync::Arc::new(nomi_sandbox::BoatProvider::new(nomi_sandbox::BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone())),
+        SandboxBackend::Fly { image } => std::sync::Arc::new(nomi_sandbox::FlySpritesProvider::new(
+            nomi_sandbox::FlySpritesConfig {
+                base_url: cfg.api_base.clone(),
+                api_token: cfg.api_key.clone(),
+                image: image.clone(),
+            },
+            http_client.clone(),
+        )),
     }
 }
 
@@ -213,14 +275,6 @@ fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, S
         return None;
     }
     match config::sandbox_provider(section) {
-        config::SandboxProvider::Nirvana => {
-            let backend = SandboxBackend::Nirvana {
-                vm_id: section.get("nirvana_vm_id")?,
-                image: section.get("nirvana_image").filter(|i| !i.trim().is_empty()).unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_IMAGE.to_string()),
-            };
-            let base = section.get("nirvana_api_base").unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
-            Some((backend, base, section.get("nirvana_api_key")?))
-        }
         config::SandboxProvider::Fly => {
             let image = section
                 .get("fly_image")
@@ -272,7 +326,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
         monthly_minutes_per_user: count("monthly_minutes_per_user", DEFAULT_MONTHLY_MINUTES_PER_USER),
         reaper_mode: if section.get("reaper_mode").as_deref() == Some("delete") { ReaperMode::Delete } else { ReaperMode::DryRun },
         lanes: count("lanes", DEFAULT_LANES),
-        warm_min: count("warm_min", DEFAULT_WARM_MIN),
+        // Zero is a choice here: keep none waiting.
+        warm_min: section.get("warm_min").and_then(|n| n.trim().parse().ok()).unwrap_or(DEFAULT_WARM_MIN),
     })
 }
 
@@ -416,6 +471,7 @@ pub fn cloud_run_from_section(section: &config::Section) -> Option<nomi_cloudrun
     if let Some(image) = text("gcp_runtime_image") {
         cfg.runtime_image = image;
     }
+    cfg.network = text("gcp_vpc_network").or_else(|| text("gcp_sql_private_host").map(|_| "default".to_string()));
     if let Some(base) = text("gcp_api_base") {
         cfg = cfg.with_api_base(base);
     }
@@ -462,6 +518,8 @@ pub struct BuildRunnerSettings {
     pub shipyard_registry_url: Option<String>,
     pub shipyard_registry_key: Option<String>,
     pub shipyard_registry_repository: Option<String>,
+    pub cloud_build_bucket: Option<String>,
+    pub cloud_build_region: Option<String>,
 }
 
 pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
@@ -473,6 +531,8 @@ pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettin
         shipyard_registry_url: section.get("shipyard_registry_url").map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()),
         shipyard_registry_key: section.get("shipyard_registry_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         shipyard_registry_repository: section.get("shipyard_registry_repository").map(|s| s.trim().trim_matches('/').to_string()).filter(|s| !s.is_empty()),
+        cloud_build_bucket: section.get("cloud_build_bucket").map(|s| s.trim().trim_start_matches("gs://").trim_matches('/').to_string()).filter(|s| !s.is_empty()),
+        cloud_build_region: section.get("cloud_build_region").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
     }
 }
 
@@ -498,22 +558,6 @@ pub fn boat_credentials_from_sandbox(section: &config::Section) -> Option<(Strin
 pub async fn boat_runner_credentials() -> Option<(String, String, nomi_sandbox::Size)> {
     let section = config::current(&config::SANDBOX).await;
     boat_credentials_from_sandbox(&section)
-}
-
-pub fn nirvana_credentials_from_sandbox(section: &config::Section) -> Option<(String, String, String, String)> {
-    let key = section.get("nirvana_api_key")?.trim().to_string();
-    let vm_id = section.get("nirvana_vm_id")?.trim().to_string();
-    if key.is_empty() || vm_id.is_empty() {
-        return None;
-    }
-    let base = section
-        .get("nirvana_api_base")
-        .unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
-    let image = section
-        .get("nirvana_image")
-        .filter(|i| !i.trim().is_empty())
-        .unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_IMAGE.to_string());
-    Some((base, key, vm_id, image))
 }
 
 pub fn fly_credentials_from_sandbox(
@@ -629,25 +673,6 @@ pub async fn boat_runner_credentials_for(
     boat_runner_credentials().await
 }
 
-pub async fn nirvana_runner_credentials_for(
-    pool: Option<&sqlx::PgPool>,
-    settings_key: Option<&[u8; 32]>,
-) -> Option<(String, String, String, String)> {
-    if let Some(pool) = pool {
-        let key_fallback = config::settings_key();
-        let key = settings_key.or(key_fallback.as_ref());
-        if let Ok(saved) = config::load(pool, key, &config::SANDBOX).await {
-            return nirvana_credentials_from_sandbox(&saved.with_env(|k| std::env::var(k).ok()));
-        }
-    }
-    nirvana_runner_credentials().await
-}
-
-pub async fn nirvana_runner_credentials() -> Option<(String, String, String, String)> {
-    let section = config::current(&config::SANDBOX).await;
-    nirvana_credentials_from_sandbox(&section)
-}
-
 pub async fn fly_runner_credentials_for(
     pool: Option<&sqlx::PgPool>,
     settings_key: Option<&[u8; 32]>,
@@ -711,26 +736,17 @@ mod tests {
         ]);
         assert_eq!(sandbox_from_section(&boat_on).unwrap().backend, SandboxBackend::Boat);
 
-        let nirvana_off = config::Section::from_pairs([
+        let fly_on_while_boat_off = config::Section::from_pairs([
             ("enabled", "on"),
-            ("provider", "nirvana"),
-            ("nirvana_enabled", "off"),
-            ("nirvana_api_key", "nirvana-key"),
-            ("nirvana_vm_id", "vm-1"),
-        ]);
-        assert!(sandbox_from_section(&nirvana_off).is_none());
-
-        let nirvana_on_while_boat_off = config::Section::from_pairs([
-            ("enabled", "on"),
-            ("provider", "nirvana"),
+            ("provider", "fly"),
             ("boat_enabled", "off"),
-            ("nirvana_enabled", "on"),
-            ("nirvana_api_key", "nirvana-key"),
-            ("nirvana_vm_id", "vm-1"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
         ]);
-        let cfg = sandbox_from_section(&nirvana_on_while_boat_off).unwrap();
-        assert_eq!(cfg.backend.name(), "nirvana");
-        assert_eq!(cfg.api_key, "nirvana-key");
+        let cfg = sandbox_from_section(&fly_on_while_boat_off).unwrap();
+        assert_eq!(cfg.backend.name(), "fly");
+        assert_eq!(cfg.api_key, "fm2_tok");
 
         let fly_off = config::Section::from_pairs([
             ("enabled", "on"),
@@ -794,6 +810,44 @@ mod tests {
         let mut closed = parse_sandbox(&config::Section::from_pairs([("enabled", "on"), ("provider", "fly"), ("fly_api_token", "t")])).unwrap();
         reach_development_server(&mut closed, &shared);
         assert!(closed.network_policy.is_none(), "it never stands in for the allowlist an operator has to save");
+    }
+
+    #[test]
+    fn a_fly_workspace_may_reach_the_relay_server_over_https() {
+        let fly = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "fly"),
+            ("fly_enabled", "on"),
+            ("fly_api_token", "fm2_tok"),
+            ("fly_egress_domains", "registry.npmjs.org"),
+        ]);
+        let npm = json!({ "domain": "registry.npmjs.org", "port": 443 });
+        let mut cfg = sandbox_from_section(&fly).unwrap();
+        allow_egress_url(&mut cfg, "https://nomi-dev-relay.nomi.app/p/demo/");
+        allow_egress_url(&mut cfg, "https://NOMI-DEV-RELAY.NOMI.APP");
+        allow_egress_url(&mut cfg, "http://nomi-dev-relay.nomi.app");
+        allow_egress_url(&mut cfg, "https://localhost:8443");
+        allow_egress_url(&mut cfg, "https://127.0.0.1");
+        allow_egress_url(&mut cfg, "https://relay.internal");
+        allow_egress_url(&mut cfg, "https://relay.local");
+        allow_egress_url(&mut cfg, "https://10.0.0.5");
+        assert_eq!(
+            cfg.network_policy.unwrap().rules,
+            [
+                npm,
+                json!({ "domain": "nomi-dev-relay.nomi.app", "port": 443 }),
+            ]
+        );
+
+        let mut closed = parse_sandbox(&config::Section::from_pairs([("enabled", "on"), ("provider", "fly"), ("fly_api_token", "t")])).unwrap();
+        allow_egress_url(&mut closed, "https://nomi-dev-relay.nomi.app");
+        assert!(closed.network_policy.is_none(), "it never stands in for the allowlist an operator has to save");
+
+        assert_eq!(relay_egress_rule("https://relay.example.com:8443/path"), Some(json!({ "domain": "relay.example.com", "port": 8443 })));
+        assert_eq!(relay_egress_rule("https://relay.lan"), None);
+        assert_eq!(relay_egress_rule("https://relay.home.arpa"), None);
+        assert_eq!(relay_egress_rule("https://sub.localhost"), None);
+        assert_eq!(relay_egress_rule("https://singlelabel"), None);
     }
 
     #[test]
@@ -865,7 +919,6 @@ mod tests {
             br.order,
             vec![
                 config::BuildRunnerKind::Shipyard,
-                config::BuildRunnerKind::Nirvana,
                 config::BuildRunnerKind::Fly,
             ]
         );
@@ -874,12 +927,9 @@ mod tests {
 
         let sb = config::Section::from_pairs([
             ("api_key", "boat-k"),
-            ("nirvana_api_key", "nirv-k"),
-            ("nirvana_vm_id", "vm-9"),
             ("fly_api_token", "fm2_sb"),
         ]);
         assert!(boat_credentials_from_sandbox(&sb).is_some());
-        assert!(nirvana_credentials_from_sandbox(&sb).is_some());
         assert!(fly_credentials_from_sandbox(&sb).is_some());
     }
 }

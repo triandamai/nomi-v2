@@ -14,7 +14,7 @@ pub const MANAGE: &str = "manage";
 pub const LEVELS: [&str; 3] = [VIEW, WRITE, MANAGE];
 
 /// Every admin area, in the order the admin console lists them.
-pub const ADMIN_RESOURCES: [&str; 14] = [
+pub const ADMIN_RESOURCES: [&str; 17] = [
     "dashboard",
     "user",
     "plans",
@@ -29,6 +29,9 @@ pub const ADMIN_RESOURCES: [&str; 14] = [
     "projects",
     "legal",
     "waitlist",
+    "observability",
+    "people",
+    "organizations",
 ];
 
 /// Where a level sits (0 for view), or None when it isn't one.
@@ -66,5 +69,11 @@ mod tests {
         assert_eq!(highest(["view", "manage"]), Some("manage"));
         assert_eq!(highest(["write"]), Some("write"));
         assert_eq!(highest(["other"]), None);
+    }
+
+    #[test]
+    fn people_and_organizations_are_admin_resources() {
+        assert!(is_admin_resource("people"));
+        assert!(is_admin_resource("organizations"));
     }
 }

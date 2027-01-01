@@ -19,17 +19,28 @@ async function call(event: ApiEvent, path: string): Promise<Response> {
 }
 
 export type LoadedProject = { project: ProjectDetail; live: { url: string; deploys: number } | null; domain: string | null } | { project: null; status: number };
+export type ProjectListMeta = { live: { url: string; deploys: number } | null; domain: string | null };
 
-export async function loadProject(event: ApiEvent, id: string): Promise<LoadedProject> {
-	const [detail, list] = await Promise.all([call(event, `/api/projects/${encodeURIComponent(id)}`), call(event, '/api/projects')]);
+export async function loadProjectOnly(event: ApiEvent, id: string): Promise<{ project: ProjectDetail } | { project: null; status: number }> {
+	const detail = await call(event, `/api/projects/${encodeURIComponent(id)}`);
 	if (!detail.ok) return { project: null, status: detail.status };
+	return { project: (await detail.json()) as ProjectDetail };
+}
+
+export async function loadProjectListMeta(event: ApiEvent, id: string): Promise<ProjectListMeta> {
+	const list = await call(event, '/api/projects');
 	const projects = list.ok ? ((await list.json()) as ProjectList) : null;
 	const summary = projects?.projects.find((one) => one.id === id);
 	return {
-		project: (await detail.json()) as ProjectDetail,
 		live: summary?.deploy_url ? { url: summary.deploy_url, deploys: summary.deploys_count ?? 0 } : null,
 		domain: projects?.base_domain ?? null,
 	};
+}
+
+export async function loadProject(event: ApiEvent, id: string): Promise<LoadedProject> {
+	const [detail, meta] = await Promise.all([loadProjectOnly(event, id), loadProjectListMeta(event, id)]);
+	if (!detail.project) return detail;
+	return { project: detail.project, ...meta };
 }
 
 /** The project a chat belongs to, or null when it's an ordinary chat. */
@@ -286,10 +297,18 @@ export async function projectFile(event: ApiEvent, id: string, path: string): Pr
 	}
 }
 
+export type SandboxLoadResult = { status: SandboxStatus | null; transient: boolean };
+
+/** The project's sandbox and whether a failed read was transient (5xx, a timeout, or asked too often). */
+export async function loadSandboxResult(event: ApiEvent, id: string): Promise<SandboxLoadResult> {
+	const response = await call(event, `${at(id)}/sandbox`);
+	if (response.ok) return { status: (await response.json()) as SandboxStatus, transient: false };
+	return { status: null, transient: response.status >= 500 || response.status === 408 || response.status === 429 };
+}
+
 /** The project's sandbox: where it runs, whether the sandbox may be used, its phase; null where it can't be read. */
 export async function loadSandbox(event: ApiEvent, id: string): Promise<SandboxStatus | null> {
-	const response = await call(event, `${at(id)}/sandbox`);
-	return response.ok ? ((await response.json()) as SandboxStatus) : null;
+	return (await loadSandboxResult(event, id)).status;
 }
 
 /** The sandbox's dev server output from `offset` on; null where it can't be read. */
@@ -306,7 +325,7 @@ export async function sandboxBeat(event: ApiEvent, id: string): Promise<boolean>
 	return (await call(event, `${at(id)}/runtime?runtime=sandbox`)).ok;
 }
 
-export const startSandbox = (event: ApiEvent, id: string) => post(event, `${at(id)}/sandbox/start`);
+export const startSandbox = (event: ApiEvent, id: string, retry = false) => post(event, `${at(id)}/sandbox/start${retry ? '?retry=true' : ''}`);
 export const stopSandbox = (event: ApiEvent, id: string) => post(event, `${at(id)}/sandbox/stop`);
 
 /** Whether the project keeps any tables (its development database); false where that can't be read. */

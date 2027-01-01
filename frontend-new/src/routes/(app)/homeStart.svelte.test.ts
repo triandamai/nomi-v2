@@ -1,8 +1,14 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import HomeMain from './HomeMain.svelte';
 import { MemberStore, type MemberData } from './memberStore.svelte';
+
+const preloadCode = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('$app/navigation', async (original) => ({
+	...(await original<typeof import('$app/navigation')>()),
+	preloadCode,
+}));
 
 const pictures = vi.hoisted((): Record<string, string> => ({}));
 vi.mock('$lib/home/pictures', () => ({ examplePicture: (key: string) => pictures[key] }));
@@ -62,5 +68,13 @@ describe('Home, the first time', () => {
 		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 		expect((box().element() as HTMLTextAreaElement).value.startsWith('Build a checkout app')).toBe(true);
 		delete pictures.till;
+	});
+
+	it('preloads the project page code as soon as someone starts typing', async () => {
+		preloadCode.mockClear();
+		await render(HomeMain, { store: new MemberStore(data) });
+		expect(preloadCode).not.toHaveBeenCalled();
+		await userEvent.type(box(), 'Kasir');
+		expect(preloadCode).toHaveBeenCalledWith('/projects/preload');
 	});
 });

@@ -45,9 +45,9 @@
 		const map = new Map(section.fields.map((f) => [f.name, f]));
 		return {
 			boat: buildRunnerEnabled(map, 'boat'),
-			nirvana: buildRunnerEnabled(map, 'nirvana'),
 			fly: buildRunnerEnabled(map, 'fly'),
 			shipyard: buildRunnerEnabled(map, 'shipyard'),
+			cloud_build: buildRunnerEnabled(map, 'cloud_build'),
 		};
 	};
 
@@ -76,7 +76,7 @@
 
 	const extraFields = $derived(
 		section.fields.filter(
-			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'fly_enabled', 'shipyard_enabled'].includes(f.name),
+			(f) => f.name !== 'primary' && !BUILD_RUNNER_KINDS.some((kind) => f.name === `${kind}_enabled`),
 		),
 	);
 
@@ -125,7 +125,9 @@
 							value={primaryRunner}
 							surface="bg"
 							onchange={(next) => {
-								if (isBuildRunnerKind(next)) primaryRunner = next;
+								if (!isBuildRunnerKind(next)) return;
+								primaryRunner = next;
+								runnerEnabled[next] = true;
 							}}
 						/>
 					</div>

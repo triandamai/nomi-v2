@@ -9,6 +9,7 @@ const VERBS: Record<string, () => string> = {
 	read_guide: m.work_reading_guide,
 	read_web_page: m.work_reading_page,
 	list_files: m.work_listing,
+	list_project_media: m.work_listing,
 	search_files: m.work_searching_files,
 	web_search: m.work_searching_web,
 	run_command: m.work_running,

@@ -66,7 +66,7 @@ async fn create_sends_version_header_labels_and_handles_ndjson_and_409_idempoten
         .and(header("authorization", "Bearer fm2_secret_token"))
         .and(header("sprites-api-version", API_VERSION))
         .and(wiremock::matchers::body_partial_json(json!({
-            "config": { "ephemeral_disk": false },
+            "config": { "auto_idle": false, "ephemeral_disk": false },
             "url_settings": { "auth": "sprite", "private_access": "org_users" }
         })))
         .respond_with(
@@ -382,6 +382,28 @@ async fn write_file_upload_archive_and_expose_port_work() {
     assert_eq!(preview.url, "https://s1-demo.sprites.app");
 }
 
+/// Fly writes uploaded files as root, while a command runs as the image's own user, who can neither
+/// make the project's folder nor touch those files.
+#[tokio::test]
+async fn commands_run_as_the_user_that_owns_uploaded_files() {
+    let (server, provider, id) = sprite_with_a_real_shell().await;
+    Mock::given(method("PUT")).and(path("/v1/sprites/s1/fs/write")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true }))).mount(&server).await;
+
+    let _ = provider.upload_archive(&id, "/dev/null/project", vec![1, 2, 3]).await;
+    provider.exec(&id, "true", Duration::from_secs(5)).await.unwrap();
+    let handle = provider.exec_detached(&id, "true").await.unwrap();
+    ended(&provider, &id, &handle).await;
+    provider.kill_process(&id, &handle).await.unwrap();
+    provider.delete_file(&id, "/tmp/nomi-no-such-file").await.unwrap();
+
+    let ran: Vec<serde_json::Value> =
+        server.received_requests().await.unwrap().iter().filter(|r| r.url.path().ends_with("/exec")).map(|r| r.body_json().unwrap()).collect();
+    assert!(ran.len() >= 6, "{ran:?}");
+    for body in ran {
+        assert_eq!(body["user"], "root", "{body}");
+    }
+}
+
 #[tokio::test]
 async fn detached_process_lifecycle_parses_base64_offsets() {
     let server = MockServer::start().await;
@@ -685,16 +707,19 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
         "domain": "registry.npmjs.org",
         "port": 443
     })];
+    let wire_rules = vec![json!({
+        "domain": "registry.npmjs.org",
+        "action": "allow"
+    })];
     let provider_rules = vec![json!({
         "action": "allow",
         "domain": "registry.npmjs.org",
-        "port": 443,
         "protocol": "tcp"
     })];
     Mock::given(method("POST"))
         .and(path("/v1/sprites/s1/policy/network"))
         .and(wiremock::matchers::body_partial_json(
-            json!({ "rules": requested_rules }),
+            json!({ "rules": wire_rules }),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "rules": provider_rules
@@ -713,17 +738,16 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
 
     let provider = provider(&server, "tok");
     let id = SandboxId("s1".into());
-    let expected = NetworkPolicy {
-        rules: requested_rules,
-    };
     provider
-        .set_network_policy(&id, expected.clone())
+        .set_network_policy(&id, NetworkPolicy { rules: requested_rules })
         .await
-        .expect("documented policy input does not require response-only fields");
+        .expect("domain rules strip port and include action allow");
     assert_eq!(
         provider.get_network_policy(&id).await.unwrap(),
-        expected,
-        "provider-added action/protocol defaults normalize to the requested policy"
+        NetworkPolicy {
+            rules: vec![json!({ "domain": "registry.npmjs.org" })],
+        },
+        "provider-added action/protocol defaults normalize to the canonical domain rule"
     );
 
     let requests = server.received_requests().await.unwrap();
@@ -733,7 +757,7 @@ async fn network_policy_uses_documented_request_fields_and_normalizes_response_d
         json!({
             "rules": [{
                 "domain": "registry.npmjs.org",
-                "port": 443
+                "action": "allow"
             }]
         })
     );
@@ -871,4 +895,216 @@ async fn create_encodes_labels_with_colon_and_normalizes_base_url() {
         Some("550e8400-e29b-41d4-a716-446655440000")
     );
     assert_eq!(info.labels.get("nomi-role").map(String::as_str), Some("cloudflare-build"));
+}
+
+#[tokio::test]
+async fn extracts_human_messages_from_all_sprites_2_error_shapes() {
+    let cases = [
+        (
+            400,
+            json!({ "error": "invalid private_access: org_users" }),
+            "400 invalid private_access: org_users",
+        ),
+        (
+            400,
+            json!({ "error": "unknown_policy_key", "rule": 0, "key": "port" }),
+            "400 unknown_policy_key: rule 0 has unknown key port",
+        ),
+        (
+            400,
+            json!({ "errors": { "url_settings": ["invalid private_access"] } }),
+            "400 url_settings: invalid private_access",
+        ),
+        (
+            400,
+            json!({ "errors": ["invalid private_access type"] }),
+            "400 invalid private_access type",
+        ),
+        (
+            403,
+            json!({
+                "type": "https://sprites.dev/problems/compute-provider-not-enabled",
+                "title": "Forbidden",
+                "status": 403,
+                "detail": "Sprites 2 is not enabled for this organization",
+                "code": "compute_provider_not_enabled"
+            }),
+            "403 compute_provider_not_enabled: Sprites 2 is not enabled for this organization",
+        ),
+    ];
+
+    for (status, body, expected) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/sprites"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = provider(&server, "tok")
+            .create(spec("err-case"))
+            .await
+            .expect_err("error status must fail");
+        assert_eq!(err, SandboxError::Refused(expected.to_string()));
+    }
+}
+
+#[tokio::test]
+async fn strips_accidental_bearer_prefix_from_api_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites"))
+        .and(header("authorization", "Bearer fm2_secret_token"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "name": "nomi-bearer-1",
+            "status": "running",
+            "labels": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let info = provider(&server, "Bearer fm2_secret_token")
+        .create(spec("bearer-1"))
+        .await
+        .expect("Bearer prefix in token is normalized");
+    assert_eq!(info.id, SandboxId("nomi-bearer-1".to_string()));
+}
+
+/// Runs each command it is sent in a real shell, the way a Sprite does, and answers when the
+/// command's output closes.
+struct RunsInShell;
+
+impl wiremock::Respond for RunsInShell {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let body: serde_json::Value = request.body_json().expect("exec body");
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-lc", body["command"].as_str().expect("command")])
+            .output()
+            .expect("the shell runs");
+        ResponseTemplate::new(200).set_body_json(json!({
+            "type": "exec",
+            "exit_status": out.status.code(),
+            "stdout": String::from_utf8_lossy(&out.stdout),
+            "stderr": String::from_utf8_lossy(&out.stderr),
+        }))
+    }
+}
+
+async fn sprite_with_a_real_shell() -> (MockServer, FlySpritesProvider, SandboxId) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/v1/sprites/s1/exec")).respond_with(RunsInShell).mount(&server).await;
+    let provider = provider(&server, "tok");
+    (server, provider, SandboxId("s1".into()))
+}
+
+/// Waits for the process to end. The machine's first process may take a moment to clear away one
+/// that was killed.
+async fn ended(provider: &FlySpritesProvider, id: &SandboxId, handle: &ProcessHandle) -> nomi_sandbox::ProcessStatus {
+    for _ in 0..100 {
+        let status = provider.process_status(id, handle, 0, 0).await.expect("status");
+        if !status.running {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the process never ended");
+}
+
+async fn output_of(provider: &FlySpritesProvider, id: &SandboxId, handle: &ProcessHandle, wanted: &str) -> nomi_sandbox::ProcessStatus {
+    for _ in 0..100 {
+        let status = provider.process_status(id, handle, 0, 0).await.expect("status");
+        if status.stdout.contains(wanted) {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the process never printed {wanted}");
+}
+
+#[tokio::test]
+async fn a_detached_command_starts_in_a_real_shell_and_the_call_returns_while_it_runs() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let started = std::time::Instant::now();
+    let handle = provider.exec_detached(&id, "echo up; sleep 20").await.expect("the command starts");
+    assert!(started.elapsed() < Duration::from_secs(10), "the call must not wait for the command to end");
+    assert!(output_of(&provider, &id, &handle, "up").await.running);
+    provider.kill_process(&id, &handle).await.expect("killed");
+    ended(&provider, &id, &handle).await;
+}
+
+#[tokio::test]
+async fn a_detached_command_that_ends_reports_its_exit_code() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let handle = provider.exec_detached(&id, "echo done; exit 3").await.expect("the command starts");
+    output_of(&provider, &id, &handle, "done").await;
+    assert_eq!(ended(&provider, &id, &handle).await.exit_code, Some(3));
+}
+
+#[tokio::test]
+async fn killing_a_detached_command_also_ends_what_it_started() {
+    let (_server, provider, id) = sprite_with_a_real_shell().await;
+    let handle = provider
+        .exec_detached(&id, "sh -c 'echo child:$$; sleep 20; :'; :")
+        .await
+        .expect("the command starts");
+    let printed = output_of(&provider, &id, &handle, "child:").await.stdout;
+    let child = printed.trim().trim_start_matches("child:").to_string();
+    provider.kill_process(&id, &handle).await.expect("killed");
+    let alive = provider.exec(&id, &format!("ps -o stat= -p {child} | grep -v Z"), Duration::from_secs(5)).await.unwrap();
+    assert_ne!(alive.exit_code, Some(0), "the dev server a start script launched must not keep its port");
+}
+
+#[tokio::test]
+async fn a_sprite_on_its_way_up_or_down_is_never_taken_for_a_broken_one() {
+    for (status, expected) in [
+        ("booting", SandboxState::Starting),
+        ("repairing", SandboxState::Starting),
+        ("resuming", SandboxState::Starting),
+        ("waiting_for_image", SandboxState::Starting),
+        ("suspending", SandboxState::Stopping),
+        ("paused", SandboxState::Stopped),
+        ("cold", SandboxState::Stopped),
+        ("error", SandboxState::Error),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/sprites/demo"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "name": "demo", "status": status })))
+            .mount(&server)
+            .await;
+        let state = provider(&server, "tok").get(&SandboxId("demo".to_string())).await.unwrap().state;
+        assert_eq!(state, expected, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn starting_a_cold_sprite_reads_the_whole_stream() {
+    let server = MockServer::start().await;
+    let ndjson = concat!(
+        "{\"type\":\"sprite_status\",\"accepted\":\"start\",\"name\":\"demo\",\"status\":\"stopped\"}\n",
+        "{\"type\":\"sprite_status\",\"name\":\"demo\",\"status\":\"booting\"}\n",
+        "{\"type\":\"vm\",\"name\":\"demo\",\"from\":\"stopped\",\"status\":\"running\"}\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(ndjson))
+        .mount(&server)
+        .await;
+    let started = provider(&server, "tok").resume(&SandboxId("demo".to_string()), ResumeSpec { ttl: Ttl::Seconds(900) }).await.unwrap();
+    assert_eq!(started.state, SandboxState::Running);
+}
+
+/// A cold boot may first repair its disk, which takes longer than any other call may.
+#[tokio::test]
+async fn a_slow_cold_start_is_waited_for() {
+    let server = MockServer::start().await;
+    let slower_than_other_calls = nomi_sandbox::fly_sprites::REQUEST_TIMEOUT + Duration::from_secs(2);
+    Mock::given(method("POST"))
+        .and(path("/v1/sprites/demo/start"))
+        .respond_with(ResponseTemplate::new(200).set_delay(slower_than_other_calls).set_body_json(json!({ "type": "vm", "name": "demo", "status": "running" })))
+        .mount(&server)
+        .await;
+    let started = provider(&server, "tok").resume(&SandboxId("demo".to_string()), ResumeSpec { ttl: Ttl::Seconds(900) }).await;
+    assert_eq!(started.expect("still booting is not a failure").state, SandboxState::Running);
 }

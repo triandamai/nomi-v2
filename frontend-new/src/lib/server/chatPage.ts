@@ -12,12 +12,12 @@ import { loadGenUiSources } from './genUiSources';
  */
 export async function loadChatPage(event: ApiEvent & { depends: (...deps: `${string}:${string}`[]) => void; url?: URL }, id: string) {
 	event.depends('chat:page');
-	const [page, session, moveTargets, thinking, models, model, activeAgent, genUi] = await Promise.all([
+	const modelsReady = chat.modelOptions(event).catch(() => ({ groups: [], current: null }));
+	const [page, session, moveTargets, thinking, model, activeAgent, genUi] = await Promise.all([
 		chat.messagePage(event, id),
 		chat.findSession(event, id),
 		chat.moveTargets(event),
 		chat.thinkingLevel(event, id),
-		chat.modelOptions(event),
 		chat.sessionModel(event, id),
 		chat.agentStatus(event, id),
 		loadGenUiSources(event),
@@ -33,7 +33,6 @@ export async function loadChatPage(event: ApiEvent & { depends: (...deps: `${str
 	const isSupportParent = session?.chat_type === 'support_parent';
 	const subSessions = isSupportParent ? ((await chat.listSubSessions(event, id))?.sessions ?? []) : [];
 	return {
-		// The app shell's top bar (the layout draws the chat's own).
 		title,
 		meta,
 		chat: {
@@ -53,7 +52,8 @@ export async function loadChatPage(event: ApiEvent & { depends: (...deps: `${str
 		hasOlder: page.hasOlder,
 		projects: moveTargets,
 		thinking,
-		models,
+		models: { groups: [], current: null } as Awaited<typeof modelsReady>,
+		modelsReady,
 		model,
 		agentStatus,
 		genUiEnabled: Boolean(genUi?.selected_id),

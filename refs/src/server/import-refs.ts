@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import type postgres from 'postgres';
 import { isWebAddress, labelProblem, type RefLabels } from '../lib/ref-labels.ts';
-import { pictureKey, type PictureStore } from './pictures.ts';
+import { isRefId, pictureKey, type PictureStore } from './pictures.ts';
 import { preparePicture, type PreparedPicture } from './prepare-picture.ts';
+import { WrongRow } from './wrong-row.ts';
 
 const AT_ONCE = 6;
 
-export type BundleRef = Omit<RefLabels, 'uses'> & {
+export type BundleRef = Omit<RefLabels, 'uses' | 'folder'> & {
 	id: string;
 	title: string;
 	maker: string;
@@ -17,22 +18,27 @@ export type BundleRef = Omit<RefLabels, 'uses'> & {
 	picture: string | null;
 };
 
+export type PlainRef = Omit<BundleRef, 'picture'>;
 export type ImportResult = { added: number; updated: number; kept: number };
 
-function problemWith(ref: BundleRef): string | null {
+function problemWith(ref: PlainRef): string | null {
+	if (!isRefId(ref.id)) return 'It is not a reference id.';
 	if (!ref.title.trim()) return 'It has no title.';
 	if (ref.sourceUrl !== null && !isWebAddress(ref.sourceUrl)) return `"${ref.sourceUrl}" is not a web address.`;
 	return labelProblem(ref);
 }
 
-function checkBundle(refs: BundleRef[]): void {
+export function checkRef(ref: PlainRef): void {
+	const problem = problemWith(ref);
+	if (problem) throw new WrongRow(`${ref.id}: ${problem}`);
+}
+
+export function checkBundle(refs: BundleRef[]): void {
 	const seen = new Set<string>();
 	for (const ref of refs) {
-		pictureKey(ref.id, 'small');
-		if (seen.has(ref.id)) throw new Error(`${ref.id} is in the bundle more than once.`);
+		if (seen.has(ref.id)) throw new WrongRow(`${ref.id} is in the bundle more than once.`);
 		seen.add(ref.id);
-		const problem = problemWith(ref);
-		if (problem) throw new Error(`${ref.id}: ${problem}`);
+		checkRef(ref);
 	}
 }
 
@@ -41,11 +47,12 @@ export async function savePicture(store: PictureStore, id: string, { small, larg
 	return { picture_width: width, picture_height: height, picture_tag: tag, palette };
 }
 
-async function importOne(db: postgres.Sql, store: PictureStore, ref: BundleRef): Promise<keyof ImportResult> {
+export async function saveDesign(db: postgres.Sql, store: PictureStore, ref: PlainRef, pictureOf: () => Promise<PreparedPicture | null>): Promise<keyof ImportResult> {
 	const [existing] = await db<{ edited: boolean }[]>`SELECT edited_at IS NOT NULL AS edited FROM refs WHERE id = ${ref.id}`;
 	if (existing?.edited) return 'kept';
-	const { sourceUrl, foundIn, picture, ...plain } = ref;
-	const saved = picture ? await savePicture(store, ref.id, await preparePicture(await readFile(picture))) : { picture_width: null, picture_height: null, picture_tag: null, palette: [] as string[] };
+	const { sourceUrl, foundIn, ...plain } = ref;
+	const picture = await pictureOf();
+	const saved = picture ? await savePicture(store, ref.id, picture) : { picture_width: null, picture_height: null, picture_tag: null, palette: [] as string[] };
 	const row = { ...plain, source_url: sourceUrl, found_in: foundIn, ...saved };
 	const [written] = await db`
 		INSERT INTO refs ${db(row)}
@@ -55,14 +62,16 @@ async function importOne(db: postgres.Sql, store: PictureStore, ref: BundleRef):
 	return existing ? 'updated' : 'added';
 }
 
+export const readBundlePicture = async (path: string | null) => (path ? preparePicture(await readFile(path)) : null);
+
 export async function importRefs(db: postgres.Sql, store: PictureStore, refs: BundleRef[], onProgress?: (done: number) => void): Promise<ImportResult> {
 	checkBundle(refs);
 	const result: ImportResult = { added: 0, updated: 0, kept: 0 };
 	const waiting = refs.values();
 	let done = 0;
 	const work = async () => {
-		for (const ref of waiting) {
-			result[await importOne(db, store, ref)] += 1;
+		for (const { picture, ...ref } of waiting) {
+			result[await saveDesign(db, store, ref, () => readBundlePicture(picture))] += 1;
 			onProgress?.(++done);
 		}
 	};

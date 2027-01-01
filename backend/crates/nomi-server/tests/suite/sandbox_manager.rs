@@ -437,13 +437,14 @@ async fn first_start_creates_syncs_and_runs(pool: PgPool) {
 async fn a_sandbox_from_the_previous_provider_is_queued_for_it_and_replaced(pool: PgPool) {
     let f = fixture(pool, GENEROUS_LIMIT).await;
     let old = f.run().await;
-    let nirvana = SandboxConfig { backend: SandboxBackend::Nirvana { vm_id: "vm-budi-1".to_string(), image: "node:22-bookworm".to_string() }, ..config(GENEROUS_LIMIT) };
-    let manager = SandboxManager::new(f.provider.clone(), f.steps.clone(), f.pool.clone(), nirvana);
+    f.provider.support_network_policy();
+    let fly = fly_config(policy("registry.npmjs.org"));
+    let manager = SandboxManager::new(f.provider.clone(), f.steps.clone(), f.pool.clone(), fly);
 
     assert_eq!(manager.reconcile(f.row().await).await, ReconcileOutcome::Settled);
 
     let row = f.row().await;
-    assert_eq!(row.provider, "nirvana");
+    assert_eq!(row.provider, "fly");
     assert_eq!(row.state, State::Running);
     assert_ne!(row.sandbox_id.as_deref(), Some(old.0.as_str()));
     let queued: Vec<(String, String)> = sqlx::query_as("SELECT provider, sandbox_id FROM sandbox_deletions WHERE project_id = $1").bind(f.project).fetch_all(&f.pool).await.unwrap();
@@ -1064,4 +1065,71 @@ async fn the_preview_says_not_ok_while_a_file_is_half_written(pool: PgPool) {
         assert_eq!(f.reconcile().await, ReconcileOutcome::Settled);
         assert_eq!(f.answered().await, (Some(version), Some(!broken)));
     }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn per_project_dev_relay_host_is_merged_into_fly_network_policy(pool: PgPool) {
+    let base = policy("registry.npmjs.org");
+    let (provider, manager, project, sandbox) = running_fly_sandbox(pool.clone(), &base, base.clone()).await;
+    sqlx::query(
+        "INSERT INTO project_relays (project_id, env, url, control_key, version, state) VALUES ($1, 'dev', 'https://todo-dev.relay.nomi.app/p/todo', $2, '0.1.5', 'ready')",
+    )
+    .bind(project)
+    .bind(vec![0u8; 32])
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let app = App::new(pool.clone());
+    let other_owner = app.person(&format!("policy-{}@manager.test", Uuid::new_v4())).await;
+    let other_project = app.project(&other_owner, "fly-policy-other").await.0;
+    let other_sandbox = provider
+        .create(CreateSpec {
+            size: Size::Small,
+            ttl: TTL,
+            from_snapshot: None,
+            idempotency_key: format!("nomi-project-{other_project}-0"),
+            labels: Default::default(),
+        })
+        .await
+        .unwrap()
+        .id;
+    provider
+        .set_network_policy(&other_sandbox, base.clone())
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    store::want_running(&mut conn, other_project, "fly").await.unwrap();
+    sqlx::query(
+        "UPDATE project_sandboxes SET sandbox_id = $2, state = 'running', preview_url = $3 \
+         WHERE project_id = $1",
+    )
+    .bind(other_project)
+    .bind(&other_sandbox.0)
+    .bind(PREVIEW)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    sqlx::query(
+        "INSERT INTO project_relays (project_id, env, url, control_key, version, state) VALUES ($1, 'dev', 'http://127.0.0.1:4567', $2, '0.1.5', 'ready')",
+    )
+    .bind(other_project)
+    .bind(vec![0u8; 32])
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(!manager.apply_network_policy_to_running().await);
+    assert_eq!(
+        provider.get_network_policy(&sandbox).await.unwrap().rules,
+        vec![
+            serde_json::json!({ "domain": "registry.npmjs.org", "port": 443 }),
+            serde_json::json!({ "domain": "todo-dev.relay.nomi.app", "port": 443 }),
+        ]
+    );
+    assert_eq!(
+        provider.get_network_policy(&other_sandbox).await.unwrap().rules,
+        vec![serde_json::json!({ "domain": "registry.npmjs.org", "port": 443 })]
+    );
 }

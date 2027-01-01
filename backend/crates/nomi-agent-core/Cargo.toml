@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+nomi-craft-skills = { path = "../nomi-craft-skills" }
 nomi-i18n = { path = "../nomi-i18n" }
 nomi-tool = { path = "../nomi-tool" }
 nomi-tools-personality = { path = "../nomi-tools-personality" }

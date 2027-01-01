@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 nomi-agent-core = { path = "../nomi-agent-core" }
+nomi-craft-skills = { path = "../nomi-craft-skills" }
 nomi-agent-design = { path = "../nomi-agent-design" }
 nomi-llm = { path = "../nomi-llm" }
 nomi-usage = { path = "../nomi-usage" }
@@ -35,3 +36,4 @@ nomi-test-support = { path = "../nomi-test-support" }
 wiremock = "0.6"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

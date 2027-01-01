@@ -64,6 +64,36 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/nowhere')).toBeNull();
 	});
 
+	it('puts the four logs in a group of their own, behind their own area', () => {
+		const [group, ...others] = navGroups({ observability: 'view' });
+		expect(others).toEqual([]);
+		expect(group.key).toBe('observability');
+		expect(group.pages.map((page) => page.href)).toEqual(['/admin/observability/sandboxes', '/admin/observability/turns', '/admin/observability/builds', '/admin/observability/deployments']);
+		expect(areaForPath('/admin/observability/turns')).toBe('observability');
+		expect(adminAccess(['nomi:admin:observability:[view]'])).toEqual({ observability: 'view' });
+		expect(navGroups({ projects: 'manage', dashboard: 'manage' }).some((each) => each.key === 'observability')).toBe(false);
+	});
+
+	it('puts people and organizations in the people group behind their own areas', () => {
+		const [peopleGroup, ...peopleRest] = navGroups({ people: 'view' });
+		expect(peopleRest).toEqual([]);
+		expect(peopleGroup.key).toBe('people');
+		expect(peopleGroup.pages.map((page) => page.href)).toEqual(['/admin/people']);
+		expect(areaForPath('/admin/people')).toBe('people');
+		expect(areaForPath('/admin/people/u1')).toBe('people');
+		expect(homeFor({ people: 'view' })).toBe('/admin/people');
+		expect(adminAccess(['nomi:admin:people:[view,write]'])).toEqual({ people: 'write' });
+		expect(navGroups({ user: 'manage' }).flatMap((g) => g.pages.map((p) => p.href))).not.toContain('/admin/people');
+
+		const [orgsGroup, ...orgsRest] = navGroups({ organizations: 'view' });
+		expect(orgsRest).toEqual([]);
+		expect(orgsGroup.key).toBe('people');
+		expect(orgsGroup.pages.map((page) => page.href)).toEqual(['/admin/organizations']);
+		expect(areaForPath('/admin/organizations')).toBe('organizations');
+		expect(homeFor({ organizations: 'view' })).toBe('/admin/organizations');
+		expect(adminAccess(['nomi:admin:organizations:[view]'])).toEqual({ organizations: 'view' });
+	});
+
 	it('sends someone to the first page they can see', () => {
 		expect(homeFor({ dashboard: 'view', plans: 'view' })).toBe('/admin');
 		expect(homeFor({ plans: 'view', support: 'manage' })).toBe('/admin/plans');

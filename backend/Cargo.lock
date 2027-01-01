@@ -3352,6 +3352,7 @@ dependencies = [
  "nomi-agent-core",
  "nomi-agent-design",
  "nomi-attachments",
+ "nomi-craft-skills",
  "nomi-llm",
  "nomi-settings",
  "nomi-storage",
@@ -3365,6 +3366,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "uuid",
  "wiremock",
 ]
@@ -3379,6 +3381,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "nomi-attachments",
+ "nomi-craft-skills",
  "nomi-embedding",
  "nomi-i18n",
  "nomi-llm",
@@ -3421,6 +3424,7 @@ dependencies = [
  "flate2",
  "futures",
  "nomi-agent-core",
+ "nomi-craft-skills",
  "nomi-embedding",
  "nomi-llm",
  "nomi-realtime",
@@ -3691,16 +3695,23 @@ name = "nomi-cloudrun"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
+ "hex",
  "jsonwebtoken",
  "nomi-test-support",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
  "wiremock",
 ]
+
+[[package]]
+name = "nomi-craft-skills"
+version = "0.1.0"
 
 [[package]]
 name = "nomi-embedding"
@@ -3845,6 +3856,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "uuid",
  "wiremock",
 ]

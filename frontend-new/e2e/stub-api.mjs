@@ -1130,6 +1130,7 @@ function createStubUuid(prefix) {
 	return `${prefix}-0000-4000-8000-${tail}`;
 }
 
+const deletedUserModels = {};
 const server = createServer((req, res) => {
 	if (req.method === 'POST' && req.url === '/api/auth/refresh') {
 		let body = '';
@@ -1142,6 +1143,7 @@ const server = createServer((req, res) => {
 		return;
 	}
 	if (req.url === '/health') return res.writeHead(200).end('ok');
+	if (req.url?.startsWith('/shared-app')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Kasir</title><h1>The shared app</h1>');
 	// Down for maintenance, but only for the browser whose device id says so (the frontend sends
 	// X-Device-Id on every call), so the other tests run as usual.
 	if (req.url === '/api/maintenance') {
@@ -1246,6 +1248,7 @@ const server = createServer((req, res) => {
 	const authHeader = req.headers.authorization ?? '';
 	const isAdminToken =
 		authHeader === 'Bearer e2e-admin-token' ||
+		authHeader === 'Bearer e2e-admin-manager' ||
 		authHeader === 'Bearer e2e-admin-empty' ||
 		authHeader === 'Bearer e2e-admin-error';
 	if (isAdminToken && req.url === '/api/whoami') {
@@ -1255,8 +1258,12 @@ const server = createServer((req, res) => {
 				JSON.stringify({
 					permissions: [
 						'nomi:admin:dashboard:[view,write,manage]',
-						'nomi:admin:user:[view]',
+						authHeader === 'Bearer e2e-admin-manager' ? 'nomi:admin:user:[view,write,manage]' : 'nomi:admin:user:[view]',
 						'nomi:admin:waitlist:[view,write,manage]',
+						'nomi:admin:observability:[view]',
+						'nomi:admin:projects:[view]',
+						'nomi:admin:models:[view,write,manage]',
+						'nomi:admin:configuration:[view,write,manage]',
 					],
 				}),
 			);
@@ -1372,6 +1379,147 @@ const server = createServer((req, res) => {
 			return;
 		}
 		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(stubReferralState.campaigns));
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/configuration')) {
+		const at = req.url.replace('/api/admin/configuration', '');
+		const empty = authHeader === 'Bearer e2e-admin-empty';
+		if (at.startsWith('/relay/production')) {
+			if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'down' });
+			const set = { google_configured: true, database_configured: !empty, images_configured: true, can_provision: !empty, error: null, updated_at: null };
+			if (req.method === 'POST') return sendJson(res, 202, { ...set, state: 'creating', url: null, version: '0.1.6', step: 'making its database', projects: 0 });
+			if (empty) return sendJson(res, 200, { ...set, state: 'not_provisioned', url: null, version: null, step: null, projects: 0 });
+			return sendJson(res, 200, { ...set, state: 'ready', url: 'https://nomi-relay-4f2kq7x9ya-et.a.run.app', version: '0.1.6', step: null, projects: 14 });
+		}
+		if (at === '/relay/dev') return sendJson(res, 200, { shipyard_configured: true, images_configured: true, can_provision: true, state: 'ready', url: 'https://nomi-dev-relay.shipyard.test', version: '0.1.5', shipyard_org: 'nomi-platform', shipyard_app: 'nomi-dev-relay', step: null, error: null, updated_at: null });
+		if (at === '/build_runner/shipyard') return sendJson(res, 200, { configured: true, shipyard_available: true, url: 'https://nomi-build-runner.shipyard.test' });
+		const one = (name, kind = 'text', value = null, choices = undefined) => ({ name, env: name.toUpperCase(), kind, value: kind === 'secret' ? null : value, set: value !== null, source: value === null ? 'none' : 'saved', choices });
+		const toggle = (name, value) => one(name, 'choice', value, ['on', 'off']);
+		return sendJson(res, 200, {
+			can_manage: true,
+			sections: [
+				{ name: 'relay', fields: [one('relay_image', 'text', 'docker.io/nomi/relay'), one('functions_image', 'text', 'docker.io/nomi/relay-functions'), one('version', 'text', '0.1.6')] },
+				{ name: 'build_runner', fields: [one('primary', 'choice', 'boat', ['boat', 'fly', 'shipyard', 'cloud_build']), toggle('boat_enabled', 'on'), toggle('fly_enabled', 'off'), toggle('shipyard_enabled', 'on'), toggle('cloud_build_enabled', null), one('timeout_secs', 'number'), one('cloud_build_bucket', 'text', 'nomi-builds'), one('cloud_build_region')] },
+				{ name: 'hosting', fields: [one('provider', 'choice', 'cloud_run', ['shipyard', 'cloudflare', 'fly', 'cloud_run']), one('gcp_service_account_key', 'secret', 'kept'), one('gcp_region', 'text', 'asia-southeast2'), one('gcp_image_repository', 'text', 'asia-southeast2-docker.pkg.dev/nomi/apps'), one('gcp_sql_admin_url', 'secret', 'kept'), one('gcp_sql_private_host', 'text', '10.20.0.3'), one('gcp_vpc_network')] },
+			],
+		});
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/sandboxes')) {
+		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to list sandboxes' });
+		if (authHeader === 'Bearer e2e-admin-empty') return sendJson(res, 200, { sandboxes: [], spares: [] });
+		const at = (hour) => `2026-12-28T0${hour}:15:00Z`;
+		const one = (n, project, provider, sandbox_id, state, phase, current) => ({ id: `box-${n}`, project_id: `p-${n}`, project_name: project, provider, sandbox_id, state, phase, current, created_at: at(n), updated_at: at(n + 1), ended_at: current ? null : at(n + 1) });
+		return sendJson(res, 200, {
+			sandboxes: [
+				one(4, 'kopi-kita', 'fly', 'nomi-project-kopi-kita-1', 'running', 'running', true),
+				one(3, 'roti-pagi', 'fly', 'nomi-project-roti-pagi-0', 'stopped', 'stopped', true),
+				one(2, 'kopi-kita', 'boat', 'box_7f21', 'none', 'idle', false),
+			],
+			spares: [
+				{ id: 'warm-1', provider: 'fly', sandbox_id: 'nomi-warm-2c91', state: 'ready', created_at: at(5) },
+				{ id: 'warm-2', provider: 'fly', sandbox_id: null, state: 'making', created_at: at(6) },
+			],
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects(\?.*)?$/.test(req.url ?? '')) {
+		const row = (n, name, owner_email, workspace, sandbox_phase, open_issues, issues) => ({ id: `c1a1c2d4-0000-4000-8000-00000000000${n}`, org_id: 'o-kopi', name, owner_email, workspace, runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase, sandbox_records: 2, open_issues, issues });
+		return sendJson(res, 200, {
+			projects: [
+				row(1, 'Kasir Kopi', 'sari@kopikita.id', 'Kopi Kita', 'running', 1, 2),
+				row(2, 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan', 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', 'Batik Nusantara', 'stopped', 0, 0),
+			],
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]$/.test(req.url ?? '')) {
+		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to read the project' });
+		const id = req.url.split('/').pop();
+		const kasir = id.endsWith('1');
+		return sendJson(res, 200, {
+			id, org_id: 'o-kopi', name: kasir ? 'Kasir Kopi' : 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan',
+			owner_email: kasir ? 'sari@kopikita.id' : 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', workspace: kasir ? 'Kopi Kita' : 'Batik Nusantara',
+			runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase: 'running', sandbox_records: 2, open_issues: 1, issues: 2,
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]\/issues$/.test(req.url ?? '')) {
+		return sendJson(res, 200, {
+			project: { id: req.url.split('/')[4], name: 'Kasir Kopi' },
+			issues: [
+				{ number: 2, title: 'Struk tidak tercetak setelah bayar', kind: 'bug', severity: 'high', status: 'open', column_name: 'To do', created_at: '2026-12-28T08:00:00Z', updated_at: '2026-12-29T08:00:00Z', closed_at: null },
+				{ number: 1, title: 'Typo di menu minuman', kind: 'bug', severity: 'low', status: 'closed', column_name: 'Done', created_at: '2026-12-20T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', closed_at: '2026-12-21T08:00:00Z' },
+			],
+		});
+	}
+	const adminUser = isAdminToken && /^\/api\/admin\/users\/(models-[a-z-]+)(\/models(?:\/([^/?]+))?)?$/.exec(req.url ?? '');
+	if (adminUser) {
+		const [, id, list, model] = adminUser;
+		const gone = (deletedUserModels[id] ??= new Set());
+		if (req.method === 'DELETE') {
+			gone.add(model);
+			return res.writeHead(204).end();
+		}
+		if (list) {
+			const models = [
+				{ id: 'conn-commandcode', label: 'CommandCode', provider: 'CommandCode', model_id: 'claude-fable-5', in_use: true, status: 'rejected', created_at: '2026-12-20T08:00:00Z' },
+				{ id: 'saved-key', label: 'My key', provider: 'OpenAI', model_id: 'gpt-5-mini', in_use: false, status: 'ok', created_at: null },
+			];
+			return sendJson(res, 200, { models: models.filter((each) => !gone.has(each.id)) });
+		}
+		return sendJson(res, 200, { id, email: 'sari@kopikita.id', created_at: '2026-06-01T08:00:00Z', is_platform_admin: false, display_name: 'Sari', username: 'sari', plan_name: 'Starter', custom_quota: false, monthly_tokens: 1_000_000, tokens_used: 120_000, tokens_all_time: 500_000, project_count: 2, permissions: [], memberships: [] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
+		if (req.method === 'DELETE') return res.writeHead(204).end();
+		const model = (id, label, model_id, over) => ({ id, label, provider: 'openai', model_id, base_url: null, is_default: false, api_key_masked: '', connection_id: 'conn-openai', connection_label: 'OpenAI', input_usd_per_mtok: 0.3, output_usd_per_mtok: 2.5, cached_input_usd_per_mtok: null, is_files_model: false, is_coding_model: false, is_design_model: false, is_design_pictures_model: false, media_inputs: null, media_support: ['image'], enabled: true, ...over });
+		return sendJson(res, 200, [
+			model('m-flash', 'DeepSeek V4.1 Flash', 'deepseek-v4.1-flash', { is_default: true, provider: 'deepseek', connection_id: 'conn-deepseek', connection_label: 'DeepSeek', media_support: [] }),
+			model('m-gpt', 'GPT-5 mini', 'gpt-5-mini', { is_files_model: true }),
+			model('m-old', 'GPT-4o', 'gpt-4o', { enabled: false }),
+		]);
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/connections')) {
+		const connection = (id, provider_id, label, kind, models_in_use) => ({ id, provider_id, label, kind, auth_type: 'api_key', base_url: null, header_names: [], api_key_masked: '...9f2c', created_at: '2026-12-01T08:00:00Z', models_in_use });
+		return sendJson(res, 200, { connections: [connection('conn-deepseek', 'deepseek', 'DeepSeek', 'deepseek', ['DeepSeek V4.1 Flash']), connection('conn-openai', 'openai', 'OpenAI', 'openai', ['GPT-5 mini', 'GPT-4o'])] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/embedding')) {
+		if (req.method === 'PUT') return sendJson(res, 200, { provider: 'openai', model_id: 'text-embedding-3-small', base_url: null, api_key_masked: '...9f2c', connection_id: 'conn-openai', connection_label: 'OpenAI' });
+		return sendJson(res, 404, { error: 'settings not configured' });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/logs/')) {
+		const asked = new URL(req.url, 'http://stub');
+		const answer = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+		if (authHeader === 'Bearer e2e-admin-error') return answer(500, 'failed to read the log');
+		const about = { project_id: 'c1a1c2d4-0000-4000-8000-000000000001', project_name: 'Kasir Kopi', owner_email: 'sari@kopikita.id' };
+		const other = { project_id: 'c1a1c2d4-0000-4000-8000-000000000002', project_name: 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan', owner_email: 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id' };
+		const why = 'sandbox: unpacking the archive failed: mkdir: Permission denied';
+		const turn = (id, rest) => ({ id: `7f3c21aa-0000-4000-8000-00000000000${id}`, lane: 'build', project_id: about.project_id, project_name: about.project_name, person_email: about.owner_email, crew: ['coding'], status: 'completed', attempts: 1, waited_seconds: 1, ran_seconds: 95, error: null, problems: [], created_at: `2026-12-29T07:3${id}:00Z`, ...rest });
+		const LOGS = {
+			sandboxes: [
+				{ id: 4, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'running', attempts: 0, error: null, created_at: '2026-12-29T07:36:00Z' },
+				{ id: 3, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'error', attempts: 0, error: why, created_at: '2026-12-29T07:35:00Z' },
+				{ id: 2, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'starting', attempts: 2, error: why, created_at: '2026-12-29T07:34:00Z' },
+				{ id: 1, ...other, provider: 'fly', sandbox_id: null, from_state: 'none', state: 'creating', attempts: 0, error: null, created_at: '2026-12-29T07:31:00Z' },
+			],
+			turns: [
+				turn(6, { status: 'processing', ran_seconds: 41 }),
+				turn(5, { problems: [{ kind: 'no_answer', agent: 'coding', model: 'deepseek-v4', detail: 'The model wrote only thinking and stopped with error after 321 output tokens.' }] }),
+				turn(4, { status: 'failed', attempts: 2, ran_seconds: 8520, error: 'the turn took longer than 1800s', project_name: other.project_name, person_email: other.owner_email, crew: ['coding', 'design'] }),
+				turn(3, { problems: [{ kind: 'retried', agent: 'coding', model: 'deepseek-v4', detail: '2 failed calls before the model answered. The last one: deepseek returned 503 Service Unavailable' }] }),
+				turn(2, { lane: 'chat', project_id: null, project_name: null, crew: ['chitchat'], ran_seconds: 4 }),
+			],
+			builds: [
+				{ id: 'b1', kind: 'command', ...about, command: 'npm run build', runner: 'sandbox', status: 'failed', exit_code: 1, seconds: 62, error: null, output: "> kasir-kopi@0.0.1 build\n> vite build\n\nerror during build:\nCould not resolve './Struk.svelte' from 'src/routes/+page.svelte'", created_at: '2026-12-29T07:35:00Z' },
+				{ id: 'b2', kind: 'publish', ...other, command: null, runner: 'shipyard', status: 'done', exit_code: null, seconds: null, error: null, output: null, created_at: '2026-12-29T07:30:00Z' },
+			],
+			deployments: [
+				{ id: 'd2', ...about, environment: 'production', provider: 'cloud_run', status: 'failed', url: null, version: 4, rollback: false, seconds: 184, phase: 'deploy', step: 'cloud_run_deploy', error: 'the app started but answered with an error, so it wasn\u2019t put online.', output: 'Error: DATABASE_URL is not set\n    at file:///app/server.js:12:9', created_at: '2026-12-29T07:35:00Z' },
+				{ id: 'd1', ...other, environment: 'production', provider: 'cloudflare', status: 'succeeded', url: 'https://katalog-batik.example.id', version: 3, rollback: true, seconds: 31, phase: null, step: null, error: null, output: null, created_at: '2026-12-29T07:20:00Z' },
+			],
+		};
+		const q = asked.searchParams.get('q')?.toLowerCase();
+		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (entry.problems ?? []).some((each) => each.kind !== 'retried');
+		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.split('/').pop()] ?? []);
+		const project = asked.searchParams.get('project');
+		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (!project || entry.project_id === project) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
+		const page = Number(asked.searchParams.get('page') ?? '1');
+		return answer(200, { entries, page, more: page === 1 && entries.length > 3 });
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/analytics/')) {
 		const parsed = new URL(req.url, 'http://stub');
@@ -1565,7 +1713,7 @@ const server = createServer((req, res) => {
 			.end(html);
 	}
 
-	if (authHeader === 'Bearer e2e-token') {
+	if (['Bearer e2e-token', 'Bearer e2e-sandbox-token', 'Bearer e2e-shared-sandbox-token'].includes(authHeader)) {
 		const parsed = new URL(req.url ?? '/', 'http://stub');
 		const pathname = parsed.pathname;
 
@@ -3387,6 +3535,12 @@ const server = createServer((req, res) => {
 			}
 
 			if (rest === 'sandbox' && req.method === 'GET') {
+				if (req.headers.authorization === 'Bearer e2e-sandbox-token') {
+					return sendJson(res, 200, { runtime: 'sandbox', available: true, state: 'starting', phase: 'waking', preview_url: null, error: '503 sprite_start_failed: no room', preview_ready: true });
+				}
+				if (req.headers.authorization === 'Bearer e2e-shared-sandbox-token') {
+					return sendJson(res, 200, { runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: 'http://preview.localhost:4180/shared-app', error: null, preview_ready: true });
+				}
 				return sendJson(res, 200, { runtime: 'browser', available: true, state: 'idle', phase: 'idle', preview_url: null, error: null, preview_ready: true });
 			}
 			if (rest === 'sandbox/logs' && req.method === 'GET') {
@@ -3415,7 +3569,7 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (request, socket, head) => {
 	const urlPath = (request.url ?? '').split('?')[0];
-	const authorized = request.headers.authorization === 'Bearer e2e-token';
+	const authorized = ['Bearer e2e-token', 'Bearer e2e-sandbox-token', 'Bearer e2e-shared-sandbox-token'].includes(request.headers.authorization);
 	if (urlPath === '/api/me/activity/ws' && authorized) {
 		wss.handleUpgrade(request, socket, head, (ws) => ws.send(JSON.stringify({ kind: 'Hello' })));
 		return;

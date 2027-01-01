@@ -218,25 +218,57 @@ async fn the_token_is_not_saved_readable(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_sleeping_app_wakes_for_a_visitor(pool: PgPool) {
+async fn a_sleeping_app_stays_asleep_and_sends_the_visitor_to_its_owner(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
     let shop = Shop::open(pool.clone()).await;
     let share = shop.share().await;
     shop.is(State::Stopped).await;
     store::want_stopped(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap();
 
-    let (status, headers, page) = shop.knock(&share, "GET", "/menu", &[("accept-language", "id-ID,id;q=0.9")], "").await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(page.contains("Membuka aplikasi..."), "{page}");
-    assert_eq!(headers["refresh"], "3");
-    assert_eq!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().unwrap().desired, Desired::Running);
+    for (spoken, title, ask) in [
+        ("id-ID,id;q=0.9", "Pratinjau ini sedang tidak aktif", "Minta pemilik aplikasi membukanya di Nomi"),
+        ("en", "This preview isn’t active", "Ask the app’s owner to open it in Nomi"),
+    ] {
+        let (status, headers, page) = shop.knock(&share, "GET", "/menu", &[("accept-language", spoken)], "").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(page.contains(title) && page.contains(ask), "{page}");
+        assert!(page.contains("alt=\"Nomi\""), "{page}");
+        assert!(!page.contains("Kasir Kopi Senja"), "{page}");
+        assert_eq!(headers["refresh"], "30");
+    }
+    assert_eq!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().unwrap().desired, Desired::Stopped);
 
     let (status, headers, page) = shop.knock(&share, "GET", "/app.js", &[("sec-fetch-dest", "script")], "").await;
     assert_eq!((status, page.as_str()), (StatusCode::SERVICE_UNAVAILABLE, ""));
     assert!(!headers.contains_key("refresh"));
+}
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_visitor_waits_while_the_owners_app_starts(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    for state in [State::Stopped, State::Starting] {
+        shop.is(state).await;
+        let (status, headers, page) = shop.knock(&share, "GET", "/", &[("accept-language", "id")], "").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(page.contains("Membuka aplikasi..."), "{page}");
+        assert_eq!(headers["refresh"], "3");
+    }
     shop.is(State::Running).await;
     assert_eq!(shop.visit(&share, "/").await.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_that_never_had_a_sandbox_is_not_given_one_by_a_visitor(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    sqlx::query("DELETE FROM project_sandboxes WHERE project_id = $1").bind(shop.project).execute(&pool).await.unwrap();
+    let (status, _, page) = shop.knock(&share, "GET", "/", &[("accept-language", "en")], "").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(page.contains("This preview isn’t active"), "{page}");
+    assert!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().is_none());
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -351,4 +383,77 @@ async fn without_a_domain_apart_from_nomi_there_are_no_links(pool: PgPool) {
     }
     std::env::set_var("SHARE_DOMAIN", DOMAIN);
     nomi_settings::config::forget();
+}
+
+async fn apps_live_at(pool: &PgPool, user: Uuid, domain: &str) {
+    let values: BTreeMap<String, String> = [("apps_base_domain".to_string(), domain.to_string())].into();
+    nomi_settings::config::save(pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::DOMAINS, &values, user).await.unwrap();
+    nomi_settings::config::forget();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_link_is_a_dev_address_next_to_the_published_apps(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let old = shop.share().await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+
+    let share = shop.share().await;
+    let host = host(&share);
+    let token = host.strip_prefix("dev-").and_then(|rest| rest.strip_suffix(".apps.test")).unwrap_or_else(|| panic!("{share}"));
+    assert_eq!(token.len(), 32);
+    assert_eq!((share["id"].clone(), shop.visit(&share, "/").await.0), (old["id"].clone(), StatusCode::OK));
+    assert_eq!(shop.visit(&old, "/").await.0, StatusCode::OK, "a link already sent keeps working");
+
+    let elsewhere = json!({ "url": "https://kopi-senja-1a2b3c.apps.test/" });
+    assert_eq!(shop.visit(&elsewhere, "/").await.0, StatusCode::NOT_FOUND, "a published app's address isn't a shared link");
+    std::env::set_var("SHARE_DOMAIN", "");
+    nomi_settings::config::forget();
+    let (_, listed) = shop.app.get(&shop.shares(), &shop.owner).await;
+    std::env::set_var("SHARE_DOMAIN", DOMAIN);
+    nomi_settings::config::forget();
+    assert_eq!((&listed["available"], &listed["shares"][0]["url"]), (&json!(true), &share["url"]), "no other domain is needed");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+    let share = shop.share().await;
+    let opened = host(&share);
+    let nomi = json!({ "url": "https://api.nomi.test/" });
+    let key = nomi_server::share_door::router_key(&nomi_test_support::TEST_SETTINGS_KEY);
+
+    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[("x-forwarded-host", &opened), ("x-nomi-router", &key)], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.starts_with(PAGE), "{page}");
+    let passed_on = shop.running.received_requests().await.unwrap();
+    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-router"), "the key never reaches an app");
+
+    for headers in [vec![("x-forwarded-host", opened.as_str())], vec![("x-forwarded-host", opened.as_str()), ("x-nomi-router", "guess")]] {
+        let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
+        assert!(!page.contains("Kasir Kopi Senja"), "an app never opens at Nomi's own address: {page}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cold_shared_app_that_returns_502_triggers_urgent_liveness(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    shop.running.reset().await;
+    Mock::given(method("GET")).and(path("/")).respond_with(ResponseTemplate::new(502)).mount(&shop.running).await;
+    sqlx::query("UPDATE project_sandboxes SET sandbox_id = 'demo', alive_checked_at = now() - interval '30 seconds' WHERE project_id = $1")
+        .bind(shop.project)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, _, _) = shop.visit(&share, "/").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let mut conn = pool.acquire().await.unwrap();
+    let urgent = store::alive_due_urgent(&mut conn, 10, 0.0, 600.0).await.unwrap();
+    assert_eq!(urgent.iter().map(|item| item.project_id).collect::<Vec<_>>(), vec![shop.project]);
 }

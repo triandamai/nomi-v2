@@ -5,6 +5,8 @@ import type { FileSystemTree } from '@webcontainer/api';
 // Ported from the old app's browser runtime (frontend/src/lib/projectRuntime.ts), which the backend
 // still serves: the same snapshot, manifest, check-in and command endpoints.
 
+export const DEVICE_RUNTIME_ON: boolean = false;
+
 /** The query that asks the workspace to run the project on this device (a full page load, so the server can isolate it). */
 export const DEVICE_PARAM = 'run';
 export const DEVICE_VALUE = 'device';
@@ -15,12 +17,12 @@ export function deviceHref(projectId: string): string {
 }
 
 /** Whether this request is a workspace page asked to run on the device (it gets the isolation headers). */
-export function wantsDevice(url: URL): boolean {
-	return /^\/projects\/[^/]+\/?$/.test(url.pathname) && url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE;
+export function wantsDevice(url: URL, on = DEVICE_RUNTIME_ON): boolean {
+	return on && /^\/projects\/[^/]+\/?$/.test(url.pathname) && url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE;
 }
 
-export const runsOnDevice = ({ asked, sandbox, stack, phone, built = true }: { asked: boolean; sandbox: boolean; stack: string; phone: boolean; built?: boolean }) =>
-	asked || (built && !sandbox && stack !== 'static' && !phone);
+export const runsOnDevice = ({ asked, sandbox, stack, phone, built = true, on = DEVICE_RUNTIME_ON }: { asked: boolean; sandbox: boolean; stack: string; phone: boolean; built?: boolean; on?: boolean }) =>
+	on && (asked || (built && !sandbox && stack !== 'static' && !phone));
 
 /** The backend paths the device runtime may reach through the workspace (nothing else is proxied). */
 export const DEVICE_PATHS = /^(snapshot|manifest|files\/.+|runtime|runtime\/check|runtime\/runs\/[\w-]+|relay\/preview)$/;

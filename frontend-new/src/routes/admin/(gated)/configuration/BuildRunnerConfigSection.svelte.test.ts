@@ -18,13 +18,12 @@ function buildRunnerSection(includeFly = true): ConfigSection {
 	const fields: ConfigField[] = [
 		field('primary', {
 			kind: 'choice',
-			choices: includeFly ? ['boat', 'nirvana', 'fly', 'shipyard'] : ['boat', 'nirvana', 'shipyard'],
+			choices: includeFly ? ['boat', 'fly', 'shipyard'] : ['boat', 'shipyard'],
 			value: 'shipyard',
 			set: true,
 			source: 'saved',
 		}),
 		field('boat_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
-		field('nirvana_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
 		...(includeFly ? [field('fly_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'off', set: true, source: 'saved' })] : []),
 		field('shipyard_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
 		field('timeout_secs', { kind: 'number', value: '300', set: true, source: 'saved' }),
@@ -44,7 +43,8 @@ describe('BuildRunnerConfigSection', () => {
 
 		expect(container.querySelector('input[name="value_fly_enabled"]')).toBeNull();
 		expect(container.querySelector<HTMLInputElement>('input[name="value_boat_enabled"]')?.value).toBe('on');
-		expect(container.querySelector<HTMLInputElement>('input[name="value_nirvana_enabled"]')?.value).toBe('on');
+		expect(container.querySelector('input[name="value_nirvana_enabled"]')).toBeNull();
+		await expect.element(page.getByRole('radio', { name: 'Nirvana' })).not.toBeInTheDocument();
 		expect(container.querySelector<HTMLInputElement>('input[name="value_shipyard_enabled"]')?.value).toBe('on');
 		await expect.element(page.getByRole('radio', { name: 'Fly.io' })).not.toBeInTheDocument();
 	});

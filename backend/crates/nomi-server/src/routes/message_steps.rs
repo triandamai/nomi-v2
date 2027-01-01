@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::sessions::MessageItem;
 
 /// Engine bookkeeping that isn't a step anyone would want to see.
-const HIDDEN_TOOLS: &[&str] = &["complete_task", "update_todos", "write_plan", "show", "list_files", "read_guide"];
+const HIDDEN_TOOLS: &[&str] = &["complete_task", "update_todos", "write_plan", "show", "list_files", "list_project_media", "read_guide"];
 const MAX_STEPS: usize = 80;
 /// How much of a command's output a step keeps (its end, where errors are).
 const MAX_OUTPUT: usize = 4000;
@@ -29,6 +29,47 @@ pub struct Step {
     /// What a command printed (its end), to read under the step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildStage {
+    BrandDirection,
+    PagePlan,
+    Assets,
+    Build,
+    Preview,
+    DesignReview,
+}
+
+impl BuildStage {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BrandDirection => "Creating brand direction",
+            Self::PagePlan => "Planning the page",
+            Self::Assets => "Gathering assets",
+            Self::Build => "Building the website",
+            Self::Preview => "Starting the preview",
+            Self::DesignReview => "Reviewing the design",
+        }
+    }
+}
+
+pub fn build_stage_for(tool: &str, input: &Value) -> Option<BuildStage> {
+    match tool {
+        "save_design_system" | "save_taste_analysis" | "save_design_feedback" | "propose_directions" | "generate_visual_directions" | "look_at_references" | "make_moodboard" => {
+            Some(BuildStage::BrandDirection)
+        }
+        "use_connected_tool" if is_reference_site(input.get("server").and_then(Value::as_str).unwrap_or_default()) => {
+            Some(BuildStage::BrandDirection)
+        }
+        "write_plan" => Some(BuildStage::PagePlan),
+        "make_pictures" | "generate_image" | "add_attachment" => Some(BuildStage::Assets),
+        "write_files" | "write_file" | "edit_file" | "save_preview" | "patch_preview" => Some(BuildStage::Build),
+        "ensure_dev_mode" | "get_preview_url" => Some(BuildStage::Preview),
+        "build_ready" | "review_design" | "screenshot_preview" | "open_app_page" | "review_build" => Some(BuildStage::DesignReview),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -58,6 +99,20 @@ pub fn step_detail(tool: &str, input: &Value) -> Option<String> {
                 [first, rest @ ..] => format!("{first} +{}", rest.len()),
             }
         }),
+        "save_design_system" => {
+            let swatches: Vec<&str> = input
+                .get("swatches")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .take(4)
+                .collect();
+            Some(if swatches.is_empty() { "DESIGN-SYSTEM.md".to_string() } else { swatches.join(" ") })
+        }
+        "save_taste_analysis" => Some("TASTE-ANALYSIS.md".to_string()),
+        "save_design_feedback" => Some("DESIGN-FEEDBACK.md".to_string()),
+        "review_design" | "build_ready" => Some("1440 and 390".to_string()),
         _ => ["query", "url", "path", "command", "title", "name", "description", "category", "topic"].iter().find_map(|k| field(k)).map(str::to_string),
     };
     detail.filter(|d| !d.is_empty()).map(|d| clip(&d, 90))
@@ -219,5 +274,26 @@ mod tests {
         );
         assert_eq!(step_sources("read_web_page", &json!({"url": "https://a.example/p"}), "page text"), vec![Source { title: None, url: "https://a.example/p".into() }]);
         assert!(step_sources("write_file", &json!({}), "").is_empty());
+    }
+
+    #[test]
+    fn maps_koda_and_sora_tools_onto_the_six_code_design_stages() {
+        assert_eq!(build_stage_for("save_design_system", &json!({})), Some(BuildStage::BrandDirection));
+        assert_eq!(build_stage_for("save_taste_analysis", &json!({})), Some(BuildStage::BrandDirection));
+        assert_eq!(build_stage_for("save_design_feedback", &json!({})), Some(BuildStage::BrandDirection));
+        assert_eq!(build_stage_for("use_connected_tool", &json!({"server": "sora-refs"})), Some(BuildStage::BrandDirection));
+        assert_eq!(build_stage_for("write_plan", &json!({})), Some(BuildStage::PagePlan));
+        assert_eq!(build_stage_for("make_pictures", &json!({})), Some(BuildStage::Assets));
+        assert_eq!(build_stage_for("generate_image", &json!({})), Some(BuildStage::Assets));
+        assert_eq!(build_stage_for("write_files", &json!({})), Some(BuildStage::Build));
+        assert_eq!(build_stage_for("save_preview", &json!({})), Some(BuildStage::Build));
+        assert_eq!(build_stage_for("ensure_dev_mode", &json!({})), Some(BuildStage::Preview));
+        assert_eq!(build_stage_for("build_ready", &json!({})), Some(BuildStage::DesignReview));
+        assert_eq!(build_stage_for("review_design", &json!({})), Some(BuildStage::DesignReview));
+        assert_eq!(build_stage_for("web_search", &json!({})), None);
+        assert_eq!(BuildStage::DesignReview.label(), "Reviewing the design");
+        assert_eq!(step_detail("save_design_system", &json!({"swatches": ["#141414", "#D9F99D"]})).as_deref(), Some("#141414 #D9F99D"));
+        assert_eq!(step_detail("save_design_feedback", &json!({})).as_deref(), Some("DESIGN-FEEDBACK.md"));
+        assert_eq!(step_detail("review_design", &json!({})).as_deref(), Some("1440 and 390"));
     }
 }

@@ -144,6 +144,15 @@ fn not_finished() -> Refused {
     refused(StatusCode::CONFLICT, "that design isn't finished yet")
 }
 
+/// Says so to everyone with the chat's project open, so their page shows it without a reload.
+async fn tell_open_pages(conn: &mut PgConnection, session_id: Uuid, what: &str) {
+    match project_of(conn, session_id).await {
+        Ok(Some(project_id)) => crate::project_events::changed(project_id, what),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, %session_id, what, "design studio: couldn't tell the project's open pages"),
+    }
+}
+
 /// Whether this person may use the Studio for this chat; the refusal otherwise.
 async fn studio_access(state: &AppState, user_id: Uuid, session_id: Uuid) -> Result<(), Refused> {
     if !nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await {
@@ -182,6 +191,7 @@ pub async fn add_feedback(
         return Err(refused(StatusCode::UNPROCESSABLE_ENTITY, "there is a lot of feedback waiting already: ask Sora for a new version first"));
     }
     let kept = design_feedback::add(&mut conn, session_id, claims.sub, &feedback).await.map_err(unavailable)?;
+    tell_open_pages(&mut conn, session_id, "design.changed").await;
     Ok((StatusCode::CREATED, Json(kept)))
 }
 
@@ -206,6 +216,7 @@ pub async fn approve(
         return Err(not_finished());
     }
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, note.as_deref()).await.map_err(unavailable)?;
+    tell_open_pages(&mut conn, session_id, "design.approved").await;
     // Approving is the go-ahead to build: Sora writes the handoff and passes it to Koda without
     // the person having to say so in the chat too.
     let task = nomi_agent_core::prompts::DESIGN_APPROVED_TASK.replace("{version}", &version.to_string());
@@ -292,6 +303,7 @@ pub async fn select_and_build(
     let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, Some(&approval_note))
         .await
         .map_err(unavailable)?;
+    tell_open_pages(&mut conn, session_id, "design.approved").await;
 
     if !manifest.drawing.is_empty() {
         nomi_agent_core::stop::stop_agent_in_chat(&mut conn, session_id, DESIGN_AGENT_TYPE).await.map_err(unavailable)?;
@@ -484,6 +496,7 @@ pub async fn edit(
         BoardRefusal::Invalid(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, &why),
     })?;
     let version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, changed).await?;
+    tell_open_pages(&mut conn, session_id, "design.changed").await;
     Ok((StatusCode::CREATED, Json(EditOutcome { version })))
 }
 
@@ -596,6 +609,7 @@ pub async fn swap_palette(
             .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
 
     let next_version = save_changed(&mut conn, session_id, claims.sub, version, &manifest, swapped_files).await?;
+    tell_open_pages(&mut conn, session_id, "design.changed").await;
 
     Ok((
         StatusCode::CREATED,
@@ -648,6 +662,7 @@ pub async fn publish(
     let published = nomi_agent_core::static_publish::publish(publisher.as_ref(), &request).await;
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
     let published = nomi_agent_core::static_publish::record_outcome(&mut conn, session_id, version, published).await;
+    tell_open_pages(&mut conn, session_id, "design.changed").await;
     Ok(Json(publish_outcome(version, published)))
 }
 

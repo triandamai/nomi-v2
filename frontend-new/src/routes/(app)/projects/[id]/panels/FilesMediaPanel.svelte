@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		Copy,
+		ExternalLink,
 		FileText,
 		Film,
 		Folder,
@@ -121,13 +122,48 @@
 		}
 	};
 
+	const resolvePublicUrl = (raw: string | null | undefined): string | null => {
+		if (!raw) return null;
+		if (/^(?:https?:|data:|blob:)/i.test(raw)) return raw;
+		if (typeof window !== 'undefined') {
+			return new URL(raw, window.location.origin).href;
+		}
+		return raw;
+	};
+
+	const isVideo = (item: ProjectMediaItem): boolean => {
+		const ct = item.content_type.toLowerCase();
+		const name = item.name.toLowerCase();
+		return ct.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/.test(name);
+	};
+
+	const isAudio = (item: ProjectMediaItem): boolean => {
+		const ct = item.content_type.toLowerCase();
+		const name = item.name.toLowerCase();
+		return ct.startsWith('audio/') || /\.(mp3|wav|ogg)$/.test(name);
+	};
+
+	const canPreview = (item: ProjectMediaItem): boolean =>
+		Boolean(item.public_url) && (item.category === 'image' || isVideo(item) || isAudio(item));
+
 	const copyLink = async (item: ProjectMediaItem) => {
-		if (!item.public_url) return;
+		const fullUrl = resolvePublicUrl(item.public_url);
+		if (!fullUrl) return;
 		try {
-			await navigator.clipboard.writeText(item.public_url);
+			await navigator.clipboard.writeText(fullUrl);
 			toasts.show({ kind: 'success', title: m.media_url_copied() });
 		} catch {
-			return;
+			if (typeof document === 'undefined') return;
+			const input = document.createElement('textarea');
+			input.value = fullUrl;
+			input.setAttribute('readonly', '');
+			input.style.position = 'fixed';
+			input.style.opacity = '0';
+			document.body.appendChild(input);
+			input.select();
+			const ok = document.execCommand('copy');
+			input.remove();
+			if (ok) toasts.show({ kind: 'success', title: m.media_url_copied() });
 		}
 	};
 
@@ -284,6 +320,7 @@
 				</thead>
 				<tbody>
 					{#each filteredItems as item (item.id)}
+						{@const fullUrl = resolvePublicUrl(item.public_url)}
 						<tr>
 							<td class="fm-col-check">
 								<input
@@ -295,9 +332,9 @@
 							</td>
 							<td>
 								<div class="fm-name-cell">
-									{#if item.category === 'image' && item.public_url}
+									{#if item.category === 'image' && fullUrl}
 										<button type="button" class="fm-thumb-btn" onclick={() => (previewItem = item)}>
-											<img class="fm-thumb" src={item.public_url} alt={item.name} />
+											<img class="fm-thumb" src={fullUrl} alt={item.name} />
 										</button>
 									{:else}
 										<span class="fm-file-icon">
@@ -316,10 +353,14 @@
 										<button type="button" class="fm-name-btn" onclick={() => openFolderItem(item)}>
 											{item.name}
 										</button>
-									{:else if item.category === 'image' && item.public_url}
+									{:else if canPreview(item)}
 										<button type="button" class="fm-name-btn" onclick={() => (previewItem = item)}>
 											{item.name}
 										</button>
+									{:else if fullUrl}
+										<a class="fm-name-btn" href={fullUrl} target="_blank" rel="noopener noreferrer">
+											{item.name}
+										</a>
 									{:else}
 										<span class="fm-name-text">{item.name}</span>
 									{/if}
@@ -330,7 +371,17 @@
 							<td class="fm-muted">{formatDate(item.created_at)}</td>
 							<td class="fm-col-actions">
 								<div class="fm-row-actions">
-									{#if !item.is_folder && item.public_url}
+									{#if !item.is_folder && fullUrl}
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											href={fullUrl}
+											target="_blank"
+											ariaLabel={m.media_open_url()}
+										>
+											<Icon icon={ExternalLink} size={14} />
+										</Button>
 										<Button
 											variant="ghost"
 											size="sm"
@@ -362,16 +413,25 @@
 	{:else}
 		<div class="fm-grid">
 			{#each filteredItems as item (item.id)}
+				{@const fullUrl = resolvePublicUrl(item.public_url)}
 				<div class="fm-tile">
 					<div class="fm-tile-preview">
-						{#if item.category === 'image' && item.public_url}
+						{#if item.category === 'image' && fullUrl}
 							<button type="button" class="fm-tile-img-btn" onclick={() => (previewItem = item)}>
-								<img class="fm-tile-img" src={item.public_url} alt={item.name} />
+								<img class="fm-tile-img" src={fullUrl} alt={item.name} />
 							</button>
 						{:else if item.is_folder}
 							<button type="button" class="fm-tile-icon-btn" onclick={() => openFolderItem(item)}>
 								<Icon icon={Folder} size={26} />
 							</button>
+						{:else if canPreview(item)}
+							<button type="button" class="fm-tile-icon-btn" onclick={() => (previewItem = item)}>
+								<Icon icon={Film} size={26} />
+							</button>
+						{:else if fullUrl}
+							<a class="fm-tile-icon-btn" href={fullUrl} target="_blank" rel="noopener noreferrer" aria-label={item.name}>
+								<Icon icon={FileText} size={26} />
+							</a>
 						{:else}
 							<span class="fm-tile-icon">
 								<Icon icon={FileText} size={26} />
@@ -380,7 +440,45 @@
 					</div>
 					<div class="fm-tile-meta">
 						<span class="fm-tile-name">{item.name}</span>
-						<span class="fm-tile-size fm-num">{item.is_folder ? 'Folder' : formatBytes(item.size_bytes)}</span>
+						<div class="fm-tile-footer">
+							<span class="fm-tile-size fm-num">{item.is_folder ? 'Folder' : formatBytes(item.size_bytes)}</span>
+							{#if !item.is_folder && (fullUrl || canEdit)}
+								<div class="fm-tile-actions">
+									{#if fullUrl}
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											href={fullUrl}
+											target="_blank"
+											ariaLabel={m.media_open_url()}
+										>
+											<Icon icon={ExternalLink} size={14} />
+										</Button>
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											ariaLabel={m.media_copy_url()}
+											onclick={() => void copyLink(item)}
+										>
+											<Icon icon={Copy} size={14} />
+										</Button>
+									{/if}
+									{#if canEdit}
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											ariaLabel={m.media_delete()}
+											onclick={() => onDelete?.([item.id])}
+										>
+											<Icon icon={Trash2} size={14} />
+										</Button>
+									{/if}
+								</div>
+							{/if}
+						</div>
 					</div>
 				</div>
 			{/each}
@@ -411,13 +509,29 @@
 		title={previewItem?.name ?? ''}
 		size="md"
 	>
-		{#if previewItem?.public_url}
+		{@const fullPreviewUrl = resolvePublicUrl(previewItem?.public_url)}
+		{#if previewItem && fullPreviewUrl}
 			<div class="fm-lightbox">
-				<img class="fm-lightbox-img" src={previewItem.public_url} alt={previewItem.name} />
+				{#if isVideo(previewItem)}
+					<video class="fm-lightbox-media" src={fullPreviewUrl} controls playsinline preload="metadata">
+						<track kind="captions" />
+					</video>
+				{:else if isAudio(previewItem)}
+					<audio class="fm-lightbox-audio" src={fullPreviewUrl} controls preload="metadata"></audio>
+				{:else}
+					<img class="fm-lightbox-img" src={fullPreviewUrl} alt={previewItem.name} />
+				{/if}
 			</div>
 		{/if}
 		{#snippet footer()}
 			{#if previewItem}
+				{@const fullPreviewUrl = resolvePublicUrl(previewItem.public_url)}
+				{#if fullPreviewUrl}
+					<Button variant="secondary" size="sm" href={fullPreviewUrl} target="_blank">
+						<Icon icon={ExternalLink} size={14} />
+						{m.media_open_url()}
+					</Button>
+				{/if}
 				<Button variant="secondary" size="sm" onclick={() => previewItem && void copyLink(previewItem)}>
 					<Icon icon={Copy} size={14} />
 					{m.media_copy_url()}
@@ -536,7 +650,7 @@
 	}
 
 	.fm-col-actions {
-		width: 72px;
+		width: 108px;
 		text-align: right;
 	}
 
@@ -585,6 +699,7 @@
 		font-size: var(--nv-text-md);
 		font-weight: 500;
 		cursor: pointer;
+		text-decoration: none;
 	}
 
 	.fm-name-btn:hover {
@@ -611,7 +726,7 @@
 
 	.fm-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 		gap: 12px;
 	}
 
@@ -642,6 +757,7 @@
 		place-items: center;
 		cursor: pointer;
 		color: var(--nv-text-2);
+		text-decoration: none;
 	}
 
 	.fm-tile-img {
@@ -658,7 +774,7 @@
 		padding: 12px;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 8px;
 	}
 
 	.fm-tile-name {
@@ -669,9 +785,24 @@
 		white-space: nowrap;
 	}
 
+	.fm-tile-footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		min-height: 28px;
+	}
+
 	.fm-tile-size {
 		font-size: var(--nv-text-sm);
 		color: var(--nv-text-2);
+	}
+
+	.fm-tile-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
 	}
 
 	.fm-modal-body {
@@ -686,10 +817,16 @@
 		padding: 12px;
 	}
 
-	.fm-lightbox-img {
+	.fm-lightbox-img,
+	.fm-lightbox-media {
 		max-width: 100%;
 		max-height: 420px;
 		border-radius: var(--nv-r-sm);
+		display: block;
+	}
+
+	.fm-lightbox-audio {
+		width: 100%;
 	}
 
 	@container (max-width: 600px) {

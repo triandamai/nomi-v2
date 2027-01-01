@@ -9,6 +9,9 @@ use aws_sdk_s3::primitives::ByteStream;
 
 use crate::S3Config;
 
+/// The longest a join may take: under the 100 s after which Cloudflare drops the request.
+const JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredObject {
     pub key: String,
@@ -395,18 +398,26 @@ impl BlobStore {
                     .map(|p| CompletedPart::builder().part_number(p.part_number).e_tag(p.etag).build())
                     .collect();
                 let upload = CompletedMultipartUpload::builder().set_parts(Some(completed_parts)).build();
-                s3.client
+                // Some storage answers 200 at once and sends nothing more until the parts are joined,
+                // which the SDK's 20 s stalled-stream limit would cut short.
+                let patient = aws_sdk_s3::config::Builder::new()
+                    .stalled_stream_protection(aws_sdk_s3::config::StalledStreamProtectionConfig::disabled())
+                    .timeout_config(aws_sdk_s3::config::timeout::TimeoutConfig::builder().operation_timeout(JOIN_TIMEOUT).build());
+                let joined = s3
+                    .client
                     .complete_multipart_upload()
                     .bucket(&s3.bucket)
                     .key(key)
                     .upload_id(upload_id)
                     .multipart_upload(upload)
+                    .customize()
+                    .config_override(patient)
                     .send()
-                    .await
-                    .map_err(|e| {
-                        tracing::error!(bucket = %s3.bucket, %key, %upload_id, error = ?e, "S3 complete_multipart_upload failed");
-                        BlobError::S3(format!("S3 complete_multipart_upload failed for key '{key}': {e}"))
-                    })?;
+                    .await;
+                if let Err(e) = joined {
+                    tracing::error!(bucket = %s3.bucket, %key, %upload_id, error = ?e, "S3 complete_multipart_upload failed");
+                    return Err(BlobError::S3(format!("S3 complete_multipart_upload failed for key '{key}': {e}")));
+                }
                 Ok(())
             }
             BlobStore::Disk(root) => {
@@ -432,6 +443,18 @@ impl BlobStore {
                 Ok(())
             }
         }
+    }
+
+    /// Joins the parts of a file whose key nothing else ever used. The answer can be lost after the
+    /// parts were joined, so on an error the file being there settles it. Never for a key that may
+    /// already hold an older file: that one would pass for the new upload.
+    pub async fn complete_new_multipart_upload(&self, key: &str, upload_id: &str, parts: Vec<UploadedPart>) -> Result<(), BlobError> {
+        let Err(e) = self.complete_multipart_upload(key, upload_id, parts).await else { return Ok(()) };
+        if matches!(self.head_size(key).await, Ok(Some(_))) {
+            tracing::warn!(%key, %upload_id, error = %e, "joining the parts gave an error but the file is there");
+            return Ok(());
+        }
+        Err(e)
     }
 
     pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), BlobError> {

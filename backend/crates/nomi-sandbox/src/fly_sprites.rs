@@ -22,6 +22,8 @@ pub const VERSION_HEADER: &str = "Sprites-Api-Version";
 pub const DEFAULT_RATE_LIMIT_RETRY: Duration = Duration::from_secs(60);
 pub const OUT_OF_CAPACITY_RETRY: Duration = Duration::from_secs(120);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// A cold sprite boots before `/start` answers, and may repair its disk first.
+pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 pub const EXEC_NETWORK_SLACK: Duration = Duration::from_secs(15);
 pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 pub const EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -29,6 +31,8 @@ pub const MIN_IDLE_MS: u64 = 60_000;
 pub const MAX_IDLE_MS: u64 = 3_600_000;
 pub const MIN_EXEC_MS: u64 = 1_000;
 pub const MAX_EXEC_MS: u64 = 600_000;
+/// Who commands run as. Fly writes uploaded files as root, and the image's own user can't change them.
+const EXEC_USER: &str = "root";
 pub const MAX_LABELS: usize = 64;
 pub const MAX_NAME_LEN: usize = 64;
 pub const MAX_FS_CHUNK_BYTES: usize = 15 * 1024 * 1024;
@@ -80,10 +84,16 @@ impl FlySpritesProvider {
             .unwrap_or(trimmed_base)
             .trim_end_matches('/')
             .to_string();
+        let trimmed_token = config.api_token.trim();
+        let api_token = trimmed_token
+            .strip_prefix("Bearer ")
+            .map(str::trim)
+            .unwrap_or(trimmed_token)
+            .to_string();
         Self {
             config: FlySpritesConfig {
                 base_url,
-                api_token: config.api_token.trim().to_string(),
+                api_token,
                 image: config.image.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             },
             client,
@@ -232,7 +242,7 @@ impl FlySpritesProvider {
     fn create_body(&self, name: &str, spec: &CreateSpec, start: bool) -> Value {
         let (max_cpus, max_ram_gb) = size_resources(spec.size);
         let mut config = json!({
-            "auto_idle": true,
+            "auto_idle": false,
             "ephemeral_disk": false,
             "idle_timeout_ms": ttl_ms(spec.ttl).clamp(MIN_IDLE_MS, MAX_IDLE_MS),
             "max_cpus": max_cpus,
@@ -480,9 +490,9 @@ fn decode_labels(value: &Value) -> BTreeMap<String, String> {
 fn map_state(status: &str) -> SandboxState {
     match status {
         "running" => SandboxState::Running,
-        "warm" | "warm_stopped" | "cold" | "stopped" | "suspended" => SandboxState::Stopped,
-        "creating" | "starting" => SandboxState::Starting,
-        "stopping" | "deleting" => SandboxState::Stopping,
+        "warm" | "warm_stopped" | "cold" | "stopped" | "suspended" | "paused" => SandboxState::Stopped,
+        "creating" | "starting" | "booting" | "repairing" | "resuming" | "waiting_for_image" => SandboxState::Starting,
+        "stopping" | "suspending" | "deleting" => SandboxState::Stopping,
         "deleted" => SandboxState::Gone,
         "error" | "failed" => SandboxState::Error,
         _ => SandboxState::Error,
@@ -572,12 +582,31 @@ fn normalize_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
                 let mut normalized = rule.clone();
                 if let Some(fields) = normalized.as_object_mut() {
                     fields.remove("action");
-                    // Fly's default for a domain, but part of what an address rule says.
+                    // Domain rules cover HTTP/HTTPS without protocol or port; address rules keep both.
                     if !fields.contains_key("address") {
                         fields.remove("protocol");
+                        fields.remove("port");
                     }
                 }
                 normalized
+            })
+            .collect(),
+    }
+}
+
+fn encode_network_policy(policy: &NetworkPolicy) -> NetworkPolicy {
+    let normalized = normalize_network_policy(policy);
+    NetworkPolicy {
+        rules: normalized
+            .rules
+            .into_iter()
+            .map(|mut rule| {
+                if let Some(fields) = rule.as_object_mut() {
+                    if fields.contains_key("domain") && !fields.contains_key("action") {
+                        fields.insert("action".to_string(), Value::String("allow".to_string()));
+                    }
+                }
+                rule
             })
             .collect(),
     }
@@ -620,13 +649,63 @@ fn parse_sprites_frames(text: &str) -> Vec<Value> {
         .collect()
 }
 
+fn is_snake_code(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn extract_errors_field(v: &Value) -> Option<String> {
+    if let Some(items) = v["errors"].as_array() {
+        let joined: Vec<&str> = items.iter().filter_map(|e| e.as_str()).collect();
+        if !joined.is_empty() {
+            return Some(joined.join("\n"));
+        }
+    }
+    if let Some(map) = v["errors"].as_object() {
+        let joined: Vec<String> = map
+            .iter()
+            .filter_map(|(field, msgs)| {
+                let list: Vec<&str> = msgs.as_array()?.iter().filter_map(|m| m.as_str()).collect();
+                (!list.is_empty()).then(|| format!("{field}: {}", list.join(", ")))
+            })
+            .collect();
+        if !joined.is_empty() {
+            return Some(joined.join("\n"));
+        }
+    }
+    None
+}
+
 fn extract_error_code_and_message(v: &Value, raw: &str) -> (String, String) {
     let err_obj = v.get("error").filter(|e| e.is_object()).unwrap_or(v);
-    let code = err_obj["code"].as_str().unwrap_or("").to_string();
-    let message = err_obj["message"]
+    let mut code = err_obj["code"].as_str().unwrap_or("").to_string();
+    let error_str = v["error"].as_str();
+    let rule_key_detail = match (v["rule"].as_u64(), v["key"].as_str()) {
+        (Some(rule), Some(key)) => Some(format!("rule {rule} has unknown key {key}")),
+        (Some(rule), None) => Some(format!("rule {rule}")),
+        _ => None,
+    };
+    let explicit_message = err_obj["message"]
         .as_str()
         .or_else(|| v["message"].as_str())
+        .or_else(|| err_obj["detail"].as_str())
+        .or_else(|| v["detail"].as_str())
         .map(str::to_string)
+        .or(rule_key_detail)
+        .or_else(|| extract_errors_field(v));
+
+    if code.is_empty() {
+        if let Some(err) = error_str {
+            if is_snake_code(err) && explicit_message.is_some() {
+                code = err.to_string();
+            }
+        }
+    }
+
+    let message = explicit_message
+        .or_else(|| error_str.map(str::to_string))
+        .or_else(|| v["title"].as_str().map(str::to_string))
         .unwrap_or_else(|| raw.chars().take(ERROR_BODY_PREVIEW_CHARS).collect());
     (code, message)
 }
@@ -822,7 +901,7 @@ impl SandboxProvider for FlySpritesProvider {
 
     async fn resume(&self, id: &SandboxId, _spec: ResumeSpec) -> Result<SandboxInfo, SandboxError> {
         let body = self
-            .send_json(self.req(Method::POST, &sprite_path(id, "/start")?).json(&json!({})))
+            .send_json(self.req(Method::POST, &sprite_path(id, "/start")?).timeout(START_TIMEOUT).json(&json!({})))
             .await?;
         if body.get("name").is_some() || body.get("id").is_some() {
             parse_sprite(&body)
@@ -908,6 +987,7 @@ impl SandboxProvider for FlySpritesProvider {
             .timeout(Duration::from_millis(timeout_ms) + EXEC_NETWORK_SLACK)
             .json(&json!({
                 "command": command,
+                "user": EXEC_USER,
                 "timeout_ms": timeout_ms,
                 "stream": false,
             }));
@@ -936,8 +1016,8 @@ impl SandboxProvider for FlySpritesProvider {
         let cmd_b64 = base64::engine::general_purpose::STANDARD.encode(command.as_bytes());
         let script = format!(
             "mkdir -p {dir} && printf '%s' {cmd_b64} | base64 -d > {dir}/run.sh && \
-             chmod +x {dir}/run.sh && \
-             nohup sh -c 'sh {dir}/run.sh > {dir}/stdout 2> {dir}/stderr; echo $? > {dir}/exit' </dev/null >/dev/null 2>&1 & \
+             chmod +x {dir}/run.sh || exit 1; \
+             setsid nohup sh -c 'sh {dir}/run.sh > {dir}/stdout 2> {dir}/stderr; echo $? > {dir}/exit' </dev/null >/dev/null 2>&1 & \
              echo $! > {dir}/pid && echo {handle}",
             dir = shell_quote(&dir),
             cmd_b64 = shell_quote(&cmd_b64),
@@ -1022,7 +1102,7 @@ impl SandboxProvider for FlySpritesProvider {
         let dir = format!("/tmp/nomi-proc/{pid_name}");
         let script = format!(
             "DIR={dir}; if [ -f \"$DIR/pid\" ]; then PID=$(cat \"$DIR/pid\"); \
-             kill -TERM \"$PID\" 2>/dev/null || true; sleep 0.2; kill -KILL \"$PID\" 2>/dev/null || true; fi",
+             kill -TERM \"-$PID\" 2>/dev/null || true; sleep 0.2; kill -KILL \"-$PID\" 2>/dev/null || true; fi",
             dir = shell_quote(&dir),
         );
         self.exec(id, &script, Duration::from_secs(15)).await.map(|_| ())
@@ -1226,7 +1306,7 @@ impl SandboxProvider for FlySpritesProvider {
         policy: NetworkPolicy,
     ) -> Result<(), SandboxError> {
         validate_network_policy(&policy)?;
-        let policy = normalize_network_policy(&policy);
+        let policy = encode_network_policy(&policy);
         let path = sprite_path(id, "/policy/network")?;
         self.send_json(
             self.req(Method::POST, &path)
