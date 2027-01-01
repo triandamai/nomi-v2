@@ -17,6 +17,7 @@ use crate::files::{
     validate_path, verify_project_access, version_blob_key, with_what_must_stay, FileBody, FILES_AT_ONCE, MAX_FILES, MAX_FILE_BYTES, REWRITE_WORTH_STOPPING_LINES,
 };
 use crate::hand_edits::{hold_files, refuse_unseen};
+use crate::web_imports::web_imports_first;
 
 type Saved = Result<FileWriteResult, String>;
 
@@ -57,9 +58,8 @@ impl<'a> Draft<'a> {
         }
     }
 
-    /// The content to save for a whole new file: refused when an edit would do, and with what the
-    /// page may not lose put back.
     pub(crate) async fn rewritten(&self, path: &str, content: String) -> Result<String, String> {
+        let content = web_imports_first(path, content);
         let Some(before) = self.text(path)? else { return Ok(content) };
         refuse_rewrite(path, before, &content)?;
         with_what_must_stay(self, path, before, content).await
@@ -81,7 +81,7 @@ impl<'a> Draft<'a> {
             (1, _) | (_, true) => current.replace(&req.old_string, &req.new_string),
             (n, false) => return Err(format!("old_string is in {} {n} times. Add surrounding lines to make it unique, or set replace_all.", req.path)),
         };
-        let content = with_what_must_stay(self, &req.path, current, updated).await?;
+        let content = with_what_must_stay(self, &req.path, current, web_imports_first(&req.path, updated)).await?;
         Ok(FileWriteResult { path: req.path.clone(), content, previous_content: Some(current.to_string()) })
     }
 

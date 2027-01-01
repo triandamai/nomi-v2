@@ -330,6 +330,7 @@ impl SubAgent for DesignAgent {
                 has_approved_design: false,
                 is_revision: newest.is_some() || session_feedback.is_some(),
                 page_count: 1,
+                style: None,
                 request_text: last_user,
             })
         );

@@ -8,7 +8,7 @@ For `kind: design` and `kind: asset`. Write only documented properties; unknown 
   "version": "1.0",
   "themes": { "theme": ["light", "dark"] },
   "variables": {
-    "color-background": { "type": "color", "value": [{ "value": "#FFFFFF" }, { "value": "#09090B", "theme": { "theme": "dark" } }] },
+    "color-background": { "type": "color", "value": [{ "value": "#F7F7F7" }, { "value": "#121212", "theme": { "theme": "dark" } }] },
     "space-4": { "type": "number", "value": 16 },
     "font-body": { "type": "string", "value": "Plus Jakarta Sans" }
   },
