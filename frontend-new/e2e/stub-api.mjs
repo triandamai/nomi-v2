@@ -1263,6 +1263,7 @@ const server = createServer((req, res) => {
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
 						'nomi:admin:models:[view,write,manage]',
+						'nomi:admin:configuration:[view,write,manage]',
 					],
 				}),
 			);
@@ -1378,6 +1379,29 @@ const server = createServer((req, res) => {
 			return;
 		}
 		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(stubReferralState.campaigns));
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/configuration')) {
+		const at = req.url.replace('/api/admin/configuration', '');
+		const empty = authHeader === 'Bearer e2e-admin-empty';
+		if (at.startsWith('/relay/production')) {
+			if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'down' });
+			const set = { google_configured: true, database_configured: !empty, images_configured: true, can_provision: !empty, error: null, updated_at: null };
+			if (req.method === 'POST') return sendJson(res, 202, { ...set, state: 'creating', url: null, version: '0.1.6', step: 'making its database', projects: 0 });
+			if (empty) return sendJson(res, 200, { ...set, state: 'not_provisioned', url: null, version: null, step: null, projects: 0 });
+			return sendJson(res, 200, { ...set, state: 'ready', url: 'https://nomi-relay-4f2kq7x9ya-et.a.run.app', version: '0.1.6', step: null, projects: 14 });
+		}
+		if (at === '/relay/dev') return sendJson(res, 200, { shipyard_configured: true, images_configured: true, can_provision: true, state: 'ready', url: 'https://nomi-dev-relay.shipyard.test', version: '0.1.5', shipyard_org: 'nomi-platform', shipyard_app: 'nomi-dev-relay', step: null, error: null, updated_at: null });
+		if (at === '/build_runner/shipyard') return sendJson(res, 200, { configured: true, shipyard_available: true, url: 'https://nomi-build-runner.shipyard.test' });
+		const one = (name, kind = 'text', value = null, choices = undefined) => ({ name, env: name.toUpperCase(), kind, value: kind === 'secret' ? null : value, set: value !== null, source: value === null ? 'none' : 'saved', choices });
+		const toggle = (name, value) => one(name, 'choice', value, ['on', 'off']);
+		return sendJson(res, 200, {
+			can_manage: true,
+			sections: [
+				{ name: 'relay', fields: [one('relay_image', 'text', 'docker.io/nomi/relay'), one('functions_image', 'text', 'docker.io/nomi/relay-functions'), one('version', 'text', '0.1.6')] },
+				{ name: 'build_runner', fields: [one('primary', 'choice', 'boat', ['boat', 'fly', 'shipyard', 'cloud_build']), toggle('boat_enabled', 'on'), toggle('fly_enabled', 'off'), toggle('shipyard_enabled', 'on'), toggle('cloud_build_enabled', null), one('timeout_secs', 'number'), one('cloud_build_bucket', 'text', 'nomi-builds'), one('cloud_build_region')] },
+				{ name: 'hosting', fields: [one('provider', 'choice', 'cloud_run', ['shipyard', 'cloudflare', 'fly', 'cloud_run']), one('gcp_service_account_key', 'secret', 'kept'), one('gcp_region', 'text', 'asia-southeast2'), one('gcp_image_repository', 'text', 'asia-southeast2-docker.pkg.dev/nomi/apps'), one('gcp_sql_admin_url', 'secret', 'kept'), one('gcp_sql_private_host', 'text', '10.20.0.3'), one('gcp_vpc_network')] },
+			],
+		});
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/sandboxes')) {
 		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to list sandboxes' });

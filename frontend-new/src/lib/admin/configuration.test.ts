@@ -179,7 +179,10 @@ describe('hosting and build runner configuration helpers', () => {
 		expect(fieldLabel('hosting', 'cf_dispatch_namespace')).toBe('Workers for Platforms dispatch namespace');
 		expect(fieldLabel('hosting', 'fly_org_slug')).toBe('Fly.io organization slug');
 		expect(sectionLabel('build_runner').title).toBe('App build runner');
-		expect(BUILD_RUNNER_KINDS).toEqual(['boat', 'fly', 'shipyard']);
+		expect(BUILD_RUNNER_KINDS).toEqual(['boat', 'fly', 'shipyard', 'cloud_build']);
+		expect(buildRunnerLabel('cloud_build')).toBe('Google Cloud Build');
+		expect(fieldLabel('build_runner', 'cloud_build_bucket')).toBe('Cloud Build bucket');
+		expect(fieldLabel('hosting', 'gcp_sql_admin_url')).toBe('Cloud SQL administrator address');
 		expect(buildRunnerLabel('fly')).toBe('Fly.io');
 		expect(buildRunnerLabel('shipyard')).toBe('Shipyard');
 		expect(fieldLabel('relay', 'shared_dev_url')).toBe('Shared dev Relay address');
@@ -202,7 +205,7 @@ describe('hosting and build runner configuration helpers', () => {
 	});
 
 	it('gives Cloud Run its own fields, leaving none loose under the tabs', () => {
-		const names = ['gcp_service_account_key', 'gcp_region', 'gcp_image_repository', 'gcp_memory_mb', 'gcp_max_instances', 'gcp_runtime_image', 'gcp_api_base', 'gcp_max_apps', 'gcp_publishes_per_day'];
+		const names = ['gcp_service_account_key', 'gcp_region', 'gcp_image_repository', 'gcp_memory_mb', 'gcp_max_instances', 'gcp_runtime_image', 'gcp_api_base', 'gcp_max_apps', 'gcp_publishes_per_day', 'gcp_sql_admin_url', 'gcp_sql_private_host', 'gcp_vpc_network'];
 		const partitioned = partitionHostingFields([field('provider', { kind: 'choice' }), ...names.map((name) => field(name))]);
 		expect(partitioned.byProvider.cloud_run.map((f) => f.name)).toEqual(names);
 		expect(partitioned.extra).toEqual([]);
@@ -226,6 +229,15 @@ describe('hosting and build runner configuration helpers', () => {
 		expect(buildRunnerEnabled(map, 'fly')).toBe(true);
 		expect(buildRunnerEnabled(map, 'shipyard')).toBe(true);
 		expect(computeBuildRunnerOrder('shipyard', { boat: false, fly: true, shipyard: true })).toEqual(['shipyard', 'fly']);
+	});
+
+	it('leaves Google Cloud Build out until it is chosen or switched on', () => {
+		const saved = (values: Record<string, string>) => new Map(Object.entries(values).map(([name, value]) => [name, field(name, { source: 'saved', value, set: true })]));
+		expect(buildRunnerEnabled(saved({}), 'cloud_build')).toBe(false);
+		expect(buildRunnerEnabled(saved({ primary: 'cloud_build' }), 'cloud_build')).toBe(true);
+		expect(buildRunnerEnabled(saved({ cloud_build_enabled: 'on' }), 'cloud_build')).toBe(true);
+		expect(buildRunnerEnabled(saved({ primary: 'cloud_build', cloud_build_enabled: 'off' }), 'cloud_build')).toBe(false);
+		expect(computeBuildRunnerOrder('cloud_build', { boat: false, fly: false, shipyard: true, cloud_build: true })).toEqual(['cloud_build', 'shipyard']);
 	});
 });
 

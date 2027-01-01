@@ -11,6 +11,7 @@
 	import Button from '$lib/ds/actions/Button.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
+	import SharedProductionRelay from './SharedProductionRelay.svelte';
 
 	type Feedback = { ok: true; detail?: string } | { ok: false; detail?: string } | null;
 
@@ -154,7 +155,7 @@
 
 		{#if status}
 			<div class="flex flex-col gap-3 border-t border-border pt-4">
-				<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3.5 sm:flex-row sm:items-start sm:justify-between">
+				<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-1 flex-col gap-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="text-ui font-medium text-text">{m.admin_cfg_relay_dev_title()}</span>
@@ -223,6 +224,8 @@
 				{/if}
 			</div>
 		{/if}
+
+		<SharedProductionRelay {canManage} />
 
 		<button type="submit" formaction="?/provisionRelayDev" data-provision-relay-dev hidden tabindex="-1" aria-hidden="true"></button>
 	</FormSection>
